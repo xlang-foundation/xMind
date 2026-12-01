@@ -151,3 +151,7 @@ Seven requests returned HTTP 200. The eighth returned HTTP 502, request `d49c9bf
 ## C++ browser recovery after owner handoff
 
 The same hidden development browser tab restored the C++ workspace, conversation, CantorServe profile, model, Default permissions, and the exact 1,139-character transcript after a managed peer handoff. All 74 settled runs and the 707 Vue, 200 C++, and 126 Python fixture files matched their baselines. The recovery made zero inference requests. [Regression and browser evidence](evidence/cantorserve-browser-peer-reconnect-20261201.json). The last C++ run remains the recorded 2B provider failure. This recovery adds no coding or grader result.
+
+### Fresh Qwen3.8 27B request from the restored browser
+
+A fourth C++ turn in the same conversation requested `qwen3.8-27b-chat-32k` through the saved CantorServe REST profile. CantorServe owned node selection and loading. The request returned HTTP 503 after 2.604 active seconds. The run recorded zero tools, operations, original tests, or supplied usage frames. Reload restored the same transcript and failed selection. The earlier C++ turns stayed exact, and the request ID was shared with the server investigation. The C++ implementation and original Catch suite remain open. [REST attempt and preservation evidence](evidence/cantorserve-cpp-alias-after-reconnect-20261201.json).

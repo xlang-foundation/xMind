@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-01",
+  "nativeRevision": "109e25a187e3d1b252b7160a1ab6d5999f16fe9a",
+  "workspace": "xmind-public-polyglot-cpp-20261201",
+  "session": "f189630058644102bc7767b8841b443c",
+  "root": "29989a3716584152bc24b58044fd81e4",
+  "provider": {
+    "name": "CantorServe",
+    "transport": "configured REST",
+    "model": "qwen3.8-27b-chat-32k",
+    "serverOwnsNodeSelectionAndLoading": true,
+    "requestId": "62b784bdb7934454b4d0e9193e6bbbd6",
+    "httpStatus": 503,
+    "usageFrames": 0
+  },
+  "run": {
+    "state": "failed",
+    "reason": "provider_failure",
+    "activeMs": 2604,
+    "remainingMs": 597396,
+    "events": 17,
+    "operations": 0,
+    "toolCalls": 0,
+    "originalTests": 0,
+    "modelRequests": 1
+  },
+  "browser": {
+    "model": "qwen3.8-27b-chat-32k",
+    "permissions": "Default",
+    "historyExactAfterReload": true,
+    "historyCharacters": 1416,
+    "selectedRootAndHttpStatusRestored": true
+  },
+  "preservation": {
+    "olderCppRootsExact": true,
+    "oldHistoryRecords": 39,
+    "newHistoryRecords": 40,
+    "settledRoots": {
+      "cpp": 4,
+      "vue": 71
+    },
+    "fixtureFiles": 200,
+    "fixtureDifferences": [],
+    "archive": ".agentflow/browser-reconnect-1796137546581-cpp-alias-after.json.gz",
+    "archiveSha256": "f730c70ac9b2f98bd016cd097160fd32a26bebf86d7fa6590104ffc450ccba1a",
+    "replayedRoots": 0
+  },
+  "coordination": {
+    "chat": "Check Cantor nodes with model",
+    "requestIdShared": true
+  },
+  "precedingRecovery": "doc/evidence/cantorserve-browser-peer-reconnect-20261201.json"
+}
