@@ -250,3 +250,9 @@ Independent xlang3 discovery ran all 12 original Transpose tests, with 1 pass an
 The rebuilt C++ development backend restored the existing Bank Account conversation and all prior runs. A fresh request for the exact 27B alias returned HTTP 503 before tools, and its receipt went to the CantorServe troubleshooting chat. The approved 2B fallback received six HTTP 200 responses. It returned a complete native header read and made four literal proposals that failed exact matching. It reached the run deadline without selecting a line range, applying an edit, or running a build.
 
 Both independent C++ builds again exited 1 at compilation, with zero Catch cases and zero assertions executed. All 200 fixture files stayed exact. The browser restored all 68 articles, and the pre-reload and post-reload archives matched byte for byte. [Live C++ provider, edit and grading receipt](evidence/cantorserve-live-cpp-observed-line-20261201.json).
+
+### Explicit line retry after a literal mismatch
+
+The backend can include a ready-to-review `observed_lines` proposal in the next Chat Completions tool result. It does so when a failed literal matches one whole-line interval in a complete native read already delivered to the model. It preserves any trailing line break omitted from the old literal and requires a fresh model request and controller approval for the edit.
+
+The scripted REST test reproduced the historical Bank Account whitespace mismatch. The model received no suggestion before the read reached it, then submitted the exact suggested range and replacement after the read. One approval gated the resulting edit, and all saved mismatch and read records remained byte-exact. The previous scripted cases and the native file host contract also passed. [Native and scripted qualification](evidence/cantorserve-native-literal-range-feedback-20261201.json).

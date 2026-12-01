@@ -1,0 +1,129 @@
+{
+  "date": "2026-12-01",
+  "parent": "c560a3ff541b7007673bad3c911fe2b6dc1aa8b0",
+  "priorLiveEvidence": "doc/evidence/cantorserve-live-cpp-observed-line-20261201.json",
+  "change": {
+    "target": "fresh native generic Chat Completions coding roots already eligible for observed_lines",
+    "projection": "native_edit_feedback.suggested_arguments on the matching tool result in the next authenticated model request",
+    "candidate": "Only a unique full-line interval from the same complete read that reached both model requests. Compare horizontal ASCII space/tab runs, preserve all interior terminators, and carry the original omitted LF or CRLF into the bounded replacement.",
+    "requiresNewToolCallAndControllerApproval": true,
+    "persistedDiagnosticsUntouched": true,
+    "sourceHashes": {
+      "Native/include/agentflow/agent_worker_coding_context.hpp": "045f95ddee9d9351b2871342a5b029f80d98cfdfea92e9895fe3470b83241c9a",
+      "Native/src/agent_worker_coding_context.cpp": "595d1d09942cd7d28fa813d67a8be9ed2c3753ff663cf5d444e6a49840419fa0",
+      "Native/tests/agent_worker_coding_server_contract.mjs": "0d9c70c30bcaa22feaaac5239827c1360c97f91038c364aa0a3428ce5ffb1928"
+    },
+    "historicalAnchors": [
+      {
+        "seq": 2080,
+        "oldBytes": 182,
+        "newBytes": 454,
+        "oldNewline": false,
+        "newNewline": false,
+        "oldNumLines": 9,
+        "possibleExactStructure": [
+          [
+            1,
+            9
+          ]
+        ]
+      },
+      {
+        "seq": 2120,
+        "oldBytes": 179,
+        "newBytes": 456,
+        "oldNewline": false,
+        "newNewline": false,
+        "oldNumLines": 9,
+        "possibleExactStructure": [
+          [
+            1,
+            9
+          ]
+        ]
+      },
+      {
+        "seq": 2140,
+        "oldBytes": 44,
+        "newBytes": 273,
+        "oldNewline": false,
+        "newNewline": false,
+        "oldNumLines": 1,
+        "possibleExactStructure": [
+          [
+            5,
+            5
+          ]
+        ]
+      },
+      {
+        "seq": 2160,
+        "oldBytes": 44,
+        "newBytes": 273,
+        "oldNewline": false,
+        "newNewline": false,
+        "oldNumLines": 1,
+        "possibleExactStructure": [
+          [
+            5,
+            5
+          ]
+        ]
+      }
+    ]
+  },
+  "before": {
+    "sha256": "ab7f7b87355234d148ccf86b42cddfdf099b934214d3cead3582c0a2871e2a05",
+    "scriptedExit": 1,
+    "earlierScenariosPassed": 3,
+    "missingNewFeedbackAssertion": true,
+    "inputClosure": {
+      "unchanged": true,
+      "filesBefore": 36906,
+      "filesAfter": 36906,
+      "differences": []
+    }
+  },
+  "after": {
+    "sha256": "e7582b6c16b01742b730480936e44240126edfd52d4c646c096dfb52888ad7c9",
+    "buildExit": 0,
+    "buildInputClosure": {
+      "unchanged": true,
+      "filesBefore": 36906,
+      "filesAfter": 36906,
+      "differences": []
+    },
+    "qualificationClosure": {
+      "unchanged": true,
+      "filesBefore": 36906,
+      "filesAfter": 36906,
+      "differences": []
+    },
+    "focusedNative": {
+      "name": "native_agent_file_tool_host_contract",
+      "exit": 0
+    },
+    "scriptedRest": {
+      "name": "native_agent_worker_coding_server_contract",
+      "exit": 0,
+      "passedScenarios": 4,
+      "beforeCompleteReadHint": false,
+      "ambiguousHint": false,
+      "retainedExactLF": true,
+      "explicitRetryApprovals": 1,
+      "appliedEffects": 1,
+      "exactRawMismatchAndReadRecords": true
+    }
+  },
+  "proof": {
+    "visibleOwnedWindows": 0,
+    "trackedFixtureSha256": "0d9c70c30bcaa22feaaac5239827c1360c97f91038c364aa0a3428ce5ffb1928",
+    "hiddenOverlaySha256": "67994dbbe1e2029d5bfbae884c27cff1765a5e0cb4433ec933041f460e2b899f",
+    "logs": {
+      "red-rest": ".agentflow/literal-range-feedback-1796152552773-red-rest.log",
+      "build": ".agentflow/literal-range-feedback-1796152552773-build.log",
+      "ctest": ".agentflow/literal-range-feedback-1796152552773-ctest.log",
+      "green-rest": ".agentflow/literal-range-feedback-1796152552773-green-rest.log"
+    }
+  }
+}

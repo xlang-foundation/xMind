@@ -1,16 +1,93 @@
 #include "agentflow/agent_worker_coding_context.hpp"
 #include "agentflow/agent_model_values.hpp"
+#include "agentflow/edit_executor.hpp"
 #include "agentflow/patch_tool.hpp"
 #include "agentflow/persistence_service.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
+#include <iterator>
 #include <set>
 
 namespace agentflow {
 namespace {
 using Json=nlohmann::json;
 constexpr std::size_t max_observed_reads=16;
+constexpr std::size_t max_recovery_anchor_bytes=4096;
+constexpr std::size_t max_recovery_replacement_json_bytes=2048;
+constexpr std::size_t max_recovery_addition_bytes=4096;
 constexpr std::string_view folder_description=" Optional folder_id selects a registered workspace folder; without it, the primary folder is used.";
+
+auto active_user_window(const ModelRequest& request){
+    const auto user=std::find_if(request.messages.rbegin(),request.messages.rend(),
+        [](const auto& message){return message.role==MessageRole::user;});
+    return user==request.messages.rend()?request.messages.end():user.base();
+}
+
+const ModelToolCall* matching_tool_call(const ModelMessage* assistant,const ModelMessage& result,std::string_view name){
+    if(!assistant||assistant->role!=MessageRole::assistant||assistant->provider_items_json!="[]"||!assistant->refusal.empty()||
+       result.role!=MessageRole::tool||result.provider_items_json!="[]"||!result.refusal.empty()||!result.tool_calls.empty())
+        return nullptr;
+    const auto call=std::find_if(assistant->tool_calls.begin(),assistant->tool_calls.end(),[&](const auto& tool){
+        return tool.name==name&&tool.id==result.tool_call_id;
+    });
+    return call==assistant->tool_calls.end()?nullptr:&*call;
+}
+
+struct HorizontalLine {
+    std::string body;
+    std::string_view terminator;
+    std::size_t begin,end;
+};
+std::vector<HorizontalLine> horizontal_lines(std::string_view bytes){
+    std::vector<HorizontalLine> lines;
+    for(std::size_t offset=0;!bytes.empty();){
+        const auto newline=bytes.find('\n');
+        const auto length=newline==std::string_view::npos?bytes.size():newline+1;
+        const auto crlf=newline!=std::string_view::npos&&newline>0&&bytes[newline-1]=='\r';
+        const auto body=bytes.substr(0,crlf?newline-1:newline);
+        const auto terminator=newline==std::string_view::npos?std::string_view{}:bytes.substr(body.size(),crlf?2:1);
+        std::string normalized;
+        bool horizontal_run=false;
+        for(const auto byte:body){
+            const bool horizontal=byte==' '||byte=='\t';
+            if(!horizontal||!horizontal_run)normalized.push_back(horizontal?' ':byte);
+            horizontal_run=horizontal;
+        }
+        lines.push_back({std::move(normalized),terminator,offset,offset+length});
+        bytes.remove_prefix(length);
+        offset+=length;
+    }
+    return lines;
+}
+
+struct LiteralRecoveryRange {
+    std::size_t start,end;
+    std::string_view retained_terminator,selected_bytes;
+};
+std::optional<LiteralRecoveryRange> literal_recovery_range(std::string_view observed,std::string_view old_text){
+    if(old_text.empty()||old_text.size()>max_recovery_anchor_bytes||observed.find(old_text)!=std::string_view::npos)
+        return {};
+    const auto anchor=horizontal_lines(old_text),lines=horizontal_lines(observed);
+    if(anchor.size()>lines.size())return {};
+
+    std::optional<LiteralRecoveryRange> unique;
+    for(std::size_t first=0;first+anchor.size()<=lines.size();++first){
+        const auto exact_line=[](const HorizontalLine& a,const HorizontalLine& b){
+            return a.body==b.body&&a.terminator==b.terminator;
+        };
+        if(!std::equal(anchor.begin(),anchor.end()-1,lines.begin()+first,exact_line))continue;
+        const auto& last=lines[first+anchor.size()-1];
+        if(anchor.back().body!=last.body||(!anchor.back().terminator.empty()&&anchor.back().terminator!=last.terminator))
+            continue;
+        if(unique)return {};
+        const auto retained=anchor.back().terminator.empty()?last.terminator:std::string_view{};
+        const auto begin=lines[first].begin;
+        unique=LiteralRecoveryRange{first+1,first+anchor.size(),retained,observed.substr(begin,last.end-begin)};
+    }
+    if(unique&&unique->start==1&&unique->end==lines.size()&&observed.size()>edit_file_full_replacement_limit)
+        return {};
+    return unique;
+}
 
 bool includes_observed_read(const std::string& delivered,const std::string& original){
     if(delivered==original)return true;
@@ -100,6 +177,9 @@ AgentWorkerCodingContext::AgentWorkerCodingContext(PersistenceService& store,Age
     }
 }
 ModelRequest AgentWorkerCodingContext::prepare(std::stop_token cancel){
+    return prepare_request(cancel,nullptr);
+}
+ModelRequest AgentWorkerCodingContext::prepare_request(std::stop_token cancel,ModelRequest* read_window){
     {std::unique_lock lock(reads_.mutex_,std::try_to_lock);if(!lock.owns_lock())throw Conflict("Coding workspace is busy");reads_.check(cancel);
     if(remote_catalogue_invalidated_){
         if(!refresh_catalogue_)throw Conflict("Invalidated worker remote catalogue has no native discovery owner");
@@ -108,6 +188,7 @@ ModelRequest AgentWorkerCodingContext::prepare(std::stop_token cancel){
         tools_=std::move(next);remote_catalogue_invalidated_=false;
     }}
     auto request=reads_.prepare(cancel);
+    if(read_window)*read_window=request;
     request.tools=tools_;
     // Keep the native catalogue available to dispatch and approvals. Admission
     // rebuilds this same model view before matching the request bytes.
@@ -120,12 +201,15 @@ ModelRequest AgentWorkerCodingContext::prepare(std::stop_token cancel){
             else if(tool.name=="edit_file")project_observed_line_edit(tool);
         }
     }
+    if(reads_.policy_.observed_line_edits&&!request.canonical_window)project_literal_edit_recovery(request);
     for(const auto& note:joined_process_notes_)request.messages.push_back({MessageRole::system,note});
     return request;
 }
 void AgentWorkerCodingContext::admit(const std::string& attempt,const ModelRequest& request,std::stop_token cancel){
-    if(encode_agent_model_request(prepare(cancel))!=encode_agent_model_request(request))throw Conflict("Coding request changed backend history, guidance or catalogue");
-    auto read_request=request;read_request.messages.resize(read_request.messages.size()-joined_process_notes_.size());read_request.tools=reads_.policy_.tools;reads_.admit(attempt,read_request,cancel,&request);
+    ModelRequest read_request;
+    if(encode_agent_model_request(prepare_request(cancel,&read_request))!=encode_agent_model_request(request))
+        throw Conflict("Coding request changed backend history, guidance or catalogue");
+    reads_.admit(attempt,read_request,cancel,&request);
     if(reads_.policy_.observed_line_edits)bind_observed_edits(attempt,request);
 }
 AgentReadToolResult AgentWorkerCodingContext::invoke(const AgentWorkspaceInvocation& call,std::stop_token cancel){
@@ -153,38 +237,34 @@ AgentReadToolResult AgentWorkerCodingContext::invoke(const AgentWorkspaceInvocat
     observed_reads_.push_back({call.call_id,call.arguments_json,result.output_json,call.folder_id,value["path"].get<std::string>()});
     return result;
 }
-void AgentWorkerCodingContext::bind_observed_edits(const std::string& attempt,const ModelRequest& request){
-    std::lock_guard lock(reads_.mutex_);
-    if(reads_.admitted_attempt_!=attempt)throw Conflict("Observed line edits require the current admitted model attempt");
-    observed_edit_attempt_.clear();
-    delivered_edit_content_.clear();
-    if(request.canonical_window)return;
-
-    const auto latest_user=std::find_if(request.messages.rbegin(),request.messages.rend(),
-        [](const auto& message){return message.role==MessageRole::user;});
-    if(latest_user==request.messages.rend())return;
+AgentWorkerCodingContext::ObservedContent AgentWorkerCodingContext::observations_in(const ModelRequest& request)const{
+    ObservedContent content_by_file;
+    if(request.canonical_window)return content_by_file;
 
     const ModelMessage* assistant=nullptr;
-    for(auto current=latest_user.base();current!=request.messages.end();++current){
+    for(auto current=active_user_window(request);current!=request.messages.end();++current){
         if(current->role!=MessageRole::tool){
-            assistant=current->role==MessageRole::assistant&&current->provider_items_json=="[]"&&current->refusal.empty()
-                ?&*current:nullptr;
+            assistant=&*current;
             continue;
         }
-        if(!assistant||current->provider_items_json!="[]"||!current->refusal.empty()||!current->tool_calls.empty())continue;
-        const auto call=std::find_if(assistant->tool_calls.begin(),assistant->tool_calls.end(),[&](const auto& tool){
-            return tool.name=="read_file"&&tool.id==current->tool_call_id;
-        });
-        if(call==assistant->tool_calls.end())continue;
+        const auto* call=matching_tool_call(assistant,*current,"read_file");
+        if(!call)continue;
         const auto observed=std::find_if(observed_reads_.rbegin(),observed_reads_.rend(),[&](const auto& read){
             return read.call_id==call->id&&read.arguments_json==call->arguments_json&&
                 includes_observed_read(current->content,read.output_json);
         });
         if(observed==observed_reads_.rend())continue;
         auto content=Json::parse(observed->output_json).at("content").get<std::string>();
-        delivered_edit_content_.insert_or_assign(std::pair{observed->folder_id,observed->path},std::move(content));
+        content_by_file.insert_or_assign(ObservedFile{observed->folder_id,observed->path},std::move(content));
     }
-    observed_edit_attempt_=attempt;
+    return content_by_file;
+}
+void AgentWorkerCodingContext::bind_observed_edits(const std::string& attempt,const ModelRequest& request){
+    std::lock_guard lock(reads_.mutex_);
+    if(reads_.admitted_attempt_!=attempt)throw Conflict("Observed line edits require the current admitted model attempt");
+    observed_edit_attempt_.clear();
+    delivered_edit_content_=observations_in(request);
+    if(!request.canonical_window)observed_edit_attempt_=attempt;
 }
 std::optional<std::string> AgentWorkerCodingContext::observed_edit_content(const AgentFileToolInvocation& call)const{
     // The coding file invocation already holds reads_.mutex_.
@@ -198,10 +278,68 @@ std::optional<std::string> AgentWorkerCodingContext::observed_edit_content(const
     if(found==delivered_edit_content_.end())return {};
     return found->second;
 }
+void AgentWorkerCodingContext::remember_literal_edit_recovery(const AgentFileToolInvocation& call,const AgentFileToolResult& result){
+    literal_edit_recovery_.reset();
+    if(result.success)return;
+    const auto output=Json::parse(result.output_json,nullptr,false);
+    if(!output.is_object()||!output.contains("error")||!output["error"].is_object()||
+       !output["error"].contains("code")||output["error"]["code"]!="edit_literal_mismatch")
+        return;
+
+    const auto args=Json::parse(call.arguments_json,nullptr,false);
+    if(!args.is_object()||args.contains("observed_lines")||
+       !args.contains("old_text")||!args["old_text"].is_string()||
+       !args.contains("new_text")||!args["new_text"].is_string()||
+       (args.contains("expected_occurrences")&&args["expected_occurrences"]!=1))
+        return;
+    auto observed=observed_edit_content(call);
+    if(!observed)return;
+    const auto range=literal_recovery_range(*observed,args["old_text"].get_ref<const std::string&>());
+    if(!range)return;
+    auto replacement=args["new_text"].get<std::string>();
+    replacement+=range->retained_terminator;
+    if(replacement==range->selected_bytes||Json(replacement).dump().size()>max_recovery_replacement_json_bytes)
+        return;
+
+    const auto& path=args["path"].get_ref<const std::string&>();
+    Json suggested={{"path",path},{"observed_lines",{{"start",range->start},{"end",range->end}}},
+                    {"new_text",std::move(replacement)}};
+    if(args.contains("folder_id"))suggested["folder_id"]=call.folder_id;
+    auto feedback=Json{{"suggested_arguments",std::move(suggested)},
+        {"guidance","Review the suggested arguments before submitting a fresh edit_file call. The edit still requires controller approval."}}.dump();
+    if(feedback.size()+sizeof(",\"native_edit_feedback\":")>max_recovery_addition_bytes)return;
+    literal_edit_recovery_=LiteralEditRecovery{call.attempt_id,call.call_id,call.arguments_json,result.output_json,
+        {call.folder_id,path},std::move(*observed),std::move(feedback)};
+}
+void AgentWorkerCodingContext::project_literal_edit_recovery(ModelRequest& request){
+    std::lock_guard lock(reads_.mutex_);
+    if(!literal_edit_recovery_||literal_edit_recovery_->attempt_id!=reads_.admitted_attempt_)return;
+    const auto& recovery=*literal_edit_recovery_;
+    const auto active_end=std::make_reverse_iterator(active_user_window(request));
+    const auto assistant=std::find_if(request.messages.crbegin(),active_end,
+        [](const auto& message){return message.role!=MessageRole::tool;});
+    if(assistant==active_end||assistant->role!=MessageRole::assistant)return;
+
+    for(auto current=request.messages.begin()+(assistant.base()-request.messages.cbegin());current!=request.messages.end();++current){
+        if(current->tool_call_id!=recovery.call_id||current->content!=recovery.output_json)continue;
+        const auto* call=matching_tool_call(&*assistant,*current,"edit_file");
+        if(!call||call->arguments_json!=recovery.arguments_json)continue;
+        const auto current_observations=observations_in(request);
+        const auto source=current_observations.find(recovery.file);
+        if(source==current_observations.end()||source->second!=recovery.observed_content)return;
+        auto projected=Json::parse(current->content);
+        projected["native_edit_feedback"]=Json::parse(recovery.feedback_json);
+        current->content=projected.dump();
+        return;
+    }
+}
 AgentFileToolResult AgentWorkerCodingContext::invoke(const AgentFileToolInvocation& call,std::stop_token cancel){
     std::unique_lock lock(reads_.mutex_,std::try_to_lock);if(!lock.owns_lock())throw Conflict("Coding workspace is busy");
     reads_.check(cancel);if(call.attempt_id!=reads_.admitted_attempt_)throw Conflict("File call lacks its actually admitted guidance window");
-    return files_->invoke(call,cancel);
+    auto result=files_->invoke(call,cancel);
+    if(reads_.policy_.observed_line_edits&&call.tool_name=="edit_file")
+        remember_literal_edit_recovery(call,result);
+    return result;
 }
 AgentProcessToolResult AgentWorkerCodingContext::invoke(const AgentProcessToolInvocation& call,std::stop_token cancel){
     std::unique_lock lock(reads_.mutex_,std::try_to_lock);if(!lock.owns_lock())throw Conflict("Coding workspace is busy");

@@ -33,13 +33,25 @@ private:
     struct ObservedRead {
         std::string call_id,arguments_json,output_json,folder_id,path;
     };
+    using ObservedFile=std::pair<std::string,std::string>;
+    using ObservedContent=std::map<ObservedFile,std::string>;
+    struct LiteralEditRecovery {
+        std::string attempt_id,call_id,arguments_json,output_json;
+        ObservedFile file;
+        std::string observed_content,feedback_json;
+    };
+    ModelRequest prepare_request(std::stop_token,ModelRequest* read_window);
+    ObservedContent observations_in(const ModelRequest&)const;
     void bind_observed_edits(const std::string& attempt,const ModelRequest& request);
     std::optional<std::string> observed_edit_content(const AgentFileToolInvocation&)const;
+    void remember_literal_edit_recovery(const AgentFileToolInvocation&,const AgentFileToolResult&);
+    void project_literal_edit_recovery(ModelRequest&);
 
     AgentWorkerReadContext reads_;
     std::deque<ObservedRead> observed_reads_;
-    std::map<std::pair<std::string,std::string>,std::string> delivered_edit_content_;
+    ObservedContent delivered_edit_content_;
     std::string observed_edit_attempt_;
+    std::optional<LiteralEditRecovery> literal_edit_recovery_;
 
     std::vector<ModelToolDefinition> tools_;
     std::unique_ptr<AgentWorkerFileHost> files_;

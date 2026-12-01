@@ -34,6 +34,16 @@ const linePrompt='Update only the Account balance in observed-account.h with an 
 const readRequired={error:{code:'edit_read_required',message:'Read this file with read_file in the active turn. Use observed_lines from a complete read delivered in the current model request.'}};
 await writeFile(lineHeaderPath,beforeLines);
 
+const hintHeader='hint-account.h',hintHeaderPath=join(workspace,hintHeader);
+const hintBefore='#if !defined(BANK_ACCOUNT_H)\n#define BANK_ACCOUNT_H\n\nnamespace Bankaccount {\nclass Bankaccount {};  // class Bankaccount\n\n}  // namespace Bankaccount\n\n#endif  // BANK_ACCOUNT_H';
+const hintReplacement='class Bankaccount { public: int balance() const; };  // class Bankaccount';
+const hintAfter=hintBefore.replace('class Bankaccount {};  // class Bankaccount',hintReplacement);
+const unobservedHintEdit={path:hintHeader,old_text:hintBefore.replaceAll('  //','   //'),new_text:hintAfter};
+const rejectedHintEdit={path:hintHeader,old_text:'class Bankaccount {};   // class Bankaccount',new_text:hintReplacement};
+const hintArgs={path:hintHeader,observed_lines:{start:5,end:5},new_text:hintReplacement+'\n'};
+const hintPrompt='Use the native edit recovery hint to update the observed Bankaccount header.';
+await writeFile(hintHeaderPath,hintBefore);
+
 const call=(index,id,name,args)=>({index,id,type:'function',function:{name,arguments:JSON.stringify(args)}});
 const send=(response,id,model,delta,finish)=>{
  response.writeHead(200,{'content-type':'text/event-stream'});
@@ -41,6 +51,7 @@ const send=(response,id,model,delta,finish)=>{
 };
 let requests=0,editRequests=0,beforeEditRetry,deliveredEdit,failure,child,stdout='',stderr='',lastRemaining;
 let lineRequests=0,beforeLineRetry,deliveredLineRead,deliveredLineEdit,lastLineRemaining;
+let hintRequests=0,beforeHintRetry,deliveredHintEdit;
 const provider=createServer((request,response)=>{let input='';request.on('data',b=>input+=b);request.on('end',async()=>{try{
  assert.equal(request.headers.authorization,'Bearer '+key);assert(!input.includes(key));assert(!input.includes(privateMarker));const body=JSON.parse(input);assert.equal(body.model,'coding-server-fixture');assert.equal(body.stream,true);assert.match(body.messages[0].content,/CODING_SERVER_GUIDANCE/);assert.match(body.messages[0].content,/Do not repeat an identical diagnostic command/);
  if(body.messages.some(message=>message.role==='user'&&message.content===editPrompt)){
@@ -136,6 +147,50 @@ const provider=createServer((request,response)=>{let input='';request.on('data',
   deliveredLineEdit=toolResult('line-exact');
   assert.equal(JSON.parse(deliveredLineEdit).path,lineHeader);
   send(response,'coding-server-line-final',body.model,{role:'assistant',content:'Observed-line edit complete.'},'stop');
+  return;
+ }
+ if(body.messages.some(message=>message.role==='user'&&message.content===hintPrompt)){
+  const phase=++hintRequests;
+  assert(phase<=5,'Literal mismatch guidance must use exactly five model requests');
+  const note=/remaining_active_ms=(\d+); inspection_calls_completed=(\d+)/.exec(body.messages[0].content);
+  assert(note);
+  assert.equal(Number(note[2]),[0,0,1,1,1][phase-1]);
+  const toolResult=id=>body.messages.find(message=>message.role==='tool'&&message.tool_call_id===id)?.content;
+  const respondWithTool=(id,name,args)=>send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+  if(phase===1){
+   respondWithTool('hint-unobserved-mismatch','edit_file',unobservedHintEdit);
+   return;
+  }
+  assert.deepEqual(JSON.parse(toolResult('hint-unobserved-mismatch')),mismatch,'An edit without a delivered read must receive only the raw mismatch');
+  if(phase===2){
+   await beforeHintRetry();
+   respondWithTool('hint-read','read_file',{path:hintHeader});
+   return;
+  }
+  const read=JSON.parse(toolResult('hint-read'));
+  assert.equal(read.path,hintHeader);
+  assert.equal(read.content,hintBefore);
+  if(phase===3){
+   respondWithTool('hint-observed-mismatch','edit_file',rejectedHintEdit);
+   return;
+  }
+  if(phase===4){
+   await beforeHintRetry();
+   const {native_edit_feedback:feedback,...raw}=JSON.parse(toolResult('hint-observed-mismatch'));
+   assert.deepEqual(raw,mismatch);
+   assert.deepEqual(Object.keys(feedback).sort(),['guidance','suggested_arguments']);
+   assert.match(feedback.guidance,/controller approval/);
+   assert.deepEqual(feedback.suggested_arguments,hintArgs);
+   const failedCall=body.messages.flatMap(message=>message.tool_calls??[]).find(c=>c.id==='hint-observed-mismatch');
+   const failedArgs=JSON.parse(failedCall.function.arguments);
+   assert.deepEqual(failedArgs,rejectedHintEdit);
+   assert.equal(feedback.suggested_arguments.new_text,failedArgs.new_text+'\n');
+   respondWithTool('hint-range-retry','edit_file',feedback.suggested_arguments);
+   return;
+  }
+  deliveredHintEdit=toolResult('hint-range-retry');
+  assert.equal(JSON.parse(deliveredHintEdit).path,hintHeader);
+  send(response,'coding-server-hint-final',body.model,{role:'assistant',content:'Literal mismatch recovered.'},'stop');
   return;
  }
  assert.ok(++requests<=2);
@@ -285,6 +340,64 @@ try{
  assert.equal(savedResult('line-exact'),deliveredLineEdit);
  assert.equal(lineHistory.at(-1).data.content,'Observed-line edit complete.');
  console.log('Process-code REST applied one approved CRLF line-range edit from the retained read with model-only feedback, preserving all original reads and identical lines elsewhere.');
+
+ const hintSession=await client.createSession('Model-only literal mismatch guidance');
+ beforeHintRetry=async()=>{
+  const runs=await client.runs(hintSession.id);
+  assert.equal(runs.length,1);
+  assert.deepEqual(await client.operations(runs[0].id,hintSession.id),[]);
+  assert.deepEqual((await client.sessionPermissions(hintSession.id)).requests,[]);
+  assert.equal(await readFile(hintHeaderPath,'utf8'),hintBefore);
+ };
+ const hintRun=await client.run(hintSession.id,hintPrompt,'coding-server-fixture');
+ let hintApproval,hintStatus;
+ const hintDeadline=Date.now()+15000;
+ while(Date.now()<hintDeadline){
+  if(failure)throw failure;
+  hintStatus=await client.status(hintRun.id);
+  if(!['queued','running'].includes(hintStatus.state))break;
+  if(!hintApproval){
+   const pending=(await client.sessionPermissions(hintSession.id)).requests;
+   if(pending.length){
+    assert.equal(pending.length,1);
+    assert.equal(hintRequests,4,'Guidance can lead to approval only after the model explicitly retries');
+    const [proposal]=pending;
+    assert.equal(proposal.run_id,hintRun.id);
+    assert.equal(proposal.tool,'replace_file');
+    const plan=JSON.parse(proposal.arguments_json);
+    assert.equal(plan.path,hintHeader);
+    assert.equal(plan.before_content,hintBefore);
+    assert.equal(plan.after_content,hintAfter);
+    assert.equal(plan.replaced_occurrences,1);
+    assert.equal(await readFile(hintHeaderPath,'utf8'),hintBefore);
+    await client.replySessionPermission(hintSession.id,proposal.id,'allow');
+    hintApproval=proposal.id;
+   }
+  }
+  await delay(20);
+ }
+ if(failure)throw failure;
+ assert.equal(hintStatus?.state,'completed',JSON.stringify(hintStatus));
+ assert.equal(hintRequests,5);
+ assert(hintApproval);
+ assert.equal(await readFile(hintHeaderPath,'utf8'),hintAfter);
+ assert.equal(JSON.parse(deliveredHintEdit).operation_id,hintApproval);
+ const hintOperations=await client.operations(hintRun.id,hintSession.id);
+ assert.deepEqual(hintOperations.map(({id,state})=>({id,state})),[{id:hintApproval,state:'succeeded'}]);
+ const hintEvents=await client.events(hintRun.id,0);
+ const hintEffects=hintEvents.filter(event=>event.kind==='worker.file.effect_claimed').map(({data})=>({id:data.call_id,operation:data.operation_id}));
+ assert.deepEqual(hintEffects,[{id:'hint-range-retry',operation:hintApproval}]);
+ const hintHistory=await client.history(hintSession.id);
+ assert.equal(hintHistory.length,10);
+ for(const id of ['hint-unobserved-mismatch','hint-observed-mismatch']){
+  assert.deepEqual(JSON.parse(hintHistory.find(message=>message.data.tool_call_id===id).data.content),mismatch);
+ }
+ const savedHintCall=hintHistory.flatMap(message=>message.data.tool_calls??[]).find(tool=>tool.id==='hint-range-retry');
+ assert.equal(savedHintCall.name,'edit_file');
+ assert.deepEqual(JSON.parse(savedHintCall.arguments),hintArgs);
+ assert.equal(hintHistory.find(message=>message.data.tool_call_id==='hint-range-retry').data.content,deliveredHintEdit);
+ assert.equal(hintHistory.at(-1).data.content,'Literal mismatch recovered.');
+ console.log('Process-code REST suggested a unique range from a delivered native read and applied one explicit approved retry while preserving raw mismatches.');
 }finally{
  if(child&&child.exitCode===null){child.kill();await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Owned coding server exit unconfirmed')),5000);child.once('exit',()=>{clearTimeout(timer);resolve();});});}
  provider.closeAllConnections();await new Promise(resolve=>provider.close(resolve));
