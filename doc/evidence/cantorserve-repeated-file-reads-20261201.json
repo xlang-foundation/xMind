@@ -1,0 +1,242 @@
+{
+  "date": "2026-12-01",
+  "nativeRevision": "ab894474dfd618750ee89ed16adbe066668edf46",
+  "change": {
+    "policy": "native.repeated-file-reads.v1",
+    "scope": "Model-only active-turn projection of adjacent, identical, complete scoped native read_file pairs.",
+    "keep": "Latest exact call and result",
+    "excluded": [
+      "opaque provider messages",
+      "canonical windows",
+      "protected pairs",
+      "historical turns",
+      "changed arguments, bytes or scope",
+      "paged or clipped results"
+    ],
+    "liveReceipt": "agent.repository_scope.repeated_file_reads_omitted",
+    "sourceSha256": {
+      "Native/include/agentflow/agent_model_values.hpp": "028ac7e789da2bab9c2c1bb6b57412d9efb53726665de31713f2024859c8b908",
+      "Native/src/agent_model_values.cpp": "6d26e115d8efa9f2a7518bf3d91f00db75a3bf4d253b7a0925d840d6f087608b",
+      "Native/src/agent_worker_read_context.cpp": "d90690a9cb59ed15c174f177ce7d975b437f388873610870fd5f44e711b1cf53",
+      "Native/tests/model_listing_history_fixture.cpp": "f522888272ce2a46543b053f1de8f4be41011c85e5870ad298480f2ccb6d1455"
+    }
+  },
+  "validation": {
+    "fixture": "Native/tests/model_listing_history_fixture.cpp",
+    "fromRealShape": {
+      "archivedRequests": [
+        130,
+        149,
+        168,
+        187,
+        206,
+        225
+      ],
+      "archiveSha256": "f5e56e3e0eaaf889aea25b693d9b617088b6ba7bf52a587f53922b4ae745cf4e",
+      "measuredRawResultBytes": 4430
+    },
+    "regression": {
+      "pairs": 6,
+      "retained": 1,
+      "omitted": 5,
+      "exactSource": true,
+      "independentSecondProjection": true,
+      "protectedRemap": true
+    },
+    "initialBuildFailures": [
+      "C1128 on the enlarged test translation unit",
+      "C3493 in the relocated fixture before the explicit lambda capture"
+    ],
+    "applicationBuildExit": 0,
+    "clockExit": 0,
+    "rpcPeerExit": 0,
+    "syntheticRequests": 219,
+    "inputs": 36884,
+    "inputSetsAndHashesExact": true,
+    "visibleOwnedWindows": [],
+    "binarySha256": "e25e46325f1b52a838290d04480ea7b319563f42b22eff9c87455764c10d8aa4",
+    "proofRoot": ".agentflow/repeat-reads-1796136063390-verify"
+  },
+  "deployment": {
+    "runtimeManifestSha256": "da1b54d662ae2d335ebd2cc613804a4fba37952e07b2efd15673e641c3ff7337",
+    "rollbackManifestSha256": "e2af71d938c80d3008f41b2f730de84402f190cec92cbe81bd04f93e61652212",
+    "sdkRevision": "9c55df9409d4219805746a8392519de9c4335b65",
+    "stageFiles": 1710,
+    "managedFiles": [
+      1710,
+      1710
+    ],
+    "cppOwner": {
+      "pid": 109952,
+      "birth": "134406101754629175",
+      "health": "ok"
+    },
+    "vueOwner": {
+      "pid": 211536,
+      "birth": "134406101663654104",
+      "health": "ok"
+    },
+    "bothPriorArchivesExact": [
+      true,
+      true
+    ]
+  },
+  "browserReconnect": {
+    "observed": "Browser displayed the local runtime could not be reached after sequential owner handoffs; Retry did not restore the view.",
+    "cliOwnersHealthy": true,
+    "workingBenchmarkEntry": "Native xMind chat console",
+    "priorConsoleHistoryExact": true,
+    "stalePeerBindingHypothesis": true
+  },
+  "live": {
+    "session": "f189630058644102bc7767b8841b443c",
+    "root": "e0c0ca4e2ef6952a449d5a1c1915d5f3",
+    "model": "qwen3.5-2b-code-32k",
+    "channel": "Native xMind chat console",
+    "status": "failed",
+    "reason": "provider_failure",
+    "mode": "process-code",
+    "nativeConsoleExit": 1,
+    "http": [
+      {
+        "sequence": 252,
+        "request_id": "6f846bbd4820447da13cc6b6c44575e0",
+        "status": 200
+      },
+      {
+        "sequence": 272,
+        "request_id": "5c8284125cb14adf8450bb761eb090d4",
+        "status": 200
+      },
+      {
+        "sequence": 292,
+        "request_id": "8ac0d13c23284a0898980fce8ac713f3",
+        "status": 200
+      },
+      {
+        "sequence": 312,
+        "request_id": "765ce88f3b9d4d20969dc041d0bc355a",
+        "status": 200
+      },
+      {
+        "sequence": 332,
+        "request_id": "029ef785960d4ccaa8257b910e702148",
+        "status": 200
+      },
+      {
+        "sequence": 352,
+        "request_id": "6b215a1a4364420bac979ffb028af405",
+        "status": 200
+      },
+      {
+        "sequence": 372,
+        "request_id": "0b4f420ed475448ebcb677ab710bfda4",
+        "status": 200
+      },
+      {
+        "sequence": 392,
+        "request_id": "d49c9bf05b5541bea10a6059697a6ec3",
+        "status": 502
+      }
+    ],
+    "firstBodies": 7,
+    "projectionReceipts": [
+      {
+        "sequence": 331,
+        "attempt": "7c16ca162007cd151637cfe43ec3a8f0",
+        "omittedPairs": 1,
+        "http": {
+          "request_id": "029ef785960d4ccaa8257b910e702148",
+          "status": 200
+        }
+      },
+      {
+        "sequence": 351,
+        "attempt": "8d2e171f5d35be708c6a30b5929e479c",
+        "omittedPairs": 2,
+        "http": {
+          "request_id": "6b215a1a4364420bac979ffb028af405",
+          "status": 200
+        }
+      },
+      {
+        "sequence": 371,
+        "attempt": "a468351047052c9a694eaa40a92c77f9",
+        "omittedPairs": 3,
+        "http": {
+          "request_id": "0b4f420ed475448ebcb677ab710bfda4",
+          "status": 200
+        }
+      },
+      {
+        "sequence": 391,
+        "attempt": "e917f0057b372dacdf8b17f86315155f",
+        "omittedPairs": 4,
+        "http": {
+          "request_id": "d49c9bf05b5541bea10a6059697a6ec3",
+          "status": 502
+        }
+      }
+    ],
+    "toolCalls": 7,
+    "duplicateTestReadRequests": [
+      300,
+      320,
+      340,
+      360,
+      380
+    ],
+    "duplicateCompleteSameResults": [
+      304,
+      324,
+      344,
+      364,
+      384
+    ],
+    "duplicateResultsExact": true,
+    "workerRetired": true,
+    "operations": 0,
+    "originalTestsRun": 0,
+    "budget": {
+      "active_elapsed_ms": 570284,
+      "remaining_active_ms": 29716,
+      "segment_id": "26c03f2611cb7c7131160a67ea3f5c17"
+    },
+    "usageFrames": 7,
+    "usage": {
+      "prompt_tokens": 112202,
+      "completion_tokens": 698,
+      "total_tokens": 112900
+    },
+    "serviceRequestCorrelated": true,
+    "observedVisibleWindows": []
+  },
+  "preservation": {
+    "originalWorkspace": {
+      "settled": 71,
+      "exact": true,
+      "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e",
+      "archive": ".agentflow/repeat-reads-1796136063390-vue-final.json.gz"
+    },
+    "cppWorkspace": {
+      "settled": 3,
+      "priorExact": true,
+      "sha256": "11dd89200efa4e95f0d06a0abdd6d3c684b3f312e722b000451c4502b59f97e9",
+      "archive": ".agentflow/repeat-reads-1796136063390-cpp-final.json.gz"
+    },
+    "fixtures": {
+      "vue": {
+        "count": 707,
+        "changes": []
+      },
+      "cpp": {
+        "count": 200,
+        "changes": []
+      },
+      "python": {
+        "count": 126,
+        "changes": []
+      }
+    }
+  }
+}

@@ -141,3 +141,9 @@ The existing C++ folder was registered as its own primary workspace through the 
 | Second C++ turn on `qwen3.5-2b-code-32k` | Eleven HTTP 200 responses, eleven successful read-only calls, and zero operations. Six consecutive reads of the original test file had identical arguments and complete scoped results. Run deadline after 600.002 active seconds. Eleven supplied usage frames total 125,697 tokens. |
 
 The C++ turns share one conversation and each captured only the C++ primary folder. No implementation edit or original Catch or Vue test execution occurred. The three fixture inventories match their prior file sets and hashes. Both owners remain healthy, and 73 settled runs across the two profiles are preserved for inspection. [Workspace and live benchmark evidence](evidence/cantorserve-primary-workspace-20261201.json).
+
+## Active-turn repeated-read projection
+
+The same C++ conversation continued through native chat on `qwen3.5-2b-code-32k`. All seven successful tool calls were read-only. Five complete reads of `all-your-base/all_your_base_test.cpp` had equal arguments and result bytes. The admitted worker requests recorded one, two, three and four older pairs omitted from model context. The original receipts remain present. The model continued requesting the same file.
+
+Seven requests returned HTTP 200. The eighth returned HTTP 502, request `d49c9bf05b5541bea10a6059697a6ec3`, with 29.716 seconds of the root budget left. The run recorded zero implementation edits and zero original tests. Seven supplied usage frames total 112,900 tokens. The request ID was forwarded to the CantorServe investigation. The workspaces remained healthy, all fixture hashes matched, and 74 settled runs verified across both owners. [Native and live evidence](evidence/cantorserve-repeated-file-reads-20261201.json).

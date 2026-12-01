@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Repeated complete reads in model context — 2026-12-01
+
+Native `ab894474` retains the latest exact complete read when an active-turn group has adjacent identical calls and results. Existing protected, canonical, paged and historical messages keep their established behavior. The model receives a short instruction to use the retained result. The focused projection contract and the 219-request synthetic RPC peer passed with all 36,884 frozen inputs exact and zero visible owned windows.
+
+The development deployment preserved all 73 previously settled roots. Both runtime owners reported healthy. The browser’s saved view failed to reconnect after the handoff. The native chat console restored the exact existing C++ conversation and submitted one fresh follow-up. Actual request admissions recorded omission counts of one, two, three and four. The model repeated five identical test-file reads before CantorServe returned HTTP 502. Both profiles and all 74 settled roots verified after the run. [Native and live evidence](evidence/cantorserve-repeated-file-reads-20261201.json).
+
 ## Managed Create preserves execution policy — 2026-12-01
 
 A managed browser now gives a new workspace profile the authenticated current workspace’s execution mode and edit policy. The native startup lock keeps this default scoped to fresh profiles. The embedded-browser contract verified a fresh `process-code` profile, reuse of an existing read-only thread profile with its exact owner and policy, and graph and session restoration through handoff. The contract passed with all 36,883 frozen inputs exact and zero visible owned windows.
