@@ -19,6 +19,7 @@ struct AgentWorkerReadContext::Preview {
     RepeatedFileReadProjection repeated_reads;
     RecoveredLiteralEditProjection recovered_literal_edits;
     bool process_failure_feedback=false;
+    bool missing_path_feedback=false;
 };
 AgentWorkerReadContext::AgentWorkerReadContext(AgentRunJournal& journal,PersistenceService& store,AgentWorkerLeaseSpec lease,AgentReadToolOwnerContext owner,AgentWorkerReadRequestPolicy policy,std::stop_token cancel)
     :store_(store),lease_(std::move(lease)),owner_(std::move(owner)),policy_(std::move(policy)),owner_cancel_(cancel){
@@ -57,6 +58,8 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
         const bool bounded=bound_historical_file_reads(result.request,&projected,&result.repeated_reads,policy_.compact_process_tool.has_value());
         result.recovered_literal_edits=reference_recovered_literal_edits(result.request,recovered_literal_read_call_id_,&projected);
         if(policy_.native_process_failure_feedback)result.process_failure_feedback=add_native_process_failure_feedback(result.request,projected);
+        if(policy_.native_missing_path_feedback)result.missing_path_feedback=add_native_missing_path_feedback(
+            result.request,lease_.workspace_id,lease_.workspace_revision,projected);
         if(!projected.empty())result.request=reproject_checked_provider_history(*policy_.history_provider,result.request,projected);
         if(!projected.empty())result.replay=ProviderHistoryReplaySpec{*policy_.history_owner,{},history.source_binding,context_digest(serialize_provider_history_projection(*policy_.history_provider,result.request))};
         if(bounded||result.recovered_literal_edits)result.excerpt_source_binding=history.source_binding;
@@ -66,6 +69,8 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
         bound_historical_file_reads(result.request,nullptr,&result.repeated_reads,policy_.compact_process_tool.has_value());
         result.recovered_literal_edits=reference_recovered_literal_edits(result.request,recovered_literal_read_call_id_);
         if(policy_.native_process_failure_feedback)result.process_failure_feedback=add_native_process_failure_feedback(result.request);
+        if(policy_.native_missing_path_feedback)result.missing_path_feedback=add_native_missing_path_feedback(
+            result.request,lease_.workspace_id,lease_.workspace_revision);
     }
     check(cancel);return result;
 }
@@ -98,6 +103,7 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
         {"prior_omitted_pairs",candidate.recovered_literal_edits.prior_omitted_pairs},
         {"current_omitted_pairs",candidate.recovered_literal_edits.current_omitted_pairs}};
     if(candidate.process_failure_feedback)scope["process_failure_feedback"]=true;
+    if(candidate.missing_path_feedback)scope["missing_path_feedback"]=true;
     if(full_window&&full_window->recovery_read)scope["literal_edit_recovery_read"]=true;
     store_.append_event(lease_.owner_run_id,"agent.repository_scope",scope.dump()).get();check(cancel);contexts_=std::move(candidate.contexts);admitted_attempt_=attempt;prepared_budget_advisory_.clear();
 }

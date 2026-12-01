@@ -92,6 +92,17 @@ const directoryListingPolicy='native.repeated-directory-listings.v1';
 const directoryListingFinal='Directory and child inspection complete.';
 let directoryListingRequests=0,directoryListingTools;
 
+const missingPathPrompt='Use the directory contents to recover from an unavailable file and report the observed readme.';
+const missingPathCalls=[
+ ['missing-path-parent','list_files',{path:directoryListingRoot}],
+ ['missing-path-read','read_file',{path:directoryListingRoot+'/readmee.txt'}],
+ ['missing-path-observed','read_file',{path:directoryListingReadme}]
+];
+const missingPathRaw=JSON.stringify({error:{code:'file_error',
+ message:'The workspace read could not be completed. Check that the requested path exists and has the expected type and supported contents.'}});
+const missingPathFinal='The readme from the directory listing was read successfully.';
+let missingPathRequests=0,missingPathListing,missingPathObserved;
+
 const unittestPrompt='Run the complete original arithmetic unittest suite from its exercise directory.';
 const unittestWorkdir='unittest-exercise',unittestPath=join(workspace,unittestWorkdir);
 const unittestFiles={
@@ -604,6 +615,37 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
   return;
  }
+  if(latestUser===missingPathPrompt){
+   const phase=++missingPathRequests;
+   assert(phase<=4,'Recovering a missing file must use exactly three explicit calls');
+   const results=body.messages.filter(message=>message.role==='tool');
+   assert.deepEqual(results.map(message=>message.tool_call_id),missingPathCalls.slice(0,phase-1).map(([id])=>id));
+   if(phase===2){
+    missingPathListing=results[0].content;
+    const listing=JSON.parse(missingPathListing);
+    assert.equal(listing.truncated,false);
+    assert(listing.entries.some(entry=>entry.name==='readme.txt'&&entry.kind==='file'));
+    assert(!listing.entries.some(entry=>entry.name==='readmee.txt'));
+   }
+   if(phase===3){
+    const {native_missing_path_feedback:feedback,...original}=JSON.parse(results[1].content);
+    assert.deepEqual(original,JSON.parse(missingPathRaw));
+    assert.match(feedback?.guidance??'',/\blisting\b/i,'The model should use the complete parent listing to recover');
+    assert.equal(results[0].content,missingPathListing);
+   }
+   if(phase===4){
+    assert.equal(results[1].content,missingPathRaw,'A later successful read must leave the earlier raw error unannotated');
+    missingPathObserved=results[2].content;
+    const observed=JSON.parse(missingPathObserved);
+    assert.equal(observed.path,directoryListingReadme);
+    assert.equal(observed.content,directoryListingFixtures[0][1]);
+    send(response,'missing-path-final',body.model,{role:'assistant',content:missingPathFinal},'stop');
+    return;
+   }
+   const [id,name,args]=missingPathCalls[phase-1];
+   send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+   return;
+  }
  if(latestUser===unittestPrompt){
   const phase=++unittestRequests;
   assert(phase<=2,'The advertised unittest recipe must succeed without a prior failed command');
@@ -1145,6 +1187,31 @@ try{
   assert.equal(tool.data.content,directoryListingResults.get(id),'Both original listing results and intervening reads must remain byte-exact');
  }
  console.log('Process-code REST retained the newest complete listing and intervening read, while both raw listing results remained saved.');
+
+  const missingPathSession=await client.createSession('Recover a missing native path from a complete listing');
+  const missingPathEvents=await completeReadOnlyRun(client,missingPathSession,missingPathPrompt);
+  assert.equal(missingPathRequests,4);
+  assert.deepEqual(missingPathEvents.filter(event=>event.kind==='agent.repository_scope').map(event=>event.data.missing_path_feedback),
+   [undefined,undefined,true,undefined]);
+  assert.deepEqual(missingPathEvents.filter(event=>event.kind==='worker.read.dispatching').map(event=>event.data.call_id),
+   missingPathCalls.map(([id])=>id));
+  assert(!missingPathEvents.some(event=>event.kind.endsWith('.effect_claimed')));
+  const missingPathHistory=await client.history(missingPathSession.id);
+  assert.deepEqual(missingPathHistory.map(message=>message.role),['user','assistant','tool','assistant','tool','assistant','tool','assistant']);
+  assert.equal(missingPathHistory[0].data.content,missingPathPrompt);
+  assert.equal(missingPathHistory.at(-1).data.content,missingPathFinal);
+  const originalPathResults=[missingPathListing,missingPathRaw,missingPathObserved];
+  for(const [index,[id,name,args]] of missingPathCalls.entries()){
+   assert.deepEqual(missingPathHistory[1+2*index].data.tool_calls.map(item=>[item.id,item.name,item.arguments]),
+    [[id,name,JSON.stringify(args)]]);
+   const toolResult=missingPathHistory[2+2*index].data;
+   assert.equal(toolResult.tool_call_id,id);
+   assert.equal(toolResult.content,originalPathResults[index]);
+  }
+  assert.deepEqual(missingPathEvents.filter(event=>event.kind==='worker.read.returned').map(({data})=>
+   [data.call_id,data.success,data.output_binding]),missingPathCalls.map(([id],index)=>
+   [id,index!==1,createHash('sha256').update(originalPathResults[index]).digest('hex')]));
+  console.log('Process-code REST projected one missing-path hint, retained the exact native failure, and read the observed file only after an explicit call.');
 
  const unittestSession=await client.createSession('Advertised xlang3 unittest command');
  const unittestRun=await client.run(unittestSession.id,unittestPrompt,'coding-server-fixture');

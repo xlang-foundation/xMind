@@ -1,0 +1,170 @@
+{
+  "date": "2026-12-01",
+  "parent": "fc4f81d885027c0a0e7cf7a153495b1e77302fbf",
+  "scope": "Model-only recovery for a failed native read corroborated by a complete parent listing",
+  "motivation": {
+    "receipt": "doc/evidence/cantorserve-vue-two-turn-workspace-recovery-20261201.json",
+    "model": "qwen3.5-2b-code-32k",
+    "root": "7164ddae0a51587b487d78ab43939922",
+    "repeatedReads": 7,
+    "ordinaryFailureCode": "file_error",
+    "runAppliedEdits": 0
+  },
+  "sourceSha256": {
+    "Native/include/agentflow/agent_model_values.hpp": "3f1a595f2009e8438e53f84d5e7aae13d007aae0ffa139a34dfc1fb8106e52b6",
+    "Native/include/agentflow/agent_worker_read_context.hpp": "34d71b7768c43d6244cb5c830f543ebfe088bfce521f73e198459cb8e7031b83",
+    "Native/src/agent_model_values.cpp": "b45f5af388cc88078999fe99b961686d690335e1d8f484ec152db28667770e38",
+    "Native/src/agent_worker_coding_context.cpp": "03ec98d0debd2efa828fe227c5af971cf8ffe7bb58440183f7480ea500d5145c",
+    "Native/src/agent_worker_read_context.cpp": "72f33b44d518c3b0062951264485be15377a28706ff2011858b50def169eb6d7",
+    "Native/tests/agent_worker_coding_server_contract.mjs": "f567edcdd2a2c96e4fb383a5b8a6909a469c7f537d3b907b5a99dd6f8699d0f2",
+    "Native/tests/model_listing_history_fixture.cpp": "a7e3b59afb871d34bd1c118a969a78293089e71888134191e9c3673bc738f808"
+  },
+  "policy": {
+    "decision": "Use the latest complete parent observation from the same active turn, workspace, folder, and admission revision when the requested name was absent from that observation.",
+    "providerGate": "Ordinary uncounted native coding history with native read_file and list_files.",
+    "modelOnlyField": "native_missing_path_feedback",
+    "scopeEventField": "missing_path_feedback",
+    "maximumExtraEscapedBytes": 256,
+    "existingRecordedToolPayloadExact": true,
+    "automaticReadCount": 0,
+    "permissionEffects": 0
+  },
+  "red": {
+    "binarySha256": "e80a5686cae09d297a768d17d764075d20853629fb5edc98310a1175694b6f34",
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-01T23:43:08.6197796Z"
+    },
+    "observedFailure": "The controlled REST model received no recovery hint after listing the parent and explicitly reading the unlisted name.",
+    "frozenInputs": {
+      "unchanged": true,
+      "filesBefore": 36929,
+      "filesAfter": 36929,
+      "differences": []
+    },
+    "log": {
+      "path": ".agentflow/cantor-missing-read-red-1796168548586-red-rest.log",
+      "sha256": "58638c044208566bc34e06a383f4377d8a6fc53ba230e605d68993359cc6d015"
+    },
+    "windowObservation": {
+      "exit": 1,
+      "visibleOwnedWindowPids": [],
+      "descendants": 26,
+      "parentConsoleAllocated": false,
+      "record": {
+        "path": ".agentflow/cantor-missing-read-red-1796168548586-red-rest-processes.json",
+        "sha256": "467c94ab89d921fa3168cbd2e0b2e296ed76071579a112d9df1a56f3463e48ee"
+      }
+    }
+  },
+  "validation": {
+    "binarySha256": "1f55efaae2dacb0b15c37dd3d061372f1998436059a96d4193dcb43e2314df03",
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-01T23:48:05.1682603Z"
+    },
+    "registeredInventory": [
+      "native_agent_worker_model_deadline_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_coding_server_contract"
+    ],
+    "sourceClosureBeforeAndAfterBuild": {
+      "unchanged": true,
+      "filesBefore": 36929,
+      "filesAfter": 36929,
+      "differences": []
+    },
+    "exactClosureBeforeAndAfterTests": {
+      "unchanged": true,
+      "filesBefore": 36929,
+      "filesAfter": 36929,
+      "differences": []
+    },
+    "manifestBefore": {
+      "path": ".agentflow/cantor-missing-read-green-1796168548586-before.json.gz",
+      "sha256": "ee03f4c39a3030c37ccff362b7c2b7f053e190e296734ba69ecdb4c1c324034a"
+    },
+    "manifestAfter": {
+      "path": ".agentflow/cantor-missing-read-green-1796168548586-after.json.gz",
+      "sha256": "ee03f4c39a3030c37ccff362b7c2b7f053e190e296734ba69ecdb4c1c324034a"
+    },
+    "executed": {
+      "nativeDeadline": {
+        "status": "passed",
+        "log": {
+          "path": ".agentflow/cantor-missing-read-green-1796168548586-ctest.log",
+          "sha256": "69ae068a4396e706e37e105ada6fb2ffbab99007de14f67286f428d6f4af6188"
+        }
+      },
+      "nativeValuesAndClock": {
+        "status": "passed",
+        "phase": "clock",
+        "log": {
+          "path": ".agentflow/cantor-missing-read-green-1796168548586-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        }
+      },
+      "scriptedRest": {
+        "status": "passed",
+        "model": "controlled REST peer",
+        "nativeReadDispatches": 3,
+        "approvals": 0,
+        "effects": 0,
+        "durableCallAndResultBindingsExact": true,
+        "log": {
+          "path": ".agentflow/cantor-missing-read-green-1796168548586-green-rest.log",
+          "sha256": "aba26c09d4d1784dca84f051ec85ca6d7fafb96ef40b3cc9ec3e32423af8b2ef"
+        }
+      }
+    },
+    "windowless": {
+      "build": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 129,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-missing-read-green-1796168548586-build-processes.json",
+          "sha256": "4279ddf28c123d43474cc4115a551d3a5e81f197e786f36bab37d1da5f18d013"
+        }
+      },
+      "deadline": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 8,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-missing-read-green-1796168548586-ctest-processes.json",
+          "sha256": "1342eb9fbb2c9d1d21f2942d573b078c5cc3ca00c569a794471fd54af2782999"
+        }
+      },
+      "clockAndHistory": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 3,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-missing-read-green-1796168548586-executor-processes.json",
+          "sha256": "1387720761971f8854b7e8ddb7b0bf078e232cb6a602e5b85dd28eb3bac7daa1"
+        }
+      },
+      "scriptedRest": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 45,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-missing-read-green-1796168548586-green-rest-processes.json",
+          "sha256": "2bfcd5f2d41b8c6283cfabae8e97d0c909ccbbc40e6573497f85a7e91c568a34"
+        }
+      }
+    }
+  },
+  "qualification": {
+    "fullNativeSuite": false,
+    "liveInThisReceipt": false,
+    "deadlinePolicyChanges": false
+  }
+}

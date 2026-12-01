@@ -181,10 +181,100 @@ void repeated_file_read_projection_contract(){
     canonical.canonical_window=parse_responses_canonical_window(R"([{"id":"cmp_read_fixture","type":"compaction","encrypted_content":"fixture"}])");
     unchanged(canonical,"A canonical provider window must bypass repeated read projection",{0});
 }
+
+void missing_path_feedback_contract(){
+    using namespace agentflow;
+    using Json=nlohmann::json;
+    const auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
+    constexpr std::string_view workspace="vue-workspace";
+    constexpr std::string_view folder="vue-source-folder";
+    constexpr std::int64_t revision=3;
+    constexpr std::string_view feedback="native_missing_path_feedback";
+    const Json listing_arguments={{"path","packages/reactivity/src"},{"folder_id",folder}};
+    const Json read_arguments={{"path","packages/reactivity/src/toValue.ts"},{"folder_id",folder}};
+    const Json listing={{"entries",Json::array({Json{{"name","ref.ts"},{"kind","file"}},
+                                                Json{{"name","toValueOr.ts"},{"kind","file"}}})},
+                        {"truncated",false},{"workspace_id",workspace},{"folder_id",folder},{"workspace_revision",revision}};
+    const Json failure={{"error",{{"code","file_error"},{"message","The workspace read could not be completed."}}}};
+    const auto append=[](ModelRequest& request,const std::string& name,const std::string& id,const Json& args,const Json& result){
+        request.messages.push_back({MessageRole::assistant,"",{{id,name,args.dump()}}});
+        request.messages.push_back({MessageRole::tool,result.dump(),{},id});
+    };
+    auto source=ModelRequest{};
+    source.messages.push_back({MessageRole::user,"Find the reactivity primitive before editing."});
+    append(source,"list_files","complete-list",listing_arguments,listing);
+    append(source,"read_file","failed-read",read_arguments,failure);
+
+    auto projected=source;
+    const auto source_bytes=encode_agent_model_request(source);
+    require(add_native_missing_path_feedback(projected,workspace,revision),"A complete same-folder listing can guide the first failed read");
+    auto result=Json::parse(projected.messages.back().content);
+    const auto guidance=result.at(feedback).at("guidance").get<std::string>();
+    require(guidance.find("did not include the requested name")!=std::string::npos&&guidance.find("does not exist")==std::string::npos,
+            "Feedback must describe the prior observation without claiming current absence");
+    result.erase(feedback);
+    require(result==failure&&projected.messages.back().tool_call_id=="failed-read"&&projected.messages.size()==source.messages.size(),
+            "Feedback must keep the error, correlation and message grouping exact");
+    ChatProviderConfig config{"https://fixture.example.invalid/v1/chat/completions","cantorserve-contract"};
+    config.tools=Capability::supported;
+    const auto raw=serialize_chat_request(config,source),wire=serialize_chat_request(config,projected);
+    require(wire.size()>raw.size()&&wire.size()-raw.size()<=400,"Feedback must have a bounded escaped cost");
+    auto restored=projected;
+    restored.messages.back().content=result.dump();
+    require(encode_agent_model_request(restored)==source_bytes&&encode_agent_model_request(source)==source_bytes,
+            "Only the projected tool result may change");
+    const auto projected_bytes=encode_agent_model_request(projected);
+    require(!add_native_missing_path_feedback(projected,workspace,revision)&&encode_agent_model_request(projected)==projected_bytes,
+            "The same projected result must not receive duplicate feedback");
+
+    const auto unchanged=[&](ModelRequest candidate,const char* reason,const std::vector<std::size_t>& protected_indices={}){
+        const auto before=encode_agent_model_request(candidate);
+        require(!add_native_missing_path_feedback(candidate,workspace,revision,protected_indices)&&encode_agent_model_request(candidate)==before,reason);
+    };
+    unchanged(source,"Protected listing results cannot justify feedback",{2});
+    unchanged(source,"Protected read calls must keep their paired receipt exact",{3});
+    auto old_turn=source;
+    old_turn.messages.insert(old_turn.messages.begin()+3,{MessageRole::user,"Begin a new turn."});
+    unchanged(old_turn,"Feedback must not use a listing from an earlier turn");
+    auto routed_elsewhere=source;
+    auto other_read=read_arguments;
+    other_read["folder_id"]="elsewhere";
+    routed_elsewhere.messages[3].tool_calls.front().arguments_json=other_read.dump();
+    unchanged(routed_elsewhere,"A listing from another registered folder cannot establish an omission");
+    auto stale_listing=source;
+    auto stale_result=listing;
+    stale_result["workspace_revision"]=revision-1;
+    stale_listing.messages[2].content=stale_result.dump();
+    unchanged(stale_listing,"A listing from an earlier membership revision is not current evidence");
+    auto other_workspace=source;
+    auto other_listing=listing;
+    other_listing["workspace_id"]="elsewhere";
+    other_workspace.messages[2].content=other_listing.dump();
+    unchanged(other_workspace,"A listing from another workspace cannot justify read feedback");
+    for(const auto truncated:{false,true}){
+        auto newer=source;
+        auto changed=listing;
+        changed["truncated"]=truncated;
+        if(!truncated)changed["entries"].push_back({{"name","toValue.ts"},{"kind","file"}});
+        newer.messages.resize(3);
+        append(newer,"list_files","newer-list",listing_arguments,changed);
+        append(newer,"read_file","failed-read",read_arguments,failure);
+        unchanged(newer,"A newer positive or incomplete same-parent listing supersedes the earlier omission");
+    }
+    auto opaque=source;
+    opaque.messages[2].provider_items_json=R"([{"opaque":"provider result"}])";
+    unchanged(opaque,"Provider-specific listing data must remain opaque");
+    auto after_effect=source;
+    after_effect.messages.resize(3);
+    append(after_effect,"run_process","intervening-effect",Json::object(),Json{{"exit_code",0}});
+    append(after_effect,"read_file","failed-read",read_arguments,failure);
+    unchanged(after_effect,"An intervening process invalidates a listing as omission evidence");
+}
 }
 
 void contract(){
     repeated_file_read_projection_contract();
+    missing_path_feedback_contract();
     using namespace agentflow;using Json=nlohmann::json;
     const auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
     const auto append=[](ModelRequest& request,const std::string& name,const std::string& id,const Json& result){

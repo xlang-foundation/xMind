@@ -1,5 +1,6 @@
 #pragma once
 #include "agentflow/model_provider.hpp"
+#include <string_view>
 namespace agentflow {
 struct Message;
 // One shared history projection for the native loop and backend-owned windows.
@@ -21,6 +22,9 @@ struct RecoveredLiteralEditProjection {
 // The native coding owner supplies the call ID of a successful recovery read.
 RecoveredLiteralEditProjection reference_recovered_literal_edits(ModelRequest&,const std::string& recovery_read_call_id,
     std::vector<std::size_t>* protected_indices=nullptr);
+// Called only for backend-owned native read_file and list_files results.
+bool add_native_missing_path_feedback(ModelRequest&,std::string_view workspace_id,std::int64_t workspace_revision,
+                                      const std::vector<std::size_t>& protected_indices={});
 // Called only when the backend owns the native run_process binding.
 bool add_native_process_failure_feedback(ModelRequest&,const std::vector<std::size_t>& protected_indices={});
 std::string execution_budget_advisory(std::int64_t remaining_ms,std::size_t inspections);

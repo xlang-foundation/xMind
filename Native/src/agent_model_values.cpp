@@ -531,6 +531,77 @@ RecoveredLiteralEditProjection reference_recovered_literal_edits(ModelRequest& r
     reference_history_groups(request,omitted,note,protected_indices);
     return projection;
 }
+bool add_native_missing_path_feedback(ModelRequest& request,std::string_view workspace_id,std::int64_t workspace_revision,
+                                      const std::vector<std::size_t>& protected_indices){
+    if(request.canonical_window||workspace_id.empty()||workspace_revision<1||request.messages.size()<5)return false;
+    const auto& messages=request.messages;
+    const auto is_protected=[&](std::size_t index){
+        return std::find(protected_indices.begin(),protected_indices.end(),index)!=protected_indices.end();
+    };
+    const auto failed_index=messages.size()-1;
+    if(is_protected(failed_index-1)||is_protected(failed_index))return false;
+    const auto* failed=plain_tool_pair(messages[failed_index-1],messages.back(),"read_file",true);
+    if(!failed)return false;
+
+    const auto args=Json::parse(failed->arguments_json,nullptr,false);
+    if(!args.is_object()||!args.contains("path")||!args["path"].is_string()||
+       args.size()!=(args.contains("folder_id")?2:1))return false;
+    const auto selected_folder=[workspace_id](const Json& value)->std::string_view{
+        if(!value.contains("folder_id"))return workspace_id;
+        const auto& folder=value["folder_id"];
+        return folder.is_string()?std::string_view(folder.get_ref<const std::string&>()):std::string_view{};
+    };
+    const auto folder=selected_folder(args);
+    const auto& path=args["path"].get_ref<const std::string&>();
+    if(folder.empty()||path.empty()||path.front()=='/'||path.front()=='\\')return false;
+    const auto slash=path.find_last_of("/\\");
+    const auto parent=slash==std::string::npos?std::string("."):path.substr(0,slash);
+    const auto name=path.substr(slash==std::string::npos?0:slash+1);
+    if(name.empty()||name=="."||name=="..")return false;
+    auto failure=Json::parse(messages.back().content,nullptr,false);
+    if(!failure.is_object()||failure.size()!=1||!failure.contains("error"))return false;
+    const auto& error=failure["error"];
+    if(!error.is_object()||error.size()!=2||!error.contains("code")||error["code"]!="file_error"||
+       !error.contains("message")||!error["message"].is_string())return false;
+
+    const auto user=std::find_if(messages.rbegin(),messages.rend(),[](const auto& message){
+        return message.role==MessageRole::user;
+    });
+    if(user==messages.rend())return false;
+    const auto first=static_cast<std::size_t>(user.base()-messages.begin());
+    // Stop at an ambiguous or effectful turn. Only a listing still in the
+    // outgoing request can explain the latest failure.
+    for(auto end=failed_index-1;end>=first+2;end-=2){
+        if(is_protected(end-2)||is_protected(end-1))return false;
+        const auto& assistant=messages[end-2];
+        const auto& observation=messages[end-1];
+        if(const auto* read=plain_tool_pair(assistant,observation,"read_file",true)){
+            const auto earlier=Json::parse(read->arguments_json,nullptr,false);
+            if(!earlier.is_object())return false;
+            if(earlier.contains("path")&&earlier["path"]==path&&selected_folder(earlier)==folder&&
+               observation.content!=messages.back().content)return false;
+            continue;
+        }
+        const auto* listing=plain_tool_pair(assistant,observation,"list_files",true);
+        if(!listing)return false;
+        const auto query=Json::parse(listing->arguments_json,nullptr,false);
+        if(!query.is_object()||!query.contains("path")||!query["path"].is_string()||selected_folder(query).empty())return false;
+        if(query["path"]!=parent||selected_folder(query)!=folder)continue;
+        if(query.contains("folder_id")!=args.contains("folder_id")||
+           !scoped_directory_listing_key(listing->arguments_json,observation.content))return false;
+        const auto listed=Json::parse(observation.content);
+        if(listed["workspace_id"].get_ref<const std::string&>()!=workspace_id||listed["workspace_revision"]!=workspace_revision||
+           std::any_of(listed["entries"].begin(),listed["entries"].end(),[&](const auto& entry){return entry["name"]==name;}))
+            return false;
+        failure["native_missing_path_feedback"]={{"guidance",
+            "The latest complete listing did not include the requested name. Use an exact listed path or search for the symbol. Retry only if the workspace may have changed."}};
+        auto projected=failure.dump();
+        if(encoded_text_bytes(projected)>encoded_text_bytes(messages.back().content)+256)return false;
+        request.messages.back().content=std::move(projected);
+        return true;
+    }
+    return false;
+}
 bool add_native_process_failure_feedback(ModelRequest& request,const std::vector<std::size_t>& protected_indices){
     if(request.canonical_window)return false;
     const auto end=request.messages.size();

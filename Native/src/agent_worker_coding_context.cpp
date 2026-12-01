@@ -150,6 +150,8 @@ AgentWorkerReadRequestPolicy read_policy(AgentWorkerReadRequestPolicy policy,con
     // An uncounted planning session still projects an ordinary model window.
     policy.native_process_failure_feedback=!policy.context&&!callable_names.contains("run_process")&&
         std::any_of(policy.tools.begin(),policy.tools.end(),[](const auto& tool){return tool.name=="run_process";});
+    policy.native_missing_path_feedback=!policy.context&&names.contains("read_file")&&names.contains("list_files")&&
+        !callable_names.contains("read_file")&&!callable_names.contains("list_files");
     std::erase_if(policy.tools,[&](const auto& tool){return callable_names.contains(tool.name)||(!is_agent_read_tool(tool.name)&&!is_agent_guidance_tool(tool.name)&&!(policy.planning&&(tool.name=="plan_tasks"||tool.name=="revise_plan"||tool.name=="inspect_plan"))&&!(tool.name=="delegate_tasks"&&policy.delegation));});return policy;
 }
 }
