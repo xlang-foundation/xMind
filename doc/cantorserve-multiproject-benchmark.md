@@ -155,3 +155,7 @@ The same hidden development browser tab restored the C++ workspace, conversation
 ### Fresh Qwen3.8 27B request from the restored browser
 
 A fourth C++ turn in the same conversation requested `qwen3.8-27b-chat-32k` through the saved CantorServe REST profile. CantorServe owned node selection and loading. The request returned HTTP 503 after 2.604 active seconds. The run recorded zero tools, operations, original tests, or supplied usage frames. Reload restored the same transcript and failed selection. The earlier C++ turns stayed exact, and the request ID was shared with the server investigation. The C++ implementation and original Catch suite remain open. [REST attempt and preservation evidence](evidence/cantorserve-cpp-alias-after-reconnect-20261201.json).
+
+## Feedback after repeated complete reads
+
+The native worker now attaches feedback after the third consecutive identical complete read. A scripted model took a different read and finished while the raw results stayed exact. The same C++ benchmark browser restored all four prior runs after the qualified owner handoff. This checkpoint establishes the native and REST request behavior. [Focused validation](evidence/cantorserve-read-feedback-20261201.json).

@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Feedback after repeated complete file reads — 2026-12-01
+
+Native `a923bc70` adds guidance to the latest model-visible tool result after three consecutive identical complete reads. The native worker fixture continued with a different file and finished while preserving all four exact stored read results. Chat Completions serialization preserved the original tool call ID and the feedback. Both scoped native tests and the 219-request scripted REST peer passed with all 36,888 frozen inputs exact.
+
+The existing standalone C++ owner accepted the upgrade. The same browser restored the exact 1,416-character transcript and its previous failed 27B result. All four earlier C++ runs matched the pre-upgrade archive. [Validation and deployment evidence](evidence/cantorserve-read-feedback-20261201.json).
+
 ## Browser recovery after a workspace owner handoff — 2026-12-01
 
 Native `109e25a1` verifies a replacement owner on the same protected profile before renewing a stale browser session. The embedded contract reproduced HTTP 502 on the previous build, then verified that the new build still returns 502 while the peer is down, issues fresh cookies when a verified replacement is ready, and recovers exact saved history. The focused run passed with all 36,886 input files exact and no visible owned windows.

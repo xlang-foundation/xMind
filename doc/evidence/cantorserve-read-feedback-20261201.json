@@ -1,0 +1,91 @@
+{
+  "date": "2026-12-01",
+  "nativeRevision": "a923bc70ce6860f651166646fcc1592fb95e3f2e",
+  "sdkRevision": "9c55df9409d4219805746a8392519de9c4335b65",
+  "change": {
+    "threshold": 3,
+    "scope": "Latest group of consecutive native complete scoped file reads with identical arguments and observations in this user turn",
+    "modelOnlyToolField": "native_read_feedback",
+    "admissionEventField": "file_read_feedback_observations",
+    "toolCatalogueUnchanged": true,
+    "storedObservationsUnchanged": true
+  },
+  "motivation": {
+    "baselineRoot": "57966855ba5a4e7c8981ef8461c85360",
+    "followingRoot": "e0c0ca4e2ef6952a449d5a1c1915d5f3",
+    "exactDuplicateReads": [
+      6,
+      5
+    ],
+    "serializedBytesPerRead": 4430,
+    "projectionOmissions": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "operations": [
+      0,
+      0
+    ],
+    "priorEvidence": "doc/evidence/cantorserve-repeated-file-reads-20261201.json"
+  },
+  "validation": {
+    "nativeBuildExit": 0,
+    "nativeBinarySha256": "0996bf49d41e7135208dd3861e20907a0d64239bde9a204ea418a0f4ada18327",
+    "directCases": [
+      "native_agent_worker_model_deadline_contract",
+      "native_agent_read_tool_host_contract"
+    ],
+    "ctestExit": 0,
+    "fixture": {
+      "initialFeedbackAt": 3,
+      "modelRequests": 5,
+      "exactNativeDispatchedReads": 4,
+      "distinctFollowupRead": true,
+      "finalStatus": "completed",
+      "effects": 0
+    },
+    "projectionAndChatCompletionsSerialization": true,
+    "scriptedRestPeer": {
+      "requests": 219,
+      "exit": 0
+    },
+    "frozenFiles": 36888,
+    "inputSetsAndHashesExact": true,
+    "observedVisibleWindows": [],
+    "paidInference": false,
+    "raw": {
+      "ctest": ".agentflow/read-loop-1796138096971-verify-ctest.log",
+      "projection": ".agentflow/read-loop-1796138096971-verify-clock.log",
+      "loopback": ".agentflow/read-loop-1796138096971-verify-transport.log",
+      "inputComparison": ".agentflow/read-loop-1796138096971-verify-input-comparison.json"
+    }
+  },
+  "deployment": {
+    "workspace": "xmind-public-polyglot-cpp-20261201",
+    "previousOwner": {
+      "pid": 176780,
+      "birth": "134406114897997167"
+    },
+    "owner": {
+      "pid": 177156,
+      "birth": "134406121299096011"
+    },
+    "runtimeManifestSha256": "56d8afd765e9440bd6d93ef63f3759411ae98ea48f6efac21eb49189e70f9b96",
+    "stageFiles": 1710,
+    "managedFiles": 1710,
+    "browserHost": {
+      "pid": 6872,
+      "birth": "134406114273510768",
+      "nativeRevision": "109e25a187e3d1b252b7160a1ab6d5999f16fe9a"
+    },
+    "previousHistoryExact": true,
+    "renderedCharacters": 1416,
+    "cppEarlierSettled": 4,
+    "earlierCppArchive": ".agentflow/read-loop-1796138096971-cpp-after.json.gz",
+    "earlierCppArchiveSha256": "f730c70ac9b2f98bd016cd097160fd32a26bebf86d7fa6590104ffc450ccba1a",
+    "rootReplays": 0,
+    "observedVisibleWindows": []
+  }
+}
