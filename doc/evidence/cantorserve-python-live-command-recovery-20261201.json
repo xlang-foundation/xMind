@@ -1,0 +1,242 @@
+{
+  "date": "2026-12-01",
+  "correctedSource": "7d12693393500b506880fa2ce0986845386e0718",
+  "managedManifest": "b0ed2164d7080174d12ebf62a0a2e22e9e918f313d5c94809ce61649cfb75ff4",
+  "baseline": "doc/evidence/cantorserve-python-planning-recovery-20261201.json",
+  "workspace": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+  "root": "66ab0be5c4fb40208cfa2d1783c9e218",
+  "session": "353554cd57e848349e3b65587b0d99b0",
+  "backend": {
+    "owner": 159668,
+    "birth": "134406182689952283"
+  },
+  "provider": {
+    "route": "CantorServe REST Chat Completions",
+    "preferredAlias": "qwen3.8-27b-chat-32k",
+    "requestedAlias": "qwen3.5-2b-code-32k",
+    "nodeSelector": null,
+    "reason": "Prior approved fallback held constant to test the corrected runtime",
+    "permissionMode": "Default"
+  },
+  "prompt": "Run the complete original unittest suites for Transpose and Phone Number using the configured xlang3 profile. Start with Transpose, then run Phone Number from its exercise directory. Run each suite from its own directory. Keep all project files unchanged. Report each command’s actual exit code and the number of tests, failures, errors, and skips.",
+  "terminal": {
+    "state": "failed",
+    "reason": "deadline",
+    "activeMs": 600002
+  },
+  "actual": {
+    "requests": [
+      {
+        "seq": 773,
+        "request_id": "2b1b8ea701894f3caaa6dc504eea7ea1",
+        "status": 200
+      },
+      {
+        "seq": 799,
+        "request_id": "437ccffd77ba433bb8d08dcc5927a02f",
+        "status": 200
+      },
+      {
+        "seq": 844,
+        "request_id": "421cb96f66304c73a32c21507b1cd31e",
+        "status": 200
+      },
+      {
+        "seq": 887,
+        "request_id": "a5567ff138d34c45bf368c7bc18412cc",
+        "status": 200
+      },
+      {
+        "seq": 928,
+        "request_id": "6c20c8674cc74ff3b8eecf361618151d",
+        "status": 200
+      }
+    ],
+    "usage": {
+      "frames": 4,
+      "promptTokens": 78814,
+      "completionTokens": 542,
+      "totalTokens": 79356
+    },
+    "hints": [
+      {
+        "scopeSequence": 798,
+        "attemptId": "19bca9f777a693f7bf383b200ad54d75",
+        "precedingOperation": "73d9292a14019a19cb5da6aef84d8842",
+        "httpResponseSequence": 799,
+        "httpStatus": 200,
+        "providerRequestId": "437ccffd77ba433bb8d08dcc5927a02f"
+      },
+      {
+        "scopeSequence": 843,
+        "attemptId": "aee70a88aff3521adea51e56884302b2",
+        "precedingOperation": "649e31072d0a903144af93c28cfae03a",
+        "httpResponseSequence": 844,
+        "httpStatus": 200,
+        "providerRequestId": "421cb96f66304c73a32c21507b1cd31e"
+      }
+    ],
+    "operations": [
+      {
+        "id": "73d9292a14019a19cb5da6aef84d8842",
+        "tool": "run_process",
+        "state": "succeeded",
+        "path": null,
+        "workdir": ".",
+        "profile": "xlang3",
+        "args": [
+          "-B",
+          "-m",
+          "python",
+          "transpose/transpose_test.py"
+        ],
+        "resultKeys": [
+          "elapsed_ms",
+          "exit_code",
+          "independently_verified",
+          "job_id",
+          "operation_id",
+          "output_artifact",
+          "pid",
+          "process_tree_retired",
+          "profile_id",
+          "stderr",
+          "stdout",
+          "termination",
+          "truncated"
+        ],
+        "exitCode": 1
+      },
+      {
+        "id": "649e31072d0a903144af93c28cfae03a",
+        "tool": "run_process",
+        "state": "succeeded",
+        "path": null,
+        "workdir": ".",
+        "profile": "xlang3",
+        "args": [
+          "-B",
+          "-m",
+          "unittest",
+          "discover",
+          "transpose/transpose_test.py",
+          "-v"
+        ],
+        "resultKeys": [
+          "elapsed_ms",
+          "exit_code",
+          "independently_verified",
+          "job_id",
+          "operation_id",
+          "output_artifact",
+          "pid",
+          "process_tree_retired",
+          "profile_id",
+          "stderr",
+          "stdout",
+          "termination",
+          "truncated"
+        ],
+        "exitCode": 1
+      },
+      {
+        "id": "8dd518458d61bb40f7678dfd0368c7c8",
+        "tool": "run_process",
+        "state": "denied",
+        "path": null,
+        "workdir": ".",
+        "profile": "xlang3",
+        "args": [
+          "-B",
+          "python",
+          "transpose/transpose_test.py"
+        ],
+        "resultKeys": [],
+        "exitCode": null
+      }
+    ],
+    "exits": [
+      1,
+      1
+    ],
+    "errorSummaries": [
+      "No module named python",
+      "ImportError: Start directory is not importable: 'transpose/transpose_test.py'"
+    ],
+    "rawOutcomeAnnotated": false,
+    "operatorChoices": "Allowed the two distinct scoped xlang3 attempts to capture genuine error feedback; declined the invalid launcher request.",
+    "originalTestsExecutedByModel": 0
+  },
+  "independentGrades": {
+    "transpose": {
+      "ran": 12,
+      "passed": 1,
+      "failures": 11,
+      "errors": 0,
+      "skipped": 0,
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "visibleOwnedWindowPids": [],
+      "artifact": ".agentflow/primary-file-tools-1796140595826-python-grade-live-planning-recovery-confirmed-transpose.log",
+      "sha256": "98a8f305e72f802bb428f774bfbc5786ddfab5fb1e44718f7d91206de1a33067"
+    },
+    "phone-number": {
+      "ran": 21,
+      "passed": 3,
+      "failures": 10,
+      "errors": 8,
+      "skipped": 0,
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "visibleOwnedWindowPids": [],
+      "artifact": ".agentflow/primary-file-tools-1796140595826-python-grade-live-planning-recovery-confirmed-phone-number.log",
+      "sha256": "218840c1a67e63858719fc8b213267360ec22bd4836c905d6a0310c2e6c85540"
+    }
+  },
+  "files": {
+    "files": 126,
+    "expected": 126,
+    "differences": []
+  },
+  "worker": {
+    "pid": 54432,
+    "birth": "134406184195979020",
+    "retired": true,
+    "samples": 624,
+    "visibleOwnedWindowPids": [],
+    "liveInterpreterObservedInSamples": false
+  },
+  "preservation": {
+    "priorPythonRootsExact": true,
+    "previousArchive": {
+      "artifact": ".agentflow/live-planning-recovery-1796144799073-python-before.json.gz",
+      "sha256": "fddc61687ae309206e03a176f469acc59627366e1d64e000cb6bd7e12fcbd73b"
+    },
+    "newArchive": {
+      "artifact": ".agentflow/live-planning-recovery-1796144799073-python-final.json.gz",
+      "sha256": "dae1e3e4e33db9a0bc1adfee1e9828a2bc09657691905fcbaa8072c827926b0e"
+    },
+    "afterReload": {
+      "artifact": ".agentflow/live-planning-recovery-1796144799073-python-reload.json.gz",
+      "sha256": "dae1e3e4e33db9a0bc1adfee1e9828a2bc09657691905fcbaa8072c827926b0e"
+    },
+    "durableReloadExact": true,
+    "rendered": {
+      "exact": true,
+      "articles": 54,
+      "characters": 1296,
+      "olderPagesRestored": 1
+    },
+    "newInferenceOrEffectsOnReload": 0,
+    "olderOtherProfiles": {
+      "vue": {
+        "exact": true,
+        "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e"
+      },
+      "cpp": {
+        "exact": true,
+        "sha256": "2dcc05040fc97e456a7e3074c43251b75968fb66f9c53dcc752d894b7da71aa7"
+      }
+    }
+  }
+}
