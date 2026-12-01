@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Browser recovery after a workspace owner handoff — 2026-12-01
+
+Native `109e25a1` verifies a replacement owner on the same protected profile before renewing a stale browser session. The embedded contract reproduced HTTP 502 on the previous build, then verified that the new build still returns 502 while the peer is down, issues fresh cookies when a verified replacement is ready, and recovers exact saved history. The focused run passed with all 36,886 input files exact and no visible owned windows.
+
+The same hidden development browser tab restored the C++ workspace, conversation, CantorServe profile, model, Default permissions, and the exact 1,139-character transcript after a managed peer handoff. All 74 settled runs and the 707 Vue, 200 C++, and 126 Python fixture files matched their baselines. The recovery made zero inference requests. [Regression and browser evidence](evidence/cantorserve-browser-peer-reconnect-20261201.json).
+
 ## Repeated complete reads in model context — 2026-12-01
 
 Native `ab894474` retains the latest exact complete read when an active-turn group has adjacent identical calls and results. Existing protected, canonical, paged and historical messages keep their established behavior. The model receives a short instruction to use the retained result. The focused projection contract and the 219-request synthetic RPC peer passed with all 36,884 frozen inputs exact and zero visible owned windows.

@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-01",
+  "nativeRevision": "109e25a187e3d1b252b7160a1ab6d5999f16fe9a",
+  "sdkRevision": "9c55df9409d4219805746a8392519de9c4335b65",
+  "scope": "Native managed browser reconnect for an existing protected secondary workspace",
+  "validation": {
+    "case": "Native/tests/embedded_web_host_contract.mjs",
+    "initial": {
+      "revision": "ab894474dfd618750ee89ed16adbe066668edf46",
+      "unavailableBeforeReplacementHttp": 502,
+      "withVerifiedReplacementHttp": 502,
+      "exit": 1,
+      "log": ".agentflow/browser-reconnect-1796137546581-previous.log",
+      "logSha256": "2b3ec0e082149acc7449bb09cae9c29607384b1cb0ac001e4e0339d2669e3588",
+      "visibleOwnedWindows": []
+    },
+    "corrected": {
+      "unavailableBeforeReplacementHttp": 502,
+      "unchangedCookieWhileUnavailable": true,
+      "bootstrapHttp": 200,
+      "retiredCookieReadHttp": 401,
+      "selectionHttp": 200,
+      "freshCookies": true,
+      "peerHistoryExact": true,
+      "runsCreated": 0,
+      "survivingHostExact": true,
+      "managedHandoffGraphHistoryExact": true,
+      "exit": 0,
+      "log": ".agentflow/browser-reconnect-1796137546581-fixed.log",
+      "logSha256": "98fb90e6fbf12170f17eb3f9e0bf56154a8bd63ff8fa1fe3912c7d14d0aab925"
+    },
+    "build": {
+      "exit": 0,
+      "binarySha256": "53599fe1b4dce1f5be07f49dfe481874ef8b19e60560aa5b5fc3d9e72230a8d3",
+      "log": ".agentflow/browser-reconnect-1796137546581-build.log"
+    },
+    "frozenFiles": 36886,
+    "inputSetsAndHashesExact": true,
+    "visibleOwnedWindows": [],
+    "proofRoot": ".agentflow/browser-reconnect-1796137546581-fixed"
+  },
+  "liveBrowser": {
+    "origin": "http://127.0.0.1:49395/ui/",
+    "priorRetryDisplayedUnavailable": true,
+    "developmentHost": {
+      "pid": 6872,
+      "birth": "134406114273510768",
+      "verifiedSameDuringPeerHandoff": true
+    },
+    "cppPrevious": {
+      "pid": 109952,
+      "birth": "134406101754629175"
+    },
+    "cppReplacement": {
+      "pid": 176780,
+      "birth": "134406114897997167"
+    },
+    "workspace": "xmind-public-polyglot-cpp-20261201",
+    "session": "f189630058644102bc7767b8841b443c",
+    "provider": "CantorServe",
+    "model": "qwen3.5-2b-code-32k",
+    "permissions": "Default",
+    "sameTab": true,
+    "renderedHistory": {
+      "exact": true,
+      "articles": 39,
+      "characters": 1139
+    },
+    "settingsExact": true,
+    "cantorServeRequests": 0,
+    "replayedRoots": 0,
+    "visibleOwnedWindows": [],
+    "initialOwnerAudit": {
+      "reason": "The verification script compared the managed runtime directory key to the raw manifest file hash. The native handoff command exited zero. An independent check verified the same live owner by PID, creation time, exact image, and every managed runtime file. No second handoff ran.",
+      "firstAuditExit": 1,
+      "correctedAuditExit": 0
+    }
+  },
+  "preservation": {
+    "runtime": {
+      "manifestSha256": "625930bf41515ef92e3785ec7262ea49d4a6b97aa226692173d50794f3e9a151",
+      "rollbackManifestSha256": "da1b54d662ae2d335ebd2cc613804a4fba37952e07b2efd15673e641c3ff7337",
+      "stageFiles": 1710,
+      "managedFiles": [
+        1710,
+        1710
+      ]
+    },
+    "workspaces": {
+      "cpp": {
+        "settled": 3,
+        "exact": true,
+        "sha256": "11dd89200efa4e95f0d06a0abdd6d3c684b3f312e722b000451c4502b59f97e9",
+        "archive": ".agentflow/browser-reconnect-1796137546581-cpp-after.json.gz"
+      },
+      "vue": {
+        "settled": 71,
+        "exact": true,
+        "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e",
+        "archive": ".agentflow/browser-reconnect-1796137546581-vue-after.json.gz"
+      }
+    },
+    "fixtureFiles": {
+      "vue": {
+        "files": 707,
+        "expected": 707,
+        "differences": []
+      },
+      "cpp": {
+        "files": 200,
+        "expected": 200,
+        "differences": []
+      },
+      "python": {
+        "files": 126,
+        "expected": 126,
+        "differences": []
+      }
+    },
+    "installedRelease": "0.1.87 preserved"
+  },
+  "priorBenchmark": "doc/evidence/cantorserve-repeated-file-reads-20261201.json"
+}
