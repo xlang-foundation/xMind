@@ -41,14 +41,15 @@ void coding_workflow_contract(){
     const auto full=check(true,true,true);
     require(context_digest(full)=="a983be9c460430f3dcd1d622a87937e541d176ae2579d9c0cf2948087146dde6","Full workflow must preserve its original UTF-8 bytes");
 }
-enum class Outcome { request_timeout, root_clipped_timeout, input_limit, other_bad_request };
+constexpr auto fixture_root_timeout=20s;
+enum class Outcome { request_timeout, root_clipped_timeout, root_clipped_native_timeout, input_limit, other_bad_request };
 class FailingProvider final:public AgentModelGateway {
 public:
     FailingProvider(Outcome outcome,bool process_only):outcome_(outcome),process_only_(process_only){}
     std::atomic<unsigned> calls=0;
     std::atomic<bool> observed_restricted_workflow=false;
-    ModelCompletion complete(const ChatProviderConfig&,const ModelRequest& request,
-        ChatCompletionStream::Sink,std::stop_token)override{
+    ModelCompletion complete(const ChatProviderConfig& config,const ModelRequest& request,
+        ChatCompletionStream::Sink,std::stop_token cancel)override{
         ++calls;
         const auto system=std::find_if(request.messages.begin(),request.messages.end(),[](const auto& message){return message.role==MessageRole::system;});
         if(system!=request.messages.end()){
@@ -63,6 +64,12 @@ public:
                 instructions.find("search_files")==std::string::npos&&
                 instructions.find("apply_patch")==std::string::npos&&
                 instructions.find("edit_file")==std::string::npos;
+        }
+        if(outcome_==Outcome::root_clipped_native_timeout){
+            require(config.deadline>0ms&&config.deadline<=fixture_root_timeout&&!cancel.stop_requested(),
+                "A native header timeout must occur inside a live root-clipped request");
+            throw TransportTimeout("Synthetic native header timeout; private transport detail",
+                {TransportTimeoutSource::native_operation,TransportTimeoutPhase::response_headers});
         }
         if(outcome_==Outcome::request_timeout||outcome_==Outcome::root_clipped_timeout)
             throw TransportTimeout("Synthetic provider request deadline; private transport detail");
@@ -418,15 +425,17 @@ int main(int argc,char** argv){
             AgentSettings settings;
             settings.provider={"https://fixture.invalid/v1/chat/completions","deadline-fixture",Capability::supported,Capability::supported};
             settings.workspace=workspace.string();settings.approved_edits=true;
-            settings.a2a_enabled=false;settings.run_timeout=20s;
+            settings.a2a_enabled=false;settings.run_timeout=fixture_root_timeout;
             settings.process_profiles.push_back({"fixture-process",argv[3],1,{}});
             AgentDefinitionStore(store).apply("agents:\n  - id: deadline.fixture\n    mode: primary\n    placement: process\n    model_id: deadline-fixture\n    instructions: Observe the provider outcome.\n    tools: []\n  - id: process.fixture\n    mode: primary\n    placement: process\n    model_id: deadline-fixture\n    instructions: Observe the process-only provider outcome.\n    tools: [run_process]\n  - id: list.fixture\n    mode: primary\n    placement: process\n    model_id: deadline-fixture\n    instructions: Inspect the selected workspace root.\n    tools: [list_files]\n");
             const auto image=ForegroundProcess::bind_executable(argv[3]);
-            for(const auto outcome:{Outcome::request_timeout,Outcome::root_clipped_timeout,Outcome::input_limit,Outcome::other_bad_request}){
+            for(const auto outcome:{Outcome::request_timeout,Outcome::root_clipped_timeout,Outcome::root_clipped_native_timeout,
+                                   Outcome::input_limit,Outcome::other_bad_request}){
                 std::string label;
                 switch(outcome){
                 case Outcome::request_timeout:label="request-timeout";break;
                 case Outcome::root_clipped_timeout:label="root-clipped-timeout";break;
+                case Outcome::root_clipped_native_timeout:label="root-clipped-native-timeout";break;
                 case Outcome::input_limit:label="input-limit";break;
                 case Outcome::other_bad_request:label="other-bad-request";break;
                 }
@@ -463,7 +472,8 @@ int main(int argc,char** argv){
                 require(gateway->calls==1&&store.root_budget(root).get().model_calls_reserved==1,"Provider failure must not replay or refund its dispatched model call");
                 require(store.run_history(root).get().size()==1&&store.operations(root).get().empty(),"Provider failure must not fabricate an assistant answer or tool effect");
                 const auto cause=find("worker.model.uncertain");
-                const bool timed_out=outcome==Outcome::request_timeout||outcome==Outcome::root_clipped_timeout;
+                const bool native_timeout=outcome==Outcome::root_clipped_native_timeout;
+                const bool timed_out=outcome==Outcome::request_timeout||outcome==Outcome::root_clipped_timeout||native_timeout;
                 const auto reason=timed_out?"deadline":"provider_failure";
                 require(cause!=events.end()&&count("worker.model.uncertain")==1,"Backend must retain one worker interruption");
                 const auto interruption=Json::parse(cause->json);
@@ -474,14 +484,18 @@ int main(int argc,char** argv){
                 require(failed!=events.end()&&Json::parse(failed->json).at("reason")==reason,"Provider failure reason must survive supervision");
                 require(count("run.failed")==1,"Provider failure must terminalize once");
                 const auto request_timeout=find("worker.model.request_timeout");
-                if(outcome==Outcome::request_timeout){
-                    const Json exact={{"attempt_id",attempt},{"generation",generation}};
+                if(outcome==Outcome::request_timeout||native_timeout){
+                    Json exact={{"attempt_id",attempt},{"generation",generation}};
+                    if(native_timeout){
+                        exact["source"]="native_operation";
+                        exact["phase"]="response_headers";
+                    }
                     require(request_timeout!=events.end()&&count("worker.model.request_timeout")==1&&
                             cause->sequence<request_timeout->sequence&&request_timeout->sequence<failed->sequence&&
                             Json::parse(request_timeout->json)==exact,
-                            "Independent request timeout needs an exact typed receipt before terminalization");
+                            "Request timeout needs its exact attempt receipt before terminalization");
                 }else{
-                    require(request_timeout==events.end(),"Root-clipped and HTTP outcomes must not claim an independent request timeout");
+                    require(request_timeout==events.end(),"Untyped root-clipped and HTTP outcomes must not claim a request timeout");
                 }
                 const auto input_limit=find("worker.model.provider_error");
                 if(outcome==Outcome::input_limit){

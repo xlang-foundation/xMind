@@ -28,18 +28,30 @@ struct WipedHeaders {
     std::wstring value;
     ~WipedHeaders() {if(!value.empty()) SecureZeroMemory(value.data(),value.size()*sizeof(wchar_t));}
 };
+TransportTimeoutPhase wait_phase(DWORD callback_status){
+    switch(callback_status){
+    case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:return TransportTimeoutPhase::request_send;
+    case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:return TransportTimeoutPhase::response_headers;
+    case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
+    case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:return TransportTimeoutPhase::response_body;
+    default:return TransportTimeoutPhase::unspecified;
+    }
+}
 struct State {
     std::mutex mutex;
     std::condition_variable_any changed;
     DWORD status=0,error=0,size=0;
-    bool closed=false;
+    bool closed=false,request_sent=false;
     void prepare() {std::lock_guard lock(mutex);status=0;size=0;}
     DWORD wait(DWORD expected,Clock::time_point deadline,std::stop_token cancel) {
         std::unique_lock lock(mutex);
         const auto ready=changed.wait_until(lock,cancel,deadline,[&]{return status==expected || error!=0;});
         if(cancel.stop_requested()) throw TransportCancelled("Provider request cancelled");
-        if(!ready) throw TransportTimeout("Provider request deadline exceeded");
-        if(error==ERROR_WINHTTP_TIMEOUT) throw TransportTimeout("Provider request timed out");
+        // WinHTTP can send the request while SENDREQUEST_COMPLETE is still pending.
+        const auto phase=expected==WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE&&request_sent
+            ? TransportTimeoutPhase::response_headers : wait_phase(expected);
+        if(!ready) throw TransportTimeout("Provider request deadline exceeded",{TransportTimeoutSource::deadline,phase});
+        if(error==ERROR_WINHTTP_TIMEOUT) throw TransportTimeout("Provider request timed out",{TransportTimeoutSource::native_operation,phase});
         if(error) throw TransportError("Native provider request failed (code "+std::to_string(error)+")");
         return size;
     }
@@ -50,6 +62,7 @@ void CALLBACK callback(HINTERNET,DWORD_PTR context,DWORD status,LPVOID info,DWOR
     {
         std::lock_guard lock(state.mutex);
         if(status==WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING) state.closed=true;
+        else if(status==WINHTTP_CALLBACK_STATUS_REQUEST_SENT) state.request_sent=true;
         else if(status==WINHTTP_CALLBACK_STATUS_REQUEST_ERROR && length>=sizeof(WINHTTP_ASYNC_RESULT))
             state.error=static_cast<WINHTTP_ASYNC_RESULT*>(info)->dwError;
         else if(status==WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE || status==WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE ||
@@ -75,8 +88,12 @@ struct RequestHandle {
         // HANDLE_CLOSING is the final callback; state/buffers can now be released.
     }
 };
-void checked(BOOL ok) {
-    if(!ok) throw TransportError("Native HTTP operation failed (code "+std::to_string(GetLastError())+")");
+void checked(BOOL ok,TransportTimeoutPhase phase=TransportTimeoutPhase::unspecified) {
+    if(ok)return;
+    const auto error=GetLastError();
+    if(error==ERROR_WINHTTP_TIMEOUT&&phase!=TransportTimeoutPhase::unspecified)
+        throw TransportTimeout("Provider request timed out",{TransportTimeoutSource::native_operation,phase});
+    throw TransportError("Native HTTP operation failed (code "+std::to_string(error)+")");
 }
 std::wstring wide(const std::string& text) {
     if(text.empty()) return {};
@@ -230,7 +247,7 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
     DWORD logon=WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH;checked(WinHttpSetOption(raw.value,WINHTTP_OPTION_AUTOLOGON_POLICY,&logon,sizeof(logon)));
     DWORD_PTR context=reinterpret_cast<DWORD_PTR>(&state);
     checked(WinHttpSetOption(raw.value,WINHTTP_OPTION_CONTEXT_VALUE,&context,sizeof(context)));
-    if(WinHttpSetStatusCallback(raw.value,callback,WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS|WINHTTP_CALLBACK_FLAG_HANDLES,0)==WINHTTP_INVALID_STATUS_CALLBACK)
+    if(WinHttpSetStatusCallback(raw.value,callback,WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS|WINHTTP_CALLBACK_FLAG_HANDLES|WINHTTP_CALLBACK_FLAG_SEND_REQUEST,0)==WINHTTP_INVALID_STATUS_CALLBACK)
         throw TransportError("Cannot register native HTTP callback");
     RequestHandle request{raw.release(),state};
     state.prepare();
@@ -245,9 +262,9 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
         input.on_sending();
     }
     checked(WinHttpSendRequest(request.value,headers.value.c_str(),static_cast<DWORD>(headers.value.size()),
-        body.empty()?WINHTTP_NO_REQUEST_DATA:const_cast<char*>(body.data()),static_cast<DWORD>(body.size()),static_cast<DWORD>(body.size()),context));
+        body.empty()?WINHTTP_NO_REQUEST_DATA:const_cast<char*>(body.data()),static_cast<DWORD>(body.size()),static_cast<DWORD>(body.size()),context),TransportTimeoutPhase::request_send);
     state.wait(WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE,deadline,cancel);
-    state.prepare();checked(WinHttpReceiveResponse(request.value,nullptr));state.wait(WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE,deadline,cancel);
+    state.prepare();checked(WinHttpReceiveResponse(request.value,nullptr),TransportTimeoutPhase::response_headers);state.wait(WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE,deadline,cancel);
     DWORD status=0,size=sizeof(status);
     checked(WinHttpQueryHeaders(request.value,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,WINHTTP_HEADER_NAME_BY_INDEX,&status,&size,WINHTTP_NO_HEADER_INDEX));
     if(!mcp&&!formMode&&input.observe_provider_request)if(const auto id=provider_request_id(request.value,bearer))input.observe_provider_request(static_cast<int>(status),*id);
@@ -334,10 +351,10 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
     std::size_t received=0;
     for(;;) {
         if(cancel.stop_requested()) throw TransportCancelled("Provider request cancelled");
-        state.prepare();checked(WinHttpQueryDataAvailable(request.value,nullptr));
+        state.prepare();checked(WinHttpQueryDataAvailable(request.value,nullptr),TransportTimeoutPhase::response_body);
         const auto available=state.wait(WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE,deadline,cancel);if(!available) break;
         if(mcp && status==202)throw TransportError("MCP notification acknowledgement must have an empty body");
-        state.prepare();checked(WinHttpReadData(request.value,buffer.data(),static_cast<DWORD>(std::min<std::size_t>(available,buffer.size())),nullptr));
+        state.prepare();checked(WinHttpReadData(request.value,buffer.data(),static_cast<DWORD>(std::min<std::size_t>(available,buffer.size())),nullptr),TransportTimeoutPhase::response_body);
         const auto read=state.wait(WINHTTP_CALLBACK_STATUS_READ_COMPLETE,deadline,cancel);if(!read) break;
         if(read>buffer.size() || read>limit-received) throw TransportError("Provider response exceeds configured limit");
         received+=read;consume(std::string_view(buffer.data(),read));

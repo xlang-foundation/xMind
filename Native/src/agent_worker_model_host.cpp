@@ -64,7 +64,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         !store_.dynamic_plan_for_owner(lease_.owner_run_id).get();
     const auto bytes=request_bytes(selected,request);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(bytes)};check();store_.claim_agent_worker_model(claim).get();
     ModelCompletion response;const auto started=std::chrono::steady_clock::now();std::optional<std::int64_t> first_token;
-    bool independent_request_deadline=false;
+    std::optional<bool> independent_request_deadline;
     try{
         check();
         if(policy_.admit_context)policy_.admit_context(attempt,request,linked.get_token());
@@ -73,18 +73,25 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         if(remaining.count()<1)throw TransportTimeout("Worker model root deadline elapsed");
         selected.deadline=std::min(selected.deadline,remaining);
         selected.idle_timeout=std::min(selected.idle_timeout,selected.deadline);
-        // Only a gateway timeout under a strictly earlier request cap can
-        // distinguish the request from the root deadline.
+        // A generic gateway timeout needs a strictly earlier request deadline.
+        // A typed WinHTTP operation timeout can also arrive under a root-clipped cap.
         independent_request_deadline=selected.deadline<remaining;
         response=gateway_->complete(selected,request,[&](const ModelEvent& event){check();if(!first_token&&(event.kind=="model.text"||event.kind=="model.refusal"||event.kind=="model.tool_delta"||event.kind=="model.reasoning"))first_token=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();store_.record_agent_worker_model_event(claim,event.kind,event.json).get();sink(event);},linked.get_token());
         validate_model_recovery_read(request,response);
     }catch(...){const auto failure=std::current_exception();AgentWorkerModelFailure code=AgentWorkerModelFailure::dispatch_error;
+        std::optional<TransportTimeoutDetails> timeout;
         try{std::rethrow_exception(failure);}
         catch(const TransportCancelled&){code=std::chrono::steady_clock::now()>=deadline_?AgentWorkerModelFailure::deadline:AgentWorkerModelFailure::cancelled;}
         catch(const AgentWorkerAuthorityCancelled&){code=AgentWorkerModelFailure::cancelled;}
-        catch(const TransportTimeout&){
-            code=independent_request_deadline&&!linked.stop_requested()&&std::chrono::steady_clock::now()<deadline_
-                ?AgentWorkerModelFailure::provider_request_timeout:AgentWorkerModelFailure::deadline;
+        catch(const TransportTimeout& error){
+            const bool native_operation=error.details.source==TransportTimeoutSource::native_operation;
+            code=AgentWorkerModelFailure::deadline;
+            if(independent_request_deadline&&(*independent_request_deadline||native_operation)&&
+                !linked.stop_requested()&&std::chrono::steady_clock::now()<deadline_){
+                code=AgentWorkerModelFailure::provider_request_timeout;
+                if(error.details.source!=TransportTimeoutSource::unspecified&&error.details.phase!=TransportTimeoutPhase::unspecified)
+                    timeout=error.details;
+            }
         }
         catch(const AgentWorkerAuthorityExpired&){code=AgentWorkerModelFailure::deadline;}
         catch(const ProviderHttpError& error){
@@ -100,7 +107,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         catch(const ModelProtocolError&){code=AgentWorkerModelFailure::provider_failure;}
         catch(const TransportError&){code=AgentWorkerModelFailure::provider_failure;}
         catch(...){}
-        try{store_.interrupt_agent_worker_model(claim,code).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Worker model dispatch outcome could not be recorded");}std::rethrow_exception(failure);}
+        try{store_.interrupt_agent_worker_model(claim,code,timeout).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Worker model dispatch outcome could not be recorded");}std::rethrow_exception(failure);}
     const auto actual=encode_agent_model_completion(response);std::string assistant;
     try{assistant=format_agent_model_assistant(response,provider_.model,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count(),first_token,policy_.assistant_provider_context_json);}
     catch(...){const auto failure=std::current_exception();try{store_.record_agent_worker_model_response(claim,actual).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}std::rethrow_exception(failure);}

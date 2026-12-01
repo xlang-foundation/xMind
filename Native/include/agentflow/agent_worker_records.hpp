@@ -6,6 +6,7 @@
 #include "agentflow/delegation_records.hpp"
 #include "agentflow/workspace_tools.hpp"
 #include "agentflow/agent_file_tool_host.hpp"
+#include "agentflow/http_stream_transport.hpp"
 #include "agentflow/agent_process_tool_host.hpp"
 #include "agentflow/agent_remote_tool_host.hpp"
 #include <variant>

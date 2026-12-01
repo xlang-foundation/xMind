@@ -14,6 +14,29 @@ void require(bool value,const char* message) {if(!value) throw std::runtime_erro
 template<class Error,class Function> void rejects(Function action) {
     try {action();} catch(const Error&) {return;} throw std::runtime_error("Expected transport rejection did not occur");
 }
+void require_timeout(HttpStreamRequest request,const SecretBytes& secret,TransportTimeoutSource source,TransportTimeoutPhase phase) {
+    std::size_t header_count=0,request_id_count=0;
+    bool received_body=false;
+    request.observe_response=[&](int status,const std::string&,const std::string&) {
+        require(status==200,"A flushed response head must retain its HTTP status");
+        ++header_count;
+    };
+    request.observe_provider_request=[&](int,std::string_view) {++request_id_count;};
+    try {
+        post_event_stream(request,&secret,[&](std::string_view) {received_body=true;});
+    } catch(const TransportTimeout& timeout) {
+        if(timeout.details.source!=source||timeout.details.phase!=phase) {
+            std::cerr << "Loopback " << request.url << " expected source " << static_cast<int>(source)
+                << ", phase " << static_cast<int>(phase) << "; got source " << static_cast<int>(timeout.details.source)
+                << ", phase " << static_cast<int>(timeout.details.phase) << ", headers " << header_count << '\n';
+            throw std::runtime_error("The timeout must retain the actual transport wait phase and trigger");
+        }
+        require(header_count==(phase==TransportTimeoutPhase::response_body?1u:0u),"Only the body stall sends response headers");
+        require(request_id_count==0&&!received_body,"Timeout attribution must work without a request ID or response body");
+        return;
+    }
+    throw std::runtime_error("Expected transport timeout did not occur");
+}
 }
 int main(int argc,char** argv) {
     if(argc!=3) return 2;
@@ -148,13 +171,12 @@ int main(int argc,char** argv) {
             rejects<TransportCancelled>([&]{post_event_stream(request("/delay"),&secret,[](std::string_view){},cancellation.get_token());});
             require(std::chrono::steady_clock::now()-started<2s,"Cancellation must interrupt pending response");
         }
-        {
-            auto timed=request("/stall");timed.deadline=200ms;
-            rejects<TransportTimeout>([&]{post_event_stream(timed,&secret,[](std::string_view){});});
-        }
-        {
-            auto timed=request("/stall");timed.idle_timeout=200ms;
-            rejects<TransportTimeout>([&]{post_event_stream(timed,&secret,[](std::string_view){});});
+        for(const auto& [path,phase]:{std::pair{"/timeout-phase/headers",TransportTimeoutPhase::response_headers},
+                                     std::pair{"/timeout-phase/body",TransportTimeoutPhase::response_body}}) {
+            auto absolute=request(path);absolute.deadline=2s;
+            require_timeout(std::move(absolute),secret,TransportTimeoutSource::deadline,phase);
+            auto idle=request(path);idle.idle_timeout=500ms;
+            require_timeout(std::move(idle),secret,TransportTimeoutSource::native_operation,phase);
         }
         {
             bool stopped=false;

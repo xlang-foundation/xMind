@@ -20,6 +20,11 @@ const RUN_ACTIVITY_MAX_LINES=240,RUN_ACTIVITY_MAX_CHARS=128*1024,RUN_ACTIVITY_MA
 const RUN_ACTIVITY_STREAM_KINDS=new Set(['model.reasoning','model.text','model.refusal','model.tool_delta','model.usage','model.done','process.output']);
 const runActivityLineLengths=[];let runActivityCharCount=0;
 const modelRequestFacts=new Map();
+const modelRequestTimeoutPhaseMessages=new Map([
+  ['request_send','The model request timed out while xMind was sending it.'],
+  ['response_headers','The model request timed out while waiting for response headers.'],
+  ['response_body','The model request timed out while waiting for response data.']
+]);
 let currentOperations=[];
 let pendingOperations=[];
 let operationActivityPhase;
@@ -59,7 +64,9 @@ function appendRunActivity(event){
       ((status===400&&detail.code==='context_length_exceeded')||(status===501&&detail.code==='unsupported_capability'))){
       fact={status,providerErrorCode:detail.code};
     }else if(event.kind==='worker.model.request_timeout'&&workerBinding){
-      fact={requestTimeout:true};
+      const phaseMessage=(detail.source==='native_operation'||detail.source==='deadline')
+        ?modelRequestTimeoutPhaseMessages.get(detail.phase):undefined;
+      fact={requestTimeoutMessage:phaseMessage??'The model request timed out before it completed.'};
     }
     // A newer dispatch or response discards any diagnostic from an earlier attempt.
     if(event.kind==='model.http_response'||(event.kind==='worker.model.dispatching'&&workerBinding)||fact)modelRequestFacts.delete(event.run_id);
@@ -326,7 +333,7 @@ function runFailure(data,runId){
     :data?.reason==='model_turn_limit'
     ?'This run reached its model turn limit. Completed edits and command results remain saved. Review the recorded outcomes, then send a follow-up prompt for the remaining work.'
     :data?.reason==='deadline'
-    ?(observed?.requestTimeout?'The model request timed out before it completed.':'A time limit was reached before this run completed.')+' Review the recorded edits and command results before sending a follow-up prompt for the remaining work.'
+    ?(observed?.requestTimeoutMessage??'A time limit was reached before this run completed.')+' Review the recorded edits and command results before sending a follow-up prompt for the remaining work.'
     :data?.reason==='agent_timeout'
     ?'This run reached its time limit before completing. Review the recorded edits and command results before sending a follow-up prompt for the remaining work.'
     :data?.reason==='dispatch_error'

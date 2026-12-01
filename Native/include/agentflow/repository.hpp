@@ -209,7 +209,8 @@ public:
     AgentWorkerPlanningClaimRecord adopt_agent_worker_planning(const AgentWorkerLeaseSpec&,const std::string& call);
     std::string commit_agent_worker_plan_inspection(const AgentWorkerLeaseSpec&,const std::string& attempt);
     AgentWorkerModelClaimRecord claim_agent_worker_model(const AgentWorkerModelClaimSpec&);
-    AgentWorkerModelClaimRecord interrupt_agent_worker_model(const AgentWorkerModelClaimSpec&,AgentWorkerModelFailure=AgentWorkerModelFailure::unknown);
+    AgentWorkerModelClaimRecord interrupt_agent_worker_model(const AgentWorkerModelClaimSpec&,
+        AgentWorkerModelFailure=AgentWorkerModelFailure::unknown,std::optional<TransportTimeoutDetails> timeout={});
     AgentWorkerModelClaimRecord agent_worker_model_claim(const std::string& root,const std::string& attempt);
     AgentWorkerModelClaimRecord record_agent_worker_model_response(const AgentWorkerModelClaimSpec&,const std::string& actual_response_json,const std::string& actual_assistant_json={});
     AgentWorkerReadClaimRecord claim_agent_worker_read(const AgentWorkerLeaseSpec&,const AgentWorkspaceInvocation&);

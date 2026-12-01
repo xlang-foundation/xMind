@@ -13,7 +13,17 @@
 namespace agentflow {
 struct TransportError : std::runtime_error {using std::runtime_error::runtime_error;};
 struct TransportCancelled : TransportError {using TransportError::TransportError;};
-struct TransportTimeout : TransportError {using TransportError::TransportError;};
+enum class TransportTimeoutSource {unspecified,deadline,native_operation};
+enum class TransportTimeoutPhase {unspecified,request_send,response_headers,response_body};
+struct TransportTimeoutDetails {
+    TransportTimeoutSource source=TransportTimeoutSource::unspecified;
+    TransportTimeoutPhase phase=TransportTimeoutPhase::unspecified;
+};
+struct TransportTimeout : TransportError {
+    using TransportError::TransportError;
+    TransportTimeoutDetails details;
+    TransportTimeout(const char* message,TransportTimeoutDetails facts):TransportError(message),details(facts){}
+};
 struct ProviderHttpError : TransportError {
     int status;
     int json_rpc_code=0;

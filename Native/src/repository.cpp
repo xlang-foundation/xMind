@@ -3743,7 +3743,24 @@ AgentWorkerModelClaimRecord Repository::claim_agent_worker_model(const AgentWork
     impl_->event(spec.owner_run_id,"worker.model.dispatching",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"request_binding",spec.request_binding}}.dump());tx.commit();return record;
 }
 
-AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const AgentWorkerModelClaimSpec& spec,AgentWorkerModelFailure failure){
+AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const AgentWorkerModelClaimSpec& spec,
+    AgentWorkerModelFailure failure,std::optional<TransportTimeoutDetails> timeout){
+    const char* timeout_source=nullptr;
+    const char* timeout_phase=nullptr;
+    if(timeout){
+        if(failure!=AgentWorkerModelFailure::provider_request_timeout)throw std::invalid_argument("Timeout details require a provider timeout");
+        switch(timeout->source){
+        case TransportTimeoutSource::deadline:timeout_source="deadline";break;
+        case TransportTimeoutSource::native_operation:timeout_source="native_operation";break;
+        default:throw std::invalid_argument("Invalid provider timeout source");
+        }
+        switch(timeout->phase){
+        case TransportTimeoutPhase::request_send:timeout_phase="request_send";break;
+        case TransportTimeoutPhase::response_headers:timeout_phase="response_headers";break;
+        case TransportTimeoutPhase::response_body:timeout_phase="response_body";break;
+        default:throw std::invalid_argument("Invalid provider timeout phase");
+        }
+    }
     std::string code;
     switch(failure){
         case AgentWorkerModelFailure::unknown:break;
@@ -3771,8 +3788,11 @@ AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const Agent
     if(failure==AgentWorkerModelFailure::provider_input_limit)impl_->event(spec.owner_run_id,"worker.model.provider_error",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"status",400},{"code","context_length_exceeded"}}.dump());
     if(failure==AgentWorkerModelFailure::provider_unsupported_capability)
         impl_->event(spec.owner_run_id,"worker.model.provider_error",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"status",501},{"code","unsupported_capability"}}.dump());
-    if(failure==AgentWorkerModelFailure::provider_request_timeout)
-        impl_->event(spec.owner_run_id,"worker.model.request_timeout",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id}}.dump());
+    if(failure==AgentWorkerModelFailure::provider_request_timeout){
+        auto receipt=Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id}};
+        if(timeout){receipt["source"]=timeout_source;receipt["phase"]=timeout_phase;}
+        impl_->event(spec.owner_run_id,"worker.model.request_timeout",receipt.dump());
+    }
     tx.commit();return record;
 }
 

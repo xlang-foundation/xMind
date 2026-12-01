@@ -1,0 +1,328 @@
+{
+  "date": "2026-12-01",
+  "parent": "8602df074062804abee478645fb1d0f9f9172f54",
+  "scope": "Native WinHTTP and process-code worker timeout attribution, shared chat renderer, scripted local REST regression",
+  "change": {
+    "phases": [
+      "request_send",
+      "response_headers",
+      "response_body"
+    ],
+    "triggers": [
+      "deadline",
+      "native_operation"
+    ],
+    "winHttpObservation": "If WinHTTP has reported REQUEST_SENT while SENDREQUEST_COMPLETE is still pending, a timeout is attributed to the response header wait. The send and receive call ordering is unchanged.",
+    "workerRecord": "The existing timeout event carries only the fixed phase and trigger when both are known. Event ownership and settlement ordering retain the original generation and attempt.",
+    "renderer": "The same phase is shown for a live or restored matching attempt. Legacy or malformed details retain the generic text.",
+    "deadlinesChanged": false,
+    "retriesAdded": false,
+    "sourceSha256": {
+      "Native/include/agentflow/agent_worker_records.hpp": "a599592213155c3430f322472ff1da04efe258e25b63508ffe1aa05026e4926b",
+      "Native/include/agentflow/http_stream_transport.hpp": "5bb16ee034b2e09faedbe430b2e048f41fc5473f40795b96c4137593674da2b7",
+      "Native/include/agentflow/persistence_service.hpp": "3bca0b000ac5d4637168fbf571c4a999818fe68e0b902af7a259bbc855239af3",
+      "Native/include/agentflow/repository.hpp": "dc6d5e7b3efc5d618ca3205e2bbe58ade64df4bfb10c463a9144a5d06c96097c",
+      "Native/src/agent_worker_model_host.cpp": "c2aac212b5fc16b74c6f54e65d321820019b04b9ca781994f2a2f22bac0848bf",
+      "Native/src/persistence_service.cpp": "77e8a3bb33f40f01bc8a9c047f00bc70f9d04bdd972590a99ad3451112d3ce5c",
+      "Native/src/repository.cpp": "8b0fb1b329d70552af970acf708659c9e70f59f01efab5a5257b3a7e43378ec1",
+      "Native/src/winhttp_stream_transport.cpp": "c7a2b24ed2fb186b657991e61b5a6ed11c37a7cdda47eeb31caf59f4fdbe99c5",
+      "Native/tests/agent_worker_model_deadline_contract.cpp": "e446646a20ae5e72b74edaeadf015b74cde0fb41eaf5588e7a851dc04ea0a136",
+      "Native/tests/http_stream_transport_contract.cpp": "5d315c101b954dac0257cee2238bbcaf1afb0b10d8e450b4b246d9b3ec97824f",
+      "Native/tests/http_stream_transport_peer.mjs": "2867de07bff707728327860ac804824246cab3fdf3ec84d693f6742484290455",
+      "extensions/vscode/media/chat.js": "ee074b0e43dcdb410d11465aa1160dc20c5926edb8eee8138413892d56a49a5d",
+      "extensions/vscode/tests/renderer.test.js": "1d544bc0c8ce602a790bd29ab20ed812e1314399bebec5e2aba90de99d5babae"
+    }
+  },
+  "priorFacts": {
+    "earlierLiveXMind": {
+      "receipt": "doc/evidence/cantorserve-live-compact-pig-latin-20261201.json",
+      "roots": [
+        {
+          "root": "29efc7ae3c0343b5ad14f8b6685c2456",
+          "elapsedMs": 61120,
+          "recordedResponseIds": 0,
+          "firstBodyRecorded": false,
+          "toolCalls": 0
+        },
+        {
+          "root": "5db736f826e74e9891df38eb35a61cb9",
+          "elapsedMs": 64417,
+          "recordedResponseIds": 0,
+          "firstBodyRecorded": false,
+          "toolCalls": 0
+        }
+      ],
+      "conclusion": "The earlier records establish that xMind recorded neither a valid response ID nor a body. The HTTP response event requires a valid response ID, so those records establish neither the HTTP wait phase nor whether CantorServe received the request."
+    },
+    "separateServiceReceipts": {
+      "qwen4k": {
+        "alias": "Qwen3.8-27B-INT4-GPU-4K",
+        "observedNode": "SHAWN3080TI",
+        "gpu": "RTX 4090 eGPU",
+        "status": 200,
+        "toolCalls": 1,
+        "firstEventMs": 1582,
+        "totalMs": 19876,
+        "toolResult": "9 × 7 = 63",
+        "records": [
+          {
+            "path": "D:/CantorAI/out/undeployed-models-20261126/qwen27-recovery-20261201-acceptance.json",
+            "sha256": "f207940e8e40c1273f946c28dd62893c5c6b8415603d9770efd3096744ff1569"
+          },
+          {
+            "path": "D:/CantorAI/out/undeployed-models-20261126/qwen27-recovery-20261201-after-reload-stream-tools.json",
+            "sha256": "5345c5097f7a424c0e1289a66593d1105c3b00179e05cf907018713e8874650e"
+          },
+          {
+            "path": "D:/CantorAI/out/undeployed-models-20261126/qwen27-recovery-20261201-after-reload-tool-result.json",
+            "sha256": "9da20a00acfc357ef918eac0c77a5cce7e4d179895cf74e853e9bec69abf894f"
+          },
+          {
+            "path": "D:/CantorAI/out/undeployed-models-20261126/qwen27-recovery-20261201-27b-4k-after-db-route-ui-verification.json",
+            "sha256": "ddece87adce137f801e2d39f187c03546ec2f6b4f7989036c51949c2e80660c3"
+          }
+        ]
+      },
+      "qwen32k": {
+        "alias": "qwen3.8-27b-chat-32k",
+        "status": 503,
+        "requestId": "4cf2bbc085a74234a9e5fcafd4ce2a1d",
+        "invoked": false,
+        "record": {
+          "path": "D:/CantorAI/out/undeployed-models-20261126/qwen27-recovery-20261201-trace-xmind-2113-exact-32k-503.stdout.log",
+          "sha256": "5baffcac71fc6ffd3bc51dfb0374d301a6fc0004dc6c34865884053c31b4588a"
+        }
+      },
+      "gptOss120b": {
+        "alias": "gpt-oss-120b-4080x2",
+        "plainChatStatus": 200,
+        "toolsAdvertised": false,
+        "codingStatus": 501,
+        "codingRequestId": "2071a883c169467285cd4124f9b22ec4",
+        "serviceCapabilityGate": "CantorServe/backend/cantorserve/app.py:710",
+        "records": [
+          {
+            "path": "D:/CantorAI/out/undeployed-models-20261126/qwen27-recovery-20261201-model-catalogue-before-guided-video-retry.json",
+            "sha256": "56fcfbeb1822a0017f1a389a306b4ccdbb9f7bcb5eea4fed146352b84b9225d3"
+          },
+          {
+            "path": "D:/CantorAI/out/undeployed-models-20261126/qwen27-recovery-20261201-gptoss-automatic-rest-smoke.result.json",
+            "sha256": "adf31ca2ae4421b798468af8a468607c8138cf8e1af204e0af289a2f4f0d534b"
+          }
+        ],
+        "codingRecord": {
+          "path": ".agentflow/edit-anchor-reference-1796150150456-python-edit-ref-gpt.json.gz",
+          "sha256": "09558e7cdf19a756c373542a4ed33e5d1732c52b6dce07eb395340a6fc6f8da8"
+        }
+      }
+    }
+  },
+  "diagnosticFirstAttempts": {
+    "attempts": [
+      {
+        "terminal": {
+          "exitCode": 1,
+          "consoleAllocated": false,
+          "completedUtc": "2026-12-01T22:04:20.1842257Z"
+        },
+        "record": {
+          "path": ".agentflow/cantor-transport-timeout-1796161813828-transport.log",
+          "sha256": "bb720de56e9db556f75210b46ac7586aa0c8f1fa678864f3324eb9f53041a6a1"
+        }
+      },
+      {
+        "terminal": {
+          "exitCode": 1,
+          "consoleAllocated": false,
+          "completedUtc": "2026-12-01T22:07:16.5924334Z"
+        },
+        "record": {
+          "path": ".agentflow/cantor-transport-phase-diagnostic-1796162672498-transport.log",
+          "sha256": "d40a74496dcc3dbe3d705562fca346f04d1d95dd2ad3d56c7a8d6f91dd2a7128"
+        }
+      },
+      {
+        "terminal": {
+          "exitCode": 1,
+          "consoleAllocated": false,
+          "completedUtc": "2026-12-01T22:09:43.0035716Z"
+        },
+        "record": {
+          "path": ".agentflow/cantor-transport-phase-verified-1796162850236-transport.log",
+          "sha256": "d224dfe2ce0a7bad971f3115803188cf804abfeb41e12abc8f93d82b7233b306"
+        }
+      }
+    ],
+    "ingressTrace": {
+      "path": ".agentflow/cantor-transport-ingress-1796162957347-observed.log",
+      "sha256": "3e60c04889eeff5af2ed4e4b9457f9e7e8ccc1b6dca055a8faff167dd81aa432"
+    },
+    "observation": "The loopback peer received the complete request body before the timeout, while SENDREQUEST_COMPLETE was still pending. The final fixture has isolated header and body stalls, explicit response framing, and exact completed request counts."
+  },
+  "validation": {
+    "launcher": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-01T22:12:43.9487858Z"
+    },
+    "build": {
+      "result": "pass",
+      "executableSha256": "4db38733097874dd2c1e7b4925a252c2d2cb28ff22cfe67b75264fb005b0e245",
+      "log": {
+        "path": ".agentflow/cantor-transport-request-sent-1796163019690-build.log",
+        "sha256": "c1db7a64c31bba381d5f1458eecc97877429f5316d157702bf1e8caae821edda"
+      }
+    },
+    "registeredTestInventory": [
+      "native_agent_worker_coding_server_contract",
+      "native_agent_worker_model_deadline_contract",
+      "native_http_stream_transport_contract"
+    ],
+    "inventoryRecord": {
+      "path": ".agentflow/cantor-transport-request-sent-1796163019690-ctest-inventory.json",
+      "sha256": "8f5171d65cc426f8245c6017e6f6212113e322e9f4f43b8a5e3d36b74c7069f0"
+    },
+    "nativeWorkerContract": {
+      "passed": 1,
+      "log": {
+        "path": ".agentflow/cantor-transport-request-sent-1796163019690-ctest.log",
+        "sha256": "877c2ce7d81e60db701255371b8bea2a66656cdac0e32d71d4f1f490fe51a96b"
+      }
+    },
+    "nativeHttpTransportContract": {
+      "passed": 1,
+      "typedCases": 4,
+      "log": {
+        "path": ".agentflow/cantor-transport-request-sent-1796163019690-transport.log",
+        "sha256": "264fb830368b411047044e7244db89989f0f7a310b8fc0b0f56aca4f0ea9981a"
+      }
+    },
+    "syntheticTwoTurnRestContract": {
+      "passed": 1,
+      "log": {
+        "path": ".agentflow/cantor-transport-request-sent-1796163019690-green-rest.log",
+        "sha256": "338d9efab0cc6eff296f34118461f5681ba778e724946ce1ed83dafef8d77737"
+      }
+    },
+    "editor": {
+      "passed": 550,
+      "total": 550,
+      "log": {
+        "path": ".agentflow/cantor-transport-request-sent-1796163019690-editor.log",
+        "sha256": "c32db6877fa776b569ac011ae5dd022114df1dd5c287651d92c54dfeaa1888c8"
+      }
+    },
+    "browserModelFree": {
+      "passed": 189,
+      "total": 189,
+      "log": {
+        "path": ".agentflow/cantor-transport-request-sent-1796163019690-browser.log",
+        "sha256": "ffe28cde479d335c296553db1af234d3b754c77cfda08c092ff0e641dfb84cb7"
+      }
+    },
+    "closure": {
+      "sourceBeforeAndAfterBuild": {
+        "unchanged": true,
+        "filesBefore": 36923,
+        "filesAfter": 36923,
+        "differences": []
+      },
+      "inputsBeforeAndAfterValidation": {
+        "unchanged": true,
+        "filesBefore": 36923,
+        "filesAfter": 36923,
+        "differences": []
+      },
+      "records": [
+        {
+          "path": ".agentflow/cantor-transport-request-sent-1796163019690-build-input-comparison.json",
+          "sha256": "66ae6f4efa751636f6011c66c3365e1aa1ccd2e7ef161d96e578007588a9b62f"
+        },
+        {
+          "path": ".agentflow/cantor-transport-request-sent-1796163019690-input-comparison.json",
+          "sha256": "66ae6f4efa751636f6011c66c3365e1aa1ccd2e7ef161d96e578007588a9b62f"
+        },
+        {
+          "path": ".agentflow/cantor-transport-request-sent-1796163019690-prebuild.json.gz",
+          "sha256": "239cb6576b8ab9c6f9ab4f5af89bc8e5c15beb2ee2163b9b0453e3136b919f39"
+        },
+        {
+          "path": ".agentflow/cantor-transport-request-sent-1796163019690-before.json.gz",
+          "sha256": "816b0da342ce67906f17d6632e83a352fb5edae5b87093ea9a964aad4b23f896"
+        },
+        {
+          "path": ".agentflow/cantor-transport-request-sent-1796163019690-after.json.gz",
+          "sha256": "816b0da342ce67906f17d6632e83a352fb5edae5b87093ea9a964aad4b23f896"
+        }
+      ]
+    },
+    "processProof": {
+      "build": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 61,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-transport-request-sent-1796163019690-build-processes.json",
+          "sha256": "66ad2d2d57090e402f45b0a855a894108404a386b8dbbbf7afdeeb0470b2b6dd"
+        }
+      },
+      "transport": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 11,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-transport-request-sent-1796163019690-transport-processes.json",
+          "sha256": "c4063a2e91f04f42bd878bfe43a4b5d59d9c04b7ca9f5e53bf8f4d0f27cf69cb"
+        }
+      },
+      "ctest": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 10,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-transport-request-sent-1796163019690-ctest-processes.json",
+          "sha256": "a6a3218929af32c78287c2d64f96788d32f6c9b9603192360924fc3899fc94ff"
+        }
+      },
+      "green-rest": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 44,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-transport-request-sent-1796163019690-green-rest-processes.json",
+          "sha256": "f34447b4987031e0ed07322a2570c7ba5f8231d0c8f364b8e5485be928cc4154"
+        }
+      },
+      "editor": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 1,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-transport-request-sent-1796163019690-editor-processes.json",
+          "sha256": "d2b9891f28695b19fb20c41171e569c83cb0d2416d94c1152bb99039a02b18c1"
+        }
+      },
+      "browser": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 1,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-transport-request-sent-1796163019690-browser-processes.json",
+          "sha256": "fbaec034a389d6bcd42d3c7c627869497bd363e30fc511dc5930ee965ae5d5be"
+        }
+      }
+    }
+  },
+  "qualification": {
+    "liveProviderExecutedThisCheckpoint": false,
+    "fullNativeSuiteExecuted": false,
+    "installedReleaseChanged": false,
+    "matchedVueCppPythonScoreProduced": false
+  }
+}
