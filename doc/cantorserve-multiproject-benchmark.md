@@ -79,3 +79,11 @@ The native prompt-overhead checkpoint `9b2fd18b` took over the existing developm
 The first saved display value was a distinct model ID. The second and third conversations selected exact IDs through xMind's session model command and submitted new turns through the browser. Each went through the same CantorServe REST route, with node placement left to CantorServe. All three recorded a deadline before an HTTP response, model usage, or any tool effect. Saved-key catalogue discovery returned HTTP 504. The Cantor nodes chat reported severe memory pressure on the API host and later observed a recovered liveness response.
 
 Reload restored all three displayed results exactly. The archive includes 29 conversations and 60 settled runs, with every earlier record intact. The 707 Vue, 200 C++, and 126 Python fixture files match their inventories. Implementation, grading, and consecutive benchmark turns remain open. [Benchmark receipt](evidence/cantorserve-alias-outage-20261201.json).
+
+## Recovered Vue request exposed a malformed read failure — 2026-12-01
+
+The development backend upgraded to `a5cc6faf` and verified all 60 prior roots before admitting another request. A fresh Vue turn used `qwen3.5-2b-code-32k` through CantorServe and recorded four HTTP 200 responses. Usage supplied by the provider was 34,194 input and 367 output tokens, 34,561 total.
+
+Three inspections returned normal file errors. The fourth selected the primary folder and omitted `path` from `list_files`. Its saved failed result matched the fixed worker catch-all digest. The run ended with `dispatch_error` after 154.697 seconds with zero operation records. Reload restored the same rendered result, and all 61 settled runs and the three fixture inventories verified.
+
+Native read admission now returns a tool-level `invalid_arguments` result for a missing required path. A process-code regression delivered that result to the next model request and completed the same run after a corrected listing of `.`. The captured gateway fixture covers this recovery. Live implementation and consecutive project grading remain open. [Benchmark and native validation](evidence/cantorserve-vue-recovered-read-path-20261201.json).

@@ -66,12 +66,18 @@ public:
         };
         for(const auto& layer:owner_.inherited_permission_layers)check_policy(layer);
         check_policy(owner_.permission_rules);
+        const bool scoped_read=call.tool_name=="read_file"||call.tool_name=="list_files"||call.tool_name=="language_server";
+        if(scoped_read&&(!args.contains("path")||!args["path"].is_string())){
+            Json error={{"code","invalid_arguments"},
+                        {"message","Pass a workspace-relative string in path. Use path \".\" to list the selected workspace folder root."}};
+            if(!args.contains("path"))error["missing_required"]=Json::array({"path"});
+            return {false,Json{{"error",std::move(error)}}.dump()};
+        }
         auto* context=owner_.repository_context(index);
         const auto ready=[&](){
             if(!context)return true;
             if(!context->skills().ready(cancel))return false;
-            if(call.tool_name!="read_file"&&call.tool_name!="list_files"&&call.tool_name!="language_server")return true;
-            if(!args.contains("path")||!args["path"].is_string())throw std::invalid_argument("Scoped workspace read requires a path");
+            if(!scoped_read)return true;
             auto scope=args["path"].get<std::string>();if(call.tool_name!="list_files")scope=RepositoryInstructionContext::file_directory(scope);
             return context->ready(scope,cancel);
         };

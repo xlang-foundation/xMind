@@ -1,0 +1,265 @@
+{
+  "date": "2026-12-01",
+  "developmentNative": "a5cc6fafeaa3a133b61b16dfe0c7fefc44d1e4ed",
+  "sdk": "9c55df9409d4219805746a8392519de9c4335b65",
+  "handoff": {
+    "owner": 277736,
+    "birth": "134406016819122433",
+    "manifest": "8bd5c14d9a1dee152768c0c7441a6fe50df78b0423a6387a21e8b7c5ada2ef09",
+    "runtimeFiles": 1710,
+    "rollbackManifest": "a7e0518991a3289d453f39580cc7f70a6e362450425d227d318ed98cfb01b07d",
+    "rollbackFiles": 1710,
+    "previousRoots": 60,
+    "previousRecordsExact": true,
+    "archive": ".agentflow/matrix-timeout-after-handoff-1796127460485.json.gz",
+    "archiveSha256": "2781cd2b00dfbd1c0ae63b9a2e422db4172749754b4dea75236543fd55ddf9cb"
+  },
+  "service": {
+    "nativeSavedKeyCatalogueExit": 0,
+    "selectedModel": "qwen3.5-2b-code-32k",
+    "route": "REST Chat Completions",
+    "readinessSource": "Check Cantor nodes with model"
+  },
+  "live": {
+    "session": "a3a9505775d8bff650ca8208a4b0d59f",
+    "root": "52335b8e66764452972f740b46b12ad3",
+    "providerProfile": "cantorserve",
+    "providerRevision": 21,
+    "http": [
+      {
+        "request_id": "e612ec2130cd4e61afb793cba23fb8e8",
+        "status": 200
+      },
+      {
+        "request_id": "59bb1b6753e348759a8da38dfe4a46c5",
+        "status": 200
+      },
+      {
+        "request_id": "412097392f20403f99ae5152a7b8663f",
+        "status": 200
+      },
+      {
+        "request_id": "adac068d572a48ca9292c7f12b720c68",
+        "status": 200
+      }
+    ],
+    "usage": [
+      {
+        "completion_tokens": 127,
+        "prompt_tokens": 8327,
+        "total_tokens": 8454
+      },
+      {
+        "completion_tokens": 49,
+        "prompt_tokens": 8505,
+        "total_tokens": 8554
+      },
+      {
+        "completion_tokens": 101,
+        "prompt_tokens": 8605,
+        "total_tokens": 8706
+      },
+      {
+        "completion_tokens": 90,
+        "prompt_tokens": 8757,
+        "total_tokens": 8847
+      }
+    ],
+    "suppliedUsageTotal": {
+      "prompt_tokens": 34194,
+      "completion_tokens": 367,
+      "total_tokens": 34561
+    },
+    "toolCalls": [
+      {
+        "seq": 8874,
+        "tool": "list_files",
+        "arguments": {
+          "folder_id": "windows-local-file-v1:746a389f6a386052:00000000000000006c692e0000000000",
+          "path": "src"
+        },
+        "call": "call_7c3ef586ebc54aeb8c979bc809defdb8",
+        "events": [
+          [
+            8874,
+            "tool.started",
+            null
+          ],
+          [
+            8875,
+            "worker.read.claimed",
+            null
+          ],
+          [
+            8876,
+            "worker.read.returned",
+            false
+          ],
+          [
+            8877,
+            "tool.failed",
+            null
+          ]
+        ]
+      },
+      {
+        "seq": 8903,
+        "tool": "search_files",
+        "arguments": {
+          "path": "src",
+          "query": "reactivity"
+        },
+        "call": "call_fab3a476ff9b4c09a50fa929b275d7fb",
+        "events": [
+          [
+            8903,
+            "tool.started",
+            null
+          ],
+          [
+            8904,
+            "worker.read.claimed",
+            null
+          ],
+          [
+            8905,
+            "worker.read.dispatching",
+            null
+          ],
+          [
+            8906,
+            "worker.read.returned",
+            false
+          ],
+          [
+            8907,
+            "tool.failed",
+            null
+          ]
+        ]
+      },
+      {
+        "seq": 8930,
+        "tool": "list_files",
+        "arguments": {
+          "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "src"
+        },
+        "call": "call_5b2b255cc6a244d781397bcb3298375b",
+        "events": [
+          [
+            8930,
+            "tool.started",
+            null
+          ],
+          [
+            8931,
+            "worker.read.claimed",
+            null
+          ],
+          [
+            8932,
+            "worker.read.returned",
+            false
+          ],
+          [
+            8933,
+            "tool.failed",
+            null
+          ]
+        ]
+      },
+      {
+        "seq": 8956,
+        "tool": "list_files",
+        "arguments": {
+          "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000"
+        },
+        "call": "call_cf4a7386a24a4321a3cd1b3f0005977f",
+        "events": [
+          [
+            8956,
+            "tool.started",
+            null
+          ],
+          [
+            8957,
+            "worker.read.claimed",
+            null
+          ],
+          [
+            8958,
+            "worker.read.returned",
+            false
+          ]
+        ]
+      }
+    ],
+    "omittedPath": {
+      "resultDigest": "8fe8c2b064c115e200fc0ae734179349df51ce69590f2a72ad455375a419298a",
+      "matchesFixedNativeCatchAll": true
+    },
+    "terminal": {
+      "generation": "5cf2990e12ba6de309e3ace86f48e0f3",
+      "reason": "dispatch_error",
+      "activeMs": 154697,
+      "remainingRootMs": 445303
+    },
+    "operationRecords": 0,
+    "renderedHistoryCharacters": 536,
+    "renderedHistoryExactAfterReload": true,
+    "renderedFailureExactAfterReload": true
+  },
+  "preservation": {
+    "sessions": 30,
+    "settledRoots": 61,
+    "earlierRecordsExact": true,
+    "archive": ".agentflow/matrix-recovered-vue-after-reload-1796127460485.json.gz",
+    "archiveBytes": 659285,
+    "archiveSha256": "1ad60ebe2724e3fbbebaaced7a8cd06e9d113770379d51b1c4878a7e0a6a0545",
+    "files": {
+      "vue": {
+        "count": 707,
+        "exact": true
+      },
+      "cpp": {
+        "count": 200,
+        "changes": []
+      },
+      "python": {
+        "count": 126,
+        "changes": []
+      }
+    }
+  },
+  "qualification": "The live run measured restored provider access and a native malformed-argument failure. No implementation or project test execution was completed.",
+  "nativeValidation": {
+    "target": "xmind",
+    "nativeBinarySha256": "23b51559431b501e4ff106c465e3fafab24667ba16523e9a82623d5a8367707b",
+    "passed": 2,
+    "total": 2,
+    "realSeconds": 2.63,
+    "suites": [
+      "native_agent_worker_model_deadline_contract",
+      "native_agent_read_tool_host_contract"
+    ],
+    "frozenInputs": {
+      "unchanged": true,
+      "filesBefore": 36875,
+      "filesAfter": 36875,
+      "differences": []
+    },
+    "visibleOwnedWindows": 0,
+    "sourceAndTest": [
+      [
+        "Native/src/agent_read_tool_host.cpp",
+        "472f35d9adc1e6754c0e3dfc13a525355d06cfdb7683c653f740c19601bf5017"
+      ],
+      [
+        "Native/tests/agent_worker_model_deadline_contract.cpp",
+        "228cf465e7c87cfed5973b4599dfee963c09d2e43ced282acbac91b90cc07cc7"
+      ]
+    ],
+    "privateProof": ".agentflow/read-path-recovery-1796128415897-proof"
+  }
+}

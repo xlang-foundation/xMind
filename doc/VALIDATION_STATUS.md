@@ -1,6 +1,13 @@
 # xMind validation status
 
 
+
+## Recoverable workspace read arguments — 2026-12-01
+
+A live Vue benchmark received four HTTP 200 responses after CantorServe recovery. An omitted `list_files.path` produced a backend catch-all and ended the run before the model could correct its request. The shared native read host now returns a tool error after checking admitted scope and permissions. The regression confirms that the malformed call records a failure before dispatch and a corrected listing completes in the same process-code run.
+
+Both focused native contracts passed in 2.63 seconds. All 36,875 frozen inputs matched and the validation processes had zero visible windows. The application build succeeded. [Live and native evidence](evidence/cantorserve-vue-recovered-read-path-20261201.json).
+
 ## Model-request timeout receipts — 2026-12-01
 
 A gateway timeout under an independently bounded model request now records the owning generation and model attempt. The shared view uses that fact for the selected failed run during live execution and reload. Older deadline records use neutral wording. The native regression checks root deadlines, worker retirement, and a single model dispatch.
