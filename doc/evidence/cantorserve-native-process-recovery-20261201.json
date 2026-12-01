@@ -1,0 +1,113 @@
+{
+  "date": "2026-12-01",
+  "parentRevision": "ac0e6f69b14fcaa0cc7fe83efe288642ec00a843",
+  "problemEvidence": "doc/evidence/cantorserve-python-two-turn-standalone-20261201.json",
+  "behavior": {
+    "scope": "Next ordinary native coding request with a verified native foreground run_process in the current trailing tool-call group",
+    "modelResultField": "native_process_feedback",
+    "preserved": "Raw process operation and canonical conversation bytes, original excerpt digest, approvals, effect authority and catalogue descriptors",
+    "excludes": "Successful, earlier, background, opaque, protected, canonical, invalid, and same-named callable replies"
+  },
+  "native": {
+    "binary": {
+      "sha256": "11f8b9495a1fd69676f6a4450e1f4dc78648915e3ffeee26eb5c58b692204389"
+    },
+    "trackedSourceAndFixtureHashes": {
+      "Native/CMakeLists.txt": "9e2c7ad5534e1bb00be589c520af587bbb18586d32bdc9aac4464ac718fc318c",
+      "Native/include/agentflow/agent_model_values.hpp": "d343f09a2907a979f7104d4bd226347643b6775b056646ad8c7c9767ac3f286f",
+      "Native/include/agentflow/agent_worker_read_context.hpp": "04ea8b44d6585db160673fa5cb0657ca0d30f27505eac5388b5c924732767980",
+      "Native/src/agent_model_values.cpp": "19601d521778e6ee5e1924ab6c1e0b9b19f1c06a23516c5e79aa3fb39fa3d738",
+      "Native/src/agent_worker_coding_context.cpp": "f397a4f3f3d3add0d548107417b2f10fabae8c83b950ef4926ab9fd16590c7e8",
+      "Native/src/agent_worker_read_context.cpp": "578039f9e0d26de6891bbe2cd71a259df3edb1fa3a99514430aa77d3fa1732ef",
+      "Native/tests/agent_worker_coding_process_fixture.hpp": "4a572698c7963662fe71b205628b716370d0a73a60806b412c958800c255bc8d",
+      "Native/tests/agent_worker_model_rpc_contract.cpp": "41ba167986acc4f7bfb1ba8fd7d6215385b6df85c7748fcd37208bc411c4542f",
+      "Native/tests/agent_worker_model_rpc_peer.mjs": "074a07b5fd8fc83aafd6df1c2b7237252f29fa84b70504e2198d571daa7c1fc8",
+      "Native/tests/model_process_failure_feedback_fixture.cpp": "ba765d2bd63b51c7701a6a5a2f853fdf44ebc06c77454aa347e995bcc0463361",
+      "Native/tests/model_process_failure_feedback_fixture.hpp": "5741da36f4cc2a8c8556a4eeaee236a1693801759346954c96956ae61e2cd38f"
+    },
+    "build": {
+      "exitCode": 0,
+      "visibleOwnedWindowPids": [],
+      "childProcessesObserved": 68,
+      "log": ".agentflow/process-recovery-1796142807548-split-build.log"
+    },
+    "inputClosure": {
+      "filesBefore": 36897,
+      "filesAfter": 36897,
+      "exact": true,
+      "compiledSourcesFrozenAcrossBuild": true,
+      "generatedCTestIndexSha256": "aaa302bf3dce29ceaa95d7d5a17ad646be222f450b66736a0c95be91da312383",
+      "prebuildAudit": ".agentflow/process-recovery-1796142807548-split-verify-build-input-comparison.json",
+      "postbuildAudit": ".agentflow/process-recovery-1796142807548-rest-verify-input-comparison.json"
+    },
+    "focusedCTest": {
+      "inventoryUnchanged": true,
+      "names": [
+        "native_agent_worker_model_deadline_contract",
+        "native_agent_read_tool_host_contract"
+      ],
+      "log": ".agentflow/process-recovery-1796142807548-rest-verify-ctest.log"
+    },
+    "workerRole": {
+      "exitCode": 0,
+      "log": ".agentflow/process-recovery-1796142807548-rest-verify-clock.log"
+    },
+    "windows": [
+      {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "childProcessesObserved": 7
+      },
+      {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "childProcessesObserved": 0
+      },
+      {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "childProcessesObserved": 150
+      },
+      {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "childProcessesObserved": 116
+      }
+    ]
+  },
+  "scriptedRest": {
+    "requests": 219,
+    "successfulForegroundExit": 0,
+    "confirmedNonzeroForegroundExit": 7,
+    "nonzeroOnlyFeedback": true,
+    "exactUnannotatedCanonicalHistoryAndOperationResults": true,
+    "duplicateUnrecordedAndBackgroundCasesCovered": true,
+    "log": ".agentflow/process-recovery-1796142807548-rest-verify-transport.log"
+  },
+  "independentLedger": {
+    "requests": 1,
+    "observedActualNativeProcessPlanning": true,
+    "log": ".agentflow/process-recovery-1796142807548-rest-verify-ledger.log"
+  },
+  "retainedFailedAttempts": [
+    {
+      "reason": "MSVC C1128 object section limit for the expanded test translation unit. The assertions moved to a separate file in the same target.",
+      "exitCode": 1,
+      "log": ".agentflow/process-recovery-1796142807548-build.log"
+    },
+    {
+      "reason": "The split native build succeeded and CMake regenerated only the CTest index among immutable inputs. The verification ran against the frozen generated index and matched the previous target inventory.",
+      "exitCode": 1,
+      "log": ".agentflow/process-recovery-1796142807548-split-verify-freeze-before.log"
+    },
+    {
+      "reason": "The first hidden peer overlay used a relative timing import from its copied location. The rerun used the exact checked-in timing module.",
+      "exitCode": 1,
+      "log": ".agentflow/process-recovery-1796142807548-test-verify-transport.log"
+    }
+  ]
+}

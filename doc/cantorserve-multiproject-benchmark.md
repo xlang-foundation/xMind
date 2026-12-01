@@ -192,3 +192,7 @@ CantorServe routed both turns of the same conversation using the approved `qwen3
 | 2 | Phone Number | 0/21 | 3/21 |
 
 Both live turns reached the 600-second deadline without running the original suites. The first command tried unavailable pytest. The second gave `unittest discover` a test file as its start directory. The scores come from independent runs of the original xlang3 unittest suites. The second turn preserved the Transpose edit and score. Browser reload restored the exact rendered history and both failed runs, with no new inference or effects. [Run and grading evidence](evidence/cantorserve-python-two-turn-standalone-20261201.json).
+
+### Recovery guidance after a failed command
+
+The next native coding request now marks a confirmed nonzero foreground command as failed and tells the model how to inspect the logs and choose an available runner. The xlang3 hint includes the directory and file-pattern arguments for unittest discovery. The scripted REST case preserved a successful command and an exit-7 command in the same tool turn. It decorated only the nonzero result and kept both durable results exact. [Focused native and REST evidence](evidence/cantorserve-native-process-recovery-20261201.json).

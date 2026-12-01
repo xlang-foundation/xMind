@@ -9,9 +9,47 @@ inline void parent(PersistenceService& store,const std::shared_ptr<const BoundPr
     ProcessProfile profile{"xlang3",(std::filesystem::u8path(imports.at(0)).parent_path()/"xlang3.exe").string(),1,{},10s};profile.xlang3_library=imports.at(1);settings.process_profiles={profile};
     AgentDefinitionStore(store).apply("agents:\n  - id: coding.command\n    mode: primary\n    placement: process\n    model_id: worker-rpc-fixture\n    instructions: Execute the admitted native coding command.\n    tools: [read_file, create_file, run_process]\n    permissions:\n      - action: '*'\n        resource: '**'\n        effect: allow\n");
     const std::string id="rpc-coding-command",session="rpc-session-coding-command";store.create_session(session,"Actual product coding command worker").get();unsigned factories=0;ExecutionPlatform service(store,settings,1,2,[&](PersistenceService& actual,const AgentSettings& captured){++factories;check(captured.process_profiles.size()==1,"Process profile must remain backend-owned");return make_agent_worker_coding_executor(actual,captured,image);});service.select_session_agent(session,service.agent_definitions().front(),0);service.submit(id,session,"Read, create and run the approved coding command. "+marker);
-    std::set<std::string> approved;const auto deadline=std::chrono::steady_clock::now()+15s;while(std::chrono::steady_clock::now()<deadline&&!service.idle()){for(const auto& operation:store.operations(id).get())if(operation.state==OperationState::awaiting_approval){check(approved.insert(operation.id).second,"Each production operation must be approved only once");if(operation.spec.tool=="create_file")check(!std::filesystem::exists(directory/"created.txt"),"Creation must await approval");if(operation.spec.tool=="run_process")check(!std::filesystem::exists(directory/"command.txt"),"Command must await approval");store.decide_operation(operation.id,OperationDecision::allow,"production-coding-controller").get();}std::this_thread::sleep_for(5ms);}
-    check(service.idle()&&service.healthy()&&factories==1&&approved.size()==2,"One production worker must physically drain after two actual approvals");check(store.run(id).get().state==RunState::completed&&bytes(directory/"created.txt")==marker+"\n"&&bytes(directory/"command.txt")==marker+"\n","Production coding command must use actual created bytes");const auto history=store.run_history(id).get();check(history.size()==6&&store.root_budget(id).get().model_calls_reserved==2,"Production coding worker must commit one mixed three-tool turn then actual completion");
-    const auto events=store.events(id).get();const auto claim=std::find_if(events.begin(),events.end(),[](const auto& event){return event.kind=="worker.process.claimed";});check(claim!=events.end(),"Actual coding command must use a durable process claim");const auto attempt=Json::parse(claim->json).at("attempt_id").get<std::string>();const auto process=store.agent_worker_process_claim(id,attempt,"command-process").get();check(process.state=="returned"&&process.success&&process.operation_ids.size()==1&&Json::parse(history[4].json).at("content")==process.actual_output_json,"Canonical history must retain the exact native process result");check(Json::parse(history.back().json).at("content")=="Production command complete."&&store.operations(id).get().size()==2,"Actual model completion must follow exact mixed native results");
-    const auto admitted=std::find_if(events.begin(),events.end(),[](const auto& event){return event.kind=="worker.lease.admitted";});check(admitted!=events.end(),"Production command requires an actual child");const auto lease=store.agent_worker_lease(Json::parse(admitted->json).at("generation").get<std::string>()).get();check(lease.state=="retired"&&lease.spec.pid!=GetCurrentProcessId(),"Production command worker must retire its distinct process identity");std::cout<<"Unified xmind coding command worker verified actual read/create/run_process, two controller approvals, exact canonical continuation and physical retirement."<<std::endl;
+    std::set<std::string> approved;
+    unsigned command_approvals=0;
+    const auto deadline=std::chrono::steady_clock::now()+15s;
+    while(std::chrono::steady_clock::now()<deadline&&!service.idle()){
+        for(const auto& operation:store.operations(id).get()){
+            if(operation.state!=OperationState::awaiting_approval)continue;
+            check(approved.insert(operation.id).second,"Each production operation must be approved only once");
+            if(operation.spec.tool=="create_file")check(!std::filesystem::exists(directory/"created.txt"),"Creation must await approval");
+            if(operation.spec.tool=="run_process"){
+                if(++command_approvals==1)check(!std::filesystem::exists(directory/"command.txt"),"Command must await approval");
+                else check(command_approvals==2&&bytes(directory/"command.txt")==marker+"\n","The nonzero command must follow the original successful command");
+            }
+            store.decide_operation(operation.id,OperationDecision::allow,"production-coding-controller").get();
+        }
+        std::this_thread::sleep_for(5ms);
+    }
+    check(service.idle()&&service.healthy()&&factories==1&&approved.size()==3&&command_approvals==2,"One production worker must physically drain after three actual approvals");
+    check(store.run(id).get().state==RunState::completed&&bytes(directory/"created.txt")==marker+"\n"&&bytes(directory/"command.txt")==marker+"\n","Production coding command must preserve the actual created and copied bytes");
+    const auto history=store.run_history(id).get();
+    check(history.size()==7&&store.root_budget(id).get().model_calls_reserved==2,"Production coding worker must commit one mixed four-tool turn then actual completion");
+    const auto events=store.events(id).get();
+    const auto check_process=[&](const char* call,std::size_t position,int exit_code){
+        const auto claim=std::find_if(events.begin(),events.end(),[&](const auto& event){
+            return event.kind=="worker.process.claimed"&&Json::parse(event.json).at("call_id")==call;
+        });
+        check(claim!=events.end(),"Each actual coding command must have a durable process claim");
+        const auto attempt=Json::parse(claim->json).at("attempt_id").get<std::string>();
+        const auto process=store.agent_worker_process_claim(id,attempt,call).get();
+        const auto message=Json::parse(history[position].json);
+        check(process.state=="returned"&&process.success&&process.operation_ids.size()==1&&history[position].role=="tool"&&
+              message.at("tool_call_id")==call&&message.at("content")==process.actual_output_json,
+              "Canonical history must retain each exact native process result");
+        const auto operation=store.operation(process.operation_ids.front()).get();
+        const auto output=Json::parse(process.actual_output_json);
+        check(operation.state==OperationState::succeeded&&operation.result_json==process.actual_output_json&&
+              output.at("termination")=="exited"&&output.at("exit_code")==exit_code&&!output.contains("native_process_feedback"),
+              "Observed foreground exit and exact unannotated result must survive in the native operation and history");
+    };
+    check_process("command-process",4,0);
+    check_process("command-process-failed",5,7);
+    check(Json::parse(history.back().json).at("content")=="Production command complete."&&store.operations(id).get().size()==3,"Actual model completion must follow exact mixed native results");
+    const auto admitted=std::find_if(events.begin(),events.end(),[](const auto& event){return event.kind=="worker.lease.admitted";});check(admitted!=events.end(),"Production command requires an actual child");const auto lease=store.agent_worker_lease(Json::parse(admitted->json).at("generation").get<std::string>()).get();check(lease.state=="retired"&&lease.spec.pid!=GetCurrentProcessId(),"Production command worker must retire its distinct process identity");std::cout<<"Unified xmind coding command worker verified actual read/create/run_process, successful and nonzero foreground exits, three controller approvals, exact canonical continuation and physical retirement."<<std::endl;
 }
 }

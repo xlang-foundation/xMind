@@ -34,6 +34,7 @@ struct AgentWorkerReadRequestPolicy {
     std::function<AgentReadToolResult(const AgentWorkspaceInvocation&,const std::string&,std::stop_token)> delegation;
     bool show_execution_budget=false; // Backend-owned coding advisory only.
     bool single_primary_file_tools=false; // Model catalogue only, independent of native folder authority.
+    bool native_process_failure_feedback=false; // Set by the coding owner after resolving callable names.
 };
 // Backend-owned ordinary read context. Preparing a request works on copies of
 // real native guidance state. Only admission of a claimed, exact model request

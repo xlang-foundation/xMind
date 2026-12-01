@@ -55,6 +55,7 @@
 #include "agentflow/agent_worker_runner.hpp"
 #include "agentflow/root_work_executor.hpp"
 #include "model_listing_history_fixture.hpp"
+#include "model_process_failure_feedback_fixture.hpp"
 
 using namespace agentflow;
 using Json=nlohmann::json;
@@ -190,6 +191,7 @@ void repeated_command_denial_projection_contract(){
 }
 void values_contract(){
     repeated_command_denial_projection_contract();
+    model_process_failure_feedback_fixture::contract();
     model_listing_history_fixture::contract();
     AgentWorkerModelAdmission admission;admission.model_id="public-model";admission.tools=Capability::supported;admission.stream_usage=Capability::supported;admission.output_limit=Capability::supported;admission.reasoning=Capability::supported;admission.reasoning_effort=ReasoningEffort::high;admission.include_usage=true;admission.max_output_tokens=123;admission.owned_request_window=true;
     const auto admission_bytes=encode_agent_worker_model_admission(admission);require(encode_agent_worker_model_admission(decode_agent_worker_model_admission(admission_bytes))==admission_bytes,"Public model admission must round-trip exact captured controls");

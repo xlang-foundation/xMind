@@ -1063,7 +1063,9 @@ if(BUILD_TESTING)
     add_executable(agentflow_xlang_worker_contract tests/agent_worker_contract.cpp)
     add_executable(agentflow_agent_worker_channel_contract tests/agent_worker_channel_contract.cpp)
     add_executable(agentflow_agent_worker_ledger_contract tests/agent_worker_ledger_contract.cpp)
-    add_executable(agentflow_agent_worker_model_rpc_contract tests/agent_worker_model_rpc_contract.cpp tests/model_listing_history_fixture.cpp)
+    add_executable(agentflow_agent_worker_model_rpc_contract
+      tests/agent_worker_model_rpc_contract.cpp tests/model_listing_history_fixture.cpp
+      tests/model_process_failure_feedback_fixture.cpp)
     target_include_directories(agentflow_agent_worker_model_rpc_contract PRIVATE third_party third_party/cpp-httplib)
     target_compile_definitions(agentflow_agent_worker_model_rpc_contract PRIVATE WIN32_LEAN_AND_MEAN)
     target_link_libraries(agentflow_agent_worker_model_rpc_contract PRIVATE agentflow_worker_runner agentflow_runtime agentflow_worker_rpc_fixture)

@@ -327,6 +327,59 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     }
     return changed;
 }
+bool add_native_process_failure_feedback(ModelRequest& request,const std::vector<std::size_t>& protected_indices){
+    if(request.canonical_window)return false;
+    const auto end=request.messages.size();
+    auto first=end;
+    while(first&&request.messages[first-1].role==MessageRole::tool)--first;
+    if(!first||first==end)return false;
+
+    const auto assistant_index=first-1;
+    const auto& assistant=request.messages[assistant_index];
+    const auto protected_message=[&](std::size_t index){
+        return std::find(protected_indices.begin(),protected_indices.end(),index)!=protected_indices.end();
+    };
+    if(assistant.role!=MessageRole::assistant||!assistant.refusal.empty()||!assistant.tool_call_id.empty()||
+       assistant.provider_items_json!="[]"||protected_message(assistant_index)||
+       std::none_of(request.messages.begin(),request.messages.begin()+assistant_index,[](const auto& message){return message.role==MessageRole::user;}))
+        return false;
+
+    // The current tool group is already committed by the backend. Earlier
+    // groups, including ones in this turn, do not advise the next action.
+    for(auto index=end;index>first;){
+        auto& message=request.messages[--index];
+        const auto call=std::find_if(assistant.tool_calls.begin(),assistant.tool_calls.end(),[&](const auto& candidate){
+            return !candidate.id.empty()&&candidate.id==message.tool_call_id;
+        });
+        if(call==assistant.tool_calls.end()||call->name!="run_process")continue;
+        if(!message.refusal.empty()||!message.tool_calls.empty()||message.provider_items_json!="[]"||protected_message(index))return false;
+
+        const auto arguments=Json::parse(call->arguments_json,nullptr,false);
+        auto result=Json::parse(message.content,nullptr,false);
+        if(!arguments.is_object()||!arguments.contains("profile")||!arguments["profile"].is_string()||
+           arguments["profile"]==""||(arguments.contains("background")&&arguments["background"]!=false)||
+           (arguments.contains("persistent")&&arguments["persistent"]!=false)||
+           !result.is_object()||result.contains("error")||result.contains("native_process_feedback")||
+           !result.contains("exit_code")||!result["exit_code"].is_number_integer()||result["exit_code"]==0||
+           !result.contains("termination")||result["termination"]!="exited"||
+           !result.contains("process_tree_retired")||result["process_tree_retired"]!=true||
+           !result.contains("profile_id")||result["profile_id"]!=arguments["profile"]||
+           !result.contains("operation_id")||!result["operation_id"].is_string()||result["operation_id"]==""||
+           !result.contains("job_id")||result["job_id"]!=result["operation_id"]||
+           !result.contains("output_artifact")||!result["output_artifact"].is_object()||
+           !result["output_artifact"].contains("operation_id")||result["output_artifact"]["operation_id"]!=result["operation_id"]||
+           !result.contains("stdout")||!result["stdout"].is_object()||!result.contains("stderr")||!result["stderr"].is_object())
+            return false;
+
+        std::string guidance="The command exited with a nonzero status. Treat the check as failed. Inspect stderr and stdout, then correct the reported problem or choose a runner available in the project. Run the focused check and report its actual result.";
+        if(result["profile_id"]=="xlang3")
+            guidance+=" The xlang3 profile already runs the Python-compatible interpreter. For a standard-library unittest suite, pass ['-m','unittest','discover','-s','<test-directory>','-p','<test-file-pattern>']. Use a directory with -s and the file pattern with -p. Use pytest only when it is available in the project.";
+        result["native_process_feedback"]={{"status","command_failed"},{"exit_code",result["exit_code"]},{"guidance",std::move(guidance)}};
+        message.content=result.dump();
+        return true;
+    }
+    return false;
+}
 std::string execution_budget_advisory(std::int64_t remaining_ms,std::size_t inspections){
     if(remaining_ms<0)remaining_ms=0;
     return "\n\nNative execution budget snapshot: remaining_active_ms="+std::to_string(remaining_ms)+"; inspection_calls_completed="+std::to_string(inspections)+". This is time already available, not an extension. Batch independent inspections. Once existing observations are sufficient, perform the user's pending changes and validation instead of gathering more broad context. If validation has passed, report its actual results immediately. If time is insufficient, report remaining work honestly; never claim an unrun check passed.";

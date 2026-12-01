@@ -17,6 +17,7 @@ struct AgentWorkerReadContext::Preview {
     std::optional<ProviderHistoryReplaySpec> replay;
     std::string excerpt_source_binding;
     RepeatedFileReadProjection repeated_reads;
+    bool process_failure_feedback=false;
 };
 AgentWorkerReadContext::AgentWorkerReadContext(AgentRunJournal& journal,PersistenceService& store,AgentWorkerLeaseSpec lease,AgentReadToolOwnerContext owner,AgentWorkerReadRequestPolicy policy,std::stop_token cancel)
     :store_(store),lease_(std::move(lease)),owner_(std::move(owner)),policy_(std::move(policy)),owner_cancel_(cancel){
@@ -53,10 +54,16 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
         const auto history=store_.provider_history(*policy_.history_owner).get();std::vector<std::size_t> projected;
         for(const auto& payload:history.groups)for(const auto& original:payload.source.originals){auto decoded=model_message_from_history(original);if(payload.reproject_provider_items&&decoded.role==MessageRole::assistant&&decoded.provider_items_json!="[]")projected.push_back(result.request.messages.size());result.request.messages.push_back(std::move(decoded));}
         const bool bounded=bound_historical_file_reads(result.request,&projected,&result.repeated_reads);
+        if(policy_.native_process_failure_feedback)result.process_failure_feedback=add_native_process_failure_feedback(result.request,projected);
         if(!projected.empty())result.request=reproject_checked_provider_history(*policy_.history_provider,result.request,projected);
         if(!projected.empty())result.replay=ProviderHistoryReplaySpec{*policy_.history_owner,{},history.source_binding,context_digest(serialize_provider_history_projection(*policy_.history_provider,result.request))};
         if(bounded)result.excerpt_source_binding=history.source_binding;
-    }else{const auto history=std::get<std::vector<Message>>(store_.read_agent_worker_journal(lease_,{AgentWorkerJournalReadKind::history,lease_.owner_run_id}).get());for(const auto& message:history)result.request.messages.push_back(model_message_from_history(message));bound_historical_file_reads(result.request,nullptr,&result.repeated_reads); }
+    }else{
+        const auto history=std::get<std::vector<Message>>(store_.read_agent_worker_journal(lease_,{AgentWorkerJournalReadKind::history,lease_.owner_run_id}).get());
+        for(const auto& message:history)result.request.messages.push_back(model_message_from_history(message));
+        bound_historical_file_reads(result.request,nullptr,&result.repeated_reads);
+        if(policy_.native_process_failure_feedback)result.process_failure_feedback=add_native_process_failure_feedback(result.request);
+    }
     check(cancel);return result;
 }
 ModelRequest AgentWorkerReadContext::prepare(std::stop_token cancel){
@@ -74,6 +81,7 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
     Json scope{{"snapshot","worker_before_model_dispatch"},{"attempt_id",attempt},{"contexts",std::move(metadata)}};
     if(candidate.repeated_reads.omitted_pairs)scope["repeated_file_reads_omitted"]=candidate.repeated_reads.omitted_pairs;
     if(candidate.repeated_reads.feedback_observations)scope["file_read_feedback_observations"]=candidate.repeated_reads.feedback_observations;
+    if(candidate.process_failure_feedback)scope["process_failure_feedback"]=true;
     store_.append_event(lease_.owner_run_id,"agent.repository_scope",scope.dump()).get();check(cancel);contexts_=std::move(candidate.contexts);admitted_attempt_=attempt;prepared_budget_advisory_.clear();
 }
 AgentReadToolResult AgentWorkerReadContext::invoke(const AgentWorkspaceInvocation& call,std::stop_token cancel){
