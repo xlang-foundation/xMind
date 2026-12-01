@@ -1,0 +1,209 @@
+{
+  "date": "2026-12-01",
+  "parent": "4e68c2067a21cfb352b524236502060ffb10e211",
+  "provider": "CantorServe REST Chat Completions",
+  "observedGap": {
+    "evidence": "doc/evidence/cantorserve-live-python-xlang3-unittest-guidance-20261201.json",
+    "model": "qwen3.5-4b",
+    "root": "42dfa3e9b0174b40860d9219cccf9ed5",
+    "httpStatus": 501,
+    "requestId": "d08a92724d524d6dbe9c22bcec7e3dc4",
+    "knownProviderCode": null
+  },
+  "serviceContract": {
+    "catalogue": "The standard catalogue lists authorized alias identities. The extended catalogue includes capabilities of matching ready providers.",
+    "gate": "The gateway returns HTTP 501 with error.code unsupported_capability when alias policy cannot satisfy the requested function tools or streaming contract.",
+    "specificCapabilityFromCode": null
+  },
+  "change": {
+    "pair": {
+      "status": 501,
+      "code": "unsupported_capability"
+    },
+    "event": "worker.model.provider_error",
+    "correlation": [
+      "attempt_id",
+      "generation"
+    ],
+    "sameTransactionAsInterruption": true,
+    "providerRequestIdRequired": false,
+    "providerBodyPersisted": false,
+    "childIpcStatusContract": "Existing status-only projection for HTTP 501",
+    "newRetries": 0,
+    "newToolEffects": 0,
+    "sharedViews": [
+      "VS Code",
+      "browser"
+    ],
+    "sourceSha256": {
+      "Native/include/agentflow/agent_worker_records.hpp": "20d74ef6104ebaed7c78d43f77529283b9525f2e764d2a669d6f928ba04b11ac",
+      "Native/src/agent_worker_model_host.cpp": "1a21188958b8048646649e5eb1d284bb082c0ddaafc2107f0342cb9561abb504",
+      "Native/src/repository.cpp": "6a6e21886a9eebc69a80ce24e3c0b6d1c4c70ab860d1de3a01f3d295828164cf",
+      "Native/src/winhttp_stream_transport.cpp": "882ae44fefc9e389f77913bdc0d08c2b41d846503c01a30a34c1630ea65c0619",
+      "Native/tests/agent_worker_coding_server_contract.mjs": "e7a086da319168ebdd3dae0a8b01d7ee64142616f309753b9d71c42d1792b521",
+      "extensions/vscode/media/chat.js": "a3f1366e319aea2614005d10841d22cf8534dd0b0ecec22e07b3a803c4dbf2cc",
+      "extensions/vscode/tests/renderer.test.js": "765f3a58b9c0fe644a66936ffb011323902b7acd89275d686de1eb3ab040fd5a"
+    }
+  },
+  "validation": {
+    "red": {
+      "binarySha256": "7636e58d9f40883bdb011828ed6f67eb37669595235e4a6fca068b69adad3cb5",
+      "missingExactDiagnostic": true,
+      "process": {
+        "exit": 1,
+        "visibleOwnedWindows": 0,
+        "observedDescendants": 12,
+        "parentConsoleAllocated": false
+      },
+      "inputs": {
+        "unchanged": true,
+        "filesBefore": 36917,
+        "filesAfter": 36917,
+        "differences": []
+      },
+      "log": {
+        "path": ".agentflow/cantor-provider-code-red-1796158612301-red-rest.log",
+        "sha256": "e8ef6efcb55d516b9170711e186986110b85b66946a84d8e168501126a9c54a1"
+      }
+    },
+    "green": {
+      "binarySha256": "bfe2000c6346345a06f4d134812b438ca95bb534f086d9fe24300c7d5678fc2e",
+      "inventory": [
+        "native_agent_worker_model_deadline_contract",
+        "native_agent_worker_coding_server_contract"
+      ],
+      "processes": {
+        "build": {
+          "exit": 0,
+          "visibleOwnedWindows": 0,
+          "observedDescendants": 156,
+          "parentConsoleAllocated": false
+        },
+        "ctest": {
+          "exit": 0,
+          "visibleOwnedWindows": 0,
+          "observedDescendants": 6,
+          "parentConsoleAllocated": false
+        },
+        "rest": {
+          "exit": 0,
+          "visibleOwnedWindows": 0,
+          "observedDescendants": 28,
+          "parentConsoleAllocated": false
+        },
+        "editorProc": {
+          "exit": 0,
+          "visibleOwnedWindows": 0,
+          "observedDescendants": 1,
+          "parentConsoleAllocated": false
+        },
+        "browserProc": {
+          "exit": 0,
+          "visibleOwnedWindows": 0,
+          "observedDescendants": 1,
+          "parentConsoleAllocated": false
+        }
+      },
+      "transportCases": [
+        {
+          "status": 501,
+          "code": "unsupported_capability",
+          "providerRequestId": false,
+          "diagnostic": true
+        },
+        {
+          "status": 501,
+          "code": "unrecognized_provider_code",
+          "providerRequestId": true,
+          "diagnostic": false
+        },
+        {
+          "status": 502,
+          "code": "unsupported_capability",
+          "providerRequestId": true,
+          "diagnostic": false
+        }
+      ],
+      "dispatchesPerCase": 1,
+      "toolEffectsPerCase": 0,
+      "viewTests": {
+        "editor": {
+          "tests": 550,
+          "pass": 550,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0,
+          "duration_ms": 11460.6717
+        },
+        "browser": {
+          "tests": 189,
+          "pass": 189,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0,
+          "duration_ms": 25662.9685
+        },
+        "browserAsgiTestsOutsideRun": [
+          "views/browser/tests/server.test.cjs",
+          "views/browser/tests/planning-routes.test.cjs"
+        ]
+      },
+      "buildInputStability": {
+        "unchanged": true,
+        "filesBefore": 36917,
+        "filesAfter": 36917,
+        "differences": []
+      },
+      "testInputStability": {
+        "unchanged": true,
+        "filesBefore": 36917,
+        "filesAfter": 36917,
+        "differences": []
+      },
+      "logs": {
+        "build.log": {
+          "path": ".agentflow/cantor-provider-code-green-1796158664202-build.log",
+          "sha256": "43eb40941117dfac29134158df407d86a1681a8f8b2e2849d8cf8bf6fdf47018"
+        },
+        "ctest.log": {
+          "path": ".agentflow/cantor-provider-code-green-1796158664202-ctest.log",
+          "sha256": "b7d222b010da04bf485a59b94f35eb9bacff79fecf35613532a4132dbdaca039"
+        },
+        "green-rest.log": {
+          "path": ".agentflow/cantor-provider-code-green-1796158664202-green-rest.log",
+          "sha256": "694ea1f109fa26098473ef5b1cbff68cf957d2f99a13bf2878073b4ebcad1fe3"
+        },
+        "editor.log": {
+          "path": ".agentflow/cantor-provider-code-green-1796158664202-editor.log",
+          "sha256": "3a555317f7fd4848172f56446bea700e0d0814567a1899cfbc2e13f5b91d03d1"
+        },
+        "browser.log": {
+          "path": ".agentflow/cantor-provider-code-green-1796158664202-browser.log",
+          "sha256": "d1b1e959eb697949fb7183e23a705de6f3684b5ee3d6a42287dbccf9d95d9ffc"
+        },
+        "input-comparison.json": {
+          "path": ".agentflow/cantor-provider-code-green-1796158664202-input-comparison.json",
+          "sha256": "a13ea5e3fb64ea0449995daf32ccd36bd479ec922335a03213f2aa09f47ef857"
+        },
+        "build-input-comparison.json": {
+          "path": ".agentflow/cantor-provider-code-green-1796158664202-build-input-comparison.json",
+          "sha256": "a13ea5e3fb64ea0449995daf32ccd36bd479ec922335a03213f2aa09f47ef857"
+        },
+        "ctest-inventory.json": {
+          "path": ".agentflow/cantor-provider-code-green-1796158664202-ctest-inventory.json",
+          "sha256": "de0c189adb94b153c3b8362db2a3b8dbd4af8115cd16c16db21ac7b65046c6a6"
+        }
+      }
+    }
+  },
+  "scope": {
+    "fullNativeSuite": false,
+    "liveModelRequests": 0,
+    "gradedBenchmarksRun": [],
+    "comparativeResult": false,
+    "runningInstallUpdated": false,
+    "settledRootsReplayed": 0
+  }
+}

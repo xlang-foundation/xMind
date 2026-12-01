@@ -55,13 +55,14 @@ function appendRunActivity(event){
     let fact;
     if(event.kind==='model.http_response'&&Number.isInteger(status)&&status>=100&&status<=599){
       fact={status};
-    }else if(event.kind==='worker.model.provider_error'&&status===400&&detail.code==='context_length_exceeded'&&workerBinding){
-      fact={status,contextLimit:true};
+    }else if(event.kind==='worker.model.provider_error'&&workerBinding&&
+      ((status===400&&detail.code==='context_length_exceeded')||(status===501&&detail.code==='unsupported_capability'))){
+      fact={status,providerErrorCode:detail.code};
     }else if(event.kind==='worker.model.request_timeout'&&workerBinding){
       fact={requestTimeout:true};
     }
-    // A newer response discards any diagnostic from an earlier attempt.
-    if(event.kind==='model.http_response'||fact)modelRequestFacts.delete(event.run_id);
+    // A newer dispatch or response discards any diagnostic from an earlier attempt.
+    if(event.kind==='model.http_response'||(event.kind==='worker.model.dispatching'&&workerBinding)||fact)modelRequestFacts.delete(event.run_id);
     if(fact){
       modelRequestFacts.set(event.run_id,fact);
       if(modelRequestFacts.size>64)modelRequestFacts.delete(modelRequestFacts.keys().next().value);
@@ -353,9 +354,12 @@ function runFailure(data,runId){
     :'Execution failed. Inspect the selected run activity for the recorded reason.'));
   if(data?.reason==='provider_failure'&&observed?.status>=400){
     card.append(node('p','Last recorded provider response: HTTP '+observed.status+'.'));
-    if(observed.contextLimit)
+    if(observed.providerErrorCode==='context_length_exceeded')
       card.append(node('p','The model rejected this request because it exceeds the context limit. Choose a model with a larger context window for this task.'));
   }
+  if((data?.reason==='provider_failure'&&observed?.providerErrorCode==='unsupported_capability')||
+    (data?.reason==='provider_http_error'&&status===501&&data.provider_error_code==='unsupported_capability'))
+    card.append(node('p','The model provider rejected a capability required for this run.'));
   if(data?.reason==='model_protocol_error'&&protocolDiagnosticCodes.has(data.protocol_error_code)){
     const detail=node('details');detail.append(node('summary','Recorded model protocol diagnostic'),node('pre',data.protocol_error_code));card.append(detail);
   }

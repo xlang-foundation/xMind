@@ -114,6 +114,13 @@ const unittestArguments=['-m','unittest','discover','-s','.','-p','*_test.py','-
 const unittestCall='xlang3-unittest-discover',unittestFinal='Both original arithmetic tests passed.';
 let unittestRequests=0,deliveredUnittest;
 
+const capabilityCases=new Map([
+ ['Reject a required capability before assigning a request ID.',{status:501,code:'unsupported_capability',classified:true}],
+ ['Report an unclassified HTTP 501.',{status:501,code:'unrecognized_provider_code',requestId:'1'.repeat(32)}],
+ ['Report HTTP 502 with an unrelated capability code.',{status:502,code:'unsupported_capability',requestId:'2'.repeat(32)}]
+]);
+const capabilityRequests=new Set();
+
 const call=(index,id,name,args)=>({index,id,type:'function',function:{name,arguments:JSON.stringify(args)}});
 const send=(response,id,model,delta,finish)=>{
  response.writeHead(200,{'content-type':'text/event-stream'});
@@ -124,6 +131,18 @@ let lineRequests=0,beforeLineRetry,deliveredLineRead,deliveredLineEdit,lastLineR
 let hintRequests=0,beforeHintRetry,deliveredHintEdit;
 const provider=createServer((request,response)=>{let input='';request.on('data',b=>input+=b);request.on('end',async()=>{try{
  assert.equal(request.headers.authorization,'Bearer '+key);assert(!input.includes(key));assert(!input.includes(privateMarker));const body=JSON.parse(input);assert.equal(body.model,'coding-server-fixture');assert.equal(body.stream,true);assert.match(body.messages[0].content,/CODING_SERVER_GUIDANCE/);assert.match(body.messages[0].content,/Do not repeat an identical diagnostic command/);
+ const prompt=body.messages.at(-1).content,capability=capabilityCases.get(prompt);
+ if(capability){
+  assert(!capabilityRequests.has(prompt),'A capability failure must not retry the request');
+  capabilityRequests.add(prompt);
+  assert.deepEqual(body.messages.map(message=>message.role),['system','user']);
+  assert(body.tools.some(tool=>tool.function.name==='edit_file'));
+  const headers={'content-type':'application/json'};
+  if(capability.requestId)headers['x-request-id']=capability.requestId;
+  response.writeHead(capability.status,headers);
+  response.end(JSON.stringify({error:{message:privateMarker,type:capability.code,param:null,code:capability.code}}));
+  return;
+ }
  if(body.messages.some(message=>message.role==='user'&&message.content===editPrompt)){
   const phase=++editRequests;
   assert(phase<=3,'Literal edit recovery must use exactly three model requests');
@@ -466,6 +485,43 @@ try{
  child.stdout.on('data',b=>stdout+=b);child.stderr.on('data',b=>stderr+=b);let origin;const start=Date.now();
  while(Date.now()-start<15000&&!origin){assert.equal(child.exitCode,null,stderr);origin=/listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(stdout)?.[1];if(!origin)await delay(20);}assert(origin,stderr);
  const client=new BackendClient(origin,()=>auth,(url,options)=>fetch(url,{...options,signal:AbortSignal.timeout(5000)}));const health=await client.health();assert.equal(health.agent_planning,true);assert.equal(health.file_edit_proposals,true);assert.equal(health.agent_delegation,true);
+ for(const [prompt,{status,code,classified,requestId}] of capabilityCases){
+  const session=await client.createSession('Provider capability diagnostic');
+  const run=await client.run(session.id,prompt,'coding-server-fixture');
+  let state;
+  const deadline=Date.now()+15000;
+  while(Date.now()<deadline){
+   if(failure)throw failure;
+   state=await client.status(run.id);
+   if(!['queued','running'].includes(state.state))break;
+   await delay(20);
+  }
+  if(failure)throw failure;
+  assert.equal(state?.state,'failed',JSON.stringify(state));
+  assert(capabilityRequests.has(prompt));
+  const events=await client.events(run.id,0);
+  const uncertain=events.filter(event=>event.kind==='worker.model.uncertain');
+  const terminal=events.filter(event=>event.kind==='run.failed');
+  assert.equal(events.filter(event=>event.kind==='worker.model.dispatching').length,1);
+  assert.equal(uncertain.length,1);
+  assert.equal(uncertain[0].data.failure_code,'provider_failure');
+  assert.equal(terminal.length,1);
+  assert.equal(terminal[0].data.reason,'provider_failure');
+  const diagnostics=events.filter(event=>event.kind==='worker.model.provider_error');
+  assert.deepEqual(diagnostics.map(event=>event.data),classified?[{
+   status,code,attempt_id:uncertain[0].data.attempt_id,generation:uncertain[0].data.generation
+  }]:[],'Only the exact capability rejection must produce a structured diagnostic');
+  if(classified)assert(uncertain[0].seq<diagnostics[0].seq&&diagnostics[0].seq<terminal[0].seq);
+  const responses=events.filter(event=>event.kind==='model.http_response');
+  assert.deepEqual(responses.map(event=>[event.data.status,event.data.request_id]),requestId?[[status,requestId]]:[]);
+  assert(!events.some(event=>event.kind.startsWith('tool.')||['model.text','model.tool_delta','model.usage','model.done'].includes(event.kind)));
+  assert(!JSON.stringify(events).includes(privateMarker));
+  assert.deepEqual(await client.operations(run.id,session.id),[]);
+  assert.deepEqual((await client.sessionPermissions(session.id)).requests,[]);
+  assert.deepEqual((await client.history(session.id)).map(({role,data})=>[role,data.content]),[['user',prompt]]);
+ }
+ console.log('Process-code REST preserved the exact HTTP 501 capability diagnostic without a provider request ID, a retry, or tool effects.');
+
  const session=await client.createSession('Actual coding server entry'),run=await client.run(session.id,'Read the input and create the reviewed result.','coding-server-fixture');let actual,approved=new Set();const deadline=Date.now()+15000;
  while(Date.now()<deadline){actual=await client.status(run.id);if(!['queued','running'].includes(actual.state))break;if(approved.size<2){const pending=await client.sessionPermissions(session.id);if(pending.requests.length){assert.equal(pending.requests.length,1);await client.replySessionPermission(session.id,pending.requests[0].id,'allow');assert(!approved.has(pending.requests[0].id));approved.add(pending.requests[0].id);}}await delay(20);}
  if(failure)throw failure;assert.equal(actual.state,'completed',JSON.stringify(actual));assert.equal(approved.size,2);assert.equal(requests,2);assert.equal(await readFile(join(workspace,'created.txt'),'utf8'),marker);assert.equal(await readFile(join(workspace,'command.txt'),'utf8'),marker);

@@ -631,6 +631,19 @@ test('recorded provider identifiers render without raw error messages or unknown
   assert.match(card.textContent,/quota is exhausted \(HTTP 429\)/);assert.match(card.textContent,/provider account quota or budget/);assert.ok(!card.textContent.includes('private provider response'));
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'provider_http_error',status:429,provider_error_code:'rate_limit_exceeded'}}});assert.match(card.textContent,/returned HTTP 429/);assert.ok(!card.textContent.includes('quota is exhausted'));
 });
+test('a direct HTTP 501 failure explains an explicitly unsupported capability',()=>{
+  const r=renderer(),card=r.dom.window.document.getElementById('run-failure');
+  const failed=(status,provider_error_code)=>r.send({type:'event',event:{kind:'run.failed',data:{reason:'provider_http_error',status,provider_error_code,message:'private provider body'}}});
+  const message=/The model provider rejected a capability required for this run/;
+  try{
+    failed(501,'unsupported_capability');assert.match(card.textContent,/HTTP 501/);assert.match(card.textContent,message);
+    assert.doesNotMatch(card.textContent,/private provider body/);
+    for(const code of [undefined,'unknown_capability']){
+      failed(501,code);assert.match(card.textContent,/returned HTTP 501/);assert.doesNotMatch(card.textContent,message);
+    }
+    failed(400,'unsupported_capability');assert.doesNotMatch(card.textContent,message);
+  }finally{r.dom.window.close();}
+});
 
 test('durable command output renders independent channels without executing markup or controls',()=>{
   const r=renderer(),doc=r.dom.window.document,text='<script>fixtureAttack()</script>\u001b[31m\nfixture output',initialMessages=r.posted.length;
@@ -1188,6 +1201,36 @@ test('a recorded worker context limit identifies the failed model request',()=>{
   diagnostic();const withoutHeaders=failed();
   assert.match(withoutHeaders,message);assert.match(withoutHeaders,/Last recorded provider response: HTTP 400/);
  }finally{r.dom.window.close();}
+});
+
+test('a worker capability rejection stays with the same run and model attempt',()=>{
+  const r=renderer(),doc=r.dom.window.document,run='1'.repeat(32),otherRun='2'.repeat(32),initialPosts=r.posted.length;
+  const binding={attempt_id:'3'.repeat(32),generation:'4'.repeat(32)};
+  const event=(kind,data,run_id=run)=>r.send({type:'event',event:{kind,run_id,data}});
+  const diagnostic=(data={},run_id=run)=>event('worker.model.provider_error',{...binding,status:501,code:'unsupported_capability',...data},run_id);
+  const failed=(reason='provider_failure')=>{
+    event('run.failed',{reason,message:'private provider body'});
+    return doc.getElementById('run-failure').textContent;
+  };
+  const message=/The model provider rejected a capability required for this run/;
+  try{
+    diagnostic({},otherRun);assert.doesNotMatch(failed(),message);
+    event('model.http_response',{status:501});
+    for(const invalid of [{code:'unknown_capability'},{status:400},{attempt_id:'invalid'},{generation:''}]){
+      diagnostic(invalid);const generic=failed();
+      assert.match(generic,/Last recorded provider response: HTTP 501/);assert.doesNotMatch(generic,message);
+    }
+    // Restoring the typed record is sufficient even with no HTTP header observation.
+    r.send({type:'history',history:[]});diagnostic();
+    assert.doesNotMatch(failed('deadline'),message);
+    const shown=failed();assert.match(shown,message);assert.match(shown,/Last recorded provider response: HTTP 501/);
+    assert.doesNotMatch(shown,/private provider body|[34]{32}/);
+    event('model.http_response',{status:501});assert.doesNotMatch(failed(),message);
+    diagnostic();event('model.http_response',{status:200});assert.doesNotMatch(failed(),message);
+    diagnostic();event('worker.model.dispatching',{...binding,attempt_id:'5'.repeat(32)});
+    assert.doesNotMatch(failed(),/required for this run|Last recorded provider response/);
+    assert.equal(doc.querySelector('#history .assistant'),null);assert.equal(r.posted.length,initialPosts);
+  }finally{r.dom.window.close();}
 });
 
 test('recorded worker request timeouts explain live and restored deadline failures',()=>{
