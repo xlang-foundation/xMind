@@ -90,7 +90,7 @@ const directoryListingWireDigests=[];
 const directoryListingNote='Native model-history reference: ';
 const directoryListingPolicy='native.repeated-directory-listings.v1';
 const directoryListingFinal='Directory and child inspection complete.';
-let directoryListingRequests=0;
+let directoryListingRequests=0,directoryListingTools;
 
 const unittestPrompt='Run the complete original arithmetic unittest suite from its exercise directory.';
 const unittestWorkdir='unittest-exercise',unittestPath=join(workspace,unittestWorkdir);
@@ -114,6 +114,23 @@ for(const [name,content] of Object.entries(unittestFiles))await writeFile(join(u
 const unittestArguments=['-m','unittest','discover','-s','.','-p','*_test.py','-v'];
 const unittestCall='xlang3-unittest-discover',unittestFinal='Both original arithmetic tests passed.';
 let unittestRequests=0,deliveredUnittest;
+
+const powerShellProfile='fixture-powershell';
+const powerShellPrefix=['-NoLogo','-NoProfile','-NonInteractive','-Command'];
+const powerShellPrompt='Print the fixture marker using the registered PowerShell profile.';
+const powerShellMarker='native-powershell-recovery-fixture';
+const powerShellScript=`[Console]::Write('${powerShellMarker}')`;
+const powerShellCalls=[
+ ['powershell-redundant-command',{profile:powerShellProfile,arguments:['-Command',powerShellScript],workdir:unittestWorkdir}],
+ ['powershell-corrected-command',{profile:powerShellProfile,arguments:[powerShellScript],workdir:unittestWorkdir}]
+];
+const powerShellRejection={error:{
+ code:'process_redundant_command_option',
+ message:'No command was dispatched. This PowerShell profile supplies -Command. Pass the script as arguments[0], without a leading -Command or -c.',
+ argument_index:0
+}};
+const powerShellFinal='The PowerShell fixture printed its marker.';
+let powerShellRequests=0,beforePowerShellRetry,rejectedPowerShellResult,correctedPowerShellResult;
 
 const compactAgentId='fixture.compact',compactTools=['edit_file','read_file','run_process'];
 const compactWorkdir='compact-exercise',compactFile=compactWorkdir+'/arithmetic.py';
@@ -183,6 +200,36 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
  const wire=Buffer.concat(chunks),input=wire.toString('utf8');
  assert.equal(request.headers.authorization,'Bearer '+key);assert(!input.includes(key));assert(!input.includes(privateMarker));const body=JSON.parse(input);assert.equal(body.model,'coding-server-fixture');assert.equal(body.stream,true);assert.match(body.messages[0].content,/CODING_SERVER_GUIDANCE/);assert.match(body.messages[0].content,/Do not repeat an identical diagnostic command/);
  const compactUserPrompts=body.messages.filter(message=>message.role==='user').map(message=>message.content);
+  if(compactUserPrompts.at(-1)===powerShellPrompt){
+   const phase=++powerShellRequests;
+   assert(phase<=3,'The corrected PowerShell command must need exactly one new tool call');
+   const results=body.messages.filter(message=>message.role==='tool');
+   assert.deepEqual(results.map(message=>message.tool_call_id),powerShellCalls.slice(0,phase-1).map(([id])=>id));
+   if(phase===1){
+    const processTool=body.tools.find(tool=>tool.function.name==='run_process').function;
+    assert(processTool.parameters.properties.profile.enum.includes(powerShellProfile));
+   }else{
+    assert.deepEqual(JSON.parse(results[0].content),powerShellRejection);
+    if(phase===2){
+     rejectedPowerShellResult=results[0].content;
+     await beforePowerShellRetry();
+    }else{
+     assert.equal(results[0].content,rejectedPowerShellResult);
+     correctedPowerShellResult=results[1].content;
+     const outcome=JSON.parse(correctedPowerShellResult);
+     assert.equal(outcome.profile_id,powerShellProfile);
+     assert.equal(outcome.exit_code,0);
+     assert.equal(outcome.termination,'exited');
+     assert.equal(outcome.stdout.data,powerShellMarker);
+    }
+   }
+   if(phase===3)send(response,'powershell-final',body.model,{role:'assistant',content:powerShellFinal},'stop');
+   else{
+    const [id,args]=powerShellCalls[phase-1];
+    send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,'run_process',args)]},'tool_calls');
+   }
+   return;
+  }
  if([compactEditPrompt,compactCheckPrompt].includes(compactUserPrompts.at(-1))){
   const phase=compactWireDigests.push(createHash('sha256').update(wire).digest('hex'));
   if(phase===1)console.log('Scoped coding wire sizes: '+wire.length+' request bytes, '+Buffer.byteLength(JSON.stringify(body.tools))+' tool catalogue bytes.');
@@ -192,7 +239,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const definitions=Object.fromEntries(body.tools.map(tool=>[tool.function.name,tool.function]));
   assert.deepEqual(Object.keys(definitions).sort(),compactTools);
   for(const name of compactTools){
-   const ordinary=noPlanBody.tools.find(tool=>tool.function.name===name).function;
+    const ordinary=directoryListingTools.find(tool=>tool.function.name===name).function;
    const compact=definitions[name];
    assert.deepEqual(argumentShape(compact.parameters),argumentShape(ordinary.parameters));
    assert(compact.description.length<ordinary.description.length,'The compact '+name+' description must be shorter');
@@ -509,7 +556,8 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   return;
  }
  if(latestUser===directoryListingPrompt){
-  const phase=++directoryListingRequests;
+   const phase=++directoryListingRequests;
+   if(phase===1)directoryListingTools=body.tools;
   assert(phase<=5,'Directory listing must use exactly five model requests');
    directoryListingWireDigests.push(createHash('sha256').update(wire).digest('hex'));
   const projected=phase>=4;
@@ -672,11 +720,13 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
  send(response,'coding-server-response',body.model,delta,requests===1?'tool_calls':'stop');
  }catch(error){failure=error;response.writeHead(500);response.end();}});});
 await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));
-const processConfig=join(root,'processes.yaml');await writeFile(processConfig,'profiles:\n  - id: xlang3\n    executable: '+JSON.stringify(join(modules,'..','xlang3.exe'))+'\n    prefix_arguments: []\n    max_timeout_ms: 10000\n');
+const processConfig=join(root,'processes.yaml');
+const processProfiles='profiles:\n  - id: xlang3\n    executable: '+JSON.stringify(join(modules,'..','xlang3.exe'))+'\n    prefix_arguments: []\n    max_timeout_ms: 10000\n';
+await writeFile(processConfig,processProfiles);
 const env={...process.env,XMIND_AUTH_TOKEN:auth,XMIND_API_KEY:key},base=['serve','--modules',modules,'--stdlib',stdlib,'--port','0'];
-const startCodingServer=async (database,modelArguments,launchEnv)=>{
+const startCodingServer=async (database,modelArguments,launchEnv,profiles=processConfig)=>{
  stdout='';stderr='';
- child=spawn(executable,[...base,'--db',join(root,database),'--workspace',workspace,'--workspace-edits','approved','--agent-execution','process-code','--process-config',processConfig,...modelArguments,'--workers','1'],{env:launchEnv,windowsHide:true});
+ child=spawn(executable,[...base,'--db',join(root,database),'--workspace',workspace,'--workspace-edits','approved','--agent-execution','process-code','--process-config',profiles,...modelArguments,'--workers','1'],{env:launchEnv,windowsHide:true});
  child.stdout.on('data',b=>stdout+=b);child.stderr.on('data',b=>stderr+=b);
  let origin;
  const start=Date.now();
@@ -1193,7 +1243,15 @@ try{
  directoryListingRequests=0;
  directoryListingResults.clear();
  directoryListingWireDigests.length=0;
- const managedClient=await startCodingServer('managed.sqlite',['--provider-config',providerConfig],managedEnv);
+ const windowsRoot=process.env.SystemRoot??process.env.WINDIR;
+ assert(windowsRoot,'The PowerShell fixture requires the Windows system directory');
+ const powerShellExecutable=join(windowsRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+ const managedProcessConfig=join(root,'managed-processes.json');
+ await writeFile(managedProcessConfig,JSON.stringify({profiles:[
+  {id:'xlang3',executable:join(modules,'..','xlang3.exe'),prefix_arguments:[],max_timeout_ms:10000},
+  {id:powerShellProfile,executable:powerShellExecutable,prefix_arguments:powerShellPrefix,max_timeout_ms:10000}
+ ]}));
+ const managedClient=await startCodingServer('managed.sqlite',['--provider-config',providerConfig],managedEnv,managedProcessConfig);
  const managedSession=await managedClient.createSession('Saved provider history receipts');
  const managedEvents=await completeReadOnlyRun(managedClient,managedSession,directoryListingPrompt);
  const dispatches=managedEvents.filter(event=>event.kind==='worker.model.dispatching');
@@ -1213,8 +1271,8 @@ try{
  const selectedAgent=await managedClient.replaceSessionAgent(compactSession.id,compactAgent,observedAgent,catalogue);
  assert.equal(selectedAgent.selected.id,compactAgentId);
 
- const compactTurn=async (prompt,tool,verifyProposal)=>{
-  const run=await managedClient.run(compactSession.id,prompt,'coding-server-fixture');
+  const completeApprovedTurn=async (session,prompt,tool,verifyProposal)=>{
+   const run=await managedClient.run(session.id,prompt,'coding-server-fixture');
   let state,approval;
   const deadline=Date.now()+15000;
   while(Date.now()<deadline){
@@ -1222,16 +1280,16 @@ try{
    state=await managedClient.status(run.id);
    if(!['queued','running'].includes(state.state))break;
    if(!approval){
-    const pending=(await managedClient.sessionPermissions(compactSession.id)).requests;
+     const pending=(await managedClient.sessionPermissions(session.id)).requests;
     if(pending.length){
      assert.equal(pending.length,1);
      const [proposal]=pending;
      assert.equal(proposal.run_id,run.id);
      assert.equal(proposal.tool,tool);
      await verifyProposal(JSON.parse(proposal.arguments_json));
-     const operations=await managedClient.operations(run.id,compactSession.id);
+      const operations=await managedClient.operations(run.id,session.id);
      assert.deepEqual(operations.map(({id,state})=>[id,state]),[[proposal.id,'awaiting_approval']]);
-     await managedClient.replySessionPermission(compactSession.id,proposal.id,'allow');
+      await managedClient.replySessionPermission(session.id,proposal.id,'allow');
      approval=proposal.id;
     }
    }
@@ -1240,13 +1298,13 @@ try{
   if(failure)throw failure;
   assert.equal(state?.state,'completed',JSON.stringify(state));
   assert(approval,'The native operation must await controller approval');
-  assert.deepEqual((await managedClient.sessionPermissions(compactSession.id)).requests,[]);
-  const operations=await managedClient.operations(run.id,compactSession.id);
+   assert.deepEqual((await managedClient.sessionPermissions(session.id)).requests,[]);
+   const operations=await managedClient.operations(run.id,session.id);
   assert.deepEqual(operations.map(({id,tool,state})=>[id,tool,state]),[[approval,tool,'succeeded']]);
   return {run:run.id,operation:operations[0],events:await managedClient.events(run.id,0)};
  };
 
- const compactEdit=await compactTurn(compactEditPrompt,'replace_file',async plan=>{
+  const compactEdit=await completeApprovedTurn(compactSession,compactEditPrompt,'replace_file',async plan=>{
   assert.equal(compactWireDigests.length,2);
   assert.equal(plan.path,compactFile);
   assert.equal(plan.before_content,compactBefore);
@@ -1265,7 +1323,7 @@ try{
  assert.equal(historyBeforeCheck[2].data.content,compactReadResult);
  assert.equal(historyBeforeCheck[4].data.content,compactEditResult);
 
- const compactCheck=await compactTurn(compactCheckPrompt,'run_process',async plan=>{
+  const compactCheck=await completeApprovedTurn(compactSession,compactCheckPrompt,'run_process',async plan=>{
   assert.equal(compactWireDigests.length,4);
   assert.equal(plan.profile_id,'xlang3');
   assert.equal(plan.workdir,compactWorkdir);
@@ -1301,6 +1359,42 @@ try{
  assert.equal(await readFile(compactSourcePath,'utf8'),compactAfter);
  assert.equal(await readFile(compactTestPath,'utf8'),unittestFiles['arithmetic_test.py']);
  console.log('Compact native REST verified one approved line edit, two original xlang3 tests, a bounded wire log and exact saved history.');
+
+  const powerShellSession=await managedClient.createSession('PowerShell argument recovery');
+  beforePowerShellRetry=async()=>{
+   const runs=await managedClient.runs(powerShellSession.id);
+   assert.equal(runs.length,1);
+   assert.deepEqual(await managedClient.operations(runs[0].id,powerShellSession.id),[]);
+   assert.deepEqual((await managedClient.sessionPermissions(powerShellSession.id)).requests,[]);
+  };
+  const powerShellTurn=await completeApprovedTurn(powerShellSession,powerShellPrompt,'run_process',plan=>{
+   assert.equal(powerShellRequests,2,'Only the corrected call can propose a process');
+   assert.equal(plan.profile_id,powerShellProfile);
+   assert.equal(plan.workdir,unittestWorkdir);
+   assert.deepEqual(plan.arguments,[...powerShellPrefix,powerShellScript]);
+  });
+  assert.equal(powerShellRequests,3);
+  const powerShellOutcome=JSON.parse(correctedPowerShellResult);
+  assert.equal(powerShellOutcome.operation_id,powerShellTurn.operation.id);
+  assert.equal(powerShellTurn.operation.result_json,correctedPowerShellResult);
+  const powerShellReturns=powerShellTurn.events.filter(event=>event.kind==='worker.process.returned');
+  assert.deepEqual(powerShellReturns.map(({data})=>[data.call_id,data.success]),
+   [[powerShellCalls[0][0],false],[powerShellCalls[1][0],true]]);
+  const powerShellEffects=powerShellTurn.events.filter(event=>event.kind==='worker.process.effect_claimed');
+  assert.deepEqual(powerShellEffects.map(({data})=>[data.call_id,data.operation_id]),
+   [[powerShellCalls[1][0],powerShellTurn.operation.id]]);
+  const powerShellHistory=await managedClient.history(powerShellSession.id);
+  assert.deepEqual(powerShellHistory.map(message=>message.role),['user','assistant','tool','assistant','tool','assistant']);
+  assert.equal(powerShellHistory[0].data.content,powerShellPrompt);
+  for(const [index,[id,args]] of powerShellCalls.entries()){
+   assert.deepEqual(powerShellHistory[1+index*2].data.tool_calls.map(item=>[item.id,item.name,item.arguments]),
+    [[id,'run_process',JSON.stringify(args)]]);
+   assert.equal(powerShellHistory[2+index*2].data.tool_call_id,id);
+  }
+  assert.equal(powerShellHistory[2].data.content,rejectedPowerShellResult);
+  assert.equal(powerShellHistory[4].data.content,correctedPowerShellResult);
+  assert.equal(powerShellHistory[5].data.content,powerShellFinal);
+  console.log('Process-code REST rejected the duplicate PowerShell switch before approval and preserved the result of one approved correction.');
 
 }finally{
   await stopCodingServer();

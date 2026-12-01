@@ -1,5 +1,6 @@
 #include "agentflow/agent_process_tool_host.hpp"
 #include "process_command_denial.hpp"
+#include "process_profile_command_slot.hpp"
 #include "agentflow/process_executor.hpp"
 #include "agentflow/permission_waiter.hpp"
 #include "agentflow/context_records.hpp"
@@ -58,6 +59,15 @@ public:
         }
         if(!ready)return {false,R"({"error":{"code":"repository_instructions_required","message":"No requested action or approval proposal occurred. Updated repository or skill guidance will be supplied in the next model request; reconsider this call using it."}})"};
         if(call.tool_name=="run_process"){
+            const auto profile=args.find("profile"),arguments=args.find("arguments");
+            if(profile!=args.end()&&profile->is_string()&&arguments!=args.end()&&
+               arguments->is_array()&&!arguments->empty()&&arguments->front().is_string()){
+                const auto& profiles=owner_.process->profiles();
+                const auto& profile_id=profile->get_ref<const std::string&>();
+                const auto binding=std::find_if(profiles.begin(),profiles.end(),[&](const auto& candidate){return candidate.id==profile_id;});
+                if(binding!=profiles.end()&&detail::repeats_powershell_command_option(*binding,arguments->front().get_ref<const std::string&>()))
+                    return {false,R"({"error":{"code":"process_redundant_command_option","message":"No command was dispatched. This PowerShell profile supplies -Command. Pass the script as arguments[0], without a leading -Command or -c.","argument_index":0}})"};
+            }
             if(owner_.before_effect)guidance.before_effect=[check=owner_.before_effect,call](const std::string& operation,std::stop_token token){check(call,operation,token);};
             const auto command_key=context_digest(Json{{"folder_id",call.folder_id},{"arguments",args}}.dump());
             {std::lock_guard lock(calls_mutex_);if(denied_commands_.contains(command_key))return command_denied();}

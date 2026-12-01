@@ -1,5 +1,6 @@
 #include "agentflow/process_executor.hpp"
 #include "agentflow/mcp_wire.hpp"
+#include "process_profile_command_slot.hpp"
 #include "nlohmann/json.hpp"
 #define NOMINMAX
 #include <windows.h>
@@ -45,18 +46,18 @@ bool shell_executable(const std::string& executable) {
     std::transform(leaf.begin(),leaf.end(),leaf.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
     return leaf=="powershell.exe" || leaf=="pwsh.exe" || leaf=="cmd.exe" || leaf=="bash.exe" || leaf=="sh.exe";
 }
+bool equals_ascii_option(std::string_view value,std::string_view lowercase){
+    return std::equal(value.begin(),value.end(),lowercase.begin(),lowercase.end(),
+        [](unsigned char byte,char lower){return std::tolower(byte)==lower;});
+}
 bool powershell_command_profile(std::string_view executable_name,const std::vector<std::string>& prefix) {
-    const auto matches=[](std::string_view value,std::string_view lowercase){
-        return std::equal(value.begin(),value.end(),lowercase.begin(),lowercase.end(),
-            [](unsigned char byte,char lower){return std::tolower(byte)==lower;});
-    };
-    if(!matches(executable_name,"powershell.exe")&&!matches(executable_name,"pwsh.exe"))return false;
-    if(prefix.empty()||!matches(prefix.back(),"-command"))return false;
+    if(!equals_ascii_option(executable_name,"powershell.exe")&&!equals_ascii_option(executable_name,"pwsh.exe"))return false;
+    if(prefix.empty()||!equals_ascii_option(prefix.back(),"-command"))return false;
     // Infer a script slot only after known operand-free startup switches.
     constexpr std::array<std::string_view,3> switches{"-nologo","-noprofile","-noninteractive"};
     std::set<std::string_view> seen;
     return std::all_of(prefix.begin(),prefix.end()-1,[&](const auto& value){
-        const auto match=std::find_if(switches.begin(),switches.end(),[&](auto flag){return matches(value,flag);});
+        const auto match=std::find_if(switches.begin(),switches.end(),[&](auto flag){return equals_ascii_option(value,flag);});
         return match!=switches.end()&&seen.insert(*match).second;
     });
 }
@@ -170,6 +171,11 @@ public:
 private:
     PersistenceService& store_;const std::string& run_;const std::string& operation_;ProcessOutputArtifact state_;bool finished_=false;
 };
+}
+bool detail::repeats_powershell_command_option(const ProcessProfile& profile,std::string_view first_argument){
+    if(!equals_ascii_option(first_argument,"-command")&&!equals_ascii_option(first_argument,"-c"))return false;
+    const auto executable_name=utf8(std::filesystem::u8path(profile.executable).filename());
+    return powershell_command_profile(executable_name,profile.prefix_arguments);
 }
 void validate_process_module_paths(const std::vector<std::string>& paths,bool require_directories){
     if(paths.size()>16)throw std::invalid_argument("PowerShell module path count exceeds limits");

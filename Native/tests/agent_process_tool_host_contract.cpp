@@ -84,6 +84,46 @@ int main(int argc,char** argv){if(argc!=4)return 2;try{
         need(host->invoke(invocation).success,"Bound owner may dispatch once");need(recording.calls.size()==1,"Exactly one low-level dispatch expected");const auto& bound=recording.calls.front();need(bound.run_id=="run"&&bound.workspace_id==workspace_id&&bound.workspace_revision==7&&bound.folder_id==workspace_id&&!bound.allow_background&&bound.operation_id.size()==32&&bound.expires_unix_ms>0,"Backend must choose operation identity, expiry and background policy");
         rejects<ToolAccessDenied>([&]{host->invoke(invocation);});need(recording.calls.size()==1,"Duplicate call must not replay a process");
         RecordingProcess denied_recording;denied_recording.deny_next=true;auto denial_owner=owner;denial_owner.process=&denied_recording;auto command_denial_host=make_agent_process_tool_host(store,denial_owner);auto denied_call=invocation;denied_call.call_id="denied-command";const auto denial=command_denial_host->invoke(denied_call);need(!denial.success&&Json::parse(denial.output_json).at("error").at("code")=="permission_denied","Known controller denial must return a recoverable no-dispatch result");const auto proposals=denied_recording.calls.size();denied_call.call_id="duplicate-denied-command";const auto repeated=command_denial_host->invoke(denied_call);need(!repeated.success&&Json::parse(repeated.output_json).at("error").at("code")=="permission_denied"&&denied_recording.calls.size()==proposals,"An identical denied command must not generate another approval proposal in the same turn");denied_recording.deny_next=false;denied_call.call_id="different-command";auto different_args=Json::parse(denied_call.arguments_json);different_args["arguments"].push_back("different");denied_call.arguments_json=different_args.dump();need(command_denial_host->invoke(denied_call).success&&denied_recording.calls.size()==proposals+1,"Denial suppression must stay scoped to the identical command, not other permitted work");
+        {
+            RecordingProcess shell_recording;
+            const std::string powershell="C:/fixture/PowerShell.EXE";
+            const std::vector<std::string> prefix{"-NoLogo","-NoProfile","-NonInteractive","-Command"};
+            auto prefilled=prefix;
+            prefilled.push_back("Write-Output 'configured script'");
+            shell_recording.bindings={
+                {"shell-alias",powershell,1,prefix,10s},
+                {"unbound-shell",powershell,1,{},10s},
+                {"powershell","C:/fixture/node.exe",1,prefix,10s},
+                {"prefilled-shell",powershell,1,prefilled,10s}
+            };
+            auto shell_owner=owner;
+            shell_owner.process=&shell_recording;
+            auto shell_host=make_agent_process_tool_host(store,shell_owner);
+            const auto shell_call=[&](const std::string& id,const char* profile,Json arguments){
+                return call(id,"run_process",{{"profile",profile},{"arguments",std::move(arguments)},{"workdir","."}});
+            };
+            const std::string script="  Write-Output '-Command'; Write-Output '-c'  ";
+            const auto expected=Json::parse(R"({"error":{"code":"process_redundant_command_option","message":"No command was dispatched. This PowerShell profile supplies -Command. Pass the script as arguments[0], without a leading -Command or -c.","argument_index":0}})");
+            for(const auto* option:{"-cOmMaNd","-C"}){
+                const auto blocked=shell_call(std::string("redundant-powershell-")+option,"shell-alias",Json::array({option,script}));
+                const auto result=shell_host->invoke(blocked);
+                need(!result.success&&Json::parse(result.output_json)==expected&&shell_recording.calls.empty()&&
+                    store.operations("run").get().empty(),"A redundant PowerShell switch must return the exact correction before dispatch or approval");
+            }
+
+            auto corrected=shell_call("corrected-powershell","shell-alias",Json::array({script}));
+            corrected.attempt_id="attempt-powershell-retry";
+            need(shell_host->invoke(corrected).success&&shell_recording.calls.size()==1&&
+                shell_recording.calls.back().arguments_json==corrected.arguments_json,
+                "A fresh corrected PowerShell script must reach the executor verbatim, including literal switch text");
+            for(const auto* profile:{"unbound-shell","powershell","prefilled-shell"}){
+                const auto literal=shell_call(std::string("literal-option-")+profile,profile,Json::array({"-Command",script}));
+                const auto count=shell_recording.calls.size();
+                need(shell_host->invoke(literal).success&&shell_recording.calls.size()==count+1&&
+                    shell_recording.calls.back().arguments_json==literal.arguments_json,
+                    "A profile without a trusted PowerShell script slot must keep its literal argument list");
+            }
+        }
         need(!host->invoke(call("wait-uncertain","wait_process",{{"job_id","observed"}})).success,"Uncertain wait must remain unsuccessful");need(!host->invoke(call("stop-pending","stop_process",{{"job_id","observed"}})).success,"A stop request is not a confirmed completed stop");
         write(secondary/"AGENTS.md","New attached-folder instructions\n");auto guided=call("guided","run_process",{{"profile","xlang3"},{"arguments",Json::array()},{"folder_id",attached_id},{"workdir","."}});guided.folder_id=attached_id;
         const auto withheld=host->invoke(guided);need(!withheld.success&&Json::parse(withheld.output_json)["error"]["code"]=="repository_instructions_required"&&recording.calls.size()==1,"Undelivered folder guidance must withhold dispatch and approval");attached_context.prepare();

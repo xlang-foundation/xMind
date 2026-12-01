@@ -1,0 +1,172 @@
+{
+  "date": "2026-12-01",
+  "parent": "69f9bfc8da72a2b4225d93131270dedb710a2359",
+  "scope": "Model-facing native PowerShell process profile validation before approval",
+  "motivation": {
+    "evidence": "doc/evidence/cantorserve-live-compact-bottle-song-20261201.json",
+    "requestId": "568687d26d8b427790b7eb7d5ddc8f4e",
+    "observation": "The model included a second -Command in arguments[0] for a profile that already supplies it. The approved literal argv was delivered unchanged and PowerShell exited 1."
+  },
+  "sourceSha256": {
+    "Native/src/agent_process_tool_host.cpp": "dbb4785d8f1c03da71d3c373057093c3a9e2b4fde6015b264099451c21be44bd",
+    "Native/src/process_executor.cpp": "d28487758948afee65bdfe222fc99912d81390964f800159d3b2421e8938a188",
+    "Native/src/process_profile_command_slot.hpp": "ff644f802ae1c2bccd280d5c7f33645f87514a569e00d83611b496e17442d402",
+    "Native/tests/agent_process_tool_host_contract.cpp": "a3ceaa87a15e273bc91e8fcb8564f0ab2a2cc3f02fa91b30cc5cb0c54a4be9d8",
+    "Native/tests/agent_worker_coding_server_contract.mjs": "2b720d414b8fc177d4010fc15926eb3609a3a6098619780a56bbabe6a45b74c7"
+  },
+  "behavior": {
+    "profileMatch": "Trusted powershell.exe or pwsh.exe profile with recognized startup switches and a trailing fixed -Command",
+    "invalidFirstOptions": [
+      "-Command",
+      "-c"
+    ],
+    "caseInsensitive": true,
+    "toolError": "process_redundant_command_option",
+    "malformedEffects": 0,
+    "malformedApprovalRequests": 0,
+    "correction": "A fresh model call supplies the literal script as arguments[0]. Only the fresh call can request approval. Canonical process argv and receipt stay exact.",
+    "directExecutorAndUserAuthoredGraph": "Existing literal argument composition is preserved."
+  },
+  "baseline": {
+    "binarySha256": "a6a92ef60e1f591741032b788d90a1c0bda40833e82b51cdf7ab354fb1dce4c2",
+    "outcome": "The original build requested process approval on the first malformed request. The fixture failed before approval, with 1 model call observed where 2 were required.",
+    "frozenInputs": {
+      "unchanged": true,
+      "filesBefore": 36927,
+      "filesAfter": 36927,
+      "differences": []
+    },
+    "raw": {
+      "path": ".agentflow/cantor-model-powershell-option-red-fixed-1796166578220-red-rest.log",
+      "sha256": "92ab9e211f6c0bbd0aad9d6ef55100fbc7d1a25a9a860d34c626e6007730249a"
+    },
+    "firstFixtureAttempt": {
+      "outcome": "The separate managed YAML was rejected before the regression case. Replaced only that test configuration with the equivalent JSON before red and green.",
+      "raw": {
+        "path": ".agentflow/cantor-model-powershell-option-red-1796166521371-red-rest.log",
+        "sha256": "19232dee3673b24947b6080da330d96eca5144705cc7e6a2b581efff38ea1b05"
+      }
+    }
+  },
+  "validation": {
+    "candidateBinarySha256": "e80a5686cae09d297a768d17d764075d20853629fb5edc98310a1175694b6f34",
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-01T23:15:08.8891402Z"
+    },
+    "registeredTests": [
+      "native_process_executor_contract",
+      "native_agent_worker_coding_server_contract",
+      "native_agent_process_tool_host_contract"
+    ],
+    "sourceBeforeAndAfterBuild": {
+      "unchanged": true,
+      "filesBefore": 36928,
+      "filesAfter": 36928,
+      "differences": []
+    },
+    "exactInputsBeforeAndAfterTests": {
+      "unchanged": true,
+      "filesBefore": 36928,
+      "filesAfter": 36928,
+      "differences": []
+    },
+    "inputs": {
+      "path": ".agentflow/cantor-model-powershell-option-green-recovered-1796166776815-before.json.gz",
+      "sha256": "4df773d28eb8b9b289814b38e2b33928fd7bc2113c9608e331442e7ee48fa0ce"
+    },
+    "inputsAfter": {
+      "path": ".agentflow/cantor-model-powershell-option-green-recovered-1796166776815-after.json.gz",
+      "sha256": "4df773d28eb8b9b289814b38e2b33928fd7bc2113c9608e331442e7ee48fa0ce"
+    },
+    "independentChecks": {
+      "modelHost": {
+        "status": "passed",
+        "log": {
+          "path": ".agentflow/cantor-model-powershell-option-green-recovered-1796166776815-ctest.log",
+          "sha256": "98356200d1b61da52e29201119f927d70b0dd2bbbd512e4cdca9e3cae412946c"
+        }
+      },
+      "directExecutor": {
+        "status": "passed",
+        "log": {
+          "path": ".agentflow/cantor-model-powershell-option-green-recovered-1796166776815-executor.log",
+          "sha256": "b99e06e985ca15f5b641c89dd91ddf87e6325749f633f7b079e42a9e81d6681a"
+        }
+      },
+      "scriptedRest": {
+        "status": "passed",
+        "provider": "controlled compatible REST peer",
+        "correctedProcessEffects": 1,
+        "log": {
+          "path": ".agentflow/cantor-model-powershell-option-green-recovered-1796166776815-green-rest.log",
+          "sha256": "2d3b0f597cadb610704537bc647e55b42c382b67e500585820fa2ff1c431edee"
+        }
+      }
+    },
+    "windows": {
+      "build": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 77,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-model-powershell-option-green-recovered-1796166776815-build-processes.json",
+          "sha256": "d7846b86d3871bbdbd497607df8a3de90f5b115af106584813bba9fee6ef37f5"
+        }
+      },
+      "modelHost": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 4,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-model-powershell-option-green-recovered-1796166776815-ctest-processes.json",
+          "sha256": "65d1c91909d54bcf810a07cadd3a9b2460d529e0629df2419b1732c67e6947a5"
+        }
+      },
+      "directExecutor": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 9,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-model-powershell-option-green-recovered-1796166776815-executor-processes.json",
+          "sha256": "cab8ee34fefe758035bd80e143124c610f27113bcb217fb29978ac964074bdf0"
+        }
+      },
+      "scriptedRest": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 45,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-model-powershell-option-green-recovered-1796166776815-green-rest-processes.json",
+          "sha256": "685e072a3aa2a194f2f561fdd552ea7d07ffbbda02986f01909b46b16abefe24"
+        }
+      }
+    },
+    "recoveredLinkBlockedByPreviousFixture": {
+      "initialTerminal": {
+        "exitCode": 1,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-01T23:11:23.1294896Z"
+      },
+      "log": {
+        "path": ".agentflow/cantor-model-powershell-option-green-1796166543162-build.log",
+        "sha256": "1ca0236d12b2748a075a18c7a33cd203ce9fc623fbc7a9f46a5d01ff95e96e11"
+      },
+      "retirementReceipt": {
+        "path": ".agentflow/cantor-powershell-link-retire-verified-1796166788154.json",
+        "sha256": "0b80c2829ebf48f15f6fbd1160c8f5165453e93240c298e5ace582e0cb08e459"
+      }
+    }
+  },
+  "qualification": {
+    "nativeFocusedContractsPassed": 3,
+    "fullSuiteRun": false,
+    "liveCantorServeRunOfThisBinary": false,
+    "deadlineChanges": false
+  }
+}
