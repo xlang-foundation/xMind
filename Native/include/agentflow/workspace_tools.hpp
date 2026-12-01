@@ -14,6 +14,8 @@ struct ToolFileError : std::runtime_error {using std::runtime_error::runtime_err
 struct ToolCancelled : std::runtime_error {using std::runtime_error::runtime_error;};
 struct ToolContentConflict : std::runtime_error {using std::runtime_error::runtime_error;};
 struct ToolEditLiteralMismatch : ToolContentConflict {using ToolContentConflict::ToolContentConflict;};
+struct ToolEditObservationUnavailable : ToolContentConflict {using ToolContentConflict::ToolContentConflict;};
+struct ToolEditObservationStale : ToolContentConflict {using ToolContentConflict::ToolContentConflict;};
 struct ToolGuidanceChanged : ToolContentConflict {using ToolContentConflict::ToolContentConflict;};
 struct ToolMutationUncertain : std::runtime_error {using std::runtime_error::runtime_error;};
 struct WorkspaceFile {std::string path,content;};
@@ -142,6 +144,9 @@ public:
     // executor that revalidates its exact snapshot preconditions.
     WorkspaceEditPlan plan_replacement(const std::string& path,const std::string& old_text,
         const std::string& new_text,std::size_t expected_occurrences=1,std::stop_token cancel={}) const;
+    WorkspaceEditPlan plan_observed_replacement(const std::string& path,const std::string& observed_content,
+        std::size_t start_line,std::size_t end_line,const std::string& new_text,
+        std::stop_token cancel={}) const;
     // All file sections are prepared from actual snapshots before any proposal
     // or effect. Delete/move plans are data, not callable mutation primitives.
     WorkspacePatchPlan plan_patch(const std::vector<FilePatch>& files,std::stop_token cancel={},bool create_parents=false) const;

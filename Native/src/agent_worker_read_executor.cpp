@@ -185,8 +185,11 @@ public:
         const auto selected_tools=tools(request);
         const bool native_root_window=budget.spec.policy_id=="native.direct-agent"||
             (planning_root()&&budget.spec.policy_id=="native.dynamic-plan");
-        policy.single_primary_file_tools=coding_&&!shared&&admitted.state==RunState::queued&&admitted.parent_id.empty()&&
-            !settings_.context&&native_root_window&&membership.folders.size()==1&&
+        const bool fresh_coding_window=coding_&&!shared&&admitted.state==RunState::queued&&
+            admitted.parent_id.empty()&&!settings_.context&&native_root_window;
+        policy.observed_line_edits=fresh_coding_window&&settings_.provider.wire==ProviderWire::chat_completions&&
+            settings_.provider.chat_dialect==ChatDialect::openai;
+        policy.single_primary_file_tools=fresh_coding_window&&membership.folders.size()==1&&
             std::any_of(selected_tools.begin(),selected_tools.end(),[&](const auto& tool){
                 return is_agent_worker_primary_file_tool(tool.name)&&!callable_tool(tool.name);
             });

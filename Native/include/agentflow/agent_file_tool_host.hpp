@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -57,6 +58,8 @@ struct AgentFileToolOwnerContext {
     // effects or replace the caller's admitted identity.
     // The operation ID is supplied by the native executor, never by the model.
     std::function<void(const AgentFileToolInvocation&,const std::string&,std::stop_token)> before_effect;
+    // Backend lookup for a complete native read delivered to this model attempt.
+    std::function<std::optional<std::string>(const AgentFileToolInvocation&)> observed_edit_content;
 };
 // Local owner adapter only. This is not an authenticated IPC endpoint, durable
 // RPC deduplicator, process supervisor or an out-of-process AgentRunner.

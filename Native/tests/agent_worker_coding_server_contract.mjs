@@ -19,12 +19,28 @@ const editPrompt='Update the count in anchor.h using an approved native edit.';
 const mismatch={error:{code:'edit_literal_mismatch',message:'The supplied old_text did not match the expected number of exact occurrences. No edit was proposed or applied. Use a short, unique substring copied verbatim from the current file, including whitespace.'}};
 await writeFile(headerPath,beforeHeader);
 
+const lineHeader='observed-account.h',lineHeaderPath=join(workspace,lineHeader);
+const originalLine='  int balance = 0;  // cents';
+const changedLine='  int balance = 7;  // cents';
+const originalLines=['#pragma once','','namespace Bankaccount {','struct Reserve {',originalLine,'};','','struct Account {',originalLine,'};','}  // namespace Bankaccount',''];
+const beforeLines=originalLines.join('\r\n');
+const observedRange={start:9,end:10};
+const afterLines=originalLines.map((line,index)=>index+1===observedRange.start?changedLine:line).join('\r\n');
+const replacementLines=changedLine+'\r\n};\r\n';
+const lineEdit={path:lineHeader,new_text:replacementLines,observed_lines:observedRange};
+const wrongLineEdit={path:lineHeader,new_text:replacementLines,old_text:'  int balance = 0;   // cents\r\n};\r\n'};
+const repeatedLineReads=['line-repeat-first','line-repeat-second','line-repeat-third'];
+const linePrompt='Update only the Account balance in observed-account.h with an approved native edit.';
+const readRequired={error:{code:'edit_read_required',message:'Read this file with read_file in the active turn. Use observed_lines from a complete read delivered in the current model request.'}};
+await writeFile(lineHeaderPath,beforeLines);
+
 const call=(index,id,name,args)=>({index,id,type:'function',function:{name,arguments:JSON.stringify(args)}});
 const send=(response,id,model,delta,finish)=>{
  response.writeHead(200,{'content-type':'text/event-stream'});
  response.end('data: '+JSON.stringify({id,model,choices:[{index:0,delta,finish_reason:finish}],usage:{prompt_tokens:7,completion_tokens:3,total_tokens:10}})+'\n\ndata: [DONE]\n\n');
 };
 let requests=0,editRequests=0,beforeEditRetry,deliveredEdit,failure,child,stdout='',stderr='',lastRemaining;
+let lineRequests=0,beforeLineRetry,deliveredLineRead,deliveredLineEdit,lastLineRemaining;
 const provider=createServer((request,response)=>{let input='';request.on('data',b=>input+=b);request.on('end',async()=>{try{
  assert.equal(request.headers.authorization,'Bearer '+key);assert(!input.includes(key));assert(!input.includes(privateMarker));const body=JSON.parse(input);assert.equal(body.model,'coding-server-fixture');assert.equal(body.stream,true);assert.match(body.messages[0].content,/CODING_SERVER_GUIDANCE/);assert.match(body.messages[0].content,/Do not repeat an identical diagnostic command/);
  if(body.messages.some(message=>message.role==='user'&&message.content===editPrompt)){
@@ -45,6 +61,81 @@ const provider=createServer((request,response)=>{let input='';request.on('data',
     send(response,'coding-server-edit-final',body.model,{role:'assistant',content:'Literal edit complete.'},'stop');
    }
   }
+  return;
+ }
+ if(body.messages.some(message=>message.role==='user'&&message.content===linePrompt)){
+  const phase=++lineRequests;
+  assert(phase<=7,'Observed-line recovery must use exactly seven model requests');
+  const budget=[...body.messages[0].content.matchAll(/remaining_active_ms=(\d+); inspection_calls_completed=(\d+)/g)];
+  assert.equal(budget.length,1);
+  const [,remainingText,inspections]=budget[0],remaining=Number(remainingText);
+  assert(remaining>0&&remaining<=600000);
+  if(lastLineRemaining!==undefined)assert(remaining<=lastLineRemaining);
+  lastLineRemaining=remaining;
+  assert.equal(Number(inspections),[0,1,1,2,3,4,4][phase-1]);
+  const parameters=body.tools.find(tool=>tool.function.name==='edit_file').function.parameters;
+  assert.deepEqual(parameters.required,['path','new_text']);
+  assert.equal(parameters.properties.old_text.type,'string');
+  assert.equal(parameters.properties.expected_occurrences.type,'integer');
+  const range=parameters.properties.observed_lines;
+  assert.equal(range.type,'object');
+  assert.equal(range.additionalProperties,false);
+  assert.deepEqual(range.required,['start','end']);
+  for(const field of ['start','end']){
+   assert.equal(range.properties[field].type,'integer');
+   assert.equal(range.properties[field].minimum,1);
+  }
+  assert.deepEqual(parameters.oneOf,[
+   {required:['old_text'],not:{required:['observed_lines']}},
+   {required:['observed_lines'],not:{anyOf:[{required:['old_text']},{required:['expected_occurrences']}]}}
+  ]);
+  const toolResult=id=>body.messages.find(message=>message.role==='tool'&&message.tool_call_id===id)?.content;
+  if(phase===1){
+   send(response,'coding-server-line-read',body.model,{role:'assistant',tool_calls:[call(0,'line-read','read_file',{path:lineHeader}),call(1,'line-undelivered','edit_file',lineEdit)]},'tool_calls');
+   return;
+  }
+  if(phase===2)deliveredLineRead=toolResult('line-read');
+  assert.equal(toolResult('line-read'),deliveredLineRead);
+  const firstRead=JSON.parse(deliveredLineRead);
+  assert.equal(firstRead.path,lineHeader);
+  assert.equal(firstRead.content,beforeLines);
+  assert.deepEqual(JSON.parse(toolResult('line-undelivered')),readRequired);
+  if(phase===2){
+   await beforeLineRetry();
+   send(response,'coding-server-line-literal',body.model,{role:'assistant',tool_calls:[call(0,'line-mismatch','edit_file',wrongLineEdit)]},'tool_calls');
+   return;
+  }
+  assert.deepEqual(JSON.parse(toolResult('line-mismatch')),mismatch);
+  if(phase<=5){
+   if(phase===3)await beforeLineRetry();
+   else assert.equal(toolResult(repeatedLineReads[phase-4]),deliveredLineRead);
+   const id=repeatedLineReads[phase-3];
+   send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,'read_file',{path:lineHeader})]},'tool_calls');
+   return;
+  }
+  if(phase===6){
+   await beforeLineRetry();
+   const retainedCalls=body.messages.flatMap(message=>message.tool_calls??[]).filter(tool=>repeatedLineReads.includes(tool.id));
+   const retainedResults=body.messages.filter(message=>message.role==='tool'&&repeatedLineReads.includes(message.tool_call_id));
+   const lastRead=repeatedLineReads.at(-1);
+   assert.deepEqual(retainedCalls.map(tool=>tool.id),[lastRead]);
+   assert.deepEqual(retainedResults.map(message=>message.tool_call_id),[lastRead]);
+   const {native_read_feedback:feedback,...observation}=JSON.parse(toolResult(lastRead));
+   assert.equal(feedback.identical_observations,3);
+   assert.match(feedback.guidance,/Use this file observation to take the next coding or validation step/);
+   assert.deepEqual(observation,firstRead);
+   assert.match(body.messages[0].content,/"current_omitted_pairs":2/);
+   const lines=observation.content.split('\r\n');
+   const start=lines.indexOf('struct Account {')+2;
+   const observed_lines={start,end:start+1};
+   assert.deepEqual(observed_lines,observedRange);
+   assert.equal(lines.slice(start-1,start+1).join('\r\n'),lines.slice(4,6).join('\r\n'));
+   send(response,'coding-server-line-retry',body.model,{role:'assistant',tool_calls:[call(0,'line-exact','edit_file',{path:observation.path,new_text:replacementLines,observed_lines})]},'tool_calls');
+   return;
+  }
+  deliveredLineEdit=toolResult('line-exact');
+  assert.equal(JSON.parse(deliveredLineEdit).path,lineHeader);
+  send(response,'coding-server-line-final',body.model,{role:'assistant',content:'Observed-line edit complete.'},'stop');
   return;
  }
  assert.ok(++requests<=2);
@@ -127,6 +218,73 @@ try{
  assert.equal(editHistory.find(message=>message.data.tool_call_id==='edit-exact').data.content,deliveredEdit);
  assert.equal(editHistory.at(-1).data.content,'Literal edit complete.');
  console.log('Process-code REST rejected a literal mismatch without an operation, then applied one scoped controller-approved exact edit.');
+
+ const lineSession=await client.createSession('Observed-line edit recovery');
+ beforeLineRetry=async()=>{
+  const runs=await client.runs(lineSession.id);
+  assert.equal(runs.length,1);
+  assert.deepEqual(await client.operations(runs[0].id,lineSession.id),[],'Rejected observed-line and literal edits must leave no native operation');
+  assert.deepEqual((await client.sessionPermissions(lineSession.id)).requests,[]);
+  assert.equal(await readFile(lineHeaderPath,'utf8'),beforeLines);
+ };
+ const lineRun=await client.run(lineSession.id,linePrompt,'coding-server-fixture');
+ let lineApproval,lineStatus;
+ const lineDeadline=Date.now()+15000;
+ while(Date.now()<lineDeadline){
+  if(failure)throw failure;
+  lineStatus=await client.status(lineRun.id);
+  if(!['queued','running'].includes(lineStatus.state))break;
+  if(!lineApproval){
+   const pending=(await client.sessionPermissions(lineSession.id)).requests;
+   if(pending.length){
+    assert.equal(pending.length,1);
+    assert.equal(lineRequests,6,'Only the admitted observed-line retry may ask for approval');
+    const [proposal]=pending;
+    assert.equal(proposal.run_id,lineRun.id);
+    assert.equal(proposal.tool,'replace_file');
+    const plan=JSON.parse(proposal.arguments_json);
+    assert.equal(plan.path,lineHeader);
+    assert.equal(plan.before_content,beforeLines);
+    assert.equal(plan.after_content,afterLines);
+    assert.equal(plan.replaced_occurrences,1);
+    assert.equal(await readFile(lineHeaderPath,'utf8'),beforeLines,'A line edit must wait for its own controller approval');
+    await client.replySessionPermission(lineSession.id,proposal.id,'allow');
+    lineApproval=proposal.id;
+   }
+  }
+  await delay(20);
+ }
+ if(failure)throw failure;
+ assert.equal(lineStatus?.state,'completed',JSON.stringify(lineStatus));
+ assert.equal(lineRequests,7);
+ assert(lineApproval);
+ assert.equal(await readFile(lineHeaderPath,'utf8'),afterLines);
+ assert.equal(JSON.parse(deliveredLineEdit).operation_id,lineApproval);
+ const lineOperations=await client.operations(lineRun.id,lineSession.id);
+ assert.deepEqual(lineOperations.map(({id,state})=>({id,state})),[{id:lineApproval,state:'succeeded'}]);
+ const lineEvents=await client.events(lineRun.id,0);
+ const lineReturns=lineEvents.filter(event=>event.kind==='worker.file.returned').map(({data})=>({id:data.call_id,success:data.success}));
+ assert.deepEqual(lineReturns,[{id:'line-undelivered',success:false},{id:'line-mismatch',success:false},{id:'line-exact',success:true}]);
+ const lineEffects=lineEvents.filter(event=>event.kind==='worker.file.effect_claimed').map(({data})=>({id:data.call_id,operation:data.operation_id}));
+ assert.deepEqual(lineEffects,[{id:'line-exact',operation:lineApproval}]);
+ const lineHistory=await client.history(lineSession.id);
+ assert.equal(lineHistory.length,15);
+ const savedResult=id=>lineHistory.find(message=>message.data.tool_call_id===id).data.content;
+ const savedCalls=lineHistory.flatMap(message=>message.data.tool_calls??[]);
+ const savedReads=savedCalls.filter(tool=>tool.name==='read_file');
+ assert.deepEqual(savedReads.map(tool=>tool.id),['line-read',...repeatedLineReads]);
+ for(const read of savedReads){
+  assert.deepEqual(JSON.parse(read.arguments),{path:lineHeader});
+  assert.equal(savedResult(read.id),deliveredLineRead,'Saved native reads must keep their full bytes without model-only feedback');
+ }
+ assert.deepEqual(JSON.parse(savedResult('line-undelivered')),readRequired);
+ assert.deepEqual(JSON.parse(savedResult('line-mismatch')),mismatch);
+ const savedLineCall=savedCalls.find(call=>call.id==='line-exact');
+ assert.equal(savedLineCall.name,'edit_file');
+ assert.deepEqual(JSON.parse(savedLineCall.arguments),lineEdit);
+ assert.equal(savedResult('line-exact'),deliveredLineEdit);
+ assert.equal(lineHistory.at(-1).data.content,'Observed-line edit complete.');
+ console.log('Process-code REST applied one approved CRLF line-range edit from the retained read with model-only feedback, preserving all original reads and identical lines elsewhere.');
 }finally{
  if(child&&child.exitCode===null){child.kill();await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Owned coding server exit unconfirmed')),5000);child.once('exit',()=>{clearTimeout(timer);resolve();});});}
  provider.closeAllConnections();await new Promise(resolve=>provider.close(resolve));

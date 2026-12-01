@@ -78,7 +78,14 @@ public:
         if(!ready)return guidance_required();
         if(call.tool_name=="edit_file"){
             try{
-                return {true,EditExecutor(store_,*workspace,workspace_id_,call.folder_id,revision_).invoke(operation_id(),owner_.run_id,call.arguments_json,expiry,cancel,std::move(guidance))};
+                const auto observed=args.contains("observed_lines")&&owner_.observed_edit_content
+                    ? owner_.observed_edit_content(call):std::nullopt;
+                return {true,EditExecutor(store_,*workspace,workspace_id_,call.folder_id,revision_).invoke(
+                    operation_id(),owner_.run_id,call.arguments_json,expiry,cancel,std::move(guidance),observed)};
+            }catch(const ToolEditObservationUnavailable&){
+                return {false,R"({"error":{"code":"edit_read_required","message":"Read this file with read_file in the active turn. Use observed_lines from a complete read delivered in the current model request."}})"};
+            }catch(const ToolEditObservationStale&){
+                return {false,R"({"error":{"code":"edit_observation_stale","message":"The file bytes changed since the complete read. Read the current file again before requesting an observed_lines edit."}})"};
             }catch(const ToolEditLiteralMismatch&){
                 return {false,R"({"error":{"code":"edit_literal_mismatch","message":"The supplied old_text did not match the expected number of exact occurrences. No edit was proposed or applied. Use a short, unique substring copied verbatim from the current file, including whitespace."}})"};
             }

@@ -4,6 +4,7 @@
 #include "agentflow/workspace_tools.hpp"
 #include "agentflow/instruction_precondition.hpp"
 #include <cstddef>
+#include <optional>
 
 namespace agentflow {
 struct EditOutcomeUnrecorded : std::runtime_error {using std::runtime_error::runtime_error;};
@@ -35,7 +36,8 @@ public:
         WorkspaceEditPlan plan,std::int64_t expires_unix_ms,std::stop_token cancel={},InstructionPrecondition guidance={});
     static ModelToolDefinition definition();
     std::string invoke(const std::string& operation_id,const std::string& run_id,
-        const std::string& arguments_json,std::int64_t expires_unix_ms,std::stop_token cancel={},InstructionPrecondition guidance={});
+        const std::string& arguments_json,std::int64_t expires_unix_ms,std::stop_token cancel={},InstructionPrecondition guidance={},
+        const std::optional<std::string>& observed_content={});
     // Backend-only read of a quarantined edit. Observed bytes do not prove who
     // performed an effect; this does not journal success, replay or release it.
     EditRecoveryInspection inspect_uncertain(const std::string& operation_id,std::stop_token cancel={}) override;

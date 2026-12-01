@@ -1,0 +1,115 @@
+{
+  "date": "2026-12-01",
+  "parent": "80cef1834c572644b9cf6c9d1af14bf6046d0db8",
+  "rootFailureBasis": "doc/evidence/cantorserve-live-cpp-edit-literal-recovery-20261201.json",
+  "change": {
+    "field": "edit_file.observed_lines",
+    "contract": "1-based inclusive whole native lines selected from the latest complete implicit read delivered to this admitted model attempt; current file bytes must be exact",
+    "eligible": "fresh coding root using generic OpenAI-compatible Chat Completions on an uncounted model window with both native tools",
+    "proofBoundTo": [
+      "worker generation",
+      "run",
+      "current user turn",
+      "actual admitted attempt",
+      "workspace revision",
+      "folder",
+      "path",
+      "exact complete read body"
+    ],
+    "oldLiteralFormAvailable": true,
+    "rawNativeCatalogAndReadRecordsPreserved": true,
+    "ordinaryReplaceFileApprovalAndStaleChecks": true,
+    "sourceHashes": {
+      "Native/include/agentflow/agent_file_tool_host.hpp": "a14f26f0f7b7578b879854b86a212979a537db0eb65038bf91323da814482d05",
+      "Native/include/agentflow/agent_worker_coding_context.hpp": "e1a3a6161520539bf2b2e6d6b19ff39ba054f1be524e531742d571ecd991fb63",
+      "Native/include/agentflow/agent_worker_read_context.hpp": "a3a23c50b10930aa44e7d8090609dba9371632f3ed721cbe4a851603742e13c9",
+      "Native/include/agentflow/edit_executor.hpp": "e2648d126fbe8d7837784851df846e96592720e3d2f48153fd9e16fe1bc55a79",
+      "Native/include/agentflow/workspace_tools.hpp": "2fc3392b6a7f57c6c459e5750424adea65ac2a17f3833632e1981eb13326edf3",
+      "Native/src/agent_file_tool_host.cpp": "446597879c8307e2d303c7c8780cf4b91c68bd360483dc9f35aa0d2747558a27",
+      "Native/src/agent_worker_coding_context.cpp": "be9a2e77b8c48e178de2fc01a2c5880a739516f92c7e275e59cd8e62d645ef4b",
+      "Native/src/agent_worker_read_executor.cpp": "8fbe548da097235b554898a0ef751ff20ec59b42e4085b4206dead07b9650e59",
+      "Native/src/edit_executor.cpp": "3da99efa9c9393cde4826a5dbe1e69685892bde5e1ee28976370e35c6db40e83",
+      "Native/src/windows_workspace.cpp": "db7613433bd71bfd255078b04164d6db3168f5f231d1caccd955245c0ba77a6a",
+      "Native/tests/agent_file_tool_host_contract.cpp": "7ea8247dbecc072ed6d5c72f61862b9d1af51fe794ed7bc9874c2a749d9ed58d",
+      "Native/tests/agent_worker_coding_server_contract.mjs": "8224d1c40da35dd1ea184a76c4133b1fd607b275e43614880e219bdded810a5e",
+      "Native/tests/workspace_tools_contract.cpp": "6eb833cb4aa7dee0b333a2baf7d7a787a41e7b09efc25f89e4b8e10ab00a0067"
+    }
+  },
+  "before": {
+    "xmindSha256": "7e7e6156fa8e83ec04c6e7f79833b3979d41c8c960e8e5f068bb25a10f31c284",
+    "scriptedRestExit": 1,
+    "assertion": "previous tool required old_text and offered no observed-line alternative",
+    "earlierRestScenariosPassed": 2,
+    "closure": {
+      "unchanged": true,
+      "filesBefore": 36904,
+      "filesAfter": 36904,
+      "differences": []
+    }
+  },
+  "after": {
+    "xmindSha256": "ab7f7b87355234d148ccf86b42cddfdf099b934214d3cead3582c0a2871e2a05",
+    "buildExit": 0,
+    "buildClosure": {
+      "unchanged": true,
+      "filesBefore": 36904,
+      "filesAfter": 36904,
+      "differences": []
+    },
+    "qualificationClosure": {
+      "unchanged": true,
+      "filesBefore": 36904,
+      "filesAfter": 36904,
+      "differences": []
+    },
+    "tests": [
+      {
+        "name": "native_agent_file_tool_host_contract",
+        "exit": 0,
+        "coverage": [
+          "undelivered read",
+          "stale bytes before proposal",
+          "approval and exact CRLF duplicate selection",
+          "invalid line bounds",
+          "large whole-file cap",
+          "literal and post-approval drift controls"
+        ]
+      },
+      {
+        "name": "native_workspace_tools_contract",
+        "exit": 0,
+        "coverage": [
+          "real native path authorization",
+          "CRLF range boundaries",
+          "unterminated final line",
+          "stale preflight and application"
+        ]
+      },
+      {
+        "name": "native_agent_worker_coding_server_contract",
+        "exit": 0,
+        "coverage": [
+          "returned but undelivered same-batch read denied",
+          "literal mismatch followed by three same-result reads",
+          "retained full result plus native_read_feedback accepted",
+          "one scoped approval",
+          "duplicate lines outside the selected range untouched",
+          "exact raw read and tool history retained"
+        ]
+      }
+    ]
+  },
+  "testExecution": {
+    "ownedVisibleWindows": 0,
+    "restFixtureSourceSha256": "8224d1c40da35dd1ea184a76c4133b1fd607b275e43614880e219bdded810a5e",
+    "restWindowlessOverlaySha256": "af8ce5c09b2ba545ee867fb151bc435e0ec5c9626eb606afb0a0d6eb6482facc",
+    "workspaceWindowlessOverlaySha256": "4f4b3d42ed8004d8d46ed97a321fbb763d1c203163b77f2131f5d4bfad4a2da5",
+    "logs": {
+      "red-rest": ".agentflow/edit-anchor-reference-1796150150456-red-rest.log",
+      "build": ".agentflow/edit-anchor-reference-1796150150456-build.log",
+      "ctest": ".agentflow/edit-anchor-reference-1796150150456-ctest.log",
+      "green-rest": ".agentflow/edit-anchor-reference-1796150150456-green-rest.log",
+      "workspace": ".agentflow/edit-anchor-reference-1796150150456-workspace.log"
+    }
+  }
+}

@@ -232,3 +232,15 @@ The native edit tool reports `edit_literal_mismatch` when the exact occurrence c
 The fresh browser request for `qwen3.8-27b-chat-32k` used the model alias alone and returned HTTP 503. The approved `qwen3.5-2b-code-32k` fallback reread the Bank Account header after the first literal rejection. The model shortened its anchors from 179 to 98 and then 44 bytes. All five proposals still missed the exact text, with the final anchor submitted three times. The turn reached the 600-second deadline after seven HTTP 200 responses without an approved effect or build.
 
 Both independent Catch builds again exited 1 at compilation, with zero cases and zero assertions executed. All 200 fixture files stayed exact. Same-tab reload restored all 56 articles and the selected run with zero new inference or effects. The earlier C++, Vue and Python records stayed exact. [Live CantorServe follow-up and grading](evidence/cantorserve-live-cpp-edit-literal-recovery-20261201.json).
+
+### Observed-line editing through Chat Completions
+
+Fresh native coding runs on the generic Chat Completions route can use `observed_lines` in `edit_file`. The range identifies whole lines from a complete native read already delivered to the current model attempt. The backend compares the current bytes with that read and applies the existing approval and stale-file checks. The literal tool form remains available.
+
+The scripted REST case covers a same-batch read that has yet to reach the model, a failed literal replacement, and three repeated complete reads whose latest result receives native feedback. The successful range edit requires one approval, preserves CRLF and the other identical block, and leaves the original raw read records exact. [Native observed-line qualification](evidence/cantorserve-native-observed-line-edit-20261201.json).
+
+### Live Python Transpose provider follow-up
+
+A fresh GPT-OSS request returned HTTP 501 on the streaming tool path. The separate server chat reported a successful plain request to the same model alias. The approved 2B fallback received five HTTP 200 responses and reached the run deadline. Its one executed xlang3 command exited 1 before any tests ran, and repeated denied invocations never executed.
+
+Independent xlang3 discovery ran all 12 original Transpose tests, with 1 pass and 11 failures. All 126 fixture files stayed exact. Reload restored all 64 conversation articles and the selected run with zero new inference or effects. [Python provider and benchmark receipt](evidence/cantorserve-python-transpose-provider-followup-20261201.json).

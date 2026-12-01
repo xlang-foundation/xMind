@@ -161,6 +161,55 @@ int main(int argc,char** argv){if(argc!=3)return 2;try{
             need(saved.state==OperationState::failed&&Json::parse(saved.result_json).at("reason")=="stale_edit_precondition"&&
                  read(primary/"drift.txt")=="changed\n","Approval-time drift must retain its existing conflict and leave newer bytes intact");
         }
+        {
+            const std::string observed="top\r\n    same\r\n    same\r\nbottom";
+            const std::string revised="top\r\n    same\r\n    changed\r\nbottom";
+            write(primary/"observed.txt",observed);
+            const auto count=store.operations("run").get().size();
+            const auto range=[&](const std::string& id,std::size_t start,std::size_t end){
+                return call(id,"edit_file",{{"path","observed.txt"},{"observed_lines",{{"start",start},{"end",end}}},{"new_text","    changed\r\n"}});
+            };
+            const auto missing=host->invoke(range("observed-undelivered",3,3));
+            need(!missing.success&&Json::parse(missing.output_json)["error"]["code"]=="edit_read_required",
+                 "Observed edit must require a backend-verified read");
+            std::size_t lookups=0;
+            auto observed_owner=owner;
+            observed_owner.observed_edit_content=[&](const AgentFileToolInvocation& invocation)->std::optional<std::string>{
+                ++lookups;
+                need(invocation.folder_id==workspace_id&&invocation.workspace_revision==7,
+                     "Observation lookup must receive the authorized workspace scope");
+                return observed;
+            };
+            auto observed_host=make_agent_file_tool_host(store,std::move(observed_owner));
+            write(primary/"observed.txt","changed on disk\r\n");
+            const auto stale=observed_host->invoke(range("observed-stale",3,3));
+            need(!stale.success&&Json::parse(stale.output_json)["error"]["code"]=="edit_observation_stale"&&
+                 store.operations("run").get().size()==count&&read(primary/"observed.txt")=="changed on disk\r\n",
+                 "Changed observation must create no approval or file effect");
+            write(primary/"observed.txt",observed);
+            rejects<std::invalid_argument>([&]{observed_host->invoke(range("observed-out-of-range",5,5));});
+            need(store.operations("run").get().size()==count,"Invalid coordinates must not create approval");
+            Task task(*observed_host,range("observed-approved",3,3));
+            const auto proposal=pending(store,count);
+            const auto args=Json::parse(proposal.spec.arguments_json);
+            need(proposal.spec.tool=="replace_file"&&args.at("before_content")==observed&&args.at("after_content")==revised&&
+                 read(primary/"observed.txt")==observed,"Line edit must propose only the selected exact bytes");
+            store.decide_operation(proposal.id,OperationDecision::allow,"fixture-controller").get();
+            need(task.result.get().success&&read(primary/"observed.txt")==revised&&lookups==3,
+                 "Authorized line edit must preserve bytes outside its exact selected lines");
+
+            const auto large=std::string(4097,'x')+"\r\nlast";
+            write(primary/"observed-large.txt",large);
+            auto large_owner=owner;
+            large_owner.observed_edit_content=[&](const AgentFileToolInvocation&)->std::optional<std::string>{return large;};
+            auto large_host=make_agent_file_tool_host(store,std::move(large_owner));
+            rejects<ToolEditNeedsPatch>([&]{
+                large_host->invoke(call("observed-large","edit_file",{{"path","observed-large.txt"},
+                    {"observed_lines",{{"start",1},{"end",2}}},{"new_text","short"}}));
+            });
+            need(store.operations("run").get().size()==count+1&&read(primary/"observed-large.txt")==large,
+                 "Observed lines must retain the existing large whole-file replacement limit");
+        }
         const auto before_guidance=store.operations("run").get().size();write(primary/"AGENTS.md","Synthetic changed guidance must reach the next model context.\n");
         auto guided=call("guidance","create_file",{{"path","after-guide.txt"},{"content","fresh\n"}});const auto missing=host->invoke(guided);need(!missing.success&&Json::parse(missing.output_json)["error"]["code"]=="repository_instructions_required"&&store.operations("run").get().size()==before_guidance,"Undelivered guidance cannot create a proposal");
         need(root_context.prepare().find("Synthetic changed guidance")!=std::string::npos,"Owner must expose newly discovered guidance to the next model context");guided.attempt_id="model-turn-2";

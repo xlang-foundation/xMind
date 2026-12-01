@@ -126,6 +126,27 @@ int main(int argc,char** argv) {
             const auto path=std::filesystem::path(argv[2])/"edit.txt";
             auto write=[&](const std::string& bytes) {std::ofstream output(path,std::ios::binary|std::ios::trunc);output.write(bytes.data(),bytes.size());output.close();require(bool(output),"Fixture write failed");};
             const auto original=tools.snapshot_file("edit.txt");
+            const std::string observed="first\r\n repeated\r\n repeated\r\nlast";
+            write(observed);
+            const auto range=tools.plan_observed_replacement("edit.txt",observed,2,2," replacement\r\n");
+            require(range.before.content==observed&&range.before.file_id==original.file_id&&range.replaced_occurrences==1&&
+                    range.after_content=="first\r\n replacement\r\n repeated\r\nlast",
+                    "Observed lines must select exact byte boundaries without requiring unique text");
+            const auto tail=tools.plan_observed_replacement("edit.txt",observed,3,4,"tail");
+            require(tail.after_content=="first\r\n repeated\r\ntail",
+                    "Observed ranges must preserve bytes before the selection and support an unterminated final line");
+            rejects<std::invalid_argument>([&]{tools.plan_observed_replacement("edit.txt",observed,0,1,"invalid");});
+            rejects<std::invalid_argument>([&]{tools.plan_observed_replacement("edit.txt",observed,2,1,"invalid");});
+            rejects<std::invalid_argument>([&]{tools.plan_observed_replacement("edit.txt",observed,4,5,"invalid");});
+            rejects<std::invalid_argument>([&]{tools.plan_observed_replacement("edit.txt",observed,1,1,std::string("a\0b",3));});
+            rejects<ToolContentConflict>([&]{tools.plan_observed_replacement("edit.txt",observed,2,2," repeated\r\n");});
+            require(tools.apply_plan(range).content==range.after_content,"Approved observed plan must use the ordinary edit application");
+            rejects<ToolEditObservationStale>([&]{tools.plan_observed_replacement("edit.txt",observed,3,3,"must not write");});
+            rejects<ToolContentConflict>([&]{tools.apply_plan(tail);});
+            require(tools.read_file("edit.txt").content==range.after_content,"Stale observed bytes and stale plans must preserve the newer file");
+            write("last\n");
+            rejects<std::invalid_argument>([&]{tools.plan_observed_replacement("edit.txt","last\n",2,2,"no phantom line");});
+            write(original.content);
             auto plan=tools.plan_replacement("edit.txt","original","\xe4\xb8\xad longer replacement");
             auto bad=plan;bad.before.file_id="changed-identity";
             rejects<ToolContentConflict>([&]{tools.apply_plan(bad);});

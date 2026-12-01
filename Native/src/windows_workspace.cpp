@@ -411,6 +411,32 @@ WorkspaceEditPlan WorkspaceTools::plan_replacement(const std::string& path,const
     const auto hash=content_hash(after);
     return {std::move(before),std::move(after),hash,matches.size()};
 }
+WorkspaceEditPlan WorkspaceTools::plan_observed_replacement(const std::string& path,const std::string& observed_content,
+                                                           std::size_t start_line,std::size_t end_line,const std::string& new_text,
+                                                           std::stop_token cancel) const {
+    check_cancel(cancel);
+    if(start_line==0||end_line<start_line||new_text.size()>1024*1024||!valid_text(new_text))
+        throw std::invalid_argument("Invalid observed edit range or replacement");
+    auto before=snapshot_file(path,cancel);
+    if(before.content!=observed_content)throw ToolEditObservationStale("Observed file content no longer matches the current snapshot");
+
+    std::size_t begin=0,end=0;
+    for(std::size_t line=1;line<=end_line;++line){
+        check_cancel(cancel);
+        if(end==before.content.size())throw std::invalid_argument("Observed edit range extends beyond the last file line");
+        if(line==start_line)begin=end;
+        const auto newline=before.content.find('\n',end);
+        end=newline==std::string::npos?before.content.size():newline+1;
+    }
+    const auto removed=end-begin;
+    if(before.content.compare(begin,removed,new_text)==0)throw ToolContentConflict("Replacement makes no change");
+    if(before.content.size()-removed+new_text.size()>1024*1024)throw ToolFileError("Planned edit exceeds the 1 MiB text limit");
+    auto after=before.content;
+    after.replace(begin,removed,new_text);
+    check_cancel(cancel);
+    const auto hash=content_hash(after);
+    return {std::move(before),std::move(after),hash,1};
+}
 WorkspaceFingerprint WorkspaceTools::fingerprint_file(const std::string& path,std::stop_token cancel) const {
     auto value=read_snapshot(path,true,cancel,false);
     return {std::move(value.path),std::move(value.workspace_id),std::move(value.file_id),std::move(value.content_sha256),value.content.size()};

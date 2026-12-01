@@ -7,6 +7,7 @@
 #include "agentflow/agent_worker_remote_host.hpp"
 #include "agentflow/agent_worker_callable_host.hpp"
 #include "agentflow/process_executor.hpp"
+#include <deque>
 #include <map>
 #include <set>
 
@@ -29,7 +30,17 @@ public:
     std::vector<std::string> tool_names(std::stop_token={})override;
     AgentWorkerFileHost& files()noexcept{return *files_;}
 private:
+    struct ObservedRead {
+        std::string call_id,arguments_json,output_json,folder_id,path;
+    };
+    void bind_observed_edits(const std::string& attempt,const ModelRequest& request);
+    std::optional<std::string> observed_edit_content(const AgentFileToolInvocation&)const;
+
     AgentWorkerReadContext reads_;
+    std::deque<ObservedRead> observed_reads_;
+    std::map<std::pair<std::string,std::string>,std::string> delivered_edit_content_;
+    std::string observed_edit_attempt_;
+
     std::vector<ModelToolDefinition> tools_;
     std::unique_ptr<AgentWorkerFileHost> files_;
     std::shared_ptr<AgentProcessToolHost> process_;

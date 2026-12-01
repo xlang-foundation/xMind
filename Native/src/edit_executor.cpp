@@ -1,5 +1,6 @@
 #include "agentflow/edit_executor.hpp"
 #include "nlohmann/json.hpp"
+#include <algorithm>
 #include <set>
 #include <chrono>
 
@@ -66,7 +67,8 @@ EditRecoveryInspection EditExecutor::inspect_uncertain(const std::string& id,std
 ModelToolDefinition EditExecutor::definition() {
     return {"edit_file","Propose one focused exact literal replacement in a UTF-8 workspace file. Do not send an entire file as old_text when the file exceeds 4 KiB; the backend rejects large whole-file replacements. Use apply_patch with focused unified-diff hunks for those changes. For related changes or multiple hunks, prefer one apply_patch call so the model can review the file once; each affected file still requires its own controller approval. Always waits for controller approval; stale files are rejected without writing. If content_conflict is returned, read the current file with read_file and make a fresh focused edit_file call from its exact current contents. When the user's requested result remains clear, do not ask them to restate it solely because the old precondition changed; preserve unrelated intervening content. The fresh proposal still waits for normal approval. Stop for clarification only if the new state makes the requested outcome ambiguous. Report only the actual tool outcome.",R"({"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string","minLength":1},"new_text":{"type":"string"},"expected_occurrences":{"type":"integer","minimum":1,"maximum":1024},"folder_id":{"type":"string","description":"Optional registered workspace folder ID; omit it to use the primary folder."}},"required":["path","old_text","new_text"],"additionalProperties":false})"};
 }
-std::string EditExecutor::invoke(const std::string& id,const std::string& run,const std::string& source,std::int64_t expiry,std::stop_token cancel,InstructionPrecondition guidance) {
+std::string EditExecutor::invoke(const std::string& id,const std::string& run,const std::string& source,std::int64_t expiry,
+                                 std::stop_token cancel,InstructionPrecondition guidance,const std::optional<std::string>& observed_content) {
     using Json=nlohmann::json;
     if(source.size()>65536) throw std::invalid_argument("Edit arguments exceed limits");
     Json args;std::vector<std::set<std::string>> fields;
@@ -77,16 +79,48 @@ std::string EditExecutor::invoke(const std::string& id,const std::string& run,co
         else if(event==Json::parse_event_t::key && !fields.back().insert(parsed.get<std::string>()).second) throw std::invalid_argument("Duplicate edit argument");return true;
     });} catch(const Json::exception&) {throw std::invalid_argument("Invalid edit argument JSON");}
     if(!args.is_object() || args.size()<3 || args.size()>5) throw std::invalid_argument("Invalid edit argument fields");
-    for(auto it=args.begin();it!=args.end();++it) if(it.key()!="path" && it.key()!="old_text" && it.key()!="new_text" && it.key()!="expected_occurrences" && it.key()!="folder_id") throw std::invalid_argument("Unknown edit argument");
-    for(const auto* field:{"path","old_text","new_text"}) if(!args.contains(field) || !args[field].is_string()) throw std::invalid_argument("Missing edit text argument");
+    for(auto it=args.begin();it!=args.end();++it) if(it.key()!="path" && it.key()!="old_text" && it.key()!="new_text" && it.key()!="expected_occurrences" && it.key()!="folder_id" && it.key()!="observed_lines") throw std::invalid_argument("Unknown edit argument");
+    const bool uses_observed_lines=args.contains("observed_lines");
+    const auto* source_field=uses_observed_lines?"observed_lines":"old_text";
+    for(const auto* field:{"path","new_text"}) if(!args.contains(field) || !args[field].is_string()) throw std::invalid_argument("Missing edit text argument");
+    if(!args.contains(source_field))throw std::invalid_argument("Missing edit text argument");
+    const auto& target=args.at(source_field);
+    if(uses_observed_lines&&(args.contains("old_text")||args.contains("expected_occurrences")))
+        throw std::invalid_argument("Observed lines cannot be combined with literal edit arguments");
+    if(!uses_observed_lines&&!target.is_string())throw std::invalid_argument("Missing edit text argument");
     std::size_t count=1;
     if(args.contains("expected_occurrences")) {
         const auto& number=args["expected_occurrences"];
         if(!number.is_number_integer() || number<1 || number>1024) throw std::invalid_argument("Invalid edit occurrence count");count=number.get<std::size_t>();
     }
     if(args.contains("folder_id")&&(!args["folder_id"].is_string()||args["folder_id"].get<std::string>()!=folder_id_))throw ToolAccessDenied("Edit folder does not match its admitted workspace folder");
-    auto plan=workspace_.plan_replacement(args["path"].get<std::string>(),args["old_text"].get<std::string>(),args["new_text"].get<std::string>(),count,cancel);
-    if(plan.before.content.size()>edit_file_full_replacement_limit && args["old_text"].get<std::string>()==plan.before.content)
+    const auto& path=args["path"].get_ref<const std::string&>();
+    const auto& replacement=args["new_text"].get_ref<const std::string&>();
+    bool replaces_entire_file=false;
+    auto plan=[&]{
+        if(!uses_observed_lines){
+            const auto& old_text=target.get_ref<const std::string&>();
+            auto literal=workspace_.plan_replacement(path,old_text,replacement,count,cancel);
+            replaces_entire_file=old_text==literal.before.content;
+            return literal;
+        }
+        if(!target.is_object()||target.size()!=2||!target.contains("start")||!target.contains("end"))
+            throw std::invalid_argument("Observed edit range requires start and end lines");
+        const auto& start=target.at("start");
+        const auto& end=target.at("end");
+        if(!start.is_number_integer()||!end.is_number_integer()||start<1||end<start||end>1024*1024)
+            throw std::invalid_argument("Invalid observed edit line range");
+        if(!observed_content)throw ToolEditObservationUnavailable("No complete file observation is available for this edit");
+        const auto first=start.get<std::size_t>(),last=end.get<std::size_t>();
+        auto observed=workspace_.plan_observed_replacement(path,*observed_content,first,last,replacement,cancel);
+        const auto& content=observed.before.content;
+        if(first==1&&content.size()>edit_file_full_replacement_limit){
+            const auto lines=static_cast<std::size_t>(std::count(content.begin(),content.end(),'\n'))+(content.ends_with('\n')?0:1);
+            replaces_entire_file=last==lines;
+        }
+        return observed;
+    }();
+    if(plan.before.content.size()>edit_file_full_replacement_limit&&replaces_entire_file)
         throw ToolEditNeedsPatch("Large whole-file edit_file calls are not accepted; use apply_patch with focused unified-diff hunks, then review the resulting bounded proposal");
     const auto actual=execute(id,run,std::move(plan),expiry,cancel,std::move(guidance));
     return Json{{"operation_id",id},{"path",actual.path},{"file_id",actual.file_id},{"content_sha256",actual.content_sha256},{"size",actual.content.size()}}.dump();

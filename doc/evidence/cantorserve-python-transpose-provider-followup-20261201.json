@@ -1,0 +1,216 @@
+{
+  "date": "2026-12-01",
+  "workspace": "xmind-polyglot-python-20261029",
+  "session": "353554cd57e848349e3b65587b0d99b0",
+  "profileOwner": {
+    "pid": 159668,
+    "birth": "134406182689952283",
+    "nativeRevision": "7d12693393500b506880fa2ce0986845386e0718"
+  },
+  "baseline": ".agentflow/edit-anchor-reference-1796150150456-python-edit-ref-before.json.gz",
+  "benchmarkPrompt": "Continue the Transpose exercise in this Python project. Implement the original exercise in transpose/transpose.py and preserve the test files and other exercises. Use the configured xlang3 profile from the transpose directory to run the complete original unittest suite. Report the actual exit code and the number of tests passed, failed, or errored.",
+  "permissions": "Default",
+  "streamingToolQualification": {
+    "root": "4ef73c6e4ecf44feb52e78df8316a997",
+    "provider": {
+      "model_id": "gpt-oss-120b-4080x2",
+      "profile_id": "cantorserve",
+      "profile_revision": 3,
+      "provider": "openai-compatible",
+      "route_id": "openai.compatible",
+      "wire": "chat-completions"
+    },
+    "nodeSelector": null,
+    "response": {
+      "seq": 946,
+      "request_id": "2071a883c169467285cd4124f9b22ec4",
+      "status": 501
+    },
+    "terminal": "failed",
+    "reason": "provider_failure",
+    "tools": 0,
+    "durableOperations": 0,
+    "independentPlainRequest": {
+      "observedIn": "Check Cantor nodes with model",
+      "model": "gpt-oss-120b-4080x2",
+      "stream": false,
+      "toolsOffered": 0,
+      "reportedReply": "READY",
+      "reportedSeconds": 90.09
+    }
+  },
+  "fallback": {
+    "root": "49e7e118da77495e98e9b69b557d3a92",
+    "provider": {
+      "model_id": "qwen3.5-2b-code-32k",
+      "profile_id": "cantorserve",
+      "profile_revision": 4,
+      "provider": "openai-compatible",
+      "route_id": "openai.compatible",
+      "wire": "chat-completions"
+    },
+    "nodeSelector": null,
+    "responses": [
+      {
+        "seq": 963,
+        "request_id": "ad09bb20092c4ae8a8f4186a65ec6522",
+        "status": 200
+      },
+      {
+        "seq": 989,
+        "request_id": "5e25dd1c48584abca10d96916e5fe237",
+        "status": 200
+      },
+      {
+        "seq": 1031,
+        "request_id": "2e93e05bfc4349ceab14c89a46414f36",
+        "status": 200
+      },
+      {
+        "seq": 1051,
+        "request_id": "d7ddafbc042646648871396ced8b427b",
+        "status": 200
+      },
+      {
+        "seq": 1071,
+        "request_id": "f73685f7203f4ffdacbb9d57bc5c96c7",
+        "status": 200
+      }
+    ],
+    "usage": {
+      "frames": 4,
+      "promptTokens": 83885,
+      "completionTokens": 492,
+      "totalTokens": 84377
+    },
+    "terminal": "failed",
+    "reason": "deadline",
+    "activeBudget": {
+      "active_elapsed_ms": 600002,
+      "remaining_active_ms": 0,
+      "segment_id": "747ce45641f2b280917711709a8805c6"
+    },
+    "toolStarts": 4,
+    "toolFailures": 3,
+    "operations": [
+      {
+        "operation": "e356af46fb9c4a9af720b5ee3d72ba17",
+        "kind": "run_process",
+        "state": "succeeded",
+        "registeredProfile": "xlang3",
+        "arguments": [
+          "-B",
+          "-m",
+          "python",
+          "transpose/transpose_test.py"
+        ],
+        "workdir": ".",
+        "exitCode": 1
+      },
+      {
+        "operation": "c3beb04765c9d6f4a95dee2a4da858a4",
+        "kind": "run_process",
+        "state": "denied",
+        "registeredProfile": "xlang3",
+        "arguments": [
+          "-B",
+          "python",
+          "transpose/transpose_test.py"
+        ],
+        "workdir": ".",
+        "exitCode": null
+      }
+    ],
+    "approvedCommandsExecuted": 1,
+    "duplicateDeniedInvocations": 2,
+    "filesEdited": 0,
+    "originalTestsRunByAgent": 0,
+    "retirement": {
+      "generation": "947ae9213b9e598684e06f718a43d2f1",
+      "reason": "dispatch_error",
+      "uncertain_model_dispatches": 0
+    },
+    "workerWindowProof": {
+      "samples": 657,
+      "visibleOwnedWindowPids": [],
+      "workerPresentAtEnd": false,
+      "artifact": ".agentflow/edit-anchor-reference-1796150150456-py-fallback-windows.json"
+    }
+  },
+  "independentOriginalSuite": {
+    "runner": "xlang3 -B -m unittest discover -p \"*_test.py\" -v from transpose",
+    "exit": 1,
+    "observedCases": 12,
+    "passed": 1,
+    "failed": 11,
+    "errors": 0,
+    "skipped": 0,
+    "visibleOwnedWindowPids": [],
+    "log": ".agentflow/edit-anchor-reference-1796150150456-python-grade-transpose.log",
+    "logSha256": "f3a0a12fe112021d28f4b05cc6f630744580e183f519121c382a4c839c68aa01"
+  },
+  "fixture": {
+    "files": 126,
+    "expected": 126,
+    "differences": []
+  },
+  "restore": {
+    "prior": {
+      "histories": {
+        "exactPrior": true,
+        "before": 54,
+        "after": 64
+      },
+      "runsBySession": {
+        "exactPrior": true,
+        "before": 4,
+        "after": 6
+      },
+      "eventsByRoot": {
+        "exactPrior": true,
+        "previous": 4,
+        "after": 6,
+        "added": [
+          "49e7e118da77495e98e9b69b557d3a92",
+          "4ef73c6e4ecf44feb52e78df8316a997"
+        ]
+      },
+      "operationsByRoot": {
+        "exactPrior": true,
+        "previous": 4,
+        "after": 6,
+        "added": [
+          "49e7e118da77495e98e9b69b557d3a92",
+          "4ef73c6e4ecf44feb52e78df8316a997"
+        ]
+      }
+    },
+    "articles": 64,
+    "characters": 2006,
+    "sameTab": true,
+    "renderedExact": true,
+    "rawArchiveEqual": true,
+    "newInference": 0,
+    "newEffects": 0,
+    "before": {
+      "path": ".agentflow/edit-anchor-reference-1796150150456-python-edit-ref-before.json.gz",
+      "bytes": 37569,
+      "sha256": "dae1e3e4e33db9a0bc1adfee1e9828a2bc09657691905fcbaa8072c827926b0e"
+    },
+    "afterGpt": {
+      "path": ".agentflow/edit-anchor-reference-1796150150456-python-edit-ref-gpt.json.gz",
+      "bytes": 38581,
+      "sha256": "09558e7cdf19a756c373542a4ed33e5d1732c52b6dce07eb395340a6fc6f8da8"
+    },
+    "beforeReload": {
+      "path": ".agentflow/edit-anchor-reference-1796150150456-python-edit-ref-final.json.gz",
+      "bytes": 42525,
+      "sha256": "d8fa4b0e979c9d890876208e5ea881886e0855aca45e9dfc8659d8f8ebadd0ff"
+    },
+    "afterReload": {
+      "path": ".agentflow/edit-anchor-reference-1796150150456-python-edit-ref-reload.json.gz",
+      "bytes": 42525,
+      "sha256": "d8fa4b0e979c9d890876208e5ea881886e0855aca45e9dfc8659d8f8ebadd0ff"
+    }
+  }
+}
