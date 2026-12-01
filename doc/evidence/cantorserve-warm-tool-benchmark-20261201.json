@@ -1,0 +1,333 @@
+{
+  "date": "2026-12-01",
+  "developmentNative": "ece863435b0e56e926e016b6ef6f2c94a74faacc",
+  "modelRouting": "Requested alias only; CantorServe selected the node",
+  "handoff": {
+    "revision": "ece863435b0e56e926e016b6ef6f2c94a74faacc",
+    "owner": 270296,
+    "birth": "134405993382214667",
+    "previousOwner": 305620,
+    "previousOwnerAbsent": true,
+    "manifest": "ab58499eb3c66da61607f16d3fd4b44ee5e04b2cc40cd33e9b9f2b372844c505",
+    "runtimeMembers": 1710,
+    "previousManifest": "b71dc23b0a5645b30f7acf6eeaba8509e0b64453ebac7a2c67f14eb6061cdd90",
+    "recordSets": {
+      "sessions": 23,
+      "settledRoots": 54,
+      "beforeSha256": "d4845442c2fa971ec6b72ce6a09ffe832417f12f1b5d4ac801cb7462bced05c9",
+      "afterSha256": "d4845442c2fa971ec6b72ce6a09ffe832417f12f1b5d4ac801cb7462bced05c9",
+      "deepExact": true
+    },
+    "baselinePython": {
+      "root": "cac850675abe49d99e3085f06642114d",
+      "reason": "deadline",
+      "usage": {
+        "prompt_tokens": 123211,
+        "completion_tokens": 1174,
+        "total_tokens": 124385
+      },
+      "observations": 13,
+      "originalFixtureFilesExact": 126
+    },
+    "warmRun": {
+      "root": "8d07106a6e9b4718bc02f0a79d5eb06a",
+      "model": "Qwen3.8-27B-INT4-GPU-4K",
+      "agent": "coding.compact",
+      "firstOperation": "8d7c3a2608718cb4090706be23f7cb2c"
+    }
+  },
+  "benchmarks": {
+    "fallbackPython": {
+      "root": "cac850675abe49d99e3085f06642114d",
+      "model": "qwen3.5-2b-code-32k",
+      "agent": "default",
+      "terminal": "run.failed",
+      "reason": "deadline",
+      "activeMs": 600003,
+      "responseReceipts": [
+        {
+          "request_id": "6f380ac3463444a2b626f93216c1edd3",
+          "status": 200
+        },
+        {
+          "request_id": "86343a543f5c48d0a48424d6bfa84bcc",
+          "status": 200
+        },
+        {
+          "request_id": "93a7b05e0356434a93b57fda6f4fe473",
+          "status": 200
+        },
+        {
+          "request_id": "59bd7350b51c4266a331d3d9f1dc2e88",
+          "status": 200
+        },
+        {
+          "request_id": "0a518f72565446f586531fa8b4b33dfa",
+          "status": 200
+        },
+        {
+          "request_id": "a350a7779d2f44c9bc4ec596b0e62939",
+          "status": 200
+        },
+        {
+          "request_id": "e60dfd994b8849599a59a0c43c2e1fab",
+          "status": 200
+        },
+        {
+          "request_id": "d751a59db6b84a6aa8289011d8fe0803",
+          "status": 200
+        },
+        {
+          "request_id": "5d86df3026be4ea49e6727cdc2daf18c",
+          "status": 200
+        },
+        {
+          "request_id": "b3a765f2079b4025992dbd0f4a3e75e0",
+          "status": 200
+        },
+        {
+          "request_id": "f85ac4445cdd45199d5179f615104c45",
+          "status": 200
+        },
+        {
+          "request_id": "a0d77fcf5f3e4f329bce7104e48ace26",
+          "status": 200
+        },
+        {
+          "request_id": "9682b0d246d14f06aa1acd428e939bb2",
+          "status": 200
+        },
+        {
+          "request_id": "f6e9a8e1ac1342379a7e36ed8c06a8ac",
+          "status": 200
+        }
+      ],
+      "reportedUsage": {
+        "samples": 13,
+        "prompt": 123211,
+        "completion": 1174,
+        "total": 124385
+      },
+      "failedTools": 12,
+      "completedTools": [
+        {
+          "name": "list_files",
+          "exitCode": null
+        }
+      ],
+      "operations": [],
+      "workerRetirement": {
+        "generation": "183035f2dea1bc2b58fb621f54e0410c",
+        "reason": "dispatch_error",
+        "uncertain_model_dispatches": 0
+      }
+    },
+    "compactPython": {
+      "root": "8d07106a6e9b4718bc02f0a79d5eb06a",
+      "model": "Qwen3.8-27B-INT4-GPU-4K",
+      "agent": "coding.compact",
+      "terminal": "run.failed",
+      "reason": "deadline",
+      "activeMs": 246820,
+      "responseReceipts": [
+        {
+          "request_id": "aa4cadbf95d14e46ba9b4f2019bfe0da",
+          "status": 200
+        },
+        {
+          "request_id": "4cbeda7a20d34ad8a9b9f748840f4697",
+          "status": 200
+        }
+      ],
+      "reportedUsage": {
+        "samples": 1,
+        "prompt": 2479,
+        "completion": 160,
+        "total": 2639
+      },
+      "failedTools": 0,
+      "completedTools": [
+        {
+          "name": "run_process",
+          "exitCode": 0
+        }
+      ],
+      "operations": [
+        {
+          "id": "8d7c3a2608718cb4090706be23f7cb2c",
+          "state": "succeeded",
+          "tool": "run_process"
+        }
+      ],
+      "workerRetirement": {
+        "generation": "bcc4384d174d2050692e9562ccb312e2",
+        "reason": "dispatch_error",
+        "uncertain_model_dispatches": 0
+      }
+    },
+    "compactCpp": {
+      "root": "4c80e2fe06024512833c87f2a638895c",
+      "model": "Qwen3.8-27B-INT4-GPU-4K",
+      "agent": "coding.compact",
+      "terminal": "run.failed",
+      "reason": "deadline",
+      "activeMs": 120322,
+      "responseReceipts": [
+        {
+          "request_id": "792d1a45121a4c348d7f1a456b093314",
+          "status": 200
+        }
+      ],
+      "reportedUsage": {
+        "samples": 0,
+        "totals": null
+      },
+      "failedTools": 0,
+      "completedTools": [],
+      "operations": [],
+      "workerRetirement": {
+        "generation": "321129ea7ae542f293d53e088948ab14",
+        "reason": "dispatch_error",
+        "uncertain_model_dispatches": 0
+      }
+    },
+    "compactVue": {
+      "root": "4dc8335b60274065b088799f5609184e",
+      "model": "Qwen3.8-27B-INT4-GPU-4K",
+      "agent": "coding.compact",
+      "selfCorrectedPowerShellArguments": true,
+      "liveKnownContextFailure": {
+        "data": {
+          "attempt_id": "a9b500facd1e7662b0e6ce351fae16c9",
+          "code": "context_length_exceeded",
+          "generation": "2823a57d08ca980ef5d4d51313559cf0",
+          "status": 400
+        },
+        "kind": "worker.model.provider_error",
+        "run_id": "4dc8335b60274065b088799f5609184e",
+        "seq": 8772
+      },
+      "terminal": "run.failed",
+      "reason": "provider_failure",
+      "activeMs": 196800,
+      "responseReceipts": [
+        {
+          "request_id": "5ab5e90cac4e40f3866322a7c0cf278c",
+          "status": 200
+        },
+        {
+          "request_id": "f63e1954d0054aa395364c9fc5f50abb",
+          "status": 200
+        },
+        {
+          "request_id": "0b36a35989c4434cb3cbceebc3f3ee86",
+          "status": 400
+        }
+      ],
+      "reportedUsage": {
+        "samples": 2,
+        "prompt": 5385,
+        "completion": 97,
+        "total": 5482
+      },
+      "failedTools": 0,
+      "completedTools": [
+        {
+          "name": "run_process",
+          "exitCode": 1
+        },
+        {
+          "name": "run_process",
+          "exitCode": 0
+        }
+      ],
+      "operations": [
+        {
+          "id": "a4e49a1aa0ceb392538275e5efdd01eb",
+          "state": "succeeded",
+          "tool": "run_process"
+        },
+        {
+          "id": "bbd5dd6b1bff075a86f2caefaba40ac9",
+          "state": "succeeded",
+          "tool": "run_process"
+        }
+      ],
+      "workerRetirement": {
+        "generation": "2823a57d08ca980ef5d4d51313559cf0",
+        "reason": "dispatch_error",
+        "uncertain_model_dispatches": 0
+      }
+    }
+  },
+  "serverMatchedTimeout": {
+    "requestId": "4cbeda7a20d34ad8a9b9f748840f4697",
+    "attribution": "Read-only receipt inspection in Check Cantor nodes with model",
+    "inputTokens": 2909,
+    "generatedTokens": 405,
+    "stopTokenSeparatelyReported": true,
+    "prefillSeconds": 59.65,
+    "nativeTtftSeconds": 60.12,
+    "decodeSeconds": 131.24,
+    "nativeTotalSeconds": 191.36,
+    "clientDisconnectSeconds": 119.92,
+    "publicStreamCompleted": false,
+    "visibleToolOutputBeforeDisconnect": false,
+    "nativeToolCalls": 3
+  },
+  "fixtureSourceFiles": {
+    "vue": {
+      "files": 707,
+      "exact": true
+    },
+    "cpp": {
+      "files": 200,
+      "exact": true
+    },
+    "python": {
+      "files": 126,
+      "exact": true
+    }
+  },
+  "reload": {
+    "sessions": 26,
+    "roots": 57,
+    "retainedPreHandoffRecordsDeepExact": true,
+    "allRecordsDeepExact": true,
+    "renderedHistoryChars": 476,
+    "renderedHistoryDeepExact": true,
+    "renderedContextFailureDeepExact": true,
+    "savedModelAndDefaultPermissions": true,
+    "addedModelCalls": 0,
+    "addedEffects": 0
+  },
+  "budgetsMs": {
+    "model": 120000,
+    "idle": 60000,
+    "root": 600000,
+    "process": 120000
+  },
+  "qualification": {
+    "completedImplementationTasks": 0,
+    "originalBenchmarkSuitesRun": 0,
+    "multipleConsecutiveSuccessfulTurns": false,
+    "comparativeScore": false,
+    "installedReleaseUpdated": false,
+    "cpythonExecutions": 0,
+    "costReported": null
+  },
+  "privateEvidence": {
+    "beforeReload": {
+      "path": ".agentflow/matrix-warm-terminal-1796124974201.json.gz",
+      "sha256": "65904b784acf106f63f43cef927323ca984ded86879baca1f18a64048d36c8c6"
+    },
+    "afterReload": {
+      "path": ".agentflow/matrix-warm-after-browser-reload-1796124974201.json.gz",
+      "sha256": "65904b784acf106f63f43cef927323ca984ded86879baca1f18a64048d36c8c6"
+    },
+    "stageRollback": {
+      "path": ".agentflow/matrix-next-stage-rollback-1796124974201.json.gz",
+      "sha256": "6d7c31e05f3a40d20ef2eae152f5ea6a0af8574708e044419f3b427b6db1c684"
+    }
+  }
+}

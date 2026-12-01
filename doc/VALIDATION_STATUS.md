@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Warm CantorServe runs across all three fixtures — 2026-12-01
+
+The development profile now runs Native ece86343 with the same SDK. The normal idle backend handoff preserved all 23 conversations and 54 settled roots that preceded it. The stage and managed runtime each verify 1,710 files. CantorServe selected the serving node from the model alias alone.
+
+The 2B Python baseline had 14 HTTP 200 responses, one successful listing and zero command operations before its root deadline. With 27B Compact coding, Python completed an approved xlang3 lookup with exit 0, then reached the model deadline on its next response. The matching server receipt reports 2,909 input tokens, 59.65 seconds of prefill and 131.24 seconds of decode. The client disconnected at 119.92 seconds, before any visible tool output. C++ reached HTTP 200 and timed out before a tool. Vue recovered from an extra PowerShell flag with a corrected command that exited 0. Its third request produced the fixed HTTP 400 context-limit diagnostic in the actual browser.
+
+The Vue reload restored the same 476-character transcript and context-limit message. All 26 conversations and 57 settled roots match before and after reload, with zero new inference or effects. All 707 Vue, 200 C++ and 126 Python fixture files match their baselines. Implementation, original-suite passes, and successful follow-up turns across the three projects remain open. [Live benchmark receipt](evidence/cantorserve-warm-tool-benchmark-20261201.json).
+
 ## Coding tool guidance and workspace request recovery — 2026-12-01
 
 The first live Python turn reached CantorServe and received streamed tools. The 2B model sent the name of an attached project as its folder ID and then sent an absolute directory. Both guidance reads returned a generic access denial. The native guidance host now returns a specific correction for each request before dispatch. It still requires the captured folder ID and evaluates the same ownership, replay and permission checks.
