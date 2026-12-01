@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Managed Create preserves execution policy — 2026-12-01
+
+A managed browser now gives a new workspace profile the authenticated current workspace’s execution mode and edit policy. The native startup lock keeps this default scoped to fresh profiles. The embedded-browser contract verified a fresh `process-code` profile, reuse of an existing read-only thread profile with its exact owner and policy, and graph and session restoration through handoff. The contract passed with all 36,883 frozen inputs exact and zero visible owned windows.
+
+Native `63a7e0ce` was upgraded in place. The existing C++ benchmark folder was registered through its normal browser view with its own `process-code` owner, saved CantorServe profile and existing CMake profile. The original 71 settled runs stayed exact. Both new C++ results restored after reload. [Workspace and live benchmark evidence](evidence/cantorserve-primary-workspace-20261201.json).
+
 ## Local thread placement uses the admitted turn — 2026-12-01
 
 The thread runner now checks placement from the opening user prompt linked to the current run. A thread follow-up after an earlier process turn reached the synthetic model with both turns in context. An explicitly process-bound follow-up was rejected on the thread route before a model reservation. The actual native process-worker regression also passed. All 36,881 frozen inputs matched. The live development profile still runs the verified `c02eb4fb` process checkpoint. [Native validation evidence](evidence/cantorserve-run-placement-20261201.json).

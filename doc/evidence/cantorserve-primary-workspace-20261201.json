@@ -1,0 +1,237 @@
+{
+  "date": "2026-12-01",
+  "nativeRevision": "63a7e0ce930355891fd3a69a7a2d792ee6eeffdd",
+  "change": {
+    "scope": "Managed browser Create for a new profile",
+    "executionPolicySource": "Authenticated currently selected workspace",
+    "consumption": "Missing-profile branch under native startup lock",
+    "existingProfileKeepsPolicy": true,
+    "clientSuppliedMode": false,
+    "fixtureSourceHashes": {
+      "Native/include/agentflow/local_profile.hpp": "0afdef169dab60b474594e0dc5a467ba3155e326d3dc750e4f8030011810a356",
+      "Native/src/local_profile.cpp": "d100066b83a59435270698ce34444eb69f2961f79fcd4ecdee655f112e5d24b1",
+      "Native/apps/local_view_main.cpp": "88c1893a6d3aa5a8fadbe5732a3c4db95aff5ded56701f8e38cc85b4afbd3326",
+      "Native/tests/embedded_web_host_contract.mjs": "259d7a028a19bb3c7570ad1665b5cc14bfb1ba5e8cfb2b7e8b8a4e99ceea8955"
+    }
+  },
+  "validation": {
+    "contract": "Native/tests/embedded_web_host_contract.mjs",
+    "scope": "Actual main-process FastAPI, standard SDK workspace routing, Create profile policy and managed handoff; zero-model graph; no rendered UI claim",
+    "syntheticOwners": {
+      "initial": 319368,
+      "replacement": 204960,
+      "peer": 38532,
+      "preexisting": 260740
+    },
+    "fixtureRoot": "61d261ed3be6978da5286edcd2aa8f78",
+    "modelRequests": 0,
+    "buildExit": 0,
+    "testExit": 0,
+    "frozenInputs": 36883,
+    "exact": true,
+    "visibleOwnedWindows": [],
+    "launcher": {
+      "relaySourceHash": "546e202b7f86b698961bb2c3bb682f513881b1fc7de2ab2c37823ab88ec19599",
+      "fixtureLauncherHash": "c068b4bfd67de8979cbee2577f0404c6aa765c549cf35bcf4e9e12177395a168",
+      "fixtureAssertionsUnchanged": true
+    },
+    "binarySha256": "b5fed8512f66b62ddb4d8dce4bd88bebb5046845b58e234f8ecd8554ffdbb2c2"
+  },
+  "deployment": {
+    "nativeRevision": "63a7e0ce930355891fd3a69a7a2d792ee6eeffdd",
+    "sdkRevision": "9c55df9409d4219805746a8392519de9c4335b65",
+    "manifestSha256": "e2af71d938c80d3008f41b2f730de84402f190cec92cbe81bd04f93e61652212",
+    "rollbackManifest": "7f89dd462819edc60c872b1b4e56103f0a4b2ba7e836fb72a80b5f1c6ea59e20",
+    "profileOwner": 80716,
+    "birth": "134406088314359592",
+    "ownerStatus": "ok",
+    "browserOrigin": "http://127.0.0.1:49395/ui/",
+    "verifiedFiles": {
+      "stage": 1710,
+      "vue": 1710,
+      "cpp": 1710
+    }
+  },
+  "vueFollowup": {
+    "session": "a3a9505775d8bff650ca8208a4b0d59f",
+    "root": "b9cb439e5e8847ba82f74b39f5f73b1d",
+    "model": "qwen3.5-2b-code-32k",
+    "state": "failed",
+    "activeMs": 600002,
+    "http": [
+      {
+        "sequence": 10089,
+        "request_id": "bd2efa6f51f7443e9ba84ed24c3e9304",
+        "status": 200
+      },
+      {
+        "sequence": 10127,
+        "request_id": "daac10b6d6774add8053d245e622cde4",
+        "status": 200
+      },
+      {
+        "sequence": 10156,
+        "request_id": "5c7f6d0a1aeb420fa407d20ec61577d7",
+        "status": 200
+      },
+      {
+        "sequence": 10199,
+        "request_id": "b111cdebd96a4d7da45efc0f065bb5e8",
+        "status": 200
+      },
+      {
+        "sequence": 10228,
+        "request_id": "f4e881331c344b3387e8b4ddcaa0a2ca",
+        "status": 200
+      },
+      {
+        "sequence": 10264,
+        "request_id": "68c3305803bb473bbad3be1ec0dc98a9",
+        "status": 200
+      },
+      {
+        "sequence": 10298,
+        "request_id": "764e4e3612584283a1e657383e1d4e2a",
+        "status": 200
+      },
+      {
+        "sequence": 10332,
+        "request_id": "4aa6c99ee8de496a9913f02b33596858",
+        "status": 200
+      },
+      {
+        "sequence": 10367,
+        "request_id": "902502832a984eac903425971ed5a9d3",
+        "status": 200
+      },
+      {
+        "sequence": 10405,
+        "request_id": "7a7e15459d0341b08854fbe6c341eb51",
+        "status": 200
+      }
+    ],
+    "firstBodySequences": [
+      10090,
+      10128,
+      10157,
+      10200,
+      10229,
+      10265,
+      10299,
+      10333,
+      10368,
+      10406
+    ],
+    "successfulReads": 7,
+    "failedReads": 2,
+    "operationCount": 0,
+    "usageFrames": 9,
+    "usage": {
+      "prompt_tokens": 116723,
+      "completion_tokens": 846,
+      "total_tokens": 117569
+    },
+    "originalTestsRun": 0,
+    "restoredHistoryChars": 1284,
+    "exactHistory": true
+  },
+  "cppWorkspace": {
+    "root": "D:\\CantorAI2026\\TestProj\\xmind-public-polyglot-cpp-20261201",
+    "createdThroughBrowser": true,
+    "processMode": "process-code",
+    "editPolicy": "approved",
+    "initialSessions": 0,
+    "profileOwner": 78680,
+    "birth": "134406088644984971",
+    "provider": "CantorServe",
+    "processProfiles": [
+      "pnpm",
+      "node",
+      "powershell",
+      "cmake",
+      "ctest",
+      "xlang3"
+    ],
+    "primaryOnly": true
+  },
+  "cppBenchmark": {
+    "session": "f189630058644102bc7767b8841b443c",
+    "first": {
+      "root": "0bbc566a91024a508f7cb6b687599be2",
+      "model": "qwen3.8-27b-chat-32k",
+      "failure": "provider_failure",
+      "http": {
+        "request_id": "d487875d6bdb4688bfbfcec9cfa70b65",
+        "status": 503
+      },
+      "operations": 0,
+      "earlierReceiptExact": true
+    },
+    "second": {
+      "root": "57966855ba5a4e7c8981ef8461c85360",
+      "model": "qwen3.5-2b-code-32k",
+      "failure": "deadline",
+      "activeMs": 600002,
+      "httpCount": 11,
+      "firstBodyCount": 11,
+      "successfulReadTools": 11,
+      "operations": 0,
+      "usageFrames": 11,
+      "usage": {
+        "prompt_tokens": 124686,
+        "completion_tokens": 1011,
+        "total_tokens": 125697
+      },
+      "repeatFile": "all-your-base/all_your_base_test.cpp",
+      "identicalReadRequests": [
+        130,
+        149,
+        168,
+        187,
+        206,
+        225
+      ],
+      "identicalCompleteScopedResults": [
+        134,
+        153,
+        172,
+        191,
+        210,
+        229
+      ],
+      "resultSha256": "0aff1daacf04f5d9007cb68fa39a9bc74f0227a8fdf014901c5708aa078f850e",
+      "originalTestsRun": 0
+    },
+    "restoredHistoryChars": 1080,
+    "exactHistory": true
+  },
+  "preservation": {
+    "originalWorkspace": {
+      "settledRoots": 71,
+      "allEarlierRecordsExact": true,
+      "archive": ".agentflow/cpp-primary-1796134393190-vue-final.json.gz",
+      "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e",
+      "health": "ok"
+    },
+    "cppWorkspace": {
+      "settledRoots": 2,
+      "archive": ".agentflow/cpp-primary-1796134393190-cpp-final.json.gz",
+      "sha256": "f5e56e3e0eaaf889aea25b693d9b617088b6ba7bf52a587f53922b4ae745cf4e",
+      "health": "ok"
+    },
+    "fixtures": {
+      "vue": {
+        "count": 707,
+        "changes": []
+      },
+      "cpp": {
+        "count": 200,
+        "changes": []
+      },
+      "python": {
+        "count": 126,
+        "changes": []
+      }
+    }
+  }
+}

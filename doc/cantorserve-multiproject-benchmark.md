@@ -129,3 +129,15 @@ The server chat measured 12 ms of stream delivery for a successful fresh 2B tool
 The C++ conversation that previously stalled after changing agents admitted a fresh default-agent run, launched its worker, and forwarded the exact `qwen3.8-27b-chat-32k` alias to CantorServe. The service returned HTTP 503 with request ID `8501412c2ed84d9dad0810e9dc9a5fef`. The server investigation received that request ID.
 
 A fourth user turn in the same conversation used the authorized `qwen3.5-2b-code-32k` fallback and the command-only Compact coding preset. It received ten HTTP 200 responses and ten first-body events. All nine requested commands omitted `folder_id` and used the primary Vue folder. Four approvals were denied, no command executed, and the controller cancelled the run at 196.692 active seconds. The nine supplied usage frames total 28,263 tokens. The C++ implementation and original tests remain at their baseline. The Vue and Python file sets and hashes also match their previous checkpoints. The backend is healthy and preserves all 70 settled runs. [Run-placement and benchmark evidence](evidence/cantorserve-run-placement-20261201.json).
+
+## Primary C++ workspace and consecutive live turns
+
+The existing C++ folder was registered as its own primary workspace through the upgraded managed browser. Its fresh profile kept process-code execution and the approved-edit policy. It imported the existing CantorServe and process profiles, including CMake. All 71 settled runs in the original workspace stayed exact.
+
+| Turn | Observed result |
+| --- | --- |
+| Vue follow-up on `qwen3.5-2b-code-32k` | Ten HTTP 200 responses and nine read-only calls, seven successful. Run deadline after 600.002 active seconds and zero operation records. Nine supplied usage frames total 117,569 tokens. |
+| First C++ turn on `qwen3.8-27b-chat-32k` | CantorServe returned HTTP 503, request `d487875d6bdb4688bfbfcec9cfa70b65`. The SDK worker and its scope were recorded before provider failure. |
+| Second C++ turn on `qwen3.5-2b-code-32k` | Eleven HTTP 200 responses, eleven successful read-only calls, and zero operations. Six consecutive reads of the original test file had identical arguments and complete scoped results. Run deadline after 600.002 active seconds. Eleven supplied usage frames total 125,697 tokens. |
+
+The C++ turns share one conversation and each captured only the C++ primary folder. No implementation edit or original Catch or Vue test execution occurred. The three fixture inventories match their prior file sets and hashes. Both owners remain healthy, and 73 settled runs across the two profiles are preserved for inspection. [Workspace and live benchmark evidence](evidence/cantorserve-primary-workspace-20261201.json).
