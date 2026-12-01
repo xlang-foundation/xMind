@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Python benchmark grader preflight — 2026-12-01
+
+The original untouched dominoes and connect suites execute through **xlang3 -B**, with no CPython. Dominoes runs **13 tests: 6 pass, 7 expected stub failures**; connect runs **10 tests: 10 expected stub failures**. Both child processes exit1 as expected for their empty implementations. No import/runtime errors appear in this preflight, and all126project files and cache contents remain exact. This is an independent grader/runtime starting check, not model execution or coding correctness qualification. [Raw results and preservation receipt](evidence/cantorserve-python-preflight-20261201.json).
+
 ## Recorded provider HTTP status in the shared view — 2026-12-01
 
 The shared browser/VS Code failure card now shows the latest recorded HTTP error status for the same failed run when the backend worker reports provider_failure. It keeps the backend failure reason and stored records unchanged. Run IDs and integer statuses are validated, the cache is bounded, newer or invalid responses replace stale facts, and workspace/history/run/new-turn resets clear observations. Raw provider bodies and request IDs are not copied into the failure card.

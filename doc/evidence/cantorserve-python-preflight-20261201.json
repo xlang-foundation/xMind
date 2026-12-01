@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-01",
+  "scope": "Independent grader preflight against original untouched Python exercise stubs; no model execution, implementation fix or benchmark score",
+  "project": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+  "upstream": "Aider-AI/polyglot-benchmark",
+  "revision": "7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f",
+  "runtime": {
+    "executable": "D:/CantorAI2026/xMind/.agentflow/local-runtime/xlang3.exe",
+    "sha256": "ea15706c01d66697af945230724594fcb3d20e9384b4aa36c63429ddbfa8a725",
+    "sdk": "9c55df9409d4219805746a8392519de9c4335b65",
+    "cpythonExecuted": false,
+    "command": "-B -m unittest discover -p \"*_test.py\" -v",
+    "cwd": "Each exercise directory",
+    "environment": {
+      "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "launcher": "Existing GUI-subsystem WindowlessTask-v2, .NET CreateNoWindow/SW_HIDE children, bounded private UTF-8 logs",
+    "consoleAllocated": false
+  },
+  "results": [
+    {
+      "exitCode": 1,
+      "exercise": "dominoes",
+      "elapsedMs": 290,
+      "tests": 13,
+      "failed": 7,
+      "passed": 6,
+      "unittestSeconds": 0.023,
+      "errors": 0,
+      "modelExecution": false
+    },
+    {
+      "exitCode": 1,
+      "exercise": "connect",
+      "elapsedMs": 201,
+      "tests": 10,
+      "failed": 10,
+      "passed": 0,
+      "unittestSeconds": 0.018,
+      "errors": 0,
+      "modelExecution": false
+    }
+  ],
+  "preservation": {
+    "filesBefore": 126,
+    "filesAfter": 126,
+    "allFileSetsAndHashesExact": true,
+    "upstreamTestsUnchanged": true,
+    "cachesUnchanged": true,
+    "baselineInventory": "cantorserve-multiproject-20261201-inputs.json.gz"
+  },
+  "interpretation": "The original tests run and reject the empty implementations. This checks the test runner and starting modules only; future solution/runtime compatibility and multi-turn coding remain unqualified.",
+  "evidence": {
+    "logs": {
+      "file": "cantorserve-python-preflight-20261201-logs.json.gz",
+      "sha256": "fbc8e5fb7afd127dba3d0c0a9a90598d6ad45fee3a4aed854e893045754f03e8"
+    },
+    "beforePrivate": {
+      "path": ".agentflow/matrix-python-grader-before-20261201.json.gz",
+      "sha256": "37fdb2025df6f0580ee83b7f6b7d9f4fcc4e0640973bf3c43479a758d5807f2f"
+    }
+  }
+}

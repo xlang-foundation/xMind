@@ -37,3 +37,7 @@ All 707 Vue, 200 C++ and 126 Python source/guidance files match the frozen inven
 The user authorized more model alternatives and then clarified that xMind should simply request Qwen3.8 27B. CantorServe owns eligible-node selection, automatic model loading and admission; xMind must not pin shawn3080ti or manually manage GPU processes. A fresh C++ 4B request returns 501. A new ordinary 27B continuation with no node constraint returns 503, request ID 8f41c8424187402f9f3a6145bf0f31ed. Neither ran tools.
 
 The user explicitly requested help from the existing “Check Cantor nodes with model” chat. The failure details and automatic-placement requirement were sent, and that chat is investigating. The latest state is 21 sessions/51 settled roots, with all previous root records exact and no replay. The Python track remains prepared and unstarted. [Additional raw receipts and handoff](evidence/cantorserve-cpp-requests-20261201.json).
+
+## Python grader starting check
+
+The original dominoes and connect stubs were tested independently through xlang3 -B. Their unmodified suites run 13 and 10 tests, respectively, with 7 and 10 expected implementation failures and no import/runtime errors observed. All126source/guidance/cache file entries remain exact. This verifies the starting test runner only; it is not an AI coding result or proof that every future solution feature is compatible. [Preflight receipt](evidence/cantorserve-python-preflight-20261201.json).
