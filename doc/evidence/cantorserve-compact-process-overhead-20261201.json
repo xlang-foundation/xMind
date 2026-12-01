@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-01",
+  "parent": "9eec220c",
+  "baseline": {
+    "receipt": "cantorserve-warm-tool-benchmark-20261201.json",
+    "pythonToolContinuationInputTokens": 2909,
+    "serverPrefillSeconds": 59.65,
+    "serverDecodeSeconds": 131.24,
+    "serverToolCalls": 3,
+    "vueDuplicatePowerShellFlagExit": 1
+  },
+  "nativeChanges": {
+    "compactWorkflow": {
+      "scope": "Captured single run_process allowlist and catalogue",
+      "beforeUtf8Bytes": 1460,
+      "afterUtf8Bytes": 544,
+      "savedUtf8Bytes": 916,
+      "advice": "Group related read-only inspections into one short command and ask for at most one process call in a reply",
+      "enforcedCallCountChanged": false
+    },
+    "emptyGuidance": {
+      "beforePrefixUtf8Bytes": 480,
+      "afterPrefixUtf8Bytes": 102,
+      "savedPerEmptyFolder": 378,
+      "threeFoldersSaved": 1134,
+      "scopeDataExact": true,
+      "zeroByteSourceUsesPopulatedRendering": true,
+      "sourceRemovalStillFenced": true
+    },
+    "combinedRawGuidanceSavings": 2050,
+    "powershell": {
+      "match": "Bound powershell.exe or pwsh.exe, recognized operand-free prefix followed by -Command",
+      "modelHint": "Pass a single command string and omit -Command and -c",
+      "prefixOperandsExposed": false,
+      "launchBytesOrPermissionsChanged": false
+    }
+  },
+  "nativeValidation": {
+    "xmindSha256": "0e85b87be5195a5381a78171ed3095b85b182731ff5f6209f0972713837ca82f",
+    "candidateBuildExit": 0,
+    "focusedCtest": {
+      "cases": [
+        "native_agent_worker_model_deadline_contract",
+        "native_agent_file_tool_host_contract"
+      ],
+      "total": 2,
+      "passed": 2,
+      "seconds": 4.52,
+      "inputFiles": 37594,
+      "inputsExact": true,
+      "logSha256": "0fab138518dc00b163edbfee255d64f7757bf17c652535a60c81f368f7f3dafb"
+    },
+    "standaloneProcess": {
+      "test": "agentflow_process_executor_contract",
+      "exit": 0,
+      "elapsedMs": 10152,
+      "registeredChildBudgetMs": 45000,
+      "inputFiles": 37593,
+      "inputsExact": true,
+      "observedVisibleOwnedWindows": 0,
+      "registeredNodeWrapperRun": false,
+      "logSha256": "591e9ba838bee448294ae0a944cbdfa2c444d15cd5c721da27dd4cde63a1106d"
+    },
+    "retainedInitialFailures": [
+      {
+        "gate": "worker capture",
+        "reason": "Fixture used the legacy validation wording for the new compact prompt",
+        "log": ".agentflow/tool-overhead-native-1796126542489-first-LastTest.log"
+      },
+      {
+        "gate": "standalone process setup",
+        "reason": "First temporary workspace was under backend configuration; moved fixture workspace to the normal test folder",
+        "log": ".agentflow/tool-overhead-native-1796126542489-verified-direct-process.log"
+      }
+    ],
+    "cpythonExecutions": 0
+  },
+  "scope": {
+    "fullNativeSuiteRun": false,
+    "liveRestExecutedOnThisCandidate": false,
+    "installedReleaseUpdated": false,
+    "all57ExistingRootsRetained": true
+  }
+}

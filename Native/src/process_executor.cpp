@@ -4,6 +4,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -43,6 +44,21 @@ bool shell_executable(const std::string& executable) {
     std::string leaf(reinterpret_cast<const char*>(name.data()),name.size());
     std::transform(leaf.begin(),leaf.end(),leaf.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
     return leaf=="powershell.exe" || leaf=="pwsh.exe" || leaf=="cmd.exe" || leaf=="bash.exe" || leaf=="sh.exe";
+}
+bool powershell_command_profile(std::string_view executable_name,const std::vector<std::string>& prefix) {
+    const auto matches=[](std::string_view value,std::string_view lowercase){
+        return std::equal(value.begin(),value.end(),lowercase.begin(),lowercase.end(),
+            [](unsigned char byte,char lower){return std::tolower(byte)==lower;});
+    };
+    if(!matches(executable_name,"powershell.exe")&&!matches(executable_name,"pwsh.exe"))return false;
+    if(prefix.empty()||!matches(prefix.back(),"-command"))return false;
+    // Infer a script slot only after known operand-free startup switches.
+    constexpr std::array<std::string_view,3> switches{"-nologo","-noprofile","-noninteractive"};
+    std::set<std::string_view> seen;
+    return std::all_of(prefix.begin(),prefix.end()-1,[&](const auto& value){
+        const auto match=std::find_if(switches.begin(),switches.end(),[&](auto flag){return matches(value,flag);});
+        return match!=switches.end()&&seen.insert(*match).second;
+    });
 }
 bool invokes_cpython(const std::string& executable,const std::vector<std::string>& arguments) {
     if(cpython_leaf(std::filesystem::u8path(executable).filename().string()))return true;
@@ -204,8 +220,13 @@ ModelToolDefinition ProcessExecutor::definition() const {
     const auto schema=Json{{"type","object"},{"properties",properties},{"required",Json::array({"profile","arguments"})},{"additionalProperties",false}}.dump();
     std::string description="Run a command through a registered backend profile with literal arguments and a relative workspace directory. The trusted backend profile determines whether each operation requires approval. Before reviewing changes, use the bounded workspace tools to inspect the relevant files and confirm the target directory is a Git repository before running Git diff commands. Do not chain Git status and diff commands: if the directory is not a repository, skip Git review and inspect the relevant files with workspace tools. Use background=true for bounded jobs that need asynchronous monitoring; then call wait_process with the returned job_id and inspect its terminal result before a final response. For a local development server or watcher that must remain after the response, set both background=true and persistent=true, choose a timeout of at least 30 seconds and within the trusted profile's limit, then call wait_process briefly to inspect startup output. Stop it later with stop_process using its job_id. Persistent jobs are bounded by the trusted profile timeout, stop when the backend shuts down, and do not resume after restart. A short timeout terminates the process tree and can quarantine uncertain effects. Never detach child processes with shell-level Start-Process, start, or output redirection. Nonpersistent background jobs retain the workspace/profile resource lock until completion; persistent services retain exact authorization and timeout but use a per-service resource claim so normal workspace commands can continue. A configured shell profile may interpret its arguments as shell text.";
     description+=" Registered profile limits (session and agent permission policy still applies):";
-    for(const auto& profile:profiles_)description+=" "+profile.id+": max_timeout_ms="+std::to_string(profile.max_timeout.count())+", approval="+(profile.auto_approve?"preauthorized":"required")+", executable_name="+utf8(std::filesystem::u8path(profile.executable).filename())+";";
-    if(std::any_of(profiles_.begin(),profiles_.end(),[](const auto& profile){return profile.id=="powershell";}))description+=" For the powershell profile, pass one complete PowerShell script as arguments[0]; approval follows the registered profile and current permissions.";
+    for(const auto& profile:profiles_){
+        const auto executable_name=utf8(std::filesystem::u8path(profile.executable).filename());
+        description+=" "+profile.id+": max_timeout_ms="+std::to_string(profile.max_timeout.count())+", approval="+(profile.auto_approve?"preauthorized":"required")+", executable_name="+executable_name;
+        if(powershell_command_profile(executable_name,profile.prefix_arguments))
+            description+=", pass one complete PowerShell script as arguments[0] (the backend supplies -Command, omit both -Command and -c)";
+        description+=";";
+    }
     if(std::any_of(profiles_.begin(),profiles_.end(),[](const auto& profile){return profile.id=="cmd";}))description+=" For the cmd profile, pass one complete Windows command as arguments[0]; approval follows the registered profile and current permissions.";
     if(std::any_of(profiles_.begin(),profiles_.end(),[](const auto& profile){return profile.id=="xlang3";}))description+=" Use the xlang3 profile for Python-compatible workspace scripts, tests and package commands; never invoke python or python.exe. xMind already prepends -B, so do not pass -B or a python launcher name. Pass module commands directly, for example ['-m','pip','install','--only-binary=:all:','--target','.xlang3-site','-r','requirements.txt'], ['-m','pytest','-q'] or ['-c','print(1 + 1)']. Workspace pip installs require a relative --target; never use --prefix or --user because they can modify shared packages. Bundled wheels provide the xlang3 native bindings through PIP_FIND_LINKS; do not bypass dependency resolution with --no-deps or compile/load CPython extensions. Report an unavailable native dependency. The executable is pinned to the runtime paired with this backend. xMind adds the paired runtime modules and .xlang3-site in the selected working directory to PYTHONPATH when present.";
     description+=" The native executor rejects direct CPython executable profiles and common python/python3.x/pythonw/py launcher names in registered shell commands before dispatch; use the xlang3 profile for Python-compatible work.";

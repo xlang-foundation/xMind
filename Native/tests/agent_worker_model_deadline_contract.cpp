@@ -41,18 +41,26 @@ void coding_workflow_contract(){
 enum class Outcome { deadline, input_limit, other_bad_request };
 class FailingProvider final:public AgentModelGateway {
 public:
-    explicit FailingProvider(Outcome outcome):outcome_(outcome){}
+    FailingProvider(Outcome outcome,bool process_only):outcome_(outcome),process_only_(process_only){}
     std::atomic<unsigned> calls=0;
     std::atomic<bool> observed_restricted_workflow=false;
     ModelCompletion complete(const ChatProviderConfig&,const ModelRequest& request,
         ChatCompletionStream::Sink,std::stop_token)override{
         ++calls;
         const auto system=std::find_if(request.messages.begin(),request.messages.end(),[](const auto& message){return message.role==MessageRole::system;});
-        observed_restricted_workflow=request.tools.empty()&&system!=request.messages.end()&&
-            system->content.find("start with the requested existing checks")!=std::string::npos&&
-            system->content.find("search_files")==std::string::npos&&
-            system->content.find("apply_patch")==std::string::npos&&
-            system->content.find("edit_file")==std::string::npos;
+        if(system!=request.messages.end()){
+            const auto& instructions=system->content;
+            const bool compact_prompt=instructions.find(native_process_only_coding_workflow)!=std::string::npos;
+            const bool expected_catalogue=process_only_?
+                request.tools.size()==1&&request.tools.front().name=="run_process":request.tools.empty();
+            const std::string_view validation=process_only_?
+                "start with the requested checks":"start with the requested existing checks";
+            observed_restricted_workflow=expected_catalogue&&compact_prompt==process_only_&&
+                instructions.find(validation)!=std::string::npos&&
+                instructions.find("search_files")==std::string::npos&&
+                instructions.find("apply_patch")==std::string::npos&&
+                instructions.find("edit_file")==std::string::npos;
+        }
         if(outcome_==Outcome::deadline)
             throw TransportTimeout("Synthetic provider request deadline; private transport detail");
         ProviderHttpError error(400);
@@ -69,6 +77,7 @@ public:
     }
 private:
     Outcome outcome_;
+    bool process_only_;
 };
 }
 int main(int argc,char** argv){
@@ -86,18 +95,24 @@ int main(int argc,char** argv){
             settings.provider={"https://fixture.invalid/v1/chat/completions","deadline-fixture",Capability::supported,Capability::supported};
             settings.workspace=workspace.string();settings.approved_edits=true;
             settings.a2a_enabled=false;settings.run_timeout=20s;
-            AgentDefinitionStore(store).apply("agents:\n  - id: deadline.fixture\n    mode: primary\n    placement: process\n    model_id: deadline-fixture\n    instructions: Observe the provider outcome.\n    tools: []\n");
+            settings.process_profiles.push_back({"fixture-process",argv[3],1,{}});
+            AgentDefinitionStore(store).apply("agents:\n  - id: deadline.fixture\n    mode: primary\n    placement: process\n    model_id: deadline-fixture\n    instructions: Observe the provider outcome.\n    tools: []\n  - id: process.fixture\n    mode: primary\n    placement: process\n    model_id: deadline-fixture\n    instructions: Observe the process-only provider outcome.\n    tools: [run_process]\n");
             const auto image=ForegroundProcess::bind_executable(argv[3]);
             for(const auto outcome:{Outcome::deadline,Outcome::input_limit,Outcome::other_bad_request}){
                 const std::string label=outcome==Outcome::deadline?"deadline":outcome==Outcome::input_limit?"input-limit":"other-bad-request";
                 const auto root=label+"-root",session=label+"-session";
-                const auto gateway=std::make_shared<FailingProvider>(outcome);
+                const bool process_only=outcome==Outcome::other_bad_request;
+                const auto gateway=std::make_shared<FailingProvider>(outcome,process_only);
                 store.create_session(session,"Observe the provider outcome").get();
                 {
                     ExecutionPlatform service(store,settings,1,2,[&](PersistenceService& actual,const AgentSettings& captured){
                         return make_agent_worker_coding_executor(actual,captured,image,gateway);
                     });
-                    service.select_session_agent(session,service.agent_definitions().front(),0);
+                    const auto agents=service.agent_definitions();
+                    const std::string_view agent_id=process_only?"process.fixture":"deadline.fixture";
+                    const auto agent=std::find_if(agents.begin(),agents.end(),[&](const auto& candidate){return candidate.id==agent_id;});
+                    require(agent!=agents.end(),"Expected worker fixture agent was not registered");
+                    service.select_session_agent(session,*agent,0);
                     service.submit(root,session,"Observe this actual model request outcome.");
                     const auto until=std::chrono::steady_clock::now()+10s;
                     while(!service.idle()&&std::chrono::steady_clock::now()<until)std::this_thread::sleep_for(5ms);
@@ -112,7 +127,7 @@ int main(int argc,char** argv){
                 const auto generation=Json::parse(admitted->json).at("generation").get<std::string>();
                 const auto lease=store.agent_worker_lease(generation).get();
                 require(lease.state=="retired"&&observe_owner_exit(lease.spec.pid,lease.spec.creation_time,0).exited,"Original worker must exit before terminal acceptance");
-                require(gateway->observed_restricted_workflow,"Actual process worker must omit guidance for unavailable tools");
+                require(gateway->observed_restricted_workflow,process_only?"Process-only worker needs the compact workflow and sole process tool":"Tool-free worker needs the restricted workflow without process guidance");
                 require(gateway->calls==1&&store.root_budget(root).get().model_calls_reserved==1,"Provider failure must not replay or refund its dispatched model call");
                 require(store.run_history(root).get().size()==1&&store.operations(root).get().empty(),"Provider failure must not fabricate an assistant answer or tool effect");
                 const auto cause=find("worker.model.uncertain");

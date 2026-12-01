@@ -197,9 +197,16 @@ public:
             const auto offers=[&](std::string_view name){
                 return std::any_of(policy.tools.begin(),policy.tools.end(),[&](const auto& tool){return tool.name==name;});
             };
-            std::string workflow;
-            append_native_coding_workflow(workflow,offers("search_files"),offers("apply_patch"),offers("edit_file"));
-            policy.instructions.insert(settings_.instructions.size(),workflow);
+            const auto& allowed=request.agent_tools?request.agent_tools:settings_.tool_allowlist;
+            const bool process_only=!planning_child()&&allowed&&allowed->size()==1&&allowed->front()=="run_process"&&
+                policy.tools.size()==1&&policy.tools.front().name=="run_process";
+            if(process_only){
+                policy.instructions.insert(settings_.instructions.size(),native_process_only_coding_workflow);
+            }else{
+                std::string workflow;
+                append_native_coding_workflow(workflow,offers("search_files"),offers("apply_patch"),offers("edit_file"));
+                policy.instructions.insert(settings_.instructions.size(),workflow);
+            }
         }
         if(policy.instructions.size()+policy.instruction_suffix.size()>65536)throw std::invalid_argument("Worker instructions exceed limits");
         std::unique_ptr<RemoteRunTools> remote_tools;

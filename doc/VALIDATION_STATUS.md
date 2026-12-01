@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Shorter CantorServe coding requests — 2026-12-01
+
+A process-only coding request now asks the model to combine related reads into one short command and send one process call per reply. That workflow is 544 UTF-8 bytes, down from 1,460. Empty repository guidance uses a shorter introduction and still replaces earlier guidance for the same scopes. The three empty folders save another 1,134 bytes, for a combined 2,050 raw guidance bytes. The populated render, scope data and approval preconditions retain their existing behavior.
+
+The tool catalogue explains the argument shape for a bound PowerShell profile with a recognized command prefix. The model receives an instruction to omit both command flags. Native tests verify the recognized profile, aliases, private prefix data, and actual approved child execution.
+
+The worker and guidance CTest contracts passed **2/2** in 4.52 seconds with 37,594 inputs exact. The same native process executable as the registered contract passed under the hidden launcher in **10.152 seconds**, with 37,593 inputs exact and zero visible owned windows observed. An initial fixture wording failure and protected workspace setup failure remain recorded. Live REST qualification follows in the development runtime. [Validation receipt](evidence/cantorserve-compact-process-overhead-20261201.json).
+
 ## Warm CantorServe runs across all three fixtures — 2026-12-01
 
 The development profile now runs Native ece86343 with the same SDK. The normal idle backend handoff preserved all 23 conversations and 54 settled roots that preceded it. The stage and managed runtime each verify 1,710 files. CantorServe selected the serving node from the model alias alone.

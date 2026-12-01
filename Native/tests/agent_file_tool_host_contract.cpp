@@ -3,6 +3,7 @@
 #include "agentflow/agent_file_tool_host.hpp"
 #include "agentflow/agent_worker_file_host.hpp"
 #include "agentflow/agent_model_values.hpp"
+#include "agentflow/context_records.hpp"
 #include "agentflow/xlang_sqlite.hpp"
 #include "agentflow/patch_tool.hpp"
 #include "nlohmann/json.hpp"
@@ -47,10 +48,45 @@ void wire_contract(){
     call.arguments_json.push_back('x');rejects<std::invalid_argument>([&]{call.serialize();});
     std::cout<<"Strict file invocation wire preserves exact arguments and rejects forged authority, duplicates, invalid types and out-of-range values.\n";
 }
+void repository_guidance_render_contract(){
+    Directory directory;
+    const auto nested=directory.path/"nested";
+    need(std::filesystem::create_directory(nested),"Guidance fixture directory must be fresh");
+    WorkspaceTools workspace(directory.path.string());
+    RepositoryInstructionContext context(workspace,workspace.repository_instructions("."));
+    context.request_scope("nested");
+    const auto empty=context.prepare();
+    const auto empty_metadata=context.metadata();
+    need(empty==std::string("\n\nNo repository instruction files for these scopes. This snapshot replaces earlier guidance for them.\n")+
+        R"({"scopes":[{"directory":".","source_order":[]},{"directory":"nested","source_order":[]}],"sources":[]})","An empty snapshot must replace prior guidance and retain both scopes");
+    need(Json::parse(empty_metadata)==Json::parse(
+        R"({"scopes":[{"directory":".","sources":[]},{"directory":"nested","sources":[]}],"snapshot":"before_model_request"})"),
+        "Empty model text must retain the existing snapshot metadata");
+    const auto empty_condition=context.precondition("nested");
+
+    const auto instructions=nested/"AGENTS.md";
+    write(instructions,"");
+    need(!context.ready("nested")&&context.metadata()==empty_metadata,
+        "Adding even a zero-byte instruction must wait for a new model window");
+    rejects<ToolGuidanceChanged>([&]{empty_condition.verify({});});
+    const auto mixed=context.prepare();
+    need(context_digest(mixed)=="705a1627b0ba2b21aadce5c610a08b5924baf71b3bcd659a76c2c72c21376aa1",
+        "A mixed snapshot with a zero-byte instruction file must retain the original render bytes");
+    const auto populated_condition=context.precondition("nested");
+    populated_condition.verify({});
+
+    need(std::filesystem::remove(instructions),"Fixture must remove its own guidance file");
+    need(!context.ready("nested"),"Removing instructions must wait for the replacement window");
+    rejects<ToolGuidanceChanged>([&]{populated_condition.verify({});});
+    need(context.prepare()==empty&&context.metadata()==empty_metadata&&context.ready("nested"),
+        "Removing guidance must deliver the compact replacement with the original scope metadata");
+    context.precondition("nested").verify({});
+}
 #include "agent_worker_file_host_fixture.hpp"
 }
 int main(int argc,char** argv){if(argc!=3)return 2;try{
     wire_contract();
+    repository_guidance_render_contract();
     durable_file_host_contract({argv[1],argv[2]});
     durable_file_result_failure_contract({argv[1],argv[2]});
     Directory directory;const auto primary=directory.path/"primary",secondary=directory.path/"secondary";std::filesystem::create_directory(primary);std::filesystem::create_directory(secondary);

@@ -169,6 +169,35 @@ int main(int argc,char** argv){if(argc!=8)return 2;try{
         require(attached_proposal.spec.workspace==membership.workspace_id()&&attached_payload["workspace_id"]==membership.workspace_id()&&attached_payload["workspace_revision"]==2&&attached_payload["folder_id"]==attached_tools.identity()&&attached_payload["target_workspace_id"]==attached_tools.identity()&&attached_payload["workdir"]==".","Attached process approval must capture the exact admitted workspace and folder revision");
         require(!std::filesystem::exists(attached_root/"attached-effect.txt"),"Attached process must await approval");store.decide_operation("attached-allowed",OperationDecision::allow,"actual-fixture-controller").get();
         const auto attached_result=Json::parse(attached_future.get());require(attached_result["exit_code"]==0&&attached_result["process_tree_retired"]==true&&file(attached_root/"attached-effect.txt")=="actual child effect"&&!std::filesystem::exists(root/"attached-effect.txt")&&store.operation("attached-allowed").get().state==OperationState::succeeded,"Approved process must execute only in the explicitly selected attached folder");
+        phase("powershell-argument-description");
+        {
+            constexpr auto private_operand="PRIVATE-FIXTURE-PREFIX-OPERAND";
+            ProcessExecutor hints(store,workspace,root.string(),{
+                {"shell-alias",argv[6],1,{"-nOlOgO","-NoProfile","-nOnInTeRaCtIvE","-cOmMaNd"},10s},
+                {"command-only",argv[6],1,{"-Command"},10s},
+                {"powershell",argv[1],1,{"-Command"},10s},
+                {"file-shell",argv[6],1,{"-NoProfile","-File",private_operand},10s},
+                {"prefilled-shell",argv[6],1,{"-Command",private_operand},10s},
+                {"operand-shell",argv[6],1,{"-ExecutionPolicy",private_operand,"-Command"},10s},
+                {"encoded-shell",argv[6],1,{"-EncodedCommand",private_operand},10s},
+                {"duplicate-switch",argv[6],1,{"-NoProfile","-NoProfile","-Command"},10s},
+                {"unbound-shell",argv[6],1,{},10s}
+            });
+            const auto tool=hints.definition();
+            const auto has_script_slot=[&](const std::string& id){
+                const auto start=tool.description.find(" "+id+": ");
+                require(start!=std::string::npos,"The registered profile entry must be visible");
+                const auto end=tool.description.find(';',start);
+                require(end!=std::string::npos,"The profile entry must have a boundary");
+                return tool.description.substr(start,end-start).find("one complete PowerShell script as arguments[0]")!=std::string::npos;
+            };
+            require(has_script_slot("shell-alias")&&has_script_slot("command-only"),"Recognize the exact PowerShell command slot for registered aliases");
+            for(const auto* id:{"powershell","file-shell","prefilled-shell","operand-shell","encoded-shell","duplicate-switch","unbound-shell"})
+                require(!has_script_slot(id),"An unverified script slot must not receive a PowerShell script hint");
+            require(tool.description.find(private_operand)==std::string::npos&&tool.input_schema_json.find(private_operand)==std::string::npos&&
+                    tool.description.find(argv[6])==std::string::npos,
+                    "The tool definition must keep prefix operands and executable paths private");
+        }
         phase("approved-powershell-shell");
         const auto shell_effect=root/"powershell-shell-effect.txt";
         wchar_t windows_directory[32768]{};const auto windows_length=GetWindowsDirectoryW(windows_directory,static_cast<UINT>(std::size(windows_directory)));
