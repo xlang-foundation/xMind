@@ -5,9 +5,24 @@
 #include <map>
 namespace agentflow {
 using Json=nlohmann::json;
+namespace {
+constexpr char patch_instructions[] =
+    "This is xMind patch syntax, not unified diff: never put line-number ranges after @@. For each Update hunk, write @@ alone or @@ followed by one exact existing anchor line, then lines prefixed with space (context), - (remove), or + (add). Separate nonadjacent changes with another @@ hunk. Use *** Begin Patch and *** End Patch, with *** Add File: path (+ lines), optional *** Move to: destination after Update, or *** Delete File: path. Paths must be relative to the selected folder. Exact context only; ambiguous/fuzzy matches are rejected. create_parents explicitly permits missing folders. Each file requires its own controller approval. The batch is not atomic: successful earlier changes remain if a later file is denied, fails or becomes uncertain. The result reports actual per-file outcomes; never claim all files changed from a partial result. Changed repository/skill guidance must reach the next model request before more effects. Never retry an uncertain effect.";
+}
 ModelToolDefinition PatchTool::definition(){return {"apply_patch",
-    "Propose UTF-8 multi-file workspace changes. For one folder, provide patch_text and optionally folder_id. To patch related files in multiple folders of the admitted workspace, provide patches: an ordered array of {folder_id, patch_text, create_parents?}, with one unique folder_id per entry; each entry is prepared and executed against that registered folder. This is xMind patch syntax, not unified diff: never put line-number ranges after @@. For each Update hunk, write @@ alone or @@ followed by one exact existing anchor line, then lines prefixed with space (context), - (remove), or + (add). Separate nonadjacent changes with another @@ hunk. Use *** Begin Patch and *** End Patch, with *** Add File: path (+ lines), optional *** Move to: destination after Update, or *** Delete File: path. Paths must be relative to the selected folder. Exact context only; ambiguous/fuzzy matches are rejected. create_parents explicitly permits missing folders. Each file requires its own controller approval. The batch is not atomic: successful earlier changes remain if a later file is denied, fails or becomes uncertain. The result reports actual per-file outcomes; never claim all files changed from a partial result. Changed repository/skill guidance must reach the next model request before more effects. Never retry an uncertain effect.",
+    std::string("Propose UTF-8 multi-file workspace changes. For one folder, provide patch_text and optionally folder_id. To patch related files in multiple folders of the admitted workspace, provide patches: an ordered array of {folder_id, patch_text, create_parents?}, with one unique folder_id per entry; each entry is prepared and executed against that registered folder. ")+patch_instructions,
     R"({"type":"object","properties":{"patch_text":{"type":"string","minLength":1,"maxLength":65536},"create_parents":{"type":"boolean"},"folder_id":{"type":"string","description":"Optional registered workspace folder ID; omit it to use the primary folder."},"patches":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","properties":{"folder_id":{"type":"string"},"patch_text":{"type":"string","minLength":1,"maxLength":65536},"create_parents":{"type":"boolean"}},"required":["folder_id","patch_text"],"additionalProperties":false}}},"additionalProperties":false})"};}
+ModelToolDefinition PatchTool::single_primary_definition(){
+    auto tool=definition();
+    auto schema=Json::parse(tool.input_schema_json);
+    auto& properties=schema.at("properties");
+    properties.erase("folder_id");
+    properties.erase("patches");
+    schema["required"]=Json::array({"patch_text"});
+    tool.input_schema_json=schema.dump();
+    tool.description=std::string("Propose UTF-8 workspace changes using patch_text with paths relative to the primary folder. ")+patch_instructions;
+    return tool;
+}
 std::optional<InstructionPrecondition> PatchTool::guidance(const std::vector<std::string>& scopes,std::stop_token cancel){
     if(scopes.empty()||scopes.size()>2)throw std::invalid_argument("Patch file guidance requires one or two scopes");
     bool ready=true;for(const auto& directory:scopes){const auto current=context_.ready(directory,cancel);ready=current&&ready;}

@@ -19,6 +19,11 @@ const parentCancelling=new Set();
 const expected={parent_delegation_counted:6,parent_delegation_counted_count:6,parent_delegation_unrecorded:5,parent_delegation_child_failure:5,parent_delegation_cancel:3,parent_delegation_denied:2,parent_delegation_budget:1,parent_delegation:6,worker_context_compact_failure:2,worker_context_compact_failure_count:3,worker_context_compact_failure_compact:1,worker_context_compact_cancel:2,worker_context_compact_cancel_count:3,worker_context_compact_cancel_compact:1,coding_context_overflow:4,coding_context_overflow_count:5,coding_context_overflow_compact:1,coding_context_overflow_repeat:4,coding_context_overflow_repeat_count:5,coding_context_overflow_repeat_compact:1,worker_context_count_failure:0,worker_context_count_failure_count:1,worker_context_count_cancel:0,worker_context_count_cancel_count:1,worker_context_inference_failure:1,worker_context_inference_failure_count:1,worker_context_inference_cancel:1,worker_context_inference_cancel_count:1,coding_context:2,coding_context_count:2,coding_context_compact:3,coding_context_compact_count:4,coding_context_compact_compact:1,coding_skills:5,coding_skills_denied:3,coding_skills_rollback:2,coding_skills_manual:1,coding_callable:2,coding_callable_array:2,coding_callable_denied:2,coding_callable_policy:2,coding_callable_cancel:1,coding_callable_unrecorded:1,coding_callable_alias:2,coding_callable_worker:2,coding_callable_default:2,coding_language:2,coding_language_denied:2,coding_language_attached:2,coding_remote_factory_refresh:3,coding_remote_refresh:3,coding_a2a_factory:2,coding_remote_factory:2,coding_remote:2,coding_async_unrecorded:2,coding_async:3,coding_service:5,coding_command:2,process_create:1,process_denied:1,process_cancel:1,process_delivery:1,process_unrecorded:1,coding_create:2,coding_denied:2,coding_cancel:1,coding_unrecorded:1,coding_attached:2,file_create:1,file_denied:1,file_cancel:1,file_delivery:1,file_unrecorded:1,product_factory_thread:1,product_factory_profile:4,product_factory_attached:2,product_factory_read:2,product_factory_denied:2,product_factory:1,product_service:1,product_supervised_cancel:1,product_supervised:1,product_no_tools:1,normal:1,cancel:1,crash:1,delivery:1,overflow:1,other_error:1,completion:1,completion_delivery:1,completion_rollback:1,completion_hold:1,runner:1,runner_error:1,runner_cancel:1,read:2,read_delivery:1,read_denied:1,read_cancel:1,read_turn_delivery:1,read_turn_rollback:1,read_context:3,runner_read:3,runner_read_cancel:2,native_runner_read:3,native_runner_read_cancel:2,product_read:3,product_read_cancel:2,product_read_error:1,product_profile_read:3,product_profile_read_cancel:2};
 const counts=Object.fromEntries(Object.keys(expected).map(mode=>[mode,0]));
 let failure;const aborted=new Set();
+const capturedToolCatalogues=new Map();
+function sameToolCatalogue(mode,tools){
+ if(capturedToolCatalogues.has(mode))assert.deepEqual(tools,capturedToolCatalogues.get(mode),`${mode} tool definitions changed between requests`);
+ else capturedToolCatalogues.set(mode,tools);
+}
 function chunk(response,mode,delta,finish=null,usage){response.write('data: '+JSON.stringify({id:`rpc-${mode}`,object:'chat.completion.chunk',model:'worker-rpc-fixture',choices:[{index:0,delta,finish_reason:finish}],...(usage?{usage}:{})})+'\n\n');}
 const usage={prompt_tokens:7,completion_tokens:3,total_tokens:10};
 function sendContext(response, id, items, selectedModel = "worker-rpc-fixture") {
@@ -73,6 +78,14 @@ const server=createServer((request,response)=>{
   }
   if(request.url.startsWith('/coding_context')){
    assert.equal(request.method,'POST');assert.equal(request.headers.authorization,'Bearer synthetic-model-rpc-not-live');const body=JSON.parse(bytes);assert.equal(body.model,'worker-rpc-fixture');assert.ok(body.input.some(m=>m.role==='system'&&JSON.stringify(m).includes('WORKER_COUNTED_CONTEXT_GUIDANCE')));const match=/^\/(coding_context(?:_compact|_overflow(?:_repeat)?)?)\/responses(?:\/(input_tokens|compact))?$/.exec(request.url);assert.ok(match);const mode=match[1],compact=mode==='coding_context_compact',overflow=mode.startsWith('coding_context_overflow'),rolling=compact||overflow;
+   if(match[2]!=='compact'){
+    assert.deepEqual(body.tools.map(tool=>tool.name),['read_file']);
+    const parameters=body.tools[0].parameters;
+    assert.equal(parameters.properties.folder_id.type,'string');
+    assert.deepEqual(parameters.required,['path']);
+    assert.ok(body.input.some(message=>message.role==='system'&&JSON.stringify(message).includes('Registered workspace folders for native file tools')));
+    sameToolCatalogue(mode,body.tools);
+   }
    const outputs=body.input.filter(m=>m.type==='function_call_output');for(const result of outputs)assert.equal(JSON.parse(result.output).content,'Actual counted worker bytes\n');
    if(match[2]==='input_tokens'){const key=mode+'_count';assert.ok(++counts[key]<=expected[key]);const value=rolling?10+outputs.length*80+body.input.filter(m=>m.type==='compaction').length*20:42;response.writeHead(200,{'content-type':'application/json'});response.end(JSON.stringify({object:'response.input_tokens',input_tokens:value}));return;}
    if(match[2]==='compact'){assert.equal(rolling,true);assert.equal(++counts[mode+'_compact'],1);assert.ok(outputs.length>=1);const retained=body.input.filter(m=>m.role==='user').map((m,i)=>({...m,id:'user_worker_compact_'+i,status:'completed'}));response.writeHead(200,{'content-type':'application/json'});response.end(JSON.stringify({id:'resp_worker_compaction',object:'response.compaction',created_at:1764967971,output:[...retained,{id:'cmp_worker',type:'compaction',encrypted_content:'synthetic-worker-private-canonical'}],usage:{input_tokens:31,output_tokens:7,total_tokens:38}}));return;}
@@ -138,10 +151,33 @@ const server=createServer((request,response)=>{
    if(restored||phase>=3&&!denied)assert.match(body.messages[0].content,/SKILL_BODY_GUIDANCE/);else assert.equal(body.messages[0].content.includes('SKILL_BODY_GUIDANCE'),false);
    if(phase===5){assert.ok(body.messages.some(m=>m.role==='assistant'&&m.content==='Skill result inspected.'));assert.ok(body.messages.some(m=>m.tool_call_id==='skill-companion'&&JSON.parse(m.content).content==='actual skill companion\n'));assert.ok(body.messages.some(m=>m.role==='user'&&m.content.includes('Discover, load and inspect the workspace skill.')));assert.ok(body.messages.at(-1).content.includes('Use the saved skill without loading again.'));}
    if(phase===1)assert.equal(body.messages.some(m=>m.role==='assistant'&&m.content==='Skill result inspected.'),false);
-   if(manual)assert.ok(!body.tools||body.tools.length===0);else assert.deepEqual(body.tools.map(t=>t.function.name).sort(),['list_skills','load_skill','read_file','read_repository_instructions'].sort());
+   if(manual)assert.ok(!body.tools||body.tools.length===0);else{
+    assert.deepEqual(body.tools.map(t=>t.function.name).sort(),['list_skills','load_skill','read_file','read_repository_instructions'].sort());
+    const read=body.tools.find(t=>t.function.name==='read_file').function;
+    assert.equal(Object.hasOwn(read.parameters.properties,'folder_id'),false);
+    const guidance=body.tools.find(t=>t.function.name==='read_repository_instructions').function;
+    assert.equal(guidance.parameters.properties.folder_id.type,'string');
+    sameToolCatalogue(mode,body.tools);
+   }
    if(phase===2)assert.match(body.messages[0].content,/SKILL_DIRECTORY_GUIDANCE/);if(phase===3){const loaded=body.messages.find(m=>m.tool_call_id==='skill-load');assert.ok(loaded);const result=JSON.parse(loaded.content);if(denied)assert.equal(result.error.code,'agent_permission_denied');else {assert.equal(result.activation,'requested_for_next_model_request');assert.equal(result.effect_permission,false);}}
-   if(phase===4){const read=body.messages.find(m=>m.tool_call_id==='skill-companion');assert.ok(read);assert.equal(JSON.parse(read.content).content,'actual skill companion\n');}
-   let tools;if(!restored&&phase===1)tools=[['skill-list','list_skills',{}],['skill-guide','read_repository_instructions',{directory:'.agents/skills/fixture'}]];else if(!restored&&phase===2)tools=[['skill-load','load_skill',{id:'fixture'}]];else if(!restored&&phase===3&&!denied)tools=[['skill-companion','read_file',{path:'.agents/skills/fixture/note.txt'}]];
+   let primaryId;
+   if(!denied&&(phase===3||phase===4)){
+    const guidance=body.messages.find(message=>message.tool_call_id==='skill-guide');assert.ok(guidance);
+    const observation=JSON.parse(guidance.content);
+    assert.match(observation.folder_id,/^windows-local-file-v1:/);
+    assert.equal(observation.folder_id,observation.workspace_id);
+    primaryId=observation.folder_id;
+   }
+   if(phase===4){
+    const read=body.messages.find(m=>m.tool_call_id==='skill-companion');assert.ok(read);
+    const call=body.messages.flatMap(message=>message.tool_calls??[]).find(tool=>tool.id==='skill-companion');assert.ok(call);
+    assert.deepEqual(JSON.parse(call.function.arguments),{path:'.agents/skills/fixture/note.txt',folder_id:primaryId});
+    const output=JSON.parse(read.content);
+    assert.equal(output.path,'.agents/skills/fixture/note.txt');
+    assert.equal(output.folder_id,primaryId);
+    assert.equal(output.content,'actual skill companion\n');
+   }
+   let tools;if(!restored&&phase===1)tools=[['skill-list','list_skills',{}],['skill-guide','read_repository_instructions',{directory:'.agents/skills/fixture'}]];else if(!restored&&phase===2)tools=[['skill-load','load_skill',{id:'fixture'}]];else if(!restored&&phase===3&&!denied)tools=[['skill-companion','read_file',{path:'.agents/skills/fixture/note.txt',folder_id:primaryId}]];
    response.writeHead(200,{'content-type':'text/event-stream'});chunk(response,mode,tools?{role:'assistant',tool_calls:tools.map(([id,name,args],index)=>({index,id,type:'function',function:{name,arguments:JSON.stringify(args)}}))}:{role:'assistant',content:'Skill result inspected.'},tools?'tool_calls':'stop',usage);response.end('data: [DONE]\n\n');return;
   }
   if(mode.startsWith('coding_callable')){
@@ -179,9 +215,43 @@ const server=createServer((request,response)=>{
   }
   if(mode.startsWith('coding_')){
    const phase=counts[mode];assert.equal(body.messages.length,phase===1?2:5);assert.equal(body.messages[0].role,'system');assert.match(body.messages[0].content,/CODING_ROOT_GUIDANCE/);assert.match(body.messages[0].content,/Native coding worker selected instructions/);assert.equal(body.max_completion_tokens,64);
-   const marker=body.messages[1].content.match(/CODING_MARKER_\d+$/)?.[0];assert.ok(marker);assert.deepEqual(body.tools.map(t=>t.function.name).sort(),['create_file','read_file']);
-   if(phase===2){assert.equal(body.messages[3].tool_call_id,'coding-read');assert.equal(JSON.parse(body.messages[3].content).content,marker+'\n');assert.equal(body.messages[4].tool_call_id,'coding-file');const result=JSON.parse(body.messages[4].content);if(mode==='coding_denied')assert.equal(result.error.code,'agent_permission_denied');else assert.ok(result.operation_id||result.state||result.path);}
-   let folder;if(mode==='coding_attached')folder=body.messages[0].content.match(/- folder_id=(\S+) name=.* \(attached\)/)?.[1];if(mode==='coding_attached')assert.ok(folder);
+   const marker=body.messages[1].content.match(/CODING_MARKER_\d+$/)?.[0];assert.ok(marker);
+   const functions=Object.fromEntries(body.tools.map(tool=>[tool.function.name,tool.function]));
+   assert.deepEqual(Object.keys(functions).sort(),['apply_patch','create_file','read_file']);
+   sameToolCatalogue(mode,body.tools);
+   const attached=mode==='coding_attached',patch=functions.apply_patch;
+   const scoped=keys=>attached?[...keys,'folder_id'].sort():keys.sort();
+   assert.deepEqual(Object.keys(functions.read_file.parameters.properties).sort(),scoped(['path','offset','limit']));
+   assert.deepEqual(functions.read_file.parameters.required,['path']);
+   assert.deepEqual(Object.keys(functions.create_file.parameters.properties).sort(),scoped(['path','content','create_parents']));
+   assert.deepEqual(functions.create_file.parameters.required,['path','content']);
+   for(const tool of Object.values(functions))assert.equal(tool.parameters.additionalProperties,false);
+   const system=body.messages[0].content;
+   const folder=attached?system.match(/- folder_id=(\S+) name=.* \(attached\)/)?.[1]:undefined;
+   if(attached){
+    assert.ok(folder);
+    assert.equal(patch.parameters.properties.folder_id.type,'string');
+    assert.deepEqual(patch.parameters.properties.patches.items.required,['folder_id','patch_text']);
+   }else{
+    assert.deepEqual(Object.keys(patch.parameters.properties).sort(),['create_parents','patch_text']);
+    assert.deepEqual(patch.parameters.required,['patch_text']);
+    assert.match(patch.description,/\*\*\* Begin Patch/);
+    assert.match(patch.description,/controller approval/);
+    assert.doesNotMatch(patch.description,/folder_id|multiple folders/);
+    assert.match(system,/Use paths and working directories relative to its root\./);
+    assert.match(system,/Use "\." to select the root for directory operations\./);
+    assert.doesNotMatch(system,/Registered workspace folders for native file tools|The patches array is for different registered folders|^- folder_id=/m);
+   }
+   if(phase===2){
+    assert.equal(body.messages[3].tool_call_id,'coding-read');
+    const readResult=JSON.parse(body.messages[3].content);
+    assert.equal(readResult.content,marker+'\n');assert.equal(readResult.path,'input.txt');
+    assert.match(readResult.workspace_id,/^windows-local-file-v1:/);
+    assert.equal(readResult.folder_id,attached?folder:readResult.workspace_id);
+    assert.equal(readResult.workspace_revision,attached?17:1);
+    assert.equal(body.messages[4].tool_call_id,'coding-file');const result=JSON.parse(body.messages[4].content);
+    if(mode==='coding_denied')assert.equal(result.error.code,'agent_permission_denied');else assert.ok(result.operation_id||result.state||result.path);
+   }
    const read={path:'input.txt',...(folder?{folder_id:folder}:{})},write={path:'created.txt',content:marker+'\n',...(folder?{folder_id:folder}:{})};
    response.writeHead(200,{'content-type':'text/event-stream'});chunk(response,mode,phase===1?{role:'assistant',tool_calls:[{index:0,id:'coding-read',type:'function',function:{name:'read_file',arguments:JSON.stringify(read)}},{index:1,id:'coding-file',type:'function',function:{name:'create_file',arguments:JSON.stringify(write)}}]}:{role:'assistant',content:'Coding worker complete.'},phase===1?'tool_calls':'stop',usage);response.end('data: [DONE]\n\n');return;
   }

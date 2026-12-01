@@ -4,12 +4,17 @@
 #include "agentflow/context_manager.hpp"
 #include "agentflow/model_provider.hpp"
 #include <mutex>
+#include <string_view>
 #include "agentflow/instruction_precondition.hpp"
 
 namespace agentflow {
 class RepositoryInstructionContext;
 struct AgentWorkerPlanningServices;
 struct AgentWorkerContextPolicy {ContextRuntimePolicy runtime;ContextBinding binding;};
+inline bool is_agent_worker_primary_file_tool(std::string_view name){
+    return name=="read_file"||name=="list_files"||name=="search_files"||name=="find_files"||name=="glob_files"||
+           name=="edit_file"||name=="create_file"||name=="apply_patch";
+}
 struct AgentWorkerReadRequestPolicy {
     std::string instructions;
     // An empty catalogue captures an agent's explicit tools: [] policy. It
@@ -28,6 +33,7 @@ struct AgentWorkerReadRequestPolicy {
     // Backend-only orchestration. The worker supplies no assistant or result.
     std::function<AgentReadToolResult(const AgentWorkspaceInvocation&,const std::string&,std::stop_token)> delegation;
     bool show_execution_budget=false; // Backend-owned coding advisory only.
+    bool single_primary_file_tools=false; // Model catalogue only, independent of native folder authority.
 };
 // Backend-owned ordinary read context. Preparing a request works on copies of
 // real native guidance state. Only admission of a claimed, exact model request

@@ -16,6 +16,7 @@ public:
         :store_(store),workspace_(workspace),context_(context),owner_workspace_(owner_workspace.empty()?workspace.identity():std::move(owner_workspace)),
          folder_id_(folder_id.empty()?workspace.identity():std::move(folder_id)),workspace_revision_(workspace_revision),primary_folder_(primary_folder),before_effect_(std::move(before_effect)){}
     static ModelToolDefinition definition();
+    static ModelToolDefinition single_primary_definition();
     std::optional<PreparedPatch> prepare(const std::string& arguments_json,std::stop_token cancel={});
     std::string execute(std::string patch_id,std::string run_id,PreparedPatch prepared,std::int64_t expiry,std::stop_token cancel={});
 private:

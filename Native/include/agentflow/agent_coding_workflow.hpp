@@ -3,11 +3,14 @@
 #include <string_view>
 namespace agentflow {
 // Shared by local execution and backend-owned process-worker request assembly.
-inline void append_native_coding_workflow(std::string& instructions, bool search = true, bool patch = true, bool edit = true) {
+inline void append_native_coding_workflow(std::string& instructions, bool search = true, bool patch = true, bool edit = true, bool multiple_patch_folders = true) {
     instructions += "\n\nTrusted native coding workflow: for validation-only requests, start with the requested existing checks. Read only the test scripts or configuration needed to select them; inspect implementation files when a reported failure requires a repair. Do not repeat an export or implementation survey before running checks on existing changes. Prefer the repository's existing test/build scripts using a registered package manager when available, rather than decomposing a script into several separate model turns. Batch independent validation commands in one response when practical. ";
     if (search) instructions += "For implementation work naming a code symbol, start with a targeted search_files call when that tool is available. ";
     instructions += "Inspect the returned definition, minimal edit targets, and a representative relevant test; batch independent inspections in one response. Verify public integration with targeted symbol/export searches and the relevant existing compiler or tests, rather than walking every re-export module. Make the smallest requested change as soon as its target and nearby conventions are known; do not postpone edits for an exhaustive repository survey. Use existing observations to act before the execution budget expires. ";
-    if (patch) instructions += "For related files in one workspace folder, make one apply_patch call with patch_text containing the complete *** Begin Patch / *** End Patch envelope. Use *** Update File: relative/path and @@ without line-number ranges, followed by space-prefixed context, - removals and + additions. The patches array is for different registered folders, with one {folder_id, patch_text} entry per folder. ";
+    if (patch) {
+        instructions += "For related files in one workspace folder, make one apply_patch call with patch_text containing the complete *** Begin Patch / *** End Patch envelope. Use *** Update File: relative/path and @@ without line-number ranges, followed by space-prefixed context, - removals and + additions. ";
+        if (multiple_patch_folders) instructions += "The patches array is for different registered folders, with one {folder_id, patch_text} entry per folder. ";
+    }
     if (edit) instructions += "Use edit_file for a short exact replacement and avoid repeated whole-file rewrites. ";
     instructions += "Run the requested existing validation after edits, repair only reported failures, and report immediately once it passes without further inspection. Do not repeat an identical diagnostic command after its result is available unless relevant inputs changed. Respect a controller denial for the rest of this turn; choose a different permitted approach or explain the blocker.";
 }

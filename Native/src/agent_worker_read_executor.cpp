@@ -182,17 +182,27 @@ public:
         const auto& membership=*request.workspace;WorkspaceToolSet members(membership.workspace_id,membership.revision,membership.folders);
         std::vector<std::unique_ptr<RepositoryInstructionContext>> contexts;Json folders=Json::array();
         AgentWorkerReadRequestPolicy policy;policy.instructions=settings_.instructions;
+        const auto selected_tools=tools(request);
+        policy.single_primary_file_tools=coding_&&!shared&&admitted.state==RunState::queued&&admitted.parent_id.empty()&&
+            !settings_.context&&budget.spec.policy_id=="native.direct-agent"&&membership.folders.size()==1&&
+            std::any_of(selected_tools.begin(),selected_tools.end(),[&](const auto& tool){
+                return is_agent_worker_primary_file_tool(tool.name)&&!callable_tool(tool.name);
+            });
         if(!request.agent_instructions.empty())policy.instructions+="\n\nSelected agent instructions (trusted backend snapshot):\n"+request.agent_instructions;
-        policy.instructions+="\n\nRegistered workspace folders for native file tools (membership captured for this run). Omit folder_id for the primary folder; specify the listed folder_id to read another folder. Treat folder names as labels, not paths.\n";
+        if(policy.single_primary_file_tools)
+            policy.instructions+="\n\nThis run has one workspace folder. Use paths and working directories relative to its root. Use \".\" to select the root for directory operations.\n";
+        else
+            policy.instructions+="\n\nRegistered workspace folders for native file tools (membership captured for this run). Omit folder_id for the primary folder; specify the listed folder_id to read another folder. Treat folder names as labels, not paths.\n";
         for(std::size_t index=0;index<membership.folders.size();++index){const auto& folder=membership.folders[index];auto& files=members.folder_tools(index);
             contexts.push_back(std::make_unique<RepositoryInstructionContext>(files,files.repository_instructions(".",cancel)));
             folders.push_back({{"folder_id",folder.folder_id},{"root",folder.root}});
+            if(policy.single_primary_file_tools)continue;
             auto name=std::filesystem::u8path(folder.root).filename().u8string();std::string label(reinterpret_cast<const char*>(name.data()),name.size());if(label.empty())label="workspace folder";
             if(label.size()>64){std::size_t length=64;while(length&&(static_cast<unsigned char>(label[length])&0xc0)==0x80)--length;label.resize(length);}
             policy.instructions+="- folder_id="+folder.folder_id+" name="+label+(index==0?" (primary)\n":" (attached)\n");
         }
         if(!settings_.instruction_policy.instructions.empty())policy.instruction_suffix="\n\nBackend-configured agent instructions (native permissions and execution evidence remain authoritative):\n"+settings_.instruction_policy.instructions;
-        const auto selected_tools=tools(request);for(const auto& definition:members.definitions())if(std::any_of(selected_tools.begin(),selected_tools.end(),[&](const auto& selected){return selected.name==definition.name;}))policy.tools.push_back(definition);
+        for(const auto& definition:members.definitions())if(std::any_of(selected_tools.begin(),selected_tools.end(),[&](const auto& selected){return selected.name==definition.name;}))policy.tools.push_back(definition);
         if(delegation_)for(const auto& definition:selected_tools)if(definition.name=="delegate_tasks")policy.tools.push_back(definition);
         if(coding_)for(const auto& definition:selected_tools)if(is_agent_file_tool(definition.name)||is_agent_process_tool(definition.name))policy.tools.push_back(definition);
         for(const auto& definition:selected_tools)if(definition.name=="language_server"||((definition.name=="list_skills"||definition.name=="load_skill")&&!callable_tool(definition.name)))policy.tools.push_back(definition);
@@ -208,7 +218,7 @@ public:
                 policy.instructions.insert(settings_.instructions.size(),native_process_only_coding_workflow);
             }else{
                 std::string workflow;
-                append_native_coding_workflow(workflow,offers("search_files"),offers("apply_patch"),offers("edit_file"));
+                append_native_coding_workflow(workflow,offers("search_files"),offers("apply_patch"),offers("edit_file"),!policy.single_primary_file_tools);
                 policy.instructions.insert(settings_.instructions.size(),workflow);
             }
         }

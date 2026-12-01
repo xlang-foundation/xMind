@@ -1,5 +1,6 @@
 #include "agentflow/agent_worker_coding_context.hpp"
 #include "agentflow/agent_model_values.hpp"
+#include "agentflow/patch_tool.hpp"
 #include "agentflow/persistence_service.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
@@ -7,6 +8,19 @@
 
 namespace agentflow {
 namespace {
+void project_primary_file_tool(ModelToolDefinition& tool){
+    if(tool.name=="apply_patch"){
+        tool=PatchTool::single_primary_definition();
+        return;
+    }
+    constexpr std::string_view folder_description=" Optional folder_id selects a registered workspace folder; without it, the primary folder is used.";
+    auto schema=nlohmann::json::parse(tool.input_schema_json);
+    auto& properties=schema.at("properties");
+    properties.erase("folder_id");
+    while(tool.description.ends_with(folder_description))
+        tool.description.resize(tool.description.size()-folder_description.size());
+    tool.input_schema_json=schema.dump();
+}
 AgentWorkerReadRequestPolicy read_policy(AgentWorkerReadRequestPolicy policy,const std::optional<AgentCallableToolOwnerContext>& callables){
     // Explicit context management owns its counted/canonical request window.
     // Do not inject changing advisory text into that separately pinned window.
@@ -51,7 +65,15 @@ ModelRequest AgentWorkerCodingContext::prepare(std::stop_token cancel){
         for(auto& tool:definitions){if(!is_agent_remote_tool(tool.name)||next.size()>=64||std::any_of(next.begin(),next.end(),[&](const auto& existing){return existing.name==tool.name;}))throw Conflict("Invalid refreshed worker remote catalogue");next.push_back(std::move(tool));}
         tools_=std::move(next);remote_catalogue_invalidated_=false;
     }}
-    auto request=reads_.prepare(cancel);request.tools=tools_;for(const auto& note:joined_process_notes_)request.messages.push_back({MessageRole::system,note});return request;
+    auto request=reads_.prepare(cancel);
+    request.tools=tools_;
+    // Keep the native catalogue available to dispatch and approvals. Admission
+    // rebuilds this same model view before matching the request bytes.
+    if(reads_.policy_.single_primary_file_tools&&!request.canonical_window)
+        for(auto& tool:request.tools)
+            if(is_agent_worker_primary_file_tool(tool.name)&&!callable_names_.contains(tool.name))project_primary_file_tool(tool);
+    for(const auto& note:joined_process_notes_)request.messages.push_back({MessageRole::system,note});
+    return request;
 }
 void AgentWorkerCodingContext::admit(const std::string& attempt,const ModelRequest& request,std::stop_token cancel){
     if(encode_agent_model_request(prepare(cancel))!=encode_agent_model_request(request))throw Conflict("Coding request changed backend history, guidance or catalogue");
