@@ -1,0 +1,356 @@
+{
+  "date": "2026-12-01",
+  "sourceRevision": "9752ff5025ee3a052d9067bfe58cdb6d51f660fb",
+  "qualification": "Existing hidden browser, native C++ development backend, authenticated CantorServe generic Chat Completions; companion routing evidence, not an official comparative score",
+  "runtime": {
+    "owner": 45296,
+    "birth": "134406264842740678",
+    "manifestSha256": "cdbe0700a480850e21366507f4abfcd8779bf43e6af8dbdecbe057b074f8e24c",
+    "verifiedFilesPerCopy": 1710,
+    "sourceTest": "doc/evidence/cantorserve-native-literal-range-feedback-20261201.json"
+  },
+  "catalog": {
+    "routingSelectedBy": "CantorServe",
+    "clientNodeConstraint": null,
+    "independent4k": {
+      "alias": "Qwen3.8-27B-INT4-GPU-4K",
+      "host": "Shawn3080TI",
+      "device": "NVIDIA GeForce RTX 4090 eGPU",
+      "requiredFreeBytes": 23622320128,
+      "profile": "qwen38-int4-gpu-4k-v1",
+      "recipe": "qwen38-27b-int4-gpu4k-sm89-v1",
+      "bounds": {
+        "max_input_tokens": 3072,
+        "max_output_tokens": 1024,
+        "total": 4096
+      },
+      "toolStreamingStatus": 200,
+      "automaticStartupSeconds": 695.8926857000915,
+      "warmChatUiSeconds": 8.69,
+      "evidence": {
+        "file": "D:/CantorAI/out/undeployed-models-20261126/qwen27-recovery-20261201-acceptance.json",
+        "sha256": "f207940e8e40c1273f946c28dd62893c5c6b8415603d9770efd3096744ff1569"
+      }
+    },
+    "independent32k": {
+      "alias": "qwen3.8-27b-chat-32k",
+      "recipe": {
+        "id": "qwen38-27b-chat32k-sm120-v2",
+        "compatibility": {
+          "compute_capabilities": [
+            "12.0"
+          ],
+          "platform": "win32"
+        },
+        "required_free_bytes": 32212254720
+      },
+      "status": 503,
+      "requestId": "8501412c2ed84d9dad0810e9dc9a5fef",
+      "inferenceDispatched": false,
+      "availability": {
+        "state": "not_deployed",
+        "ready_instances": 0,
+        "available_capacity": null
+      },
+      "evidence": {
+        "file": "D:/CantorAI/out/undeployed-models-20261126/qwen27-recovery-20261201-32k-latest-rejection.json",
+        "sha256": "002ea6cce6667dd6760dd67e22bf33452bbf225a996367aa2f20e69841e5a5bb"
+      },
+      "priorXmindEvidence": "doc/evidence/cantorserve-live-cpp-observed-line-20261201.json"
+    },
+    "qualified120b": {
+      "alias": "gpt-oss-120b-4080x2",
+      "chatMessages": true,
+      "streaming": true,
+      "tools": false,
+      "unsupportedToolsStatus": 501,
+      "priorXmindEvidence": "doc/evidence/cantorserve-python-transpose-provider-followup-20261201.json",
+      "gateway": "D:/CantorAI/CantorServe/backend/cantorserve/app.py:705",
+      "evidence": {
+        "file": "D:/CantorAI/out/undeployed-models-20261126/snapshot-gpt-qualified-ready.json",
+        "sha256": "de65a43f58c20496c75301b8520599fc5d69675a0341e2a864ae91063b5a7081"
+      },
+      "priorErrorBodyCaptured": false
+    },
+    "placementChat": {
+      "title": "Check Cantor nodes with model",
+      "routed4kTimeoutAsked": true,
+      "exact32kCompatibilityAsked": true,
+      "correlated4kServerOutcomeKnown": false
+    }
+  },
+  "ui": {
+    "workspace": "xmind-public-polyglot-cpp-20261201",
+    "permissions": "Default",
+    "cleanSession": "25e28afdf9eefb35094b09c9700c46e0",
+    "continuedSession": "9b8270cde42b7ab11a809a43c2848fe6"
+  },
+  "cleanAttempts": [
+    {
+      "root": "96f3364a42194889a1ba079d981b5be0",
+      "requests": [],
+      "firstBodyFrames": 0,
+      "usageFrames": 0,
+      "toolCalls": 0,
+      "operations": 0,
+      "requestBinding": "1dccc06fe309918ed69148267cdcf0a9c6c62fe638f4ccb01a41900838b814c1",
+      "outcome": "deadline",
+      "timeoutEvent": 2190,
+      "retirement": "dispatch_error",
+      "alias": "Qwen3.8-27B-INT4-GPU-4K",
+      "windowSamples": 51,
+      "visibleOwnedWindowPids": [],
+      "workerPresentAtEnd": false
+    },
+    {
+      "root": "26b00df24187435d87571fa38c3326a8",
+      "requests": [
+        {
+          "sequence": 2205,
+          "status": 200,
+          "requestId": "eecb0b13bee24a2886754df3d604853b"
+        }
+      ],
+      "firstBodyFrames": 1,
+      "usageFrames": 0,
+      "toolCalls": 0,
+      "operations": 0,
+      "requestBinding": "8bc8606a1915c9122f3cc0345e3954c53fdcee767e92f14d6efbf163a8cda147",
+      "outcome": "deadline",
+      "timeoutEvent": 2208,
+      "retirement": "dispatch_error",
+      "alias": "qwen3.5-2b-code-32k",
+      "windowSamples": 127,
+      "visibleOwnedWindowPids": [],
+      "workerPresentAtEnd": false
+    }
+  ],
+  "continuedAttempt": {
+    "prompt": "Continue the Bank Account exercise in this C++ project. Implement it using the original exercise instructions and workspace README. Change only bank-account/bank_account.h and bank-account/bank_account.cpp. Run the complete original Bank Account Catch suite with the configured CMake profile. Report the actual build exit, test case count, and assertion count for Bank Account.",
+    "alias": "qwen3.5-2b-code-32k",
+    "root": "db2bb2592de547458b24a7666fdbb54a",
+    "requests": [
+      {
+        "sequence": 2224,
+        "status": 200,
+        "requestId": "f0e456195e344b0681f80cc53c4e4e32"
+      },
+      {
+        "sequence": 2244,
+        "status": 200,
+        "requestId": "18fdabcb1ae64a57b24bf687154db16f"
+      },
+      {
+        "sequence": 2264,
+        "status": 200,
+        "requestId": "a4380897f2344eaf808fa037acc83ac9"
+      },
+      {
+        "sequence": 2284,
+        "status": 200,
+        "requestId": "76c076b9d07e4af59073c603706dc882"
+      }
+    ],
+    "firstBodyFrames": 4,
+    "usageFrames": 3,
+    "toolCalls": 3,
+    "operations": 0,
+    "requestBinding": "59bc0d50c4ae69248383eeee0a2d3f65db13c638c0122e0971839955d69e1a33",
+    "outcome": "deadline",
+    "timeoutEvent": 2287,
+    "retirement": "dispatch_error",
+    "usage": {
+      "frames": 3,
+      "promptTokens": 58991,
+      "completionTokens": 414,
+      "totalTokens": 59405
+    },
+    "toolResults": [
+      {
+        "sequence": 2232,
+        "callId": "call_7232a7cf4dbd4d9d9bf1548a3062934d",
+        "name": "edit_file",
+        "path": "bank-account/bank_account.h",
+        "oldTextBytes": 44,
+        "oldTextSha256": "b5e00e6a794bb4d5125e394230fa462df1eba15ae99dc52378a49823d620ca36",
+        "observedLines": null,
+        "result": {
+          "code": "edit_literal_mismatch",
+          "message": "The supplied old_text did not match the expected number of exact occurrences. No edit was proposed or applied. Use a short, unique substring copied verbatim from the current file, including whitespace."
+        }
+      },
+      {
+        "sequence": 2252,
+        "callId": "call_1d311d910ae74352ac8d139a1b568f04",
+        "name": "edit_file",
+        "path": "bank-account/bank_account.h",
+        "oldTextBytes": 44,
+        "oldTextSha256": "b5e00e6a794bb4d5125e394230fa462df1eba15ae99dc52378a49823d620ca36",
+        "observedLines": null,
+        "result": {
+          "code": "edit_literal_mismatch",
+          "message": "The supplied old_text did not match the expected number of exact occurrences. No edit was proposed or applied. Use a short, unique substring copied verbatim from the current file, including whitespace."
+        }
+      },
+      {
+        "sequence": 2272,
+        "callId": "call_1c0e792576374dcf9368156a616604ad",
+        "name": "edit_file",
+        "path": "bank-account/bank_account.h",
+        "oldTextBytes": 44,
+        "oldTextSha256": "b5e00e6a794bb4d5125e394230fa462df1eba15ae99dc52378a49823d620ca36",
+        "observedLines": null,
+        "result": {
+          "code": "edit_literal_mismatch",
+          "message": "The supplied old_text did not match the expected number of exact occurrences. No edit was proposed or applied. Use a short, unique substring copied verbatim from the current file, including whitespace."
+        }
+      }
+    ],
+    "appliedEffects": 0,
+    "executedCommands": 0,
+    "segment": {
+      "active_elapsed_ms": 433369,
+      "remaining_active_ms": 166631,
+      "segment_id": "c42ac99541d7b64b9ae1e45c1d8b3988"
+    },
+    "freshNativeReads": 0,
+    "observedLineProposalUsed": false,
+    "uncertainModelDispatches": 0,
+    "worker": {
+      "pid": 212004,
+      "observedSamples": 449,
+      "visibleOwnedWindowPids": [],
+      "presentAtEnd": false
+    }
+  },
+  "fixture": {
+    "files": 200,
+    "differences": []
+  },
+  "independentCatch": {
+    "resultByExercise": {
+      "all-your-base": {
+        "configureCacheReused": true,
+        "buildExit": 1,
+        "tests": 0,
+        "assertions": 0,
+        "allPassed": false,
+        "compilerErrorCodes": [
+          "C2039",
+          "C3861"
+        ],
+        "visibleOwnedWindowPids": [],
+        "artifact": ".agentflow/cpp-live-pair-1796146223942-grade-literal-range-feedback-live-all-your-base.log",
+        "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+      },
+      "bank-account": {
+        "configureCacheReused": true,
+        "buildExit": 1,
+        "tests": 0,
+        "assertions": 0,
+        "allPassed": false,
+        "compilerErrorCodes": [
+          "C2039"
+        ],
+        "visibleOwnedWindowPids": [],
+        "artifact": ".agentflow/cpp-live-pair-1796146223942-grade-literal-range-feedback-live-bank-account.log",
+        "sha256": "a75f56fc6c313ca6cba7f6d72d7289d014323761ec2c0e526616c6f6eab08eac"
+      }
+    },
+    "previousLogsByteExact": true
+  },
+  "restoration": {
+    "sameTab": true,
+    "renderedExact": true,
+    "articles": 75,
+    "characters": 3045,
+    "availableRoots": 8,
+    "selectedRoot": "db2bb2592de547458b24a7666fdbb54a",
+    "terminalState": "failed",
+    "provider": "CantorServe",
+    "alias": "qwen3.5-2b-code-32k",
+    "access": "Default",
+    "noNewInference": true,
+    "noNewEffects": true,
+    "priorRecords": {
+      "histories": {
+        "exactPrior": true,
+        "before": 68,
+        "after": 75
+      },
+      "runsBySession": {
+        "exactPrior": true,
+        "before": 7,
+        "after": 8
+      },
+      "eventsByRoot": {
+        "exactPrior": true,
+        "previous": 15,
+        "after": 16,
+        "added": [
+          "db2bb2592de547458b24a7666fdbb54a"
+        ]
+      },
+      "operationsByRoot": {
+        "exactPrior": true,
+        "previous": 15,
+        "after": 16,
+        "added": [
+          "db2bb2592de547458b24a7666fdbb54a"
+        ]
+      }
+    },
+    "allOtherCppSessionsExact": true,
+    "archivesByteExact": true,
+    "settledRoots": {
+      "vue": 71,
+      "cpp": 16,
+      "python": 6
+    },
+    "beforeHandoff": {
+      "file": ".agentflow/literal-range-feedback-1796152552773-cpp-literal-feedback-before.json.gz",
+      "bytes": 74053,
+      "sha256": "15cad814563f6fa5d6c111c4426b6ece9ded1b57191ecdd9cefa03801bf25c96"
+    },
+    "afterHandoff": {
+      "file": ".agentflow/literal-range-feedback-1796152552773-cpp-literal-feedback-handoff.json.gz",
+      "bytes": 74053,
+      "sha256": "15cad814563f6fa5d6c111c4426b6ece9ded1b57191ecdd9cefa03801bf25c96"
+    },
+    "emptyFork": {
+      "file": ".agentflow/literal-range-feedback-1796152552773-cpp-literal-feedback-fork-empty.json.gz",
+      "bytes": 74078,
+      "sha256": "c0c4d7ade9d6d87f1013441aedadf87a1467b75d8638d9a806cd8ea335c19f01"
+    },
+    "after4k": {
+      "file": ".agentflow/literal-range-feedback-1796152552773-cpp-literal-feedback-after-4k.json.gz",
+      "bytes": 74634,
+      "sha256": "4fc6f82fb9ae136f99087535ff6046cc8b3bd01564d813f91d5c8b99086b9413"
+    },
+    "afterCleanFallback": {
+      "file": ".agentflow/literal-range-feedback-1796152552773-cpp-literal-feedback-clean-final.json.gz",
+      "bytes": 75108,
+      "sha256": "4b30bfdb29e21ec53acb3f0e2487c35039e47276dc237caeff379178984bb42e"
+    },
+    "beforeReload": {
+      "file": ".agentflow/literal-range-feedback-1796152552773-cpp-literal-feedback-final.json.gz",
+      "bytes": 77675,
+      "sha256": "ae27d880f8ebac7d0572472e68b497d01b289c27a2667ab9bc7cec8131af70aa"
+    },
+    "afterReload": {
+      "file": ".agentflow/literal-range-feedback-1796152552773-cpp-literal-feedback-reload.json.gz",
+      "bytes": 77675,
+      "sha256": "ae27d880f8ebac7d0572472e68b497d01b289c27a2667ab9bc7cec8131af70aa"
+    },
+    "vuePreserved": {
+      "file": ".agentflow/literal-range-feedback-1796152552773-vue-literal-feedback-preserved.json.gz",
+      "bytes": 727006,
+      "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e"
+    },
+    "pythonPreserved": {
+      "file": ".agentflow/literal-range-feedback-1796152552773-python-literal-feedback-preserved.json.gz",
+      "bytes": 42525,
+      "sha256": "d8fa4b0e979c9d890876208e5ea881886e0855aca45e9dfc8659d8f8ebadd0ff"
+    }
+  }
+}
