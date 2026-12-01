@@ -1,0 +1,350 @@
+{
+  "date": "2026-12-01",
+  "sourceRevision": "6bd328ece0c6bec76d96433cfea50aa79b41c209",
+  "qualification": "doc/evidence/cantorserve-native-edit-literal-recovery-20261201.json",
+  "benchmarkPairBaseline": "doc/evidence/cantorserve-live-cpp-catch-pair-20261201.json",
+  "workspace": "xmind-public-polyglot-cpp-20261201",
+  "session": "9b8270cde42b7ab11a809a43c2848fe6",
+  "permissions": "Default",
+  "handoff": {
+    "retiredCppOwner": {
+      "pid": 246940,
+      "birth": "134406206442755282"
+    },
+    "activeCppOwner": {
+      "pid": 121628,
+      "birth": "134406229771963459"
+    },
+    "siblingOwnersPreserved": {
+      "vue": {
+        "pid": 215596,
+        "birth": "134406205380165758"
+      },
+      "python": {
+        "pid": 159668,
+        "birth": "134406182689952283"
+      }
+    },
+    "manifestSha256": "6b159c63e1c1111cba192ef81a06141887f6ba5fa8c5463fb84192a6ccfdca4e",
+    "stagedVerifiedFiles": 1710,
+    "managedVerifiedFiles": 1710,
+    "earlierRenderedArticles": 42,
+    "earlierRenderedWithinSameTabExact": true,
+    "rawBeforeAndAfterExact": true
+  },
+  "prompt": "Continue the Bank Account task from the previous turn. Work from the original exercise instructions and workspace README. Change only bank-account/bank_account.h and bank-account/bank_account.cpp, keeping the current all-your-base files. Use the registered CMake profile to run both complete original Catch suites. Report the actual build exit, test case count, and assertion count for each exercise.",
+  "exactAlias": {
+    "root": "da2b84a003ec4eacb0079adccdb8cf3d",
+    "provider": {
+      "model_id": "qwen3.8-27b-chat-32k",
+      "profile_id": "cantorserve",
+      "profile_revision": 7,
+      "provider": "openai-compatible",
+      "route_id": "openai.compatible",
+      "wire": "chat-completions"
+    },
+    "nodeSelector": null,
+    "terminal": "failed",
+    "reason": "provider_failure",
+    "requests": [
+      {
+        "seq": 1900,
+        "request_id": "ea0d5afb8b73414f979d39c797a3f0ec",
+        "status": 503
+      }
+    ],
+    "tools": 0,
+    "durableOperations": 0,
+    "forwardedToExistingTroubleshootingChat": true
+  },
+  "fallback": {
+    "root": "20e2471a21bc4c1696f16f3fbe634468",
+    "provider": {
+      "model_id": "qwen3.5-2b-code-32k",
+      "profile_id": "cantorserve",
+      "profile_revision": 8,
+      "provider": "openai-compatible",
+      "route_id": "openai.compatible",
+      "wire": "chat-completions"
+    },
+    "nodeSelector": null,
+    "requests": [
+      {
+        "seq": 1917,
+        "request_id": "961aba14894246739871f8515966bc0e",
+        "status": 200
+      },
+      {
+        "seq": 1937,
+        "request_id": "27bf2e842f374c56bba492a8e76c2255",
+        "status": 200
+      },
+      {
+        "seq": 1957,
+        "request_id": "a5cc93fbf6cf451da12b1115abd8e1f9",
+        "status": 200
+      },
+      {
+        "seq": 1977,
+        "request_id": "eb76e61f67064cf08ba75c7a3bfc951b",
+        "status": 200
+      },
+      {
+        "seq": 1997,
+        "request_id": "a3c0116ab3e84394ba87f43c88f5b11d",
+        "status": 200
+      },
+      {
+        "seq": 2017,
+        "request_id": "5ffadf6794f44094a769c8b3a6c3da3c",
+        "status": 200
+      },
+      {
+        "seq": 2037,
+        "request_id": "a5482365dd714c599a75572eee549863",
+        "status": 200
+      }
+    ],
+    "firstBodyReceipts": 7,
+    "usage": {
+      "frames": 6,
+      "promptTokens": 103332,
+      "completionTokens": 820,
+      "totalTokens": 104152
+    },
+    "terminal": "failed",
+    "reason": "deadline",
+    "budget": {
+      "active_elapsed_ms": 600003,
+      "remaining_active_ms": 0,
+      "segment_id": "1093da4b9beeac9e3797a207eec32827"
+    },
+    "diagnostic": {
+      "code": "edit_literal_mismatch",
+      "message": "The supplied old_text did not match the expected number of exact occurrences. No edit was proposed or applied. Use a short, unique substring copied verbatim from the current file, including whitespace."
+    },
+    "firstFollowupRequest": {
+      "seq": 1937,
+      "kind": "model.http_response",
+      "data": {
+        "request_id": "27bf2e842f374c56bba492a8e76c2255",
+        "status": 200
+      }
+    },
+    "followupHeaderRead": {
+      "toolStart": 1945,
+      "toolCompleted": 1949,
+      "bytes": 176,
+      "byteExactWithEarlierRead": true
+    },
+    "anchorAttempts": [
+      {
+        "seq": 1925,
+        "anchorBytes": 179,
+        "exactOccurrence": false,
+        "anchorSha256": "8a75a887a48a372c8acba44e4083d532f33cff41afb09b34c4fdd3a45cb3a915",
+        "diagnosticSeq": 1929,
+        "occursIfWhitespaceIsIgnored": true
+      },
+      {
+        "seq": 1965,
+        "anchorBytes": 98,
+        "exactOccurrence": false,
+        "anchorSha256": "868638e8dee9944b18c201b69cf90ec2ee55553011db59bab2783696d6f67988",
+        "diagnosticSeq": 1969,
+        "occursIfWhitespaceIsIgnored": true
+      },
+      {
+        "seq": 1985,
+        "anchorBytes": 44,
+        "exactOccurrence": false,
+        "anchorSha256": "b5e00e6a794bb4d5125e394230fa462df1eba15ae99dc52378a49823d620ca36",
+        "diagnosticSeq": 1989,
+        "occursIfWhitespaceIsIgnored": true
+      },
+      {
+        "seq": 2005,
+        "anchorBytes": 44,
+        "exactOccurrence": false,
+        "anchorSha256": "b5e00e6a794bb4d5125e394230fa462df1eba15ae99dc52378a49823d620ca36",
+        "diagnosticSeq": 2009,
+        "occursIfWhitespaceIsIgnored": true
+      },
+      {
+        "seq": 2025,
+        "anchorBytes": 44,
+        "exactOccurrence": false,
+        "anchorSha256": "b5e00e6a794bb4d5125e394230fa462df1eba15ae99dc52378a49823d620ca36",
+        "diagnosticSeq": 2029,
+        "occursIfWhitespaceIsIgnored": true
+      }
+    ],
+    "totalTools": 6,
+    "durableOperations": 0,
+    "approvedEffects": 0,
+    "agentBuilds": 0,
+    "retirement": {
+      "generation": "1137e6cb5e6469ceb8b68974f418cf2c",
+      "reason": "dispatch_error",
+      "uncertain_model_dispatches": 0
+    },
+    "worker": {
+      "pid": 317852,
+      "birth": "134406230716758000",
+      "samples": 632,
+      "visibleOwnedWindowPids": [],
+      "workerPresentAtEnd": false,
+      "artifact": ".agentflow/literal-anchor-1796148472554-fallback-windows.json"
+    }
+  },
+  "fixture": {
+    "files": 200,
+    "expected": 200,
+    "differences": []
+  },
+  "independentCatch": {
+    "resultByExercise": {
+      "all-your-base": {
+        "configureCacheReused": true,
+        "buildExit": 1,
+        "tests": 0,
+        "assertions": 0,
+        "allPassed": false,
+        "compilerErrorCodes": [
+          "C2039",
+          "C3861"
+        ],
+        "visibleOwnedWindowPids": [],
+        "artifact": ".agentflow/cpp-live-pair-1796146223942-grade-literal-anchor-live-check-all-your-base.log",
+        "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+      },
+      "bank-account": {
+        "configureCacheReused": true,
+        "buildExit": 1,
+        "tests": 0,
+        "assertions": 0,
+        "allPassed": false,
+        "compilerErrorCodes": [
+          "C2039"
+        ],
+        "visibleOwnedWindowPids": [],
+        "artifact": ".agentflow/cpp-live-pair-1796146223942-grade-literal-anchor-live-check-bank-account.log",
+        "sha256": "a75f56fc6c313ca6cba7f6d72d7289d014323761ec2c0e526616c6f6eab08eac"
+      }
+    },
+    "earlierLogsByteExact": true
+  },
+  "restore": {
+    "sameTab": true,
+    "renderedExact": true,
+    "selectedRoot": "20e2471a21bc4c1696f16f3fbe634468",
+    "articles": 56,
+    "characters": 1895,
+    "newInference": 0,
+    "newEffects": 0,
+    "priorRecords": {
+      "histories": {
+        "priorSessions": 2,
+        "exactOtherSessions": true,
+        "exactCurrentPrefix": true,
+        "before": 43,
+        "after": 56,
+        "extraSessionKeys": []
+      },
+      "runsBySession": {
+        "priorSessions": 2,
+        "exactOtherSessions": true,
+        "exactCurrentPrefix": true,
+        "before": 4,
+        "after": 5,
+        "extraSessionKeys": []
+      },
+      "eventsByRoot": {
+        "exactPrior": true,
+        "before": 10,
+        "after": 11,
+        "addedRootKeys": [
+          "20e2471a21bc4c1696f16f3fbe634468"
+        ]
+      },
+      "operationsByRoot": {
+        "exactPrior": true,
+        "before": 10,
+        "after": 11,
+        "addedRootKeys": [
+          "20e2471a21bc4c1696f16f3fbe634468"
+        ]
+      }
+    },
+    "archivesBeforeAlias": {
+      "histories": {
+        "priorSessions": 2,
+        "exactOtherSessions": true,
+        "exactCurrentPrefix": true,
+        "before": 42,
+        "after": 43,
+        "extraSessionKeys": []
+      },
+      "runsBySession": {
+        "priorSessions": 2,
+        "exactOtherSessions": true,
+        "exactCurrentPrefix": true,
+        "before": 3,
+        "after": 4,
+        "extraSessionKeys": []
+      },
+      "eventsByRoot": {
+        "exactPrior": true,
+        "before": 9,
+        "after": 10,
+        "addedRootKeys": [
+          "da2b84a003ec4eacb0079adccdb8cf3d"
+        ]
+      },
+      "operationsByRoot": {
+        "exactPrior": true,
+        "before": 9,
+        "after": 10,
+        "addedRootKeys": [
+          "da2b84a003ec4eacb0079adccdb8cf3d"
+        ]
+      }
+    },
+    "byteExactAfterReload": true,
+    "beforeHandoff": {
+      "file": ".agentflow/literal-anchor-1796148472554-cpp-anchor-before.json.gz",
+      "bytes": 63305,
+      "sha256": "89ea2a1e288b2e316ac16ce08ecbe9175bf9e3f02082a09d759bac9daf16914a"
+    },
+    "afterHandoff": {
+      "file": ".agentflow/literal-anchor-1796148472554-cpp-anchor-handoff.json.gz",
+      "bytes": 63305,
+      "sha256": "89ea2a1e288b2e316ac16ce08ecbe9175bf9e3f02082a09d759bac9daf16914a"
+    },
+    "afterRequestedAlias": {
+      "file": ".agentflow/literal-anchor-1796148472554-cpp-anchor-exact27.json.gz",
+      "bytes": 63966,
+      "sha256": "fd774f49537686fdaccb7428c2484df1f2fe4d93798c26e9066655c287b37c2e"
+    },
+    "beforeReload": {
+      "file": ".agentflow/literal-anchor-1796148472554-cpp-anchor-final.json.gz",
+      "bytes": 68995,
+      "sha256": "ae4ad096fe2c8aff92d4d95b531a51260d4b094e45ce27777c052d0e83d478ad"
+    },
+    "afterReload": {
+      "file": ".agentflow/literal-anchor-1796148472554-cpp-anchor-reload.json.gz",
+      "bytes": 68995,
+      "sha256": "ae4ad096fe2c8aff92d4d95b531a51260d4b094e45ce27777c052d0e83d478ad"
+    },
+    "vuePreserved": {
+      "file": ".agentflow/literal-anchor-1796148472554-vue-anchor-final.json.gz",
+      "bytes": 727006,
+      "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e"
+    },
+    "pythonPreserved": {
+      "file": ".agentflow/literal-anchor-1796148472554-python-anchor-final.json.gz",
+      "bytes": 37569,
+      "sha256": "dae1e3e4e33db9a0bc1adfee1e9828a2bc09657691905fcbaa8072c827926b0e"
+    }
+  }
+}
