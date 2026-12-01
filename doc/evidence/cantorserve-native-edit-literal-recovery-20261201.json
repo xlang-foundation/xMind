@@ -1,0 +1,89 @@
+{
+  "date": "2026-12-01",
+  "predecessor": "f851384b459636aa8d3ead29e5041ec779afe3a4",
+  "liveFailureEvidence": "doc/evidence/cantorserve-live-cpp-catch-pair-20261201.json",
+  "change": {
+    "stage": "native edit_file exact occurrence validation before approval",
+    "code": "edit_literal_mismatch",
+    "normalApprovalRequired": true,
+    "actualAfterApprovalDrift": "stale_edit_precondition",
+    "matchBehavior": "exact literal and exact requested occurrence count",
+    "sourceHashes": {
+      "Native/include/agentflow/workspace_tools.hpp": "8b5e90232fdd2f9298cc50a0f89d06b9de4ae85ec8c528e0032d0ac3a096f604",
+      "Native/src/windows_workspace.cpp": "562c904f73bd15670be4709653a1c9dc80cb7b2990af33956723becfe7314f5e",
+      "Native/src/agent_file_tool_host.cpp": "7f98a3345df04959eac2349af0be62f7a504d4e817eff6106d2682335adbc7bd",
+      "Native/tests/agent_file_tool_host_contract.cpp": "225b9f5300a811c5af2c64dbc452a0cdedbc5143cabb739a76f703efa0576804",
+      "Native/tests/agent_worker_coding_server_contract.mjs": "2a0d0c758c6a3c19cf5aead672b4062678beb30e247496e4c1d066ddaa5e7721"
+    }
+  },
+  "previousBinary": {
+    "sha256": "52e03435f9660e1fad4b83e3c0dff3a8769330ed0e48bd48065c37c8f38f88c0",
+    "restExit": 1,
+    "actualDiagnostic": "file_content_conflict",
+    "assertedDiagnostic": "edit_literal_mismatch",
+    "log": ".agentflow/literal-anchor-1796148472554-red-rest.log",
+    "frozenInputs": {
+      "unchanged": true,
+      "filesBefore": 36901,
+      "filesAfter": 36901,
+      "differences": []
+    }
+  },
+  "correctedBinary": {
+    "sha256": "7e7e6156fa8e83ec04c6e7f79833b3979d41c8c960e8e5f068bb25a10f31c284",
+    "buildExit": 0,
+    "frozenBuildInputs": {
+      "unchanged": true,
+      "filesBefore": 36901,
+      "filesAfter": 36901,
+      "differences": []
+    },
+    "unit": {
+      "name": "native_agent_file_tool_host_contract",
+      "exit": 0,
+      "checks": [
+        "wrong whitespace",
+        "too many literal matches",
+        "no-op distinct",
+        "no operation before approval",
+        "real file drift after approval",
+        "unchanged bytes after drift rejection"
+      ]
+    },
+    "scriptedRest": {
+      "name": "native_agent_worker_coding_server_contract",
+      "exit": 0,
+      "transport": "local scripted OpenAI-compatible streaming Chat Completions",
+      "initialCreationAndCommandScenario": "passed",
+      "rejectedLiteralEdit": {
+        "operations": 0,
+        "pendingApprovals": 0,
+        "initialBytesUnchanged": true
+      },
+      "shortExactRetry": {
+        "approvals": 1,
+        "appliedEffects": 1,
+        "restAndSavedHistoryDiagnosticExact": true
+      }
+    },
+    "frozenTestInputs": {
+      "unchanged": true,
+      "filesBefore": 36901,
+      "filesAfter": 36901,
+      "differences": []
+    }
+  },
+  "testExecution": {
+    "windowlessLaunchCorrection": "The first launch stopped at PowerShell parsing before tests. Removed the duplicated wrapper block and re-ran the same old binary before building.",
+    "fixtureBridge": "An untracked validation overlay changed only the process launcher and module resolution. It launched owned child processes with hidden settings, bounded logs and exact-handle termination.",
+    "fixtureSourceSha256": "2a0d0c758c6a3c19cf5aead672b4062678beb30e247496e4c1d066ddaa5e7721",
+    "fixtureOverlaySha256": "b61001f4cbd80fae3d58f6286d04b1ea54607ab815fdb6db04b2cb11ec5d6d50",
+    "visibleOwnedWindows": 0,
+    "logs": {
+      "red-rest": ".agentflow/literal-anchor-1796148472554-red-rest.log",
+      "build": ".agentflow/literal-anchor-1796148472554-build.log",
+      "ctest": ".agentflow/literal-anchor-1796148472554-ctest.log",
+      "green-rest": ".agentflow/literal-anchor-1796148472554-green-rest.log"
+    }
+  }
+}

@@ -132,8 +132,34 @@ int main(int argc,char** argv){if(argc!=3)return 2;try{
         }
         rejects<ToolAccessDenied>([&]{host->invoke(creation);});need(store.operations("run").get().size()==1,"Completed call cannot be replayed inside this owner");
         {
+            const auto expect_literal_mismatch=[&](const std::string& id,const std::string& old_text){
+                const auto result=host->invoke(call(id,"edit_file",{{"path","actual.txt"},{"old_text",old_text},{"new_text","edited"}}));
+                const auto expected=R"({"error":{"code":"edit_literal_mismatch","message":"The supplied old_text did not match the expected number of exact occurrences. No edit was proposed or applied. Use a short, unique substring copied verbatim from the current file, including whitespace."}})";
+                need(!result.success&&result.output_json==expected,"Literal mismatch must return precise fixed recovery guidance");
+            };
+            expect_literal_mismatch("edit-extra-space","created \n");
+            expect_literal_mismatch("edit-ambiguous","e");
+            rejects<ToolContentConflict>([&]{
+                host->invoke(call("edit-no-op","edit_file",{{"path","actual.txt"},{"old_text","created"},{"new_text","created"}}));
+            });
+            need(store.operations("run").get().size()==1&&read(primary/"actual.txt")=="created\n",
+                 "Rejected literal edits must neither propose approval nor change the file");
+        }
+        {
             auto edit=call("edit","edit_file",{{"path","actual.txt"},{"old_text","created"},{"new_text","edited"}});Task task(*host,edit);const auto proposal=pending(store,1);store.decide_operation(proposal.id,OperationDecision::allow,"fixture-controller").get();need(task.result.get().success&&read(primary/"actual.txt")=="edited\n","Shared owner must execute the real approved edit");
             auto restore=call("restore","restore_operation",{{"operation_id",proposal.id}});Task reverse(*host,restore);const auto inverse=pending(store,2);store.decide_operation(inverse.id,OperationDecision::allow,"fixture-controller").get();need(reverse.result.get().success&&read(primary/"actual.txt")=="created\n","Restore must use the approved durable before image");
+        }
+        {
+            write(primary/"drift.txt","current\n");
+            const auto count=store.operations("run").get().size();
+            Task task(*host,call("edit-drift","edit_file",{{"path","drift.txt"},{"old_text","current"},{"new_text","edited"}}));
+            const auto proposal=pending(store,count);
+            write(primary/"drift.txt","changed\n");
+            store.decide_operation(proposal.id,OperationDecision::allow,"fixture-controller").get();
+            rejects<ToolContentConflict>([&]{task.result.get();});
+            const auto saved=store.operation(proposal.id).get();
+            need(saved.state==OperationState::failed&&Json::parse(saved.result_json).at("reason")=="stale_edit_precondition"&&
+                 read(primary/"drift.txt")=="changed\n","Approval-time drift must retain its existing conflict and leave newer bytes intact");
         }
         const auto before_guidance=store.operations("run").get().size();write(primary/"AGENTS.md","Synthetic changed guidance must reach the next model context.\n");
         auto guided=call("guidance","create_file",{{"path","after-guide.txt"},{"content","fresh\n"}});const auto missing=host->invoke(guided);need(!missing.success&&Json::parse(missing.output_json)["error"]["code"]=="repository_instructions_required"&&store.operations("run").get().size()==before_guidance,"Undelivered guidance cannot create a proposal");

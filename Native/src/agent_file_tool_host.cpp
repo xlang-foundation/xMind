@@ -76,7 +76,13 @@ public:
         const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()+owner_.approval_timeout.count();
         if(call.tool_name=="apply_patch")return patch(call,args,index,*workspace,*context,ready,expiry,cancel);
         if(!ready)return guidance_required();
-        if(call.tool_name=="edit_file")return {true,EditExecutor(store_,*workspace,workspace_id_,call.folder_id,revision_).invoke(operation_id(),owner_.run_id,call.arguments_json,expiry,cancel,std::move(guidance))};
+        if(call.tool_name=="edit_file"){
+            try{
+                return {true,EditExecutor(store_,*workspace,workspace_id_,call.folder_id,revision_).invoke(operation_id(),owner_.run_id,call.arguments_json,expiry,cancel,std::move(guidance))};
+            }catch(const ToolEditLiteralMismatch&){
+                return {false,R"({"error":{"code":"edit_literal_mismatch","message":"The supplied old_text did not match the expected number of exact occurrences. No edit was proposed or applied. Use a short, unique substring copied verbatim from the current file, including whitespace."}})"};
+            }
+        }
         if(call.tool_name=="create_file")return {true,CreateExecutor(store_,*workspace,workspace_id_,call.folder_id,revision_).invoke(operation_id(),owner_.run_id,call.arguments_json,expiry,cancel,std::move(guidance))};
         const auto path_authorizer=[&](const std::string& path){authorize("apply_patch",path);};
         const auto make_guidance=[&](const std::vector<std::string>& paths,std::stop_token token){

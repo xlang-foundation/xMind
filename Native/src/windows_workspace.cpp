@@ -396,10 +396,10 @@ WorkspaceEditPlan WorkspaceTools::plan_replacement(const std::string& path,const
     std::vector<std::size_t> matches;std::size_t start=0;
     for(;;) {
         check_cancel(cancel);const auto found=before.content.find(old_text,start);if(found==std::string::npos) break;
-        matches.push_back(found);if(matches.size()>expected) throw ToolContentConflict("Replacement occurrence count differs");
+        matches.push_back(found);if(matches.size()>expected) throw ToolEditLiteralMismatch("Replacement occurrence count differs");
         start=found+old_text.size();
     }
-    if(matches.size()!=expected) throw ToolContentConflict("Replacement occurrence count differs");
+    if(matches.size()!=expected) throw ToolEditLiteralMismatch("Replacement occurrence count differs");
     const auto removed=matches.size()*old_text.size(),added=matches.size()*new_text.size();
     const auto size=before.content.size()-removed+added;
     if(size>1024*1024) throw ToolFileError("Planned edit exceeds the 1 MiB text limit");
