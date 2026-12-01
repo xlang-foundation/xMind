@@ -206,3 +206,7 @@ The recorded exit showed that an uncounted planning lease had excluded the brows
 ### Live confirmation of planning-session recovery
 
 With the same CantorServe 2B fallback, the corrected browser runtime sent recovery guidance after each of two confirmed xlang3 exit-1 results. CantorServe returned HTTP 200 on all five requests. The model switched from an invalid Python module invocation to unittest discovery, then supplied a file as the discovery directory. It reached the deadline without executing either original suite. Independent grading again found Transpose at 1/12 and Phone Number at 3/21, with all 126 files exact. Reload restored all four turns without a new model request or command. [Live run and request evidence](evidence/cantorserve-python-live-command-recovery-20261201.json).
+
+### Fresh single-folder planning sessions in the C++ benchmark
+
+The last C++ run repeated the exercise name in the workspace selector 13 times. Fresh single-folder planning sessions now present relative file paths to the model. The scripted REST and native ledger tests verified the smaller model schema, byte-exact saved tool authority, and the full schema when an existing plan resumes. The corrected C++ runtime restored all six earlier roots. All 200 fixture files and the Vue and Python archives stayed exact. [Native and C++ evidence](evidence/cantorserve-cpp-planning-single-folder-schema-20261201.json).

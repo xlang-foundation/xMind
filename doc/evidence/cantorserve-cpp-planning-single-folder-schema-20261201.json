@@ -1,0 +1,124 @@
+{
+  "date": "2026-12-01",
+  "sourceRevision": "22dab73882c3d6ad04d65651465d15c09f71fb18",
+  "livePythonRecovery": "doc/evidence/cantorserve-python-live-command-recovery-20261201.json",
+  "priorCppBenchmark": {
+    "evidence": "doc/evidence/cantorserve-folder-diagnostic-live-python-baseline-20261201.json",
+    "root": "3ffe62ea7d134344a1fa931f47fea233",
+    "planningOwnerObserved": true,
+    "rejectedListSelectors": 13,
+    "persistedWrongSelectorExemplars": 25
+  },
+  "nativeChange": {
+    "scope": "Fresh queued parentless uncounted coding roots with one captured primary folder, including a native planning root",
+    "modelProjection": "Relative paths for single-folder file tools and guidance",
+    "executionAuthority": "Full exact sealed tool catalogue remains the native source for dispatch, approval, child, and resume checks",
+    "resumedProjection": "Full native file schema"
+  },
+  "qualification": {
+    "nativeSha256": "7b73016b64e2c196f0a223ead2d77da715640ad26c7a8736c1afafb556c114ff",
+    "paths": {
+      "Native/src/agent_worker_read_executor.cpp": "96bb9277872cf313efd1219379d95798c1599e09e9bae8834e52fcfcd880cc00",
+      "Native/tests/agent_worker_coding_process_fixture.hpp": "23106e8eff23b0344f7c8f21a07d690e8863400f2d550ad9366fd5e7ddd35f64",
+      "Native/tests/agent_worker_model_rpc_peer.mjs": "ecf3841fc8602f540d293a0e39060f0b849f2df8426ba599516e646ac4339dbf",
+      "Native/tests/agent_worker_ledger_contract.cpp": "610fa5010b33479000b0dbb8e84068975842e750cf99a911e1274ca67f44aa12",
+      "Native/tests/model_process_failure_feedback_fixture.cpp": "9ae07829a2479f80bdb8d8c63aac32585a57b6fa95a4a825e0d9d49ec561947e",
+      "Native/tests/model_process_failure_feedback_fixture.hpp": "62bb1e34bd1a80a83a5dbe1a1b029405f0e2b85146929d54d400b06ccc5b89e9"
+    },
+    "sourceAndDependenciesAcrossBuild": {
+      "unchanged": true,
+      "filesBefore": 36900,
+      "filesAfter": 36900,
+      "differences": []
+    },
+    "sourceAndDependenciesAcrossTests": {
+      "unchanged": true,
+      "filesBefore": 36900,
+      "filesAfter": 36900,
+      "differences": []
+    },
+    "windows": {
+      "buildVisible": [],
+      "tests": [
+        {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        },
+        {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        },
+        {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        },
+        {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        }
+      ]
+    },
+    "focusedCTest": [
+      "native_agent_worker_model_deadline_contract",
+      "native_agent_read_tool_host_contract"
+    ],
+    "rest": {
+      "totalRequests": 219,
+      "plannedCodingRequests": 2,
+      "sameProjectedToolBytesOnBoth": true,
+      "nativeCatalogueBytesExact": true,
+      "runProcessDescriptorExact": true,
+      "durableApprovals": 3,
+      "log": ".agentflow/live-planning-recovery-1796144799073-cpp-schema-split-verify-transport.log"
+    },
+    "ledger": {
+      "mainPlanningScenarioMatrixSize": 8,
+      "freshCompactAndResumedFull": true,
+      "exactSealedCatalogueAcrossPause": true,
+      "independentPeerRequests": 1,
+      "log": ".agentflow/live-planning-recovery-1796144799073-cpp-schema-split-verify-ledger.log"
+    },
+    "retainedFirstFailure": {
+      "error": "MSVC C1128 in the expanded model RPC test translation unit. Exact catalogue assertion moved into the existing separate fixture.",
+      "exitCode": 1,
+      "log": ".agentflow/live-planning-recovery-1796144799073-cpp-schema-build.log"
+    }
+  },
+  "cppRuntime": {
+    "workspace": "D:/CantorAI2026/TestProj/xmind-public-polyglot-cpp-20261201",
+    "oldOwner": 251676,
+    "oldBirth": "134406133765895956",
+    "priorManifestSha256": "8fb3eb98c9f8dc194be150a9ee83520e1ea521fe8d1dda2be36cf4c640b4e1d6",
+    "owner": 85100,
+    "birth": "134406196833682587",
+    "manifestSha256": "2a022cf9ae7feaaca4bd09b25bf1f8e1ebb65f4111030d6f4fa871477d19ee62",
+    "stageFiles": 1710,
+    "managedFiles": 1710,
+    "priorManagedFilesStillExact": true,
+    "sharedStageChanges": [
+      "xmind.exe"
+    ],
+    "settledRoots": 6,
+    "priorArchive": ".agentflow/live-planning-recovery-1796144799073-cpp-schema-deploy-cpp-before.json.gz",
+    "afterArchive": ".agentflow/live-planning-recovery-1796144799073-cpp-schema-deploy-cpp-after.json.gz",
+    "archiveSha256": "2dcc05040fc97e456a7e3074c43251b75968fb66f9c53dcc752d894b7da71aa7",
+    "oldArchiveByteExact": true,
+    "unchangedFixture": {
+      "files": 200,
+      "expected": 200,
+      "differences": []
+    },
+    "siblingArchivesExact": {
+      "python": true,
+      "vue": true
+    },
+    "oldVueOwner": 6872,
+    "oldPythonOwner": 159668,
+    "realModelRequestsOnCorrectedCppRuntime": 0,
+    "newOperationsOnCorrectedCppRuntime": 0
+  }
+}
