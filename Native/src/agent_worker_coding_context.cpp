@@ -96,12 +96,14 @@ bool includes_observed_read(const std::string& delivered,const std::string& orig
     return projected.is_object()&&projected.erase("native_read_feedback")==1&&projected.dump()==original;
 }
 
-void project_observed_edit_read(ModelToolDefinition& tool,bool single_primary){
-    tool.description="Read bounded UTF-8 at path. For edit_file with observed_lines, omit offset and limit. The default returns up to 200 lines and can include all bytes of a short file. Paging or truncation fields (offset, lines_read, has_more, next_offset, truncated, truncated_lines) disqualify the result for observed_lines. For focused reads, use offset (1-based) and limit (1 to 2000). Responses are capped at 20 KiB. Reads scan at most 64 MiB and clip lines after 2000 Unicode characters.";
+void project_observed_edit_read(ModelToolDefinition& tool,bool single_primary,bool compact){
+    tool.description=compact?
+        "Read up to 20 KiB of UTF-8 by relative path. For observed_lines in edit_file, omit offset and limit and use a complete result from this turn. Use offset (1-based) and limit (1 to 2000) for focused pages.":
+        "Read bounded UTF-8 at path. For edit_file with observed_lines, omit offset and limit. The default returns up to 200 lines and can include all bytes of a short file. Paging or truncation fields (offset, lines_read, has_more, next_offset, truncated, truncated_lines) disqualify the result for observed_lines. For focused reads, use offset (1-based) and limit (1 to 2000). Responses are capped at 20 KiB. Reads scan at most 64 MiB and clip lines after 2000 Unicode characters.";
     if(!single_primary)tool.description+=folder_description;
 }
 
-void project_observed_line_edit(ModelToolDefinition& tool){
+void project_observed_line_edit(ModelToolDefinition& tool,bool single_primary,bool compact){
     auto schema=Json::parse(tool.input_schema_json);
     schema.at("properties")["observed_lines"]=Json::parse(R"({
         "type":"object",
@@ -115,8 +117,12 @@ void project_observed_line_edit(ModelToolDefinition& tool){
         {"required":["old_text"],"not":{"required":["observed_lines"]}},
         {"required":["observed_lines"],"not":{"anyOf":[{"required":["old_text"]},{"required":["expected_occurrences"]}]}}
     ])");
+    if(compact)for(auto& property:schema.at("properties"))property.erase("description");
     tool.input_schema_json=schema.dump();
-    tool.description="Prefer observed_lines with the path from a complete read_file result shown in this turn. Omit offset and limit when reading for this edit. Use 1-based inclusive observed_lines.start and observed_lines.end. Selected lines include their original terminators. Include in new_text any line break needed before unchanged following lines. "+tool.description;
+    if(compact){
+        tool.description="Replace whole lines from a complete read_file in this turn with new_text. observed_lines start/end are 1-based and inclusive. Include needed line endings. Or use a short unique exact old_text anchor; expected_occurrences defaults to 1. Respect edit approval.";
+        if(!single_primary)tool.description+=folder_description;
+    }else tool.description="Prefer observed_lines with the path from a complete read_file result shown in this turn. Omit offset and limit when reading for this edit. Use 1-based inclusive observed_lines.start and observed_lines.end. Selected lines include their original terminators. Include in new_text any line break needed before unchanged following lines. "+tool.description;
 }
 
 void project_primary_file_tool(ModelToolDefinition& tool){
@@ -190,15 +196,17 @@ ModelRequest AgentWorkerCodingContext::prepare_request(std::stop_token cancel,Mo
     auto request=reads_.prepare(cancel);
     if(read_window)*read_window=request;
     request.tools=tools_;
+    const auto& compact_process=reads_.policy_.compact_process_tool;
     // Keep the native catalogue available to dispatch and approvals. Admission
     // rebuilds this same model view before matching the request bytes.
     if(!request.canonical_window)for(auto& tool:request.tools){
         if(callable_names_.contains(tool.name))continue;
+        if(compact_process&&tool.name=="run_process")tool=*compact_process;
         if(reads_.policy_.single_primary_file_tools&&is_agent_worker_primary_file_tool(tool.name))
             project_primary_file_tool(tool);
         if(reads_.policy_.observed_line_edits){
-            if(tool.name=="read_file")project_observed_edit_read(tool,reads_.policy_.single_primary_file_tools);
-            else if(tool.name=="edit_file")project_observed_line_edit(tool);
+            if(tool.name=="read_file")project_observed_edit_read(tool,reads_.policy_.single_primary_file_tools,compact_process.has_value());
+            else if(tool.name=="edit_file")project_observed_line_edit(tool,reads_.policy_.single_primary_file_tools,compact_process.has_value());
         }
     }
     if(reads_.policy_.observed_line_edits&&!request.canonical_window)project_literal_edit_recovery(request);

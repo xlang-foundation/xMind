@@ -54,7 +54,7 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
     if(policy_.history_owner){
         const auto history=store_.provider_history(*policy_.history_owner).get();std::vector<std::size_t> projected;
         for(const auto& payload:history.groups)for(const auto& original:payload.source.originals){auto decoded=model_message_from_history(original);if(payload.reproject_provider_items&&decoded.role==MessageRole::assistant&&decoded.provider_items_json!="[]")projected.push_back(result.request.messages.size());result.request.messages.push_back(std::move(decoded));}
-        const bool bounded=bound_historical_file_reads(result.request,&projected,&result.repeated_reads);
+        const bool bounded=bound_historical_file_reads(result.request,&projected,&result.repeated_reads,policy_.compact_process_tool.has_value());
         result.recovered_literal_edits=reference_recovered_literal_edits(result.request,recovered_literal_read_call_id_,&projected);
         if(policy_.native_process_failure_feedback)result.process_failure_feedback=add_native_process_failure_feedback(result.request,projected);
         if(!projected.empty())result.request=reproject_checked_provider_history(*policy_.history_provider,result.request,projected);
@@ -63,7 +63,7 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
     }else{
         const auto history=std::get<std::vector<Message>>(store_.read_agent_worker_journal(lease_,{AgentWorkerJournalReadKind::history,lease_.owner_run_id}).get());
         for(const auto& message:history)result.request.messages.push_back(model_message_from_history(message));
-        bound_historical_file_reads(result.request,nullptr,&result.repeated_reads);
+        bound_historical_file_reads(result.request,nullptr,&result.repeated_reads,policy_.compact_process_tool.has_value());
         result.recovered_literal_edits=reference_recovered_literal_edits(result.request,recovered_literal_read_call_id_);
         if(policy_.native_process_failure_feedback)result.process_failure_feedback=add_native_process_failure_feedback(result.request);
     }

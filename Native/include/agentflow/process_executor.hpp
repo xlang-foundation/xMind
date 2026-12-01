@@ -74,6 +74,7 @@ public:
         std::string workspace_root,std::vector<ProcessProfile> profiles);
     ~ProcessExecutor() override;
     ModelToolDefinition definition() const override;
+    ModelToolDefinition compact_coding_definition() const;
     ModelToolDefinition wait_definition() const override;
     // Backend-private immutable bindings, including resolved executable IDs.
     const std::vector<ProcessProfile>& profiles() const noexcept override{return profiles_;}

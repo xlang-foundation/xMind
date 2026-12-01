@@ -207,6 +207,17 @@ ProcessExecutor::ProcessExecutor(PersistenceService& store,WorkspaceTools& works
         else if(profile.executable_id!=actual)throw ProcessBeforeDispatchError("Registered process executable changed; administrator must reimport its profile");
     }
 }
+static void append_process_profile_limits(std::string& description,const std::vector<ProcessProfile>& profiles){
+    description+=" Registered profile limits (session and agent permission policy still applies):";
+    for(const auto& profile:profiles){
+        const auto executable_name=utf8(std::filesystem::u8path(profile.executable).filename());
+        description+=" "+profile.id+": max_timeout_ms="+std::to_string(profile.max_timeout.count())+", approval="+(profile.auto_approve?"preauthorized":"required")+", executable_name="+executable_name;
+        if(powershell_command_profile(executable_name,profile.prefix_arguments))
+            description+=", pass one complete PowerShell script as arguments[0] (the backend supplies -Command, omit both -Command and -c)";
+        description+=";";
+    }
+    if(std::any_of(profiles.begin(),profiles.end(),[](const auto& profile){return profile.id=="cmd";}))description+=" For the cmd profile, pass one complete Windows command as arguments[0]; approval follows the registered profile and current permissions.";
+}
 ModelToolDefinition ProcessExecutor::definition() const {
     Json ids=Json::array();std::int64_t maximum_timeout=1;for(const auto& p:profiles_){ids.push_back(p.id);maximum_timeout=std::max(maximum_timeout,p.max_timeout.count());}
     Json properties=Json::object();
@@ -219,15 +230,7 @@ ModelToolDefinition ProcessExecutor::definition() const {
     properties["persistent"]={{"type","boolean"},{"description","Keep a bounded service running after this agent response; requires background=true and can be stopped with stop_process."}};
     const auto schema=Json{{"type","object"},{"properties",properties},{"required",Json::array({"profile","arguments"})},{"additionalProperties",false}}.dump();
     std::string description="Run a command through a registered backend profile with literal arguments and a relative workspace directory. The trusted backend profile determines whether each operation requires approval. Before reviewing changes, use the bounded workspace tools to inspect the relevant files and confirm the target directory is a Git repository before running Git diff commands. Do not chain Git status and diff commands: if the directory is not a repository, skip Git review and inspect the relevant files with workspace tools. Use background=true for bounded jobs that need asynchronous monitoring; then call wait_process with the returned job_id and inspect its terminal result before a final response. For a local development server or watcher that must remain after the response, set both background=true and persistent=true, choose a timeout of at least 30 seconds and within the trusted profile's limit, then call wait_process briefly to inspect startup output. Stop it later with stop_process using its job_id. Persistent jobs are bounded by the trusted profile timeout, stop when the backend shuts down, and do not resume after restart. A short timeout terminates the process tree and can quarantine uncertain effects. Never detach child processes with shell-level Start-Process, start, or output redirection. Nonpersistent background jobs retain the workspace/profile resource lock until completion; persistent services retain exact authorization and timeout but use a per-service resource claim so normal workspace commands can continue. A configured shell profile may interpret its arguments as shell text.";
-    description+=" Registered profile limits (session and agent permission policy still applies):";
-    for(const auto& profile:profiles_){
-        const auto executable_name=utf8(std::filesystem::u8path(profile.executable).filename());
-        description+=" "+profile.id+": max_timeout_ms="+std::to_string(profile.max_timeout.count())+", approval="+(profile.auto_approve?"preauthorized":"required")+", executable_name="+executable_name;
-        if(powershell_command_profile(executable_name,profile.prefix_arguments))
-            description+=", pass one complete PowerShell script as arguments[0] (the backend supplies -Command, omit both -Command and -c)";
-        description+=";";
-    }
-    if(std::any_of(profiles_.begin(),profiles_.end(),[](const auto& profile){return profile.id=="cmd";}))description+=" For the cmd profile, pass one complete Windows command as arguments[0]; approval follows the registered profile and current permissions.";
+    append_process_profile_limits(description,profiles_);
     if(std::any_of(profiles_.begin(),profiles_.end(),[](const auto& profile){return profile.id=="xlang3";})){
         description+=" Use the xlang3 profile for Python-compatible workspace scripts, tests and package commands. xMind supplies -B and the interpreter. Start arguments with the script path or interpreter option.";
         description+=" For an original unittest suite, set workdir to the directory containing those tests and pass ['-m','unittest','discover','-s','.','-p','*_test.py','-v']. Choose a pattern matching the original filenames. Use a directory for -s and a filename pattern for -p. Omit the workdir prefix from command paths when that directory is already selected. Report the observed exit status and test counts. Use pytest only when the project or user calls for it and it is available.";
@@ -236,6 +239,17 @@ ModelToolDefinition ProcessExecutor::definition() const {
     description+=" The native executor rejects direct CPython executable profiles and common python/python3.x/pythonw/py launcher names in registered shell commands before dispatch; use the xlang3 profile for Python-compatible work.";
     return {"run_process",std::move(description),
         schema};
+}
+ModelToolDefinition ProcessExecutor::compact_coding_definition() const {
+    auto tool=definition();
+    auto schema=Json::parse(tool.input_schema_json);
+    for(auto& property:schema.at("properties"))property.erase("description");
+    tool.input_schema_json=schema.dump();
+    tool.description="Run an approved foreground command through a registered profile. Omit background and persistent. Pass argument strings after the fixed prefix, without the executable name. Command paths are relative to workdir, which defaults to the selected folder root. Optional folder_id selects a registered workspace folder; default is primary. Respect the profile timeout. Never detach commands or launch CPython.";
+    append_process_profile_limits(tool.description,profiles_);
+    if(std::any_of(profiles_.begin(),profiles_.end(),[](const auto& profile){return profile.id=="xlang3";}))
+        tool.description+=" Use xlang3 for Python-compatible commands; xMind adds -B. For unittest, use the tests' directory as workdir and pass ['-m','unittest','discover','-s','.','-p','*_test.py','-v'], adjusting the filename pattern as needed. Use pytest only when the project calls for it and it is available.";
+    return tool;
 }
 ModelToolDefinition ProcessExecutor::wait_definition() const {
     const auto schema=Json{{"type","object"},{"properties",{{"job_id",{{"type","string"},{"minLength",1},{"maxLength",128}}},{"timeout_ms",{{"type","integer"},{"minimum",1},{"maximum",600000}}}}},{"required",Json::array({"job_id"})},{"additionalProperties",false}}.dump();

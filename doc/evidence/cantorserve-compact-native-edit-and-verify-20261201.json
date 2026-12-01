@@ -1,0 +1,117 @@
+{
+  "date": "2026-12-01",
+  "parent": "9008776e54b165b857745aa04f19e9668408f24d",
+  "scope": "Native process-code with CantorServe-compatible REST Chat Completions",
+  "eligibility": "Fresh uncounted generic Chat Completions with the explicit native read_file, edit_file and run_process catalogue",
+  "change": {
+    "workflow": "Concise validated reads, exact edits and foreground verification guidance",
+    "toolArgumentValidation": "Equivalent typed schemas; shorter descriptions",
+    "history": "Prior closed successful inspection groups referenced above 1024 bytes. The active read, effect records and raw history remain intact.",
+    "sourceSha256": {
+      "Native/include/agentflow/agent_coding_workflow.hpp": "b2926ea306a14ac59149f3c0833ed547e6e17d081bb9fd11aa47f12382a667c5",
+      "Native/include/agentflow/agent_model_values.hpp": "059f8bdb8aaf835c2ff8f954184af8523034157df9b38269e5cf1fe4d52c2227",
+      "Native/include/agentflow/agent_worker_read_context.hpp": "c0a6737980d7cd0c856f247a2536e5dfc95e6713a38009a8e8248de32c746002",
+      "Native/include/agentflow/process_executor.hpp": "8f648f457b17e82c7654e68c3c78925461fdbf7ada25dca628aef28e2652a753",
+      "Native/src/agent_model_values.cpp": "119b00c652dcf9592e521e56ece482c7e376632801365e177a784f95abdaac8c",
+      "Native/src/agent_worker_coding_context.cpp": "f232c5e6b3de8cc666446b764eb669d9e3c17395c7355cd9eb8f44f868d4a191",
+      "Native/src/agent_worker_read_context.cpp": "de7e160a049699731c5b4100075496ee256a2d9b66bb82ee968dc16829f0f30b",
+      "Native/src/agent_worker_read_executor.cpp": "a8cbbd16847fe7a8c3a3fd2165c7c98c69bad8bebf54612c4c0ccd1b8376edae",
+      "Native/src/process_executor.cpp": "b38222047f9ad96de38d52e9806285cfa47ccfa3121b06ddf4d1d1b9e412093d",
+      "Native/tests/agent_worker_coding_server_contract.mjs": "3e7ea3765a31d61380b6cd4db73634d9be1d5897a8e3c5422edfc3342a92163e"
+    }
+  },
+  "baseline": {
+    "binarySha256": "19abf32139b27eba0250398042b42f4e0a222744f848b2b426f322097e4f7714",
+    "requestBytes": 11432,
+    "toolCatalogueBytes": 7581,
+    "result": "Failed at the expected compact workflow assertion",
+    "process": {
+      "exit": 1,
+      "visibleOwnedWindowPids": [],
+      "descendants": 42,
+      "parentConsoleAllocated": false
+    },
+    "log": {
+      "path": ".agentflow/cantor-compact-native-red-1796160781933-red-rest.log",
+      "sha256": "17069332f2f1d15c52cc6f46a685298891fd03c5652f8834fbf67cd5f47f835a"
+    },
+    "inputs": {
+      "unchanged": true,
+      "filesBefore": 36919,
+      "filesAfter": 36919,
+      "differences": []
+    }
+  },
+  "verified": {
+    "binarySha256": "3f8e5033275f642e2c47e886c6e4b4ad3d7d98d17dc167bb70f20638168c6d72",
+    "requestBytes": 5492,
+    "toolCatalogueBytes": 2832,
+    "requestBytesSaved": 5940,
+    "toolCatalogueBytesSaved": 4749,
+    "scriptedRest": {
+      "freshUserTurns": 2,
+      "modelRequests": 5,
+      "approvedNativeObservedLineEdits": 1,
+      "approvedXlang3Processes": 1,
+      "passedOriginalPythonFixtureTests": 2,
+      "priorHistoryExact": true,
+      "matchedFollowupWireReceipts": 2
+    },
+    "nativeContracts": [
+      "native_agent_worker_model_deadline_contract",
+      "native_process_executor_contract"
+    ],
+    "processes": {
+      "build": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 113,
+        "parentConsoleAllocated": false
+      },
+      "ctest": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 22,
+        "parentConsoleAllocated": false
+      },
+      "scriptedRest": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 34,
+        "parentConsoleAllocated": false
+      }
+    },
+    "buildInputs": {
+      "unchanged": true,
+      "filesBefore": 36919,
+      "filesAfter": 36919,
+      "differences": []
+    },
+    "testInputs": {
+      "unchanged": true,
+      "filesBefore": 36919,
+      "filesAfter": 36919,
+      "differences": []
+    },
+    "logs": [
+      {
+        "path": ".agentflow/cantor-compact-native-green-1796160850989-green-rest.log",
+        "sha256": "338d9efab0cc6eff296f34118461f5681ba778e724946ce1ed83dafef8d77737"
+      },
+      {
+        "path": ".agentflow/cantor-compact-native-green-1796160850989-ctest.log",
+        "sha256": "98ae15f51be6cf18045f6e3067ce1ee1cabbdfe266d7c9941af7b8d15c23a1ea"
+      },
+      {
+        "path": ".agentflow/cantor-compact-native-green-1796160850989-input-comparison.json",
+        "sha256": "98b8c7e9692e79ab05fc1a229349e6f6d9d2178cc681d516d92e5ad1daa75135"
+      }
+    ]
+  },
+  "limits": {
+    "wireSavingsAreMeasuredBytes": true,
+    "liveProviderTokensMeasured": false,
+    "fullNativeSuiteRun": false,
+    "multiProjectComparisonMeasured": false
+  }
+}

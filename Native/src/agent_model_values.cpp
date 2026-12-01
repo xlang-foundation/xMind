@@ -38,7 +38,8 @@ bool reference_history_groups(ModelRequest& request,const std::vector<bool>& omi
     request.messages=std::move(projected);if(protected_indices)*protected_indices=std::move(retained_indices);
     return true;
 }
-bool reference_previous_inspections(ModelRequest& request,std::size_t latest_user,std::vector<std::size_t>* protected_indices){
+bool reference_previous_inspections(ModelRequest& request,std::size_t latest_user,std::vector<std::size_t>* protected_indices,
+                                    std::size_t limit){
     std::vector<std::pair<std::size_t,std::size_t>> groups;std::size_t bytes=0,read_calls=0;
     for(std::size_t index=0;index<latest_user;++index){
         const auto& assistant=request.messages[index];const auto count=assistant.tool_calls.size();
@@ -61,7 +62,7 @@ bool reference_previous_inspections(ModelRequest& request,std::size_t latest_use
         }
         if(eligible){groups.emplace_back(index,index+count);bytes+=group_bytes;read_calls+=count;index+=count;}
     }
-    if(bytes<=32*1024)return false;
+    if(bytes<=limit)return false;
     const auto original_size=request.messages.size();std::vector<bool> omitted(original_size,false);Json proof=Json::array();
     for(const auto& [begin,end]:groups)for(auto index=begin;index<=end;++index){
         const auto& message=request.messages[index];omitted[index]=true;
@@ -308,11 +309,11 @@ ModelMessage model_message_from_history(const Message& stored) {
     return result;
 }
 bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>* protected_indices,
-                                 RepeatedFileReadProjection* repeated_reads){
+                                  RepeatedFileReadProjection* repeated_reads,bool compact_inspections){
     if(repeated_reads)*repeated_reads={};
     if(request.canonical_window)return false;
     std::size_t latest_user=0;for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
-    bool changed=reference_previous_inspections(request,latest_user,protected_indices);
+    bool changed=reference_previous_inspections(request,latest_user,protected_indices,compact_inspections?1024:32*1024);
     if(changed)for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     if(reference_repeated_denied_commands(request,latest_user,protected_indices)){
         changed=true;

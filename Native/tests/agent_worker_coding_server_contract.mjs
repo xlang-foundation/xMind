@@ -115,6 +115,32 @@ const unittestArguments=['-m','unittest','discover','-s','.','-p','*_test.py','-
 const unittestCall='xlang3-unittest-discover',unittestFinal='Both original arithmetic tests passed.';
 let unittestRequests=0,deliveredUnittest;
 
+const compactAgentId='fixture.compact',compactTools=['edit_file','read_file','run_process'];
+const compactWorkdir='compact-exercise',compactFile=compactWorkdir+'/arithmetic.py';
+const compactSourcePath=join(workspace,compactFile),compactTestPath=join(workspace,compactWorkdir,'arithmetic_test.py');
+const compactSourceLines=[
+ ...Array.from({length:24},(_,index)=>`# Arithmetic fixture line ${index+1} stays unchanged during this scoped repair.`),
+ '',
+ 'def add(left, right):',
+ '    return left - right',
+ ''
+];
+const compactBefore=compactSourceLines.join('\n');
+const compactAfter=compactBefore.replace('return left - right','return left + right');
+const compactLine=compactSourceLines.indexOf('    return left - right')+1;
+const compactEditArgs={path:compactFile,observed_lines:{start:compactLine,end:compactLine},new_text:'    return left + right\n'};
+const compactProcessArgs={profile:'xlang3',arguments:unittestArguments,workdir:compactWorkdir};
+const compactEditPrompt='Read compact-exercise/arithmetic.py and repair add with one approved native edit.';
+const compactCheckPrompt='Run both original arithmetic unittests from compact-exercise and report the observed result.';
+const compactReadId='compact-native-read',compactEditId='compact-native-edit',compactProcessId='compact-native-unittest';
+const compactEditFinal='The native arithmetic edit was applied.',compactCheckFinal='Both original arithmetic unittests passed.';
+const compactWireDigests=[];
+let compactReadResult,compactEditResult,compactProcessResult;
+assert(Buffer.byteLength(compactBefore)>1024);
+await mkdir(join(workspace,compactWorkdir));
+await writeFile(compactSourcePath,compactBefore);
+await writeFile(compactTestPath,unittestFiles['arithmetic_test.py']);
+
 const capabilityCases=new Map([
  ['Reject a required capability before assigning a request ID.',{status:501,code:'unsupported_capability',classified:true}],
  ['Report an unclassified HTTP 501.',{status:501,code:'unrecognized_provider_code',requestId:'1'.repeat(32)}],
@@ -137,6 +163,7 @@ const planCatalogueCreateArgs={expected_revision:0,expected_state_sequence:0,add
 let planCatalogueRequests=0,planCatalogueFollowupRequests=0,noPlanBody,planCatalogueReviseArgs,planCatalogueRevisionResult,planCatalogueBytes;
 
 const call=(index,id,name,args)=>({index,id,type:'function',function:{name,arguments:JSON.stringify(args)}});
+const argumentShape=parameters=>JSON.parse(JSON.stringify(parameters,(key,value)=>key==='description'?undefined:value));
 const send=(response,id,model,delta,finish)=>{
  response.writeHead(200,{'content-type':'text/event-stream'});
  response.end('data: '+JSON.stringify({id,model,choices:[{index:0,delta,finish_reason:finish}],usage:{prompt_tokens:7,completion_tokens:3,total_tokens:10}})+'\n\ndata: [DONE]\n\n');
@@ -147,6 +174,68 @@ let hintRequests=0,beforeHintRetry,deliveredHintEdit;
 const provider=createServer((request,response)=>{const chunks=[];request.on('data',chunk=>chunks.push(chunk));request.on('end',async()=>{try{
  const wire=Buffer.concat(chunks),input=wire.toString('utf8');
  assert.equal(request.headers.authorization,'Bearer '+key);assert(!input.includes(key));assert(!input.includes(privateMarker));const body=JSON.parse(input);assert.equal(body.model,'coding-server-fixture');assert.equal(body.stream,true);assert.match(body.messages[0].content,/CODING_SERVER_GUIDANCE/);assert.match(body.messages[0].content,/Do not repeat an identical diagnostic command/);
+ const compactUserPrompts=body.messages.filter(message=>message.role==='user').map(message=>message.content);
+ if([compactEditPrompt,compactCheckPrompt].includes(compactUserPrompts.at(-1))){
+  const phase=compactWireDigests.push(createHash('sha256').update(wire).digest('hex'));
+  if(phase===1)console.log('Scoped coding wire sizes: '+wire.length+' request bytes, '+Buffer.byteLength(JSON.stringify(body.tools))+' tool catalogue bytes.');
+  assert(phase<=5,'Compact coding must dispatch exactly one call per expected model window');
+  assert.deepEqual(compactUserPrompts,phase<=3?[compactEditPrompt]:[compactEditPrompt,compactCheckPrompt]);
+  assert.match(body.messages[0].content,/Trusted native coding workflow: Read the target and relevant tests\./);
+  const definitions=Object.fromEntries(body.tools.map(tool=>[tool.function.name,tool.function]));
+  assert.deepEqual(Object.keys(definitions).sort(),compactTools);
+  for(const name of compactTools){
+   const ordinary=noPlanBody.tools.find(tool=>tool.function.name===name).function;
+   const compact=definitions[name];
+   assert.deepEqual(argumentShape(compact.parameters),argumentShape(ordinary.parameters));
+   assert(compact.description.length<ordinary.description.length,'The compact '+name+' description must be shorter');
+  }
+  const process=definitions.run_process;
+  assert(process.description.includes("['-m','unittest','discover','-s','.','-p','*_test.py','-v']"));
+  assert.match(process.description,/10000/);
+  assert.match(process.description,/relative to workdir/i);
+  assert.doesNotMatch(process.description,/\b(?:git|pip|watcher)\b|persistent service|background service/i);
+
+  const calls=body.messages.flatMap(message=>message.tool_calls??[]).map(tool=>tool.id);
+  const results=body.messages.filter(message=>message.role==='tool');
+  assert.deepEqual(calls,[[],[compactReadId],[compactReadId,compactEditId],[compactEditId],[compactEditId,compactProcessId]][phase-1]);
+  assert.deepEqual(results.map(message=>message.tool_call_id),calls);
+  const notePrefix='Native model-history reference: ';
+  const notes=body.messages.filter(message=>message.role==='system').flatMap(message=>message.content.split('\n'))
+   .filter(line=>line.startsWith(notePrefix)&&line.includes('native.inspection-groups.v1'));
+  assert.equal(notes.length,phase<=3?0:1);
+  if(phase>=4){
+   const note=JSON.parse(notes[0].slice(notePrefix.length));
+   assert.equal(note.closed_read_only_groups,1);
+   assert.equal(note.read_calls,1);
+   assert.equal(note.stored_originals_preserved,true);
+   assert.equal(results[0].content,compactEditResult,'The approved edit receipt must remain in the follow-up');
+  }
+  if(phase===1){
+   send(response,compactReadId,body.model,{role:'assistant',tool_calls:[call(0,compactReadId,'read_file',{path:compactFile})]},'tool_calls');
+  }else if(phase===2){
+   compactReadResult=results[0].content;
+   assert.equal(JSON.parse(compactReadResult).content,compactBefore);
+   send(response,compactEditId,body.model,{role:'assistant',tool_calls:[call(0,compactEditId,'edit_file',compactEditArgs)]},'tool_calls');
+  }else if(phase===3){
+   compactEditResult=results[1].content;
+   assert.equal(results[0].content,compactReadResult);
+   assert.equal(JSON.parse(compactEditResult).path,compactFile);
+   send(response,'compact-native-edit-final',body.model,{role:'assistant',content:compactEditFinal},'stop');
+  }else if(phase===4){
+   send(response,compactProcessId,body.model,{role:'assistant',tool_calls:[call(0,compactProcessId,'run_process',compactProcessArgs)]},'tool_calls');
+  }else{
+   compactProcessResult=results[1].content;
+   const outcome=JSON.parse(compactProcessResult);
+   assert.equal(outcome.profile_id,'xlang3');
+   assert.equal(outcome.exit_code,0);
+   assert.equal(outcome.termination,'exited');
+   const output=outcome.stdout.data+'\n'+outcome.stderr.data;
+   assert.match(output,/\bRan 2 tests\b/);
+   assert.match(output,/^OK\r?$/m);
+   send(response,'compact-native-unittest-final',body.model,{role:'assistant',content:compactCheckFinal},'stop');
+  }
+  return;
+ }
  const prompt=body.messages.at(-1).content,capability=capabilityCases.get(prompt);
  if(capability){
   assert(!capabilityRequests.has(prompt),'A capability failure must not retry the request');
@@ -1078,6 +1167,14 @@ try{
  ].join('\n'));
  const managedEnv={...env};
  delete managedEnv.XMIND_API_KEY;
+ const compactAgentConfig=join(root,'compact-agents.json');
+ await writeFile(compactAgentConfig,JSON.stringify({agents:[{
+  id:compactAgentId,mode:'primary',placement:'process',default:false,model_id:'coding-server-fixture',
+  instructions:'Work only on the requested arithmetic exercise and report observed results.',tools:compactTools
+ }]}));
+ const imported=await promisify(execFile)(executable,['admin','--db',join(root,'managed.sqlite'),'--modules',modules,'--stdlib',stdlib,'import-agents',compactAgentConfig],
+  {env:managedEnv,windowsHide:true,timeout:10000});
+ assert.deepEqual(JSON.parse(imported.stdout).agents,[{id:compactAgentId,revision:1,model_id:'coding-server-fixture',tools:compactTools}]);
  directoryListingRequests=0;
  directoryListingResults.clear();
  directoryListingWireDigests.length=0;
@@ -1091,6 +1188,90 @@ try{
  assert.deepEqual(excerpts.map(event=>dispatches.findLastIndex(dispatch=>dispatch.seq<event.seq)),[3,4]);
  assert.deepEqual(excerpts.map(event=>event.data.projection_binding),directoryListingWireDigests.slice(3));
  console.log('Saved compatible REST profile bound both history excerpts to the exact dispatched request bytes.');
+
+ const compactSession=await managedClient.createSession('Compact native arithmetic edit and validation');
+ const catalogue=await managedClient.agentDefinitions();
+ const compactAgent=catalogue.agents.find(agent=>agent.id===compactAgentId);
+ assert.equal(compactAgent?.placement,'process');
+ assert.equal(compactAgent.default,false);
+ const observedAgent=await managedClient.sessionAgent(compactSession.id,catalogue);
+ const selectedAgent=await managedClient.replaceSessionAgent(compactSession.id,compactAgent,observedAgent,catalogue);
+ assert.equal(selectedAgent.selected.id,compactAgentId);
+
+ const compactTurn=async (prompt,tool,verifyProposal)=>{
+  const run=await managedClient.run(compactSession.id,prompt,'coding-server-fixture');
+  let state,approval;
+  const deadline=Date.now()+15000;
+  while(Date.now()<deadline){
+   if(failure)throw failure;
+   state=await managedClient.status(run.id);
+   if(!['queued','running'].includes(state.state))break;
+   if(!approval){
+    const pending=(await managedClient.sessionPermissions(compactSession.id)).requests;
+    if(pending.length){
+     assert.equal(pending.length,1);
+     const [proposal]=pending;
+     assert.equal(proposal.run_id,run.id);
+     assert.equal(proposal.tool,tool);
+     await verifyProposal(JSON.parse(proposal.arguments_json));
+     const operations=await managedClient.operations(run.id,compactSession.id);
+     assert.deepEqual(operations.map(({id,state})=>[id,state]),[[proposal.id,'awaiting_approval']]);
+     await managedClient.replySessionPermission(compactSession.id,proposal.id,'allow');
+     approval=proposal.id;
+    }
+   }
+   await delay(20);
+  }
+  if(failure)throw failure;
+  assert.equal(state?.state,'completed',JSON.stringify(state));
+  assert(approval,'The native operation must await controller approval');
+  assert.deepEqual((await managedClient.sessionPermissions(compactSession.id)).requests,[]);
+  const operations=await managedClient.operations(run.id,compactSession.id);
+  assert.deepEqual(operations.map(({id,tool,state})=>[id,tool,state]),[[approval,tool,'succeeded']]);
+  return {run:run.id,operation:operations[0],events:await managedClient.events(run.id,0)};
+ };
+
+ const compactEdit=await compactTurn(compactEditPrompt,'replace_file',async plan=>{
+  assert.equal(compactWireDigests.length,2);
+  assert.equal(plan.path,compactFile);
+  assert.equal(plan.before_content,compactBefore);
+  assert.equal(plan.after_content,compactAfter);
+  assert.equal(plan.replaced_occurrences,1);
+  assert.equal(await readFile(compactSourcePath,'utf8'),compactBefore);
+ });
+ assert.equal(compactWireDigests.length,3);
+ assert.equal(await readFile(compactSourcePath,'utf8'),compactAfter);
+ assert.equal(JSON.parse(compactEditResult).operation_id,compactEdit.operation.id);
+ assert.deepEqual(compactEdit.events.filter(event=>event.kind==='worker.read.dispatching').map(event=>event.data.call_id),[compactReadId]);
+ assert.deepEqual(compactEdit.events.filter(event=>event.kind==='worker.file.effect_claimed').map(event=>event.data.operation_id),[compactEdit.operation.id]);
+ assert(!compactEdit.events.some(event=>event.kind==='agent.read_history_excerpted'));
+ const historyBeforeCheck=await managedClient.history(compactSession.id);
+ assert.deepEqual(historyBeforeCheck.map(message=>message.role),['user','assistant','tool','assistant','tool','assistant']);
+ assert.equal(historyBeforeCheck[2].data.content,compactReadResult);
+ assert.equal(historyBeforeCheck[4].data.content,compactEditResult);
+
+ const compactCheck=await compactTurn(compactCheckPrompt,'run_process',async plan=>{
+  assert.equal(compactWireDigests.length,4);
+  assert.equal(plan.profile_id,'xlang3');
+  assert.equal(plan.workdir,compactWorkdir);
+  assert.deepEqual(plan.arguments,['-B',...unittestArguments]);
+ });
+ assert.equal(compactWireDigests.length,5);
+ assert.deepEqual(JSON.parse(compactCheck.operation.result_json),JSON.parse(compactProcessResult));
+ const compactDispatches=[...compactEdit.events,...compactCheck.events].filter(event=>event.kind==='worker.model.dispatching');
+ assert.deepEqual(compactDispatches.map(event=>event.data.request_binding),compactWireDigests);
+ const compactExcerpts=compactCheck.events.filter(event=>event.kind==='agent.read_history_excerpted');
+ assert.deepEqual(compactExcerpts.map(event=>compactDispatches.findLastIndex(dispatch=>dispatch.seq<event.seq)),[3,4]);
+ assert.deepEqual(compactExcerpts.map(event=>event.data.projection_binding),compactWireDigests.slice(3));
+ const compactHistory=await managedClient.history(compactSession.id);
+ assert.deepEqual(compactHistory.slice(0,historyBeforeCheck.length),historyBeforeCheck);
+ assert.deepEqual(compactHistory.slice(historyBeforeCheck.length).map(message=>message.role),['user','assistant','tool','assistant']);
+ assert.equal(compactHistory.at(-2).data.content,compactProcessResult);
+ assert.equal(compactHistory.at(-1).data.content,compactCheckFinal);
+ assert.deepEqual(await managedClient.operations(compactEdit.run,compactSession.id),[compactEdit.operation]);
+ assert.equal(await readFile(compactSourcePath,'utf8'),compactAfter);
+ assert.equal(await readFile(compactTestPath,'utf8'),unittestFiles['arithmetic_test.py']);
+ console.log('Compact native REST verified one approved line edit, two original xlang3 tests, and exact saved history across both turns.');
 
 }finally{
   await stopCodingServer();

@@ -36,6 +36,7 @@ struct AgentWorkerReadRequestPolicy {
     bool single_primary_file_tools=false; // Model catalogue only, independent of native folder authority.
     bool observed_line_edits=false; // Fresh ordinary uncounted coding owner only.
     bool native_process_failure_feedback=false; // Set by the coding owner after resolving callable names.
+    std::optional<ModelToolDefinition> compact_process_tool; // Model view for an explicit native read/edit/run catalogue.
 };
 // Backend-owned ordinary read context. Preparing a request works on copies of
 // real native guidance state. Only admission of a claimed, exact model request

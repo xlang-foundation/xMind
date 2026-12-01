@@ -219,7 +219,13 @@ public:
             const auto& allowed=request.agent_tools?request.agent_tools:settings_.tool_allowlist;
             const bool process_only=!planning_child()&&allowed&&allowed->size()==1&&allowed->front()=="run_process"&&
                 policy.tools.size()==1&&policy.tools.front().name=="run_process";
-            if(process_only){
+            const bool compact_edit=policy.observed_line_edits&&allowed&&allowed->size()==3&&policy.tools.size()==3&&
+                process_catalogue_&&offers("read_file")&&offers("edit_file")&&offers("run_process")&&
+                !callable_tool("read_file")&&!callable_tool("edit_file")&&!callable_tool("run_process");
+            if(compact_edit){
+                policy.compact_process_tool=process_catalogue_->compact_coding_definition();
+                policy.instructions.insert(settings_.instructions.size(),native_compact_edit_workflow);
+            }else if(process_only){
                 policy.instructions.insert(settings_.instructions.size(),native_process_only_coding_workflow);
             }else{
                 std::string workflow;

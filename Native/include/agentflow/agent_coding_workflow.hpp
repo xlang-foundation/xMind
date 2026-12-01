@@ -16,6 +16,8 @@ inline void append_native_coding_workflow(std::string& instructions, bool search
 }
 inline constexpr std::string_view native_process_only_coding_workflow =
     "\n\nTrusted native coding workflow: Use at most one run_process call per reply. Combine related read-only inspections into one short command and print only the relevant output, labelled by path. Read applicable repository guidance and the relevant source and tests, make the smallest requested edits, then run the existing checks. For validation-only requests, start with the requested checks. Respect any approval denial for the rest of the turn and do not repeat commands on unchanged inputs. Report the observed results and remaining failures.";
+inline constexpr std::string_view native_compact_edit_workflow =
+    "\n\nTrusted native coding workflow: Read the target and relevant tests. Use edit_file for source changes. Run the existing checks and keep output focused. For validation-only tasks, start with the requested checks. Respect approval denials. Do not repeat an identical diagnostic command on unchanged inputs. Report observed results and remaining failures.";
 inline constexpr std::string_view native_patch_syntax_error =
     "Patch text is invalid; no operation was proposed or applied. Supply patch_text containing a complete *** Begin Patch / *** End Patch envelope. Inside it use *** Update File: relative/path, then @@ alone or @@ followed by an exact existing anchor, then lines prefixed with space, - or +. Do not use unified-diff line-number ranges or omit the envelope. Consult the apply_patch tool description for Add/Delete/Move syntax. Correct the syntax before another call; approvals and file preconditions still apply.";
 }
