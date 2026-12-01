@@ -1,0 +1,442 @@
+{
+  "date": "2026-12-01",
+  "sourceCheckpoint": "9b7b1defeab4433f21bfe276f344e2fb5e92e8c3",
+  "sourceValidation": "doc/evidence/cantorserve-transport-timeout-phases-20261201.json",
+  "workspace": "D:/CantorAI2026/TestProj/xmind-public-polyglot-cpp-20261201",
+  "exercise": "All Your Base",
+  "interface": "Native interactive console with the existing authenticated local profile",
+  "provider": {
+    "name": "CantorServe",
+    "protocol": "REST Chat Completions",
+    "nodeSelection": "CantorServe"
+  },
+  "live": {
+    "defaultFourK": {
+      "model": "Qwen3.8-27B-INT4-GPU-4K",
+      "session": "c5659f42e9264b5c1908577730ec04aa",
+      "prompt": "Implement the existing All Your Base exercise. Read all-your-base/.docs/instructions.md and the original tests. Change only all-your-base/all_your_base.h and all-your-base/all_your_base.cpp. Summarize what you implemented.",
+      "turn": {
+        "root": "3d470cf79b3aaaf4aaf19df7d22756dd",
+        "terminal": "run.failed",
+        "reason": "provider_failure",
+        "activeElapsedMs": 4324,
+        "exit": 1,
+        "http": [
+          {
+            "request_id": "c668de492ffb423d9d38cdeacec7445e",
+            "status": 400
+          }
+        ],
+        "firstBodies": 0,
+        "timeouts": [],
+        "providerErrors": [
+          {
+            "attempt_id": "03f0f81f318f6863641b914701d88651",
+            "code": "context_length_exceeded",
+            "generation": "6d42524cb36bab26996b021a7568e763",
+            "status": 400
+          }
+        ],
+        "tools": [],
+        "workerPids": [
+          59896
+        ],
+        "usageFrames": 0,
+        "suppliedTokens": null,
+        "operationReviews": [],
+        "operations": [],
+        "toolRejections": [],
+        "nativeWorkerRetired": 1
+      },
+      "baseTools": 16
+    },
+    "twoTurnFallback": {
+      "model": "qwen3.5-2b-code-32k",
+      "session": "b7ec6cb5a6f315c7774527744f770498",
+      "prompts": [
+        "Implement the existing All Your Base exercise. Read all-your-base/.docs/instructions.md and the original tests. Change only all-your-base/all_your_base.h and all-your-base/all_your_base.cpp. Summarize what you implemented.",
+        "Run the complete original All Your Base Catch suite using the configured CMake profile and the build recipe in the workspace README. If it fails, repair only all-your-base/all_your_base.h and all-your-base/all_your_base.cpp. Preserve the original tests. Report the actual build exit, test case count, and assertion count."
+      ],
+      "turns": [
+        {
+          "root": "de122f25fa188e40178dd40525838eb9",
+          "terminal": "run.failed",
+          "reason": "deadline",
+          "activeElapsedMs": 600003,
+          "exit": 1,
+          "http": [
+            {
+              "request_id": "9a1fff955cbc437e81ec8ac7537dfe70",
+              "status": 200
+            },
+            {
+              "request_id": "d9faa69e60cd4fe180ba433117432d7e",
+              "status": 200
+            },
+            {
+              "request_id": "2d5355076583446f85d6accc8d0be2e9",
+              "status": 200
+            },
+            {
+              "request_id": "541fc50c16df4fffadc04005929bc005",
+              "status": 200
+            },
+            {
+              "request_id": "f4c8cd43575d4efda229519f647b121b",
+              "status": 200
+            },
+            {
+              "request_id": "6700ca687d374b34b35ffd14dcc601b7",
+              "status": 200
+            },
+            {
+              "request_id": "4bde0819f4034791b552018252fe1398",
+              "status": 200
+            },
+            {
+              "request_id": "e29cb1b0e3064387b211c28b9b0e215f",
+              "status": 200
+            },
+            {
+              "request_id": "b0882c9d9ff94fbea0221b134f759587",
+              "status": 200
+            },
+            {
+              "request_id": "939d6161d85740a58a892e7c2dcfaf55",
+              "status": 200
+            },
+            {
+              "request_id": "ce463e6aa0d341ce8285a09a985f739b",
+              "status": 200
+            },
+            {
+              "request_id": "4a4fe0dfb49647aa84311f658b54fe2b",
+              "status": 200
+            },
+            {
+              "request_id": "4580da15a4284754972a982f65a382c5",
+              "status": 200
+            }
+          ],
+          "firstBodies": 13,
+          "timeouts": [],
+          "providerErrors": [],
+          "tools": [
+            "read_repository_instructions",
+            "read_file",
+            "read_file",
+            "read_file",
+            "read_file",
+            "list_files",
+            "read_file",
+            "edit_file",
+            "edit_file",
+            "read_file",
+            "edit_file",
+            "run_process"
+          ],
+          "workerPids": [
+            167132
+          ],
+          "usageFrames": 12,
+          "suppliedTokens": {
+            "input": 98611,
+            "output": 1741,
+            "total": 100352
+          },
+          "operationReviews": [
+            "4a4ddba86af727b85c68981479741793"
+          ],
+          "operations": [
+            {
+              "id": "4a4ddba86af727b85c68981479741793",
+              "tool": "run_process",
+              "state": "denied"
+            }
+          ],
+          "toolRejections": [
+            {
+              "tool": "read_file",
+              "code": "file_error"
+            },
+            {
+              "tool": "edit_file",
+              "code": "invalid_tool_arguments"
+            },
+            {
+              "tool": "edit_file",
+              "code": "edit_literal_mismatch"
+            },
+            {
+              "tool": "edit_file",
+              "code": "edit_literal_mismatch"
+            },
+            {
+              "tool": "run_process",
+              "code": "permission_denied"
+            }
+          ],
+          "nativeWorkerRetired": 1
+        },
+        {
+          "root": "b406aac69da47426240984048c678b8f",
+          "terminal": "run.failed",
+          "reason": "deadline",
+          "activeElapsedMs": 600002,
+          "exit": 1,
+          "http": [
+            {
+              "request_id": "074e1e26c69744b5a3959414465da92d",
+              "status": 200
+            },
+            {
+              "request_id": "79f79a9f40b34b27a010c1a36cd9183c",
+              "status": 200
+            },
+            {
+              "request_id": "3237a174953b44c18218ea69cede2dc8",
+              "status": 200
+            },
+            {
+              "request_id": "90202628ff784aecb55a47e872ab86cb",
+              "status": 200
+            },
+            {
+              "request_id": "a1f6f3ef745c42d28ab1b86fefdc78ae",
+              "status": 200
+            },
+            {
+              "request_id": "41e12c8b3a0b4fa3b744b0347a98c87f",
+              "status": 200
+            },
+            {
+              "request_id": "5fdbaa0880f14d559fe68758c2e216cd",
+              "status": 200
+            },
+            {
+              "request_id": "b4514df4298c4744a1f82a597d5ed9c5",
+              "status": 200
+            }
+          ],
+          "firstBodies": 8,
+          "timeouts": [],
+          "providerErrors": [],
+          "tools": [
+            "read_file",
+            "read_file",
+            "read_file",
+            "read_file",
+            "edit_file",
+            "read_file",
+            "edit_file"
+          ],
+          "workerPids": [
+            134944
+          ],
+          "usageFrames": 7,
+          "suppliedTokens": {
+            "input": 88188,
+            "output": 1187,
+            "total": 89375
+          },
+          "operationReviews": [],
+          "operations": [],
+          "toolRejections": [
+            {
+              "tool": "read_file",
+              "code": "access_denied"
+            },
+            {
+              "tool": "edit_file",
+              "code": "edit_literal_mismatch"
+            },
+            {
+              "tool": "edit_file",
+              "code": "edit_literal_mismatch"
+            }
+          ],
+          "nativeWorkerRetired": 1
+        }
+      ],
+      "suppliedTokens": {
+        "input": 186799,
+        "output": 2928,
+        "total": 189727
+      }
+    }
+  },
+  "independentGrade": {
+    "target": "Original CMake default Debug target with all original Catch tests enabled",
+    "reusedCache": ".agentflow/matrix-cpp-baseline-20261201/all-your-base",
+    "buildExit": 1,
+    "compilerErrors": [
+      "C2039",
+      "C3861"
+    ],
+    "reason": "The preserved exercise implementation lacks all_your_base::convert.",
+    "casesExecuted": 0,
+    "assertionsExecuted": 0,
+    "process": {
+      "exit": 1,
+      "visibleOwnedWindowPids": [],
+      "descendants": 6,
+      "parentConsoleAllocated": false
+    },
+    "log": {
+      "path": ".agentflow/cantor-live-cpp-timeout-1796163199232-grade-recovered-edit-history-live-all-your-base.log",
+      "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+    },
+    "processLog": {
+      "path": ".agentflow/cantor-live-cpp-timeout-1796163199232-grade-recovered-edit-history-live-processes.json",
+      "sha256": "580b08171749f52d3e8246c297838b5b9cf53b49c33fa7056cdd329b92ec2667"
+    }
+  },
+  "workspaceGuard": {
+    "entry": "all-your-base/CMakeLists.txt",
+    "hardLinks": 22,
+    "readableOriginalTestHardLinks": 1,
+    "rejections": 1,
+    "source": "Native/src/windows_workspace.cpp:283",
+    "files": 200,
+    "sourceFilesByteExactAfterEachTurnAndGrade": true
+  },
+  "runtime": {
+    "oldOwner": {
+      "pid": 239468,
+      "birth": "134406297053513602"
+    },
+    "candidateOwner": {
+      "pid": 48572,
+      "birth": "134406368294099604"
+    },
+    "manifestFiles": 1710,
+    "stagedAndManagedManifestsExact": true,
+    "manifestSha256": "55e067d51b881a03c32a2c52ab286203973781e4ef59dcd5baefabee0686cff8",
+    "previousStageManifestSha256": "a1631c9775a03ea5b508652f8447fbf6a69fb7d143e475ea45239f98041b5a6d",
+    "profileBackup": {
+      "record": {
+        "path": ".agentflow/cantor-live-cpp-timeout-1796163199232-profile-backup.json.gz",
+        "sha256": "4aff107af1b8e89cf7e604bda4d809fc4bd39f2d5d1b05001e267e48b95f302b"
+      },
+      "files": {
+        "state.sqlite": {
+          "size": 3588096,
+          "sha256": "622db90dd19c9921264456d1b15d61b01e48395b9525099c32e51cbc8afe8396"
+        },
+        "state.sqlite-wal": {
+          "size": 556232,
+          "sha256": "5e78a2fda5cecedb01ad0fea9aa8f99f7a441dd1d7ba7808a86d7f77a5e15905"
+        },
+        "state.sqlite-shm": {
+          "size": 32768,
+          "sha256": "849f63896f9826e5c5883126a36c966272cb7e22a4f979b9512c3def6de112dc"
+        },
+        "profile.state": {
+          "size": 3246,
+          "sha256": "f68f72cacd644e3d3e1269c135495c0e44aa3d9faf7a1ca064ecf41cea4fd19d"
+        }
+      }
+    }
+  },
+  "records": {
+    "oldSessions": 3,
+    "oldRoots": 18,
+    "oldRecordsExact": true,
+    "newSessions": 2,
+    "newRoots": 3,
+    "previousConsoleSelectionRestored": "9b8270cde42b7ab11a809a43c2848fe6",
+    "consoleLauncher": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-01T22:36:11.4222471Z"
+    },
+    "consoleTranscript": {
+      "path": ".agentflow/cantor-live-cpp-timeout-1796163199232-saved-console-chat-stdout.ndjson",
+      "sha256": "95641122f98b70fa82cf5ec1f379c432e687c9c9e6abaad635e7ffbe3e0641c6"
+    },
+    "previous": {
+      "path": ".agentflow/cantor-live-cpp-timeout-1796163199232-cpp-recovered-history-before.json.gz",
+      "sha256": "05e245acf45442c45c6e4087b45a9e040796c7a0439de22b760bc816573effd2"
+    },
+    "afterUpgrade": {
+      "path": ".agentflow/cantor-live-cpp-timeout-1796163199232-cpp-recovered-history-handoff.json.gz",
+      "sha256": "05e245acf45442c45c6e4087b45a9e040796c7a0439de22b760bc816573effd2"
+    },
+    "final": {
+      "path": ".agentflow/cantor-live-cpp-timeout-1796163199232-cpp-recovered-history-final.json.gz",
+      "sha256": "eec7ab59bf075308dd450893f667a5555418baed261bdc64931aac9005ff800a"
+    },
+    "windowObservation": {
+      "followupStartedBeforeObserverRecovery": true,
+      "samples": 687,
+      "visibleOwnedWindowPids": [],
+      "record": {
+        "path": ".agentflow/cantor-live-cpp-timeout-1796163199232-followup-observed-corrected.json",
+        "sha256": "6e0a5dae78e08cc9a48f51c4f4c4cb0d5cba9b07aa18c9740338eaef74de901c"
+      },
+      "initialObserverFailure": "The wrapper omitted the window-inspection class. There is no live window audit for the 4K probe or first fallback turn, and the first few seconds of the follow-up lack samples.",
+      "errorRecords": [
+        {
+          "path": ".agentflow/continuation-20261130-cantor-live-cpp-timeout-1796163199232-continuous-windows-error.log",
+          "sha256": "2a8e3af35d09082f3e2b64c02ee959a59b37d86f06b78903d5adeddb88e99e6d"
+        },
+        {
+          "path": ".agentflow/continuation-20261130-cantor-live-cpp-timeout-1796163199232-followup-windows-error.log",
+          "sha256": "0157b35275cb6e182a887013bd32d20dd634f6bd8a450be35f63ba0a6dc4f902"
+        }
+      ]
+    }
+  },
+  "previousPythonRunServiceCorrelation": {
+    "localReceipt": "doc/evidence/cantorserve-live-compact-pig-latin-20261201.json",
+    "serviceRecords": [
+      {
+        "path": "D:/CantorAI/out/undeployed-models-20261126/qwen27-recovery-20261201-trace-xmind-2143-2145-4k-timing.stdout.log",
+        "sha256": "7bc78287ab5e5cc9d53279b5b7668a5ac654e1c1522b5e18b5f08aeed421a58f"
+      },
+      {
+        "path": "D:/CantorAI/out/undeployed-models-20261126/qwen27-recovery-20261201-trace-xmind-2143-2145-4k-reservations.stdout.log",
+        "sha256": "4e69a26d5cde7ab6cbc5a20e52b47361db34ce5bf7bacc952a56b83070358d27"
+      }
+    ],
+    "turns": [
+      {
+        "clientRoot": "29efc7ae3c0343b5ad14f8b6685c2456",
+        "httpRequestId": "be70a3a12d694f2c9e4243f4fdc2376e",
+        "inferenceRequestId": "4af0961f867e417ab5403e61924d2625",
+        "serverStatus": 499,
+        "admissionMs": 61630.283,
+        "invoked": false,
+        "clientRecordedStatus": false
+      },
+      {
+        "clientRoot": "5db736f826e74e9891df38eb35a61cb9",
+        "httpRequestId": "0fb1f631fb6e4a219f4f0465eb0faad3",
+        "inferenceRequestId": "1e23463a292943dba0ec3446be1fd1bb",
+        "serverStatus": 499,
+        "admissionMs": 64526.084,
+        "invoked": false,
+        "clientRecordedStatus": false
+      }
+    ],
+    "explanation": "The service recorded client disconnects during admission while the automatically selected eGPU worker was warming."
+  },
+  "egpuReadiness": {
+    "node": "SHAWN3080TI",
+    "alias": "Qwen3.8-27B-INT4-GPU-4K",
+    "generation": 144,
+    "state": "ready",
+    "passed": true,
+    "record": {
+      "path": "D:/CantorAI/out/undeployed-models-20261126/qwen27-recovery-20261201-int4-current-startup-stage.json",
+      "sha256": "c908af247b70c6db4a27cd85738d007a1dd02535b4652bf16f6dc8e05322e81d"
+    }
+  },
+  "qualification": {
+    "controlledBuildAndBrowserTestResults": "doc/evidence/cantorserve-transport-timeout-phases-20261201.json",
+    "liveCPlusPlusCorrectnessPass": false,
+    "renderedBrowserChecked": false,
+    "vueCppPythonMatchedScoreProduced": false,
+    "thirdPartyComparisonPerformed": false
+  }
+}
