@@ -313,3 +313,9 @@ The old binary retained both pairs in a scripted REST regression. The rebuilt ba
 The earlier Connect continuation proposed pytest from the exercise directory with the exercise name also prepended to the test file. The controller declined it before execution. The native process tool now shows an explicit xlang3 unittest discovery example and explains how command paths resolve from the selected working directory. The recipe points at the original suite and keeps the ordinary process approval step.
 
 The old binary failed the first-request recipe assertion. The rebuilt scripted REST peer used the supplied recipe with the exercise directory, received one controller approval, and ran two fixture tests successfully through xlang3. The effective arguments included the native `-B` prefix. The working files remained exact. The existing native process executor contract passed. [Native validation and command receipt](evidence/cantorserve-native-xlang3-unittest-guidance-20261201.json).
+
+### Live Connect rerun with the unittest guidance
+
+The Python development profile restored all nine earlier runs before testing the new tool description. A fresh request to the same 2B alias timed out in 64.390 seconds before HTTP headers. The authorized alternate 4B alias returned HTTP 501 before any tool call. Both requests used the same benchmark prompt. The live attempts ended before command selection.
+
+The independent original suites still graded Connect at 2/10 and Dominoes at 7/13. All 126 fixture files matched the pre-run snapshot. Reload reproduced all 29 rendered entries, the two newly settled runs, and the earlier Python, C++, and Vue records. [Live attempts and retained grades](evidence/cantorserve-live-python-xlang3-unittest-guidance-20261201.json).

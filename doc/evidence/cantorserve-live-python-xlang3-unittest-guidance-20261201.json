@@ -1,0 +1,260 @@
+{
+  "date": "2026-12-01",
+  "nativeSource": "83c7bbac89b3a7a85a0df424d0b0a1fd30936efd",
+  "nativeEvidence": "doc/evidence/cantorserve-native-xlang3-unittest-guidance-20261201.json",
+  "workspace": "xmind-polyglot-python-20261029",
+  "session": "85cfa977829e46a2b1030a319b9affff",
+  "previousRepairRoot": "b8c29ade1b414b049fbcaf70c7106dbc",
+  "permissions": "Default",
+  "entry": "Existing Connect conversation in a hidden replacement tab",
+  "prompt": "Continue the Connect exercise in this conversation. Check and repair Connect against the original exercise requirements. Change only connect/connect.py. Run the complete original Connect unittest suite from the Connect exercise directory and the complete original Dominoes unittest suite from the Dominoes exercise directory using the configured xlang3 profile. Preserve the Dominoes implementation and every original test file. Report the actual exit status and test counts for both suites.",
+  "runtime": {
+    "previousOwner": 158616,
+    "currentOwner": {
+      "pid": 299800,
+      "birth": "134406318460027496"
+    },
+    "previousNative": "4fbed9b43d3015ac871c9e28d5dd2e3ee692a773",
+    "newNative": "83c7bbac89b3a7a85a0df424d0b0a1fd30936efd",
+    "SDK": "9c55df9409d4219805746a8392519de9c4335b65",
+    "binarySha256": "7636e58d9f40883bdb011828ed6f67eb37669595235e4a6fca068b69adad3cb5",
+    "verifiedCopies": [
+      {
+        "files": 1710,
+        "manifestSha256": "05d86bcde9076f840cf502f1eb51544b01948d6e97d2678e2e2e15161035eaad"
+      },
+      {
+        "files": 1710,
+        "manifestSha256": "05d86bcde9076f840cf502f1eb51544b01948d6e97d2678e2e2e15161035eaad"
+      }
+    ]
+  },
+  "attempts": [
+    {
+      "root": "334b973f416244cd91da63b54bf3646f",
+      "alias": "qwen3.5-2b-code-32k",
+      "state": "failed",
+      "requests": [],
+      "firstBody": false,
+      "usageFrames": 0,
+      "tools": 0,
+      "operations": 0,
+      "terminal": [
+        {
+          "seq": 1498,
+          "kind": "worker.model.request_timeout",
+          "data": {
+            "attempt_id": "aa7e3cced63d5e404a4fc23d8c90c35b",
+            "generation": "e3961d1da9a37ca8925643d5318daf7f"
+          }
+        },
+        {
+          "seq": 1500,
+          "kind": "budget.segment.closed",
+          "data": {
+            "active_elapsed_ms": 64390,
+            "remaining_active_ms": 535610,
+            "segment_id": "62ecfa45b0e29b5c019f35ec60ec627e"
+          }
+        },
+        {
+          "seq": 1502,
+          "kind": "run.failed",
+          "data": {
+            "generation": "e3961d1da9a37ca8925643d5318daf7f",
+            "reason": "deadline"
+          }
+        }
+      ],
+      "worker": {
+        "pid": 73784,
+        "retired": true,
+        "visibleOwnedWindowPids": [],
+        "observerSamples": 60
+      }
+    },
+    {
+      "root": "42dfa3e9b0174b40860d9219cccf9ed5",
+      "alias": "qwen3.5-4b",
+      "reasonSelected": "The comparable 2B alias timed out before HTTP headers. An alternate advertised alias was authorized.",
+      "state": "failed",
+      "http": [
+        {
+          "seq": 1514,
+          "request_id": "d08a92724d524d6dbe9c22bcec7e3dc4",
+          "status": 501
+        }
+      ],
+      "firstBody": false,
+      "usageFrames": 0,
+      "tools": 0,
+      "operations": 0,
+      "terminal": [
+        {
+          "seq": 1517,
+          "kind": "budget.segment.closed",
+          "data": {
+            "active_elapsed_ms": 760,
+            "remaining_active_ms": 599240,
+            "segment_id": "ac36a310ad437a69fd519c95d58e9b86"
+          }
+        },
+        {
+          "seq": 1519,
+          "kind": "run.failed",
+          "data": {
+            "generation": "409f3f66c8479e95308abd3a8f54019b",
+            "reason": "provider_failure"
+          }
+        }
+      ],
+      "worker": {
+        "pid": 174744,
+        "retired": true,
+        "continuousWindowObservation": false
+      }
+    }
+  ],
+  "benchmark": {
+    "files": 126,
+    "changes": [],
+    "independentOriginalSuites": {
+      "connect": {
+        "exitCode": 1,
+        "tests": 10,
+        "passing": 2,
+        "failures": 8,
+        "errors": 0,
+        "skipped": 0,
+        "expectedFailures": 0,
+        "unexpectedSuccesses": 0,
+        "sha256": "5d105cd2d5d237b8f6879a3fd7ef324bff06bf7566a54a30e3a33fd00ed60bb8",
+        "log": ".agentflow/python-connect-live-1796156379363-unittest-guidance-recheck-connect.log",
+        "visibleOwnedWindowPids": []
+      },
+      "dominoes": {
+        "exitCode": 1,
+        "tests": 13,
+        "passing": 7,
+        "failures": 6,
+        "errors": 0,
+        "skipped": 0,
+        "expectedFailures": 0,
+        "unexpectedSuccesses": 0,
+        "sha256": "a1ee3b1ff9d63859e507cdf1e7cc6b4f9cd71cbf7c18b677b62c1c16959b59ba",
+        "log": ".agentflow/python-connect-live-1796156379363-unittest-guidance-recheck-dominoes.log",
+        "visibleOwnedWindowPids": []
+      }
+    }
+  },
+  "restore": {
+    "renderedExact": true,
+    "articleCount": 29,
+    "characters": 2205,
+    "selectedAlias": "qwen3.5-4b",
+    "selectedRoot": "42dfa3e9b0174b40860d9219cccf9ed5",
+    "newInference": 0,
+    "newEffects": 0,
+    "settledRoots": {
+      "vue": 71,
+      "cpp": 18,
+      "python": 11
+    },
+    "prefixChecks": [
+      {
+        "histories": {
+          "exactPrior": true,
+          "before": 27,
+          "after": 28
+        },
+        "runsBySession": {
+          "exactPrior": true,
+          "before": 3,
+          "after": 4
+        },
+        "eventsByRoot": {
+          "exactPrior": true,
+          "previous": 9,
+          "after": 10,
+          "added": [
+            "334b973f416244cd91da63b54bf3646f"
+          ]
+        },
+        "operationsByRoot": {
+          "exactPrior": true,
+          "previous": 9,
+          "after": 10,
+          "added": [
+            "334b973f416244cd91da63b54bf3646f"
+          ]
+        }
+      },
+      {
+        "histories": {
+          "exactPrior": true,
+          "before": 28,
+          "after": 29
+        },
+        "runsBySession": {
+          "exactPrior": true,
+          "before": 4,
+          "after": 5
+        },
+        "eventsByRoot": {
+          "exactPrior": true,
+          "previous": 10,
+          "after": 11,
+          "added": [
+            "42dfa3e9b0174b40860d9219cccf9ed5"
+          ]
+        },
+        "operationsByRoot": {
+          "exactPrior": true,
+          "previous": 10,
+          "after": 11,
+          "added": [
+            "42dfa3e9b0174b40860d9219cccf9ed5"
+          ]
+        }
+      }
+    ],
+    "otherPythonSessionsExact": true,
+    "archives": {
+      "beforeUpgrade": {
+        "file": ".agentflow/xlang3-unittest-guidance-1796158020968-python-unittest-before.json.gz",
+        "bytes": 60983,
+        "sha256": "18b5bfb05a5094ffe71e78c0f95fb1bcedc888cb92ee41eab1bce13de1f6a6c2"
+      },
+      "afterUpgrade": {
+        "file": ".agentflow/xlang3-unittest-guidance-1796158020968-python-unittest-after-upgrade.json.gz",
+        "bytes": 60983,
+        "sha256": "18b5bfb05a5094ffe71e78c0f95fb1bcedc888cb92ee41eab1bce13de1f6a6c2"
+      },
+      "after2b": {
+        "file": ".agentflow/xlang3-unittest-guidance-1796158020968-python-unittest-first-settled.json.gz",
+        "bytes": 61874,
+        "sha256": "04cf74023f6f2ea7601dd00e71e4cb835ee1bb4f56ebae723f8dcc9c90a60968"
+      },
+      "beforeReload": {
+        "file": ".agentflow/xlang3-unittest-guidance-1796158020968-python-unittest-final.json.gz",
+        "bytes": 62647,
+        "sha256": "21e858a7504f9b8b3addc3a6aabf5ed2c3a3c781d4afba5eab647014fd8414f7"
+      },
+      "afterReload": {
+        "file": ".agentflow/xlang3-unittest-guidance-1796158020968-python-unittest-reload.json.gz",
+        "bytes": 62647,
+        "sha256": "21e858a7504f9b8b3addc3a6aabf5ed2c3a3c781d4afba5eab647014fd8414f7"
+      },
+      "cpp": {
+        "file": ".agentflow/xlang3-unittest-guidance-1796158020968-cpp-unittest-preserved.json.gz",
+        "bytes": 80776,
+        "sha256": "05e245acf45442c45c6e4087b45a9e040796c7a0439de22b760bc816573effd2"
+      },
+      "vue": {
+        "file": ".agentflow/xlang3-unittest-guidance-1796158020968-vue-unittest-preserved.json.gz",
+        "bytes": 727006,
+        "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e"
+      }
+    }
+  }
+}
