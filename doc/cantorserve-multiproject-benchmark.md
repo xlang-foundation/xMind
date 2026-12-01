@@ -307,3 +307,9 @@ Both suites exited 1 after each turn. The complete 126-file set differed only at
 The live Connect implementation requested the same directory listing twice around other inspections. Both complete results had identical bytes and listed the documentation directory, starter source, and original tests. The native model request now retains the newer exact duplicate and omits the older assistant/tool pair. It keeps intervening inspections and saved history. Changes in the reported directory data prevent collapsing that observation.
 
 The old binary retained both pairs in a scripted REST regression. The rebuilt backend omitted the older pair from the following requests, verified the retained file read and child listing, and saved both original results. The two focused native contracts also passed. [Native regression and build evidence](evidence/cantorserve-native-repeated-directory-listings-20261201.json).
+
+### xlang3 unittest guidance before the first command
+
+The earlier Connect continuation proposed pytest from the exercise directory with the exercise name also prepended to the test file. The controller declined it before execution. The native process tool now shows an explicit xlang3 unittest discovery example and explains how command paths resolve from the selected working directory. The recipe points at the original suite and keeps the ordinary process approval step.
+
+The old binary failed the first-request recipe assertion. The rebuilt scripted REST peer used the supplied recipe with the exercise directory, received one controller approval, and ran two fixture tests successfully through xlang3. The effective arguments included the native `-B` prefix. The working files remained exact. The existing native process executor contract passed. [Native validation and command receipt](evidence/cantorserve-native-xlang3-unittest-guidance-20261201.json).

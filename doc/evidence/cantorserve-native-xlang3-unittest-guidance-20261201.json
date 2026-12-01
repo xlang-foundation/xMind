@@ -1,0 +1,130 @@
+{
+  "date": "2026-12-01",
+  "parent": "beace1c3351246f03ec735eb867ba0e25dabb6d6",
+  "previousLive": {
+    "evidence": "doc/evidence/cantorserve-python-connect-two-turn-20261201.json",
+    "repairRoot": "b8c29ade1b414b049fbcaf70c7106dbc",
+    "proposal": {
+      "arguments": [
+        "-m",
+        "pytest",
+        "connect/connect_test.py",
+        "-v"
+      ],
+      "profile": "xlang3",
+      "workdir": "connect"
+    },
+    "recordedDisposition": "denied before process execution"
+  },
+  "change": {
+    "recipe": [
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      ".",
+      "-p",
+      "*_test.py",
+      "-v"
+    ],
+    "initialTool": "run_process",
+    "workdirSchema": "Relative to the selected workspace folder. Command paths are relative to workdir.",
+    "pytest": "Use when the project or user calls for it and it is available.",
+    "controller": "Existing process profile, argument, scope and approval behavior retained.",
+    "changedSourceSha256": {
+      "Native/src/process_executor.cpp": "e21960823f2d7261d1491d6206090b8bc6174abec44e11bd48b518b38e24f17e",
+      "Native/tests/agent_worker_coding_server_contract.mjs": "673e985d78db48040a71c318cff4d19b8e2add642005f4134cc55cb7ac7f7142"
+    }
+  },
+  "validation": {
+    "before": {
+      "sha256": "c841870efaf1273df8597fb20473be2d92a3ebc9d2e91c1a744e328fdaac173f",
+      "restExit": 1,
+      "reason": "Initial process tool description did not include the unittest discovery recipe."
+    },
+    "after": {
+      "sha256": "7636e58d9f40883bdb011828ed6f67eb37669595235e4a6fca068b69adad3cb5",
+      "buildExit": 0,
+      "nativeProcessExecutorContractExit": 0,
+      "scriptedNativeRest": {
+        "exit": 0,
+        "initialDefinitionProved": true,
+        "approvedOperations": 1,
+        "verifiedWorkdir": true,
+        "verifiedEffectiveAutoB": true,
+        "commandExit": 0,
+        "tests": 2,
+        "fixtureBytesExact": true
+      }
+    },
+    "immutableInputs": {
+      "red-input-comparison": {
+        "unchanged": true,
+        "filesBefore": 36915,
+        "filesAfter": 36915,
+        "differences": []
+      },
+      "build-input-comparison": {
+        "unchanged": true,
+        "filesBefore": 36915,
+        "filesAfter": 36915,
+        "differences": []
+      },
+      "input-comparison": {
+        "unchanged": true,
+        "filesBefore": 36915,
+        "filesAfter": 36915,
+        "differences": []
+      }
+    },
+    "processes": {
+      "red-rest": [
+        {
+          "exitCode": 1,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        }
+      ],
+      "build": [
+        {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        }
+      ],
+      "ctest": [
+        {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        }
+      ],
+      "green-rest": [
+        {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        }
+      ]
+    },
+    "logs": {
+      "red-rest": {
+        "file": ".agentflow/xlang3-unittest-guidance-1796158020968-red-rest.log",
+        "sha256": "0550441bb2bbdee66fa968499e19975b5ef04515b7353a083ee809555ff637c3"
+      },
+      "build": {
+        "file": ".agentflow/xlang3-unittest-guidance-1796158020968-build.log",
+        "sha256": "b6836cc74e66c43d3e8b31f4ca0aea24184a6b630cef78df1ac1eb85ec13e524"
+      },
+      "ctest": {
+        "file": ".agentflow/xlang3-unittest-guidance-1796158020968-ctest.log",
+        "sha256": "5a11c777f4548d39feb576ae19883e2ccc6904701feb257f75e62a7088378fff"
+      },
+      "green-rest": {
+        "file": ".agentflow/xlang3-unittest-guidance-1796158020968-green-rest.log",
+        "sha256": "7368f5afcc7fd7d37296dde498fd664a038214d7fbf33454c758c8b6c7d9886a"
+      }
+    },
+    "hiddenOverlaySha256": "22d9de038903827121c8a47253c903c2d4b3b93263030c704d13a01fe1ca5cb3"
+  }
+}

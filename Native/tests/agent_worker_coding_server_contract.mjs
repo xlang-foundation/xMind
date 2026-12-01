@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {mkdtemp,mkdir,writeFile,readFile,stat} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,stat} from 'node:fs/promises';
 import {join} from 'node:path';import {tmpdir} from 'node:os';import {randomBytes} from 'node:crypto';
 import {createServer} from 'node:http';import {setTimeout as delay} from 'node:timers/promises';import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{BackendClient}=require('../../extensions/vscode/client.js');
@@ -90,6 +90,29 @@ const directoryListingNote='Native model-history reference: ';
 const directoryListingPolicy='native.repeated-directory-listings.v1';
 const directoryListingFinal='Directory and child inspection complete.';
 let directoryListingRequests=0;
+
+const unittestPrompt='Run the complete original arithmetic unittest suite from its exercise directory.';
+const unittestWorkdir='unittest-exercise',unittestPath=join(workspace,unittestWorkdir);
+const unittestFiles={
+ 'arithmetic.py':'def add(left, right):\n    return left + right\n',
+ 'arithmetic_test.py':[
+  'import unittest',
+  'from arithmetic import add',
+  '',
+  'class AdditionTest(unittest.TestCase):',
+  '    def test_positive_numbers(self):',
+  '        self.assertEqual(add(2, 3), 5)',
+  '',
+  '    def test_negative_number(self):',
+  '        self.assertEqual(add(-2, 3), 1)',
+  ''
+ ].join('\n')
+};
+await mkdir(unittestPath);
+for(const [name,content] of Object.entries(unittestFiles))await writeFile(join(unittestPath,name),content);
+const unittestArguments=['-m','unittest','discover','-s','.','-p','*_test.py','-v'];
+const unittestCall='xlang3-unittest-discover',unittestFinal='Both original arithmetic tests passed.';
+let unittestRequests=0,deliveredUnittest;
 
 const call=(index,id,name,args)=>({index,id,type:'function',function:{name,arguments:JSON.stringify(args)}});
 const send=(response,id,model,delta,finish)=>{
@@ -392,6 +415,37 @@ const provider=createServer((request,response)=>{let input='';request.on('data',
   }
   const [id,name,args]=directoryListingCalls[phase-1];
   send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+  return;
+ }
+ if(latestUser===unittestPrompt){
+  const phase=++unittestRequests;
+  assert(phase<=2,'The advertised unittest recipe must succeed without a prior failed command');
+  if(phase===1){
+   assert.deepEqual(body.messages.filter(message=>message.role!=='system').map(message=>message.role),['user']);
+   const processTool=body.tools.find(tool=>tool.function.name==='run_process').function;
+   assert(processTool.description.includes("['-m','unittest','discover','-s','.','-p','*_test.py','-v']"));
+   const pytestGuidance=processTool.description.split(/(?<=[.!?])\s+/)
+    .find(sentence=>/\bpytest\b/i.test(sentence)&&/\bonly (?:when|if)\b/i.test(sentence))??'';
+   assert.match(pytestGuidance,/\bproject\b/i);
+   assert.match(pytestGuidance,/\buser\b/i);
+   assert.match(pytestGuidance,/\bavailable\b/i);
+   assert.match(processTool.parameters.properties.workdir.description,/command paths.*relative to/i);
+   assert(processTool.parameters.properties.profile.enum.includes('xlang3'));
+   const args={profile:'xlang3',arguments:unittestArguments,workdir:unittestWorkdir};
+   send(response,unittestCall,body.model,{role:'assistant',tool_calls:[call(0,unittestCall,'run_process',args)]},'tool_calls');
+   return;
+  }
+  const [result]=body.messages.filter(message=>message.role==='tool');
+  assert.equal(result.tool_call_id,unittestCall);
+  deliveredUnittest=result.content;
+  const outcome=JSON.parse(deliveredUnittest);
+  assert.equal(outcome.profile_id,'xlang3');
+  assert.equal(outcome.exit_code,0);
+  assert.equal(outcome.termination,'exited');
+  const output=outcome.stdout.data+'\n'+outcome.stderr.data;
+  assert.match(output,/\bRan 2 tests\b/);
+  assert.match(output,/^OK\r?$/m);
+  send(response,unittestCall+'-final',body.model,{role:'assistant',content:unittestFinal},'stop');
   return;
  }
  assert.ok(++requests<=2);
@@ -752,6 +806,51 @@ try{
   assert.equal(tool.data.content,directoryListingResults.get(id),'Both original listing results and intervening reads must remain byte-exact');
  }
  console.log('Process-code REST retained the newest complete listing and intervening read, while both raw listing results remained saved.');
+
+ const unittestSession=await client.createSession('Advertised xlang3 unittest command');
+ const unittestRun=await client.run(unittestSession.id,unittestPrompt,'coding-server-fixture');
+ let unittestApproval,unittestStatus;
+ const unittestDeadline=Date.now()+15000;
+ while(Date.now()<unittestDeadline){
+  if(failure)throw failure;
+  unittestStatus=await client.status(unittestRun.id);
+  if(!['queued','running'].includes(unittestStatus.state))break;
+  const pending=(await client.sessionPermissions(unittestSession.id)).requests;
+  if(pending.length){
+   assert.equal(pending.length,1);
+   assert.equal(unittestApproval,undefined,'The exact suite must ask for only one approval');
+   assert.equal(unittestRequests,1,'The first command must wait for the controller');
+   const [proposal]=pending;
+   assert.equal(proposal.tool,'run_process');
+   assert.equal(proposal.run_id,unittestRun.id);
+   const planned=JSON.parse(proposal.arguments_json);
+   assert.equal(planned.profile_id,'xlang3');
+   assert.equal(planned.workdir,unittestWorkdir);
+   assert.deepEqual(planned.arguments,['-B',...unittestArguments]);
+   const beforeDecision=await client.operations(unittestRun.id,unittestSession.id);
+   assert.deepEqual(beforeDecision.map(({id,state})=>[id,state]),[[proposal.id,'awaiting_approval']]);
+   await client.replySessionPermission(unittestSession.id,proposal.id,'allow');
+   unittestApproval=proposal.id;
+  }
+  await delay(20);
+ }
+ if(failure)throw failure;
+ assert.equal(unittestStatus?.state,'completed',JSON.stringify(unittestStatus));
+ assert.equal(unittestRequests,2);
+ assert(unittestApproval);
+ assert.deepEqual((await client.sessionPermissions(unittestSession.id)).requests,[]);
+ const unittestOperations=await client.operations(unittestRun.id,unittestSession.id);
+ assert.deepEqual(unittestOperations.map(({id,tool,state})=>[id,tool,state]),[[unittestApproval,'run_process','succeeded']]);
+ const unittestOutcome=JSON.parse(unittestOperations[0].result_json);
+ assert.deepEqual(unittestOutcome,JSON.parse(deliveredUnittest));
+ assert.equal(unittestOutcome.operation_id,unittestApproval);
+ assert.deepEqual((await readdir(unittestPath)).sort(),Object.keys(unittestFiles).sort());
+ for(const [name,content] of Object.entries(unittestFiles))assert.equal(await readFile(join(unittestPath,name),'utf8'),content);
+ const unittestHistory=await client.history(unittestSession.id);
+ assert.deepEqual(unittestHistory.map(message=>message.role),['user','assistant','tool','assistant']);
+ assert.equal(unittestHistory[2].data.content,deliveredUnittest);
+ assert.equal(unittestHistory.at(-1).data.content,unittestFinal);
+ console.log('Process-code REST advertised the xlang3 unittest recipe before execution, then ran both original tests with one controller approval.');
 
 }finally{
  if(child&&child.exitCode===null){child.kill();await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Owned coding server exit unconfirmed')),5000);child.once('exit',()=>{clearTimeout(timer);resolve();});});}
