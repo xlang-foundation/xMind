@@ -156,7 +156,11 @@ public:
         const bool resumed=(planning_root()&&admitted.state==RunState::paused)||(dynamic_owner_&&dynamic_owner_->resumed&&admitted.state==RunState::running&&shared->may_resume_owner(request.run_id));
         if(admitted.graph_root||(admitted.state!=RunState::queued&&!resumed)||((graph_||dynamic_)?admitted.parent_id.empty():delegated_?admitted.parent_id!=shared->root_id():!admitted.parent_id.empty()))throw Conflict("Worker execution requires its fresh queued owner");
         if(delegated_){const auto child=store_.child_admission(request.run_id).get();if(child.kind!=ChildAdmissionKind::delegated_leaf||child.root_run_id!=shared->root_id()||child.preset_id!="workspace.inspect"||child.preset_revision!=1||settings_.max_turns>4)throw Conflict("Worker differs from bounded delegated admission");shared->check(cancel);}
-        const auto history=store_.run_history(request.run_id).get();
+        // Placement belongs to the run-owned opening prompt. The model still
+        // receives the session history, which may contain other placements.
+        const auto history=admitted.parent_id.empty()
+            ?store_.task_history(request.run_id).get().value_or(std::vector<Message>{})
+            :store_.run_history(request.run_id).get();
         if(history.empty()||history.front().role!="user")throw Conflict("Worker root has no admitted prompt");
         const auto prompt=Json::parse(history.front().json);
         if(prompt.contains("agent_profile")&&prompt["agent_profile"].is_object()&&prompt["agent_profile"].contains("placement")&&prompt["agent_profile"]["placement"]!=request.placement)throw Conflict("Worker placement differs from its admitted prompt");

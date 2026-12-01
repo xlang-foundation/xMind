@@ -8,6 +8,7 @@
 #include "agentflow/persistence_service.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -174,6 +175,85 @@ void list_path_recovery_contract(PersistenceService& store,const AgentSettings& 
     require(gateway->calls==3&&store.root_budget(root).get().model_calls_reserved==3&&store.operations(root).get().empty(),
             "List recovery must use three observed model requests and create no effect or approval");
 }
+
+constexpr std::array placement_prompts{"Use the explicit process agent.","Continue with the default agent."};
+constexpr std::array placement_answers{"The explicit process turn finished.","The default agent turn finished."};
+class PlacementSwitchProvider final:public AgentModelGateway {
+public:
+    std::atomic<unsigned> calls=0;
+    ModelCompletion complete(const ChatProviderConfig&,const ModelRequest& request,
+        ChatCompletionStream::Sink,std::stop_token)override{
+        const auto turn=++calls;
+        require(turn<=placement_prompts.size()&&!request.messages.empty()&&
+                request.messages.back().role==MessageRole::user&&request.messages.back().content==placement_prompts.at(turn-1),
+                "Each worker must deliver its own admitted user prompt to the provider");
+        if(turn==1){
+            require(request.tools.empty(),"The explicit process preset must keep its empty tool selection");
+        }else{
+            const auto prior_answer=std::find_if(request.messages.begin(),request.messages.end(),[](const auto& message){
+                return message.role==MessageRole::assistant&&message.content==placement_answers.front();
+            });
+            require(prior_answer!=request.messages.end(),"The default worker must retain the first turn as conversation context");
+        }
+        return {placement_answers.at(turn-1),"","stop","{}",{},"[]"};
+    }
+    ResponsesTokenCount count_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{
+        throw std::logic_error("Context counting is outside the placement fixture");
+    }
+    ResponsesCompactionResult compact_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{
+        throw std::logic_error("Context compaction is outside the placement fixture");
+    }
+};
+
+void placement_switch_contract(PersistenceService& store,const AgentSettings& settings,
+                               const std::shared_ptr<const BoundProcessExecutable>& image){
+    const std::string session="placement-switch-session";
+    store.create_session(session,"Keep working after clearing the process preset").get();
+    const auto gateway=std::make_shared<PlacementSwitchProvider>();
+    ExecutionPlatform service(store,settings,1,2,[&](PersistenceService& actual,const AgentSettings& captured){
+        return make_agent_worker_coding_executor(actual,captured,image,gateway);
+    });
+    const auto agents=service.agent_definitions();
+    const auto explicit_process=std::find_if(agents.begin(),agents.end(),[](const auto& agent){
+        return agent.id=="deadline.fixture";
+    });
+    require(explicit_process!=agents.end(),"Placement fixture needs the existing explicit process preset");
+    const auto selected=service.select_session_agent(session,*explicit_process,0);
+    require(selected.selected&&selected.selected->placement=="process","First turn must pin explicit process placement");
+    const auto run_turn=[&](const std::string& root,std::size_t index){
+        service.submit(root,session,placement_prompts.at(index));
+        const auto until=std::chrono::steady_clock::now()+10s;
+        while(service.healthy()&&!service.idle()&&std::chrono::steady_clock::now()<until)std::this_thread::sleep_for(5ms);
+        require(service.healthy()&&service.idle()&&store.run(root).get().state==RunState::completed,
+                "Changing agent selection must let both turns complete and keep the owner healthy");
+        const auto history=store.task_history(root).get();
+        require(history&&history->size()==2&&history->front().role=="user"&&history->back().role=="assistant",
+                "Each root must link only its own prompt and assistant receipt");
+        const auto prompt=Json::parse(history->front().json);
+        require(prompt.at("content")==placement_prompts.at(index)&&
+                Json::parse(history->back().json).at("content")==placement_answers.at(index),
+                "The two roots must retain their own exact user and assistant text");
+        if(index==0){
+            require(prompt.at("agent_profile").at("placement")=="process","The first root must retain its explicit placement");
+        }else{
+            require(!prompt.contains("agent_profile"),"Clearing selection must save the next root without an explicit profile");
+        }
+        const auto events=store.events(root).get();
+        const auto admitted=std::find_if(events.begin(),events.end(),[](const auto& event){return event.kind=="worker.lease.admitted";});
+        require(admitted!=events.end(),"Each root must launch a real SDK-connected worker");
+        const auto generation=Json::parse(admitted->json).at("generation").get<std::string>();
+        const auto lease=store.agent_worker_lease(generation).get();
+        require(lease.state=="retired"&&observe_owner_exit(lease.spec.pid,lease.spec.creation_time,0).exited&&
+                store.root_budget(root).get().model_calls_reserved==1&&store.operations(root).get().empty(),
+                "Each worker must exit after one model call and zero effects");
+        return generation;
+    };
+    const auto first=run_turn("placement-switch-explicit",0);
+    const auto cleared=service.select_session_agent(session,std::nullopt,selected.revision);
+    require(!cleared.selected,"The second turn must use inherited execution placement");
+    const auto second=run_turn("placement-switch-default",1);
+    require(first!=second&&gateway->calls==2,"Two consecutive turns must use distinct supervised generations under one owner");
+}
 }
 int main(int argc,char** argv){
     if(argc!=4)return 2;
@@ -264,6 +344,7 @@ int main(int argc,char** argv){
                 for(const auto& event:events)require(event.json.find("private-provider-")==std::string::npos&&event.json.find("private-unregistered-code")==std::string::npos&&event.json.find("private transport detail")==std::string::npos,"Private provider diagnostics must stay outside worker records");
             }
             list_path_recovery_contract(store,settings,image);
+            placement_switch_contract(store,settings,image);
             store.close();
         }
         require(std::filesystem::canonical(directory).parent_path()==parent&&directory.filename().string().starts_with("model-deadline-"),"Fixture cleanup escaped its build directory");
