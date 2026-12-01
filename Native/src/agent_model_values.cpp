@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <string_view>
 
 namespace agentflow {
 namespace {
@@ -71,16 +72,19 @@ bool reference_previous_inspections(ModelRequest& request,std::size_t latest_use
     const auto note="Native model-history reference: "+Json{{"policy","native.inspection-groups.v1"},{"closed_read_only_groups",groups.size()},{"read_calls",read_calls},{"source_groups_sha256",context_digest(proof.dump())},{"stored_originals_preserved",true}}.dump();
     return reference_history_groups(request,omitted,note,protected_indices);
 }
-const ModelToolCall* denied_command(const ModelMessage& assistant,const ModelMessage& result){
+const ModelToolCall* plain_tool_pair(const ModelMessage& assistant,const ModelMessage& result,std::string_view name){
     if(assistant.role!=MessageRole::assistant||!assistant.content.empty()||!assistant.refusal.empty()||
        !assistant.tool_call_id.empty()||assistant.provider_items_json!="[]"||assistant.tool_calls.size()!=1)
         return nullptr;
     const auto& call=assistant.tool_calls.front();
-    if(call.name!="run_process"||call.id.empty()||result.role!=MessageRole::tool||result.tool_call_id!=call.id||
-       !result.refusal.empty()||!result.tool_calls.empty()||result.provider_items_json!="[]"||
-       result.content!=detail::process_command_denial_json)
+    if(call.name!=name||call.id.empty()||result.role!=MessageRole::tool||result.tool_call_id!=call.id||
+       !result.refusal.empty()||!result.tool_calls.empty()||result.provider_items_json!="[]")
         return nullptr;
     return &call;
+}
+const ModelToolCall* denied_command(const ModelMessage& assistant,const ModelMessage& result){
+    const auto* call=plain_tool_pair(assistant,result,"run_process");
+    return call&&result.content==detail::process_command_denial_json?call:nullptr;
 }
 bool reference_repeated_denied_commands(ModelRequest& request,std::size_t latest_user,
                                         std::vector<std::size_t>* protected_indices){
@@ -117,6 +121,60 @@ bool reference_repeated_denied_commands(ModelRequest& request,std::size_t latest
         {"guidance",guidance}
     }.dump();
     return reference_history_groups(request,omitted,note,protected_indices);
+}
+bool complete_scoped_file_read(const std::string& arguments_json,const std::string& result_json){
+    const auto arguments=Json::parse(arguments_json,nullptr,false);
+    if(!arguments.is_object()||!arguments.contains("path")||!arguments["path"].is_string()||
+       arguments["path"]==""||arguments.size()!=(arguments.contains("folder_id")?2:1))
+        return false;
+
+    // Only a complete implicit read has no pagination or clipping fields.
+    // Require the native workspace binding in addition to the observed bytes.
+    const auto result=Json::parse(result_json,nullptr,false);
+    if(!result.is_object()||result.size()!=5||!result.contains("content")||!result["content"].is_string())
+        return false;
+    for(const auto* field:{"path","workspace_id","folder_id"})
+        if(!result.contains(field)||!result[field].is_string()||result[field]=="")return false;
+    if(!result.contains("workspace_revision"))return false;
+    const auto& revision=result["workspace_revision"];
+    if(!revision.is_number_integer()||revision<1||revision>9007199254740991LL)return false;
+    return !arguments.contains("folder_id")||arguments["folder_id"]==result["folder_id"];
+}
+std::size_t reference_repeated_file_reads(ModelRequest& request,std::size_t latest_user,
+                                           std::vector<std::size_t>* protected_indices){
+    if(latest_user>=request.messages.size()||request.messages[latest_user].role!=MessageRole::user)return 0;
+    const auto protected_message=[&](std::size_t index){
+        return protected_indices&&std::find(protected_indices->begin(),protected_indices->end(),index)!=protected_indices->end();
+    };
+    std::vector<bool> omitted(request.messages.size(),false);
+    const ModelToolCall* previous=nullptr;
+    std::size_t current_omitted=0;
+    for(std::size_t index=latest_user+1;index+1<request.messages.size();){
+        const auto& result=request.messages[index+1];
+        const auto* call=plain_tool_pair(request.messages[index],result,"read_file");
+        if(!call||protected_message(index)||protected_message(index+1)){
+            previous=nullptr;
+            ++index;
+            continue;
+        }
+        if(previous&&previous->arguments_json==call->arguments_json&&
+           request.messages[index-1].content==result.content&&
+           complete_scoped_file_read(call->arguments_json,result.content)){
+            omitted[index-2]=omitted[index-1]=true;
+            ++current_omitted;
+        }
+        previous=call;
+        index+=2;
+    }
+    if(!current_omitted)return 0;
+
+    const auto note="Native model-history reference: "+Json{
+        {"policy","native.repeated-file-reads.v1"},
+        {"current_omitted_pairs",current_omitted},
+        {"guidance","Use the retained file observation to take the next step. Read a focused range for missing lines or read again when the file changes."}
+    }.dump();
+    reference_history_groups(request,omitted,note,protected_indices);
+    return current_omitted;
 }
 std::string utf8_head(const std::string& text,std::size_t bytes){
     auto end=std::min(bytes,text.size());while(end&&end<text.size()&&(static_cast<unsigned char>(text[end])&0xc0)==0x80)--end;return text.substr(0,end);
@@ -164,12 +222,20 @@ ModelMessage model_message_from_history(const Message& stored) {
     if(data.contains("tool_calls")) for(const auto& call:data["tool_calls"]) result.tool_calls.push_back({call.at("id").get<std::string>(),call.at("name").get<std::string>(),call.at("arguments").get<std::string>()});
     return result;
 }
-bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>* protected_indices){
+bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>* protected_indices,
+                                 std::size_t* repeated_file_reads_omitted){
+    if(repeated_file_reads_omitted)*repeated_file_reads_omitted=0;
     if(request.canonical_window)return false;
     std::size_t latest_user=0;for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     bool changed=reference_previous_inspections(request,latest_user,protected_indices);
     if(changed)for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     if(reference_repeated_denied_commands(request,latest_user,protected_indices)){
+        changed=true;
+        for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
+    }
+    const auto omitted_reads=reference_repeated_file_reads(request,latest_user,protected_indices);
+    if(repeated_file_reads_omitted)*repeated_file_reads_omitted=omitted_reads;
+    if(omitted_reads){
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }

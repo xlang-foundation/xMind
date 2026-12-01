@@ -1,11 +1,148 @@
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/context_records.hpp"
+#include "agentflow/responses_context.hpp"
 #include "nlohmann/json.hpp"
+#include <algorithm>
+#include <array>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
+#include <utility>
 
 namespace model_listing_history_fixture {
+namespace {
+void repeated_file_read_projection_contract(){
+    using namespace agentflow;using Json=nlohmann::json;
+    const auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
+    const std::string path="all-your-base/all_your_base_test.cpp";
+    const std::string folder="windows-local-file-v1:fixture:00000000000000006c692e0000000000";
+    const std::string other_folder="windows-local-file-v1:fixture:000000000000000009f02a0000000000";
+    // Match the six archived full-read shapes and byte size with synthetic source.
+    const auto content="/* "+std::string(3988,'x')+" */\n";
+    const Json observation={{"path",path},{"content",content},{"workspace_id",folder},{"folder_id",folder},{"workspace_revision",1}};
+    const Json arguments={{"path",path},{"folder_id",folder}};
+    const auto append_read=[&](ModelRequest& request,const std::string& call){
+        request.messages.push_back({MessageRole::assistant,"",{{call,"read_file",arguments.dump()}}});
+        request.messages.push_back({MessageRole::tool,observation.dump(),{},call});
+    };
+
+    ModelRequest source;
+    source.include_usage=true;
+    source.max_output_tokens=123;
+    source.messages={{MessageRole::system,"Original system instructions."},{MessageRole::user,"Implement all-your-base."}};
+    for(int index=0;index<6;++index)append_read(source,"repeat-read-"+std::to_string(index));
+    const auto last_pair=source.messages.size()-2;
+    const auto trailing=source.messages.size();
+    source.messages.push_back({MessageRole::assistant,"A later message remains in context."});
+    const auto source_bytes=encode_agent_model_request(source);
+
+    auto projected=source;
+    std::vector<std::size_t> pins{0,1,trailing};
+    std::size_t omitted=0;
+    require(bound_historical_file_reads(projected,&pins,&omitted)&&omitted==5,
+            "Six identical active native read pairs must project to one and report five omissions");
+    require(projected.messages.size()==6&&pins==std::vector<std::size_t>{0,2,5},
+            "The first instructions must stay pinned and the current prompt and trailing message must remap around the note and dropped pairs");
+    constexpr std::string_view note_prefix="Native model-history reference: ";
+    constexpr std::string_view policy="native.repeated-file-reads.v1";
+    const auto& note=projected.messages[1];
+    require(note.role==MessageRole::system&&note.content.starts_with(note_prefix)&&note.content.size()<=1024&&
+            std::count_if(projected.messages.begin(),projected.messages.end(),[&](const auto& message){
+                return message.content.find(policy)!=std::string::npos;
+            })==1,"The projection must add one compact model-only system note");
+    const auto receipt=Json::parse(note.content.substr(note_prefix.size()));
+    require(receipt.size()==3&&receipt.at("policy").get<std::string>()==policy&&receipt.at("current_omitted_pairs")==5&&
+            receipt.at("guidance").is_string()&&note.content.find(path)==std::string::npos&&note.content.find(folder)==std::string::npos&&
+            note.content.find("repeat-read-")==std::string::npos,"The note must report omitted pairs without copying source, IDs or paths");
+
+    auto retained=projected;
+    retained.messages.erase(retained.messages.begin()+1);
+    auto expected=source;
+    expected.messages={source.messages[0],source.messages[1],source.messages[last_pair],source.messages[last_pair+1],source.messages[trailing]};
+    require(encode_agent_model_request(retained)==encode_agent_model_request(expected),
+            "The latest assistant and result must retain exact content, arguments, matching IDs and request controls");
+    const auto projected_bytes=encode_agent_model_request(projected);
+    const auto projected_pins=pins;
+    require(encode_agent_model_request(source)==source_bytes&&!bound_historical_file_reads(projected,&pins,&omitted)&&
+            omitted==0&&encode_agent_model_request(projected)==projected_bytes&&pins==projected_pins,
+            "The second projection must preserve exact bytes and remapped indices and report zero further omissions");
+
+    ModelRequest two;
+    two.messages.push_back({MessageRole::user,"Read the current source."});
+    append_read(two,"first-read");
+    append_read(two,"last-read");
+    const auto unchanged=[&require](ModelRequest request,const char* message,std::vector<std::size_t> protected_indices={}){
+        const auto original=encode_agent_model_request(request);
+        const auto original_pins=protected_indices;
+        std::size_t omissions=5;
+        require(!bound_historical_file_reads(request,&protected_indices,&omissions)&&omissions==0&&encode_agent_model_request(request)==original&&
+                protected_indices==original_pins,message);
+    };
+    unchanged(two,"A protected read assistant must keep its full pair",{1});
+    unchanged(two,"A protected read result must keep its full pair",{4});
+
+    auto ranged=two;
+    auto range_arguments=arguments;
+    range_arguments["offset"]=1;
+    range_arguments["limit"]=40;
+    ranged.messages[1].tool_calls.front().arguments_json=ranged.messages[3].tool_calls.front().arguments_json=range_arguments.dump();
+    unchanged(ranged,"A read with explicit range arguments must not be folded into a full read");
+    auto paginated=two;
+    auto page=observation;
+    page.update(Json{{"offset",1},{"lines_read",40},{"next_offset",41},{"has_more",true},{"truncated",true}});
+    paginated.messages[2].content=paginated.messages[4].content=page.dump();
+    unchanged(paginated,"Offset and pagination metadata must preserve both read results");
+
+    auto changed_args=two;
+    changed_args.messages[3].tool_calls.front().arguments_json+=' ';
+    unchanged(changed_args,"Differently encoded arguments cannot be merged");
+    auto changed_result=two;
+    changed_result.messages[4].content+=' ';
+    unchanged(changed_result,"Differently encoded result bytes cannot be merged");
+    for(const auto& [field,value]:std::array<std::pair<const char*,Json>,3>{{
+        {"workspace_id",other_folder},{"folder_id",other_folder},{"workspace_revision",2}}}){
+        auto scoped=two;
+        auto different=observation;
+        different[field]=value;
+        scoped.messages[4].content=different.dump();
+        if(std::string_view(field)=="folder_id"){
+            auto other_arguments=arguments;
+            other_arguments["folder_id"]=value;
+            scoped.messages[3].tool_calls.front().arguments_json=other_arguments.dump();
+        }
+        unchanged(scoped,"Changing native workspace, folder or revision must preserve both exact observations");
+    }
+
+    auto other_read=two;
+    other_read.messages[3].tool_calls.front().name="mcp_read_file";
+    unchanged(other_read,"An unrelated remote read must not merge with the native read");
+    auto separator=two;
+    separator.messages.insert(separator.messages.begin()+3,{MessageRole::assistant,"An independent message breaks adjacency."});
+    unchanged(separator,"An unrelated message must break the repeated read group");
+    auto opaque=two;
+    opaque.messages[1].provider_items_json=R"([{"opaque":"provider continuation"}])";
+    unchanged(opaque,"Provider-specific assistant data must keep its exact pair");
+    opaque=two;
+    opaque.messages[4].provider_items_json=R"([{"opaque":"provider result"}])";
+    unchanged(opaque,"Provider-specific result data must keep its exact pair");
+    auto unmatched=two;
+    unmatched.messages[4].tool_call_id="another-call";
+    unchanged(unmatched,"Unmatched read results cannot be merged");
+
+    auto historical=two;
+    historical.messages.push_back({MessageRole::user,"Start a new turn."});
+    unchanged(historical,"Reads before the latest user prompt must keep the existing historical projection behavior");
+    auto separate_turns=two;
+    separate_turns.messages.insert(separate_turns.messages.begin()+3,{MessageRole::user,"Continue in a separate user turn."});
+    unchanged(separate_turns,"Identical read pairs cannot merge across user turns");
+    auto canonical=two;
+    canonical.canonical_window=parse_responses_canonical_window(R"([{"id":"cmp_read_fixture","type":"compaction","encrypted_content":"fixture"}])");
+    unchanged(canonical,"A canonical provider window must bypass repeated read projection",{0});
+}
+}
+
 void contract(){
+    repeated_file_read_projection_contract();
     using namespace agentflow;using Json=nlohmann::json;
     const auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
     const auto append=[](ModelRequest& request,const std::string& name,const std::string& id,const Json& result){
