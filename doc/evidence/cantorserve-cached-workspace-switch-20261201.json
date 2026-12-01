@@ -1,0 +1,156 @@
+{
+  "date": "2026-12-01",
+  "sourceRevision": "39c6faa2bc4e679a2a5853e864ab18b9b85bf79e",
+  "precedingCppSetup": "doc/evidence/cantorserve-cpp-planning-single-folder-schema-20261201.json",
+  "nativeChange": {
+    "observed": "The existing browser session returned Native view observation unavailable twice when switching from Python to the cached C++ destination. The C++ profile was independently ready.",
+    "cause": "Normal selection reused a destination connection tied to a retired owner. Current-session recovery only observed the source workspace.",
+    "fix": "Observe the verified replacement for a cached destination under the switch lock. Replace its connection and discard its retired cookies only after the source and destination selection operations succeed."
+  },
+  "qualification": {
+    "compiledSha256": "52e03435f9660e1fad4b83e3c0dff3a8769330ed0e48bd48065c37c8f38f88c0",
+    "unchangedBuildInputSets": {
+      "unchanged": true,
+      "filesBefore": 36901,
+      "filesAfter": 36901,
+      "differences": []
+    },
+    "red": {
+      "priorNativeRevision": "22dab73882c3d6ad04d65651465d15c09f71fb18",
+      "expectedSelection": 200,
+      "actualSelection": 503,
+      "exitCode": 1,
+      "inputs": {
+        "unchanged": true,
+        "filesBefore": 36900,
+        "filesAfter": 36900,
+        "differences": []
+      },
+      "log": ".agentflow/cpp-live-pair-1796146223942-browser-recovery-red.log"
+    },
+    "green": {
+      "exitCode": 0,
+      "inputs": {
+        "unchanged": true,
+        "filesBefore": 36900,
+        "filesAfter": 36900,
+        "differences": []
+      },
+      "activePeerReconnect": true,
+      "cachedDestinationReconnect": true,
+      "sourceRemainsUsableWhenDestinationUnavailable": true,
+      "retiredCookieCannotRead": true,
+      "exactHistory": true,
+      "newInference": 0,
+      "windows": [
+        {
+          "visibleOwnedWindowPids": [],
+          "consoleAllocated": false
+        }
+      ],
+      "log": ".agentflow/cpp-live-pair-1796146223942-browser-recovery-green.log"
+    }
+  },
+  "liveBrowser": {
+    "origin": "http://127.0.0.1:49395/ui/",
+    "sameTab": true,
+    "steps": [
+      "Restored Python after replacing the Vue-owned HTTP host",
+      "Selected C++ while its original owner was active",
+      "Returned to Python, leaving C++ cached",
+      "Replaced the C++ owner with Python still selected",
+      "Switched normally to C++ and restored the previous conversation"
+    ],
+    "sourceWorkspace": "xmind-polyglot-python-20261029",
+    "vueOwner": {
+      "old": 6872,
+      "oldBirth": "134406114273510768",
+      "current": 215596,
+      "birth": "134406205380165758"
+    },
+    "cppOwner": {
+      "old": 85100,
+      "oldBirth": "134406196833682587",
+      "current": 246940,
+      "birth": "134406206442755282"
+    },
+    "pythonOwner": {
+      "pid": 159668,
+      "birth": "134406182689952283"
+    },
+    "manifestSha256": "472894137e075cfdb91d944e50c6e50aee5576799cc32e90a99bd6e292dd3be6",
+    "stageFiles": 1710,
+    "managedVueFiles": 1710,
+    "managedCppFiles": 1710,
+    "firstVueAudit": {
+      "ended": true,
+      "nativeCommandExit": 0,
+      "wrapperExit": 1,
+      "correction": "The inherited audit still contained a previous runtime directory key. Independently verified the existing replacement with its exact PID, birth, workspace path and full 1710-file manifest.",
+      "repeatedHandoff": false
+    },
+    "renderedCpp": {
+      "exact": true,
+      "articles": 1,
+      "characters": 322,
+      "root": "5313e00dbd435d64155ac59abcce5dfb",
+      "model": "qwen3.8-27b-chat-32k",
+      "permissions": "Default"
+    },
+    "unchangedHistories": {
+      "vue": true,
+      "cpp": true,
+      "python": true
+    },
+    "capturedArchives": {
+      "vue": {
+        "before": ".agentflow/cpp-live-pair-1796146223942-vue-before-browser-update.json.gz",
+        "after": ".agentflow/cpp-live-pair-1796146223942-vue-after-cached-switch.json.gz",
+        "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e"
+      },
+      "cpp": {
+        "before": ".agentflow/cpp-live-pair-1796146223942-cpp-before-browser-update.json.gz",
+        "after": ".agentflow/cpp-live-pair-1796146223942-cpp-after-cached-switch.json.gz",
+        "sha256": "5e3a1eced314d36bbdb7fa6015486bd7e2c57df1928b8c2fd4fc2569e9b22ed5"
+      },
+      "python": {
+        "before": ".agentflow/cpp-live-pair-1796146223942-python-before-browser-update.json.gz",
+        "after": ".agentflow/cpp-live-pair-1796146223942-python-after-cached-switch.json.gz",
+        "sha256": "dae1e3e4e33db9a0bc1adfee1e9828a2bc09657691905fcbaa8072c827926b0e"
+      }
+    },
+    "restCallsOrEffectsAddedBySwitch": 0,
+    "cppStarterFiles": {
+      "files": 200,
+      "expected": 200,
+      "differences": []
+    }
+  },
+  "exactAlias": {
+    "console": "Native interactive C++ console using saved provider and conversation model selection",
+    "session": "9b8270cde42b7ab11a809a43c2848fe6",
+    "root": "5313e00dbd435d64155ac59abcce5dfb",
+    "provider": {
+      "model_id": "qwen3.8-27b-chat-32k",
+      "profile_id": "cantorserve",
+      "profile_revision": 5,
+      "provider": "openai-compatible",
+      "route_id": "openai.compatible",
+      "wire": "chat-completions"
+    },
+    "nodeSelector": null,
+    "prompt": "Implement all-your-base in this C++ benchmark using the exercise's original instructions and workspace README. Change only all-your-base/all_your_base.h and all-your-base/all_your_base.cpp. Use the registered CMake profile to run the complete original Catch suite. Report the actual build exit, test cases, and assertions.",
+    "requests": [
+      {
+        "seq": 976,
+        "request_id": "2404d207c69047e59d0ae29210f4d298",
+        "status": 503
+      }
+    ],
+    "terminal": "failed",
+    "reason": "provider_failure",
+    "originalTestCasesExecuted": 0,
+    "operations": 0,
+    "forwardedToExistingTroubleshootingChat": true
+  }
+}

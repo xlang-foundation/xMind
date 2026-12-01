@@ -210,3 +210,9 @@ With the same CantorServe 2B fallback, the corrected browser runtime sent recove
 ### Fresh single-folder planning sessions in the C++ benchmark
 
 The last C++ run repeated the exercise name in the workspace selector 13 times. Fresh single-folder planning sessions now present relative file paths to the model. The scripted REST and native ledger tests verified the smaller model schema, byte-exact saved tool authority, and the full schema when an existing plan resumes. The corrected C++ runtime restored all six earlier roots. All 200 fixture files and the Vue and Python archives stayed exact. [Native and C++ evidence](evidence/cantorserve-cpp-planning-single-folder-schema-20261201.json).
+
+### Live cached C++ workspace reconnect and exact-model attempt
+
+The previous browser build could not switch from Python to the cached C++ workspace after a backend replacement. The corrected build was qualified against the same failure and then verified in the original browser tab. All Vue, C++, and Python histories stayed exact, with zero model requests or command effects during the switch.
+
+The native C++ console requested `qwen3.8-27b-chat-32k` using the alias alone. CantorServe returned HTTP 503 before tool use. This provider attempt adds no coding score to the C++ benchmark. [Reconnect and exact request evidence](evidence/cantorserve-cached-workspace-switch-20261201.json).
