@@ -1,0 +1,177 @@
+{
+  "date": "2026-12-01",
+  "nativeRevision": "a923bc70ce6860f651166646fcc1592fb95e3f2e",
+  "workspace": "xmind-public-polyglot-cpp-20261201",
+  "session": "f189630058644102bc7767b8841b443c",
+  "root": "232495a145ed4a8ead28be50f5e85180",
+  "provider": {
+    "name": "CantorServe",
+    "transport": "configured REST",
+    "model": "qwen3.5-2b-code-32k",
+    "placement": "server selects the serving node from the model alias",
+    "httpResponses": [
+      {
+        "status": 200,
+        "id": "57f371a369df4a5aa89bdf609987f0d7"
+      },
+      {
+        "status": 200,
+        "id": "c38128d15e844bee902cc09d3c403554"
+      },
+      {
+        "status": 200,
+        "id": "496242f923b84f2197947f77053888ef"
+      },
+      {
+        "status": 200,
+        "id": "8fac375bed754bd8b18df9f4712ad096"
+      },
+      {
+        "status": 200,
+        "id": "c615d5cf27bd4eac9dfe60c795d44099"
+      },
+      {
+        "status": 200,
+        "id": "97983734fd4a4052b112dd10f89fc810"
+      },
+      {
+        "status": 200,
+        "id": "83de5b614fd1442190e3b4467997bc61"
+      },
+      {
+        "status": 200,
+        "id": "000c001a42f3402d9159a27b50d21b41"
+      },
+      {
+        "status": 200,
+        "id": "90347bc9f5544ad78e0b60dedd6ee54a"
+      },
+      {
+        "status": 200,
+        "id": "1a24a0c7e7b64fa08ac8c03fea1ee1c5"
+      },
+      {
+        "status": 200,
+        "id": "05821c92ec20498b8e7355eb2c1f72ea"
+      },
+      {
+        "status": 200,
+        "id": "5aa3f251388a4663af5e4c8732aa1ace"
+      },
+      {
+        "status": 200,
+        "id": "1e6e3bab8f5945558a627fecdcdf408b"
+      },
+      {
+        "status": 200,
+        "id": "474d9af7e62544b69a46bebbba7bcff2"
+      },
+      {
+        "status": 200,
+        "id": "2558ae59ce964e37a8acf55a36a1c6a5"
+      }
+    ],
+    "firstBodyFrames": 15,
+    "reportedUsage": {
+      "frames": 14,
+      "input": 132977,
+      "output": 601,
+      "total": 133578
+    }
+  },
+  "run": {
+    "state": "failed",
+    "reason": "deadline",
+    "activeMs": 600003,
+    "remainingMs": 0,
+    "modelAdmissions": 15,
+    "fileReadFeedbackAdmissions": 0,
+    "storedToolRequests": 14,
+    "realReadDispatches": 2,
+    "successfulTools": [
+      "list_files",
+      "read_repository_instructions"
+    ],
+    "operations": 0,
+    "originalTests": 0,
+    "workerRetired": true,
+    "exactWorkerProcessPresent": false
+  },
+  "failure": {
+    "tool": "list_files",
+    "arguments": {
+      "folder_id": "all-your-base",
+      "path": "."
+    },
+    "sameRejectedCalls": 12,
+    "code": "access_denied",
+    "message": "Workspace policy denied this operation",
+    "toolStarts": [
+      474,
+      493,
+      512,
+      531,
+      550,
+      569,
+      588,
+      607,
+      626,
+      645,
+      664,
+      683
+    ],
+    "toolFailures": [
+      477,
+      496,
+      515,
+      534,
+      553,
+      572,
+      591,
+      610,
+      629,
+      648,
+      667,
+      686
+    ],
+    "allRejectedBeforeFileDispatch": true
+  },
+  "browser": {
+    "sameTab": true,
+    "selectedFailureRestored": true,
+    "modelAndPermissionExact": true,
+    "defaultReloadUsesLatestPage": true,
+    "olderPagesLoaded": 1,
+    "fullRenderedHistoryExact": true,
+    "fullRenderedHistoryCharacters": 1717,
+    "fullRenderedHistoryArticles": 69
+  },
+  "preservation": {
+    "earlierCppRootsExact": true,
+    "totalSettledCpp": 5,
+    "otherVueRootsPreviousVerified": 71,
+    "rootReplays": 0,
+    "recordsExactBeforeAndAfterReload": true,
+    "archive": ".agentflow/read-loop-1796138096971-cpp-live-reload.json.gz",
+    "archiveSha256": "5b96fc05c7a137debb1960de937209760bb3b93c48e2fa986f27cb8a5143e36f",
+    "fixtureFiles": {
+      "cpp": {
+        "files": 200,
+        "expected": 200,
+        "differences": []
+      },
+      "python": {
+        "files": 126,
+        "expected": 126,
+        "differences": []
+      },
+      "vue": {
+        "files": 707,
+        "expected": 707,
+        "differences": []
+      }
+    },
+    "visibleOwnedWindows": []
+  },
+  "precedingNativeValidation": "doc/evidence/cantorserve-read-feedback-20261201.json"
+}

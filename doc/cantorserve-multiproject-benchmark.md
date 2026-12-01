@@ -159,3 +159,9 @@ A fourth C++ turn in the same conversation requested `qwen3.8-27b-chat-32k` thro
 ## Feedback after repeated complete reads
 
 The native worker now attaches feedback after the third consecutive identical complete read. A scripted model took a different read and finished while the raw results stayed exact. The same C++ benchmark browser restored all four prior runs after the qualified owner handoff. This checkpoint establishes the native and REST request behavior. [Focused validation](evidence/cantorserve-read-feedback-20261201.json).
+
+### Live 2B follow-up in the same C++ conversation
+
+The previously approved `qwen3.5-2b-code-32k` fallback received 15 HTTP 200 responses and supplied 133,578 tokens across 14 usage frames. It first listed the workspace and read the requested exercise guidance. It then called `list_files` 12 times with the exercise directory name in `folder_id`. xMind rejected each call before filesystem dispatch. The run reached the 600-second deadline with zero edits, commands, and original tests. The repeated successful-file-read feedback did not trigger.
+
+Reload restored the failed root and its selections. Loading the older page restored the exact 1,717-character transcript. All five C++ runs and the three fixture inventories matched the expected records and files. [Live REST and tool receipts](evidence/cantorserve-cpp-folder-selector-loop-20261201.json).
