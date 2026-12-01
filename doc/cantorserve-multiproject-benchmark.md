@@ -290,3 +290,14 @@ A two-turn native REST replay measured the post-read model messages at 5,753 byt
 The new native runtime restored all 17 prior C++ runs. A fresh Bank Account turn through the xMind browser used the authorized 2B model and timed out after 62.829 seconds, before an HTTP status, streamed output, or tool call. The live run did not reach the post-read projection measured in the scripted REST test.
 
 Both independent original Catch builds stopped at compilation, with zero cases and zero assertions. All 200 project files matched their baseline hashes. The hidden replacement tab restored all 83 entries after reload and sequential history paging. C++ archives matched byte for byte before and after reload, and the earlier Vue and Python records also matched. [Live attempt and preservation evidence](evidence/cantorserve-live-cpp-recovered-edit-history-20261201.json).
+
+### Python Connect implementation and follow-up
+
+The existing standalone Python profile was upgraded to Native 4fbed9b4 with the same xlang3 SDK. All six earlier runs matched their saved archives. The exact CantorServe 27B alias returned HTTP 503 before any tool call. With the authorized 2B fallback, the first turn made one approved edit to `connect/connect.py`, spent the full run budget, and ran no tests. The next turn proposed pytest with a duplicated exercise path. The controller declined that command. A later request timed out before a corrected test or edit.
+
+| Independent original suite | Starter or retained baseline | After implementation | After follow-up |
+| --- | --- | --- | --- |
+| Connect | 0/10 | 2/10 | 2/10 |
+| Dominoes | 7/13 | 7/13 | 7/13 |
+
+Both suites exited 1 after each turn. The complete 126-file set differed only at the approved Connect source. Reload restored all 27 conversation entries. The Python, Vue, and C++ records matched their captured archives. [Two-turn Python evidence](evidence/cantorserve-python-connect-two-turn-20261201.json).
