@@ -177,7 +177,26 @@
       "modelsJson": true
     },
     "serviceTraceRequested": true,
-    "qualification": "Live history projection recorded in Python, including source and projection digests. Exact pair omission counts verified by the native model values regression. Neither live attempt reached validation."
+    "qualification": "Live history projection recorded in Python, including source and projection digests. Exact pair omission counts verified by the native model values regression. Neither live attempt reached validation.",
+    "serverObservation": {
+      "sourceChat": "Check Cantor nodes with model",
+      "thread": "01a211b0-f3d3-7372-9576-61619c80db3f",
+      "turn": "01a231bb-b021-7921-a466-d4204059b4f4",
+      "status": "Trace in progress",
+      "python": {
+        "requestId": "97ed880d9ab74da5b625685356d01d7c",
+        "nativeToolCalls": 1,
+        "streamDeliverySeconds": 172.49
+      },
+      "cpp": {
+        "attempt": "f2afbaa2c74f550504198a9c9b10f323",
+        "nativeToolCalls": 1,
+        "prefillSeconds": 4.63,
+        "streamDeliverySeconds": 51.41,
+        "nativeTotalSeconds": 61.29
+      },
+      "observedStages": "Server native completion and delivery durations; xMind accepted request ID and status for the Python request. xMind persisted a deadline before tool delivery on both."
+    }
   },
   "preservation": {
     "sessions": 32,
