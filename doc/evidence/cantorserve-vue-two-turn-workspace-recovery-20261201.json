@@ -1,0 +1,689 @@
+{
+  "date": "2026-12-01",
+  "nativeCheckpoint": "2e0ab137ca7cfcea78a32481bb8c083210b552ca",
+  "nativeEvidence": "doc/evidence/cantorserve-powershell-preapproval-20261201.json",
+  "workspace": {
+    "project": "Existing local Vue core checkout",
+    "revision": "50aaa3c75d4caed0a73b85e870ed907a76f9ec44",
+    "sourceFiles": 707,
+    "dependencyHashes": 16875,
+    "directoryBindings": 5085,
+    "sourceDelta": [],
+    "dependenciesExact": true
+  },
+  "interface": "Actual windowless xMind native interactive console with the existing managed development profile. CantorServe REST chat-completions with exact alias and default service placement.",
+  "routing": {
+    "qwenAttempt": {
+      "runId": "b546f9c77dbcc4a0eb3df3975797b066",
+      "session": "76a4de1f0094f060dcfebd2ea1edfc1b",
+      "providerContext": {
+        "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile_id": "cantorserve",
+        "profile_revision": 25,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "exit": 1,
+      "terminal": {
+        "sequence": 10475,
+        "kind": "run.failed",
+        "data": {
+          "generation": "44267209200450d0e571c064644a4884",
+          "reason": "deadline"
+        }
+      },
+      "activeElapsedMs": 64362,
+      "requestTimeouts": [
+        {
+          "sequence": 10471,
+          "kind": "worker.model.request_timeout",
+          "data": {
+            "attempt_id": "5f5b4a7a6133687a5a6bcd1af29100fd",
+            "generation": "44267209200450d0e571c064644a4884",
+            "phase": "response_headers",
+            "source": "native_operation"
+          }
+        }
+      ],
+      "httpReceipts": [],
+      "firstResponseBodies": 0,
+      "suppliedUsage": null,
+      "toolCalls": [],
+      "failedTools": [],
+      "operationReviews": [],
+      "prompt": "Run the Vue reactivity unit tests in this workspace (pnpm exec vitest run --project unit packages/reactivity) and report the actual passed and skipped totals.",
+      "agent": "coding.compact",
+      "requestedNode": null,
+      "serviceCoordination": {
+        "task": "Check Cantor nodes with model",
+        "threadId": "01a211b0-f3d3-7372-9576-61619c80db3f",
+        "exactTraceRequested": true,
+        "currentAttemptServiceCorrelationConfirmed": false
+      }
+    }
+  },
+  "fallback": {
+    "model": "qwen3.5-2b-code-32k",
+    "sameConversation": true,
+    "agent": "default native coding",
+    "first": {
+      "runId": "7164ddae0a51587b487d78ab43939922",
+      "session": "eb5587f73c0b3afecd7b58417dc99ba8",
+      "providerContext": {
+        "model_id": "qwen3.5-2b-code-32k",
+        "profile_id": "cantorserve",
+        "profile_revision": 25,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "exit": 1,
+      "terminal": {
+        "sequence": 10927,
+        "kind": "run.failed",
+        "data": {
+          "generation": "006063b74a6055b32a91fa56b2bb3a1b",
+          "reason": "deadline"
+        }
+      },
+      "activeElapsedMs": 600002,
+      "requestTimeouts": [],
+      "httpReceipts": [
+        {
+          "event": 10486,
+          "status": 200,
+          "requestId": "29ed301b5067419e817b918cb64f5961"
+        },
+        {
+          "event": 10543,
+          "status": 200,
+          "requestId": "17464eb56414416eb135276e1bbdcdb3"
+        },
+        {
+          "event": 10571,
+          "status": 200,
+          "requestId": "eb1628546abe4e979cecc98b58d011fa"
+        },
+        {
+          "event": 10589,
+          "status": 200,
+          "requestId": "5d41ccef99564a26a258062cb577538d"
+        },
+        {
+          "event": 10607,
+          "status": 200,
+          "requestId": "1599717bbadd4c768874f791589ae224"
+        },
+        {
+          "event": 10638,
+          "status": 200,
+          "requestId": "0e36515e4f76438b80d8758729fbf27a"
+        },
+        {
+          "event": 10688,
+          "status": 200,
+          "requestId": "53cacebbf3914d16baade15bb78d76e8"
+        },
+        {
+          "event": 10724,
+          "status": 200,
+          "requestId": "9579fd75c94e45cebf90949f336d3ba1"
+        },
+        {
+          "event": 10807,
+          "status": 200,
+          "requestId": "acb5b74f620f4651adf31137eefc1d75"
+        },
+        {
+          "event": 10826,
+          "status": 200,
+          "requestId": "132bd97e61614ac9a1d03e429c010e47"
+        },
+        {
+          "event": 10845,
+          "status": 200,
+          "requestId": "aa2c2507827749c689033c440b703910"
+        },
+        {
+          "event": 10864,
+          "status": 200,
+          "requestId": "bb2e8642579840ffadba523bc2262050"
+        },
+        {
+          "event": 10883,
+          "status": 200,
+          "requestId": "bce635dd711448e692ebc0d74f42c75d"
+        },
+        {
+          "event": 10902,
+          "status": 200,
+          "requestId": "f378162d365643f68c2b9c585178e3d6"
+        },
+        {
+          "event": 10921,
+          "status": 200,
+          "requestId": "f1280773a2034639b6f0e63351c55ca9"
+        }
+      ],
+      "firstResponseBodies": 15,
+      "suppliedUsage": {
+        "receipts": 14,
+        "input": 127208,
+        "output": 1527,
+        "total": 128735
+      },
+      "toolCalls": [
+        {
+          "event": 10533,
+          "name": "list_files",
+          "folderId": "windows-local-file-v1:746a389f6a386052:00000000000000006c692e0000000000",
+          "path": "packages/reactivity",
+          "callId": "call_745963403b944ad4bc214fd6fb960b60"
+        },
+        {
+          "event": 10560,
+          "name": "list_files",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity",
+          "callId": "call_9815fa1237f245f9b98e6b0da8a39e14"
+        },
+        {
+          "event": 10579,
+          "name": "list_files",
+          "folderId": "windows-local-file-v1:746a389f6a386052:00000000000000006c692e0000000000",
+          "path": "packages/reactivity/src",
+          "callId": "call_1fddfa3e5b0a47f5a6393ecdc4c41bb0"
+        },
+        {
+          "event": 10597,
+          "name": "list_files",
+          "folderId": "windows-local-file-v1:746a389f6a386052:00000000000000006c692e0000000000",
+          "path": "packages/reactivity/src",
+          "callId": "call_53c92eb5237840a09473afd7d5628737"
+        },
+        {
+          "event": 10627,
+          "name": "list_files",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity/src",
+          "callId": "call_9b2af0ac3efd49ef9f3a5f572bc11d66"
+        },
+        {
+          "event": 10677,
+          "name": "read_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity/src/toValueOr.ts",
+          "callId": "call_c0fe01b7f782440c8ff27a1969c45869"
+        },
+        {
+          "event": 10713,
+          "name": "read_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity/src/index.ts",
+          "callId": "call_1dca1bfdd9ce496e9773917e2f62051a"
+        },
+        {
+          "event": 10796,
+          "name": "read_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity/src/toValue.ts",
+          "callId": "call_3c15a94ae9a14e9fa86dd24444799e9d"
+        },
+        {
+          "event": 10815,
+          "name": "read_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity/src/toValue.ts",
+          "callId": "call_4c9bee33d26046cdaa834a5f214811d4"
+        },
+        {
+          "event": 10834,
+          "name": "read_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity/src/toValue.ts",
+          "callId": "call_799d4e20856342d48f4f2cd19e0e7813"
+        },
+        {
+          "event": 10853,
+          "name": "read_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity/src/toValue.ts",
+          "callId": "call_1ce8a026ab5e4885a112cff223cd0d69"
+        },
+        {
+          "event": 10872,
+          "name": "read_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity/src/toValue.ts",
+          "callId": "call_49c6cdb6734f40ef9f7f69c209c795d1"
+        },
+        {
+          "event": 10891,
+          "name": "read_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity/src/toValue.ts",
+          "callId": "call_ab50eac093a844339e1c85379b89c3c2"
+        },
+        {
+          "event": 10910,
+          "name": "read_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity/src/toValue.ts",
+          "callId": "call_a0bb840a5ca34ec99b0fd3dd1b05ab63"
+        }
+      ],
+      "failedTools": [
+        {
+          "event": 10536,
+          "name": "list_files",
+          "code": "file_error",
+          "callId": "call_745963403b944ad4bc214fd6fb960b60"
+        },
+        {
+          "event": 10582,
+          "name": "list_files",
+          "code": "file_error",
+          "callId": "call_1fddfa3e5b0a47f5a6393ecdc4c41bb0"
+        },
+        {
+          "event": 10600,
+          "name": "list_files",
+          "code": "file_error",
+          "callId": "call_53c92eb5237840a09473afd7d5628737"
+        },
+        {
+          "event": 10800,
+          "name": "read_file",
+          "code": "file_error",
+          "callId": "call_3c15a94ae9a14e9fa86dd24444799e9d"
+        },
+        {
+          "event": 10819,
+          "name": "read_file",
+          "code": "file_error",
+          "callId": "call_4c9bee33d26046cdaa834a5f214811d4"
+        },
+        {
+          "event": 10838,
+          "name": "read_file",
+          "code": "file_error",
+          "callId": "call_799d4e20856342d48f4f2cd19e0e7813"
+        },
+        {
+          "event": 10857,
+          "name": "read_file",
+          "code": "file_error",
+          "callId": "call_1ce8a026ab5e4885a112cff223cd0d69"
+        },
+        {
+          "event": 10876,
+          "name": "read_file",
+          "code": "file_error",
+          "callId": "call_49c6cdb6734f40ef9f7f69c209c795d1"
+        },
+        {
+          "event": 10895,
+          "name": "read_file",
+          "code": "file_error",
+          "callId": "call_ab50eac093a844339e1c85379b89c3c2"
+        },
+        {
+          "event": 10914,
+          "name": "read_file",
+          "code": "file_error",
+          "callId": "call_a0bb840a5ca34ec99b0fd3dd1b05ab63"
+        }
+      ],
+      "operationReviews": [],
+      "prompt": "Add and export a public Vue reactivity helper toValueOrElse(input, fallbackFactory). Put the implementation in packages/reactivity/src/toValueOrElse.ts and export it from packages/reactivity/src/index.ts. Resolve the input once with the same semantics as toValue. Call fallbackFactory exactly once only when the resolved value is null or undefined. Preserve other values, including false, zero and the empty string. In this turn change only those two source files. I will ask for tests separately.",
+      "repeatedExactReadOfUnlistedToValueTs": 7
+    },
+    "followUp": {
+      "runId": "76dc91b5bcb8f20c68bd9045b0141c28",
+      "session": "eb5587f73c0b3afecd7b58417dc99ba8",
+      "providerContext": {
+        "model_id": "qwen3.5-2b-code-32k",
+        "profile_id": "cantorserve",
+        "profile_revision": 25,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "exit": 1,
+      "terminal": {
+        "sequence": 11324,
+        "kind": "run.failed",
+        "data": {
+          "generation": "bde2b65a0224dcfd5e204d444cc5400d",
+          "reason": "deadline"
+        }
+      },
+      "activeElapsedMs": 600002,
+      "requestTimeouts": [],
+      "httpReceipts": [
+        {
+          "event": 10938,
+          "status": 200,
+          "requestId": "d2fdf38d1f5b490f92c29b8d82c3bcc7"
+        },
+        {
+          "event": 10999,
+          "status": 200,
+          "requestId": "3d8d7bd33d324245893baa67300896ca"
+        },
+        {
+          "event": 11051,
+          "status": 200,
+          "requestId": "3ccdef8f768040cda0e64d2573bd9cf3"
+        },
+        {
+          "event": 11151,
+          "status": 200,
+          "requestId": "9cd11e5e51004dd981d327bfd139de62"
+        },
+        {
+          "event": 11180,
+          "status": 200,
+          "requestId": "727838f813c0443689999ac8f3d2349d"
+        },
+        {
+          "event": 11219,
+          "status": 200,
+          "requestId": "5c8bb934470644adbebaf7d117f24579"
+        },
+        {
+          "event": 11252,
+          "status": 200,
+          "requestId": "acd0ca94f64f4befa67281b974e872c0"
+        },
+        {
+          "event": 11285,
+          "status": 200,
+          "requestId": "129f2240a06444a2a5b35e929be42c52"
+        },
+        {
+          "event": 11318,
+          "status": 200,
+          "requestId": "98319bcbc69b4302a4ff4f6fb29dfaf7"
+        }
+      ],
+      "firstResponseBodies": 9,
+      "suppliedUsage": {
+        "receipts": 8,
+        "input": 102565,
+        "output": 2611,
+        "total": 105176
+      },
+      "toolCalls": [
+        {
+          "event": 10988,
+          "name": "list_files",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity/__tests__",
+          "callId": "call_b5c84ddbe6484865919b4d76d68897dd"
+        },
+        {
+          "event": 11040,
+          "name": "read_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": "packages/reactivity/__tests__/toValueOr.spec.ts",
+          "callId": "call_479cb19a989343018eadf4a6d9dd048d"
+        },
+        {
+          "event": 11140,
+          "name": "edit_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": null,
+          "callId": "call_d468412a04d84c92ab7d8fd736920fb1"
+        },
+        {
+          "event": 11169,
+          "name": "edit_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": null,
+          "callId": "call_d2007621355b4b0ca286447ff794004f"
+        },
+        {
+          "event": 11208,
+          "name": "edit_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": null,
+          "callId": "call_55f9f6ea035f448b9cf64c8cc8b42dfa"
+        },
+        {
+          "event": 11241,
+          "name": "edit_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": null,
+          "callId": "call_5faa9702293b4c96aa1a48b8f3839b8d"
+        },
+        {
+          "event": 11274,
+          "name": "edit_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": null,
+          "callId": "call_f076636f880d4fdd90bd7b8979bbaa94"
+        },
+        {
+          "event": 11307,
+          "name": "edit_file",
+          "folderId": "windows-local-file-v1:746a389f6a386052:000000000000000086072d0000000000",
+          "path": null,
+          "callId": "call_77539832f99441ce82a1d2a4c933600a"
+        }
+      ],
+      "failedTools": [
+        {
+          "event": 11144,
+          "name": "edit_file",
+          "code": "invalid_tool_arguments",
+          "callId": "call_d468412a04d84c92ab7d8fd736920fb1"
+        },
+        {
+          "event": 11173,
+          "name": "edit_file",
+          "code": "invalid_tool_arguments",
+          "callId": "call_d2007621355b4b0ca286447ff794004f"
+        },
+        {
+          "event": 11212,
+          "name": "edit_file",
+          "code": "invalid_tool_arguments",
+          "callId": "call_55f9f6ea035f448b9cf64c8cc8b42dfa"
+        },
+        {
+          "event": 11245,
+          "name": "edit_file",
+          "code": "invalid_tool_arguments",
+          "callId": "call_5faa9702293b4c96aa1a48b8f3839b8d"
+        },
+        {
+          "event": 11278,
+          "name": "edit_file",
+          "code": "invalid_tool_arguments",
+          "callId": "call_f076636f880d4fdd90bd7b8979bbaa94"
+        },
+        {
+          "event": 11311,
+          "name": "edit_file",
+          "code": "invalid_tool_arguments",
+          "callId": "call_77539832f99441ce82a1d2a4c933600a"
+        }
+      ],
+      "operationReviews": [],
+      "prompt": "Add regression tests for toValueOrElse from the previous turn in packages/reactivity/__tests__/toValueOrElse.spec.ts. If the implementation is incomplete, finish it within the two source files from my previous request. Cover passthrough and lazy fallback, including call counts. Run pnpm exec vitest run --project unit packages/reactivity and report the actual exit, passed, skipped and failed counts.",
+      "editFileCallsMissingPath": 6
+    },
+    "combined": {
+      "http200": 24,
+      "usageReceipts": 22,
+      "providerSuppliedInput": 229773,
+      "providerSuppliedOutput": 4138,
+      "providerSuppliedTotal": 233911
+    },
+    "implementationApplied": false,
+    "projectTestsInvokedByModel": 0
+  },
+  "independentGrade": {
+    "command": "node --experimental-test-isolation=none node_modules/vitest/vitest.mjs run --project unit packages/reactivity",
+    "before": {
+      "passedFiles": 17,
+      "skippedFiles": 1,
+      "testFiles": 18,
+      "passed": 465,
+      "skipped": 4,
+      "tests": 469,
+      "failed": 0
+    },
+    "after": {
+      "passedFiles": 17,
+      "skippedFiles": 1,
+      "testFiles": 18,
+      "passed": 465,
+      "skipped": 4,
+      "tests": 469,
+      "failed": 0
+    },
+    "baselineOnly": true,
+    "windowObservation": {
+      "before": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 1,
+        "parentConsoleAllocated": false
+      },
+      "after": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 1,
+        "parentConsoleAllocated": false
+      }
+    }
+  },
+  "preservation": {
+    "priorSessions": 37,
+    "priorRoots": 74,
+    "priorHistoryRunsEventsAndOperationsExact": true,
+    "finalSessions": 39,
+    "finalRoots": 77,
+    "exactNewRoots": [
+      "7164ddae0a51587b487d78ab43939922",
+      "76dc91b5bcb8f20c68bd9045b0141c28",
+      "b546f9c77dbcc4a0eb3df3975797b066"
+    ],
+    "newRootOperationCounts": {
+      "7164ddae0a51587b487d78ab43939922": 0,
+      "76dc91b5bcb8f20c68bd9045b0141c28": 0,
+      "b546f9c77dbcc4a0eb3df3975797b066": 0
+    },
+    "profileMetadataBytewiseJsonExact": true,
+    "settledRootsReplayed": 0
+  },
+  "runtime": {
+    "candidateCommit": "2e0ab137ca7cfcea78a32481bb8c083210b552ca",
+    "candidateBinary": "e80a5686cae09d297a768d17d764075d20853629fb5edc98310a1175694b6f34",
+    "manifestSha256": "d5d84c5b8cdc06072db2a556c238dcb0a9d56fe727c89301488009ef2ad02773",
+    "previousManifestSha256": "648343f489e060ed5b210030656caa370d1bcd12b347561bee4497a505ceebb3",
+    "pairedDll": "3512b92432bd0a3df9d1bd8ab77002f080b35709537faff8cd955d27ecd64233",
+    "count": 1710,
+    "previousVueOwner": {
+      "pid": 215596,
+      "birth": "134406205380165758",
+      "runtime": "runtime-25b8ff8f185e696c27df70b9a230a13c1e09341d92afd2420dd28aade8106071"
+    },
+    "currentVueOwner": {
+      "pid": 276932,
+      "image": "\\\\?\\D:\\CantorAI2026\\xMind\\.agentflow\\local-build-20261125-profiles\\3b1a0606d86721b1fde18fc5ef003fc3b88bf6930c7199429cac593771f48c92\\runtime-5ccb8f855e2fcbfceaf666ed690c140ef67f0dd463a8fdc931d01bd4afe8f758\\xmind.exe",
+      "birth": "134406405743001012"
+    },
+    "managedManifestExact": true,
+    "cooperativeHandoffProtectedCxxAndPythonOwners": true,
+    "windowObservers": {
+      "qwen": {
+        "samples": 124,
+        "visibleOwnedWindowPids": []
+      },
+      "fallback": {
+        "samples": 1270,
+        "visibleOwnedWindowPids": []
+      }
+    },
+    "consoleTerminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-01T23:39:24.9029405Z"
+    }
+  },
+  "existingOtherProjectReceipts": {
+    "python": "doc/evidence/cantorserve-python-connect-two-turn-20261201.json",
+    "cpp": "doc/evidence/cantorserve-live-cpp-catch-pair-20261201.json"
+  },
+  "matchedAgentComparisonPerformed": false,
+  "records": [
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-console-stdout.ndjson",
+      "sha256": "9a6e0e87c2fd9f365eccbc82bb2588da7594802700d0bf40e306b9c4aaee8691"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-console-stderr.log",
+      "sha256": "466c9a05618dec880c57c96f03d0178a315d5ed9eaf3e58e57deed71625c5cf8"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-before.json.gz",
+      "sha256": "deefe11e8b56b52b2d82a0760419072ddb113cd7b14d7dfbf206ba86990ceb77"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-handoff-preserved.json.gz",
+      "sha256": "deefe11e8b56b52b2d82a0760419072ddb113cd7b14d7dfbf206ba86990ceb77"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-final.json.gz",
+      "sha256": "45d53097e6f42a7b5bcb95bfcc9c638ba63c0da02e729ee8f3209137b4b9256f"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-initial-source.json",
+      "sha256": "6b514bbd6533a6f013a719c7a7a0062ceb3f9030b68008422e5ca95c4309577a"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-verified-source.json",
+      "sha256": "6b514bbd6533a6f013a719c7a7a0062ceb3f9030b68008422e5ca95c4309577a"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-initial-dependencies.json.gz",
+      "sha256": "9f5e4fafac212a5067772b296a6413613a213015b2eaf8b7015fd62ef978153b"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-final-dependencies.json.gz",
+      "sha256": "9f5e4fafac212a5067772b296a6413613a213015b2eaf8b7015fd62ef978153b"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-baseline-reactivity-vitest.log",
+      "sha256": "64440eb6ed8e58ac3813388b68c1c5e91fb5178ffd337fd36c770057e7b7b47b"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-final-reactivity-vitest.log",
+      "sha256": "b10689eefaf6dcafc453bb68152450a2b4b935c1bcf569214d12df1cf8e9e4d6"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-qwen-observed-windows.json",
+      "sha256": "02f2318d85c80f13dba5d334b2107be86a32be9a152ba2668af6f0c33f066784"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-fallback-observed-windows.json",
+      "sha256": "b6a6464f57b855e8f66a6893a244d6a831c6c18b8d91f1f40e31bbbd70dd4227"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-handoff-processes.json",
+      "sha256": "e99c9f57ec1866a2f1ca90236b7887d9e4003996a6c30a5aa7f3430c21508e8b"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-verified-stage.json",
+      "sha256": "600498e34b66f2bac5f82d5c30e3c4dc68bc061af9924edd744c2947d93b17f8"
+    },
+    {
+      "path": ".agentflow/cantor-vue-powershell-guard-1796166810096-profile-backup-verification.json",
+      "sha256": "63fe4b014ce50c756de169859b444356a0ac349f206a55a44bd1d7b8da80f3d7"
+    }
+  ]
+}
