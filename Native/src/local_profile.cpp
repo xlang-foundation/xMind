@@ -862,7 +862,10 @@ std::vector<LocalWorkspaceProfile> list_local_workspace_profiles(const std::stri
     return result;
 }
 LocalProfileConnection connect_local_profile(const LocalProfileOptions &options) {
-    if(options.agent_execution&&*options.agent_execution!="thread"&&*options.agent_execution!="process-read"&&*options.agent_execution!="process-code")throw std::invalid_argument("Agent execution must be thread, process-read or process-code");
+    const auto valid_execution=[](const std::string& mode){
+        return mode=="thread"||mode=="process-read"||mode=="process-code";
+    };
+    if(options.agent_execution&&!valid_execution(*options.agent_execution))throw std::invalid_argument("Agent execution must be thread, process-read or process-code");
     const auto requested_mcp_path=options.mcp_config.empty()?std::string{}:text(absolute(options.mcp_config));
     std::string requested_mcp_digest,requested_mcp_document;
     if(!options.mcp_config.empty()){
@@ -1100,7 +1103,12 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
         for (const auto &item : fs::directory_iterator(store.directory))
             require(item.path().filename() == L"startup.lock",
                     "Profile record is missing but storage is not empty; operator recovery is required");
-        if((options.agent_execution==std::optional<std::string>{"process-code"}&&!options.approved_edits.value_or(true))||(options.agent_execution==std::optional<std::string>{"process-read"}&&options.approved_edits.value_or(true)))throw std::invalid_argument("Process execution mode differs from workspace edit policy");
+        const auto& initial=options.new_profile_execution;
+        const auto execution=options.agent_execution.value_or(initial?initial->agent_execution:"thread");
+        const bool approved_edits=options.approved_edits.value_or(initial?initial->approved_edits:true);
+        if(!valid_execution(execution))throw std::invalid_argument("Agent execution must be thread, process-read or process-code");
+        if((execution=="process-code"&&!approved_edits)||(execution=="process-read"&&approved_edits))
+            throw std::invalid_argument("Process execution mode differs from workspace edit policy");
         const auto source = absolute(loaded_root());
         const auto raw = file_bytes(source / L"native-runtime-manifest.json", 4 * 1024 * 1024),
                    digest = context_digest(raw);
@@ -1119,8 +1127,8 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
             {"pid", static_cast<std::uint32_t>(0)},
             {"birth", ""},
             {"port", 0},
-            {"approved_edits", options.approved_edits.value_or(true)},
-            {"agent_execution",options.agent_execution.value_or("thread")},
+            {"approved_edits", approved_edits},
+            {"agent_execution", execution},
             {"provider_config",
              options.provider_config.empty() ? "" : text(absolute(options.provider_config))},
             {"graphs_config", options.graphs_config.empty() ? "" : text(absolute(options.graphs_config))}};

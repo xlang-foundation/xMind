@@ -995,6 +995,9 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                     selected.graphs_config.clear();
                     selected.approved_edits.reset();
                     selected.require_existing_profile = false;
+                    if (embedded)
+                        selected.new_profile_execution = agentflow::LocalProfileOptions::NewProfileExecutionPolicy{
+                            current->agent_execution, current->approved_edits};
                     try {
                         target = std::make_shared<agentflow::LocalProfileConnection>(
                             agentflow::connect_local_profile(selected));

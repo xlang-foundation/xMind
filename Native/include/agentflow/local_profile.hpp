@@ -15,6 +15,10 @@ struct NativeRequestSessionCache {
     std::shared_ptr<NativeRequestSession> session;
 };
 struct LocalProfileOptions {
+    struct NewProfileExecutionPolicy {
+        std::string agent_execution;
+        bool approved_edits;
+    };
     std::string workspace, profile_root, provider_config, graphs_config, python_tools_config, language_server_config, process_config, mcp_config;
     std::string web_assets,web_packages;
     std::optional<bool> approved_edits;
@@ -22,6 +26,8 @@ struct LocalProfileOptions {
     bool upgrade_backend = false;
     bool defer_busy_upgrade = false;
     std::optional<std::string> agent_execution;
+    // Trusted startup defaults for a new profile, never an existing policy override.
+    std::optional<NewProfileExecutionPolicy> new_profile_execution;
 };
 struct LocalProfileConnection {
     std::string workspace, directory;
