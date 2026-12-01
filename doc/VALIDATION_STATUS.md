@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Published 27B input limit and compact agent — 2026-12-01
+
+A new actual C++ UI request uses the published **Qwen3.8-27B-INT4-GPU-4K** alias, with CantorServe responsible for placement/loading and no node constraint. It returns **HTTP 400** before tools. The server repair chat reports context_length_exceeded: **8,733 rendered input tokens against a 3,072-token input limit**, with no GPU inference and measured usage 0. The native receipt has no supplied usage or provider error body; those diagnostic details are attributed to the server chat.
+
+The existing native named-agent allowlist now provides a separate **Compact coding** configuration with only run_process. It was validated through native admin and imported while the exact owned development backend was idle/stopped, then the backend was restarted. The first helper failed after stopping that owner because a ZIP assembly was missing; a private offline filesystem gzip backup was made before successful native import and restart. All previous 21 sessions/52 roots remain deep-exact. The actual new owner 305620/birth 134405972938088637 uses a newly created managed runtime generation with the same verified 1,710-file manifest b71dc23b; the prior generation remains exact. No native source/binary change or new native suite is claimed.
+
+One fresh actual UI turn selects Compact coding, the published model and Default permissions. Its finalized catalogue contains 1 tool/2 presets. It fails **deadline after 63,767 ms**, before any provider response, tool call or operation; worker 223688 is retired/absent with 0 uncertain dispatches. This does not prove that its input fits the model or that the model can complete coding. The configured model 120s/idle 60s/root 600s/process 120s budgets are unchanged.
+
+All 707 Vue/200 C++/126 Python source/guidance file sets and hashes remain exact. Reload restores the exact 418-character rendered history, compact agent, model and Default permissions, with all 22 sessions/53 settled roots deep-exact and 0 inference/effects/replay. All 53 roots are replay-prohibited. The server repair chat is correcting automatic loading/scheduling; multiple successful user turns across all three projects and comparative coding quality remain unqualified. [Complete receipt and compact raw records](evidence/cantorserve-compact-agent-20261201.json).
+
 ## C++ benchmark grader preflight — 2026-12-01
 
 The all-your-base and bank-account fixtures configure successfully with all original tests enabled; both default Debug builds then fail on their unimplemented interfaces. No exercise tests or assertions run. The initial preflight also caught an xMind setup-guide error: replacing CMAKE_CXX_FLAGS with /utf-8 dropped MSVC’s default exception flag. The guide now uses **CMAKE_CXX_FLAGS_INIT=/utf-8**, preserving **/W3 /GR /EHsc**; corrected builds have no C4530 error. Initial logs/caches remain retained.

@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-01",
+  "scope": "Published 27B context failure and compact native named-agent configuration",
+  "serverOwnsPlacement": true,
+  "publishedModel": "Qwen3.8-27B-INT4-GPU-4K",
+  "defaultAttempt": {
+    "root": "a735438a282048398d9a554f1e3217b7",
+    "httpStatus": 400,
+    "requestId": "bcbf744234964b178f6b14e5191307b9",
+    "toolCount": 16,
+    "serverReportedInputTokens": 8733,
+    "serverReportedInputLimit": 3072,
+    "serverReportedCode": "context_length_exceeded",
+    "nativeSuppliedUsage": null,
+    "toolsExecuted": 0,
+    "operations": 0,
+    "serverDiagnosisSource": {
+      "chat": "Check Cantor nodes with model",
+      "thread": "01a211b0-f3d3-7372-9576-61619c80db3f",
+      "qualification": "Server chat report; native records contain HTTP400 but no provider error body or supplied usage."
+    },
+    "serverReportedMeasuredUsage": 0
+  },
+  "compactAgent": {
+    "id": "coding.compact",
+    "revision": 1,
+    "tools": [
+      "run_process"
+    ],
+    "default": false
+  },
+  "restart": {
+    "oldPid": 216160,
+    "newPid": 305620,
+    "newBirth": "134405972938088637",
+    "ui": "http://127.0.0.1:49395/ui/",
+    "historySessions": 21,
+    "historyRoots": 52,
+    "allPriorRecordsDeepExact": true,
+    "replay": 0,
+    "manifest": "b71dc23b0a5645b30f7acf6eeaba8509e0b64453ebac7a2c67f14eb6061cdd90",
+    "activeRuntime": "D:/CantorAI2026/xMind/.agentflow/local-build-20261125-profiles/3b1a0606d86721b1fde18fc5ef003fc3b88bf6930c7199429cac593771f48c92/runtime-7b9c202245248c57d6d44009532572225530e19610e165b87b8a17b4f366daaf",
+    "previousRuntimeVerifiedUnchanged": true,
+    "imageCheckDiagnostic": "Initial comparison used the previous runtime generation; read-only inspection located and verified the newly started managed runtime, same 1710-file manifest."
+  },
+  "backup": {
+    "private": true,
+    "bytes": 4494945
+  },
+  "preservedHelperFailure": "ZIP backup assembly missing after idle owned backend stop; offline filesystem gzip backup made before successful native import and restart",
+  "liveCompactAttempt": {
+    "root": "cf0feb8be64e4e299bc41ddf926d6806",
+    "session": "20a51803ea344dbab7b70bceead4b0df",
+    "state": "failed",
+    "reason": "deadline",
+    "activeElapsedMs": 63767,
+    "remainingActiveMs": 536233,
+    "toolCount": 1,
+    "presetCount": 2,
+    "providerResponses": 0,
+    "toolsExecuted": 0,
+    "operations": 0,
+    "nativeSuppliedUsage": null,
+    "workerPid": 223688,
+    "workerRetired": true,
+    "uncertainModelDispatches": 0,
+    "contextFitProven": false
+  },
+  "preservation": {
+    "priorRoots": 52,
+    "priorSessions": 21,
+    "allPriorRecordsDeepExact": true,
+    "finalRoots": 53,
+    "finalSessions": 22,
+    "cppFiles": 200,
+    "cppHashesAndFileSetExact": true,
+    "pythonFiles": 126,
+    "pythonHashesAndFileSetExact": true,
+    "vueFiles": 707,
+    "vueHashesAndFileSetExact": true
+  },
+  "reload": {
+    "renderedHistoryExact": true,
+    "renderedCharacters": 418,
+    "agent": "coding.compact",
+    "model": "Qwen3.8-27B-INT4-GPU-4K",
+    "permissions": "Default",
+    "recordsCheck": "All22sessions/53roots histories, runs, events and operations deep-exact; zero new inference, effects or replay."
+  },
+  "budgets": {
+    "modelMs": 120000,
+    "idleMs": 60000,
+    "rootMs": 600000,
+    "processMs": 120000,
+    "unchanged": true
+  },
+  "qualifications": {
+    "newNativeBuild": false,
+    "newNativeSuite": false,
+    "installed087Untouched": true,
+    "manualBenchmarkImplementationChanges": 0,
+    "modelCodingCorrectness": false,
+    "comparativeSuperiorityMeasured": false,
+    "compactAgentSeparateFromDefault": true
+  },
+  "rawEvidence": {
+    "beforeImport": ".agentflow/matrix-records-after-published-model-20261201.json.gz",
+    "afterImport": ".agentflow/matrix-records-after-compact-agent-20261201.json.gz",
+    "afterAttempt": ".agentflow/matrix-records-after-compact-attempt-20261201.json.gz",
+    "afterReload": ".agentflow/matrix-records-after-compact-reload-20261201.json.gz"
+  },
+  "compactRecords": {
+    "file": "cantorserve-compact-agent-20261201-records.json.gz",
+    "sha256": "39227ca68ef74a0553b29b5915c4c1a8564e4d0da52718e7b0a104fd9d00217d",
+    "bytes": 1817,
+    "scope": "Two new root event/operation records and the fresh compact-agent session history/run"
+  },
+  "agentDefinition": {
+    "id": "coding.compact",
+    "name": "Compact coding",
+    "description": "Native coding through the approved process profiles with a small model-facing tool catalogue.",
+    "mode": "primary",
+    "placement": "process",
+    "instructions": "Work within the requested project. Use the registered process profiles, keep command output concise, preserve existing tests, and report only observed checks.",
+    "tools": [
+      "run_process"
+    ],
+    "permissions": [],
+    "default": false
+  },
+  "rawHashes": {
+    "beforeImport": {
+      "sha256": "b76441030669291e0138a38c2757a75f0842fccc591ac9992e49aeb8ac2cd0ce",
+      "bytes": 632929
+    },
+    "afterImport": {
+      "sha256": "b76441030669291e0138a38c2757a75f0842fccc591ac9992e49aeb8ac2cd0ce",
+      "bytes": 632929
+    },
+    "afterAttempt": {
+      "sha256": "446f78989ee19f6e1893ff163d9ab16e0701f78424c4e77d4855c3c4a63cc6ea",
+      "bytes": 633512
+    },
+    "afterReload": {
+      "sha256": "446f78989ee19f6e1893ff163d9ab16e0701f78424c4e77d4855c3c4a63cc6ea",
+      "bytes": 633512
+    }
+  }
+}
