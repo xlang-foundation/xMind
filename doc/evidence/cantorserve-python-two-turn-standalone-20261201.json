@@ -1,0 +1,911 @@
+{
+  "date": "2026-12-01",
+  "checkpoint": {
+    "nativeRevision": "1ebf7b00f09d3143cbd0371971b6021c41e82c97",
+    "sdkRevision": "9c55df9409d4219805746a8392519de9c4335b65",
+    "setup": "doc/evidence/cantorserve-single-primary-files-and-python-setup-20261201.json",
+    "initialSuiteEvidence": "doc/evidence/cantorserve-folder-diagnostic-live-python-baseline-20261201.json"
+  },
+  "routing": {
+    "protocol": "CantorServe REST Chat Completions",
+    "exactPreferredAlias": "qwen3.8-27b-chat-32k",
+    "requestedAlias": "qwen3.5-2b-code-32k",
+    "requestNodeSelector": null,
+    "reasonForFallback": "User approved an advertised alternative while the separate CantorServe investigation qualifies the exact 27B alias. The final two runs did not request 27B."
+  },
+  "benchmark": {
+    "workspace": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+    "initialSessions": 0,
+    "session": "353554cd57e848349e3b65587b0d99b0",
+    "backendOwner": 112720,
+    "backendBirth": "134406148327015266",
+    "launch": "Real hidden browser, saved CantorServe provider, Default permissions, standalone existing workspace",
+    "turns": [
+      {
+        "root": "74b6681f0eb94c6e866dc467a09038e1",
+        "workerPid": 238872,
+        "reason": "deadline",
+        "provider": {
+          "model_id": "qwen3.5-2b-code-32k",
+          "profile_id": "cantorserve",
+          "profile_revision": 2,
+          "provider": "openai-compatible",
+          "route_id": "openai.compatible",
+          "wire": "chat-completions"
+        },
+        "session": "353554cd57e848349e3b65587b0d99b0",
+        "state": "failed",
+        "requests": [
+          {
+            "seq": 11,
+            "request_id": "33eecd6a185447dfabdbf6e6a02f7820",
+            "status": 200
+          },
+          {
+            "seq": 30,
+            "request_id": "c16164119ee145efacf91115251aa75b",
+            "status": 200
+          },
+          {
+            "seq": 49,
+            "request_id": "1da062b5aec540749d3fdd43576bba63",
+            "status": 200
+          },
+          {
+            "seq": 68,
+            "request_id": "7c0a2da356d240c4af768bf2bfb27434",
+            "status": 200
+          },
+          {
+            "seq": 87,
+            "request_id": "77c9b9425dfe47518146556d6b8ee5b4",
+            "status": 200
+          },
+          {
+            "seq": 106,
+            "request_id": "bd41299c015a4beca5e705d6bcee835e",
+            "status": 200
+          },
+          {
+            "seq": 194,
+            "request_id": "b8ceb901c867405396d192fd4cbbf20e",
+            "status": 200
+          },
+          {
+            "seq": 234,
+            "request_id": "f010bca4146846c5a9ffb04fcc17420a",
+            "status": 200
+          },
+          {
+            "seq": 265,
+            "request_id": "59f5b44e03ef4b41a5e9401af64c9546",
+            "status": 200
+          },
+          {
+            "seq": 301,
+            "request_id": "effa51c4b5ff4a248384a52a456d09be",
+            "status": 200
+          },
+          {
+            "seq": 333,
+            "request_id": "a24a1d59ea42484eb96d97a6ec9dc31a",
+            "status": 200
+          }
+        ],
+        "usage": {
+          "frames": 11,
+          "promptTokens": 109789,
+          "completionTokens": 1314,
+          "totalTokens": 111103
+        },
+        "tools": [
+          {
+            "seq": 19,
+            "kind": "tool.started",
+            "name": "read_repository_instructions",
+            "path": null,
+            "error": null
+          },
+          {
+            "seq": 38,
+            "kind": "tool.started",
+            "name": "list_files",
+            "path": ".",
+            "error": null
+          },
+          {
+            "seq": 57,
+            "kind": "tool.started",
+            "name": "list_files",
+            "path": "transpose",
+            "error": null
+          },
+          {
+            "seq": 76,
+            "kind": "tool.started",
+            "name": "read_file",
+            "path": "transpose/transpose.py",
+            "error": null
+          },
+          {
+            "seq": 95,
+            "kind": "tool.started",
+            "name": "read_file",
+            "path": "transpose/transpose_test.py",
+            "error": null
+          },
+          {
+            "seq": 178,
+            "kind": "tool.started",
+            "name": "edit_file",
+            "path": "transpose/transpose.py",
+            "error": null
+          },
+          {
+            "seq": 217,
+            "kind": "tool.started",
+            "name": "run_process",
+            "path": null,
+            "error": null
+          },
+          {
+            "seq": 254,
+            "kind": "tool.started",
+            "name": "run_process",
+            "path": null,
+            "error": null
+          },
+          {
+            "seq": 258,
+            "kind": "tool.failed",
+            "name": "run_process",
+            "path": null,
+            "error": "process_access_denied"
+          },
+          {
+            "seq": 290,
+            "kind": "tool.started",
+            "name": "run_process",
+            "path": null,
+            "error": null
+          },
+          {
+            "seq": 294,
+            "kind": "tool.failed",
+            "name": "run_process",
+            "path": null,
+            "error": "process_access_denied"
+          },
+          {
+            "seq": 320,
+            "kind": "tool.started",
+            "name": "run_process",
+            "path": null,
+            "error": null
+          },
+          {
+            "seq": 326,
+            "kind": "tool.failed",
+            "name": "run_process",
+            "path": null,
+            "error": "permission_denied"
+          },
+          {
+            "seq": 354,
+            "kind": "tool.started",
+            "name": "run_process",
+            "path": null,
+            "error": null
+          }
+        ],
+        "operations": [
+          {
+            "id": "99a3399b14b0f74bb4661d43794dbd7b",
+            "tool": "replace_file",
+            "state": "succeeded",
+            "path": "transpose/transpose.py",
+            "workdir": null,
+            "profile": null,
+            "args": null,
+            "resultKeys": [
+              "after_sha256",
+              "before_sha256",
+              "file_id",
+              "path",
+              "size",
+              "workspace_id"
+            ],
+            "exitCode": null
+          },
+          {
+            "id": "9842fe0436971a64965613c9955cd8c1",
+            "tool": "run_process",
+            "state": "succeeded",
+            "path": null,
+            "workdir": ".",
+            "profile": "xlang3",
+            "args": [
+              "-B",
+              "-m",
+              "pytest",
+              "transpose/transpose_test.py",
+              "-v"
+            ],
+            "resultKeys": [
+              "elapsed_ms",
+              "exit_code",
+              "independently_verified",
+              "job_id",
+              "operation_id",
+              "output_artifact",
+              "pid",
+              "process_tree_retired",
+              "profile_id",
+              "stderr",
+              "stdout",
+              "termination",
+              "truncated"
+            ],
+            "exitCode": 1
+          },
+          {
+            "id": "a49fbca8cff12e748f6acb9ebe7c83c4",
+            "tool": "run_process",
+            "state": "denied",
+            "path": null,
+            "workdir": ".",
+            "profile": "xlang3",
+            "args": [
+              "-B",
+              "-m",
+              "python",
+              "transpose/transpose_test.py"
+            ],
+            "resultKeys": [],
+            "exitCode": null
+          },
+          {
+            "id": "42cc6c1897e2ca72ce9a8d83ed5f1590",
+            "tool": "run_process",
+            "state": "cancelled",
+            "path": null,
+            "workdir": ".",
+            "profile": "xlang3",
+            "args": [
+              "-B",
+              "-m",
+              "pytest",
+              "transpose/transpose_test.py",
+              "-v"
+            ],
+            "resultKeys": [],
+            "exitCode": null
+          }
+        ],
+        "budget": [
+          {
+            "active_elapsed_ms": 600007,
+            "remaining_active_ms": 0,
+            "segment_id": "b4f70a6422fb0da969479355d51069ef"
+          }
+        ],
+        "retirement": {
+          "generation": "7605cd26254771116bb81be714ee47e7",
+          "reason": "dispatch_error",
+          "uncertain_model_dispatches": 0
+        },
+        "userMessage": {
+          "id": "msg_1",
+          "seq": 1,
+          "data": {
+            "content": "Implement Transpose in this Python benchmark using its original exercise instructions. Change only transpose/transpose.py. Use the configured xlang3 profile to run the full original unittest suite from the transpose directory. Report the actual exit and test counts.",
+            "provider_context": {
+              "model_id": "qwen3.5-2b-code-32k",
+              "profile_id": "cantorserve",
+              "profile_revision": 2,
+              "provider": "openai-compatible",
+              "route_id": "openai.compatible",
+              "wire": "chat-completions"
+            }
+          }
+        },
+        "testProcess": {
+          "operation": "9842fe0436971a64965613c9955cd8c1",
+          "exitCode": 1,
+          "termination": "exited",
+          "elapsedMs": 94,
+          "treeRetired": true,
+          "stderrLastLine": "D:\\CantorAI2026\\xMind\\.agentflow\\local-runtime\\xlang3.exe: No module named pytest"
+        },
+        "originalTestsExecutedByAgent": 0,
+        "toolCalls": [
+          {
+            "seq": 19,
+            "name": "read_repository_instructions",
+            "arguments": {
+              "directory": "."
+            }
+          },
+          {
+            "seq": 38,
+            "name": "list_files",
+            "arguments": {
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "path": "."
+            }
+          },
+          {
+            "seq": 57,
+            "name": "list_files",
+            "arguments": {
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "path": "transpose"
+            }
+          },
+          {
+            "seq": 76,
+            "name": "read_file",
+            "arguments": {
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "path": "transpose/transpose.py"
+            }
+          },
+          {
+            "seq": 95,
+            "name": "read_file",
+            "arguments": {
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "path": "transpose/transpose_test.py"
+            }
+          },
+          {
+            "seq": 178,
+            "name": "edit_file",
+            "arguments": {
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "path": "transpose/transpose.py"
+            }
+          },
+          {
+            "seq": 217,
+            "name": "run_process",
+            "arguments": {
+              "arguments": [
+                "-m",
+                "pytest",
+                "transpose/transpose_test.py",
+                "-v"
+              ],
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "profile": "xlang3"
+            }
+          },
+          {
+            "seq": 254,
+            "name": "run_process",
+            "arguments": {
+              "arguments": [
+                "-m",
+                "pip",
+                "install",
+                "pytest",
+                "-q"
+              ],
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "profile": "xlang3"
+            }
+          },
+          {
+            "seq": 290,
+            "name": "run_process",
+            "arguments": {
+              "arguments": [
+                "-m",
+                "pip",
+                "install",
+                "pytest",
+                "-q"
+              ],
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "profile": "xlang3"
+            }
+          },
+          {
+            "seq": 320,
+            "name": "run_process",
+            "arguments": {
+              "arguments": [
+                "-m",
+                "python",
+                "transpose/transpose_test.py"
+              ],
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "profile": "xlang3"
+            }
+          },
+          {
+            "seq": 354,
+            "name": "run_process",
+            "arguments": {
+              "arguments": [
+                "-m",
+                "pytest",
+                "transpose/transpose_test.py",
+                "-v"
+              ],
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "profile": "xlang3"
+            }
+          }
+        ],
+        "workerDispatchInterrupted": null
+      },
+      {
+        "root": "e72d5a27c82a4b72b3c7d9ca9dabb92d",
+        "workerPid": 318732,
+        "reason": "deadline",
+        "provider": {
+          "model_id": "qwen3.5-2b-code-32k",
+          "profile_id": "cantorserve",
+          "profile_revision": 2,
+          "provider": "openai-compatible",
+          "route_id": "openai.compatible",
+          "wire": "chat-completions"
+        },
+        "session": "353554cd57e848349e3b65587b0d99b0",
+        "state": "failed",
+        "requests": [
+          {
+            "seq": 373,
+            "request_id": "c86af3c4940d45afad6ffc3f38151c1d",
+            "status": 200
+          },
+          {
+            "seq": 423,
+            "request_id": "56af601efa044630b13c2f29962085a1",
+            "status": 200
+          },
+          {
+            "seq": 442,
+            "request_id": "b5094f3e3dd449c7bc87ab4784a74a1c",
+            "status": 200
+          },
+          {
+            "seq": 477,
+            "request_id": "b51c938883864a719d15befa220b045a",
+            "status": 200
+          },
+          {
+            "seq": 509,
+            "request_id": "124fde6ed6fa46fab06b2fd38cc5b9ad",
+            "status": 200
+          },
+          {
+            "seq": 546,
+            "request_id": "38fc63f62a6544af97fd953bba3dc98b",
+            "status": 200
+          },
+          {
+            "seq": 582,
+            "request_id": "9e6352f8447049de9315ff7a92ba8a08",
+            "status": 200
+          }
+        ],
+        "usage": {
+          "frames": 6,
+          "promptTokens": 83375,
+          "completionTokens": 1104,
+          "totalTokens": 84479
+        },
+        "tools": [
+          {
+            "seq": 412,
+            "kind": "tool.started",
+            "name": "read_file",
+            "path": "phone-number/phone_number.py",
+            "error": null
+          },
+          {
+            "seq": 431,
+            "kind": "tool.started",
+            "name": "read_file",
+            "path": "phone-number/phone_number_test.py",
+            "error": null
+          },
+          {
+            "seq": 461,
+            "kind": "tool.started",
+            "name": "edit_file",
+            "path": "phone-number/phone_number.py",
+            "error": null
+          },
+          {
+            "seq": 496,
+            "kind": "tool.started",
+            "name": "run_process",
+            "path": null,
+            "error": null
+          },
+          {
+            "seq": 502,
+            "kind": "tool.failed",
+            "name": "run_process",
+            "path": null,
+            "error": "permission_denied"
+          },
+          {
+            "seq": 528,
+            "kind": "tool.started",
+            "name": "run_process",
+            "path": null,
+            "error": null
+          },
+          {
+            "seq": 571,
+            "kind": "tool.started",
+            "name": "run_process",
+            "path": null,
+            "error": null
+          },
+          {
+            "seq": 575,
+            "kind": "tool.failed",
+            "name": "run_process",
+            "path": null,
+            "error": "permission_denied"
+          }
+        ],
+        "operations": [
+          {
+            "id": "0c032238ddaba19deb6b891187015d89",
+            "tool": "replace_file",
+            "state": "succeeded",
+            "path": "phone-number/phone_number.py",
+            "workdir": null,
+            "profile": null,
+            "args": null,
+            "resultKeys": [
+              "after_sha256",
+              "before_sha256",
+              "file_id",
+              "path",
+              "size",
+              "workspace_id"
+            ],
+            "exitCode": null
+          },
+          {
+            "id": "c29626f3171ff256c14f8ac573bdd64c",
+            "tool": "run_process",
+            "state": "denied",
+            "path": null,
+            "workdir": ".",
+            "profile": "xlang3",
+            "args": [
+              "-B",
+              "-m",
+              "python",
+              "transpose/transpose_test.py"
+            ],
+            "resultKeys": [],
+            "exitCode": null
+          },
+          {
+            "id": "2f80dc2c882a830016f7cbe1919cede0",
+            "tool": "run_process",
+            "state": "succeeded",
+            "path": null,
+            "workdir": ".",
+            "profile": "xlang3",
+            "args": [
+              "-B",
+              "-m",
+              "unittest",
+              "discover",
+              "transpose/transpose_test.py",
+              "-v"
+            ],
+            "resultKeys": [
+              "elapsed_ms",
+              "exit_code",
+              "independently_verified",
+              "job_id",
+              "operation_id",
+              "output_artifact",
+              "pid",
+              "process_tree_retired",
+              "profile_id",
+              "stderr",
+              "stdout",
+              "termination",
+              "truncated"
+            ],
+            "exitCode": 1
+          }
+        ],
+        "budget": [
+          {
+            "active_elapsed_ms": 600003,
+            "remaining_active_ms": 0,
+            "segment_id": "cd16da40a24df75e7148e0bb1ff5a500"
+          }
+        ],
+        "retirement": {
+          "generation": "45ae69c5ee9833ad82dfec98cfd14757",
+          "reason": "dispatch_error",
+          "uncertain_model_dispatches": 0
+        },
+        "userMessage": {
+          "id": "msg_22",
+          "seq": 22,
+          "data": {
+            "content": "Implement Phone Number in this same Python benchmark using the original exercise instructions. Change only phone-number/phone_number.py. Use the configured xlang3 profile to run the original Phone Number suite and rerun Transpose. From each exercise directory run -m unittest discover -p \"*_test.py\" -v. Report the actual exit and test counts for both suites.",
+            "provider_context": {
+              "model_id": "qwen3.5-2b-code-32k",
+              "profile_id": "cantorserve",
+              "profile_revision": 2,
+              "provider": "openai-compatible",
+              "route_id": "openai.compatible",
+              "wire": "chat-completions"
+            }
+          }
+        },
+        "testProcess": {
+          "operation": "2f80dc2c882a830016f7cbe1919cede0",
+          "exitCode": 1,
+          "termination": "exited",
+          "elapsedMs": 645,
+          "treeRetired": true,
+          "stderrLastLine": "ImportError: Start directory is not importable: 'transpose/transpose_test.py'"
+        },
+        "originalTestsExecutedByAgent": 0,
+        "toolCalls": [
+          {
+            "seq": 412,
+            "name": "read_file",
+            "arguments": {
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "path": "phone-number/phone_number.py"
+            }
+          },
+          {
+            "seq": 431,
+            "name": "read_file",
+            "arguments": {
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "path": "phone-number/phone_number_test.py"
+            }
+          },
+          {
+            "seq": 461,
+            "name": "edit_file",
+            "arguments": {
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "path": "phone-number/phone_number.py"
+            }
+          },
+          {
+            "seq": 496,
+            "name": "run_process",
+            "arguments": {
+              "arguments": [
+                "-m",
+                "python",
+                "transpose/transpose_test.py"
+              ],
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "profile": "xlang3"
+            }
+          },
+          {
+            "seq": 528,
+            "name": "run_process",
+            "arguments": {
+              "arguments": [
+                "-m",
+                "unittest",
+                "discover",
+                "transpose/transpose_test.py",
+                "-v"
+              ],
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "profile": "xlang3"
+            }
+          },
+          {
+            "seq": 571,
+            "name": "run_process",
+            "arguments": {
+              "arguments": [
+                "-m",
+                "python",
+                "transpose/transpose_test.py"
+              ],
+              "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+              "profile": "xlang3"
+            }
+          }
+        ],
+        "workerDispatchInterrupted": {
+          "attempt_id": "9b515184b3e91755057290ae84a693cf",
+          "generation": "45ae69c5ee9833ad82dfec98cfd14757",
+          "reason": "deadline",
+          "role": "parent",
+          "root_run_id": "e72d5a27c82a4b72b3c7d9ca9dabb92d",
+          "was_started": true
+        }
+      }
+    ],
+    "workerVerification": {
+      "first": {
+        "exactOwnedProcessPresent": false,
+        "pid": 238872
+      },
+      "second": {
+        "pid": 318732,
+        "expectedBirth": "134406155383003660",
+        "observedBirth": "",
+        "anyProcessPresent": false
+      }
+    },
+    "originalSuites": {
+      "profile": "xlang3",
+      "command": [
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-p",
+        "*_test.py",
+        "-v"
+      ],
+      "cwd": "Each exercise directory",
+      "starter": {
+        "transpose": {
+          "ran": 12,
+          "passed": 0
+        },
+        "phone-number": {
+          "ran": 21,
+          "passed": 0
+        }
+      },
+      "afterTurn1": {
+        "transpose": {
+          "ran": 12,
+          "passed": 1,
+          "failures": 11,
+          "errors": 0,
+          "skipped": 0,
+          "exitCode": 1,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "artifact": ".agentflow/primary-file-tools-1796140595826-python-grade-t1-transpose.log",
+          "sha256": "df148be8b15d7be12168a4f537492dc4f902b5f36874437ef4db91e4d798aa40"
+        }
+      },
+      "afterTurn2": {
+        "transpose": {
+          "ran": 12,
+          "passed": 1,
+          "failures": 11,
+          "errors": 0,
+          "skipped": 0,
+          "exitCode": 1,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "artifact": ".agentflow/primary-file-tools-1796140595826-python-grade-t2-transpose.log",
+          "sha256": "98a8f305e72f802bb428f774bfbc5786ddfab5fb1e44718f7d91206de1a33067"
+        },
+        "phone-number": {
+          "ran": 21,
+          "passed": 3,
+          "failures": 10,
+          "errors": 8,
+          "skipped": 0,
+          "exitCode": 1,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "artifact": ".agentflow/primary-file-tools-1796140595826-python-grade-t2-phone-number.log",
+          "sha256": "f3ea7999771ea7395ed0faab8a3c1cdf61ddbe8038ad8c0fe93b1ac030a387e9"
+        }
+      }
+    },
+    "editProvenance": {
+      "fixtureCounts": {
+        "vue": {
+          "files": 707,
+          "expected": 707,
+          "differences": []
+        },
+        "cpp": {
+          "files": 200,
+          "expected": 200,
+          "differences": []
+        },
+        "python": {
+          "files": 126,
+          "expected": 126,
+          "differences": [
+            "phone-number/phone_number.py",
+            "transpose/transpose.py"
+          ]
+        },
+        "pythonSinceTurn1": {
+          "files": 126,
+          "expected": 126,
+          "differences": [
+            "phone-number/phone_number.py"
+          ]
+        }
+      },
+      "changedFiles": [
+        {
+          "path": "phone-number/phone_number.py",
+          "before": "be4018194beaf2c67df5d95e277d5cf7a7344c03a3c64d283aabcf0a2a0480d7",
+          "after": "1c8a74efd634be2cf9f946f1661b214324827ed06388ad29bd7da60558e9b209"
+        },
+        {
+          "path": "transpose/transpose.py",
+          "before": "009152d0e004d0e7ec4de2c7aec36bdfbb0c3dd7061553e9494cabeaae7c4797",
+          "after": "8c119869375d1431ce097425f88c0c86b50991c6990b563d8716aed7b62e8681"
+        }
+      ],
+      "noManualFileEdits": true,
+      "noDependencyInstall": true,
+      "noCPython": true
+    }
+  },
+  "preservation": {
+    "firstTurnExactAfterFollowUp": {
+      "historyPrefix": true,
+      "run": true,
+      "events": true,
+      "operations": true
+    },
+    "beforeFollowUp": {
+      "artifact": ".agentflow/primary-file-tools-1796140595826-python-t1-final.json.gz",
+      "sha256": "f133f5f7984ef775a4279899546f5814cb6ae48b226160616e4a483372a6013b"
+    },
+    "beforeReload": {
+      "artifact": ".agentflow/primary-file-tools-1796140595826-python-live-final.json.gz",
+      "sha256": "ec9bbab584f5bfe0fea6f8ab3d16a9a559c26ba90bf28b62a66ac453592e6dac"
+    },
+    "afterReload": {
+      "artifact": ".agentflow/primary-file-tools-1796140595826-python-live-reload.json.gz",
+      "sha256": "ec9bbab584f5bfe0fea6f8ab3d16a9a559c26ba90bf28b62a66ac453592e6dac"
+    },
+    "durableReloadByteExact": true,
+    "retainedMessages": 34,
+    "retainedRuns": 2,
+    "retainedEvents": 588,
+    "retainedOperations": 7,
+    "inferenceEventsAddedOnReload": 0,
+    "operationRecordsAddedOnReload": 0,
+    "renderedReload": {
+      "exact": true,
+      "articles": 34,
+      "characters": 658,
+      "olderPageAvailable": false,
+      "workspace": "xmind-polyglot-python-20261029",
+      "selectedRoot": "e72d5a27c82a4b72b3c7d9ca9dabb92d",
+      "state": "failed",
+      "provider": "CantorServe",
+      "model": "qwen3.5-2b-code-32k",
+      "permissions": "Default"
+    },
+    "olderProfiles": {
+      "vue": {
+        "settledRoots": 71,
+        "exact": true,
+        "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e"
+      },
+      "cpp": {
+        "settledRoots": 6,
+        "exact": true,
+        "sha256": "2dcc05040fc97e456a7e3074c43251b75968fb66f9c53dcc752d894b7da71aa7"
+      }
+    }
+  },
+  "observedLimit": "Both edits landed, neither live run executed the original suite, and both exceeded the 600-second active turn cap. The independent scores grade the generated files. No comparison outcome or cost is inferred."
+}

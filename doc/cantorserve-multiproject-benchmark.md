@@ -181,3 +181,14 @@ Both starter suites ran with xlang3. Transpose passed 0 of 12 tests. Phone Numbe
 ## Single-folder file tools and standalone Python benchmark
 
 The existing Python folder now opens as its own workspace with an empty conversation history and the configured xlang3 command. The earlier attached Python history remains in the Vue workspace. Fresh single-folder coding requests receive simpler file tool schemas. The scripted REST validation covered the new shape and preserved explicit primary, attached, and counted requests. [Native and workspace evidence](evidence/cantorserve-single-primary-files-and-python-setup-20261201.json).
+
+### Standalone Python live two-turn result
+
+CantorServe routed both turns of the same conversation using the approved `qwen3.5-2b-code-32k` fallback. xMind sent only the configured model alias for routing. All 18 REST responses were HTTP 200, with 195,582 supplied tokens across 17 usage frames. The model reached the intended source and test files with no invalid folder selectors. It made one approved edit per turn.
+
+| Turn | Exercise | Starter | After model edit |
+| --- | --- | ---: | ---: |
+| 1 | Transpose | 0/12 | 1/12 |
+| 2 | Phone Number | 0/21 | 3/21 |
+
+Both live turns reached the 600-second deadline without running the original suites. The first command tried unavailable pytest. The second gave `unittest discover` a test file as its start directory. The scores come from independent runs of the original xlang3 unittest suites. The second turn preserved the Transpose edit and score. Browser reload restored the exact rendered history and both failed runs, with no new inference or effects. [Run and grading evidence](evidence/cantorserve-python-two-turn-standalone-20261201.json).
