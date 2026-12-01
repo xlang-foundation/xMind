@@ -1,0 +1,196 @@
+{
+  "date": "2026-12-01",
+  "sourceCheckpoint": "aceb36f5ca2151537900ad39e8540ac166a4b36c",
+  "sourceEvidence": "doc/evidence/cantorserve-compact-native-edit-and-verify-20261201.json",
+  "workspace": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+  "exercise": "pig-latin",
+  "provider": {
+    "profile": "CantorServe",
+    "wire": "REST Chat Completions",
+    "alias": "Qwen3.8-27B-INT4-GPU-4K",
+    "nodeSelection": "CantorServe",
+    "publishedInputLimit": 3072,
+    "livePromptTokens": null
+  },
+  "agent": {
+    "id": "coding.compact-edit",
+    "name": "Compact edits",
+    "description": "Native reads, precise edits and existing checks with a compact request.",
+    "mode": "primary",
+    "placement": "process",
+    "instructions": "Work within the requested project. Preserve original tests and report observed results.",
+    "tools": [
+      "read_file",
+      "edit_file",
+      "run_process"
+    ],
+    "default": false,
+    "revision": 1,
+    "permissions": "Default"
+  },
+  "runtime": {
+    "previousOwner": {
+      "pid": 299800,
+      "birth": "134406318460027496"
+    },
+    "newOwner": {
+      "pid": 69884,
+      "birth": "134406349294380442"
+    },
+    "verifiedRuntimeCopies": {
+      "stagedCandidate": {
+        "files": 1710,
+        "manifestSha256": "a1631c9775a03ea5b508652f8447fbf6a69fb7d143e475ea45239f98041b5a6d"
+      },
+      "managedCandidate": {
+        "files": 1710,
+        "manifestSha256": "a1631c9775a03ea5b508652f8447fbf6a69fb7d143e475ea45239f98041b5a6d"
+      },
+      "previousManaged": {
+        "files": 1710,
+        "manifestSha256": "05d86bcde9076f840cf502f1eb51544b01948d6e97d2678e2e2e15161035eaad"
+      }
+    },
+    "profileBackup": {
+      "files": {
+        "state.sqlite": {
+          "sha256": "6d9d2b9f6b36467ba331021458cfce49fb23e3d3a292612c3df16ecce261b089",
+          "size": 2478080
+        },
+        "state.sqlite-wal": {
+          "sha256": "cd5fac96126df54e53b54705bcef3b86aca85adf51cad91fd6626f1549e93a3b",
+          "size": 1079472
+        },
+        "state.sqlite-shm": {
+          "sha256": "8864ec07ed4b467be30b0944798b578327b52a642aa266496417f700bc35d295",
+          "size": 32768
+        },
+        "profile.state": {
+          "sha256": "7cc914000c4fdfa5e97fb279e6fb70ce432c8fe51a3f7dd8bf5167faa86f3ab5",
+          "size": 3246
+        }
+      },
+      "archiveSha256": "27e75c4e6918bc5b42d7365769885114e244af0c21d59e121833a2308cf72b85",
+      "archiveBytes": 801267
+    },
+    "candidateBinarySha256": "3f8e5033275f642e2c47e886c6e4b4ad3d7d98d17dc167bb70f20638168c6d72"
+  },
+  "conversation": {
+    "session": "7977c6ecd19a4b8fbae6b3c396c70c55",
+    "prompts": [
+      "Implement the existing Pig Latin exercise. Read pig-latin/.docs/instructions.md and update only pig-latin/pig_latin.py. Preserve all original tests and every other exercise. Summarize the change.",
+      "Run the complete original Pig Latin unittest suite using the configured xlang3 profile from the pig-latin exercise directory. If a test fails, repair only pig-latin/pig_latin.py. Preserve the original tests and every other exercise. Report the actual exit status and test counts."
+    ],
+    "turns": [
+      {
+        "root": "29efc7ae3c0343b5ad14f8b6685c2456",
+        "terminal": "run.failed",
+        "reason": "deadline",
+        "activeElapsedMs": 61120,
+        "httpResponses": [],
+        "firstBody": false,
+        "usageFrames": [],
+        "toolCalls": 0,
+        "operations": 0,
+        "worker": {
+          "pid": 89284,
+          "retired": true,
+          "windowObserverSamples": 40,
+          "visibleOwnedWindowPids": []
+        }
+      },
+      {
+        "root": "5db736f826e74e9891df38eb35a61cb9",
+        "terminal": "run.failed",
+        "reason": "deadline",
+        "activeElapsedMs": 64417,
+        "httpResponses": [],
+        "firstBody": false,
+        "usageFrames": [],
+        "toolCalls": 0,
+        "operations": 0,
+        "worker": {
+          "pid": 242736,
+          "retired": true,
+          "windowObserverSamples": 65,
+          "visibleOwnedWindowPids": []
+        }
+      }
+    ],
+    "renderedReload": {
+      "exact": true,
+      "articles": 2,
+      "historyCharacters": 475,
+      "selectedRoot": "5db736f826e74e9891df38eb35a61cb9"
+    },
+    "originalConversationRestored": {
+      "session": "85cfa977829e46a2b1030a319b9affff",
+      "model": "qwen3.5-4b",
+      "permissions": "Default",
+      "agent": "default"
+    }
+  },
+  "grade": {
+    "runner": "xlang3",
+    "runnerSha256": "ea15706c01d66697af945230724594fcb3d20e9384b4aa36c63429ddbfa8a725",
+    "workdir": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029/pig-latin",
+    "arguments": [
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-p",
+      "*_test.py",
+      "-v"
+    ],
+    "baseline": {
+      "total": 22,
+      "passing": 0,
+      "failures": 22,
+      "exitCode": 1,
+      "log": {
+        "path": ".agentflow/cantor-compact-live-python-1796161129165-baseline-python-grade-pig-latin.log",
+        "sha256": "b678cf14641918ba0315a18cdd7a2f3d9b77ce6432f5a01b5bcf20d80d23edc9"
+      }
+    },
+    "afterFirstTurn": {
+      "total": 22,
+      "passing": 0,
+      "failures": 22,
+      "exitCode": 1,
+      "log": {
+        "path": ".agentflow/cantor-compact-live-python-1796161129165-after-first-python-grade-pig-latin.log",
+        "sha256": "2b8bb23c245d0ac7143d7a6d28fbf00b185c5a5a7faf70cd11d3ab792d3026a0"
+      }
+    },
+    "afterFollowup": {
+      "total": 22,
+      "passing": 0,
+      "failures": 22,
+      "exitCode": 1,
+      "log": {
+        "path": ".agentflow/cantor-compact-live-python-1796161129165-after-followup-python-grade-pig-latin.log",
+        "sha256": "b678cf14641918ba0315a18cdd7a2f3d9b77ce6432f5a01b5bcf20d80d23edc9"
+      }
+    },
+    "frozenSourceFiles": 126,
+    "frozenSourceHashesExact": true
+  },
+  "records": {
+    "priorConversationsExact": 2,
+    "priorRunsExact": 11,
+    "newRaw": {
+      "path": ".agentflow/cantor-compact-live-python-1796161129165-audit-final-new-roots.json.gz",
+      "sha256": "85a99b216adb900cf7acc8b533ff32606574b1382fbe079fb3c0063fa673a0da"
+    },
+    "newRawBytes": 1761,
+    "settledRootsReplayed": 0
+  },
+  "coordination": "Sent approximate attempt windows and measured durations to Check Cantor nodes with model. No provider request ID was returned.",
+  "scope": {
+    "liveContextFitEstablished": false,
+    "liveCodingCompleted": false,
+    "comparisonMeasured": false,
+    "existingInstalledReleaseReplaced": false
+  }
+}
