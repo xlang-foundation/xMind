@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Correcting an invalid workspace folder in list_files — 2026-12-01
+
+Native `d5bd3805` returns a fixed `invalid_workspace_folder` diagnostic when an explicit selection is outside the captured workspace. Policy denials take precedence. The scripted worker retried with the exercise directory in `path` and listed its real fixture without dispatching the rejected request or creating any approval. Both scoped native tests and all 219 scripted REST requests passed. The earlier aggregate watchdog timeout and diagnostic dump are retained. The passing run used the same limits and verified all 36,890 frozen inputs.
+
+The existing C++ owner was updated. The same browser restored the exact 1,717-character transcript after loading the older page. All five earlier C++ runs and both 1,710-file candidate inventories verified. [Validation and deployment evidence](evidence/cantorserve-workspace-folder-diagnostic-20261201.json).
+
 ## Feedback after repeated complete file reads — 2026-12-01
 
 Native `a923bc70` adds guidance to the latest model-visible tool result after three consecutive identical complete reads. The native worker fixture continued with a different file and finished while preserving all four exact stored read results. Chat Completions serialization preserved the original tool call ID and the feedback. Both scoped native tests and the 219-request scripted REST peer passed with all 36,888 frozen inputs exact.

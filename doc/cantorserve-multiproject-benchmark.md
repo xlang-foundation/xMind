@@ -165,3 +165,7 @@ The native worker now attaches feedback after the third consecutive identical co
 The previously approved `qwen3.5-2b-code-32k` fallback received 15 HTTP 200 responses and supplied 133,578 tokens across 14 usage frames. It first listed the workspace and read the requested exercise guidance. It then called `list_files` 12 times with the exercise directory name in `folder_id`. xMind rejected each call before filesystem dispatch. The run reached the 600-second deadline with zero edits, commands, and original tests. The repeated successful-file-read feedback did not trigger.
 
 Reload restored the failed root and its selections. Loading the older page restored the exact 1,717-character transcript. All five C++ runs and the three fixture inventories matched the expected records and files. [Live REST and tool receipts](evidence/cantorserve-cpp-folder-selector-loop-20261201.json).
+
+## Recovery guidance for an invalid folder selector
+
+The native worker now distinguishes an unregistered `list_files` folder selector from a permission denial. A scripted worker received the specific correction and used the primary workspace plus the relative exercise path. Access checks and the original rejected receipt stayed intact. The same C++ browser and all five earlier runs restored after the scoped owner upgrade. [Native and scripted REST validation](evidence/cantorserve-workspace-folder-diagnostic-20261201.json).
