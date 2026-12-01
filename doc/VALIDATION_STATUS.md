@@ -2,6 +2,11 @@
 
 
 
+
+## Live timeout receipt and consecutive Python turns — 2026-12-01
+
+The deployed `885ff41f` backend recorded a real model-request timeout in a second Dominoes turn. The failure text and 726-character rendered history restored exactly. Both original xlang3 unittest grades were 7/13, and the snapshot verified preservation of all 63 settled runs. [Two-turn evidence](evidence/cantorserve-python-two-turn-20261201.json).
+
 ## Recoverable workspace read arguments — 2026-12-01
 
 A live Vue benchmark received four HTTP 200 responses after CantorServe recovery. An omitted `list_files.path` produced a backend catch-all and ended the run before the model could correct its request. The shared native read host now returns a tool error after checking admitted scope and permissions. The regression confirms that the malformed call records a failure before dispatch and a corrected listing completes in the same process-code run.

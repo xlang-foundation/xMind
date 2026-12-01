@@ -1,0 +1,367 @@
+{
+  "date": "2026-12-01",
+  "developmentNative": "885ff41f7d77681631b644595ee75e4d8440def3",
+  "sdk": "9c55df9409d4219805746a8392519de9c4335b65",
+  "route": {
+    "protocol": "REST Chat Completions",
+    "profile": "cantorserve",
+    "revision": 21,
+    "requestedModel": "qwen3.5-2b-code-32k",
+    "routing": "CantorServe owns worker selection"
+  },
+  "handoff": {
+    "pid": 50092,
+    "birth": "134406021252570897",
+    "manifest": "d016572d7a626b8f8e78366e362a0dd8f010f18203ebf0aba1527d9591f91971",
+    "runtimeFiles": 1710,
+    "rollbackManifest": "8bd5c14d9a1dee152768c0c7441a6fe50df78b0423a6387a21e8b7c5ada2ef09",
+    "priorRoots": 61,
+    "recordsExact": true,
+    "archive": ".agentflow/matrix-read-path-after-handoff-1796128415897.json.gz",
+    "archiveSha": "1ad60ebe2724e3fbbebaaced7a8cd06e9d113770379d51b1c4878a7e0a6a0545"
+  },
+  "project": "xmind-polyglot-python-20261029",
+  "session": "406062e06a87a33e9ccd279c7ca27f99",
+  "turnOne": {
+    "root": "8da9c8ea9980499e998c78774b9459a1",
+    "state": "failed",
+    "activeMs": 600004,
+    "remainingRootMs": 0,
+    "http": [
+      {
+        "request_id": "3a1e0c592c114facb3315c6ec900e9ab",
+        "status": 200
+      },
+      {
+        "request_id": "457e482ac9a240be991765e05154702d",
+        "status": 200
+      },
+      {
+        "request_id": "6f47a615dc774123a2fcecc873163fe0",
+        "status": 200
+      },
+      {
+        "request_id": "7a6fbfea8b2a47de90e9984dace57b9a",
+        "status": 200
+      },
+      {
+        "request_id": "2a1d459396234dc38ce9982e7d567b3a",
+        "status": 200
+      },
+      {
+        "request_id": "eb0401448de44e03a8bf12ddebc0e61f",
+        "status": 200
+      },
+      {
+        "request_id": "e87615d84d564b6eb6e11f551777f14a",
+        "status": 200
+      },
+      {
+        "request_id": "40cae04977084e3cb35b99fc0bb7cec0",
+        "status": 200
+      },
+      {
+        "request_id": "eafd26d31d96421ba2373805ec086a8a",
+        "status": 200
+      },
+      {
+        "request_id": "d05fe1d3c6c14d17a74ff8c08712ffe4",
+        "status": 200
+      },
+      {
+        "request_id": "b9ac13aaefd941c0be82aecbd58cc95f",
+        "status": 200
+      }
+    ],
+    "usage": [
+      {
+        "completion_tokens": 96,
+        "prompt_tokens": 8311,
+        "total_tokens": 8407
+      },
+      {
+        "completion_tokens": 98,
+        "prompt_tokens": 8586,
+        "total_tokens": 8684
+      },
+      {
+        "completion_tokens": 99,
+        "prompt_tokens": 8849,
+        "total_tokens": 8948
+      },
+      {
+        "completion_tokens": 94,
+        "prompt_tokens": 9365,
+        "total_tokens": 9459
+      },
+      {
+        "completion_tokens": 99,
+        "prompt_tokens": 9640,
+        "total_tokens": 9739
+      },
+      {
+        "completion_tokens": 622,
+        "prompt_tokens": 11375,
+        "total_tokens": 11997
+      },
+      {
+        "completion_tokens": 159,
+        "prompt_tokens": 12208,
+        "total_tokens": 12367
+      },
+      {
+        "completion_tokens": 162,
+        "prompt_tokens": 12626,
+        "total_tokens": 12788
+      },
+      {
+        "completion_tokens": 171,
+        "prompt_tokens": 12843,
+        "total_tokens": 13014
+      },
+      {
+        "completion_tokens": 159,
+        "prompt_tokens": 13062,
+        "total_tokens": 13221
+      }
+    ],
+    "suppliedTokens": {
+      "input": 106865,
+      "output": 1759,
+      "total": 108624
+    },
+    "operationReceipts": [
+      {
+        "id": "cac2594be77a416256843fe67a94ccff",
+        "state": "succeeded",
+        "tool": "replace_file"
+      },
+      {
+        "id": "0aa05a904d509960ca1bc12ac7d896d0",
+        "state": "succeeded",
+        "tool": "run_process"
+      },
+      {
+        "id": "482d605ed15933277c726ac9309921ff",
+        "state": "denied",
+        "tool": "run_process"
+      },
+      {
+        "id": "087a630fa8f5b9376a66f6eef337f773",
+        "state": "denied",
+        "tool": "run_process"
+      }
+    ],
+    "renderedHistoryCharacters": 394,
+    "historyAndFailureExactAfterReload": true,
+    "changedFile": "dominoes/dominoes.py",
+    "implementationHash": "f1a8c732b3e4c9b60054cc58de6798556a7d5fe82e2dce86b44435296856b134",
+    "originalTestHash": "9645efc873738b9247ced09ccdce782fe2124646d24588d52c23df59e23ab140",
+    "independentGrade": {
+      "testCount": 13,
+      "failures": 6,
+      "errors": 0,
+      "skipped": 0,
+      "exit": 1,
+      "passed": 7,
+      "log": ".agentflow/matrix-py-turn1-original-grader-1796128415897-dominoes.log",
+      "logSha256": "423c93a805a8c3d7cb02ad99e352c6c9e1a30a59515e2727cc7a9432683496cb"
+    },
+    "privateArchive": {
+      "path": ".agentflow/matrix-py-turn1-after-reload-1796128415897.json.gz",
+      "sha256": "88ae4e699b6e6c3a146c986809b3b01d2e18bd82b8b518b1224b51e055ae4b2a",
+      "preservedEarlier": true
+    }
+  },
+  "turnTwo": {
+    "root": "54e5c5840b194cea911c4cdd6e04ad18",
+    "state": "failed",
+    "activeMs": 529519,
+    "remainingRootMs": 70481,
+    "http": [
+      {
+        "request_id": "8ad64473ae6a4c20bb5e3016d5f866fd",
+        "status": 200
+      },
+      {
+        "request_id": "06edb5f2e14e4d82b75b50aa122cec2a",
+        "status": 200
+      },
+      {
+        "request_id": "31b94ae7fe914ad2b743ac80e64a5208",
+        "status": 200
+      },
+      {
+        "request_id": "67085f3b367a4c738039a542b4ad230c",
+        "status": 200
+      },
+      {
+        "request_id": "5938f2d5b69c4ee18064c44d704f0a63",
+        "status": 200
+      },
+      {
+        "request_id": "a313a473a7174da78d554229e1cf4106",
+        "status": 200
+      },
+      {
+        "request_id": "a8c09092467a465e9f9adbd6a692ce58",
+        "status": 200
+      }
+    ],
+    "usage": [
+      {
+        "completion_tokens": 144,
+        "prompt_tokens": 13292,
+        "total_tokens": 13436
+      },
+      {
+        "completion_tokens": 144,
+        "prompt_tokens": 13491,
+        "total_tokens": 13635
+      },
+      {
+        "completion_tokens": 144,
+        "prompt_tokens": 13690,
+        "total_tokens": 13834
+      },
+      {
+        "completion_tokens": 144,
+        "prompt_tokens": 13889,
+        "total_tokens": 14033
+      },
+      {
+        "completion_tokens": 144,
+        "prompt_tokens": 14088,
+        "total_tokens": 14232
+      },
+      {
+        "completion_tokens": 144,
+        "prompt_tokens": 14287,
+        "total_tokens": 14431
+      }
+    ],
+    "suppliedTokens": {
+      "input": 82737,
+      "output": 864,
+      "total": 83601
+    },
+    "toolCalls": [
+      {
+        "call": "call_98e26adde5cf4b4989b128b04d7e7e2c",
+        "name": "run_process",
+        "profile": "xlang3",
+        "arguments": [
+          "-m",
+          "pytest",
+          "dominoes/dominoes_test.py",
+          "-v"
+        ]
+      },
+      {
+        "call": "call_5e15e84fbb8e4e4391fadfbf737e18cf",
+        "name": "run_process",
+        "profile": "xlang3",
+        "arguments": [
+          "-m",
+          "pytest",
+          "dominoes/dominoes_test.py",
+          "-v"
+        ]
+      },
+      {
+        "call": "call_8a93d5cbf1064e87957f2ff40f4160bc",
+        "name": "run_process",
+        "profile": "xlang3",
+        "arguments": [
+          "-m",
+          "pytest",
+          "dominoes/dominoes_test.py",
+          "-v"
+        ]
+      },
+      {
+        "call": "call_fe895db081f2430a86e0b93e92189b08",
+        "name": "run_process",
+        "profile": "xlang3",
+        "arguments": [
+          "-m",
+          "pytest",
+          "dominoes/dominoes_test.py",
+          "-v"
+        ]
+      },
+      {
+        "call": "call_c37c79b1a20343a38849e49e11c54161",
+        "name": "run_process",
+        "profile": "xlang3",
+        "arguments": [
+          "-m",
+          "pytest",
+          "dominoes/dominoes_test.py",
+          "-v"
+        ]
+      },
+      {
+        "call": "call_89e7d71c73a24f3188f6572ee789438f",
+        "name": "run_process",
+        "profile": "xlang3",
+        "arguments": [
+          "-m",
+          "pytest",
+          "dominoes/dominoes_test.py",
+          "-v"
+        ]
+      }
+    ],
+    "toolResultCodes": [
+      "permission_denied",
+      "permission_denied",
+      "permission_denied",
+      "permission_denied",
+      "permission_denied",
+      "permission_denied"
+    ],
+    "operationReceipts": [
+      {
+        "id": "5aa4ad75cd7afe3bcc4abc425fea13c9",
+        "state": "denied",
+        "tool": "run_process"
+      }
+    ],
+    "completedProcesses": 0,
+    "timeoutReceipt": {
+      "sequence": 9441,
+      "attempt_id": "f0b3972f890246909200d0b84dd47211",
+      "generation": "e2094701a9fca483b9b209e46281c18d",
+      "terminalSequence": 9445
+    },
+    "renderedFailure": "The model request timed out before it completed.",
+    "renderedHistoryCharacters": 726,
+    "historyAndFailureExactAfterReload": true,
+    "independentGrade": {
+      "tests": 13,
+      "failures": 6,
+      "errors": 0,
+      "skipped": 0,
+      "exit": 1,
+      "passed": 7,
+      "log": ".agentflow/matrix-py-turn2-original-grader-1796128415897-dominoes.log",
+      "logSha256": "b7ae9b6b888a9b9a81e2549c1253b74ff3d4b3f9bd9bcb4cb3b644b05e1904bc"
+    }
+  },
+  "preservation": {
+    "sessions": 31,
+    "settledRoots": 63,
+    "earlierExact": true,
+    "archive": ".agentflow/matrix-py-turn2-after-reload-1796128415897.json.gz",
+    "sha256": "ab171f743839f819760017f8f39809a036689c54f435be9890d8a7aad5933fbc",
+    "vueFiles": 707,
+    "cppFiles": 200,
+    "pythonFiles": 126,
+    "pythonChangesFromBaseline": [
+      "dominoes/dominoes.py"
+    ],
+    "replayedRoots": 0
+  },
+  "qualification": "Two real consecutive turns in one Python conversation. Independent grading failed both times. The timeout diagnostic rendered live and after reload."
+}

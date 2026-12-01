@@ -87,3 +87,16 @@ The development backend upgraded to `a5cc6faf` and verified all 60 prior roots b
 Three inspections returned normal file errors. The fourth selected the primary folder and omitted `path` from `list_files`. Its saved failed result matched the fixed worker catch-all digest. The run ended with `dispatch_error` after 154.697 seconds with zero operation records. Reload restored the same rendered result, and all 61 settled runs and the three fixture inventories verified.
 
 Native read admission now returns a tool-level `invalid_arguments` result for a missing required path. A process-code regression delivered that result to the next model request and completed the same run after a corrected listing of `.`. The captured gateway fixture covers this recovery. Live implementation and consecutive project grading remain open. [Benchmark and native validation](evidence/cantorserve-vue-recovered-read-path-20261201.json).
+
+## Python Dominoes across two consecutive turns — 2026-12-01
+
+The development backend upgraded to `885ff41f` and verified all 61 earlier settled runs. Both turns used the same conversation and the `qwen3.5-2b-code-32k` alias through CantorServe.
+
+| Turn | HTTP 200 | Actual benchmark result |
+| --- | ---: | --- |
+| Implement | 11 | One approved edit to `dominoes/dominoes.py`. The xlang3 pytest command exited 1 because pytest was unavailable. The root reached its 600-second limit. |
+| Validate and repair | 7 | Six identical pytest requests returned permission-denied results. No test process or file edit ran. A model request timed out at 529.519 seconds with 70.481 seconds left in the root. |
+
+The independent xlang3 `unittest` grader ran the 13 original tests after each turn. Both results were seven passing and six failing, exit 1. Only `dominoes/dominoes.py` differed from the Python baseline. The two allotted turns left the implementation incomplete.
+
+The second run recorded an owning model attempt and generation and rendered the model-request timeout live and after reload. The first run exhausted the root budget and displayed the legacy deadline message. All 63 settled runs are preserved, and the original tests and Vue and C++ fixture inventories matched. [Two-turn receipt](evidence/cantorserve-python-two-turn-20261201.json).
