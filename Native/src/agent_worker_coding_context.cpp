@@ -233,6 +233,8 @@ AgentReadToolResult AgentWorkerCodingContext::invoke(const AgentWorkspaceInvocat
 
     std::lock_guard lock(reads_.mutex_);
     if(call.attempt_id!=reads_.admitted_attempt_)return result;
+    if(call.attempt_id==literal_read_recovery_attempt_)
+        reads_.recovered_literal_read_call_id_=call.call_id;
     if(observed_reads_.size()==max_observed_reads)observed_reads_.pop_front();
     observed_reads_.push_back({call.call_id,call.arguments_json,result.output_json,call.folder_id,value["path"].get<std::string>()});
     return result;
@@ -265,7 +267,7 @@ void AgentWorkerCodingContext::bind_observed_edits(const std::string& attempt,co
     observed_edit_attempt_.clear();
     delivered_edit_content_=observations_in(request);
     if(!request.canonical_window)observed_edit_attempt_=attempt;
-    if(request.recovery_read)literal_read_recovery_used_=true;
+    if(request.recovery_read)literal_read_recovery_attempt_=attempt;
 }
 std::optional<std::string> AgentWorkerCodingContext::observed_edit_content(const AgentFileToolInvocation& call)const{
     // The coding file invocation already holds reads_.mutex_.
@@ -299,7 +301,7 @@ void AgentWorkerCodingContext::remember_literal_edit_recovery(const AgentFileToo
     const ObservedFile file{call.folder_id,path};
     auto observed=observed_edit_content(call);
     if(!observed){
-        if(literal_read_recovery_used_)return;
+        if(!literal_read_recovery_attempt_.empty())return;
         const auto normalized=args.dump();
         unobserved_literal_miss_=UnobservedLiteralMiss{call.attempt_id,normalized,file};
         if(!previous||previous->attempt_id==call.attempt_id||previous->file!=file||
@@ -346,7 +348,7 @@ void AgentWorkerCodingContext::project_literal_edit_recovery(ModelRequest& reque
         const auto* call=matching_tool_call(&*assistant,*current,"edit_file");
         if(!call||call->arguments_json!=recovery.arguments_json)continue;
         if(recovery.required_read){
-            if(literal_read_recovery_used_||assistant->tool_calls.size()!=1||
+            if(!literal_read_recovery_attempt_.empty()||assistant->tool_calls.size()!=1||
                observations_in(request).contains(recovery.file))
                 return;
             request.recovery_read=recovery.required_read;

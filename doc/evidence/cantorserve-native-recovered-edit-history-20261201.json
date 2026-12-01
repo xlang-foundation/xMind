@@ -1,0 +1,149 @@
+{
+  "date": "2026-12-01",
+  "parent": "d8fb781e00d8cc55db95f9288a938710bb53b39f",
+  "origin": {
+    "previousRoot": "9124670f4abe46c4b1e25330c48f64e3",
+    "archive": {
+      "file": ".agentflow/literal-reread-1796153851509-final-cpp-reread-reloaded.json.gz",
+      "bytes": 80331,
+      "sha256": "3b52dae57d7ee57fc9f7b827bcfa2572e3e5dbe296f113621c9670212037dae5"
+    },
+    "reconstructedFailedMutationGroups": {
+      "matchedPairs": 14,
+      "priorPairs": 12,
+      "currentPairs": 2,
+      "serializableMessageBytes": 14354,
+      "serializedPriorGroupBytes": 12476,
+      "distinctArgumentPayloads": 6
+    },
+    "fourthProviderResponse": {
+      "httpStatus": 200,
+      "firstBody": true,
+      "completionAndUsageCaptured": false,
+      "terminal": "native model request timeout"
+    }
+  },
+  "behavior": {
+    "permission": "Generic native Chat Completions with an admitted, successful, complete scoped recovery read still present in the active request.",
+    "projection": "Omit only earlier plain exact literal edit failure pairs for the same lexical path and folder selector. Preserve user text, fresh read, other tool groups and all saved originals. Record prior and current omission counts.",
+    "sourceSha256": {
+      "Native/include/agentflow/agent_model_values.hpp": "22fff34f8023c7027bf9de091fb379871a3b44dab10f96c3c01a9088a8784953",
+      "Native/include/agentflow/agent_worker_read_context.hpp": "3cc8351384c9dbae2bdc76a253de6b799ddceb094d8d9e970a32505c8336163b",
+      "Native/include/agentflow/agent_worker_coding_context.hpp": "7122ca4267386641ff45290fb892fab69d9d3e712d209cb39a465297481b0b18",
+      "Native/src/agent_worker_coding_context.cpp": "57bf18e31d4f27058e158316cdc1edee82e329aa7e238a557b6589e2dbeb8aa2",
+      "Native/src/agent_worker_read_context.cpp": "3408f4ed9dd363509e7259987473d7b893b9f9599e1cfdeef064d5e5480f8ff4",
+      "Native/src/agent_model_values.cpp": "a464aca6e1785bdc0b289c183ebc75a1e6b0cf5f9c3557758321d25bdb66081a",
+      "Native/src/agent_file_tool_host.cpp": "96b7964f7adc8c4a59873ef6d15fb48348e7f4f303d8a065e23fa36a58e3bcbc",
+      "Native/src/edit_literal_mismatch.hpp": "d14c4b36555813ee30268136ad12fa683b805985ba7a96dade790f4fc350b3a1",
+      "Native/tests/agent_worker_coding_server_contract.mjs": "272562e4e6e3302a5acce8dc5ce1636601d0cb2bfb41a59366ee3930268faa57"
+    }
+  },
+  "qualification": {
+    "frozenInputs": {
+      "red-input-comparison": {
+        "unchanged": true,
+        "filesBefore": 36911,
+        "filesAfter": 36911,
+        "differences": []
+      },
+      "build-input-comparison": {
+        "unchanged": true,
+        "filesBefore": 36911,
+        "filesAfter": 36911,
+        "differences": []
+      },
+      "input-comparison": {
+        "unchanged": true,
+        "filesBefore": 36911,
+        "filesAfter": 36911,
+        "differences": []
+      }
+    },
+    "oldBinary": {
+      "sha256": "7ce94e6a55cccd1d7b45fb44a76ddcb87665e0d5d57f4c025024c64e2e4e73fe",
+      "exit": 1,
+      "assertion": "After the observed read, omit the failed edit tool result from the model window"
+    },
+    "newBinary": {
+      "sha256": "45c050e318fd35212340a7f5e054e7c60dd6da83e2c637836808c37f1e185c4f",
+      "exit": 0,
+      "nativePassed": [
+        "native_provider_history_bridge_contract",
+        "native_agent_file_tool_host_contract"
+      ],
+      "scriptedRest": {
+        "scenariosIncludingNegative": 6,
+        "qualificationScope": "Synthetic REST through real native process-code server",
+        "positiveRootUserTurns": 2,
+        "priorOmittedPairs": 1,
+        "currentOmittedPairs": 2,
+        "approvedEffectRetained": true,
+        "savedHistoryExact": true,
+        "wrongPathRejectedBeforeDispatch": true
+      }
+    },
+    "wireAtPostRead": {
+      "previous": {
+        "requestBytes": 31619,
+        "messageBytes": 7192,
+        "messages": 14
+      },
+      "updated": {
+        "requestBytes": 30180,
+        "messageBytes": 5753,
+        "messages": 8
+      },
+      "messageBytesSaved": 1439,
+      "requestBytesSaved": 1439,
+      "byteInstrumentationOverlaySha256": "d96f7beec0c7d90246a6209988a89cd8809c051e146f74441d2f2c387ccd1101"
+    },
+    "processes": {
+      "red-rest": [
+        {
+          "exit": 1,
+          "visibleOwnedWindowPids": [],
+          "launcherConsole": false
+        }
+      ],
+      "build": [
+        {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "launcherConsole": false
+        }
+      ],
+      "ctest": [
+        {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "launcherConsole": false
+        }
+      ],
+      "green-rest": [
+        {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "launcherConsole": false
+        }
+      ]
+    },
+    "logs": {
+      "red-rest": {
+        "file": ".agentflow/recovered-edit-history-1796155755747-red-rest.log",
+        "sha256": "4afff76fb21a9db4d68b413acf8de17992c8504614a6f4d24cb811e9b53e2b8e"
+      },
+      "build": {
+        "file": ".agentflow/recovered-edit-history-1796155755747-build.log",
+        "sha256": "369211e9a3e86df8f4f19588ebc6bde1ff1c3ff1f5a88c4d5367d9c104954770"
+      },
+      "ctest": {
+        "file": ".agentflow/recovered-edit-history-1796155755747-ctest.log",
+        "sha256": "d8d035c9d0f80d4d582a03d214d58bfae87cfdc228e23bf34ea92a2b9c28d5ba"
+      },
+      "green-rest": {
+        "file": ".agentflow/recovered-edit-history-1796155755747-green-rest.log",
+        "sha256": "c203433e87320f75391758bfd0e64dd7ea10c1ca04aff1ca6f65e2d418a9490c"
+      }
+    }
+  }
+}

@@ -58,7 +58,8 @@ private:
     std::string observed_edit_attempt_;
     std::optional<LiteralEditRecovery> literal_edit_recovery_;
     std::optional<UnobservedLiteralMiss> unobserved_literal_miss_;
-    bool literal_read_recovery_used_=false;
+    // A recovery read can only be recorded against this admitted attempt.
+    std::string literal_read_recovery_attempt_;
 
     std::vector<ModelToolDefinition> tools_;
     std::unique_ptr<AgentWorkerFileHost> files_;

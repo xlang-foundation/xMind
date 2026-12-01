@@ -2,6 +2,7 @@
 #include "agentflow/records.hpp"
 #include "agentflow/context_records.hpp"
 #include "process_command_denial.hpp"
+#include "edit_literal_mismatch.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <map>
@@ -72,8 +73,9 @@ bool reference_previous_inspections(ModelRequest& request,std::size_t latest_use
     const auto note="Native model-history reference: "+Json{{"policy","native.inspection-groups.v1"},{"closed_read_only_groups",groups.size()},{"read_calls",read_calls},{"source_groups_sha256",context_digest(proof.dump())},{"stored_originals_preserved",true}}.dump();
     return reference_history_groups(request,omitted,note,protected_indices);
 }
-const ModelToolCall* plain_tool_pair(const ModelMessage& assistant,const ModelMessage& result,std::string_view name){
-    if(assistant.role!=MessageRole::assistant||!assistant.content.empty()||!assistant.refusal.empty()||
+const ModelToolCall* plain_tool_pair(const ModelMessage& assistant,const ModelMessage& result,std::string_view name,
+                                    bool allow_assistant_text=false){
+    if(assistant.role!=MessageRole::assistant||(!allow_assistant_text&&!assistant.content.empty())||!assistant.refusal.empty()||
        !assistant.tool_call_id.empty()||assistant.provider_items_json!="[]"||assistant.tool_calls.size()!=1)
         return nullptr;
     const auto& call=assistant.tool_calls.front();
@@ -326,6 +328,66 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         latest.content=observation.dump();
     }
     return changed;
+}
+RecoveredLiteralEditProjection reference_recovered_literal_edits(ModelRequest& request,const std::string& recovery_read_call_id,
+                                                                    std::vector<std::size_t>* protected_indices){
+    if(recovery_read_call_id.empty()||request.canonical_window)return {};
+    const auto user=std::find_if(request.messages.rbegin(),request.messages.rend(),
+        [](const auto& message){return message.role==MessageRole::user;});
+    if(user==request.messages.rend())return {};
+    const auto active_start=static_cast<std::size_t>(user.base()-request.messages.begin());
+    const auto end=request.messages.size();
+
+    auto recovered_index=end;
+    Json recovered_arguments;
+    for(auto index=active_start;index+1<end;++index){
+        const auto& result=request.messages[index+1];
+        const auto* call=plain_tool_pair(request.messages[index],result,"read_file",true);
+        if(call&&call->id==recovery_read_call_id&&complete_scoped_file_read(call->arguments_json,result.content)){
+            recovered_index=index;
+            recovered_arguments=Json::parse(call->arguments_json);
+            break;
+        }
+    }
+    if(recovered_index==end)return {};
+
+    const auto protected_message=[&](std::size_t index){
+        return protected_indices&&std::find(protected_indices->begin(),protected_indices->end(),index)!=protected_indices->end();
+    };
+    RecoveredLiteralEditProjection projection;
+    std::vector<bool> omitted(end,false);
+    for(std::size_t index=0;index+1<recovered_index;++index){
+        const auto& result=request.messages[index+1];
+        const auto* call=plain_tool_pair(request.messages[index],result,"edit_file");
+        if(!call||result.content!=detail::edit_literal_mismatch_json||
+           protected_message(index)||protected_message(index+1))
+            continue;
+        const auto arguments=Json::parse(call->arguments_json,nullptr,false);
+        if(!arguments.is_object()||!arguments.contains("path")||arguments["path"]!=recovered_arguments["path"]||
+           !arguments.contains("old_text")||!arguments["old_text"].is_string()||
+           !arguments.contains("new_text")||!arguments["new_text"].is_string()||
+           arguments.contains("observed_lines"))
+            continue;
+        if(arguments.contains("folder_id")!=recovered_arguments.contains("folder_id")||
+           (arguments.contains("folder_id")&&arguments["folder_id"]!=recovered_arguments["folder_id"]))
+            continue;
+        omitted[index]=omitted[index+1]=true;
+        ++(index<active_start?projection.prior_omitted_pairs:projection.current_omitted_pairs);
+        ++index;
+    }
+    if(!projection)return projection;
+
+    // A completed exact read supersedes rejected proposals for this path.
+    // Keep the retained read, user text and effect results in their original order.
+    const auto note="Native model-history reference: "+Json{
+        {"policy","native.recovered-literal-edits.v1"},
+        {"path",recovered_arguments["path"]},
+        {"prior_omitted_pairs",projection.prior_omitted_pairs},
+        {"current_omitted_pairs",projection.current_omitted_pairs},
+        {"guidance","The omitted literal edit proposals did not apply. Use the retained complete file read for this task. Prefer observed_lines when editing those bytes. Continue the requested implementation and validation."}
+    }.dump();
+    reference_history_groups(request,omitted,note,protected_indices);
+    return projection;
 }
 bool add_native_process_failure_feedback(ModelRequest& request,const std::vector<std::size_t>& protected_indices){
     if(request.canonical_window)return false;

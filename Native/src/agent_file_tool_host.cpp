@@ -1,4 +1,5 @@
 #include "agentflow/agent_file_tool_host.hpp"
+#include "edit_literal_mismatch.hpp"
 #include "agentflow/create_executor.hpp"
 #include "agentflow/patch_tool.hpp"
 #include "agentflow/restore_executor.hpp"
@@ -87,7 +88,7 @@ public:
             }catch(const ToolEditObservationStale&){
                 return {false,R"({"error":{"code":"edit_observation_stale","message":"The file bytes changed since the complete read. Read the current file again before requesting an observed_lines edit."}})"};
             }catch(const ToolEditLiteralMismatch&){
-                return {false,R"({"error":{"code":"edit_literal_mismatch","message":"The supplied old_text did not match the expected number of exact occurrences. No edit was proposed or applied. Use a short, unique substring copied verbatim from the current file, including whitespace."}})"};
+                return {false,detail::edit_literal_mismatch_json};
             }
         }
         if(call.tool_name=="create_file")return {true,CreateExecutor(store_,*workspace,workspace_id_,call.folder_id,revision_).invoke(operation_id(),owner_.run_id,call.arguments_json,expiry,cancel,std::move(guidance))};

@@ -63,6 +63,7 @@ private:
     std::vector<std::unique_ptr<RepositoryInstructionContext>> contexts_;
     std::unique_ptr<AgentWorkerReadHost> native_;
     std::string admitted_attempt_;
+    std::string recovered_literal_read_call_id_;
     std::string prepared_budget_advisory_;
     std::size_t inspection_calls_completed_=0;
     std::mutex mutex_;

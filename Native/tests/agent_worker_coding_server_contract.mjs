@@ -47,7 +47,8 @@ await writeFile(hintHeaderPath,hintBefore);
 const readRecoveryBefore='#pragma once\n\nstruct Account {\n  int balance = 0;  // cents\n};\n';
 const readRecoveryAfter=readRecoveryBefore.replace('balance = 0','balance = 7');
 const readRecoveryCases=[
- {tag:'required-read',prompt:'Recover from repeated literal mismatches and update required-read.h.'},
+ {tag:'required-read',prompt:'Recover from repeated literal mismatches and update required-read.h.',
+  priorPrompt:'Try the literal edits for required-read.h and the unrelated fixture header.'},
  {tag:'wrong-recovery-path',prompt:'Reject a different file during required read recovery.',wrongPath:true}
 ];
 for(const scenario of readRecoveryCases){
@@ -60,6 +61,12 @@ for(const scenario of readRecoveryCases){
  scenario.editCall=scenario.tag+'-range';
  scenario.literalEdit={path:scenario.path,old_text:'  int balance = 0;   // cents',new_text:'  int balance = 7;  // cents'};
  scenario.rangeEdit={path:scenario.path,observed_lines:{start:4,end:4},new_text:'  int balance = 7;  // cents\n'};
+ if(scenario.priorPrompt){
+  scenario.priorRequests=0;
+  scenario.priorSame=scenario.tag+'-prior-same';
+  scenario.priorOther=scenario.tag+'-prior-unrelated';
+  scenario.unrelatedEdit={...scenario.literalEdit,path:'wrong-recovery-path.h'};
+ }
  await writeFile(scenario.file,readRecoveryBefore);
 }
 
@@ -212,12 +219,47 @@ const provider=createServer((request,response)=>{let input='';request.on('data',
   send(response,'coding-server-hint-final',body.model,{role:'assistant',content:'Literal mismatch recovered.'},'stop');
   return;
  }
- const readRecovery=readRecoveryCases.find(scenario=>body.messages.some(message=>message.role==='user'&&message.content===scenario.prompt));
+ const userMessages=body.messages.filter(message=>message.role==='user').map(message=>message.content);
+ const latestUser=userMessages.at(-1);
+ const priorRecovery=readRecoveryCases.find(scenario=>scenario.priorPrompt===latestUser&&scenario.priorPrompt);
+ if(priorRecovery){
+  const phase=++priorRecovery.priorRequests;
+  assert(phase<=3,'The earlier turn must settle after two ordinary literal mismatches');
+  const savedTool=id=>body.messages.find(message=>message.role==='tool'&&message.tool_call_id===id)?.content;
+  const respondWithEdit=(id,args)=>send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,'edit_file',args)]},'tool_calls');
+  if(phase===1){
+   respondWithEdit(priorRecovery.priorSame,priorRecovery.literalEdit);
+   return;
+  }
+  assert.equal(savedTool(priorRecovery.priorSame),JSON.stringify(mismatch));
+  if(phase===2){
+   respondWithEdit(priorRecovery.priorOther,priorRecovery.unrelatedEdit);
+   return;
+  }
+  assert.equal(savedTool(priorRecovery.priorOther),JSON.stringify(mismatch));
+  send(response,priorRecovery.tag+'-prior-final',body.model,{role:'assistant',content:'Earlier literal attempts did not match.'},'stop');
+  return;
+ }
+ const readRecovery=readRecoveryCases.find(scenario=>scenario.prompt===latestUser);
  if(readRecovery){
   const phase=++readRecovery.requests;
   assert(phase<=(readRecovery.wrongPath?3:5),'Recovery must consume only its expected model requests');
   const toolResult=id=>body.messages.find(message=>message.role==='tool'&&message.tool_call_id===id)?.content;
+  const modelCalls=body.messages.flatMap(message=>message.tool_calls??[]);
+  const reportedOmissions=body.messages.filter(message=>message.role==='system')
+   .flatMap(message=>message.content.match(/\{[^{}\n]*"policy"\s*:\s*"native\.recovered-literal-edits\.v1"[^{}\n]*\}/g)??[]);
   const respondWithTool=(id,name,args)=>send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+  if(readRecovery.priorPrompt){
+   assert.deepEqual(userMessages,[readRecovery.priorPrompt,readRecovery.prompt]);
+   const unrelated=modelCalls.find(tool=>tool.id===readRecovery.priorOther);
+   assert.equal(unrelated.function.name,'edit_file');
+   assert.deepEqual(JSON.parse(unrelated.function.arguments),readRecovery.unrelatedEdit);
+   assert.equal(toolResult(readRecovery.priorOther),JSON.stringify(mismatch),'The unrelated failure must stay in the model window');
+   if(phase<=3){
+    assert.equal(toolResult(readRecovery.priorSame),JSON.stringify(mismatch),'A recovery read must precede historical omission');
+    assert.equal(reportedOmissions.length,0);
+   }
+  }
   if(phase===1){
    assert(body.tools.some(tool=>tool.function.name==='edit_file'));
    assert(body.tools.some(tool=>tool.function.name==='read_file'));
@@ -225,7 +267,8 @@ const provider=createServer((request,response)=>{let input='';request.on('data',
    respondWithTool(readRecovery.firstMiss,'edit_file',readRecovery.literalEdit);
    return;
   }
-  assert.equal(toolResult(readRecovery.firstMiss),JSON.stringify(mismatch),'The first miss must retain its original bytes');
+  if(phase<=3)
+   assert.equal(toolResult(readRecovery.firstMiss),JSON.stringify(mismatch),'The first miss must retain its original bytes until read recovery');
   if(phase===2){
    assert.deepEqual(body.tools,readRecovery.fullCatalogue);
    await readRecovery.beforeApproval();
@@ -257,6 +300,15 @@ const provider=createServer((request,response)=>{let input='';request.on('data',
    return;
   }
   assert.deepEqual(body.tools,readRecovery.fullCatalogue,'The full catalogue must be restored after the single required read');
+  const omitted=[readRecovery.priorSame,readRecovery.firstMiss,readRecovery.secondMiss].filter(Boolean);
+  for(const id of omitted){
+   assert.equal(toolResult(id),undefined,'After the observed read, omit the failed edit tool result from the model window');
+   assert(!modelCalls.some(tool=>tool.id===id),'Omit the corresponding assistant call with its failed result');
+  }
+  assert.equal(reportedOmissions.length,1,'The projected model window must explain its omitted edit pairs');
+  const note=JSON.parse(reportedOmissions[0]);
+  assert.equal(note.prior_omitted_pairs,1);
+  assert.equal(note.current_omitted_pairs,2);
   if(phase===4){
    await readRecovery.beforeApproval();
    readRecovery.deliveredRead=toolResult(readRecovery.readCall);
@@ -481,10 +533,31 @@ try{
  console.log('Process-code REST suggested a unique range from a delivered native read and applied one explicit approved retry while preserving raw mismatches.');
  for(const scenario of readRecoveryCases){
   const session=await client.createSession('Required read recovery: '+scenario.tag);
+  let priorHistory=[];
+  let priorRun;
+  if(scenario.priorPrompt){
+   priorRun=await client.run(session.id,scenario.priorPrompt,'coding-server-fixture');
+   let priorStatus;
+   const priorDeadline=Date.now()+15000;
+   while(Date.now()<priorDeadline){
+    if(failure)throw failure;
+    priorStatus=await client.status(priorRun.id);
+    if(!['queued','running'].includes(priorStatus.state))break;
+    await delay(20);
+   }
+   if(failure)throw failure;
+   assert.equal(priorStatus?.state,'completed',JSON.stringify(priorStatus));
+   assert.equal(scenario.priorRequests,3);
+   assert.deepEqual(await client.operations(priorRun.id,session.id),[]);
+   priorHistory=await client.history(session.id);
+   assert.deepEqual(priorHistory.map(message=>message.role),['user','assistant','tool','assistant','tool','assistant']);
+   assert.equal(priorHistory[0].data.content,scenario.priorPrompt);
+   assert.equal(priorHistory.at(-1).data.content,'Earlier literal attempts did not match.');
+  }
   scenario.beforeApproval=async()=>{
-   const [run]=await client.runs(session.id);
-   assert(run);
-   assert.deepEqual(await client.operations(run.id,session.id),[]);
+   const runs=(await client.runs(session.id)).filter(run=>run.id!==priorRun?.id);
+   assert.equal(runs.length,1);
+   assert.deepEqual(await client.operations(runs[0].id,session.id),[]);
    assert.deepEqual((await client.sessionPermissions(session.id)).requests,[]);
    assert.equal(await readFile(scenario.file,'utf8'),readRecoveryBefore);
   };
@@ -523,7 +596,19 @@ try{
   const operations=await client.operations(run.id,session.id);
   const history=await client.history(session.id);
   const savedResult=id=>history.find(message=>message.role==='tool'&&message.data.tool_call_id===id)?.data.content;
-  for(const id of [scenario.firstMiss,scenario.secondMiss]){
+  assert.deepEqual(history.slice(0,priorHistory.length),priorHistory,'The earlier settled turn must remain byte-exact in saved history');
+  const savedCalls=history.flatMap(message=>message.data.tool_calls??[]);
+  const savedMismatches=[
+   [scenario.priorSame,scenario.literalEdit],
+   [scenario.priorOther,scenario.unrelatedEdit],
+   [scenario.firstMiss,scenario.literalEdit],
+   [scenario.secondMiss,scenario.literalEdit]
+  ];
+  for(const [id,args] of savedMismatches){
+   if(!id)continue;
+   const savedCall=savedCalls.find(tool=>tool.id===id);
+   assert.equal(savedCall.name,'edit_file');
+   assert.equal(savedCall.arguments,JSON.stringify(args));
    assert.equal(savedResult(id),JSON.stringify(mismatch),'Model-only guidance must preserve the raw mismatch bytes in history');
   }
   if(scenario.wrongPath){
@@ -545,9 +630,18 @@ try{
   assert.equal(savedResult(scenario.readCall),scenario.deliveredRead);
   assert.equal(savedResult(scenario.editCall),scenario.deliveredEdit);
   assert.equal(JSON.parse(scenario.deliveredEdit).operation_id,approval);
-  const savedEdit=history.flatMap(message=>message.data.tool_calls??[]).find(tool=>tool.id===scenario.editCall);
+  assert.deepEqual(history.slice(priorHistory.length).map(message=>message.role),
+   ['user','assistant','tool','assistant','tool','assistant','tool','assistant','tool','assistant']);
+  assert.equal(history[priorHistory.length].data.content,scenario.prompt);
+  assert.deepEqual(savedCalls.map(tool=>tool.id),
+   [scenario.priorSame,scenario.priorOther,scenario.firstMiss,scenario.secondMiss,scenario.readCall,scenario.editCall]);
+  const savedRead=savedCalls.find(tool=>tool.id===scenario.readCall);
+  assert.equal(savedRead.name,'read_file');
+  assert.deepEqual(JSON.parse(savedRead.arguments),{path:scenario.path});
+  const savedEdit=savedCalls.find(tool=>tool.id===scenario.editCall);
   assert.equal(savedEdit.name,'edit_file');
   assert.deepEqual(JSON.parse(savedEdit.arguments),scenario.rangeEdit);
+  assert(!history.some(message=>message.role==='system'&&message.data.content.includes('native.recovered-literal-edits.v1')));
   assert.equal(history.at(-1).data.content,'Required read recovery complete.');
   assert.equal(await readFile(scenario.file,'utf8'),readRecoveryAfter);
  }

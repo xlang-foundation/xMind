@@ -12,6 +12,14 @@ struct RepeatedFileReadProjection {
 // stored results. Remap protected provider-message positions when supplied.
 bool bound_historical_file_reads(ModelRequest&,std::vector<std::size_t>* protected_indices=nullptr,
                                  RepeatedFileReadProjection* repeated_reads=nullptr);
+struct RecoveredLiteralEditProjection {
+    std::size_t prior_omitted_pairs=0;
+    std::size_t current_omitted_pairs=0;
+    explicit operator bool()const noexcept{return prior_omitted_pairs||current_omitted_pairs;}
+};
+// The native coding owner supplies the call ID of a successful recovery read.
+RecoveredLiteralEditProjection reference_recovered_literal_edits(ModelRequest&,const std::string& recovery_read_call_id,
+    std::vector<std::size_t>* protected_indices=nullptr);
 // Called only when the backend owns the native run_process binding.
 bool add_native_process_failure_feedback(ModelRequest&,const std::vector<std::size_t>& protected_indices={});
 std::string execution_budget_advisory(std::int64_t remaining_ms,std::size_t inspections);

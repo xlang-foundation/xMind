@@ -278,3 +278,9 @@ A new turn in the existing Bank Account conversation used the approved 2B fallba
 Four requests returned HTTP 200. The fourth timed out before a new tool call with 210.142 seconds left in the root budget. The model proposed no approved effect and ran no build. Both independent original Catch builds failed at compilation with zero tests and assertions. All 200 C++ fixture files matched their original hashes.
 
 The first browser reload stalled on the last history page. Reloading again and waiting for each older page restored all 82 entries exactly. The settled C++ records matched before and after reload, with all prior Vue, C++, and Python roots preserved. [Live scope, grading, and restore receipt](evidence/cantorserve-live-cpp-required-read-recovery-20261201.json).
+
+### Model history after a successful scoped read
+
+When the exact recovery read is visible, xMind omits earlier plain native literal-failure pairs for that path and folder selector from the model request. A short summary retains the failure counts and points the model at the complete file observation. Saved user messages, read and edit results, and effect records stay exact.
+
+A two-turn native REST replay measured the post-read model messages at 5,753 bytes across eight messages, down from 7,192 bytes across fourteen. The full wire request went from 31,619 to 30,180 bytes. The regression verified the unrelated failure, complete read, approved line edit, and the exact saved history. Both focused native contracts passed. [Native validation and measured request bytes](evidence/cantorserve-native-recovered-edit-history-20261201.json).
