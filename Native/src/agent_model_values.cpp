@@ -185,6 +185,82 @@ RepeatedFileReadProjection reference_repeated_file_reads(ModelRequest& request,s
     reference_history_groups(request,omitted,note,protected_indices);
     return projection;
 }
+std::optional<std::string> scoped_directory_listing_key(const std::string& arguments_json,const std::string& result_json){
+    const auto arguments=Json::parse(arguments_json,nullptr,false);
+    if(!arguments.is_object()||!arguments.contains("path")||!arguments["path"].is_string()||
+       arguments["path"]==""||arguments.size()!=(arguments.contains("folder_id")?2:1))
+        return {};
+
+    const auto result=Json::parse(result_json,nullptr,false);
+    if(!result.is_object()||result.size()!=5||!result.contains("entries")||!result["entries"].is_array()||
+       !result.contains("truncated")||result["truncated"]!=false||!result.contains("workspace_revision"))
+        return {};
+    for(const auto* field:{"workspace_id","folder_id"})
+        if(!result.contains(field)||!result[field].is_string()||result[field]=="")return {};
+    const auto& revision=result["workspace_revision"];
+    if(!revision.is_number_integer()||revision<1||revision>9007199254740991LL)return {};
+    if(arguments.contains("folder_id")?arguments["folder_id"]!=result["folder_id"]:
+        result["workspace_id"]!=result["folder_id"])
+        return {};
+    const auto valid_entries=std::all_of(result["entries"].begin(),result["entries"].end(),[](const auto& entry){
+        return entry.is_object()&&entry.size()==2&&entry.contains("name")&&entry["name"].is_string()&&
+            entry["name"]!=""&&entry.contains("kind")&&
+            (entry["kind"]=="file"||entry["kind"]=="directory");
+    });
+    if(!valid_entries)return {};
+    // Compare every newer observation of this selector, including a changed
+    // revision or a call that spelled the same folder selector differently.
+    return Json::array({arguments["path"],result["workspace_id"],result["folder_id"]}).dump();
+}
+
+std::size_t reference_repeated_directory_listings(ModelRequest& request,std::size_t latest_user,
+                                                  std::vector<std::size_t>* protected_indices){
+    if(latest_user>=request.messages.size()||request.messages[latest_user].role!=MessageRole::user)return 0;
+    const auto protected_message=[&](std::size_t index){
+        return protected_indices&&std::find(protected_indices->begin(),protected_indices->end(),index)!=protected_indices->end();
+    };
+    std::map<std::string,std::size_t> latest;
+    std::vector<bool> omitted(request.messages.size(),false);
+    std::size_t pairs=0;
+    for(auto index=latest_user+1;index+1<request.messages.size();){
+        const auto& assistant=request.messages[index];
+        const auto& result=request.messages[index+1];
+        const auto* call=assistant.tool_calls.size()==1?
+            plain_tool_pair(assistant,result,assistant.tool_calls.front().name,true):nullptr;
+        if(!call||protected_message(index)||protected_message(index+1)){
+            latest.clear();
+            ++index;
+            continue;
+        }
+        if(call->name=="list_files"){
+            const auto key=scoped_directory_listing_key(call->arguments_json,result.content);
+            if(key){
+                const auto previous=latest.find(*key);
+                if(assistant.content.empty()&&previous!=latest.end()&&
+                   request.messages[previous->second].content.empty()&&
+                   request.messages[previous->second].tool_calls.front().arguments_json==call->arguments_json&&
+                   request.messages[previous->second+1].content==result.content){
+                    omitted[previous->second]=omitted[previous->second+1]=true;
+                    ++pairs;
+                }
+                latest.insert_or_assign(*key,index);
+            }else{
+                latest.clear();
+            }
+        }else if(call->name!="read_file"&&call->name!="search_files"&&call->name!="find_files"&&call->name!="glob_files"){
+            latest.clear();
+        }
+        index+=2;
+    }
+    if(!pairs)return 0;
+    const auto note="Native model-history reference: "+Json{
+        {"policy","native.repeated-directory-listings.v1"},{"current_omitted_pairs",pairs},
+        {"guidance","The same source directory listing was already observed. Open a relevant path from the retained listing or proceed with the task. List again if the directory may have changed."}
+    }.dump();
+    reference_history_groups(request,omitted,note,protected_indices);
+    return pairs;
+}
+
 std::string utf8_head(const std::string& text,std::size_t bytes){
     auto end=std::min(bytes,text.size());while(end&&end<text.size()&&(static_cast<unsigned char>(text[end])&0xc0)==0x80)--end;return text.substr(0,end);
 }
@@ -242,12 +318,17 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
-    const auto repeated=reference_repeated_file_reads(request,latest_user,protected_indices);
-    if(repeated_reads)*repeated_reads=repeated;
+    auto repeated=reference_repeated_file_reads(request,latest_user,protected_indices);
     if(repeated.omitted_pairs){
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
+    repeated.omitted_directory_listings=reference_repeated_directory_listings(request,latest_user,protected_indices);
+    if(repeated.omitted_directory_listings){
+        changed=true;
+        for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
+    }
+    if(repeated_reads)*repeated_reads=repeated;
     std::map<std::string,std::string> pending;
     struct Listing {std::size_t index;Json value;const char* field;};
     std::vector<Listing> listings;

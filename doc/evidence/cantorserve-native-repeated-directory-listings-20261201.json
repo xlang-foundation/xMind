@@ -1,0 +1,151 @@
+{
+  "date": "2026-12-01",
+  "parent": "dbcb53716152077b8705213d5fe88035f12ab36e",
+  "liveBenchmark": {
+    "evidence": "doc/evidence/cantorserve-python-connect-two-turn-20261201.json",
+    "root": "c8dcad69cd8249eaa41ba617f174de25",
+    "duplicateListingCallSequences": [
+      1150,
+      1288
+    ],
+    "listings": [
+      {
+        "seq": 1154,
+        "truncated": false,
+        "entries": 3,
+        "sha256": "8f41a64932aef2608c1161777521f74a6eafd95c175140d84a06674b237d0dd3"
+      },
+      {
+        "seq": 1292,
+        "truncated": false,
+        "entries": 3,
+        "sha256": "8f41a64932aef2608c1161777521f74a6eafd95c175140d84a06674b237d0dd3"
+      }
+    ]
+  },
+  "behavior": {
+    "appliesTo": "Closed plain directory listing pairs with exact arguments and complete identical native scope/result data in the current user turn.",
+    "allowsInterveningInspections": [
+      "read_file",
+      "search_files",
+      "find_files",
+      "glob_files"
+    ],
+    "keeps": "Newest listing, intervening observations, original stored history, and approval/effect handling",
+    "receipt": "agent.repository_scope.repeated_directory_listings_omitted",
+    "sourceSha256": {
+      "Native/include/agentflow/agent_model_values.hpp": "876183cc9d71ee59702cb1bd8eaa748b702ef6a6b968918807bba3838f0bfabc",
+      "Native/src/agent_model_values.cpp": "742c51e21ed95b27143e8dd8e18f533aba036490796de9bd87a397dac36ee635",
+      "Native/src/agent_worker_read_context.cpp": "84e3160d5f5f9b8388d234215b4edcb37e7bbae34faa278c311f2d8ea477297f",
+      "Native/tests/agent_worker_coding_server_contract.mjs": "d0395b78690636efcb44c994244b0d3f29c73978aea9b6caf6d47c61cc7ce55c"
+    }
+  },
+  "qualification": {
+    "oldBinary": {
+      "sha256": "45c050e318fd35212340a7f5e054e7c60dd6da83e2c637836808c37f1e185c4f",
+      "assertion": "The previous binary kept the older repeated listing pair"
+    },
+    "newBinary": {
+      "sha256": "c841870efaf1273df8597fb20473be2d92a3ebc9d2e91c1a744e328fdaac173f",
+      "buildExit": 0,
+      "focusedContracts": [
+        "native_provider_history_bridge_contract",
+        "native_agent_file_tool_host_contract"
+      ],
+      "scriptedRest": {
+        "name": "native_agent_worker_coding_server_contract",
+        "exit": 0,
+        "modelRequests": 5,
+        "actualInspections": 4,
+        "olderPairOmittedFromRequests": [
+          4,
+          5
+        ],
+        "newerListingExact": true,
+        "interveningReadExact": true,
+        "rawHistoryExact": true,
+        "approvedOperations": 0
+      }
+    },
+    "frozenInputs": {
+      "red-input-comparison": {
+        "unchanged": true,
+        "filesBefore": 36914,
+        "filesAfter": 36914,
+        "differences": []
+      },
+      "build-input-comparison": {
+        "unchanged": true,
+        "filesBefore": 36914,
+        "filesAfter": 36914,
+        "differences": []
+      },
+      "input-comparison": {
+        "unchanged": true,
+        "filesBefore": 36914,
+        "filesAfter": 36914,
+        "differences": []
+      }
+    },
+    "processes": {
+      "red-rest": [
+        {
+          "exitCode": 1,
+          "visibleOwnedWindowPids": [],
+          "consoleAllocated": false
+        }
+      ],
+      "build": [
+        {
+          "exitCode": 0,
+          "visibleOwnedWindowPids": [],
+          "consoleAllocated": false
+        }
+      ],
+      "ctest": [
+        {
+          "exitCode": 0,
+          "visibleOwnedWindowPids": [],
+          "consoleAllocated": false
+        }
+      ],
+      "green-rest": [
+        {
+          "exitCode": 0,
+          "visibleOwnedWindowPids": [],
+          "consoleAllocated": false
+        }
+      ]
+    },
+    "logs": {
+      "red-rest": {
+        "file": ".agentflow/python-connect-live-1796156379363-listing-qualified-final-red-rest.log",
+        "sha256": "ecd6ed6f68f4b79463c0a5105e90da240f95109281ceb2378469c253a8dbcd25"
+      },
+      "build": {
+        "file": ".agentflow/python-connect-live-1796156379363-listing-qualified-final-build.log",
+        "sha256": "ed718e802cff459b6ea0dd7601db729175fb471269810e39013b0851904c97ec"
+      },
+      "ctest": {
+        "file": ".agentflow/python-connect-live-1796156379363-listing-qualified-final-ctest.log",
+        "sha256": "cbc8a5a61b692e117fd8bac51e3d7fd9efa733ff6f8d9bc77a4bb3ddcadce430"
+      },
+      "green-rest": {
+        "file": ".agentflow/python-connect-live-1796156379363-listing-qualified-final-green-rest.log",
+        "sha256": "7a7f276d6a3c27a584ca4fb0fd1b71b163a1f23ae91c1f2c3da1f9147ea86d80"
+      }
+    },
+    "preservedDiagnosticAttempts": [
+      {
+        "file": ".agentflow/python-connect-live-1796156379363-listing-green-rest.log",
+        "sha256": "518c145e0dc961c511bc7d9e0828c2d677c1047c527f8f526a3fef5cf1e611cb",
+        "reason": "The first test incorrectly required the advisory at the beginning of a system message."
+      },
+      {
+        "file": ".agentflow/python-connect-live-1796156379363-listing-qualified-red-rest.log",
+        "sha256": "d8abe57c6bfc4df8548ef6ea4f3788b507f017e8551772564fae4844c5a90988",
+        "reason": "The original windowless fixture allowlist rejected the unlisted staged old executable."
+      }
+    ]
+  }
+}

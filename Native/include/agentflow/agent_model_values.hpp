@@ -7,6 +7,7 @@ ModelMessage model_message_from_history(const Message&);
 struct RepeatedFileReadProjection {
     std::size_t omitted_pairs=0;
     std::size_t feedback_observations=0;
+    std::size_t omitted_directory_listings=0;
 };
 // Project inspection and process observations for the model without changing
 // stored results. Remap protected provider-message positions when supplied.

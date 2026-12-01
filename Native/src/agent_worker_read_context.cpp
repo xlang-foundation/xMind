@@ -84,6 +84,8 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
     Json scope{{"snapshot","worker_before_model_dispatch"},{"attempt_id",attempt},{"contexts",std::move(metadata)}};
     if(candidate.repeated_reads.omitted_pairs)scope["repeated_file_reads_omitted"]=candidate.repeated_reads.omitted_pairs;
     if(candidate.repeated_reads.feedback_observations)scope["file_read_feedback_observations"]=candidate.repeated_reads.feedback_observations;
+    if(candidate.repeated_reads.omitted_directory_listings)
+        scope["repeated_directory_listings_omitted"]=candidate.repeated_reads.omitted_directory_listings;
     if(candidate.recovered_literal_edits)scope["recovered_literal_edit_failures"]={
         {"prior_omitted_pairs",candidate.recovered_literal_edits.prior_omitted_pairs},
         {"current_omitted_pairs",candidate.recovered_literal_edits.current_omitted_pairs}};

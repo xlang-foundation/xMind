@@ -301,3 +301,9 @@ The existing standalone Python profile was upgraded to Native 4fbed9b4 with the 
 | Dominoes | 7/13 | 7/13 | 7/13 |
 
 Both suites exited 1 after each turn. The complete 126-file set differed only at the approved Connect source. Reload restored all 27 conversation entries. The Python, Vue, and C++ records matched their captured archives. [Two-turn Python evidence](evidence/cantorserve-python-connect-two-turn-20261201.json).
+
+### Repeated directory lookups
+
+The live Connect implementation requested the same directory listing twice around other inspections. Both complete results had identical bytes and listed the documentation directory, starter source, and original tests. The native model request now retains the newer exact duplicate and omits the older assistant/tool pair. It keeps intervening inspections and saved history. Changes in the reported directory data prevent collapsing that observation.
+
+The old binary retained both pairs in a scripted REST regression. The rebuilt backend omitted the older pair from the following requests, verified the retained file read and child listing, and saved both original results. The two focused native contracts also passed. [Native regression and build evidence](evidence/cantorserve-native-repeated-directory-listings-20261201.json).

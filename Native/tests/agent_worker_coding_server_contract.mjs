@@ -70,6 +70,27 @@ for(const scenario of readRecoveryCases){
  await writeFile(scenario.file,readRecoveryBefore);
 }
 
+const directoryListingPrompt='Inspect the same directory around an intervening file read, then inspect its child directory.';
+const directoryListingRoot='repeat-listing',directoryListingChild=directoryListingRoot+'/nested';
+const directoryListingReadme=directoryListingRoot+'/readme.txt';
+const directoryListingFixtures=[
+ [directoryListingReadme,'Original directory readme.\n'],
+ [directoryListingChild+'/item.txt','Original child entry.\n']
+];
+await mkdir(join(workspace,directoryListingChild),{recursive:true});
+for(const [path,content] of directoryListingFixtures)await writeFile(join(workspace,path),content);
+const directoryListingCalls=[
+ ['directory-list-earlier','list_files',{path:directoryListingRoot}],
+ ['directory-read-between','read_file',{path:directoryListingReadme}],
+ ['directory-list-latest','list_files',{path:directoryListingRoot}],
+ ['directory-list-child','list_files',{path:directoryListingChild}]
+];
+const directoryListingResults=new Map();
+const directoryListingNote='Native model-history reference: ';
+const directoryListingPolicy='native.repeated-directory-listings.v1';
+const directoryListingFinal='Directory and child inspection complete.';
+let directoryListingRequests=0;
+
 const call=(index,id,name,args)=>({index,id,type:'function',function:{name,arguments:JSON.stringify(args)}});
 const send=(response,id,model,delta,finish)=>{
  response.writeHead(200,{'content-type':'text/event-stream'});
@@ -324,6 +345,53 @@ const provider=createServer((request,response)=>{let input='';request.on('data',
   readRecovery.deliveredEdit=toolResult(readRecovery.editCall);
   assert.equal(JSON.parse(readRecovery.deliveredEdit).path,readRecovery.path);
   send(response,readRecovery.tag+'-final',body.model,{role:'assistant',content:'Required read recovery complete.'},'stop');
+  return;
+ }
+ if(latestUser===directoryListingPrompt){
+  const phase=++directoryListingRequests;
+  assert(phase<=5,'Directory listing must use exactly five model requests');
+  const projected=phase>=4;
+  const expectedCalls=directoryListingCalls.slice(projected?1:0,phase-1);
+  const wireCalls=body.messages.flatMap(message=>message.tool_calls??[]);
+  const wireResults=body.messages.filter(message=>message.role==='tool');
+  assert.deepEqual(wireCalls.map(tool=>tool.id),expectedCalls.map(([id])=>id));
+  assert.deepEqual(wireResults.map(message=>message.tool_call_id),expectedCalls.map(([id])=>id));
+  assert.deepEqual(body.messages.filter(message=>message.role!=='system').map(message=>message.role),
+   ['user',...expectedCalls.flatMap(()=>['assistant','tool'])]);
+  assert.deepEqual(body.messages.filter(message=>message.role==='user').map(message=>message.content),[directoryListingPrompt]);
+  for(const [index,[id,name,args]] of expectedCalls.entries()){
+   assert.equal(wireCalls[index].function.name,name);
+   assert.equal(wireCalls[index].function.arguments,JSON.stringify(args));
+   const raw=wireResults[index].content;
+   if(directoryListingResults.has(id))assert.equal(raw,directoryListingResults.get(id));
+   else directoryListingResults.set(id,raw);
+  }
+  const notes=body.messages.filter(message=>message.role==='system')
+   .flatMap(message=>(message.content??'').split('\n').filter(line=>line.startsWith(directoryListingNote)&&line.includes(directoryListingPolicy)));
+  assert.equal(notes.length,projected?1:0);
+  if(projected){
+   const note=JSON.parse(notes[0].slice(directoryListingNote.length));
+   assert.equal(note.policy,directoryListingPolicy);
+   assert.equal(note.current_omitted_pairs,1);
+   assert.equal(directoryListingResults.get('directory-list-latest'),directoryListingResults.get('directory-list-earlier'));
+  }
+  if(phase===2){
+   const earlier=JSON.parse(directoryListingResults.get('directory-list-earlier'));
+   assert.equal(earlier.truncated,false);
+   assert.deepEqual(earlier.entries.map(entry=>entry.name).sort(),['nested','readme.txt']);
+  }
+  if(phase===3){
+   assert.equal(JSON.parse(directoryListingResults.get('directory-read-between')).content,directoryListingFixtures[0][1]);
+  }
+  if(phase===5){
+   const child=JSON.parse(directoryListingResults.get('directory-list-child'));
+   assert.equal(child.truncated,false);
+   assert.deepEqual(child.entries.map(entry=>entry.name),['item.txt']);
+   send(response,'directory-list-final',body.model,{role:'assistant',content:directoryListingFinal},'stop');
+   return;
+  }
+  const [id,name,args]=directoryListingCalls[phase-1];
+  send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
   return;
  }
  assert.ok(++requests<=2);
@@ -646,6 +714,44 @@ try{
   assert.equal(await readFile(scenario.file,'utf8'),readRecoveryAfter);
  }
  console.log('Process-code REST constrained the next request after two identical literal mismatches, restored the catalogue after an actual read, and rejected an out-of-scope response without dispatch.');
+
+ const directoryListingSession=await client.createSession('Repeated scoped directory listing');
+ const directoryListingRun=await client.run(directoryListingSession.id,directoryListingPrompt,'coding-server-fixture');
+ let directoryListingStatus;
+ const directoryListingDeadline=Date.now()+15000;
+ while(Date.now()<directoryListingDeadline){
+  if(failure)throw failure;
+  directoryListingStatus=await client.status(directoryListingRun.id);
+  if(!['queued','running'].includes(directoryListingStatus.state))break;
+  await delay(20);
+ }
+ if(failure)throw failure;
+ assert.equal(directoryListingStatus?.state,'completed',JSON.stringify(directoryListingStatus));
+ assert.equal(directoryListingRequests,5);
+ assert.deepEqual(await client.operations(directoryListingRun.id,directoryListingSession.id),[]);
+ assert.deepEqual((await client.sessionPermissions(directoryListingSession.id)).requests,[]);
+ for(const [path,content] of directoryListingFixtures)assert.equal(await readFile(join(workspace,path),'utf8'),content);
+ const directoryListingEvents=await client.events(directoryListingRun.id,0);
+ const directoryListingScopes=directoryListingEvents.filter(event=>event.kind==='agent.repository_scope');
+ assert.deepEqual(directoryListingScopes.map(event=>event.data.repeated_directory_listings_omitted),[undefined,undefined,undefined,1,1]);
+ assert.deepEqual(directoryListingEvents.filter(event=>event.kind==='worker.read.dispatching').map(event=>event.data.call_id),
+  directoryListingCalls.map(([id])=>id));
+ assert(!directoryListingEvents.some(event=>event.kind==='worker.file.effect_claimed'));
+
+ const directoryListingHistory=await client.history(directoryListingSession.id);
+ assert.deepEqual(directoryListingHistory.map(message=>message.role),
+  ['user',...directoryListingCalls.flatMap(()=>['assistant','tool']),'assistant']);
+ assert.equal(directoryListingHistory[0].data.content,directoryListingPrompt);
+ assert.equal(directoryListingHistory.at(-1).data.content,directoryListingFinal);
+ for(const [index,[id,name,args]] of directoryListingCalls.entries()){
+  const assistant=directoryListingHistory[1+2*index];
+  const tool=directoryListingHistory[2+2*index];
+  assert.equal(assistant.data.tool_calls.length,1);
+  assert.deepEqual(assistant.data.tool_calls.map(item=>[item.id,item.name,item.arguments]),[[id,name,JSON.stringify(args)]]);
+  assert.equal(tool.data.tool_call_id,id);
+  assert.equal(tool.data.content,directoryListingResults.get(id),'Both original listing results and intervening reads must remain byte-exact');
+ }
+ console.log('Process-code REST retained the newest complete listing and intervening read, while both raw listing results remained saved.');
 
 }finally{
  if(child&&child.exitCode===null){child.kill();await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Owned coding server exit unconfirmed')),5000);child.once('exit',()=>{clearTimeout(timer);resolve();});});}
