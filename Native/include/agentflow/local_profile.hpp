@@ -42,6 +42,7 @@ struct LocalProfileConnection {
     // Move this cache with its authenticated backend connection. Outstanding
     // replies retain their original session across connection replacement.
     std::shared_ptr<NativeRequestSessionCache> request_session=std::make_shared<NativeRequestSessionCache>();
+    std::string process_birth;
 };
 struct LocalWorkspaceProfile {
     std::string workspace_id, root, name;
@@ -49,6 +50,9 @@ struct LocalWorkspaceProfile {
 // Native machine-local process rendezvous. Agent state and all SQLite I/O remain
 // in the backend. A failed/unknown owner never authorizes a new empty profile.
 LocalProfileConnection connect_local_profile(const LocalProfileOptions &options);
+// Read the same protected profile and authenticate an already active replacement
+// after the exact captured owner has exited. Never launch or activate an owner.
+std::optional<LocalProfileConnection> observe_local_profile_replacement(const LocalProfileConnection &previous);
 // Authenticate a freshly spawned profile server against its owner-controlled
 // DPAPI profile record before allowing the managed-copy runtime fast path.
 void validate_local_profile_launch(const std::string &state_file,const std::string &workspace,

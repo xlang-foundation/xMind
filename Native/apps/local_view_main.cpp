@@ -404,6 +404,29 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
             return std::pair<std::string, std::shared_ptr<agentflow::LocalProfileConnection>>{
                 binding->second.workspace_id, target->second};
         };
+        const auto refresh_browser_peer = [&](const std::string &workspace_id,
+                                              const std::shared_ptr<agentflow::LocalProfileConnection> &captured) {
+            if (!captured || captured == connection)
+                return false;
+            auto observed = agentflow::observe_local_profile_replacement(*captured);
+            if (!observed)
+                return false;
+            auto replacement = std::make_shared<agentflow::LocalProfileConnection>(std::move(*observed));
+            std::lock_guard switch_lock(browser_switch_mutex);
+            std::lock_guard lock(browser_state_mutex);
+            const auto current = workspaces.find(workspace_id);
+            if (current == workspaces.end())
+                return false;
+            if (current->second == captured) {
+                current->second = std::move(replacement);
+                // All cookies for this workspace were issued by the retired peer.
+                std::erase_if(browser_sessions, [&](const auto &entry) {
+                    return entry.second.workspace_id == workspace_id;
+                });
+            }
+            // A concurrent refresh may have already invalidated the old cookie.
+            return true;
+        };
         const auto validate_browser_session = [&](const std::string &supplied,
                                                   const std::shared_ptr<agentflow::LocalProfileConnection> &target,
                                                   const std::string &browser_origin) {
@@ -485,6 +508,15 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
         const auto forward = [&](const httplib::Request &request, httplib::Response &output) {
             const auto supplied = request.get_header_value("Authorization");
             const bool host = equal(supplied, authorization);
+            std::pair<std::string, std::shared_ptr<agentflow::LocalProfileConnection>> browser_binding;
+            const bool observes_session = !host && request.method == "POST" &&
+                                          request.target == "/v1/view-sessions/current" && request.body == "{}";
+            const auto reauthenticate = [&] {
+                if (!observes_session || !refresh_browser_peer(browser_binding.first, browser_binding.second))
+                    return false;
+                response(output, 401, "Browser view session belongs to a retired workspace owner");
+                return true;
+            };
             try {
                 httplib::Headers headers;
                 std::string body = request.body;
@@ -1116,11 +1148,9 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                     require(request.get_header_value_count("Last-Event-ID")==1,"Duplicate stream cursor");
                     headers.emplace("Last-Event-ID",request.get_header_value("Last-Event-ID"));
                 }
-                std::shared_ptr<agentflow::LocalProfileConnection> browser_target;
-                if (!host) {
-                    browser_target = browser_workspace(supplied, browser_origin).second;
-                }
-                const auto backend_port = host ? connection->port : browser_target->port;
+                if (!host)
+                    browser_binding = browser_workspace(supplied, browser_origin);
+                const auto &browser_target = browser_binding.second;
                 agentflow::NativeRequestChannel client(host ? *connection : *browser_target);
 
                 if(streaming){
@@ -1145,6 +1175,9 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                                                               request.get_header_value("Content-Type"))
                                               : client.Post(request.target, headers, body,
                                                             request.get_header_value("Content-Type"));
+                if (observes_session && (!result || result->status == 401 || result->status == 503) &&
+                    reauthenticate())
+                    return;
                 if (!result)
                     response(output, 503,
                              "Native backend observation unavailable; reconnect this profile");
@@ -1177,6 +1210,8 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
             } catch (const Unauthorized &) {
                 response(output, 401, "Browser view session is no longer active");
             } catch (...) {
+                if (reauthenticate())
+                    return;
                 response(output, 503, "Native view observation unavailable");
             }
         };

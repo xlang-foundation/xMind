@@ -679,17 +679,27 @@ void verify_process(const Json &state) {
                 same(final_path(actual.value), final_path(wanted.value)),
             "Saved profile process image differs; no backend was replaced");
 }
+LocalProfileConnection profile_connection(const Json &state,bool started){
+    const auto &token=state.at("auth").get_ref<const std::string &>();
+    LocalProfileConnection connection{state.at("workspace").get<std::string>(),state.at("directory").get<std::string>(),state.at("port").get<std::uint16_t>(),state.at("pid").get<std::uint32_t>(),started,
+        SecretBytes({reinterpret_cast<const std::uint8_t*>(token.data()),token.size()}),state.at("approved_edits").get<bool>(),state.value("agent_execution",std::string{"thread"}),state.value("ipc_endpoint",std::string{})};
+    connection.process_birth=state.at("birth").get<std::string>();
+    return connection;
+}
 std::shared_ptr<httplib::Response> profile_sdk_response(const Json& state,const std::string& path,const Json* payload=nullptr){
-    const auto token=state.at("auth").get<std::string>();
-    LocalProfileConnection connection{state.at("workspace").get<std::string>(),state.at("directory").get<std::string>(),state.at("port").get<std::uint16_t>(),state.at("pid").get<std::uint32_t>(),false,
-        SecretBytes({reinterpret_cast<const std::uint8_t*>(token.data()),token.size()}),state.at("approved_edits").get<bool>(),state.value("agent_execution",std::string{"thread"}),state.at("ipc_endpoint").get<std::string>()};
+    const auto &token=state.at("auth").get_ref<const std::string &>();
+    auto connection=profile_connection(state,false);
     NativeRequestChannel channel(connection);const httplib::Headers headers{{"Authorization","Bearer "+token}};
     try{return payload?channel.Post(path,headers,payload->dump(),"application/json"):channel.Get(path,headers);}
     catch(const std::exception& error){throw std::runtime_error("Managed SDK route "+path+": "+error.what());}
 }
-bool authenticated(const Json &state) {
+bool authenticated(const Json &state, bool require_active = false) {
     try {
         verify_process(state);
+        const auto matching_owner = [&](const Json &owner) {
+            return owner.at("process_id") == state.at("pid") && owner.at("process_birth") == state.at("birth") &&
+                   (!require_active || (!owner.value("quiesced", true) && !owner.value("retirement_requested", true)));
+        };
         httplib::Client client("127.0.0.1", state.at("port").get<int>());
         client.set_connection_timeout(1, 0);
         client.set_read_timeout(2, 0);
@@ -701,7 +711,7 @@ bool authenticated(const Json &state) {
             const auto legacy_workspace=client.Get("/v1/workspace",headers),legacy_owner=client.Get("/v1/backend/owner",headers);
             if(!legacy_workspace||!legacy_owner||legacy_workspace->status!=200||legacy_owner->status!=200)return false;
             const auto w=parse(legacy_workspace->body),o=parse(legacy_owner->body);
-            return w.value("configured",false)&&w.value("root",std::string{})==state.at("workspace").get<std::string>()&&w.value("workspace_id",std::string{})==state.at("workspace_id").get<std::string>()&&w.value("authority_id",std::string{})==state.at("authority").get<std::string>()&&o.at("process_id")==state.at("pid")&&o.at("process_birth")==state.at("birth");
+            return w.value("configured",false)&&w.value("root",std::string{})==state.at("workspace").get<std::string>()&&w.value("workspace_id",std::string{})==state.at("workspace_id").get<std::string>()&&w.value("authority_id",std::string{})==state.at("authority").get<std::string>()&&matching_owner(o);
         }
         if (!workspace || !owner || workspace->status != 200 || owner->status != 200)
             return false;
@@ -710,7 +720,7 @@ bool authenticated(const Json &state) {
                w.value("root", std::string{}) == state.at("workspace").get<std::string>() &&
                w.value("workspace_id", std::string{}) == state.at("workspace_id").get<std::string>() &&
                w.value("authority_id", std::string{}) == state.at("authority").get<std::string>() &&
-               o.at("process_id") == state.at("pid") && o.at("process_birth") == state.at("birth");
+               matching_owner(o);
     } catch (...) {
         return false;
     }
@@ -1244,14 +1254,35 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
                 "was started");
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
-    const auto auth = state.at("auth").get<std::string>();
-    return {workspace.root_path(),
-            text(store.directory),
-            state.at("port").get<std::uint16_t>(),
-            state.at("pid").get<std::uint32_t>(),
-            started,
-            SecretBytes({reinterpret_cast<const std::uint8_t *>(auth.data()), auth.size()}),
-            state.at("approved_edits").get<bool>(),state.value("agent_execution",std::string{"thread"}),state.value("ipc_endpoint",std::string{})};
+    return profile_connection(state,started);
+}
+std::optional<LocalProfileConnection> observe_local_profile_replacement(const LocalProfileConnection &previous) {
+    try {
+        if (previous.bound_requests || previous.process_birth.empty() ||
+            !observe_owner_exit(previous.process_id, previous.process_birth, 0).exited)
+            return {};
+
+        WorkspaceTools workspace(previous.workspace);
+        Store store(absolute(previous.directory));
+        const auto state = store.state();
+        shape(state, store, workspace);
+        if (workspace.root_path() != previous.workspace || text(store.directory) != previous.directory ||
+            store.directory.filename() != wide(context_digest(workspace.identity())) ||
+            state.at("phase") != "ready" || state.contains("owner_receipt") || state.contains("upgrade_intent") ||
+            (state.at("pid") == previous.process_id && state.at("birth") == previous.process_birth))
+            return {};
+
+        const auto &auth = state.at("auth").get_ref<const std::string &>();
+        const auto old_auth = previous.auth.view();
+        if (old_auth.size() != auth.size() ||
+            !std::equal(old_auth.begin(), old_auth.end(), reinterpret_cast<const std::uint8_t *>(auth.data())) ||
+            !authenticated(state, true) || store.state() != state)
+            return {};
+
+        return profile_connection(state,false);
+    } catch (const std::exception &) {
+        return {};
+    }
 }
 void validate_local_profile_launch(const std::string &state_file,const std::string &workspace_root,
                                    const std::string &runtime_root,const std::string &manifest,
