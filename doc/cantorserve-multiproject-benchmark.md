@@ -123,3 +123,9 @@ The native backend `618d61a9` records response-body arrival separately from SSE 
 | Fresh 2B default-agent conversation | Eight HTTP 200 responses, eight first-body events and ten completed reads. The ninth model request timed out. There were zero operation records. |
 
 The server chat measured 12 ms of stream delivery for a successful fresh 2B tool call and continued tracing the unsettled API continuation. The C++ source and original Catch tests matched their saved inventory. No live C++ build or grading ran in this checkpoint. All 68 settled runs are verified, including the retired queued attempt. [Native and live evidence](evidence/cantorserve-first-body-receipt-20261201.json).
+
+## Continued C++ conversation after the placement fix
+
+The C++ conversation that previously stalled after changing agents admitted a fresh default-agent run, launched its worker, and forwarded the exact `qwen3.8-27b-chat-32k` alias to CantorServe. The service returned HTTP 503 with request ID `8501412c2ed84d9dad0810e9dc9a5fef`. The server investigation received that request ID.
+
+A fourth user turn in the same conversation used the authorized `qwen3.5-2b-code-32k` fallback and the command-only Compact coding preset. It received ten HTTP 200 responses and ten first-body events. All nine requested commands omitted `folder_id` and used the primary Vue folder. Four approvals were denied, no command executed, and the controller cancelled the run at 196.692 active seconds. The nine supplied usage frames total 28,263 tokens. The C++ implementation and original tests remain at their baseline. The Vue and Python file sets and hashes also match their previous checkpoints. The backend is healthy and preserves all 70 settled runs. [Run-placement and benchmark evidence](evidence/cantorserve-run-placement-20261201.json).

@@ -1,9 +1,10 @@
 # xMind validation status
 
+## Process-worker placement uses the admitted turn — 2026-12-01
 
+A C++ follow-up switched from Compact coding pinned to process to the default agent. The worker compared the new request with the opening user message of the entire session and faulted before dispatch. Native `c02eb4fb` now checks the opening user message linked to the current run and continues to pass the conversation history to the model. The native regression failed on the prior executable and passed on the new one with two real SDK workers, a synthetic model, and all 36,880 frozen inputs preserved.
 
-
-
+The development owner was upgraded in place with both 1,710-file runtime inventories checked. A fresh follow-up in the affected conversation reached CantorServe and recorded HTTP 503 for `qwen3.8-27b-chat-32k`. The Compact 2B fallback returned ten HTTP 200 responses before the controller stopped it for repeated malformed commands aimed at the primary Vue folder. No command executed. Both browser results restored after reload. All 70 settled runs and the three project inventories verified. [Run-placement and benchmark evidence](evidence/cantorserve-run-placement-20261201.json).
 
 ## Chat Completions first-body receipt — 2026-12-01
 

@@ -1,0 +1,245 @@
+{
+  "date": "2026-12-01",
+  "processRevision": "c02eb4fb7396610c805336c589af4a2bfbdb8478",
+  "issue": {
+    "session": "46b129a9fbe55ab516e25c6a3a75aaa7",
+    "firstUser": {
+      "sequence": 647,
+      "profile": "coding.compact",
+      "placement": "process"
+    },
+    "nextUser": {
+      "sequence": 651,
+      "profile": null
+    },
+    "queuedRoot": "55ac3a51d44140ed9a0f62d2e13b0185",
+    "savedEvents": [
+      "run.queued",
+      "run.failed:server_restart"
+    ],
+    "archivedException": false,
+    "source": "The process executor compared the earliest user message in the session against the current request placement. Preserved prompt metadata and the deterministic before/after regression identify the mismatch."
+  },
+  "processValidation": {
+    "target": "native_agent_worker_model_deadline_contract",
+    "baselineExit": 1,
+    "fixedExit": 0,
+    "baselineMessage": "Changing agent selection must let both turns complete and keep the owner healthy",
+    "baselineWorkerSha256": "518c7985bbe46f67bb36319618fc32b4b865d847ece7c0f894658d25a6a60257",
+    "fixedWorkerSha256": "a02aada0191e509d9068ecef09e18aa77cc8cc2c8e8aa15b029e85da198f281b",
+    "fixtureSourceSha256": "73dc7e1a06d604fb51df9cf9e0a66e3a263b7030a87f0d8d2895c5fd3973c578",
+    "frozenInputs": 36880,
+    "inputsExact": true,
+    "visibleOwnedWindows": [],
+    "scope": "Two consecutive runs in the same session with real SDK workers and a synthetic model. The second run retained first-turn context. One reservation and no operations per run."
+  },
+  "developmentHandoff": {
+    "previousOwner": 22300,
+    "pid": 267624,
+    "birth": "134406069975839316",
+    "health": "ok",
+    "manifest": "7f89dd462819edc60c872b1b4e56103f0a4b2ba7e836fb72a80b5f1c6ea59e20",
+    "previousManifest": "508192b554cda5590154a5baa300026a9d0fa66dc38ac785391062a6dc5ba756",
+    "inventoriedFiles": 1710,
+    "previousSettledRoots": 68,
+    "exactPriorArchiveSha256": "df4da45fc2669a9f801c9475fbce6f34f9eca36bf59e2442d51959dadbe8c65d",
+    "restoredOrigin": "http://127.0.0.1:49395/ui/"
+  },
+  "requestedModel": {
+    "catalogueAdvertised": true,
+    "catalogueIsReadiness": false,
+    "hardwareConstraint": false,
+    "correlatedWithExistingServerChat": true,
+    "root": "c47e9433214f432baccbdc7ac4c073be",
+    "session": "46b129a9fbe55ab516e25c6a3a75aaa7",
+    "model": "qwen3.8-27b-chat-32k",
+    "profileRevision": 22,
+    "agent": "default",
+    "http": {
+      "request_id": "8501412c2ed84d9dad0810e9dc9a5fef",
+      "status": 503
+    },
+    "eventSequence": {
+      "run.queued": 9859,
+      "run.running": 9860,
+      "worker.lease.admitted": 9864,
+      "worker.model.dispatching": 9867,
+      "model.http_response": 9869,
+      "worker.lease.retired": 9873,
+      "run.failed": 9874
+    },
+    "events": 16,
+    "operations": 0,
+    "firstBody": false,
+    "terminal": "provider_failure",
+    "renderedHistoryCharacters": 1643,
+    "exactRenderedHistoryAfterReload": true,
+    "archive": ".agentflow/admitted-turn-1796133158090-live-cpp-after-reload.json.gz",
+    "archiveSha256": "96f312dd2062a56a193d6b0b8cdf6a266b3c692e55b9b64c0da1ba39c8165792",
+    "priorRecordsExact": true,
+    "settledRoots": 69
+  },
+  "qualification": {
+    "suite": "Focused native placement tests plus separately identified real browser/REST turns",
+    "originalCatchResults": null
+  },
+  "fallback": {
+    "root": "0b3039e9422d4af8bf7eebe8962a5ea2",
+    "session": "46b129a9fbe55ab516e25c6a3a75aaa7",
+    "model": "qwen3.5-2b-code-32k",
+    "profileRevision": 23,
+    "agent": "Compact coding",
+    "modelVisibleTools": [
+      "run_process"
+    ],
+    "state": "cancelled",
+    "stop": "Controller stopped after repeated malformed commands with implicit primary Vue folder.",
+    "activeMs": 196692,
+    "http": [
+      {
+        "sequence": 9885,
+        "request_id": "cf2800831075499987c491be4db42ae4",
+        "status": 200
+      },
+      {
+        "sequence": 9906,
+        "request_id": "67d827c55c89460c9a8c7779df9b3a24",
+        "status": 200
+      },
+      {
+        "sequence": 9926,
+        "request_id": "ea0201f1fc5d43f9b027c1d87e6481e7",
+        "status": 200
+      },
+      {
+        "sequence": 9948,
+        "request_id": "af1197f8781b45458f64dfcea69b1714",
+        "status": 200
+      },
+      {
+        "sequence": 9970,
+        "request_id": "7eb5b0a1f4d543c7af79ba5d57dcfdb1",
+        "status": 200
+      },
+      {
+        "sequence": 9992,
+        "request_id": "57babd53cdee4196a5951c189940e876",
+        "status": 200
+      },
+      {
+        "sequence": 10012,
+        "request_id": "aca0291e77404899a305e86fab632061",
+        "status": 200
+      },
+      {
+        "sequence": 10032,
+        "request_id": "c7785dbc82b1476ebec711369441cd50",
+        "status": 200
+      },
+      {
+        "sequence": 10052,
+        "request_id": "cc56968716064ffd9898bd3fe75e9100",
+        "status": 200
+      },
+      {
+        "sequence": 10072,
+        "request_id": "3bcf06dc00b7466faf952d03d3b960ef",
+        "status": 200
+      }
+    ],
+    "firstBodySequences": [
+      9886,
+      9907,
+      9927,
+      9949,
+      9971,
+      9993,
+      10013,
+      10033,
+      10053,
+      10073
+    ],
+    "toolRequests": [
+      {
+        "sequence": 9893,
+        "profile": "cmake",
+        "folder": null
+      },
+      {
+        "sequence": 9914,
+        "profile": "cmake",
+        "folder": null
+      },
+      {
+        "sequence": 9934,
+        "profile": "node",
+        "folder": null
+      },
+      {
+        "sequence": 9956,
+        "profile": "xlang3",
+        "folder": null
+      },
+      {
+        "sequence": 9978,
+        "profile": "powershell",
+        "folder": null
+      },
+      {
+        "sequence": 10000,
+        "profile": "xlang3",
+        "folder": null
+      },
+      {
+        "sequence": 10020,
+        "profile": "xlang3",
+        "folder": null
+      },
+      {
+        "sequence": 10040,
+        "profile": "xlang3",
+        "folder": null
+      },
+      {
+        "sequence": 10060,
+        "profile": "xlang3",
+        "folder": null
+      }
+    ],
+    "operationStateCounts": {
+      "denied": 4
+    },
+    "executedCommands": 0,
+    "workerLeaseRetired": true,
+    "suppliedUsageFrames": 9,
+    "suppliedUsageTotals": {
+      "prompt_tokens": 27296,
+      "completion_tokens": 967,
+      "total_tokens": 28263
+    },
+    "renderedHistoryCharacters": 1814,
+    "exactRenderedHistoryAfterReload": true,
+    "archive": ".agentflow/admitted-turn-1796133158090-fallback-after-reload.json.gz",
+    "archiveSha256": "a689a6483386c4036a5bbd4e193dbd4414a7ee229ecb901e2cba830f1a9b65dc"
+  },
+  "preservation": {
+    "settledRoots": 70,
+    "sessions": 34,
+    "allEarlierRootsExact": true,
+    "backendStatus": "ok",
+    "fixtures": {
+      "vue": {
+        "count": 707,
+        "changes": []
+      },
+      "cpp": {
+        "count": 200,
+        "changes": []
+      },
+      "python": {
+        "count": 126,
+        "changes": []
+      }
+    }
+  }
+}
