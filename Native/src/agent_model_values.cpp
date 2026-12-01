@@ -140,20 +140,22 @@ bool complete_scoped_file_read(const std::string& arguments_json,const std::stri
     if(!revision.is_number_integer()||revision<1||revision>9007199254740991LL)return false;
     return !arguments.contains("folder_id")||arguments["folder_id"]==result["folder_id"];
 }
-std::size_t reference_repeated_file_reads(ModelRequest& request,std::size_t latest_user,
-                                           std::vector<std::size_t>* protected_indices){
-    if(latest_user>=request.messages.size()||request.messages[latest_user].role!=MessageRole::user)return 0;
+RepeatedFileReadProjection reference_repeated_file_reads(ModelRequest& request,std::size_t latest_user,
+                                                         std::vector<std::size_t>* protected_indices){
+    if(latest_user>=request.messages.size()||request.messages[latest_user].role!=MessageRole::user)return {};
     const auto protected_message=[&](std::size_t index){
         return protected_indices&&std::find(protected_indices->begin(),protected_indices->end(),index)!=protected_indices->end();
     };
     std::vector<bool> omitted(request.messages.size(),false);
     const ModelToolCall* previous=nullptr;
-    std::size_t current_omitted=0;
+    RepeatedFileReadProjection projection;
+    std::size_t consecutive=0;
     for(std::size_t index=latest_user+1;index+1<request.messages.size();){
         const auto& result=request.messages[index+1];
         const auto* call=plain_tool_pair(request.messages[index],result,"read_file");
         if(!call||protected_message(index)||protected_message(index+1)){
             previous=nullptr;
+            consecutive=0;
             ++index;
             continue;
         }
@@ -161,20 +163,25 @@ std::size_t reference_repeated_file_reads(ModelRequest& request,std::size_t late
            request.messages[index-1].content==result.content&&
            complete_scoped_file_read(call->arguments_json,result.content)){
             omitted[index-2]=omitted[index-1]=true;
-            ++current_omitted;
+            ++projection.omitted_pairs;
+            ++consecutive;
+        }else{
+            consecutive=1;
         }
+        if(index+2==request.messages.size()&&consecutive>=3)
+            projection.feedback_observations=consecutive;
         previous=call;
         index+=2;
     }
-    if(!current_omitted)return 0;
+    if(!projection.omitted_pairs)return projection;
 
     const auto note="Native model-history reference: "+Json{
         {"policy","native.repeated-file-reads.v1"},
-        {"current_omitted_pairs",current_omitted},
+        {"current_omitted_pairs",projection.omitted_pairs},
         {"guidance","Use the retained file observation to take the next step. Read a focused range for missing lines or read again when the file changes."}
     }.dump();
     reference_history_groups(request,omitted,note,protected_indices);
-    return current_omitted;
+    return projection;
 }
 std::string utf8_head(const std::string& text,std::size_t bytes){
     auto end=std::min(bytes,text.size());while(end&&end<text.size()&&(static_cast<unsigned char>(text[end])&0xc0)==0x80)--end;return text.substr(0,end);
@@ -223,8 +230,8 @@ ModelMessage model_message_from_history(const Message& stored) {
     return result;
 }
 bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>* protected_indices,
-                                 std::size_t* repeated_file_reads_omitted){
-    if(repeated_file_reads_omitted)*repeated_file_reads_omitted=0;
+                                 RepeatedFileReadProjection* repeated_reads){
+    if(repeated_reads)*repeated_reads={};
     if(request.canonical_window)return false;
     std::size_t latest_user=0;for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     bool changed=reference_previous_inspections(request,latest_user,protected_indices);
@@ -233,9 +240,9 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
-    const auto omitted_reads=reference_repeated_file_reads(request,latest_user,protected_indices);
-    if(repeated_file_reads_omitted)*repeated_file_reads_omitted=omitted_reads;
-    if(omitted_reads){
+    const auto repeated=reference_repeated_file_reads(request,latest_user,protected_indices);
+    if(repeated_reads)*repeated_reads=repeated;
+    if(repeated.omitted_pairs){
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
@@ -306,6 +313,17 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         value["historical_process_excerpt"]=true;
         value["guidance"]="Model-only excerpts of captured command logs. data is the captured prefix; tail_data is the captured suffix, with omitted_data_bytes between them. Capture counts, exit status, ownership and original operation output remain unchanged. Use a narrowed diagnostic if the omitted middle is needed; do not repeat an identical command merely to repeat its result.";
         message.content=value.dump();changed=true;
+    }
+    if(repeated.feedback_observations){
+        // Attach guidance to the result the model just received, after applying
+        // the normal read bounds. The journal still contains the exact native tool result.
+        auto& latest=request.messages.back();
+        auto observation=Json::parse(latest.content);
+        observation["native_read_feedback"]={
+            {"identical_observations",repeated.feedback_observations},
+            {"guidance","Use this file observation to take the next coding or validation step. Inspect a different file or request a focused range if more evidence is needed. Read this file again if it may have changed. Report the blocker if you cannot proceed."}
+        };
+        latest.content=observation.dump();
     }
     return changed;
 }

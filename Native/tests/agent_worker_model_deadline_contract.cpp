@@ -6,6 +6,7 @@
 #include "agentflow/http_stream_transport.hpp"
 #include "agentflow/owner_process.hpp"
 #include "agentflow/persistence_service.hpp"
+#include "agentflow/workspace_tools.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <array>
@@ -176,6 +177,125 @@ void list_path_recovery_contract(PersistenceService& store,const AgentSettings& 
             "List recovery must use three observed model requests and create no effect or approval");
 }
 
+constexpr std::array read_feedback_calls{"feedback-read-one","feedback-read-two","feedback-read-three","feedback-read-next"};
+const Json expected_read_feedback={
+    {"identical_observations",3},
+    {"guidance","Use this file observation to take the next coding or validation step. Inspect a different file or request a focused range if more evidence is needed. Read this file again if it may have changed. Report the blocker if you cannot proceed."}
+};
+class ReadFeedbackProvider final:public AgentModelGateway {
+public:
+    ReadFeedbackProvider(const Json& repeated,const Json& next):repeated_(repeated),next_(next){}
+    std::atomic<unsigned> calls=0;
+    ModelCompletion complete(const ChatProviderConfig&,const ModelRequest& request,
+        ChatCompletionStream::Sink,std::stop_token)override{
+        const auto turn=++calls;
+        require(turn<=5&&request.tools.size()==1&&request.tools.front().name=="read_file",
+                "Read feedback must retain the single native read tool");
+        const auto& definition=request.tools.front();
+        if(turn==1){
+            original_definition_=definition;
+        }else{
+            require(definition.description==original_definition_.description&&definition.input_schema_json==original_definition_.input_schema_json,
+                    "Read feedback must keep the native tool description and schema unchanged");
+            require(!request.messages.empty()&&request.messages.back().role==MessageRole::tool&&
+                    request.messages.back().tool_call_id==read_feedback_calls.at(turn-2),
+                    "The current read must retain its original provider call ID");
+            auto output=Json::parse(request.messages.back().content);
+            const auto feedback_count=std::count_if(request.messages.begin(),request.messages.end(),[](const auto& message){
+                return message.role==MessageRole::tool&&Json::parse(message.content).contains("native_read_feedback");
+            });
+            if(turn==4){
+                const auto retained_reads=std::count_if(request.messages.begin(),request.messages.end(),[](const auto& message){
+                    return message.role==MessageRole::tool;
+                });
+                require(retained_reads==1&&feedback_count==1&&output.at("native_read_feedback")==expected_read_feedback,
+                        "The third identical read must carry the exact model-only advisory on the sole retained result");
+                output.erase("native_read_feedback");
+            }else{
+                require(feedback_count==0,"The first two reads and a subsequent distinct read must carry no duplicate advisory");
+            }
+            require(output==(turn==5?next_:repeated_),"The model must still receive the complete scoped read observation");
+        }
+        if(turn==5)return {"Read the next file after the advisory.","","stop","{}",{},"[]"};
+        const auto& next_read=turn==4?next_:repeated_;
+        const auto arguments=Json{{"path",next_read.at("path")},{"folder_id",next_read.at("folder_id")}}.dump();
+        return {"","","tool_calls","{}",{{read_feedback_calls.at(turn-1),"read_file",arguments}},"[]"};
+    }
+    ResponsesTokenCount count_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{
+        throw std::logic_error("Context counting is outside the read feedback fixture");
+    }
+    ResponsesCompactionResult compact_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{
+        throw std::logic_error("Context compaction is outside the read feedback fixture");
+    }
+private:
+    const Json& repeated_;
+    const Json& next_;
+    ModelToolDefinition original_definition_;
+};
+
+void read_feedback_contract(PersistenceService& store,const AgentSettings& settings,
+                            const std::shared_ptr<const BoundProcessExecutable>& image){
+    const std::string root="read-feedback-root",session="read-feedback-session";
+    const auto workspace=std::filesystem::u8path(*settings.workspace);
+    const auto identity=WorkspaceTools(*settings.workspace).identity();
+    const auto make_observation=[&](const char* path,const char* content){
+        std::ofstream file(workspace/path,std::ios::binary);
+        file<<content;
+        file.close();
+        require(bool(file),"Cannot prepare the native read feedback fixture files");
+        return Json{{"path",path},{"content",content},{"workspace_id",identity},{"folder_id",identity},{"workspace_revision",1}};
+    };
+    const auto repeated=make_observation("feedback-first.cpp","int first() { return 1; }\n");
+    const auto next=make_observation("feedback-next.cpp","int next() { return 2; }\n");
+    const auto gateway=std::make_shared<ReadFeedbackProvider>(repeated,next);
+    auto read_settings=settings;
+    read_settings.tool_allowlist=std::vector<std::string>{"read_file"};
+    store.create_session(session,"Continue after repeated file reads").get();
+    {
+        ExecutionPlatform service(store,read_settings,1,2,[&](PersistenceService& actual,const AgentSettings& captured){
+            return make_agent_worker_coding_executor(actual,captured,image,gateway);
+        });
+        service.submit(root,session,"Inspect the source before continuing.");
+        const auto until=std::chrono::steady_clock::now()+10s;
+        while(service.healthy()&&!service.idle()&&std::chrono::steady_clock::now()<until)std::this_thread::sleep_for(5ms);
+        require(service.healthy()&&service.idle()&&store.run(root).get().state==RunState::completed,
+                "The real coding worker must continue to a different file and complete after read feedback");
+    }
+
+    const auto events=store.events(root).get();
+    const auto history=store.run_history(root).get();
+    std::vector<Json> stored_tools;
+    for(const auto& message:history)if(message.role=="tool")stored_tools.push_back(Json::parse(message.json));
+    require(stored_tools.size()==read_feedback_calls.size(),"Projection must preserve all four original canonical tool records");
+    for(std::size_t index=0;index<read_feedback_calls.size();++index){
+        const auto* call=read_feedback_calls[index];
+        const auto& expected=index+1==read_feedback_calls.size()?next:repeated;
+        const auto claimed=std::find_if(events.begin(),events.end(),[&](const auto& event){
+            return event.kind=="worker.read.claimed"&&Json::parse(event.json).at("call_id")==call;
+        });
+        require(claimed!=events.end(),"Every distinct read call ID must acquire a durable native claim");
+        const auto attempt=Json::parse(claimed->json).at("attempt_id").get<std::string>();
+        const auto receipt=store.agent_worker_read_claim(root,attempt,call).get();
+        require(receipt.state=="returned"&&receipt.success&&receipt.dispatched&&receipt.actual_output_json==expected.dump(),
+                "The original read claim must retain exact native bytes and a real dispatch");
+        require(stored_tools[index]==Json{{"tool_call_id",call},{"content",receipt.actual_output_json}},
+                "The canonical history must preserve each exact raw read under its own call ID");
+    }
+    std::size_t scopes=0;
+    for(const auto& event:events){
+        if(event.kind!="agent.repository_scope")continue;
+        const auto payload=Json::parse(event.json);
+        if(++scopes==4){
+            require(payload.at("file_read_feedback_observations").is_number_integer()&&payload.at("file_read_feedback_observations")==3,
+                    "The threshold model request must have one durable observation count of three");
+        }else{
+            require(!payload.contains("file_read_feedback_observations"),"Early reads and later progress must not receive a feedback receipt");
+        }
+    }
+    require(scopes==5&&gateway->calls==5&&store.root_budget(root).get().model_calls_reserved==5&&store.operations(root).get().empty(),
+            "The fixture must use five actual synthetic model calls and no effects or approval records");
+}
+
 constexpr std::array placement_prompts{"Use the explicit process agent.","Continue with the default agent."};
 constexpr std::array placement_answers{"The explicit process turn finished.","The default agent turn finished."};
 class PlacementSwitchProvider final:public AgentModelGateway {
@@ -344,6 +464,7 @@ int main(int argc,char** argv){
                 for(const auto& event:events)require(event.json.find("private-provider-")==std::string::npos&&event.json.find("private-unregistered-code")==std::string::npos&&event.json.find("private transport detail")==std::string::npos,"Private provider diagnostics must stay outside worker records");
             }
             list_path_recovery_contract(store,settings,image);
+            read_feedback_contract(store,settings,image);
             placement_switch_contract(store,settings,image);
             store.close();
         }

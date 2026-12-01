@@ -38,8 +38,8 @@ void repeated_file_read_projection_contract(){
 
     auto projected=source;
     std::vector<std::size_t> pins{0,1,trailing};
-    std::size_t omitted=0;
-    require(bound_historical_file_reads(projected,&pins,&omitted)&&omitted==5,
+    RepeatedFileReadProjection repeats;
+    require(bound_historical_file_reads(projected,&pins,&repeats)&&repeats.omitted_pairs==5&&repeats.feedback_observations==0,
             "Six identical active native read pairs must project to one and report five omissions");
     require(projected.messages.size()==6&&pins==std::vector<std::size_t>{0,2,5},
             "The first instructions must stay pinned and the current prompt and trailing message must remap around the note and dropped pairs");
@@ -63,19 +63,61 @@ void repeated_file_read_projection_contract(){
             "The latest assistant and result must retain exact content, arguments, matching IDs and request controls");
     const auto projected_bytes=encode_agent_model_request(projected);
     const auto projected_pins=pins;
-    require(encode_agent_model_request(source)==source_bytes&&!bound_historical_file_reads(projected,&pins,&omitted)&&
-            omitted==0&&encode_agent_model_request(projected)==projected_bytes&&pins==projected_pins,
+    require(encode_agent_model_request(source)==source_bytes&&!bound_historical_file_reads(projected,&pins,&repeats)&&
+            repeats.omitted_pairs==0&&repeats.feedback_observations==0&&encode_agent_model_request(projected)==projected_bytes&&pins==projected_pins,
             "The second projection must preserve exact bytes and remapped indices and report zero further omissions");
 
     ModelRequest two;
     two.messages.push_back({MessageRole::user,"Read the current source."});
     append_read(two,"first-read");
     append_read(two,"last-read");
+    auto before_feedback=two;
+    require(bound_historical_file_reads(before_feedback,nullptr,&repeats)&&repeats.omitted_pairs==1&&
+            repeats.feedback_observations==0&&before_feedback.messages.back().content==observation.dump(),
+            "A single duplicate must keep the existing projection without feedback");
+
+    auto three=two;
+    append_read(three,"third-read");
+    auto feedback=three;
+    require(bound_historical_file_reads(feedback,nullptr,&repeats)&&repeats.omitted_pairs==2&&repeats.feedback_observations==3,
+            "Three consecutive identical reads must attach feedback to the next model request");
+    auto feedback_result=Json::parse(feedback.messages.back().content);
+    require(feedback_result.at("native_read_feedback").at("identical_observations")==3&&
+            feedback_result.at("native_read_feedback").at("guidance").get<std::string>().starts_with("Use this file observation")&&
+            feedback.messages.back().tool_call_id=="third-read"&&feedback.messages[feedback.messages.size()-2].tool_calls.front().id=="third-read",
+            "Feedback must accompany the latest correlated tool result");
+    ChatProviderConfig config{"https://fixture.example.invalid/v1/chat/completions","cantorserve-contract"};
+    config.tools=Capability::supported;
+    const auto wire=Json::parse(serialize_chat_request(config,feedback));
+    const auto& wire_result=wire.at("messages").back();
+    require(wire_result.at("role")=="tool"&&wire_result.at("tool_call_id")=="third-read"&&
+            Json::parse(wire_result.at("content").get<std::string>())==feedback_result,
+            "The Chat Completions body must carry the exact model-only feedback under the original call ID");
+    feedback_result.erase("native_read_feedback");
+    require(feedback_result==observation&&three.messages.back().content==observation.dump(),
+            "The latest file data, native scope, and original tool result must stay exact");
+    const auto feedback_bytes=encode_agent_model_request(feedback);
+    require(!bound_historical_file_reads(feedback,nullptr,&repeats)&&repeats.feedback_observations==0&&
+            encode_agent_model_request(feedback)==feedback_bytes,"A repeat projection must not add more feedback");
+
+    auto excerpted=three;
+    auto long_observation=observation;
+    long_observation["content"]=std::string(20000,'x');
+    for(auto& message:excerpted.messages)if(message.role==MessageRole::tool)message.content=long_observation.dump();
+    require(bound_historical_file_reads(excerpted,nullptr,&repeats)&&repeats.feedback_observations==3,
+            "Feedback must survive normal model-only bounds on the qualifying read");
+    const auto excerpt=Json::parse(excerpted.messages.back().content);
+    require(excerpt.at("historical_excerpt")==true&&excerpt.at("original_content_bytes")==20000&&
+            excerpt.at("original_observation_sha256")==context_digest(long_observation.dump())&&
+            excerpt.at("native_read_feedback").at("identical_observations")==3,
+            "Feedback must leave excerpt provenance and the original observation digest intact");
+
     const auto unchanged=[&require](ModelRequest request,const char* message,std::vector<std::size_t> protected_indices={}){
         const auto original=encode_agent_model_request(request);
         const auto original_pins=protected_indices;
-        std::size_t omissions=5;
-        require(!bound_historical_file_reads(request,&protected_indices,&omissions)&&omissions==0&&encode_agent_model_request(request)==original&&
+        RepeatedFileReadProjection projection{5,6};
+        require(!bound_historical_file_reads(request,&protected_indices,&projection)&&projection.omitted_pairs==0&&
+                projection.feedback_observations==0&&encode_agent_model_request(request)==original&&
                 protected_indices==original_pins,message);
     };
     unchanged(two,"A protected read assistant must keep its full pair",{1});
