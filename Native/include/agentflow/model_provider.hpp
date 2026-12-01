@@ -55,6 +55,8 @@ struct ChatProviderConfig {
     std::optional<ReasoningEffort> reasoning_effort;
     // Explicit backend dialect; never inferred from an endpoint or model ID.
     ChatDialect chat_dialect=ChatDialect::openai;
+    // Set per dispatch by the native coding owner. The admitted tools stay intact.
+    bool omit_plan_revision=false;
 };
 // Validate saved native provider receipts and make a per-request canonical
 // projection when conversation history crosses provider wires. The persisted

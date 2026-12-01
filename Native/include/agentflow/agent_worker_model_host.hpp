@@ -17,6 +17,7 @@ struct AgentWorkerModelPolicy {
     std::function<void(const std::string&,const ModelRequest&,std::stop_token)> admit_context;
     std::function<bool(const std::string&,const ModelRequest&,std::int64_t,std::stop_token)> reject_context;
     std::function<ModelRequest(const std::string&,const ModelRequest&,std::stop_token)> rebuild_context;
+    bool project_plan_revision=false;
 };
 // Backend-only model authority. The child can supply an owned request and exact
 // funded attempt, never provider configuration, credentials or a replacement

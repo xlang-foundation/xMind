@@ -64,6 +64,7 @@ static std::string serialize_request_fields(const ChatProviderConfig& config,con
             function_name(tool.name);
             if(!names.insert(tool.name).second || tool.description.size()>65536) throw std::invalid_argument("Invalid or duplicate tool definition");
             auto schema=object_json(tool.input_schema_json,"Invalid tool schema JSON");
+            if(config.omit_plan_revision&&tool.name=="revise_plan")continue;
             auto description=tool.description;
             if(request.recovery_read){
                 const auto& read=*request.recovery_read;

@@ -59,14 +59,16 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         throw Conflict("Worker read recovery requires a backend-owned model context");
     if(!policy_.request_context){if(request.tools.size()!=tools_.size())throw Conflict("Worker changed its admitted model tool catalogue");for(std::size_t i=0;i<tools_.size();++i)if(request.tools[i].name!=tools_[i].name||request.tools[i].description!=tools_[i].description||request.tools[i].input_schema_json!=tools_[i].input_schema_json)throw Conflict("Worker changed its admitted model tool catalogue");}
     if(policy_.request_context&&encode_agent_model_request(policy_.request_context(linked.get_token()))!=encode_agent_model_request(request))throw Conflict("Worker request differs from backend guidance or history");
-    const auto bytes=request_bytes(provider_,request);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(bytes)};check();store_.claim_agent_worker_model(claim).get();
+    auto selected=provider_;
+    selected.omit_plan_revision=policy_.project_plan_revision&&!request.recovery_read&&
+        !store_.dynamic_plan_for_owner(lease_.owner_run_id).get();
+    const auto bytes=request_bytes(selected,request);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(bytes)};check();store_.claim_agent_worker_model(claim).get();
     ModelCompletion response;const auto started=std::chrono::steady_clock::now();std::optional<std::int64_t> first_token;
     bool independent_request_deadline=false;
     try{
         check();
         if(policy_.admit_context)policy_.admit_context(attempt,request,linked.get_token());
         check();
-        auto selected=provider_;
         const auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(deadline_-std::chrono::steady_clock::now());
         if(remaining.count()<1)throw TransportTimeout("Worker model root deadline elapsed");
         selected.deadline=std::min(selected.deadline,remaining);

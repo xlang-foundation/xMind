@@ -3,6 +3,7 @@
 #include "agentflow/agent_worker_coding_context.hpp"
 #include "agentflow/agent_worker_context_window.hpp"
 #include "agentflow/agent_worker_planning_owner.hpp"
+#include <algorithm>
 
 namespace agentflow {
 struct AgentWorkerCodingOwner::Impl {
@@ -18,6 +19,12 @@ struct AgentWorkerCodingOwner::Impl {
         :context(store,lease,std::move(owner),policy,deadline,cancel,std::move(process_owner),std::move(remote_owner),std::move(callable_owner)){
         if(scope!=AgentWorkerScope{lease.root_run_id,lease.owner_run_id,lease.workspace_id,lease.generation,lease.workspace_revision})throw Conflict("Coding worker scope differs from captured lease");
         AgentWorkerModelPolicy model_policy{policy.include_usage,policy.max_output_tokens,std::move(identity)};
+        const auto offers=[&](std::string_view name){
+            return std::any_of(policy.tools.begin(),policy.tools.end(),[&](const auto& tool){return tool.name==name;});
+        };
+        model_policy.project_plan_revision=policy.planning&&!policy.context&&lease.owner_run_id==lease.root_run_id&&
+            provider.wire==ProviderWire::chat_completions&&provider.chat_dialect==ChatDialect::openai&&
+            offers("plan_tasks")&&offers("revise_plan");
         model_policy.request_context=[this](std::stop_token stop){return context.prepare(stop);};
         model_policy.admit_context=[this](const std::string& attempt,const ModelRequest& request,std::stop_token stop){context.admit(attempt,request,stop);};
         AgentWorkerJournalModelHooks hooks;

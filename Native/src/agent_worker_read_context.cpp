@@ -78,8 +78,16 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
     std::unique_lock lock(mutex_,std::try_to_lock);if(!lock.owns_lock())throw Conflict("Worker read context is busy");store_.validate_agent_worker_model_window(lease_,owner_.deadline,owner_cancel_,cancel).get();auto candidate=preview(cancel);
     if(encode_agent_model_request(candidate.request)!=encode_agent_model_request(request))throw Conflict("Worker model request changed backend instructions or history");
     const auto claim=store_.agent_worker_model_claim(lease_.root_run_id,attempt).get();if(claim.spec.generation!=lease_.generation||claim.spec.owner_run_id!=lease_.owner_run_id||claim.state!="dispatching")throw Conflict("Worker guidance has no captured live model dispatch");
-    if(candidate.replay){if(full_window)candidate.replay->projection_binding=context_digest(serialize_provider_history_projection(*policy_.history_provider,*full_window));store_.record_provider_history_replay(*candidate.replay).get();}
-    if(!candidate.excerpt_source_binding.empty())store_.append_event(lease_.owner_run_id,"agent.read_history_excerpted",Json{{"policy","native.tool-history-excerpt.v6"},{"source_binding",candidate.excerpt_source_binding},{"projection_binding",context_digest(serialize_provider_history_projection(*policy_.history_provider,full_window?*full_window:request))}}.dump()).get();
+    const auto projection_binding=[&]{
+        // The uncounted coding dispatch already hashes the provider's exact wire projection.
+        if(full_window&&!policy_.context)return claim.spec.request_binding;
+        return context_digest(serialize_provider_history_projection(*policy_.history_provider,full_window?*full_window:request));
+    };
+    if(candidate.replay){
+        if(full_window)candidate.replay->projection_binding=projection_binding();
+        store_.record_provider_history_replay(*candidate.replay).get();
+    }
+    if(!candidate.excerpt_source_binding.empty())store_.append_event(lease_.owner_run_id,"agent.read_history_excerpted",Json{{"policy","native.tool-history-excerpt.v6"},{"source_binding",candidate.excerpt_source_binding},{"projection_binding",projection_binding()}}.dump()).get();
     Json metadata=Json::array();for(std::size_t index=0;index<candidate.contexts.size();++index)metadata.push_back({{"folder_id",owner_.workspace_members?owner_.workspace_members->folders().at(index).folder_id:lease_.workspace_id},{"guidance",Json::parse(candidate.contexts[index]->metadata())}});
     Json scope{{"snapshot","worker_before_model_dispatch"},{"attempt_id",attempt},{"contexts",std::move(metadata)}};
     if(candidate.repeated_reads.omitted_pairs)scope["repeated_file_reads_omitted"]=candidate.repeated_reads.omitted_pairs;

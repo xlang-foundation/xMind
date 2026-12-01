@@ -1,0 +1,263 @@
+{
+  "date": "2026-12-01",
+  "parent": "cf32e2b58ea970afc2d99cb92a08774d228b2227",
+  "product": "xMind native process-code",
+  "providerTarget": "CantorServe REST Chat Completions",
+  "change": {
+    "eligibility": "Native uncounted Chat Completions coding root with plan creation and revision in its admitted catalogue",
+    "reusedAuthority": "Plan ownership read from the backend before model dispatch",
+    "admissionCatalogueChanged": false,
+    "wireBehaviour": "Withhold revise_plan until this run owns a plan. Restore the exact definition when a plan exists.",
+    "resume": "Existing plans retain the full revision definition.",
+    "countedContext": "Existing counted request and history binding retained.",
+    "wireBinding": "Uncounted coding claim and history excerpt both bind the provider request actually dispatched.",
+    "sourceSha256": {
+      "Native/include/agentflow/agent_worker_model_host.hpp": "c6f247ff3140045aa64b3adf7cbd7fba47530c4f58b5aa8657006534437010de",
+      "Native/include/agentflow/model_provider.hpp": "fc47c88be54fa24748004ca6dadfc480981e00828121a6369d37f8eb58266013",
+      "Native/src/agent_worker_coding_owner.cpp": "81b2e17eadbdc449e35acc74750d66b22429baeba280284bec8cdf1eb5db5650",
+      "Native/src/agent_worker_model_host.cpp": "b6519342aff0c483ab811a014a51547619a0c950a6aa830a003376cd9ee3c3e4",
+      "Native/src/agent_worker_read_context.cpp": "96246c4eef923787a850e4f46a89e6ad2df2a88a3a165a6a3375c5802e4b4a26",
+      "Native/src/model_request.cpp": "b25d635e34bf68af3dc6ffdca6422dde90031e6f2d03b330bbbaeb2b39ed2f62",
+      "Native/tests/agent_worker_coding_server_contract.mjs": "ae1d5d0efb5291518c346234e7706dcd303f734007ad351172d61fcc3b13bf95"
+    }
+  },
+  "validation": {
+    "preservation": {
+      "originalInputComparison": {
+        "unchanged": true,
+        "filesBefore": 36918,
+        "filesAfter": 36918,
+        "differences": []
+      },
+      "managedInputComparison": {
+        "unchanged": true,
+        "filesBefore": 36918,
+        "filesAfter": 36918,
+        "differences": []
+      },
+      "finalBuildInputComparison": {
+        "unchanged": true,
+        "filesBefore": 36918,
+        "filesAfter": 36918,
+        "differences": []
+      },
+      "finalTestInputComparison": {
+        "unchanged": true,
+        "filesBefore": 36918,
+        "filesAfter": 36918,
+        "differences": []
+      }
+    },
+    "before": {
+      "binarySha256": "bfe2000c6346345a06f4d134812b438ca95bb534f086d9fe24300c7d5678fc2e",
+      "finding": "First ordinary request advertised revise_plan without a plan.",
+      "process": {
+        "exit": 1,
+        "visibleOwnedWindows": 0,
+        "observedDescendants": 16,
+        "parentConsoleAllocated": false
+      },
+      "log": {
+        "path": ".agentflow/cantor-plan-revision-red-1796159640371-red-rest.log",
+        "sha256": "3cce99c13c85d22f6d25ca46cd5c4ff0c29cf7abf0006643b391f8ee4fae94ec",
+        "bytes": 1808
+      }
+    },
+    "intermediate": {
+      "binarySha256": "e4b306138c955c36a6a6f0589820f9b2fb7ab1ab05d1cb1584d2d6fe1cb26475",
+      "planAndRevisionPassed": true,
+      "managedBaselineFinding": "The five dispatch hashes matched the captured body. Both excerpt hashes differed.",
+      "managedBaselineProcess": {
+        "exit": 1,
+        "visibleOwnedWindows": 0,
+        "observedDescendants": 31,
+        "parentConsoleAllocated": false
+      },
+      "logs": [
+        {
+          "path": ".agentflow/cantor-plan-revision-green-1796159710354-green-rest.log",
+          "sha256": "f77453b72a037a6506cddf77d736f2a21da78619edbbcdb9ffc721cc22712492",
+          "bytes": 1339
+        },
+        {
+          "path": ".agentflow/cantor-plan-wire-receipt-red-1796160452382-red-rest.log",
+          "sha256": "3672fc3b0fba2a3f9937a51031886e519238c730238352f98b86f7964776abe9",
+          "bytes": 2450
+        }
+      ]
+    },
+    "final": {
+      "binarySha256": "19abf32139b27eba0250398042b42f4e0a222744f848b2b426f322097e4f7714",
+      "processes": {
+        "build": {
+          "exit": 0,
+          "visibleOwnedWindows": 0,
+          "observedDescendants": 71,
+          "parentConsoleAllocated": false
+        },
+        "ctest": {
+          "exit": 0,
+          "visibleOwnedWindows": 0,
+          "observedDescendants": 8,
+          "parentConsoleAllocated": false
+        },
+        "rest": {
+          "exit": 0,
+          "visibleOwnedWindows": 0,
+          "observedDescendants": 34,
+          "parentConsoleAllocated": false
+        }
+      },
+      "nativeCTest": [
+        "native_dynamic_plan_contract",
+        "native_agent_worker_model_deadline_contract"
+      ],
+      "scriptedRest": "native_agent_worker_coding_server_contract with the hidden process relay",
+      "initialCatalogueTools": 18,
+      "catalogueToolsAfterPlan": 19,
+      "bytesRemovedPerUnplannedFixtureRequest": 4427,
+      "firstTurnRequests": 4,
+      "followupRequests": 1,
+      "acceptedNativePlanRevisions": [
+        1,
+        2
+      ],
+      "previousRevisionCallAndResultByteExact": true,
+      "managedDispatchHashesMatchingWire": 5,
+      "managedHistoryExcerptHashesMatchingWire": 2,
+      "logs": [
+        {
+          "path": ".agentflow/cantor-plan-wire-receipt-green-1796160490599-build.log",
+          "sha256": "6caa39ed2f510763adcd18c497aed554982165101ef24dbf0ab0feada686ffcb",
+          "bytes": 53900
+        },
+        {
+          "path": ".agentflow/cantor-plan-wire-receipt-green-1796160490599-ctest.log",
+          "sha256": "66b73b8a98abdcc8632600452bddcb3652509e2f4cd3579cd2b9291a86fa1c6a",
+          "bytes": 408
+        },
+        {
+          "path": ".agentflow/cantor-plan-wire-receipt-green-1796160490599-green-rest.log",
+          "sha256": "b726a3a01127d7481ec86edc51bb4c6759b19294b378c4ae0a93faf5075873c0",
+          "bytes": 1436
+        },
+        {
+          "path": ".agentflow/cantor-plan-wire-receipt-green-1796160490599-input-comparison.json",
+          "sha256": "c1dd93b6f33ffbbf9a5bd9f914f028822cf25c5852be33e02ed7a83fa51f3454",
+          "bytes": 75
+        }
+      ]
+    }
+  },
+  "liveVue": {
+    "workspace": "D:/CantorAI2026/TestProj/xmind-public-vue-core-20261125",
+    "nativeRevision": "39c6faa2bc4e679a2a5853e864ab18b9b85bf79e",
+    "runtimeManifestSha256": "472894137e075cfdb91d944e50c6e50aee5576799cc32e90a99bd6e292dd3be6",
+    "samePromptSha256": "bcf27990b8c4fa0281ff81353daefba63e2fa90aa20068b969f04b3192eee557",
+    "samePromptBytes": 526,
+    "selection": "Model aliases only. CantorServe owns placement.",
+    "trials": [
+      {
+        "alias": "qwen3.5-2b-code-32k",
+        "root": "9d6c473ae7bd49a099c54bb70d68a535",
+        "session_id": "58b1be0b3d8b457da7d388ffcbaec3f3",
+        "terminal": "run.failed",
+        "terminalReason": "deadline",
+        "http": [],
+        "activeElapsedMs": 62775,
+        "modelCalls": 1,
+        "bodyReceipts": 0,
+        "usageFrames": 0,
+        "toolCalls": 0,
+        "operations": 0,
+        "worker": {
+          "run": "9d6c473ae7bd49a099c54bb70d68a535",
+          "eventsByteExact": true,
+          "operationsByteExact": true,
+          "workerPid": 322484,
+          "workerAbsent": true,
+          "eventsSha256": "c92081e211189be19743e3fe48c97e67047e06b79b92d8c85a395a8964d4a4fa",
+          "operationsSha256": "a5338d955b09046ec0b16f3a9625b7955c763aae07dc722e474e6078745f932f"
+        }
+      },
+      {
+        "alias": "qwen3.8-27b-chat-32k",
+        "root": "577bb9da0c044b8d80795a442307f7c2",
+        "session_id": "292a1e6fbf5d4ff7a03176e5ce18e783",
+        "terminal": "run.failed",
+        "terminalReason": "provider_failure",
+        "http": [
+          {
+            "request_id": "4cf2bbc085a74234a9e5fcafd4ce2a1d",
+            "status": 503
+          }
+        ],
+        "activeElapsedMs": 2894,
+        "modelCalls": 1,
+        "bodyReceipts": 0,
+        "usageFrames": 0,
+        "toolCalls": 0,
+        "operations": 0,
+        "worker": {
+          "run": "577bb9da0c044b8d80795a442307f7c2",
+          "eventsByteExact": true,
+          "operationsByteExact": true,
+          "workerPid": 304408,
+          "workerAbsent": true,
+          "eventsSha256": "f2588623e28bebf9e17acbb8be5a8d106e3b2a87d921acabc29566545662e6b3",
+          "operationsSha256": "a5338d955b09046ec0b16f3a9625b7955c763aae07dc722e474e6078745f932f"
+        }
+      },
+      {
+        "alias": "qwen3.5-2b-code-32k-shawn",
+        "root": "d04ddbd4ea664e85844003c62fe80b66",
+        "session_id": "c9691f6a2bb14206bee146f0cb3165e9",
+        "terminal": "run.failed",
+        "terminalReason": "deadline",
+        "http": [],
+        "activeElapsedMs": 62447,
+        "modelCalls": 1,
+        "bodyReceipts": 0,
+        "usageFrames": 0,
+        "toolCalls": 0,
+        "operations": 0,
+        "worker": {
+          "run": "d04ddbd4ea664e85844003c62fe80b66",
+          "eventsByteExact": true,
+          "operationsByteExact": true,
+          "workerPid": 45668,
+          "workerAbsent": true,
+          "eventsSha256": "4f0678eccd9f99e8d3b41143989578b389d7d9eb7871e697ed85d87165e9653c",
+          "operationsSha256": "a5338d955b09046ec0b16f3a9625b7955c763aae07dc722e474e6078745f932f"
+        }
+      }
+    ],
+    "matchedPriorRuns": 71,
+    "matchedPriorConversations": 34,
+    "baselineFilesExact": 707,
+    "renderedReload": {
+      "root": "d04ddbd4ea664e85844003c62fe80b66",
+      "articles": 1,
+      "historyCharacters": 526,
+      "model": "qwen3.5-2b-code-32k-shawn",
+      "permissions": "Default",
+      "sameHistory": true,
+      "originalSelectionRestored": "xmind-polyglot-python-20261029"
+    },
+    "settledRootsReplayed": 0,
+    "sanitizedProviderCoordination": "Check Cantor nodes with model received the exact 32K HTTP 503 request ID.",
+    "rawNewRoots": {
+      "path": ".agentflow/cantor-vue-history-exact-1796159869162-new-roots.json.gz",
+      "sha256": "df4d00099b352cea27888deaeda5799e434cca21bb582c821a700dce3d255802",
+      "bytes": 2339
+    }
+  },
+  "scope": {
+    "fullNativeSuite": false,
+    "liveRequestsOnImprovedNativeBuild": 0,
+    "liveVueGraded": false,
+    "freshLivePythonOrCppRuns": 0,
+    "comparativeResult": false,
+    "runningInstallUpdated": false
+  }
+}

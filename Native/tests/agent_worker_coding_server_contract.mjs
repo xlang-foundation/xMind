@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {mkdtemp,mkdir,writeFile,readFile,readdir,stat} from 'node:fs/promises';
-import {join} from 'node:path';import {tmpdir} from 'node:os';import {randomBytes} from 'node:crypto';
+import {join} from 'node:path';import {tmpdir} from 'node:os';import {createHash,randomBytes} from 'node:crypto';
 import {createServer} from 'node:http';import {setTimeout as delay} from 'node:timers/promises';import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{BackendClient}=require('../../extensions/vscode/client.js');
 const [executable,modules,stdlib]=process.argv.slice(2),root=await mkdtemp(join(tmpdir(),'xmind-coding-server-')),workspace=join(root,'workspace');
@@ -86,6 +86,7 @@ const directoryListingCalls=[
  ['directory-list-child','list_files',{path:directoryListingChild}]
 ];
 const directoryListingResults=new Map();
+const directoryListingWireDigests=[];
 const directoryListingNote='Native model-history reference: ';
 const directoryListingPolicy='native.repeated-directory-listings.v1';
 const directoryListingFinal='Directory and child inspection complete.';
@@ -121,6 +122,20 @@ const capabilityCases=new Map([
 ]);
 const capabilityRequests=new Set();
 
+const codingCatalogueWithoutRevision=[
+ 'plan_tasks','inspect_plan','read_repository_instructions','list_skills','load_skill','delegate_tasks',
+ 'read_file','list_files','search_files','find_files','glob_files','edit_file','create_file',
+ 'apply_patch','restore_operation','run_process','wait_process','stop_process'
+].sort();
+const planCataloguePrompt='Inspect input.txt, then use native planning to read it and revise the plan to verify it again.';
+const planCatalogueFollowup='Confirm that the previous native plan revision is still present in this conversation.';
+const planCatalogueReadId='before-native-plan-read',planCatalogueCreateId='initial-native-plan',planCatalogueReviseId='actual-native-plan-revision';
+const planCatalogueFinal='Initial native plan and revision completed.';
+const planCatalogueFollowupFinal='The original native plan revision remains in history.';
+const planReadTask=id=>({id,type:'tool',tool:'read_file',arguments_json:JSON.stringify({path:'input.txt'}),depends_on:[]});
+const planCatalogueCreateArgs={expected_revision:0,expected_state_sequence:0,add:[planReadTask('first-read')]};
+let planCatalogueRequests=0,planCatalogueFollowupRequests=0,noPlanBody,planCatalogueReviseArgs,planCatalogueRevisionResult,planCatalogueBytes;
+
 const call=(index,id,name,args)=>({index,id,type:'function',function:{name,arguments:JSON.stringify(args)}});
 const send=(response,id,model,delta,finish)=>{
  response.writeHead(200,{'content-type':'text/event-stream'});
@@ -129,7 +144,8 @@ const send=(response,id,model,delta,finish)=>{
 let requests=0,editRequests=0,beforeEditRetry,deliveredEdit,failure,child,stdout='',stderr='',lastRemaining;
 let lineRequests=0,beforeLineRetry,deliveredLineRead,deliveredLineEdit,lastLineRemaining;
 let hintRequests=0,beforeHintRetry,deliveredHintEdit;
-const provider=createServer((request,response)=>{let input='';request.on('data',b=>input+=b);request.on('end',async()=>{try{
+const provider=createServer((request,response)=>{const chunks=[];request.on('data',chunk=>chunks.push(chunk));request.on('end',async()=>{try{
+ const wire=Buffer.concat(chunks),input=wire.toString('utf8');
  assert.equal(request.headers.authorization,'Bearer '+key);assert(!input.includes(key));assert(!input.includes(privateMarker));const body=JSON.parse(input);assert.equal(body.model,'coding-server-fixture');assert.equal(body.stream,true);assert.match(body.messages[0].content,/CODING_SERVER_GUIDANCE/);assert.match(body.messages[0].content,/Do not repeat an identical diagnostic command/);
  const prompt=body.messages.at(-1).content,capability=capabilityCases.get(prompt);
  if(capability){
@@ -392,6 +408,7 @@ const provider=createServer((request,response)=>{let input='';request.on('data',
  if(latestUser===directoryListingPrompt){
   const phase=++directoryListingRequests;
   assert(phase<=5,'Directory listing must use exactly five model requests');
+   directoryListingWireDigests.push(createHash('sha256').update(wire).digest('hex'));
   const projected=phase>=4;
   const expectedCalls=directoryListingCalls.slice(projected?1:0,phase-1);
   const wireCalls=body.messages.flatMap(message=>message.tool_calls??[]);
@@ -467,9 +484,86 @@ const provider=createServer((request,response)=>{let input='';request.on('data',
   send(response,unittestCall+'-final',body.model,{role:'assistant',content:unittestFinal},'stop');
   return;
  }
+ if(latestUser===planCataloguePrompt||latestUser===planCatalogueFollowup){
+  const followup=latestUser===planCatalogueFollowup;
+  const phase=followup?++planCatalogueFollowupRequests:++planCatalogueRequests;
+  assert(phase<=(followup?1:4),'The plan and its revision each need exactly one continuation');
+  const revision=body.tools.find(tool=>tool.function.name==='revise_plan');
+  const toolsWithoutRevision=body.tools.filter(tool=>tool.function.name!=='revise_plan');
+  assert.deepEqual(toolsWithoutRevision.map(tool=>tool.function.name).sort(),codingCatalogueWithoutRevision);
+  if(phase===1&&!followup)noPlanBody=body;
+  assert.deepEqual(toolsWithoutRevision,noPlanBody.tools,'Every other native tool definition remains exact');
+  if(followup||phase<=2)assert.equal(revision,undefined,'Revision cannot be offered before the current run owns a plan');
+  const results=body.messages.filter(message=>message.role==='tool');
+  if(followup){
+   assert.deepEqual(userMessages,[planCataloguePrompt,planCatalogueFollowup]);
+   const previousCalls=body.messages.flatMap(message=>message.tool_calls??[]);
+   const historicalRevision=previousCalls.find(tool=>tool.id===planCatalogueReviseId);
+   assert.deepEqual(historicalRevision?.function,{name:'revise_plan',arguments:JSON.stringify(planCatalogueReviseArgs)});
+   assert.equal(results.find(result=>result.tool_call_id===planCatalogueReviseId)?.content,planCatalogueRevisionResult);
+   send(response,'native-plan-followup',body.model,{role:'assistant',content:planCatalogueFollowupFinal},'stop');
+   return;
+  }
+  if(phase===1){
+   assert.deepEqual(userMessages,[planCataloguePrompt]);
+   assert.deepEqual(results,[]);
+   send(response,planCatalogueReadId,body.model,{role:'assistant',tool_calls:[call(0,planCatalogueReadId,'read_file',{path:'input.txt'})]},'tool_calls');
+   return;
+  }
+  if(phase===2){
+   assert.equal(results.at(-1).tool_call_id,planCatalogueReadId);
+   assert.equal(JSON.parse(results.at(-1).content).content,marker);
+   send(response,planCatalogueCreateId,body.model,{role:'assistant',tool_calls:[call(0,planCatalogueCreateId,'plan_tasks',planCatalogueCreateArgs)]},'tool_calls');
+   return;
+  }
+
+  const initialParameters=noPlanBody.tools.find(tool=>tool.function.name==='plan_tasks').function.parameters;
+  const {minItems,...taskDefinitions}=initialParameters.properties.add;
+  assert.equal(minItems,1);
+  const versionField={type:'integer',minimum:1,maximum:Number.MAX_SAFE_INTEGER};
+  const taskId=taskDefinitions.items.oneOf[0].properties.id;
+  assert.deepEqual(revision,{
+   type:'function',
+   function:{
+    name:'revise_plan',
+    description:'Revise the same native plan using its observed revision and state sequence. Only never-claimed pending or blocked tasks can change; completed, failed, published and effect-linked work remains immutable. MCP, A2A and process tool tasks keep their frozen bindings and require the usual controller approval. This must be the sole tool call in the assistant turn.',
+    parameters:{
+     ...initialParameters,
+     properties:{expected_revision:versionField,expected_state_sequence:versionField,add:taskDefinitions,replace:taskDefinitions,skip:{type:'array',maxItems:32,items:taskId}},
+     required:['expected_revision','expected_state_sequence']
+    }
+   }
+  },'An existing plan receives the full original revision tool definition');
+
+  const observed=JSON.parse(results.at(-1).content);
+  assert.equal(observed.source,'native_dynamic_plan');
+  assert.equal(observed.finished,true);
+  const first=observed.nodes.find(node=>node.id==='first-read');
+  assert.equal(first.child_state,'completed');
+  assert.equal(JSON.parse(first.outcome_json).data.content,marker);
+  if(phase===3){
+   assert.equal(results.at(-1).tool_call_id,planCatalogueCreateId);
+   assert.equal(observed.revision,1);
+   const sameBodyWithRevision={...noPlanBody,tools:[...noPlanBody.tools,revision]};
+   planCatalogueBytes=Buffer.byteLength(JSON.stringify(sameBodyWithRevision))-Buffer.byteLength(JSON.stringify(noPlanBody));
+   assert.equal(planCatalogueBytes,1+Buffer.byteLength(JSON.stringify(revision)));
+   assert(planCatalogueBytes>4000,'The omitted wire definition should account for more than 4 KB');
+   planCatalogueReviseArgs={expected_revision:observed.revision,expected_state_sequence:observed.state_sequence,add:[planReadTask('second-read')]};
+   send(response,planCatalogueReviseId,body.model,{role:'assistant',tool_calls:[call(0,planCatalogueReviseId,'revise_plan',planCatalogueReviseArgs)]},'tool_calls');
+   return;
+  }
+  assert.equal(results.at(-1).tool_call_id,planCatalogueReviseId);
+  assert.equal(observed.revision,2);
+  const second=observed.nodes.find(node=>node.id==='second-read');
+  assert.equal(second.child_state,'completed');
+  assert.equal(JSON.parse(second.outcome_json).data.content,marker);
+  planCatalogueRevisionResult=results.at(-1).content;
+  send(response,'native-plan-final',body.model,{role:'assistant',content:planCatalogueFinal},'stop');
+  return;
+ }
  assert.ok(++requests<=2);
  const budgetNotes=[...body.messages[0].content.matchAll(/remaining_active_ms=(\d+); inspection_calls_completed=(\d+)/g)];assert.equal(budgetNotes.length,1,'Each admitted coding window needs one backend budget snapshot');const remaining=Number(budgetNotes[0][1]);assert(remaining>0&&remaining<=600000);if(lastRemaining!==undefined)assert(remaining<lastRemaining,'A later model call must see the consumed budget');lastRemaining=remaining;assert.equal(Number(budgetNotes[0][2]),requests===1?0:4,'The snapshot must reflect actual completed native inspections');
- assert.deepEqual(body.tools.map(t=>t.function.name).sort(),['plan_tasks','revise_plan','inspect_plan','read_repository_instructions','list_skills','load_skill','delegate_tasks','read_file','list_files','search_files','find_files','glob_files','edit_file','create_file','apply_patch','restore_operation','run_process','wait_process','stop_process'].sort());
+ assert.deepEqual(body.tools.map(t=>t.function.name).sort(),codingCatalogueWithoutRevision);
  if(requests===2){assert.equal(body.messages.length,9);assert.equal(body.messages[3].tool_call_id,'server-blocked');assert.equal(JSON.parse(body.messages[3].content).error.code,'access_denied');for(const [index,id]of [[4,'server-missing'],[5,'server-not-directory']]){assert.equal(body.messages[index].tool_call_id,id);assert.equal(JSON.parse(body.messages[index].content).error.code,'file_error');}assert.equal(body.messages[6].tool_call_id,'server-read');assert.equal(JSON.parse(body.messages[6].content).content,marker);assert.equal(body.messages[7].tool_call_id,'server-create');assert.ok(JSON.parse(body.messages[7].content).operation_id);assert.equal(body.messages[8].tool_call_id,'server-process');assert.equal(JSON.parse(body.messages[8].content).exit_code,0);}
  const delta=requests===1?{role:'assistant',tool_calls:[{index:0,id:'server-blocked',type:'function',function:{name:'list_files',arguments:JSON.stringify({path:'node_modules'})}},{index:1,id:'server-missing',type:'function',function:{name:'list_files',arguments:JSON.stringify({path:'missing-directory'})}},{index:2,id:'server-not-directory',type:'function',function:{name:'list_files',arguments:JSON.stringify({path:'input.txt'})}},{index:3,id:'server-read',type:'function',function:{name:'read_file',arguments:JSON.stringify({path:'input.txt'})}},{index:4,id:'server-create',type:'function',function:{name:'create_file',arguments:JSON.stringify({path:'created.txt',content:marker})}},{index:5,id:'server-process',type:'function',function:{name:'run_process',arguments:JSON.stringify({profile:'xlang3',arguments:['-B','-c',"from pathlib import Path; Path('command.txt').write_bytes(Path('created.txt').read_bytes())"],workdir:'.',timeout_ms:10000})}}]}:{role:'assistant',content:'Server coding complete.'};
  send(response,'coding-server-response',body.model,delta,requests===1?'tool_calls':'stop');
@@ -477,14 +571,50 @@ const provider=createServer((request,response)=>{let input='';request.on('data',
 await new Promise(resolve=>provider.listen(0,'127.0.0.1',resolve));
 const processConfig=join(root,'processes.yaml');await writeFile(processConfig,'profiles:\n  - id: xlang3\n    executable: '+JSON.stringify(join(modules,'..','xlang3.exe'))+'\n    prefix_arguments: []\n    max_timeout_ms: 10000\n');
 const env={...process.env,XMIND_AUTH_TOKEN:auth,XMIND_API_KEY:key},base=['serve','--modules',modules,'--stdlib',stdlib,'--port','0'];
+const startCodingServer=async (database,modelArguments,launchEnv)=>{
+ stdout='';stderr='';
+ child=spawn(executable,[...base,'--db',join(root,database),'--workspace',workspace,'--workspace-edits','approved','--agent-execution','process-code','--process-config',processConfig,...modelArguments,'--workers','1'],{env:launchEnv,windowsHide:true});
+ child.stdout.on('data',b=>stdout+=b);child.stderr.on('data',b=>stderr+=b);
+ let origin;
+ const start=Date.now();
+ while(Date.now()-start<15000&&!origin){
+  assert.equal(child.exitCode,null,stderr);
+  origin=/listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(stdout)?.[1];
+  if(!origin)await delay(20);
+ }
+ assert(origin,stderr);
+ return new BackendClient(origin,()=>auth,(url,options)=>fetch(url,{...options,signal:AbortSignal.timeout(5000)}));
+};
+const stopCodingServer=async()=>{
+ if(!child||child.exitCode!==null)return;
+ await new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>reject(new Error('Owned coding server exit unconfirmed')),5000);
+  child.once('exit',()=>{clearTimeout(timer);resolve();});
+  child.kill();
+ });
+};
+const completeReadOnlyRun=async (client,session,prompt)=>{
+ const run=await client.run(session.id,prompt,'coding-server-fixture');
+ let state;
+ const deadline=Date.now()+15000;
+ while(Date.now()<deadline){
+  if(failure)throw failure;
+  state=await client.status(run.id);
+  if(!['queued','running'].includes(state.state))break;
+  await delay(20);
+ }
+ if(failure)throw failure;
+ assert.equal(state?.state,'completed',JSON.stringify(state));
+ assert.deepEqual(await client.operations(run.id,session.id),[]);
+ assert.deepEqual((await client.sessionPermissions(session.id)).requests,[]);
+ return client.events(run.id,0);
+};
 try{
  for(const extra of [[],['--workspace',workspace],['--workspace',workspace,'--workspace-edits','unsupported']]){
   const invalid=join(root,'invalid.sqlite');const result=await promisify(execFile)(executable,[...base,'--db',invalid,'--agent-execution','process-code',...extra],{env,windowsHide:true,timeout:10000}).then(()=>null,error=>error);assert(result&&result.code!==0);await assert.rejects(stat(invalid),{code:'ENOENT'});
  }
- child=spawn(executable,[...base,'--db',join(root,'state.sqlite'),'--workspace',workspace,'--workspace-edits','approved','--agent-execution','process-code','--process-config',processConfig,'--model','coding-server-fixture','--model-endpoint',`http://127.0.0.1:${provider.address().port}`,'--model-tools','supported','--model-stream-usage','supported','--workers','1'],{env,windowsHide:true});
- child.stdout.on('data',b=>stdout+=b);child.stderr.on('data',b=>stderr+=b);let origin;const start=Date.now();
- while(Date.now()-start<15000&&!origin){assert.equal(child.exitCode,null,stderr);origin=/listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(stdout)?.[1];if(!origin)await delay(20);}assert(origin,stderr);
- const client=new BackendClient(origin,()=>auth,(url,options)=>fetch(url,{...options,signal:AbortSignal.timeout(5000)}));const health=await client.health();assert.equal(health.agent_planning,true);assert.equal(health.file_edit_proposals,true);assert.equal(health.agent_delegation,true);
+ const client=await startCodingServer('state.sqlite',['--model','coding-server-fixture','--model-endpoint',`http://127.0.0.1:${provider.address().port}`,'--model-tools','supported','--model-stream-usage','supported'],env);
+ const health=await client.health();assert.equal(health.agent_planning,true);assert.equal(health.file_edit_proposals,true);assert.equal(health.agent_delegation,true);
  for(const [prompt,{status,code,classified,requestId}] of capabilityCases){
   const session=await client.createSession('Provider capability diagnostic');
   const run=await client.run(session.id,prompt,'coding-server-fixture');
@@ -908,7 +1038,61 @@ try{
  assert.equal(unittestHistory.at(-1).data.content,unittestFinal);
  console.log('Process-code REST advertised the xlang3 unittest recipe before execution, then ran both original tests with one controller approval.');
 
+ const planCatalogueSession=await client.createSession('Scoped native plan catalogue');
+ const planEvents=await completeReadOnlyRun(client,planCatalogueSession,planCataloguePrompt);
+ assert.equal(planCatalogueRequests,4);
+ assert.deepEqual(planEvents.filter(event=>event.kind==='plan.call.accepted').map(({data})=>[data.provider_tool_call_id,data.revision]),
+  [[planCatalogueCreateId,1],[planCatalogueReviseId,2]]);
+ const nativePlanHistory=await client.history(planCatalogueSession.id);
+ assert.deepEqual(nativePlanHistory.map(message=>message.role),['user','assistant','tool','assistant','tool','assistant','tool','assistant']);
+ assert.equal(nativePlanHistory[0].data.content,planCataloguePrompt);
+ assert.equal(nativePlanHistory[5].data.tool_calls.length,1);
+ const [savedRevision]=nativePlanHistory[5].data.tool_calls;
+ assert.deepEqual([savedRevision.id,savedRevision.name,savedRevision.arguments],[planCatalogueReviseId,'revise_plan',JSON.stringify(planCatalogueReviseArgs)]);
+ assert.equal(nativePlanHistory[6].data.tool_call_id,planCatalogueReviseId);
+ assert.equal(nativePlanHistory[6].data.content,planCatalogueRevisionResult);
+ assert.equal(nativePlanHistory[7].data.content,planCatalogueFinal);
+
+  const continuationEvents=await completeReadOnlyRun(client,planCatalogueSession,planCatalogueFollowup);
+ assert.equal(planCatalogueFollowupRequests,1);
+ assert(!continuationEvents.some(event=>event.kind==='plan.call.accepted'));
+ const nativePlanContinuation=await client.history(planCatalogueSession.id);
+ assert.deepEqual(nativePlanContinuation.slice(0,nativePlanHistory.length),nativePlanHistory);
+ assert.deepEqual(nativePlanContinuation.slice(nativePlanHistory.length).map(({role,data})=>[role,data.content]),
+  [['user',planCatalogueFollowup],['assistant',planCatalogueFollowupFinal]]);
+ console.log('Process-code REST omitted '+planCatalogueBytes+' wire bytes until a plan existed, restored the exact revision tool, and kept the committed revision in the follow-up history.');
+
+ await stopCodingServer();
+ const providerConfig=join(root,'provider.yaml');
+ await writeFile(providerConfig,[
+  'version: 1',
+  'active_profile: fixture-compatible',
+  'openai_compatible:',
+  `  base_url: http://127.0.0.1:${provider.address().port}/v1`,
+  '  tools: supported',
+  '  stream_usage: supported',
+  '  model: coding-server-fixture',
+  'profiles:',
+  `  fixture-compatible: {route: openai.compatible, model: coding-server-fixture, api_key: ${key}}`,
+  ''
+ ].join('\n'));
+ const managedEnv={...env};
+ delete managedEnv.XMIND_API_KEY;
+ directoryListingRequests=0;
+ directoryListingResults.clear();
+ directoryListingWireDigests.length=0;
+ const managedClient=await startCodingServer('managed.sqlite',['--provider-config',providerConfig],managedEnv);
+ const managedSession=await managedClient.createSession('Saved provider history receipts');
+ const managedEvents=await completeReadOnlyRun(managedClient,managedSession,directoryListingPrompt);
+ const dispatches=managedEvents.filter(event=>event.kind==='worker.model.dispatching');
+ assert.equal(directoryListingWireDigests.length,5);
+ assert.deepEqual(dispatches.map(event=>event.data.request_binding),directoryListingWireDigests);
+ const excerpts=managedEvents.filter(event=>event.kind==='agent.read_history_excerpted');
+ assert.deepEqual(excerpts.map(event=>dispatches.findLastIndex(dispatch=>dispatch.seq<event.seq)),[3,4]);
+ assert.deepEqual(excerpts.map(event=>event.data.projection_binding),directoryListingWireDigests.slice(3));
+ console.log('Saved compatible REST profile bound both history excerpts to the exact dispatched request bytes.');
+
 }finally{
- if(child&&child.exitCode===null){child.kill();await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Owned coding server exit unconfirmed')),5000);child.once('exit',()=>{clearTimeout(timer);resolve();});});}
+  await stopCodingServer();
  provider.closeAllConnections();await new Promise(resolve=>provider.close(resolve));
 }
