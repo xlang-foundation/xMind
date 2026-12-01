@@ -1,6 +1,7 @@
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/records.hpp"
 #include "agentflow/context_records.hpp"
+#include "process_command_denial.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <map>
@@ -20,6 +21,21 @@ MessageRole role(const std::string& role){if(role=="system")return MessageRole::
 Json calls(const std::vector<ModelToolCall>& input){if(input.size()>4096)invalid();Json result=Json::array();for(const auto& call:input)result.push_back({{"id",call.id},{"name",call.name},{"arguments_json",call.arguments_json}});return result;}
 std::vector<ModelToolCall> calls(const Json& input){array(input,4096);std::vector<ModelToolCall> result;for(const auto& call:input){object(call,3);result.push_back({call.at("id").get<std::string>(),call.at("name").get<std::string>(),call.at("arguments_json").get<std::string>()});}return result;}
 std::string bounded(const Json& value,std::size_t limit){auto result=value.dump();if(result.size()>limit)invalid();return result;}
+bool reference_history_groups(ModelRequest& request,const std::vector<bool>& omitted,
+                              const std::string& note,std::vector<std::size_t>* protected_indices){
+    const auto original_size=request.messages.size();
+    std::size_t insertion=0;while(insertion<original_size&&(request.messages[insertion].role==MessageRole::system||request.messages[insertion].role==MessageRole::developer))++insertion;
+    const bool append_note=original_size&&request.messages.front().role==MessageRole::system&&request.messages.front().content.size()+note.size()+2<=65536&&(!protected_indices||std::find(protected_indices->begin(),protected_indices->end(),0)==protected_indices->end());
+    std::vector<ModelMessage> projected;std::vector<std::size_t> remap(original_size,original_size);
+    for(std::size_t index=0;index<original_size;++index){
+        if(!append_note&&index==insertion)projected.push_back({MessageRole::system,note});
+        if(!omitted[index]){remap[index]=projected.size();projected.push_back(request.messages[index]);if(append_note&&index==0)projected.back().content+="\n\n"+note;}
+    }
+    std::vector<std::size_t> retained_indices;
+    if(protected_indices)for(const auto index:*protected_indices){if(index>=original_size||remap[index]>=projected.size())throw ModelProtocolError("History projection would remove a protected provider continuation");retained_indices.push_back(remap[index]);}
+    request.messages=std::move(projected);if(protected_indices)*protected_indices=std::move(retained_indices);
+    return true;
+}
 bool reference_previous_inspections(ModelRequest& request,std::size_t latest_user,std::vector<std::size_t>* protected_indices){
     std::vector<std::pair<std::size_t,std::size_t>> groups;std::size_t bytes=0,read_calls=0;
     for(std::size_t index=0;index<latest_user;++index){
@@ -53,17 +69,54 @@ bool reference_previous_inspections(ModelRequest& request,std::size_t latest_use
     // Replace whole closed groups so obsolete tool-call patterns do not remain
     // in the next task's model window. Original records are never rewritten.
     const auto note="Native model-history reference: "+Json{{"policy","native.inspection-groups.v1"},{"closed_read_only_groups",groups.size()},{"read_calls",read_calls},{"source_groups_sha256",context_digest(proof.dump())},{"stored_originals_preserved",true}}.dump();
-    std::size_t insertion=0;while(insertion<original_size&&(request.messages[insertion].role==MessageRole::system||request.messages[insertion].role==MessageRole::developer))++insertion;
-    const bool append_note=original_size&&request.messages.front().role==MessageRole::system&&request.messages.front().content.size()+note.size()+2<=65536&&(!protected_indices||std::find(protected_indices->begin(),protected_indices->end(),0)==protected_indices->end());
-    std::vector<ModelMessage> projected;std::vector<std::size_t> remap(original_size,original_size);
-    for(std::size_t index=0;index<original_size;++index){
-        if(!append_note&&index==insertion)projected.push_back({MessageRole::system,note});
-        if(!omitted[index]){remap[index]=projected.size();projected.push_back(request.messages[index]);if(append_note&&index==0)projected.back().content+="\n\n"+note;}
+    return reference_history_groups(request,omitted,note,protected_indices);
+}
+const ModelToolCall* denied_command(const ModelMessage& assistant,const ModelMessage& result){
+    if(assistant.role!=MessageRole::assistant||!assistant.content.empty()||!assistant.refusal.empty()||
+       !assistant.tool_call_id.empty()||assistant.provider_items_json!="[]"||assistant.tool_calls.size()!=1)
+        return nullptr;
+    const auto& call=assistant.tool_calls.front();
+    if(call.name!="run_process"||call.id.empty()||result.role!=MessageRole::tool||result.tool_call_id!=call.id||
+       !result.refusal.empty()||!result.tool_calls.empty()||result.provider_items_json!="[]"||
+       result.content!=detail::process_command_denial_json)
+        return nullptr;
+    return &call;
+}
+bool reference_repeated_denied_commands(ModelRequest& request,std::size_t latest_user,
+                                        std::vector<std::size_t>* protected_indices){
+    const auto protected_message=[&](std::size_t index){
+        return protected_indices&&std::find(protected_indices->begin(),protected_indices->end(),index)!=protected_indices->end();
+    };
+    std::vector<bool> omitted(request.messages.size(),false);
+    const ModelToolCall* previous=nullptr;
+    std::size_t prior_omitted=0,current_omitted=0;
+    for(std::size_t index=0;index+1<request.messages.size();){
+        const auto* call=denied_command(request.messages[index],request.messages[index+1]);
+        if(!call||protected_message(index)||protected_message(index+1)){
+            previous=nullptr;
+            ++index;
+            continue;
+        }
+        if(previous&&previous->arguments_json==call->arguments_json){
+            omitted[index-2]=omitted[index-1]=true;
+            ++(index<latest_user?prior_omitted:current_omitted);
+        }
+        previous=call;
+        index+=2;
     }
-    std::vector<std::size_t> retained_indices;
-    if(protected_indices)for(const auto index:*protected_indices){if(index>=original_size||remap[index]>=projected.size())throw ModelProtocolError("History projection would remove a protected provider continuation");retained_indices.push_back(remap[index]);}
-    request.messages=std::move(projected);if(protected_indices)*protected_indices=std::move(retained_indices);
-    return true;
+    if(!prior_omitted&&!current_omitted)return false;
+
+    // Retain the latest exact pair for each sequence. The persisted history
+    // and authorization for later command requests come from their owners.
+    const auto guidance=current_omitted
+        ?"A command denied in this turn did not run. Use the latest user's requested validation method with a different permitted command, or report which check could not run."
+        :"Earlier denials describe those attempts only. Follow the latest user's requested validation method using current permissions.";
+    const auto note="Native model-history reference: "+Json{
+        {"policy","native.repeated-command-denials.v1"},
+        {"prior_omitted_pairs",prior_omitted},{"current_omitted_pairs",current_omitted},
+        {"guidance",guidance}
+    }.dump();
+    return reference_history_groups(request,omitted,note,protected_indices);
 }
 std::string utf8_head(const std::string& text,std::size_t bytes){
     auto end=std::min(bytes,text.size());while(end&&end<text.size()&&(static_cast<unsigned char>(text[end])&0xc0)==0x80)--end;return text.substr(0,end);
@@ -114,8 +167,13 @@ ModelMessage model_message_from_history(const Message& stored) {
 bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>* protected_indices){
     if(request.canonical_window)return false;
     std::size_t latest_user=0;for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
-    std::map<std::string,std::string> pending;bool changed=reference_previous_inspections(request,latest_user,protected_indices);
+    bool changed=reference_previous_inspections(request,latest_user,protected_indices);
     if(changed)for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
+    if(reference_repeated_denied_commands(request,latest_user,protected_indices)){
+        changed=true;
+        for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
+    }
+    std::map<std::string,std::string> pending;
     struct Listing {std::size_t index;Json value;const char* field;};
     std::vector<Listing> listings;
     std::vector<std::pair<std::size_t,Json>> reads,processes;

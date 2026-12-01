@@ -1,0 +1,78 @@
+{
+  "date": "2026-12-01",
+  "parent": "77e9b2ca95fe1dbc504e29387c4c3f7288c8ef04",
+  "observedFailure": {
+    "session": "406062e06a87a33e9ccd279c7ca27f99",
+    "root": "54e5c5840b194cea911c4cdd6e04ad18",
+    "allDeniedPairs": 6,
+    "approvalOperations": 1,
+    "executedProcesses": 0,
+    "previousReceipt": "doc/evidence/cantorserve-python-two-turn-20261201.json",
+    "beforePairs": 6,
+    "argumentsHash": "db52ccf7a68adc3f75acd6209beeb5f8782ce66f82639e68ffce2e0ef23c78c0",
+    "originalSequenceRange": [
+      634,
+      645
+    ],
+    "denialBytes": 201,
+    "fixtureArchiveSha256": "ab171f743839f819760017f8f39809a036689c54f435be9890d8a7aad5933fbc"
+  },
+  "change": {
+    "projection": "native.repeated-command-denials.v1",
+    "retains": "Latest exact admitted call and result per repeated sequence in retained history, partitioned by intervening messages.",
+    "appliesTo": "Native message history projection before REST serialization",
+    "notes": [
+      "prior_omitted_pairs",
+      "current_omitted_pairs"
+    ],
+    "preserves": "Stored receipts, distinct commands, executed results, provider continuations, and the current approval boundary."
+  },
+  "build": {
+    "exitCode": 0,
+    "sha256": "0c58314dcd8d237b84a44f24f60a508856c18738e00c6e05e3f6637d8bc6f8cb",
+    "visibleOwnedWindows": 0,
+    "descendants": 26
+  },
+  "validation": {
+    "registeredProcessContract": {
+      "test": "native_agent_process_tool_host_contract",
+      "passed": 1,
+      "total": 1,
+      "seconds": 3.58
+    },
+    "directModelRpc": {
+      "binary": "agentflow_agent_worker_model_rpc_contract",
+      "phase": "clock, after values_contract",
+      "exitCode": 0
+    },
+    "registeredInventory": [
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_process_tool_host_contract"
+    ],
+    "visibleOwnedWindows": [
+      0,
+      0
+    ],
+    "inputs": {
+      "unchanged": true,
+      "filesBefore": 36878,
+      "filesAfter": 36878,
+      "differences": []
+    },
+    "sourceSha256": {
+      "Native/src/agent_model_values.cpp": "6f35c467cb32bc2ba705b65986f5c4e342e91c68cd3052616e9ef30ff28a3110",
+      "Native/src/agent_process_tool_host.cpp": "322b1e93319487a6c8de13557364ee8c6943907478c8af9fca03955fcdb3eda0",
+      "Native/src/process_command_denial.hpp": "604d01469f23b78b43b0a2602fd4e598e562e13e61bc0aa3aeba1992d26b208b",
+      "Native/tests/agent_worker_model_rpc_contract.cpp": "ee89ae98aa23fab9cbe2a40a9261b7d7d7d3541ab0e394cd223df9d489c8aa93"
+    },
+    "privateLogs": ".agentflow/process-recovery-1796129841811-proof"
+  },
+  "preUpgrade": {
+    "sessions": 31,
+    "settledRoots": 63,
+    "archive": ".agentflow/process-recovery-1796129841811-records-before-upgrade.json.gz",
+    "archiveSha256": "ab171f743839f819760017f8f39809a036689c54f435be9890d8a7aad5933fbc",
+    "allExact": true
+  },
+  "qualification": "Focused native verification. The direct model-RPC phase does not run the registered transport and production HTTP peer."
+}

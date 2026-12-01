@@ -8,6 +8,7 @@
 #include "agentflow/agent_worker_retirement.hpp"
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/context_records.hpp"
+#include "agentflow/responses_context.hpp"
 #include "agentflow/persistence_service.hpp"
 #include "agentflow/xlang_sqlite.hpp"
 #include "agent_worker_runner_fixture.hpp"
@@ -63,7 +64,132 @@ using Clock=std::chrono::steady_clock;
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 template<class Error,class Function> void rejects(Function action){try{action();}catch(const Error&){return;}throw std::runtime_error("Expected native RPC rejection did not occur");}
 std::string executable(){std::wstring buffer(32768,L'\0');const auto size=GetModuleFileNameW(nullptr,buffer.data(),static_cast<DWORD>(buffer.size()));require(size&&size<buffer.size(),"Cannot resolve RPC fixture image");buffer.resize(size);const auto path=std::filesystem::path(buffer).u8string();return {reinterpret_cast<const char*>(path.data()),path.size()};}
+void repeated_command_denial_projection_contract(){
+    const std::string denied=R"({"error":{"code":"permission_denied","message":"Controller denied this command before dispatch. Do not repeat the same command in this turn; choose another permitted approach or explain the blocker."}})";
+    const std::string arguments=R"({"arguments":["-m","pytest","dominoes/dominoes_test.py","-v"],"folder_id":"windows-local-file-v1:fixture:000000000000000009f02a0000000000","profile":"xlang3","timeout_ms":60000})";
+    const auto append_denial=[&](ModelRequest& request,const std::string& call){
+        request.messages.push_back({MessageRole::assistant,"",{{call,"run_process",arguments}}});
+        request.messages.push_back({MessageRole::tool,denied,{},call});
+    };
+    ModelRequest source;
+    source.messages={{MessageRole::system,"Exact trusted prefix."},{MessageRole::user,"First request."}};
+    append_denial(source,"prior-first");
+    append_denial(source,"prior-last");
+    const auto prior_last=source.messages.size()-2;
+    const auto current_user=source.messages.size();
+    source.messages.push_back({MessageRole::user,"Follow-up request."});
+    for(int index=0;index<6;++index)append_denial(source,"current-"+std::to_string(index));
+    const auto current_last=source.messages.size()-2;
+    const auto later_message=source.messages.size();
+    source.messages.push_back({MessageRole::assistant,"Actual final message."});
+    const auto source_bytes=encode_agent_model_request(source);
+    const std::vector<std::size_t> original_pins{0,current_user,later_message};
+    auto projected=source;
+    auto pins=original_pins;
+    require(bound_historical_file_reads(projected,&pins),"Adjacent identical denied commands must have a bounded model-only projection");
+    require(pins.size()==original_pins.size(),"Projection must retain every protected index");
+    for(std::size_t index=0;index<pins.size();++index){
+        require(projected.messages.at(pins[index]).content==source.messages.at(original_pins[index]).content,
+            "Protected prefix, current prompt and final message must survive remapping");
+    }
+
+    const auto note=std::find_if(projected.messages.begin(),projected.messages.end(),[](const auto& message){
+        return message.role==MessageRole::system&&message.content.find("native.repeated-command-denials.v1")!=std::string::npos;
+    });
+    require(note!=projected.messages.end()&&note->content.size()<=1024,"Deduplication must retain a compact fixed system note");
+    const auto json_start=note->content.find('{'),json_end=note->content.rfind('}');
+    require(json_start!=std::string::npos&&json_end>json_start,"Denial projection note must carry a structured receipt");
+    const auto receipt=Json::parse(note->content.substr(json_start,json_end-json_start+1));
+    require(receipt.at("policy")=="native.repeated-command-denials.v1"&&receipt.at("prior_omitted_pairs")==1&&receipt.at("current_omitted_pairs")==5,
+        "The note must count complete omitted pairs separately across user turns");
+
+    auto retained=projected;
+    retained.messages.erase(retained.messages.begin()+(note-projected.messages.begin()));
+    auto expected=source;
+    expected.messages.clear();
+    for(const auto index:std::array<std::size_t,8>{0,1,prior_last,prior_last+1,current_user,current_last,current_last+1,later_message})
+        expected.messages.push_back(source.messages[index]);
+    require(encode_agent_model_request(retained)==encode_agent_model_request(expected),
+        "The latest exact assistant and tool pairs, call IDs, request controls and intervening messages must survive");
+    const auto projected_bytes=encode_agent_model_request(projected);
+    const auto projected_pins=pins;
+    require(encode_agent_model_request(source)==source_bytes&&!bound_historical_file_reads(projected,&pins)&&
+        encode_agent_model_request(projected)==projected_bytes&&pins==projected_pins,
+        "Projection must preserve source bytes and be idempotent, including remapped indices");
+
+    ModelRequest two;
+    two.messages.push_back({MessageRole::user,"Inspect repeated commands."});
+    append_denial(two,"first-denial");
+    append_denial(two,"last-denial");
+    auto prior_only=two;
+    prior_only.messages.push_back({MessageRole::user,"Run the previously requested check with the current approval."});
+    require(bound_historical_file_reads(prior_only)&&
+            prior_only.messages.front().content.find("using current permissions")!=std::string::npos&&
+            prior_only.messages.front().content.find("different permitted command")==std::string::npos,
+            "An earlier denial must not constrain approvals in the new turn");
+    const auto unchanged=[](ModelRequest request,const char* message,std::vector<std::size_t> pins={}){
+        const auto bytes=encode_agent_model_request(request);
+        const auto protected_before=pins;
+        require(!bound_historical_file_reads(request,&pins)&&encode_agent_model_request(request)==bytes&&pins==protected_before,message);
+    };
+    unchanged(two,"A protected assistant call must stop denial compression",{1});
+    unchanged(two,"A protected tool result must stop denial compression",{4});
+    auto changed_scope=two;
+    auto other_arguments=Json::parse(arguments);
+    other_arguments["folder_id"]="windows-local-file-v1:fixture:00000000000000006c692e0000000000";
+    changed_scope.messages[3].tool_calls.front().arguments_json=other_arguments.dump();
+    unchanged(changed_scope,"Different admitted folder arguments cannot merge");
+    auto changed_bytes=two;
+    changed_bytes.messages[3].tool_calls.front().arguments_json+=" ";
+    unchanged(changed_bytes,"Different exact argument bytes cannot merge even when parsed JSON agrees");
+    auto user_boundary=two;
+    user_boundary.messages.insert(user_boundary.messages.begin()+3,{MessageRole::user,"Different user turn."});
+    unchanged(user_boundary,"Identical denial pairs cannot merge across a new user prompt");
+    auto intervening_message=two;
+    intervening_message.messages.insert(intervening_message.messages.begin()+3,{MessageRole::assistant,"Actual separate response."});
+    unchanged(intervening_message,"A separate response breaks adjacency between denial pairs");
+
+    auto opaque=two;
+    opaque.messages[1].provider_items_json=R"([{"opaque":"provider continuation"}])";
+    unchanged(opaque,"An opaque assistant continuation must keep its exact pair");
+    auto opaque_tool=two;
+    opaque_tool.messages[4].provider_items_json=R"([{"opaque":"provider result"}])";
+    unchanged(opaque_tool,"An opaque tool continuation must keep its exact pair");
+    auto explicit_text=two;
+    explicit_text.messages[1].content="Actual assistant text.";
+    unchanged(explicit_text,"Explicit assistant text must keep its exact pair");
+    auto refusal=two;
+    refusal.messages[3].refusal="Actual refusal.";
+    unchanged(refusal,"A refusal must keep its exact pair");
+    auto foreign_result=two;
+    foreign_result.messages[4].tool_call_id="unmatched";
+    unchanged(foreign_result,"An unmatched result must never become a duplicate command denial");
+    auto compound=two;
+    compound.messages[3].tool_calls.push_back({"other-call","read_file",R"({"path":"fixture.txt"})"});
+    compound.messages.push_back({MessageRole::tool,R"({"path":"fixture.txt","content":"fixture"})",{},"other-call"});
+    unchanged(compound,"A compound assistant tool call must retain every exact result");
+    auto remote=two;
+    remote.messages[1].tool_calls.front().name=remote.messages[3].tool_calls.front().name="mcp_run_process";
+    unchanged(remote,"Remote process lookalikes must not acquire native denial semantics");
+
+    auto other_denial=two;
+    other_denial.messages[2].content=other_denial.messages[4].content=R"({"error":{"code":"permission_denied","message":"Unrelated denial."}})";
+    unchanged(other_denial,"Only the fixed native controller-denial result may be compressed");
+    auto noncanonical_denial=two;
+    noncanonical_denial.messages[4].content+=" ";
+    unchanged(noncanonical_denial,"Different denial bytes cannot stand in for the native receipt");
+    for(const int exit_code:{0,1}){
+        auto exited=two;
+        const auto output=Json{{"exit_code",exit_code},{"termination","exited"},{"stderr",{{"data","actual diagnostic"}}}}.dump();
+        exited.messages[2].content=exited.messages[4].content=output;
+        unchanged(exited,"Successful and nonzero executed commands are distinct observations");
+    }
+    auto canonical=two;
+    canonical.canonical_window=parse_responses_canonical_window(R"([{"id":"cmp_denied_fixture","type":"compaction","encrypted_content":"fixture"}])");
+    unchanged(canonical,"A counted canonical provider window must bypass denial projection",{3});
+}
 void values_contract(){
+    repeated_command_denial_projection_contract();
     model_listing_history_fixture::contract();
     AgentWorkerModelAdmission admission;admission.model_id="public-model";admission.tools=Capability::supported;admission.stream_usage=Capability::supported;admission.output_limit=Capability::supported;admission.reasoning=Capability::supported;admission.reasoning_effort=ReasoningEffort::high;admission.include_usage=true;admission.max_output_tokens=123;admission.owned_request_window=true;
     const auto admission_bytes=encode_agent_worker_model_admission(admission);require(encode_agent_worker_model_admission(decode_agent_worker_model_admission(admission_bytes))==admission_bytes,"Public model admission must round-trip exact captured controls");

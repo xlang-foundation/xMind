@@ -3,6 +3,13 @@
 
 
 
+
+## Repeated command denials in model history — 2026-12-01
+
+The Python continuation produced six identical controller-denied requests for one unavailable command. In the retained native model-input history, an adjacent sequence of identical denied exchanges now keeps its latest exact pair and reports the omitted count. The model receives the user’s requested validation method as the priority. Prior denials describe their own attempts.
+
+The native process-host contract and the model-RPC executable’s values and clock phase passed. The projection tests cover exact call identities, prior and current turns, retained provider items and executed results. All 36,878 frozen inputs matched. The application build and validation had zero visible owned windows. [Validation receipt](evidence/cantorserve-repeated-command-denial-20261201.json).
+
 ## Live timeout receipt and consecutive Python turns — 2026-12-01
 
 The deployed `885ff41f` backend recorded a real model-request timeout in a second Dominoes turn. The failure text and 726-character rendered history restored exactly. Both original xlang3 unittest grades were 7/13, and the snapshot verified preservation of all 63 settled runs. [Two-turn evidence](evidence/cantorserve-python-two-turn-20261201.json).

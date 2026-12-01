@@ -1,4 +1,5 @@
 #include "agentflow/agent_process_tool_host.hpp"
+#include "process_command_denial.hpp"
 #include "agentflow/process_executor.hpp"
 #include "agentflow/permission_waiter.hpp"
 #include "agentflow/context_records.hpp"
@@ -17,7 +18,7 @@ namespace agentflow {
 namespace {
 using Json=nlohmann::json;
 bool bounded_id(const std::string& value,std::size_t maximum){return !value.empty()&&value.size()<=maximum&&std::none_of(value.begin(),value.end(),[](unsigned char c){return c<0x21||c>0x7e;});}
-AgentProcessToolResult command_denied(){return {false,R"({"error":{"code":"permission_denied","message":"Controller denied this command before dispatch. Do not repeat the same command in this turn; choose another permitted approach or explain the blocker."}})"};}
+AgentProcessToolResult command_denied(){return {false,detail::process_command_denial_json};}
 std::string operation_id(){std::random_device random;std::ostringstream value;value<<std::hex<<std::setfill('0');for(int i=0;i<4;++i)value<<std::setw(8)<<random();return value.str();}
 class LocalProcessToolHost final:public AgentProcessOwnerHost {
 public:
