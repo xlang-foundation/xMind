@@ -1,5 +1,6 @@
 #include "agentflow/agent_worker_read_executor.hpp"
 #include "agentflow/execution_platform.hpp"
+#include "model_process_failure_feedback_fixture.hpp"
 namespace worker_coding_process_fixture {
 using namespace agentflow;using Json=nlohmann::json;using namespace std::chrono_literals;
 inline void parent(PersistenceService& store,const std::shared_ptr<const BoundProcessExecutable>& image,const std::string& endpoint,const std::filesystem::path& folder,const std::vector<std::string>& imports){
@@ -31,8 +32,8 @@ inline void parent(PersistenceService& store,const std::shared_ptr<const BoundPr
     const auto history=store.run_history(id).get();
     const auto budget=store.root_budget(id).get();
     check(history.size()==7&&budget.model_calls_reserved==2,"Production coding worker must commit one mixed four-tool turn then actual completion");
-    check(budget.spec.policy_id=="native.dynamic-plan"&&store.dynamic_capabilities(id).get().catalogue_finalized,
-          "Production coding command must use the finalized native planning owner");
+    check(budget.spec.policy_id=="native.dynamic-plan","Production coding command must use the native planning budget");
+    model_process_failure_feedback_fixture::check_sealed_coding_catalogue(store,id,*settings.workspace,profile);
     const auto events=store.events(id).get();
     bool capabilities_finalized=false,segment_opened=false,failed_command_returned=false;
     unsigned repository_scopes=0;

@@ -1,7 +1,12 @@
 #include "model_process_failure_feedback_fixture.hpp"
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/context_records.hpp"
+#include "agentflow/create_executor.hpp"
+#include "agentflow/dynamic_plan.hpp"
+#include "agentflow/persistence_service.hpp"
+#include "agentflow/process_executor.hpp"
 #include "agentflow/responses_context.hpp"
+#include "agentflow/workspace_tools.hpp"
 #include "nlohmann/json.hpp"
 #include <cstddef>
 #include <stdexcept>
@@ -15,6 +20,20 @@ using Json=nlohmann::json;
 namespace {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 }
+void check_sealed_coding_catalogue(PersistenceService& store,const std::string& run_id,
+                                   const std::string& workspace_root,const ProcessProfile& profile){
+    const auto capabilities=store.dynamic_capabilities(run_id).get();
+    require(capabilities.catalogue_finalized,"Production coding command must finalize native planning capabilities");
+    WorkspaceTools workspace(workspace_root);
+    WorkspaceToolSet members(workspace.identity(),1,{{workspace.identity(),workspace.root_path()}});
+    ProcessExecutor process_catalogue(store,workspace,workspace.root_path(),{profile});
+    std::vector<ModelToolDefinition> native_tools{CreateExecutor::definition(),process_catalogue.definition()};
+    for(const auto& definition:members.definitions())
+        if(definition.name=="read_file")native_tools.push_back(definition);
+    require(capabilities.tool_catalog_json==seal_dynamic_tool_catalogue(native_tools,"[]"),
+            "Sealed planning catalogue must keep the exact native read, create and process schemas");
+}
+
 void contract(){
     const auto captured=[](const std::string& text){
         return Json{{"data",text},{"encoding","utf-8"},{"byte_count",text.size()},{"retained_bytes",text.size()}};

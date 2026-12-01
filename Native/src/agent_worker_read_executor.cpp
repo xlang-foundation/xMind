@@ -183,8 +183,10 @@ public:
         std::vector<std::unique_ptr<RepositoryInstructionContext>> contexts;Json folders=Json::array();
         AgentWorkerReadRequestPolicy policy;policy.instructions=settings_.instructions;
         const auto selected_tools=tools(request);
+        const bool native_root_window=budget.spec.policy_id=="native.direct-agent"||
+            (planning_root()&&budget.spec.policy_id=="native.dynamic-plan");
         policy.single_primary_file_tools=coding_&&!shared&&admitted.state==RunState::queued&&admitted.parent_id.empty()&&
-            !settings_.context&&budget.spec.policy_id=="native.direct-agent"&&membership.folders.size()==1&&
+            !settings_.context&&native_root_window&&membership.folders.size()==1&&
             std::any_of(selected_tools.begin(),selected_tools.end(),[&](const auto& tool){
                 return is_agent_worker_primary_file_tool(tool.name)&&!callable_tool(tool.name);
             });

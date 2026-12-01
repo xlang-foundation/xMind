@@ -36,6 +36,7 @@
 #include "agentflow/agent_worker_supervisor.hpp"
 #include "agentflow/agent_terminal_handoff.hpp"
 #include "agentflow/agent_worker_journal_values.hpp"
+#include "agentflow/workspace_tools.hpp"
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -44,6 +45,7 @@
 #include <future>
 #include <iostream>
 #include <random>
+#include <string_view>
 
 using namespace agentflow;
 using Json=nlohmann::json;
@@ -82,13 +84,33 @@ class PlanningLoopModel final:public AgentModelGateway {
 public:
     ModelCompletion complete(const ChatProviderConfig&,const ModelRequest& request,ChatCompletionStream::Sink,std::stop_token)override{
         if(std::any_of(request.messages.begin(),request.messages.end(),[](const auto& message){return message.role==MessageRole::user&&message.content.starts_with("Main scheduled child objective");})){++child_calls;if(nested_child&&child_calls==1){require(std::any_of(request.tools.begin(),request.tools.end(),[](const auto& tool){return tool.name=="plan_tasks";}),"Production child must receive its lease-scoped planning service");return {"","","tool_calls","{}",{{"automatic-child-plan","plan_tasks",R"({"expected_revision":0,"expected_state_sequence":0,"add":[{"id":"read","type":"tool","tool":"read_file","arguments_json":"{\"path\":\"automatic-nested-read.txt\"}","depends_on":[]}]})"}},"[]"};}if(nested_child)require(child_calls==2&&std::any_of(request.messages.begin(),request.messages.end(),[](const auto& message){return message.role==MessageRole::tool&&message.tool_call_id=="automatic-child-plan"&&message.content.find("Actual automatic nested SDK read")!=std::string::npos;}),"Production child must consume its actual nested read report without replay");return {"Main scheduled child completed","","stop","{}",{},"[]"};}
-        ++calls;if(before&&calls==1)return {"","","tool_calls","{}",{*before},"[]"};const auto phase=calls-(before?1:0);
+        ++calls;
+        if(main_native_read_schema){
+            const bool compact=compact_fresh_root&&(!pause_and_resume||calls==1);
+            const auto read=std::find_if(request.tools.begin(),request.tools.end(),[](const auto& tool){return tool.name=="read_file";});
+            require(read!=request.tools.end(),"Main planning root must offer native read_file");
+            auto expected=*main_native_read_schema;
+            if(compact){
+                auto schema=Json::parse(expected);
+                require(schema.at("properties").erase("folder_id")==1,"Main native read_file must have a folder selector");
+                expected=schema.dump();
+            }
+            require(read->input_schema_json==expected,
+                "Main planning root must omit only the folder selector in the fresh compact window");
+            const auto has_system_guidance=[&](std::string_view wording){return std::any_of(request.messages.begin(),request.messages.end(),[&](const auto& message){return message.role==MessageRole::system&&message.content.find(wording)!=std::string::npos;});};
+            require(has_system_guidance("Use paths and working directories relative to its root.")==compact&&
+                has_system_guidance("Registered workspace folders for native file tools")==!compact,
+                "Main planning root guidance must match its current workspace tool schema");
+        }
+        if(before&&calls==1)return {"","","tool_calls","{}",{*before},"[]"};const auto phase=calls-(before?1:0);
         if(phase==1){require(std::any_of(request.tools.begin(),request.tools.end(),[&](const auto& t){return t.name==first.name;}),"Runner must receive backend planning catalogue");if(before)require(std::any_of(request.messages.begin(),request.messages.end(),[&](const auto& m){return m.role==MessageRole::tool&&m.tool_call_id==before->id&&m.content.find(before_result)!=std::string::npos;}),"Planning root must receive its exact canonical SDK tool result before planning");return {"","","tool_calls","{}",{first},"[]"};}
         require(phase==2&&std::any_of(request.messages.begin(),request.messages.end(),[&](const auto& m){return m.role==MessageRole::tool&&m.tool_call_id==first.id;}),"Runner must reload canonical tool result before its final model");return {"Shared planning worker loop completed","","stop","{}",{},"[]"};
     }
     ResponsesTokenCount count_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{throw std::runtime_error("Unexpected planning-loop count");}
     ResponsesCompactionResult compact_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{throw std::runtime_error("Unexpected planning-loop compaction");}
     unsigned calls=0,child_calls=0;bool nested_child=false;
+    std::optional<std::string> main_native_read_schema;
+    bool compact_fresh_root=false,pause_and_resume=false;
     ModelToolCall first{"runner-inspection","inspect_plan","{}"};
     std::optional<ModelToolCall> before;
     std::string before_result="Actual dynamic child SDK read";
@@ -96,17 +118,30 @@ public:
 void main_process_planning(PersistenceService& store,const std::string& path){
     {std::ofstream file(std::filesystem::path(path).parent_path()/"automatic-nested-read.txt",std::ios::binary);file<<"Actual automatic nested SDK read";require(bool(file),"Automatic child read fixture unavailable");}
     wchar_t executable[32768]{};const auto length=GetModuleFileNameW(nullptr,executable,32768);require(length&&length<32768,"Main planning fixture image unavailable");const auto image=std::filesystem::path(executable).parent_path()/"xmind.exe";
+    const auto workspace=std::filesystem::path(path).parent_path().string();
+    const auto native_tools=[&]{
+        WorkspaceTools primary(workspace);
+        const auto folder_id=primary.identity();
+        return WorkspaceToolSet(folder_id,1,{{folder_id,primary.root_path()}}).definitions();
+    }();
+    const auto native_read=std::find_if(native_tools.begin(),native_tools.end(),[](const auto& tool){return tool.name=="read_file";});
+    require(native_read!=native_tools.end(),"Main fixture must have an exact native read_file definition");
     for(const std::int64_t invalid:{-1,0,33}){auto settings=dynamic_fixture_child(std::filesystem::path(path).parent_path().string());settings.planning=DynamicPlanningPolicy{};settings.planning->max_parent_turns=invalid;rejects<std::invalid_argument>([&]{make_agent_worker_read_executor(store,settings,ForegroundProcess::bind_executable(image.string()));});}
     for(const bool coding:{false,true})for(const bool counted:{false,true})for(const bool human:{false,true}){
         const std::string id=std::string("main-process-")+(coding?"coding-":"read-")+(counted?"counted-":"plain-")+(human?"human":"inspection");auto settings=dynamic_fixture_child(std::filesystem::path(path).parent_path().string());settings.planning=DynamicPlanningPolicy{};settings.approved_edits=coding;if(counted){settings.context=ContextRuntimePolicy{};settings.context->compaction.automatic=false;}settings.tool_allowlist.reset();settings.permission_rules={{"read_file","blocked.txt","deny"}};auto gateway=std::make_shared<PlanningLoopModel>();
         gateway->nested_child=human;
+        gateway->main_native_read_schema=native_read->input_schema_json;
+        gateway->compact_fresh_root=coding&&!counted;
+        gateway->pause_and_resume=human;
         if(human)gateway->first={"main-human-plan","plan_tasks",R"({"expected_revision":0,"expected_state_sequence":0,"add":[{"id":"child","type":"agent","objective":"Main scheduled child objective","preset":"workspace.inspect","depends_on":[]},{"id":"answer","type":"human","question":"Synthetic main process answer","depends_on":[{"task":"child","require":"success"}]}]})"};
         auto executor=coding?make_agent_worker_coding_executor(store,settings,ForegroundProcess::bind_executable(image.string()),gateway):make_agent_worker_read_executor(store,settings,ForegroundProcess::bind_executable(image.string()),gateway);require(executor->shared_children()&&executor->shared_planning(),"Main worker must expose its single child pool and planning scheduler");
         auto service=std::make_unique<AgentService>(store,settings,1,8,std::shared_ptr<RootAdmissionPool>{},executor);store.create_session(id,"Main production process planning fixture").get();
         if(human&&coding){AgentDefinition selected{"main.selected",1,"worker-fixture-model","Keep the selected policy across planning and reopen."};selected.mode="primary";selected.placement="process";selected.tools=std::vector<std::string>{"read_file","plan_tasks","revise_plan","inspect_plan"};selected.permissions={{"read_file","selected-private.txt","deny"}};store.replace_session_agent(id,selected,0).get();}
         service->submit(id,id,"Synthetic main process planning input");
         const auto until=std::chrono::steady_clock::now()+30s;while(std::chrono::steady_clock::now()<until&&service->healthy()){const auto state=store.run(id).get().state;if(human?(state==RunState::paused||state==RunState::failed||state==RunState::cancelled||state==RunState::completed):service->idle())break;std::this_thread::sleep_for(5ms);}
+        std::optional<std::string> paused_catalogue;
         if(human){require(service->healthy()&&store.run(id).get().state==RunState::paused,"Main process must reach a clean human pause");const auto wait_until=std::chrono::steady_clock::now()+5s;while(std::chrono::steady_clock::now()<wait_until){bool active=false;for(const auto& event:store.events(id).get())if(event.kind=="worker.lease.admitted"){const auto value=Json::parse(event.json);if(value.contains("generation")&&store.agent_worker_lease(value.at("generation")).get().state=="active")active=true;}if(!active)break;std::this_thread::sleep_for(5ms);}const auto plan=store.dynamic_plan_for_root(id).get();require(plan.has_value(),"Main pause must retain its plan");const auto requests=store.dynamic_human_requests(plan->id).get();require(requests.size()==1,"Main pause must publish one human request");service->close();service.reset();
+            paused_catalogue=plan->capabilities.tool_catalog_json;
             const auto before_events=store.events(id).get().size(),before_history=store.run_history(id).get().size();const auto before_budget=store.root_budget(id).get();
             for(unsigned mutation=0;mutation<(coding?2u:3u);++mutation){auto changed=settings;if(mutation==0)changed.permission_rules.front().effect="allow";if(mutation==1)changed.inherited_permission_rule_layers.push_back({{"read_file","other-private.txt","deny"}});if(mutation==2)changed.tool_allowlist=std::vector<std::string>{};
                 auto changed_executor=coding?make_agent_worker_coding_executor(store,changed,ForegroundProcess::bind_executable(image.string()),gateway):make_agent_worker_read_executor(store,changed,ForegroundProcess::bind_executable(image.string()),gateway);
@@ -116,6 +151,13 @@ void main_process_planning(PersistenceService& store,const std::string& path){
             executor=coding?make_agent_worker_coding_executor(store,settings,ForegroundProcess::bind_executable(image.string()),gateway):make_agent_worker_read_executor(store,settings,ForegroundProcess::bind_executable(image.string()),gateway);service=std::make_unique<AgentService>(store,settings,1,8,std::shared_ptr<RootAdmissionPool>{},executor);require(service->healthy()&&store.run(id).get().state==RunState::paused&&gateway->calls==1,"Reopened service must retain its clean pause without replay");service->plan_input(id,requests.front().id,R"({"answer":"synthetic"})","fixture-controller",plan->revision,plan->state_sequence);}
         const auto finish_until=std::chrono::steady_clock::now()+30s;while(std::chrono::steady_clock::now()<finish_until&&service->healthy()&&!service->idle())std::this_thread::sleep_for(5ms);
         require(service->healthy()&&service->idle()&&store.run(id).get().state==RunState::completed&&gateway->calls==2&&gateway->child_calls==(human?2u:0u)&&store.root_budget(id).get().model_calls_reserved==(human?4:2)&&store.run_history(id).get().size()==4,"Main AgentService must complete via production SDK worker with exact model/history counts");require(store.dynamic_budget_segment(id).get().state=="closed","Main completion must close its actual segment");std::size_t generations=0;for(const auto& event:store.events(id).get())if(event.kind=="worker.lease.admitted"){const auto lease=store.agent_worker_lease(Json::parse(event.json).at("generation")).get();require(lease.state=="retired"&&lease.spec.pid!=GetCurrentProcessId(),"Main service must physically retire actual distinct worker generations");++generations;}require(generations==(human?2u:1u),"Main resume must launch exactly one replacement generation");if(human){const auto children=store.owned_children(id).get();require(children.size()==2&&std::all_of(children.begin(),children.end(),[](const auto& child){return child.run.state==RunState::completed;}),"Main shared planner must retain its SDK planner and real nested read across service reopen");const auto planned=std::find_if(children.begin(),children.end(),[&](const auto& child){return store.child_admission(child.run.id).get().kind==ChildAdmissionKind::dynamic_agent;});require(planned!=children.end(),"Main nested plan must retain its actual process agent");std::size_t child_generations=0;for(const auto& event:store.events(planned->run.id).get())if(event.kind=="worker.lease.admitted"){const auto lease=store.agent_worker_lease(Json::parse(event.json).at("generation")).get();require(lease.state=="retired"&&lease.retirement_reason=="completed"&&lease.spec.pid!=GetCurrentProcessId(),"Main scheduled child must be an actual drained SDK process");++child_generations;}require(child_generations==1,"Completed scheduled child must not replay after human input");}service->close();
+        const auto sealed=store.dynamic_capabilities(id).get();
+        require(sealed.catalogue_finalized&&(!paused_catalogue||sealed.tool_catalog_json==*paused_catalogue),
+            "Main pause and resume must retain the byte-exact sealed native catalogue");
+        const auto sealed_tools=Json::parse(sealed.tool_catalog_json).at("tools");
+        const auto sealed_read=std::find_if(sealed_tools.begin(),sealed_tools.end(),[](const auto& tool){return tool.at("name")=="read_file";});
+        require(sealed_read!=sealed_tools.end()&&sealed_read->at("description")==native_read->description&&sealed_read->at("input_schema_json")==native_read->input_schema_json,
+            "Main planning seal must retain the original native read_file description and schema bytes");
     }
 }
 void main_planned_read_permissions(PersistenceService& store,const std::string& path){

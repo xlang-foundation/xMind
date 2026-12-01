@@ -196,6 +196,7 @@ const server=createServer((request,response)=>{
   }
   if(mode==='coding_async'||mode==='coding_async_unrecorded'){
    const phase=counts[mode];assert.match(body.messages[0].content,/CODING_ASYNC_GUIDANCE/);assert.deepEqual(body.tools.map(t=>t.function.name),['run_process']);
+   sameToolCatalogue('coding_command/coding_async run_process',JSON.stringify(body.tools[0]));
    assert.deepEqual(processFeedbackCallIds(body.messages),[]);
    if(phase===2){assert.ok(body.messages.find(m=>m.tool_call_id==='async-launch'));assert.equal(body.messages.some(m=>m.role==='system'&&m.content.includes('background_processes_joined_before_final_response')),false);}
    if(phase===3){const note=body.messages.at(-1);assert.equal(note.role,'system');const result=JSON.parse(note.content.slice(note.content.indexOf('{')));assert.equal(result.reason,'background_processes_joined_before_final_response');assert.equal(result.jobs.length,1);assert.equal(result.jobs[0].state,'succeeded');assert.equal(result.jobs[0].exit_code,0);assert.equal(result.jobs[0].stdout.data,'async-done\r\n');assert.equal(body.messages.some(m=>m.content==='Early final must be withheld.'),false);}
@@ -213,7 +214,29 @@ const server=createServer((request,response)=>{
    response.writeHead(200,{'content-type':'text/event-stream'});chunk(response,mode,tool?{role:'assistant',tool_calls:[{index:0,id:tool[0],type:'function',function:{name:tool[1],arguments:JSON.stringify(tool[2])}}]}:{role:'assistant',content:phase===3?'Service ready.':'Service stopped.'},tool?'tool_calls':'stop',usage);response.end('data: [DONE]\n\n');return;
   }
   if(mode==='coding_command'){
-   const phase=counts[mode];assert.equal(body.messages.length,phase===1?2:7);assert.match(body.messages[0].content,/CODING_COMMAND_GUIDANCE/);const marker=body.messages[1].content.match(/CODING_COMMAND_\d+$/);assert.ok(marker);assert.deepEqual(body.tools.map(t=>t.function.name).sort(),['read_file','create_file','run_process'].sort());assert.equal(body.max_completion_tokens,64);
+   const phase=counts[mode];
+   assert.equal(body.messages.length,phase===1?2:7);
+   assert.equal(body.max_completion_tokens,64);
+   const system=body.messages[0];
+   assert.equal(system.role,'system');
+   assert.match(system.content,/CODING_COMMAND_GUIDANCE/);
+   assert.match(system.content,/Use paths and working directories relative to its root\./);
+   assert.match(system.content,/Use "\." to select the root for directory operations\./);
+   assert.doesNotMatch(system.content,/Registered workspace folders for native file tools|^- folder_id=/m);
+   const marker=body.messages[1].content.match(/CODING_COMMAND_\d+$/);assert.ok(marker);
+   const functions=Object.fromEntries(body.tools.map(tool=>[tool.function.name,tool.function]));
+   assert.deepEqual(Object.keys(functions).sort(),['create_file','read_file','run_process']);
+   sameToolCatalogue(mode,JSON.stringify(body.tools));
+   assert.deepEqual(Object.keys(functions.read_file.parameters.properties).sort(),['limit','offset','path']);
+   assert.deepEqual(functions.read_file.parameters.required,['path']);
+   assert.deepEqual(Object.keys(functions.create_file.parameters.properties).sort(),['content','create_parents','path']);
+   assert.deepEqual(functions.create_file.parameters.required,['path','content']);
+   for(const name of ['read_file','create_file']){
+    assert.equal(functions[name].parameters.additionalProperties,false);
+    assert.doesNotMatch(functions[name].description,/folder_id/);
+   }
+   assert.equal(functions.run_process.parameters.properties.folder_id.type,'string');
+   sameToolCatalogue('coding_command/coding_async run_process',JSON.stringify(body.tools.find(tool=>tool.function.name==='run_process')));
    assert.deepEqual(processFeedbackCallIds(body.messages),phase===1?[]:['command-process-failed']);
    if(phase===2){
     assert.equal(body.messages[2].tool_calls.length,4);
