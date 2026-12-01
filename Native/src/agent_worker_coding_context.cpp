@@ -28,8 +28,8 @@ AgentWorkerReadRequestPolicy read_policy(AgentWorkerReadRequestPolicy policy,con
     std::set<std::string> names,callable_names;if(callables)for(const auto& binding:callables->bindings)if(!callable_names.insert(binding.definition.name).second)throw std::invalid_argument("Duplicate worker callable binding");
     for(const auto& tool:policy.tools)if((!is_agent_read_tool(tool.name)&&!is_agent_file_tool(tool.name)&&!is_agent_process_tool(tool.name)&&!is_agent_remote_tool(tool.name)&&!is_agent_guidance_tool(tool.name)&&!(policy.planning&&(tool.name=="plan_tasks"||tool.name=="revise_plan"||tool.name=="inspect_plan"))&&!(tool.name=="delegate_tasks"&&policy.delegation)&&!callable_names.contains(tool.name))||!names.insert(tool.name).second)throw std::invalid_argument("Coding workspace contains an unsupported capability");
     // A bound callable with the same name cannot receive native process guidance.
-    // Counted context keeps its existing canonical projection.
-    policy.native_process_failure_feedback=!policy.context&&!policy.planning&&!callable_names.contains("run_process")&&
+    // An uncounted planning session still projects an ordinary model window.
+    policy.native_process_failure_feedback=!policy.context&&!callable_names.contains("run_process")&&
         std::any_of(policy.tools.begin(),policy.tools.end(),[](const auto& tool){return tool.name=="run_process";});
     std::erase_if(policy.tools,[&](const auto& tool){return callable_names.contains(tool.name)||(!is_agent_read_tool(tool.name)&&!is_agent_guidance_tool(tool.name)&&!(policy.planning&&(tool.name=="plan_tasks"||tool.name=="revise_plan"||tool.name=="inspect_plan"))&&!(tool.name=="delegate_tasks"&&policy.delegation));});return policy;
 }
