@@ -116,14 +116,17 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     std::size_t latest_user=0;for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     std::map<std::string,std::string> pending;bool changed=reference_previous_inspections(request,latest_user,protected_indices);
     if(changed)for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
+    struct Listing {std::size_t index;Json value;const char* field;};
+    std::vector<Listing> listings;
     std::vector<std::pair<std::size_t,Json>> reads,processes;
     for(std::size_t index=0;index<request.messages.size();++index){
         const auto& message=request.messages[index];
         if(message.role==MessageRole::assistant)for(const auto& call:message.tool_calls)pending[call.id]=call.name;
         if(message.role!=MessageRole::tool||message.provider_items_json!="[]")continue;
         const auto found=pending.find(message.tool_call_id);if(found==pending.end())continue;
-        const bool file=found->second=="read_file",process=found->second=="run_process"||found->second=="wait_process"||found->second=="stop_process";pending.erase(found);if(!file&&!process)continue;
+        const bool file=found->second=="read_file",process=found->second=="run_process"||found->second=="wait_process"||found->second=="stop_process";const auto* listing_field=found->second=="list_files"||found->second=="find_files"?"entries":found->second=="search_files"?"matches":found->second=="glob_files"?"paths":nullptr;pending.erase(found);if(!file&&!process&&!listing_field)continue;
         auto value=Json::parse(message.content,nullptr,false);
+        if(listing_field){if(value.is_object()&&!value.contains("error")&&value.contains(listing_field)&&value[listing_field].is_array())listings.push_back({index,std::move(value),listing_field});continue;}
         if(process){if(value.is_object()&&!value.contains("error")&&(value.contains("stdout")||value.contains("stderr")))processes.emplace_back(index,std::move(value));continue;}
         if(!value.is_object()||value.contains("error")||!value.contains("path")||!value["path"].is_string()||!value.contains("content")||!value["content"].is_string())continue;
         reads.emplace_back(index,std::move(value));
@@ -147,6 +150,26 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         for(const auto* field:{"original_offset","original_lines_read","original_next_offset","original_truncated_lines"})if(value.contains(field))excerpt[field]=value[field];
         if(end&&text[end-1]=='\n')excerpt["suggested_current_read_offset"]=value.value("offset",value.value("original_offset",std::size_t{1}))+lines;
         message.content=excerpt.dump();changed=true;
+    }
+    // Listing/search rows share their own model-view allowance. Charge the
+    // escaped JSON that will actually appear inside the REST content string,
+    // and keep complete rows so paths, line numbers and match text stay paired.
+    std::size_t prior_listing_remaining=4096,current_listing_remaining=16*1024;
+    for(auto entry=listings.rbegin();entry!=listings.rend();++entry){
+        auto& message=request.messages[entry->index];auto& value=entry->value;
+        auto& remaining=entry->index<latest_user?prior_listing_remaining:current_listing_remaining;
+        const auto allowance=std::min(remaining,std::size_t{8192});const auto& rows=value[entry->field];
+        std::size_t used=0,count=0;
+        for(const auto& row:rows){const auto bytes=encoded_text_bytes(row.dump())+(count?1:0);if(bytes>allowance-used)break;used+=bytes;++count;}
+        remaining-=used;if(count==rows.size())continue;
+        const bool previous=value.contains("historical_listing_excerpt")&&value["historical_listing_excerpt"]==true;
+        const auto original_count=previous?value.at("original_result_count").get<std::size_t>():rows.size();
+        if(!previous){value["original_observation_sha256"]=context_digest(message.content);if(value.contains("truncated"))value["original_truncated"]=value["truncated"];}
+        value[entry->field]=Json(rows.begin(),rows.begin()+count);
+        value["historical_listing_excerpt"]=true;value["truncated"]=true;value["original_result_count"]=original_count;
+        value["retained_result_count"]=count;value["omitted_result_count"]=original_count-count;
+        value["guidance"]="Model-only prefix of a stored directory/search observation, not complete coverage or a fresh query. Original counts, source limits and records remain stored; original_truncated describes the source result. Complete rows share 4 KiB for earlier turns and 16 KiB for the active turn, newest first, up to 8 KiB per result, charged as JSON-escaped row bytes. Narrow search_files by path/include/limit or use a focused read_file page for omitted source; do not repeat an identical broad listing.";
+        message.content=value.dump();changed=true;
     }
     std::size_t prior_process_remaining=4096,current_process_remaining=16*1024;
     for(auto entry=processes.rbegin();entry!=processes.rend();++entry){

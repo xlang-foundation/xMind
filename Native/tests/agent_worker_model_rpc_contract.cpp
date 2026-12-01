@@ -53,6 +53,7 @@
 #include "agent_worker_coding_service_fixture.hpp"
 #include "agentflow/agent_worker_runner.hpp"
 #include "agentflow/root_work_executor.hpp"
+#include "model_listing_history_fixture.hpp"
 
 using namespace agentflow;
 using Json=nlohmann::json;
@@ -63,6 +64,7 @@ void require(bool value,const char* message){if(!value)throw std::runtime_error(
 template<class Error,class Function> void rejects(Function action){try{action();}catch(const Error&){return;}throw std::runtime_error("Expected native RPC rejection did not occur");}
 std::string executable(){std::wstring buffer(32768,L'\0');const auto size=GetModuleFileNameW(nullptr,buffer.data(),static_cast<DWORD>(buffer.size()));require(size&&size<buffer.size(),"Cannot resolve RPC fixture image");buffer.resize(size);const auto path=std::filesystem::path(buffer).u8string();return {reinterpret_cast<const char*>(path.data()),path.size()};}
 void values_contract(){
+    model_listing_history_fixture::contract();
     AgentWorkerModelAdmission admission;admission.model_id="public-model";admission.tools=Capability::supported;admission.stream_usage=Capability::supported;admission.output_limit=Capability::supported;admission.reasoning=Capability::supported;admission.reasoning_effort=ReasoningEffort::high;admission.include_usage=true;admission.max_output_tokens=123;admission.owned_request_window=true;
     const auto admission_bytes=encode_agent_worker_model_admission(admission);require(encode_agent_worker_model_admission(decode_agent_worker_model_admission(admission_bytes))==admission_bytes,"Public model admission must round-trip exact captured controls");
     const auto proxy=agent_worker_model_config(admission);require(proxy.endpoint=="worker://captured"&&proxy.model==admission.model_id&&proxy.reasoning_effort==admission.reasoning_effort&&proxy.stream_usage==Capability::supported,"Worker proxy config must derive public controls without a provider endpoint");
