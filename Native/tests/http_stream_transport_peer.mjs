@@ -15,7 +15,25 @@ let redirected=0,requests=0,plain,tls;const credentialRequests=new Map(),jsonPos
 const jsonPostBody=String.raw`{"input":"native 🌍","decimal":1.00000000000000000001,"pa\u0074h":"raw"}`;
 const jsonPostReply='{"input_tokens":19,"opaque":"synthetic 🌍"}';
 const wire='data: '+JSON.stringify({choices:[{index:0,delta:{content:'transport fixture'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n';
+const timeoutRequests=new Map();
 function handler(request,response) {
+  if(request.url.startsWith('/timeout-phase/')){
+    const phase=request.url.slice('/timeout-phase/'.length);
+    assert.ok(phase==='headers'||phase==='body');
+    assert.equal(request.method,'POST');
+    assert.equal(request.headers.authorization,'Bearer transport-test-token-not-a-real-key');
+    let body='';
+    request.on('data',bytes=>body+=bytes);
+    request.on('end',()=>{
+      assert.deepEqual(JSON.parse(body),{fixture:'transport'});
+      timeoutRequests.set(phase,(timeoutRequests.get(phase)??0)+1);
+      if(phase==='body'){
+        response.writeHead(200,{'Content-Type':'text/event-stream','Content-Length':'1'});
+        response.flushHeaders();
+      }
+    });
+    return;
+  }
   if(request.url.startsWith('/request-id/')){
     const mode=request.url.slice('/request-id/'.length),id='0123456789abcdef0123456789abcdef';
     requestIdRequests.set(mode,(requestIdRequests.get(mode)??0)+1);
@@ -159,6 +177,7 @@ try {
   assert.deepEqual(Object.fromEntries(jsonPostRequests),{'/post-json/bearer':1,'/post-json/api-key':1,'/post-json/google-key':1,'/post-json/claude-protocol':1,'/post-json/boundary':2,'/post-json/large':1,'/post-json/oversized':1,'/post-json/wrong-media':1,'/post-json/redirect':1,'/post-json/diagnostic':1,'/post-json/delay':2,'/post-json/stall':1,'/post-json/after-failure':1},'Exact native JSON POST requests reach the wire once; invalid requests, TLS failure and pre-cancellation never dispatch');
   assert.deepEqual(Object.fromEntries(formRequests),{'/form/token':1,'/form/error':1,'/form/redirect':1,'/form/wrong-media':1,'/form/oversized':1,'/form/delay':2,'/form/grant':1},'Private native form POST must have exact bytes, no ambient credentials/retries, bounded bodies and zero invalid/pre-cancel/TLS dispatch');
   assert.deepEqual(Object.fromEntries(requestIdRequests),{valid:1,uuid:1,prefixed:1,duplicate:1,invalid:1,oversized:1,credential:1,error:1,stall:1},'Request-ID diagnostics must not retry provider effects');
+  assert.deepEqual(Object.fromEntries(timeoutRequests),{headers:2,body:2},'Timeout fixtures must receive each complete request exactly once');
   assert.ok(requests>=9,'Protocol cases must reach real native sockets');
   process.stdout.write(result.stdout);
 } finally {
