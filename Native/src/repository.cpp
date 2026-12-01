@@ -3744,7 +3744,7 @@ AgentWorkerModelClaimRecord Repository::claim_agent_worker_model(const AgentWork
 }
 
 AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const AgentWorkerModelClaimSpec& spec,AgentWorkerModelFailure failure){
-    std::string code;switch(failure){case AgentWorkerModelFailure::unknown:break;case AgentWorkerModelFailure::cancelled:code="cancelled";break;case AgentWorkerModelFailure::deadline:code="deadline";break;case AgentWorkerModelFailure::provider_failure:code="provider_failure";break;case AgentWorkerModelFailure::dispatch_error:code="dispatch_error";break;case AgentWorkerModelFailure::context_overflow:code="context_overflow";break;default:throw std::invalid_argument("Invalid backend worker model failure");}
+    std::string code;switch(failure){case AgentWorkerModelFailure::unknown:break;case AgentWorkerModelFailure::cancelled:code="cancelled";break;case AgentWorkerModelFailure::deadline:code="deadline";break;case AgentWorkerModelFailure::provider_failure:case AgentWorkerModelFailure::provider_input_limit:code="provider_failure";break;case AgentWorkerModelFailure::dispatch_error:code="dispatch_error";break;case AgentWorkerModelFailure::context_overflow:code="context_overflow";break;default:throw std::invalid_argument("Invalid backend worker model failure");}
     (void)worker_claim_spec_json(spec);auto& db=impl_->database;Transaction tx(db);auto record=read_worker_claim(db,spec.root_run_id,spec.attempt_id);if(worker_claim_spec_json(record.spec)!=worker_claim_spec_json(spec))throw Conflict("Worker dispatch interruption has a foreign binding");
     if(record.state=="rejected"){if(failure!=AgentWorkerModelFailure::context_overflow)throw Conflict("Known context rejection cannot become uncertainty");tx.commit();return record;}
     if(failure==AgentWorkerModelFailure::context_overflow){
@@ -3753,7 +3753,11 @@ AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const Agent
         if(proof.size()!=1)throw Conflict("Context rejection lacks its typed no-output proof");
         record.state="rejected";changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_claim_json(record).dump(),std::string(worker_claim_category),worker_claim_key(spec.root_run_id,spec.attempt_id)}));impl_->event(spec.owner_run_id,"worker.model.rejected",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"failure_code",code}}.dump());tx.commit();return record;
     }
-    if(record.state=="responded")throw Conflict("Acknowledged worker response cannot become uncertain");if(record.state=="uncertain"){tx.commit();return record;}record.state="uncertain";changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_claim_json(record).dump(),std::string(worker_claim_category),worker_claim_key(spec.root_run_id,spec.attempt_id)}));auto detail=Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id}};if(!code.empty())detail["failure_code"]=code;impl_->event(spec.owner_run_id,"worker.model.uncertain",detail.dump());tx.commit();return record;
+    if(record.state=="responded")throw Conflict("Acknowledged worker response cannot become uncertain");if(record.state=="uncertain"){tx.commit();return record;}record.state="uncertain";changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_claim_json(record).dump(),std::string(worker_claim_category),worker_claim_key(spec.root_run_id,spec.attempt_id)}));auto detail=Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id}};if(!code.empty())detail["failure_code"]=code;impl_->event(spec.owner_run_id,"worker.model.uncertain",detail.dump());
+    // The backend observed this fixed provider fact. Keep it separate from
+    // the interruption state and its stricter counted-context rebuild proof.
+    if(failure==AgentWorkerModelFailure::provider_input_limit)impl_->event(spec.owner_run_id,"worker.model.provider_error",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"status",400},{"code","context_length_exceeded"}}.dump());
+    tx.commit();return record;
 }
 
 AgentWorkerModelClaimRecord Repository::record_agent_worker_model_response(const AgentWorkerModelClaimSpec& spec,const std::string& actual,const std::string& assistant){

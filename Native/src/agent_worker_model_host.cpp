@@ -67,8 +67,10 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         catch(const AgentWorkerAuthorityCancelled&){code=AgentWorkerModelFailure::cancelled;}
         catch(const TransportTimeout&){code=AgentWorkerModelFailure::deadline;}
         catch(const AgentWorkerAuthorityExpired&){code=AgentWorkerModelFailure::deadline;}
-        catch(const ProviderHttpError& error){code=AgentWorkerModelFailure::provider_failure;
-            if(error.status==400&&error.code=="context_length_exceeded"&&!first_token&&!linked.stop_requested()&&policy_.reject_context){
+        catch(const ProviderHttpError& error){
+            const bool input_limit=error.status==400&&error.code=="context_length_exceeded";
+            code=input_limit?AgentWorkerModelFailure::provider_input_limit:AgentWorkerModelFailure::provider_failure;
+            if(input_limit&&!first_token&&!linked.stop_requested()&&policy_.reject_context){
                 try{if(policy_.reject_context(attempt,request,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count(),linked.get_token()))code=AgentWorkerModelFailure::context_overflow;}
                 catch(...){throw AgentWorkerModelOutcomeUnrecorded("Context rejection proof could not be recorded");}
             }

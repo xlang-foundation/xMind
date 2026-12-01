@@ -1,0 +1,108 @@
+{
+  "date": "2026-12-01",
+  "parent": "50f6b78c",
+  "observedGap": "The published CantorServe profile rejected the default coding request with HTTP 400 and its context limit. The worker run only exposed the generic provider failure.",
+  "change": {
+    "event": "worker.model.provider_error",
+    "fields": {
+      "status": 400,
+      "code": "context_length_exceeded",
+      "attempt_id": "owning model attempt",
+      "generation": "owning worker generation"
+    },
+    "commit": "Same transaction as worker.model.uncertain for a known input-limit rejection outside a funded context rebuild",
+    "card": "Show the fixed explanation and HTTP status for the same failed run, including when the provider sends no request ID.",
+    "laterHttpResponseClearsObservation": true,
+    "providerBodyPersisted": false,
+    "newRetries": 0
+  },
+  "native": {
+    "buildExitCode": 0,
+    "buildTargets": [
+      "xmind",
+      "agentflow_agent_worker_model_deadline_contract"
+    ],
+    "builtXMindSha256": "051d8b9dfcd462a1a27a6995c900299dad23da9a60828ca7bac0891ac9f8a9a3",
+    "buildChildProcessesSampled": 8,
+    "visibleBuildWindows": 0,
+    "contract": "native_agent_worker_model_deadline_contract",
+    "testExitCode": 0,
+    "passed": 1,
+    "total": 1,
+    "testSeconds": 0.77,
+    "inventoryTimeoutSeconds": 30,
+    "injectedProviderOutcomes": [
+      "HTTP 400 context_length_exceeded without request ID",
+      "HTTP 400 unrelated private error",
+      "deadline"
+    ],
+    "actualSdkConnectedWorker": true,
+    "logSha256": "4591f25bd256e35670a3557afbb5355c8fa39e7e0138b133c2962986c2fe3fea",
+    "inputFileCount": 36211,
+    "inputFileSetsAndHashesExact": true,
+    "selectedSourceFileCount": 2778,
+    "selectedSourceFileHashesExact": true,
+    "visibleTestWindows": 0,
+    "cpythonExecutions": 0
+  },
+  "views": {
+    "focusedRegressionBefore": {
+      "pass": 0,
+      "fail": 1
+    },
+    "focusedRegressionFirstFix": {
+      "pass": 1,
+      "fail": 0
+    },
+    "finalModelFreeSuites": {
+      "extension": {
+        "tests": 546,
+        "pass": 546,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "duration_ms": 8529.0493
+      },
+      "browser": {
+        "tests": 189,
+        "pass": 189,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "duration_ms": 23951.0508
+      }
+    },
+    "sourceFiles": 73,
+    "dependenciesAndBindings": 14918,
+    "assets": 20,
+    "sourceDependencyAssetInputsExact": true,
+    "assetChanges": [
+      "browser-assets/chat.js"
+    ],
+    "nativeAsgiSuitesExcluded": [
+      "views/browser/tests/server.test.cjs",
+      "views/browser/tests/planning-routes.test.cjs"
+    ]
+  },
+  "scope": {
+    "nativeGate": "Focused worker contract with injected provider errors",
+    "newCompleteNativeGate": false,
+    "liveCantorServeCalls": 0,
+    "livePublishedModelQualified": false,
+    "installedAndRunningNativeRuntimeUpdated": false,
+    "freshBenchmarksQualified": [],
+    "budgetsChanged": false,
+    "recordsReplayed": 0,
+    "comparativePerformanceMeasured": false
+  },
+  "localEvidence": {
+    "continuation-20261130-cantor-context-native-build-1796124254365-terminal.json": ".agentflow/continuation-20261130-cantor-context-native-build-1796124254365-terminal.json",
+    "continuation-20261130-cantor-context-native-test-1796124254365-terminal.json": ".agentflow/continuation-20261130-cantor-context-native-test-1796124254365-terminal.json",
+    "cantor-context-native-1796124254365-ctest.log": ".agentflow/cantor-context-native-1796124254365-ctest.log",
+    "cantor-context-native-1796124254365-inventory.json": ".agentflow/cantor-context-native-1796124254365-inventory.json",
+    "cantor-context-native-1796124254365-LastTest.log": ".agentflow/cantor-context-native-1796124254365-LastTest.log",
+    "cantor-context-native-1796124254365-input-comparison.json": ".agentflow/cantor-context-native-1796124254365-input-comparison.json",
+    "cantor-context-native-windows-1796124254365.json": ".agentflow/cantor-context-native-windows-1796124254365.json",
+    "cantor-context-native-1796124254365-ctest-windows.json": ".agentflow/cantor-context-native-1796124254365-ctest-windows.json"
+  }
+}

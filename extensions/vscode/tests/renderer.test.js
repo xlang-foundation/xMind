@@ -1162,3 +1162,30 @@ test('worker provider HTTP observations do not cross runs, newer responses or hi
   for(const run_id of [undefined,'',null,'private-fixture-key']){response(run_id,503);assert.ok(!failed(run_id).includes('Last recorded provider response'));}
  }finally{r.dom.window.close();}
 });
+test('a recorded worker context limit identifies the failed model request',()=>{
+ const r=renderer(),doc=r.dom.window.document,run='1'.repeat(32),otherRun='2'.repeat(32);
+ const response=(run_id,status)=>r.send({type:'event',event:{run_id,kind:'model.http_response',data:{status}}});
+ const diagnostic=(run_id=run,extra={})=>r.send({type:'event',event:{run_id,kind:'worker.model.provider_error',data:{status:400,code:'context_length_exceeded',attempt_id:'3'.repeat(32),generation:'4'.repeat(32),...extra}}});
+ const failed=(run_id=run,reason='provider_failure')=>{
+  r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason}}});
+  return doc.getElementById('run-failure').textContent;
+ };
+ const message=/The model rejected this request because it exceeds the context limit/;
+ try{
+  response(run,400);response(otherRun,400);
+  diagnostic(otherRun);assert.doesNotMatch(failed(),message);
+  diagnostic(run,{status:429});assert.doesNotMatch(failed(),message);
+  diagnostic(run,{code:'private provider code'});assert.doesNotMatch(failed(),message);
+  diagnostic(run,{attempt_id:'',generation:'unchecked'});assert.doesNotMatch(failed(),message);
+  diagnostic(run,{message:'private provider body',request_id:'private request ID'});
+  const shown=failed();assert.match(shown,message);assert.match(shown,/Last recorded provider response: HTTP 400/);
+  assert.doesNotMatch(shown,/private provider body|private request ID/);
+  assert.doesNotMatch(failed(run,'deadline'),message);
+  response(run,503);assert.doesNotMatch(failed(),message);
+  response(run,400);assert.doesNotMatch(failed(),message);
+  diagnostic();r.send({type:'history',history:[]});assert.doesNotMatch(failed(),message);
+  // The typed failure also supplies the status when no request-ID event exists.
+  diagnostic();const withoutHeaders=failed();
+  assert.match(withoutHeaders,message);assert.match(withoutHeaders,/Last recorded provider response: HTTP 400/);
+ }finally{r.dom.window.close();}
+});

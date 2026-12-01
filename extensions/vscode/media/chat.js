@@ -19,7 +19,7 @@ const a2aTaskCancellations=new Map();
 const RUN_ACTIVITY_MAX_LINES=240,RUN_ACTIVITY_MAX_CHARS=128*1024,RUN_ACTIVITY_MAX_LINE_CHARS=4096;
 const RUN_ACTIVITY_STREAM_KINDS=new Set(['model.reasoning','model.text','model.refusal','model.tool_delta','model.usage','model.done','process.output']);
 const runActivityLineLengths=[];let runActivityCharCount=0;
-const providerHttpStatuses=new Map();
+const providerHttpFacts=new Map();
 let currentOperations=[];
 let pendingOperations=[];
 let operationActivityPhase;
@@ -48,13 +48,21 @@ const processArtifactWidgets=new Map();
 const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
 function appendRunActivity(event){
   if(!event||RUN_ACTIVITY_STREAM_KINDS.has(event.kind))return;
-  // Retain only the latest typed HTTP fact for each observed run. The failure
-  // reason and all durable records continue to belong to the backend.
-  if(event.kind==='model.http_response'&&typeof event.run_id==='string'&&/^[a-f0-9]{32}$/.test(event.run_id)){
-    providerHttpStatuses.delete(event.run_id);
-    if(Number.isInteger(event.data?.status)&&event.data.status>=100&&event.data.status<=599){
-      providerHttpStatuses.set(event.run_id,event.data.status);
-      if(providerHttpStatuses.size>64)providerHttpStatuses.delete(providerHttpStatuses.keys().next().value);
+  if(typeof event.run_id==='string'&&/^[a-f0-9]{32}$/.test(event.run_id)){
+    const detail=event.data,status=detail?.status;
+    let fact;
+    if(event.kind==='model.http_response'&&Number.isInteger(status)&&status>=100&&status<=599){
+      fact={status};
+    }else if(event.kind==='worker.model.provider_error'&&status===400&&detail.code==='context_length_exceeded'&&
+      typeof detail.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(detail.attempt_id)&&
+      typeof detail.generation==='string'&&/^[a-f0-9]{32}$/.test(detail.generation)){
+      fact={status,contextLimit:true};
+    }
+    // A newer response discards any diagnostic from an earlier attempt.
+    if(event.kind==='model.http_response'||fact)providerHttpFacts.delete(event.run_id);
+    if(fact){
+      providerHttpFacts.set(event.run_id,fact);
+      if(providerHttpFacts.size>64)providerHttpFacts.delete(providerHttpFacts.keys().next().value);
     }
   }
   let summary='';
@@ -77,7 +85,7 @@ function appendRunActivity(event){
   const output=byId('events');output.appendChild(document.createTextNode(line));runActivityLineLengths.push(line.length);runActivityCharCount+=line.length;
   while(runActivityLineLengths.length>RUN_ACTIVITY_MAX_LINES||runActivityCharCount>RUN_ACTIVITY_MAX_CHARS){runActivityCharCount-=runActivityLineLengths.shift();if(output.firstChild)output.removeChild(output.firstChild);}
 }
-function clearRunActivity(){runActivityLineLengths.length=0;runActivityCharCount=0;providerHttpStatuses.clear();byId('events').replaceChildren();}
+function clearRunActivity(){runActivityLineLengths.length=0;runActivityCharCount=0;providerHttpFacts.clear();byId('events').replaceChildren();}
 let skillSnapshot,skillPending=false;
 const skillRows=new Map();
 function skillControls(){const disabled=skillPending||sessionBusy||activeRun||!skillSnapshot?.selection?.editable;for(const row of skillRows.values())row.button.disabled=disabled;byId('skills-clear').disabled=disabled;}
@@ -339,9 +347,12 @@ function runFailure(data,runId){
     :data?.reason==='model_protocol_error'
     ?'The model response could not be validated, so this run stopped. Review the recorded tool outcomes before starting another run.'
     :'Execution failed. Inspect the selected run activity for the recorded reason.'));
-  const observedStatus=providerHttpStatuses.get(runId);
-  if(data?.reason==='provider_failure'&&Number.isInteger(observedStatus)&&observedStatus>=400)
-    card.append(node('p','Last recorded provider response: HTTP '+observedStatus+'.'));
+  const observed=providerHttpFacts.get(runId);
+  if(data?.reason==='provider_failure'&&observed?.status>=400){
+    card.append(node('p','Last recorded provider response: HTTP '+observed.status+'.'));
+    if(observed.contextLimit)
+      card.append(node('p','The model rejected this request because it exceeds the context limit. Choose a model with a larger context window for this task.'));
+  }
   if(data?.reason==='model_protocol_error'&&protocolDiagnosticCodes.has(data.protocol_error_code)){
     const detail=node('details');detail.append(node('summary','Recorded model protocol diagnostic'),node('pre',data.protocol_error_code));card.append(detail);
   }
@@ -846,7 +857,7 @@ window.addEventListener('message',event=>{
   const scroll=byId('scroll'),follow=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80,priorHeight=scroll.scrollHeight,priorTop=scroll.scrollTop;
   if(m.type==='workspace-clear')historySignature=undefined;
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
-  else if(m.type==='workspace-clear'){providerHttpStatuses.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
+  else if(m.type==='workspace-clear'){providerHttpFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;showPromptFiles();}}
   else if(m.type==='graphs'){const select=byId('workflow');select.replaceChildren();const single=node('option','Agent (default)');single.value='';select.append(single);for(const graph of m.graphs){const option=node('option',graph.id+' · '+graph.node_count+' nodes'+(graph.executable?'':' · unavailable'));option.value=graph.id;option.disabled=!graph.executable;option.dataset.executable=graph.executable?'true':'';option.selected=graph.id===m.selected;select.append(option);}if(!m.selected)select.value='';workflowExecutable=!!m.graphs.find(g=>g.id===m.selected&&g.executable);byId('workflow-picker').hidden=!m.graphs.length;refreshSendControl();}
   else if(m.type==='graph-clear')clearGraph();

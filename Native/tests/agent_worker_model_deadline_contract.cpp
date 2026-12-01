@@ -9,6 +9,7 @@
 #include <atomic>
 #include <filesystem>
 #include <iostream>
+#include <string_view>
 #include <thread>
 #define NOMINMAX
 #include <windows.h>
@@ -18,13 +19,21 @@ using namespace std::chrono_literals;
 using Json=nlohmann::json;
 namespace {
 void require(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
-class ExpiredProvider final:public AgentModelGateway {
+enum class Outcome { deadline, input_limit, other_bad_request };
+class FailingProvider final:public AgentModelGateway {
 public:
+    explicit FailingProvider(Outcome outcome):outcome_(outcome){}
     std::atomic<unsigned> calls=0;
     ModelCompletion complete(const ChatProviderConfig&,const ModelRequest&,
         ChatCompletionStream::Sink,std::stop_token)override{
         ++calls;
-        throw TransportTimeout("Synthetic provider request deadline; private transport detail");
+        if(outcome_==Outcome::deadline)
+            throw TransportTimeout("Synthetic provider request deadline; private transport detail");
+        ProviderHttpError error(400);
+        error.code=outcome_==Outcome::input_limit?"context_length_exceeded":"private-unregistered-code";
+        error.type="private-provider-type";
+        error.param="private-provider-param";
+        throw error;
     }
     ResponsesTokenCount count_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{
         throw std::logic_error("Context counting is outside this fixture");
@@ -32,6 +41,8 @@ public:
     ResponsesCompactionResult compact_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{
         throw std::logic_error("Context compaction is outside this fixture");
     }
+private:
+    Outcome outcome_;
 };
 }
 int main(int argc,char** argv){
@@ -44,43 +55,62 @@ int main(int argc,char** argv){
         std::filesystem::create_directory(workspace);
         {
             PersistenceService store((directory/"state.sqlite").string(),{argv[1],argv[2]});
-            const auto gateway=std::make_shared<ExpiredProvider>();
             AgentSettings settings;
             settings.provider={"https://fixture.invalid/v1/chat/completions","deadline-fixture",Capability::supported,Capability::supported};
             settings.workspace=workspace.string();settings.approved_edits=true;
             settings.a2a_enabled=false;settings.run_timeout=20s;
             AgentDefinitionStore(store).apply("agents:\n  - id: deadline.fixture\n    mode: primary\n    placement: process\n    model_id: deadline-fixture\n    instructions: Observe the provider outcome.\n    tools: []\n");
             const auto image=ForegroundProcess::bind_executable(argv[3]);
-            store.create_session("deadline-session","Provider deadline before root budget expires").get();
-            {
-                ExecutionPlatform service(store,settings,1,2,[&](PersistenceService& actual,const AgentSettings& captured){
-                    return make_agent_worker_coding_executor(actual,captured,image,gateway);
-                });
-                service.select_session_agent("deadline-session",service.agent_definitions().front(),0);
-                service.submit("deadline-root","deadline-session","Observe this actual model request outcome.");
-                const auto until=std::chrono::steady_clock::now()+10s;
-                while(!service.idle()&&std::chrono::steady_clock::now()<until)std::this_thread::sleep_for(5ms);
-                require(service.idle()&&service.healthy(),"Provider deadline must physically drain its worker");
-                require(store.run("deadline-root").get().state==RunState::failed,"Provider deadline must fail the run");
+            for(const auto outcome:{Outcome::deadline,Outcome::input_limit,Outcome::other_bad_request}){
+                const std::string label=outcome==Outcome::deadline?"deadline":outcome==Outcome::input_limit?"input-limit":"other-bad-request";
+                const auto root=label+"-root",session=label+"-session";
+                const auto gateway=std::make_shared<FailingProvider>(outcome);
+                store.create_session(session,"Observe the provider outcome").get();
+                {
+                    ExecutionPlatform service(store,settings,1,2,[&](PersistenceService& actual,const AgentSettings& captured){
+                        return make_agent_worker_coding_executor(actual,captured,image,gateway);
+                    });
+                    service.select_session_agent(session,service.agent_definitions().front(),0);
+                    service.submit(root,session,"Observe this actual model request outcome.");
+                    const auto until=std::chrono::steady_clock::now()+10s;
+                    while(!service.idle()&&std::chrono::steady_clock::now()<until)std::this_thread::sleep_for(5ms);
+                    require(service.idle()&&service.healthy(),"Provider failure must physically drain its worker");
+                    require(store.run(root).get().state==RunState::failed,"Provider failure must fail the run");
+                }
+                const auto events=store.events(root).get();
+                const auto find=[&](std::string_view kind){return std::find_if(events.begin(),events.end(),[&](const auto& e){return e.kind==kind;});};
+                const auto count=[&](std::string_view kind){return std::count_if(events.begin(),events.end(),[&](const auto& e){return e.kind==kind;});};
+                const auto admitted=find("worker.lease.admitted");
+                require(admitted!=events.end(),"Regression must use a real SDK-connected worker");
+                const auto generation=Json::parse(admitted->json).at("generation").get<std::string>();
+                const auto lease=store.agent_worker_lease(generation).get();
+                require(lease.state=="retired"&&observe_owner_exit(lease.spec.pid,lease.spec.creation_time,0).exited,"Original worker must exit before terminal acceptance");
+                require(gateway->calls==1&&store.root_budget(root).get().model_calls_reserved==1,"Provider failure must not replay or refund its dispatched model call");
+                require(store.run_history(root).get().size()==1&&store.operations(root).get().empty(),"Provider failure must not fabricate an assistant answer or tool effect");
+                const auto cause=find("worker.model.uncertain");
+                const auto reason=outcome==Outcome::deadline?"deadline":"provider_failure";
+                require(cause!=events.end()&&count("worker.model.uncertain")==1,"Backend must retain one worker interruption");
+                const auto interruption=Json::parse(cause->json);
+                require(interruption.at("generation")==generation&&interruption.at("failure_code")==reason,"The original worker interruption reason must be preserved");
+                const auto attempt=interruption.at("attempt_id").get<std::string>();
+                require(store.agent_worker_model_claim(root,attempt).get().state=="uncertain","The fixed diagnostic must not grant context rebuild authority");
+                const auto failed=find("run.failed");
+                require(failed!=events.end()&&Json::parse(failed->json).at("reason")==reason,"Provider failure reason must survive supervision");
+                require(count("run.failed")==1,"Provider failure must terminalize once");
+                const auto input_limit=find("worker.model.provider_error");
+                if(outcome==Outcome::input_limit){
+                    const Json exact={{"status",400},{"code","context_length_exceeded"},{"attempt_id",attempt},{"generation",generation}};
+                    require(input_limit!=events.end()&&count("worker.model.provider_error")==1&&input_limit->sequence<failed->sequence&&Json::parse(input_limit->json)==exact,"The fixed provider diagnostic must precede terminalization and bind the exact failed attempt");
+                }else{
+                    require(input_limit==events.end(),"An unrelated HTTP error or deadline must not record an input-limit diagnostic");
+                }
+                for(const auto& event:events)require(event.json.find("private-provider-")==std::string::npos&&event.json.find("private-unregistered-code")==std::string::npos&&event.json.find("private transport detail")==std::string::npos,"Private provider diagnostics must stay outside worker records");
             }
-            const auto events=store.events("deadline-root").get();
-            const auto admitted=std::find_if(events.begin(),events.end(),[](const auto& e){return e.kind=="worker.lease.admitted";});
-            require(admitted!=events.end(),"Regression must use a real SDK-connected worker");
-            const auto generation=Json::parse(admitted->json).at("generation").get<std::string>();
-            const auto lease=store.agent_worker_lease(generation).get();
-            require(lease.state=="retired"&&observe_owner_exit(lease.spec.pid,lease.spec.creation_time,0).exited,"Original worker must exit before terminal acceptance");
-            require(gateway->calls==1&&store.root_budget("deadline-root").get().model_calls_reserved==1,"A deadline must not replay or refund its dispatched model call");
-            require(store.run_history("deadline-root").get().size()==1&&store.operations("deadline-root").get().empty(),"A deadline must not fabricate an assistant answer or tool effect");
-            const auto cause=std::find_if(events.begin(),events.end(),[](const auto& e){return e.kind=="worker.model.uncertain";});
-            require(cause!=events.end()&&Json::parse(cause->json).at("generation")==generation&&Json::parse(cause->json).at("failure_code")=="deadline","Backend must retain the actual model deadline fact");
-            const auto failed=std::find_if(events.begin(),events.end(),[](const auto& e){return e.kind=="run.failed";});
-            require(failed!=events.end()&&Json::parse(failed->json).at("reason")=="deadline","Model deadline must survive supervision while the root still has time");
-            require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="run.failed";})==1,"Deadline must terminalize once");
             store.close();
         }
         require(std::filesystem::canonical(directory).parent_path()==parent&&directory.filename().string().starts_with("model-deadline-"),"Fixture cleanup escaped its build directory");
         std::filesystem::remove_all(directory);
-        std::cout<<"Actual provider deadline preserved through native worker retirement, with one model dispatch and no effects or fabricated response.\n";
+        std::cout<<"Provider deadlines and HTTP failures preserved through native worker retirement, including the fixed input-limit diagnostic.\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<"; retained fixture: "<<directory<<'\n';return 1;}
 }

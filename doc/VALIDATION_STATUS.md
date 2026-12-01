@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Recorded model context rejection in process coding — 2026-12-01
+
+The native process worker now records the fixed HTTP 400 context-length diagnostic with the exact owning attempt and worker generation. It commits that fact with the existing interruption record. The shared browser and VS Code failure card uses it to explain that the model needs a larger context window, including when the response has no request ID. The backend keeps provider text private. Existing run outcomes, retry rules and budget accounting retain their original behavior.
+
+The rebuilt native worker contract passes all three injected outcomes in **1/1 CTest case** (0.77 s). It verifies the exact context-limit record, an unrelated HTTP 400, deadline reporting and physical worker retirement. Each case has one dispatch and zero operations. All **36,211** selected inputs match before and after the native test. The final shared view suites pass **546/546 adapter** and **189/189 model-free browser** tests with their file sets and hashes preserved. Live CantorServe coverage and the multi-project coding matrix remain pending. [Validation receipt](evidence/cantorserve-context-limit-diagnostic-20261201.json).
+
 ## Published 27B input limit and compact agent — 2026-12-01
 
 A new actual C++ UI request uses the published **Qwen3.8-27B-INT4-GPU-4K** alias, with CantorServe responsible for placement/loading and no node constraint. It returns **HTTP 400** before tools. The server repair chat reports context_length_exceeded: **8,733 rendered input tokens against a 3,072-token input limit**, with no GPU inference and measured usage 0. The native receipt has no supplied usage or provider error body; those diagnostic details are attributed to the server chat.
