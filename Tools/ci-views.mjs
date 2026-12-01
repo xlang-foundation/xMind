@@ -11,7 +11,7 @@ const tracked=execFileSync('git',['ls-files','--','extensions/vscode','views/bro
 const launcherSources=['Tools/start-browser.ps1'];
 const vendorSources=['marked/lib/marked.umd.js','dompurify/dist/purify.min.js','@xterm/xterm/lib/xterm.js','@xterm/xterm/css/xterm.css','@xterm/addon-fit/lib/addon-fit.js'].map(p=>'extensions/vscode/node_modules/'+p);
 const files=[...tracked,...launcherSources,...vendorSources];
-if(tracked.length!==72||launcherSources.length!==1||files.length!==78||new Set(files).size!==files.length)throw new Error('View source inventory differs; review and update the complete manifest.');
+if(tracked.length!==73||launcherSources.length!==1||files.length!==79||new Set(files).size!==files.length)throw new Error('View source inventory differs; review and update the complete manifest.');
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const freeze=async()=>Object.fromEntries(await Promise.all(files.map(async p=>[p,sha(await readFile(join(root,p)))])));
 const before=await freeze();
@@ -53,7 +53,9 @@ const unchanged=JSON.stringify(before)===JSON.stringify(after)&&JSON.stringify(a
 // language-server host-fencing contracts; all original cases remain.
 // Four shared snapshot contracts cover explicit operations, response identity,
 // origin/close races and capability refusal.
-const expectedTests={extension:528,browser:183};
+// Include all current controller cases and the two renderer regressions for
+// run-scoped HTTP diagnostics; these totals match the complete local inventories.
+const expectedTests={extension:545,browser:189};
 const passed=unchanged&&Object.entries({extension,browser}).every(([name,r])=>r.exitCode===0&&r.tests===expectedTests[name]&&r.passed===expectedTests[name]&&r.failed===0&&r.skipped===0&&r.cancelled===0);
 const report={sourceRevision:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),scope:'Complete isolated Node adapter/controller suites; fixtures are synthetic, not native inference, live browser or rendered IDE acceptance',sourceFiles:files.length,trackedSourceFiles:tracked.length+launcherSources.length,vendorFiles:vendorSources.length,browserAssets:assetNames.length,sourceAndAssetBytesUnchanged:unchanged,expectedTests,extension,browser,providerRequests:0,nativeExecuted:false,cpythonExecuted:false,passed};
 await writeFile(join(out,'gate.json'),JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report));

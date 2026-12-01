@@ -1134,3 +1134,31 @@ test('nested graph rows keep repeated node IDs and descendant streams separate',
   assert.equal(rows.length,4);assert.match(find('call/worker').textContent,/Live nested response/);assert.ok(!find('call').textContent.includes('Live nested response'));assert.match(find('other/worker').textContent,/Saved sibling response/);assert.ok(!find('other/worker').textContent.includes('Live nested response'));assert.match(find('other/worker').querySelector('.metrics').textContent,/In 9Out 3/);
  }finally{r.dom.window.close();}
 });
+
+test('worker provider failures show the last recorded HTTP status for the same run without replay',()=>{
+ const r=renderer(),doc=r.dom.window.document,run='1'.repeat(32),initialPosts=r.posted.length;
+ try{
+  doc.getElementById('prompt').value='Keep my unsent benchmark request';
+  for(const status of [503,501]){
+   r.send({type:'event',event:{run_id:run,kind:'model.http_response',data:{status,request_id:'private-fixture-key',message:'<script>fixtureAttack()</script>'}}});
+   r.send({type:'event',event:{run_id:run,kind:'run.failed',data:{reason:'provider_failure',message:'private provider payload'}}});
+   r.send({type:'transcript',history:[]});
+   const card=doc.getElementById('run-failure');assert.equal(card.hidden,false);assert.match(card.textContent,new RegExp('Last recorded provider response: HTTP '+status));
+   assert.ok(!card.textContent.includes('private-fixture-key'));assert.ok(!card.textContent.includes('private provider payload'));assert.equal(card.querySelector('script'),null);assert.equal(card.querySelector('.metrics'),null);assert.equal(doc.querySelector('#history .assistant'),null);
+  }
+  assert.equal(doc.getElementById('prompt').value,'Keep my unsent benchmark request');assert.equal(r.posted.length,initialPosts);
+ }finally{r.dom.window.close();}
+});
+test('worker provider HTTP observations do not cross runs, newer responses or history resets',()=>{
+ const r=renderer(),doc=r.dom.window.document,first='1'.repeat(32),second='2'.repeat(32),missing='3'.repeat(32);
+ const response=(run_id,status)=>r.send({type:'event',event:{run_id,kind:'model.http_response',data:{status}}});
+ const failed=(run_id=first,reason='provider_failure')=>{r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason}}});return doc.getElementById('run-failure').textContent;};
+ try{
+  response(first,503);response(second,501);assert.match(failed(first),/Last recorded provider response: HTTP 503/);assert.match(failed(second),/Last recorded provider response: HTTP 501/);assert.ok(!failed(missing).includes('Last recorded provider response'));
+  response(first,200);assert.ok(!failed().includes('Last recorded provider response'));
+  for(const status of ['503',null,{},99,600]){response(first,503);response(first,status);assert.ok(!failed().includes('Last recorded provider response'));}
+  response(first,503);assert.ok(!failed(first,'agent_error').includes('Last recorded provider response'));
+  for(const reset of [{type:'workspace-clear'},{type:'reset-run'},{type:'history',history:[]},{type:'user',text:'A fresh benchmark turn'}]){response(first,503);r.send(reset);assert.ok(!failed().includes('Last recorded provider response'));}
+  for(const run_id of [undefined,'',null,'private-fixture-key']){response(run_id,503);assert.ok(!failed(run_id).includes('Last recorded provider response'));}
+ }finally{r.dom.window.close();}
+});

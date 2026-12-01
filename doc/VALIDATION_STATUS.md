@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Recorded provider HTTP status in the shared view — 2026-12-01
+
+The shared browser/VS Code failure card now shows the latest recorded HTTP error status for the same failed run when the backend worker reports provider_failure. It keeps the backend failure reason and stored records unchanged. Run IDs and integer statuses are validated, the cache is bounded, newer or invalid responses replace stale facts, and workspace/history/run/new-turn resets clear observations. Raw provider bodies and request IDs are not copied into the failure card.
+
+The original regression fails 2/2; the initial focused fix passes 2/2. Final complete model-free suites pass **545/545 adapter tests** (7.456s) and **189/189 browser tests** (24.145s), with 73 tracked view files, 14,918 dependency file/binding entries and 20 assets unchanged during validation. The asset build changes only chat.js. Existing CI source/test-count guards now match these inventories. Native ASGI route suites and a new native build were not run for this renderer change; earlier native qualification remains separate.
+
+Actual browser reload and pixels show “Last recorded provider response: HTTP 503.” on the existing failed 27B C++ run. All 21 sessions/51 settled roots, histories, runs, events and operations remain deep-exact, with **0 new inference/effects/replay**. Native runtime/SDK and installed0.1.87 stay unchanged. The server chat is verifying the published 27B alias and its project access; multi-project live coding acceptance remains open. [Complete receipt and compact evidence](evidence/provider-http-status-view-20261201.json).
+
 ## Automatic placement request and CantorServe coordination — 2026-12-01
 
 Two additional actual C++ user turns fail before tools: qwen3.5-4b returns **501**, then qwen3.8-27b-chat-32k returns **503** in 1,452 ms (request ID 8f41c8424187402f9f3a6145bf0f31ed). The 27B request has no node constraint or manual model load. Per the user's clarified architecture, CantorServe owns finding an eligible node, loading the requested model and admitting inference. xMind requests the model through its native REST provider.

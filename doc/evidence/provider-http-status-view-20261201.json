@@ -1,0 +1,169 @@
+{
+  "date": "2026-12-01",
+  "state": "qualified-view-diagnostic-checkpoint",
+  "parentCheckpoint": "72fb25ea",
+  "observedProblem": "Actual process-code worker provider failures retain model.http_response status in the backend, but run.failed reason provider_failure renders only a generic failure card.",
+  "change": {
+    "scope": "Shared thin browser/VS Code renderer presentation; native execution, ownership, permissions and persistence unchanged",
+    "cache": "Latest validated integer HTTP status per 32-hex run ID, bounded to 64 entries; a newer response replaces the earlier response; invalid typed status removes stale evidence",
+    "display": "For a backend provider_failure only, show Last recorded provider response: HTTP N when the latest response for exactly that run is 400–599.",
+    "resets": [
+      "workspace-clear",
+      "reset-run",
+      "history",
+      "new user turn"
+    ],
+    "rawProviderTextOrRequestIdsDisplayed": false,
+    "automaticRetriesOrModelSwitches": false,
+    "durableRecordEdits": false
+  },
+  "tests": {
+    "red": {
+      "failed": 2,
+      "passed": 0,
+      "exitCode": 1,
+      "durationMs": 740.272
+    },
+    "initialFocusedGreen": {
+      "passed": 2,
+      "failed": 0,
+      "exitCode": 0,
+      "durationMs": 716.3419
+    },
+    "finalCompleteModelFree": {
+      "extension": {
+        "tests": 545,
+        "pass": 545,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "duration_ms": 7456.4181
+      },
+      "browser": {
+        "tests": 189,
+        "pass": 189,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "duration_ms": 24145.2403
+      },
+      "exitCodes": {
+        "extension": 0,
+        "browser": 0
+      },
+      "excludedNativeAsgiTests": [
+        "views/browser/tests/server.test.cjs",
+        "views/browser/tests/planning-routes.test.cjs"
+      ],
+      "inventory": {
+        "extension": [
+          "extensions/vscode/tests/agent-selection.test.js",
+          "extensions/vscode/tests/backend-auth.test.js",
+          "extensions/vscode/tests/browser-view.test.js",
+          "extensions/vscode/tests/client-context.test.js",
+          "extensions/vscode/tests/client-mcp-authorization.test.js",
+          "extensions/vscode/tests/client-mcp-resources.test.js",
+          "extensions/vscode/tests/client-planning.test.js",
+          "extensions/vscode/tests/client-timer-binding.test.js",
+          "extensions/vscode/tests/client.test.js",
+          "extensions/vscode/tests/editor-selection.test.js",
+          "extensions/vscode/tests/extension-host.test.js",
+          "extensions/vscode/tests/git-changes-tree.test.js",
+          "extensions/vscode/tests/graph-tree-observer.test.js",
+          "extensions/vscode/tests/language-server-editor.test.js",
+          "extensions/vscode/tests/mcp-authorization-controller.test.js",
+          "extensions/vscode/tests/native-runtime-package.test.js",
+          "extensions/vscode/tests/native-runtime.test.js",
+          "extensions/vscode/tests/provider-profile-controller.test.js",
+          "extensions/vscode/tests/renderer.test.js",
+          "extensions/vscode/tests/session-model.test.js",
+          "extensions/vscode/tests/session-permissions.test.js",
+          "extensions/vscode/tests/terminal.test.js",
+          "extensions/vscode/tests/vcs.test.js",
+          "extensions/vscode/tests/workspace-backend.test.js"
+        ],
+        "browser": [
+          "views/browser/tests/classic-script.test.cjs",
+          "views/browser/tests/connection.test.cjs",
+          "views/browser/tests/controller.test.cjs",
+          "views/browser/tests/launcher-build.test.cjs",
+          "views/browser/tests/layout.test.cjs",
+          "views/browser/tests/mcp-authorization-routes.test.cjs",
+          "views/browser/tests/responsive-layout.test.cjs",
+          "views/browser/tests/stream-deadline.test.cjs",
+          "views/browser/tests/terminal.test.cjs"
+        ],
+        "commands": {
+          "extension": "--experimental-test-isolation=none --test extensions/vscode/tests/agent-selection.test.js extensions/vscode/tests/backend-auth.test.js extensions/vscode/tests/browser-view.test.js extensions/vscode/tests/client-context.test.js extensions/vscode/tests/client-mcp-authorization.test.js extensions/vscode/tests/client-mcp-resources.test.js extensions/vscode/tests/client-planning.test.js extensions/vscode/tests/client-timer-binding.test.js extensions/vscode/tests/client.test.js extensions/vscode/tests/editor-selection.test.js extensions/vscode/tests/extension-host.test.js extensions/vscode/tests/git-changes-tree.test.js extensions/vscode/tests/graph-tree-observer.test.js extensions/vscode/tests/language-server-editor.test.js extensions/vscode/tests/mcp-authorization-controller.test.js extensions/vscode/tests/native-runtime-package.test.js extensions/vscode/tests/native-runtime.test.js extensions/vscode/tests/provider-profile-controller.test.js extensions/vscode/tests/renderer.test.js extensions/vscode/tests/session-model.test.js extensions/vscode/tests/session-permissions.test.js extensions/vscode/tests/terminal.test.js extensions/vscode/tests/vcs.test.js extensions/vscode/tests/workspace-backend.test.js",
+          "browser": "--experimental-test-isolation=none --test views/browser/tests/classic-script.test.cjs views/browser/tests/connection.test.cjs views/browser/tests/controller.test.cjs views/browser/tests/launcher-build.test.cjs views/browser/tests/layout.test.cjs views/browser/tests/mcp-authorization-routes.test.cjs views/browser/tests/responsive-layout.test.cjs views/browser/tests/stream-deadline.test.cjs views/browser/tests/terminal.test.cjs"
+        },
+        "excludedNativeAsgi": [
+          "views/browser/tests/server.test.cjs",
+          "views/browser/tests/planning-routes.test.cjs"
+        ]
+      }
+    },
+    "boundsAndOwnershipCases": [
+      "same-run 503/501",
+      "different run isolation",
+      "newer HTTP 200 replaces earlier 503",
+      "malformed status clears stale evidence",
+      "unknown failure reason is not promoted",
+      "workspace/history/run/new-turn resets",
+      "unscoped or invalid run IDs ignored",
+      "no raw error text, markup, invented assistant usage or effect replay"
+    ],
+    "inputs": {
+      "trackedFiles": 73,
+      "dependenciesAndBindings": 14918,
+      "assets": 20,
+      "fileSetsAndHashesUnchangedDuringTests": true,
+      "assetBuildDiff": [
+        "chat.js"
+      ],
+      "nodeBinaryExact": true
+    },
+    "ciGuards": "Refresh existing source/test-count guards to the complete observed inventories. The GitHub job itself was not run locally."
+  },
+  "liveBrowser": {
+    "url": "http://127.0.0.1:49395/ui/",
+    "existingProfile": true,
+    "selectedRoot": "c356c34b82894ed09f7fcc01aa53f689",
+    "model": "qwen3.8-27b-chat-32k",
+    "permissions": "Default",
+    "actualDomAndPixelsShow": "Last recorded provider response: HTTP 503.",
+    "reviewFailureScrollObserved": true,
+    "newProviderRequests": 0,
+    "replayedEffects": 0,
+    "sessions": 21,
+    "settledRoots": 51,
+    "allHistoriesRunsEventsOperationsDeepExactAfterReload": true,
+    "beforeSnapshot": {
+      "path": ".agentflow/matrix-records-after-27b-request-20261201.json.gz",
+      "sha256": "df2776e2c0035f9640f959a60405f61e332614bea32672a9a7351fda2e3b6f12"
+    },
+    "afterSnapshot": {
+      "path": ".agentflow/provider-status-records-after-render-20261201.json.gz",
+      "sha256": "df2776e2c0035f9640f959a60405f61e332614bea32672a9a7351fda2e3b6f12"
+    }
+  },
+  "nativeGate": "Native source/binaries/SDK unchanged in this view change. The earlier 187/187 native result remains a separate checkpoint, not a fresh native execution here.",
+  "benchmarkState": "All three project tracks remain open; five Vue plus two C++ actual turns ended at provider errors before tools. Python live turns have not started. Await CantorServe service fix and continue new ordinary UI turns.",
+  "serviceCoordination": {
+    "thread": "Check Cantor nodes with model",
+    "threadId": "01a211b0-f3d3-7372-9576-61619c80db3f",
+    "userAuthorized": true,
+    "latestReportedFinding": "Server chat withdrew its alias-choice question and found published alias Qwen3.8-27B-INT4-GPU-4K, profile qwen38-int4-gpu-4k-v1; exact registry entry and project access verification are in progress.",
+    "placementOwner": "CantorServe; xMind sends model request without node constraint"
+  },
+  "evidence": {
+    "inputs": {
+      "file": "provider-http-status-view-20261201-inputs.json.gz",
+      "sha256": "1b617bf31f17bcaf9a8ebca0a7b60a97b87a7391be4f904c0315ec77ca31f46d"
+    },
+    "logs": {
+      "file": "provider-http-status-view-20261201-logs.json.gz",
+      "sha256": "dabbc7fe377c1856aea330f27e8e370a124082a9dab35eb6c8df3497c32aed13"
+    }
+  }
+}
