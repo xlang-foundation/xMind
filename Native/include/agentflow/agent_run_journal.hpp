@@ -39,6 +39,8 @@ public:
     virtual std::future<DynamicResumeRecord> resume_dynamic_owner(DynamicResumeSpec spec)=0;
     virtual std::future<RootBudgetRecord> root_budget(std::string id)=0;
     virtual std::future<Run> run(std::string id)=0;
+    // Observe the run and enforce the placement supported by this journal's execution lane.
+    virtual std::future<Run> run_for_execution(std::string id)=0;
     virtual std::future<std::vector<Message>> run_history(std::string id)=0;
     virtual std::future<Session> session(std::string id)=0;
     virtual std::future<ModelCallReservation> reserve_model_call(std::string root,std::string owner,std::string attempt,ModelCallRole role)=0;

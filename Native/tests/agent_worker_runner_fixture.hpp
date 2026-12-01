@@ -30,6 +30,7 @@ public:
     void own(const std::string& id){if(id!=peer.scope().run_id)throw Conflict("Child journal owner differs");}
     void refresh(){const auto actual=native->progress();current_attempt=actual.current_attempt;canonical=actual.canonical_assistant;ordinal=actual.model_event_ordinal;}
     std::future<Run> run(std::string id)override{return native->run(std::move(id));}
+    std::future<Run> run_for_execution(std::string id)override{return native->run_for_execution(std::move(id));}
     std::future<Session> session(std::string id)override{return native->session(std::move(id));}
     std::future<std::vector<Message>> run_history(std::string id)override{return native->run_history(std::move(id));}
     std::future<std::vector<Event>> events(std::string id,std::int64_t after)override{return native->events(std::move(id),after);}

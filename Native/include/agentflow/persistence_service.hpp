@@ -218,6 +218,7 @@ public:
     std::future<void> record_tool_turn(std::string id,std::string assistant_json,std::vector<std::string> tool_json,std::optional<SkillSelections> skills={});
     std::future<Run> complete_run(std::string id,std::string assistant_json);
     std::future<Run> run(std::string id);
+    std::future<Run> run_for_execution(std::string id)override;
     std::future<std::vector<Run>> runs(std::string session_id);
     std::future<Run> transition(std::string id,RunState expected,RunState next,std::string json="{}");
     std::future<Event> append_event(std::string id,std::string kind,std::string json);

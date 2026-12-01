@@ -410,15 +410,7 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
         return agent_permission_denies(agent_permission_rules,action,resource);
     };
     auto execution_settings=effective_agent_settings(settings_,graph_instructions,tool_allowlist,agent_permission_rules);
-    const auto admitted=journal_.run(id).get();if(admitted.graph_root)throw std::invalid_argument("Graph roots require their owning graph executor");
-    if(!read_workspace_){
-        const auto history=journal_.run_history(id).get();
-        if(!history.empty()&&history.front().role=="user"){
-            const auto prompt=Json::parse(history.front().json);
-            if(prompt.contains("agent_profile")&&prompt["agent_profile"].is_object()&&prompt["agent_profile"].contains("placement")&&prompt["agent_profile"]["placement"]=="process")
-                throw std::invalid_argument("Pinned process placement requires its owning worker executor");
-        }
-    }
+    const auto admitted=journal_.run_for_execution(id).get();if(admitted.graph_root)throw std::invalid_argument("Graph roots require their owning graph executor");
     if(read_workspace_&&!admitted.parent_id.empty()&&coding_workspace_&&read_workspace_->execution_policy_id()!="native.graph-context"&&read_workspace_->execution_policy_id()!="native.dynamic-plan")throw std::invalid_argument("Delegated read worker cannot acquire coding authority");
     std::unique_ptr<WorkspaceToolSet> run_workspace_tools;
     if(workspace_){

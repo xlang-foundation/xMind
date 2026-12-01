@@ -43,6 +43,7 @@ public:
     bool bound_to(const AgentWorkerClientContext& peer)const noexcept override{return peer_==&peer;}
     AgentWorkerJournalProgress progress()const override{std::lock_guard lock(mutex_);return progress_;}
     std::future<Run> run(std::string id)override{return owned<Run>([&]{std::lock_guard lock(mutex_);own(id);return client_.run(id);});}
+    std::future<Run> run_for_execution(std::string id)override{return run(std::move(id));}
     std::future<Session> session(std::string id)override{return owned<Session>([&]{std::lock_guard lock(mutex_);if(id!=session_)throw Conflict("Worker session differs from captured admission");return client_.session(id);});}
     std::future<std::vector<Message>> run_history(std::string id)override{return owned<std::vector<Message>>([&]{std::lock_guard lock(mutex_);own(id);return client_.run_history(id);});}
     std::future<std::vector<Event>> events(std::string id,std::int64_t after)override{return owned<std::vector<Event>>([&]{std::lock_guard lock(mutex_);own(id);return client_.events(id,after);});}

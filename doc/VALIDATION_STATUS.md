@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Local thread placement uses the admitted turn — 2026-12-01
+
+The thread runner now checks placement from the opening user prompt linked to the current run. A thread follow-up after an earlier process turn reached the synthetic model with both turns in context. An explicitly process-bound follow-up was rejected on the thread route before a model reservation. The actual native process-worker regression also passed. All 36,881 frozen inputs matched. The live development profile still runs the verified `c02eb4fb` process checkpoint. [Native validation evidence](evidence/cantorserve-run-placement-20261201.json).
+
 ## Process-worker placement uses the admitted turn — 2026-12-01
 
 A C++ follow-up switched from Compact coding pinned to process to the default agent. The worker compared the new request with the opening user message of the entire session and faulted before dispatch. Native `c02eb4fb` now checks the opening user message linked to the current run and continues to pass the conversation history to the model. The native regression failed on the prior executable and passed on the new one with two real SDK workers, a synthetic model, and all 36,880 frozen inputs preserved.

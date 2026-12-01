@@ -185,6 +185,24 @@ std::future<Run> PersistenceService::create_run(std::string id,std::string sessi
 std::future<Run> PersistenceService::run(std::string id) {
     return impl_->observe([id=std::move(id)](Repository& repository){return repository.run(id);});
 }
+std::future<Run> PersistenceService::run_for_execution(std::string id) {
+    return impl_->observe([id=std::move(id)](Repository& repository){
+        auto run=repository.run(id);
+        if(run.graph_root)return run;
+
+        const auto history=repository.task_history(id);
+        if(!history||history->empty()||history->front().role!="user")return run;
+
+        const auto prompt=nlohmann::json::parse(history->front().json);
+        const auto profile=prompt.find("agent_profile");
+        if(profile!=prompt.end()&&profile->is_object()){
+            const auto placement=profile->find("placement");
+            if(placement!=profile->end()&&*placement=="process")
+                throw std::invalid_argument("Pinned process placement requires its owning worker executor");
+        }
+        return run;
+    });
+}
 std::future<std::optional<Run>> PersistenceService::incoming_message(std::string message,std::string context,std::string identity,std::string content){return impl_->observe([message=std::move(message),context=std::move(context),identity=std::move(identity),content=std::move(content)](Repository& repository){return repository.incoming_message(message,context,identity,content);});}
 std::future<Run> PersistenceService::start_incoming_message(std::string id,std::string context,std::string message,std::string prompt,std::string identity,std::optional<RootBudgetSpec> budget,std::optional<DynamicPlanCapabilities> dynamic){return impl_->submit([id=std::move(id),context=std::move(context),message=std::move(message),prompt=std::move(prompt),identity=std::move(identity),budget=std::move(budget),dynamic=std::move(dynamic)](Repository& repository){return repository.start_incoming_message(id,context,message,prompt,identity,std::move(budget),std::move(dynamic));});}
 std::future<std::optional<Run>> PersistenceService::a2a_continuation(std::string message,std::string task,std::string context,std::string identity,std::string content,std::string payload){return impl_->observe([message=std::move(message),task=std::move(task),context=std::move(context),identity=std::move(identity),content=std::move(content),payload=std::move(payload)](Repository& repository){return repository.a2a_continuation(message,task,context,identity,content,payload);});}

@@ -241,5 +241,34 @@
         "changes": []
       }
     }
+  },
+  "threadValidation": {
+    "scope": "Local thread route and the native worker route using synthetic model replies",
+    "sourceSha256": {
+      "Native/include/agentflow/agent_run_journal.hpp": "9b5916b6fc1084dbed23f99c83c505f4e88408d1a852faf2bcfcf877634b76c7",
+      "Native/include/agentflow/persistence_service.hpp": "1e3ee19aa59a867f76f1f7b2f9b3ffb737e64da1bdd1b1eec55c19678199ecf3",
+      "Native/src/persistence_service.cpp": "5ca6543a24a7a8b1154654952521c9944d8d38130651f76ccf154eb4a78b5647",
+      "Native/src/agent_runner.cpp": "7bd677f5594f514c1fae0f41dfc009b8c25b429800f63bd032bc7ec6a9105946",
+      "Native/src/agent_worker_run_journal.cpp": "2b093c247d6ffdeb93c51000d47822208e227ea3887375ac4d7ceb0f4726f9b2",
+      "Native/tests/agent_worker_runner_fixture.hpp": "0f0bcc0598af665cd3f6ced2ee6f8a1372391ba30c659a5147445ff4dc6d3b23",
+      "Native/tests/agent_runner_contract.cpp": "7334cd7f5ebd9099bdad2ef1cdec2ab2c94e88903395bf0838bb1f53a8d65235"
+    },
+    "applicationBinarySha256": "90024922d66748c324e4f13c88fbdb53fa08c47d0550068502f188563b00051a",
+    "tests": [
+      {
+        "name": "agentflow_agent_runner_contract --placement-admission",
+        "exit": 0,
+        "result": "Native thread placement admission contract passed."
+      },
+      {
+        "name": "native_agent_worker_model_deadline_contract",
+        "exit": 0,
+        "result": "Provider deadlines and HTTP failures preserved through native worker retirement, including the fixed input-limit diagnostic."
+      }
+    ],
+    "frozenInputs": 36881,
+    "inputSetsAndHashesExact": true,
+    "visibleOwnedConsoleWindows": [],
+    "runtimeDeployedRevision": "c02eb4fb7396610c805336c589af4a2bfbdb8478"
   }
 }

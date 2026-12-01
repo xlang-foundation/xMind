@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <atomic>
+#include <string_view>
 
 using namespace agentflow;
 using Json=nlohmann::json;
@@ -42,6 +43,88 @@ bool streamed(PersistenceService& store,const std::string& id){
     for(const auto& event:store.events(id).get())if(event.kind=="model.text")return true;
     return false;
 }
+
+constexpr auto earlier_process_prompt="Record the result of the process turn.";
+constexpr auto earlier_answer="The earlier fixture turn is settled.";
+constexpr auto thread_prompt="Continue this conversation on the thread runner.";
+constexpr auto thread_answer="The thread follow-up is complete.";
+class ThreadPlacementModel final:public AgentModelGateway {
+public:
+    unsigned calls=0;
+    ModelCompletion complete(const ChatProviderConfig&,const ModelRequest& request,ChatCompletionStream::Sink,std::stop_token)override{
+        ++calls;
+        std::vector<std::pair<MessageRole,std::string>> conversation;
+        for(const auto& message:request.messages){
+            if(message.role==MessageRole::user||message.role==MessageRole::assistant)
+                conversation.emplace_back(message.role,message.content);
+        }
+        const std::vector<std::pair<MessageRole,std::string>> expected{
+            {MessageRole::user,earlier_process_prompt},{MessageRole::assistant,earlier_answer},{MessageRole::user,thread_prompt}};
+        require(conversation==expected,"Thread inference must see the new prompt after the exact prior process context");
+        ModelCompletion reply;
+        reply.content=thread_answer;
+        reply.finish_reason="stop";
+        return reply;
+    }
+    ResponsesTokenCount count_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{
+        throw std::logic_error("Unexpected context count in thread placement fixture");
+    }
+    ResponsesCompactionResult compact_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{
+        throw std::logic_error("Unexpected context compaction in thread placement fixture");
+    }
+};
+
+void thread_placement_admission_contract(PersistenceService& store){
+    AgentSettings settings;
+    settings.provider={"https://fixture.invalid/v1/chat/completions","thread-placement-fixture",Capability::supported,Capability::supported};
+    settings.tool_allowlist=std::vector<std::string>{};
+    const auto model=std::make_shared<ThreadPlacementModel>();
+    AgentRunner runner(store,settings,{}, {},false,model);
+    AgentDefinition process;
+    process.id="fixture.placement.process";
+    process.revision=1;
+    process.mode="primary";
+    process.placement="process";
+    process.instructions="Use the fixture process placement.";
+    auto thread=process;
+    thread.id="fixture.placement.thread";
+    thread.placement="thread";
+    thread.instructions="Use the fixture thread placement.";
+
+    const auto settle_prior=[&](const std::string& id,const std::string& session,const std::string& prompt,
+                                const std::optional<AgentDefinition>& selected){
+        store.create_session(session,session).get();
+        runner.start(id,session,prompt,{},selected);
+        store.transition(id,RunState::queued,RunState::running).get();
+        require(store.complete_run(id,Json{{"content",earlier_answer}}.dump()).get().state==RunState::completed,
+                "The prior prompt must be settled before the new turn is admitted");
+    };
+    const std::string thread_session="thread-placement-follow-up",thread_root="placement-current-thread";
+    settle_prior("placement-earlier-process",thread_session,earlier_process_prompt,process);
+    runner.start(thread_root,thread_session,thread_prompt,{},thread);
+    require(runner.execute(thread_root).state==RunState::completed&&model->calls==1&&
+            store.root_budget(thread_root).get().model_calls_reserved==1,
+            "Current explicit thread placement must complete after an older process prompt");
+    const auto history=store.task_history(thread_root).get();
+    require(history&&history->size()==2&&Json::parse(history->back().json).at("content")==thread_answer,
+            "The new thread answer must be linked to the new root");
+
+    const std::string process_session="process-placement-follow-up",process_root="placement-current-process";
+    settle_prior("placement-earlier-default",process_session,"Record the default agent turn.",std::nullopt);
+    runner.start(process_root,process_session,"Require the newly pinned process agent.",{},process);
+    bool rejected=false;
+    try{runner.execute(process_root);}catch(const std::invalid_argument& error){
+        rejected=std::string_view(error.what())=="Pinned process placement requires its owning worker executor";
+    }
+    const auto events=store.events(process_root).get();
+    require(rejected&&model->calls==1&&store.run(process_root).get().state==RunState::queued&&
+            store.root_budget(process_root).get().model_calls_reserved==0&&store.operations(process_root).get().empty()&&
+            events.size()==1&&events.front().kind=="run.queued",
+            "Current explicit process placement must reject inline before dispatch despite older default history");
+    require(store.transition(process_root,RunState::queued,RunState::cancelled).get().state==RunState::cancelled,
+            "Rejected fixture root must retire through normal queued cancellation");
+}
+
 // Explicit model fixture: the real runner, filesystem and two independent
 // xlang3 SQLite stores must use the admitted journal's folder snapshot.
 class SplitJournalModel final:public AgentModelGateway {
@@ -239,13 +322,20 @@ Run cancel_after_stream(AgentRunner& runner,PersistenceService& store,const std:
 }
 #include "../src/provider_transport_diagnostic.hpp"
 int main(int argc,char** argv) {
-    if(argc!=7&&argc!=8) return 2;
+    const bool placement_only=argc==5&&std::string_view(argv[4])=="--placement-admission";
+    if(!placement_only&&argc!=7&&argc!=8) return 2;
     try {
         require(provider_native_transport_error("Native provider request failed (code 12030)")==12030,"Native connection reset diagnostic is retained");
         require(provider_native_transport_error("Native HTTP operation failed (code 12029)")==12029,"Native connection failure diagnostic is retained");
         require(!provider_native_transport_error("private-key-12030")&&!provider_native_transport_error("Native provider request failed (code private)")&&!provider_native_transport_error("Native provider request failed (code 12030) private-key"),"Transport diagnostics never publish unknown exception text");
         const std::vector<std::string> roots{argv[2],argv[3]};
         PersistenceService store(argv[1],roots);
+        thread_placement_admission_contract(store);
+        if(placement_only){
+            store.close();
+            std::cout<<"Native thread placement admission contract passed.\n";
+            return 0;
+        }
         split_journal_membership(store,roots,std::filesystem::path(argv[4]));
         backend_catalog_port(store,roots,std::filesystem::path(argv[4]));
         callable_ask_contract(store,roots,std::filesystem::path(argv[4]));
