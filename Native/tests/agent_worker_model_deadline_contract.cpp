@@ -1,4 +1,6 @@
+#include "agentflow/agent_coding_workflow.hpp"
 #include "agentflow/agent_definitions.hpp"
+#include "agentflow/context_records.hpp"
 #include "agentflow/agent_worker_read_executor.hpp"
 #include "agentflow/execution_platform.hpp"
 #include "agentflow/http_stream_transport.hpp"
@@ -19,14 +21,38 @@ using namespace std::chrono_literals;
 using Json=nlohmann::json;
 namespace {
 void require(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
+void coding_workflow_contract(){
+    const auto check=[&](bool search,bool patch,bool edit){
+        std::string instructions;
+        append_native_coding_workflow(instructions,search,patch,edit);
+        require((instructions.find("search_files")!=std::string::npos)==search,"Search guidance must match its offered tool");
+        require((instructions.find("apply_patch")!=std::string::npos)==patch,"Patch guidance must match its offered tool");
+        require((instructions.find("edit_file")!=std::string::npos)==edit,"Edit guidance must match its offered tool");
+        require(instructions.find("start with the requested existing checks")!=std::string::npos,"Restricted catalogues retain general validation guidance");
+        return instructions;
+    };
+    check(false,false,false);
+    check(true,false,false);
+    check(false,true,false);
+    check(false,false,true);
+    const auto full=check(true,true,true);
+    require(context_digest(full)=="a983be9c460430f3dcd1d622a87937e541d176ae2579d9c0cf2948087146dde6","Full workflow must preserve its original UTF-8 bytes");
+}
 enum class Outcome { deadline, input_limit, other_bad_request };
 class FailingProvider final:public AgentModelGateway {
 public:
     explicit FailingProvider(Outcome outcome):outcome_(outcome){}
     std::atomic<unsigned> calls=0;
-    ModelCompletion complete(const ChatProviderConfig&,const ModelRequest&,
+    std::atomic<bool> observed_restricted_workflow=false;
+    ModelCompletion complete(const ChatProviderConfig&,const ModelRequest& request,
         ChatCompletionStream::Sink,std::stop_token)override{
         ++calls;
+        const auto system=std::find_if(request.messages.begin(),request.messages.end(),[](const auto& message){return message.role==MessageRole::system;});
+        observed_restricted_workflow=request.tools.empty()&&system!=request.messages.end()&&
+            system->content.find("start with the requested existing checks")!=std::string::npos&&
+            system->content.find("search_files")==std::string::npos&&
+            system->content.find("apply_patch")==std::string::npos&&
+            system->content.find("edit_file")==std::string::npos;
         if(outcome_==Outcome::deadline)
             throw TransportTimeout("Synthetic provider request deadline; private transport detail");
         ProviderHttpError error(400);
@@ -50,6 +76,7 @@ int main(int argc,char** argv){
     const auto parent=std::filesystem::canonical(std::filesystem::current_path());
     const auto directory=parent/("model-deadline-"+std::to_string(GetCurrentProcessId()));
     try{
+        coding_workflow_contract();
         require(std::filesystem::create_directory(directory),"Deadline fixture must be fresh");
         const auto workspace=directory/"workspace";
         std::filesystem::create_directory(workspace);
@@ -85,6 +112,7 @@ int main(int argc,char** argv){
                 const auto generation=Json::parse(admitted->json).at("generation").get<std::string>();
                 const auto lease=store.agent_worker_lease(generation).get();
                 require(lease.state=="retired"&&observe_owner_exit(lease.spec.pid,lease.spec.creation_time,0).exited,"Original worker must exit before terminal acceptance");
+                require(gateway->observed_restricted_workflow,"Actual process worker must omit guidance for unavailable tools");
                 require(gateway->calls==1&&store.root_budget(root).get().model_calls_reserved==1,"Provider failure must not replay or refund its dispatched model call");
                 require(store.run_history(root).get().size()==1&&store.operations(root).get().empty(),"Provider failure must not fabricate an assistant answer or tool effect");
                 const auto cause=find("worker.model.uncertain");

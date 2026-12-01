@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-01",
+  "parent": "90ed7179",
+  "liveBaseline": {
+    "root": "cac850675abe49d99e3085f06642114d",
+    "model": "qwen3.5-2b-code-32k",
+    "reportedAccess": "HTTP 200 with streamed tool requests",
+    "firstObservedFailures": [
+      "A folder name passed as folder_id with directory omitted",
+      "Absolute directory supplied with the default folder"
+    ],
+    "baselineResult": "Both requests returned generic access_denied"
+  },
+  "improvements": {
+    "guidance": {
+      "beforeBytes": 2050,
+      "restrictedBytes": 1460,
+      "removedBytes": 590,
+      "allToolsSha256": "a983be9c460430f3dcd1d622a87937e541d176ae2579d9c0cf2948087146dde6",
+      "rawUtf8WorkflowBytesOnly": true,
+      "tokenFitMeasured": false
+    },
+    "workspace": {
+      "codes": [
+        "invalid_workspace_folder",
+        "workspace_relative_path_required"
+      ],
+      "scope": "Repository guidance requests through captured workspace membership",
+      "noDispatchForInvalidArguments": true,
+      "exactMembershipEnforced": true,
+      "permissionDenialsTakePrecedence": true,
+      "rawArgumentsEchoed": false
+    }
+  },
+  "native": {
+    "xmindSha256": "a351d7771d45cdce4fde7c58731f51c85e803ba305feb7d59b9dcb8e4fb3715a",
+    "buildExit": 0,
+    "testExit": 0,
+    "total": 2,
+    "pass": 2,
+    "seconds": 2.28,
+    "cases": [
+      "native_agent_worker_model_deadline_contract",
+      "native_agent_read_tool_host_contract"
+    ],
+    "inputs": 36212,
+    "identicalInputs": true,
+    "nativeWorkerCapture": "SDK-connected process-code request captured by injected gateway",
+    "peerWireContractRun": false,
+    "windowsSampledVisible": 0,
+    "cpythonExecutions": 0
+  },
+  "scope": {
+    "liveAcceptanceOfNewNativeCandidate": false,
+    "completeNativeSuiteRun": false,
+    "comparativePerformanceMeasured": false
+  },
+  "privateEvidence": {
+    "compile": ".agentflow/cantor-workflow-native-build-1796124974201.log",
+    "nativeTests": ".agentflow/cantor-workflow-native-1796124974201-ctest.log",
+    "originalTestLog": ".agentflow/cantor-workflow-native-1796124974201-LastTest.log",
+    "originalTestLogSha256": "48a0b9528ef4cc4eccc605d00321119e17242ddbe5d09840c2906bc4929b8bda",
+    "inputs": ".agentflow/cantor-workflow-native-1796124974201-input-comparison.json"
+  }
+}

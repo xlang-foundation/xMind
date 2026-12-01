@@ -92,8 +92,32 @@ void guidance_owner_contract(const std::filesystem::path& parent,const char* mod
     PersistenceService store((parent/"guidance.sqlite").string(),{modules,pure});store.create_session("guidance-session","Owned native guidance").get();store.start_prompt_run("guidance-run","guidance-session",R"({"content":"read admitted guidance"})").get();store.transition("guidance-run",RunState::queued,RunState::running).get();
     AgentGuidanceToolOwnerContext owner;owner.run_id="guidance-run";owner.primary_workspace=&workspace;owner.workspace_members=&members;owner.repository_context=[&](std::size_t index){return index==0?&root:&other;};owner.offered_tool=is_agent_guidance_tool;owner.deadline=std::chrono::steady_clock::now()+30s;owner.base_instruction_bytes=100;
     const auto call=[&](const std::string& id,const std::string& folder,const std::string& tool,Json args){AgentWorkspaceInvocation value;value.run_id="guidance-run";value.attempt_id="guidance-attempt";value.call_id=id;value.workspace_id=primary_id;value.workspace_revision=11;value.folder_id=folder;value.tool_name=tool;value.arguments_json=args.dump();return value;};
+    unsigned guidance_dispatches=0;
+    owner.authorize_dispatch=[&](const AgentWorkspaceInvocation&){++guidance_dispatches;};
     auto host=make_agent_guidance_tool_host(store,owner);const auto original=call("attached-sources",attached_id,"read_repository_instructions",{{"directory","guide"},{"folder_id",attached_id}});
     auto invalid=original;invalid.protocol_version=2;rejects<std::invalid_argument>([&]{host->invoke(invalid);});invalid=original;invalid.run_id="foreign";rejects<ToolAccessDenied>([&]{host->invoke(invalid);});invalid=original;invalid.workspace_revision=12;rejects<ToolAccessDenied>([&]{host->invoke(invalid);});invalid=original;invalid.folder_id="foreign";rejects<ToolAccessDenied>([&]{host->invoke(invalid);});invalid=original;invalid.arguments_json=R"({"directory":"guide"})";rejects<ToolAccessDenied>([&]{host->invoke(invalid);});invalid=original;invalid.arguments_json=Json{{"directory","guide"},{"folder_id",primary_id}}.dump();rejects<ToolAccessDenied>([&]{host->invoke(invalid);});invalid=original;invalid.arguments_json=R"({"directory":".","directory":"guide"})";rejects<std::invalid_argument>([&]{host->invoke(invalid);});
+    const auto unknown=call("unknown-folder","guidance-attached","read_repository_instructions",{{"directory","guide"},{"folder_id","guidance-attached"}});
+    const auto unknown_result=host->invoke(unknown);
+    const auto unknown_error=Json::parse(unknown_result.output_json);
+    need(!unknown_result.success&&unknown_error.size()==1&&unknown_error.at("error").size()==2&&
+         unknown_error.at("error").at("code")=="invalid_workspace_folder"&&
+         unknown_result.output_json.find("guidance-attached")==std::string::npos,
+         "An unknown matching folder ID needs fixed correction without repository data");
+    const auto name_without_directory=call("name-without-directory","guidance-attached","read_repository_instructions",{{"folder_id","guidance-attached"}});
+    const auto missing_directory_result=host->invoke(name_without_directory);
+    need(!missing_directory_result.success&&missing_directory_result.output_json==unknown_result.output_json,
+         "An unknown folder label without a directory must explain both required arguments");
+    for(const auto* directory:{"D:/outside/workspace","d:drive-relative","/rooted","\\\\host\\share"}){
+        const auto rooted=call(std::string("rooted-")+directory,primary_id,"read_repository_instructions",{{"directory",directory}});
+        const auto rooted_result=host->invoke(rooted);
+        const auto rooted_error=Json::parse(rooted_result.output_json);
+        need(!rooted_result.success&&rooted_error.size()==1&&rooted_error.at("error").size()==2&&
+             rooted_error.at("error").at("code")=="workspace_relative_path_required"&&
+             rooted_error.at("error").at("message").get<std::string>().find(directory)==std::string::npos,
+             "A rooted directory needs fixed correction without repository data");
+        rejects<ToolAccessDenied>([&]{host->invoke(rooted);});
+    }
+    need(guidance_dispatches==0,"Invalid workspace guidance requests must not dispatch");
     const auto selected=host->invoke(original);const auto sources=Json::parse(selected.output_json);need(selected.success&&sources["folder_id"]==attached_id&&sources["workspace_id"]==primary_id&&sources["workspace_revision"]==11&&sources["sources"].size()==2,"Explicit guidance must read the actual admitted attached root and nested scope");
     need(sources["sources"][0]["content"]=="Attached root guidance only.\n"&&sources["sources"][1]["content"]=="Attached nested guidance only.\n","Guidance must never silently use the primary folder");const auto delivered=other.prepare();need(delivered.find("Attached nested guidance only.")!=std::string::npos,"Discovered attached scope must be available for the next provider request");rejects<ToolAccessDenied>([&]{host->invoke(original);});
     const auto listed=host->invoke(call("catalogue",primary_id,"list_skills",Json::object()));need(listed.success&&Json::parse(listed.output_json)["skills"].size()==1,"Owned skill discovery must read the actual primary catalogue");
@@ -104,6 +128,13 @@ void guidance_owner_contract(const std::filesystem::path& parent,const char* mod
     const auto combined=root.prepare();need(combined.find("Actual selected skill body.")!=std::string::npos&&combined.find("Primary nested guidance while skill delivery is pending.")!=std::string::npos,"The next provider request must retain both the selected skill and explicitly discovered nested guidance");
     rejects<std::invalid_argument>([&]{host->invoke(call("extra-list-field",primary_id,"list_skills",{{"ignored",true}}));});rejects<ToolAccessDenied>([&]{host->invoke(call("attached-skill",attached_id,"list_skills",{{"folder_id",attached_id}}));});
     auto denied_owner=owner;denied_owner.inherited_permission_layers={{{"list_skills","*","deny"}}};denied_owner.permission_rules={{"list_skills","*","allow"}};auto denied=make_agent_guidance_tool_host(store,denied_owner);rejects<AgentPermissionDenied>([&]{denied->invoke(call("inherited-denial",primary_id,"list_skills",Json::object()));});
+    auto denied_read_owner=owner;
+    denied_read_owner.inherited_permission_layers={{{"read_repository_instructions","*","deny"}}};
+    auto denied_read=make_agent_guidance_tool_host(store,denied_read_owner);
+    const auto before_denial=guidance_dispatches;
+    rejects<AgentPermissionDenied>([&]{denied_read->invoke(unknown);});
+    rejects<AgentPermissionDenied>([&]{denied_read->invoke(call("denied-rooted",primary_id,"read_repository_instructions",{{"directory","D:/outside/workspace"}}));});
+    need(guidance_dispatches==before_denial,"Permission denials must precede workspace guidance correction");
     auto hidden_owner=owner;hidden_owner.offered_tool=[](const std::string&){return false;};auto hidden=make_agent_guidance_tool_host(store,hidden_owner);rejects<ToolAccessDenied>([&]{hidden->invoke(call("not-offered",primary_id,"list_skills",Json::object()));});
     std::stop_source stopped;stopped.request_stop();rejects<ToolCancelled>([&]{host->invoke(call("cancelled-guidance",primary_id,"list_skills",Json::object()),stopped.get_token());});auto expired_owner=owner;expired_owner.deadline=std::chrono::steady_clock::now()-1ms;auto expired=make_agent_guidance_tool_host(store,expired_owner);rejects<ToolCancelled>([&]{expired->invoke(call("expired-guidance",primary_id,"list_skills",Json::object()));});
     need(store.operations("guidance-run").get().empty(),"Guidance discovery and rejected requests must not manufacture effect proposals");store.transition("guidance-run",RunState::running,RunState::completed).get();rejects<ToolAccessDenied>([&]{host->invoke(call("retired-guidance",primary_id,"list_skills",Json::object()));});

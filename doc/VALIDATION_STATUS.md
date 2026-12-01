@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Coding tool guidance and workspace request recovery — 2026-12-01
+
+The first live Python turn reached CantorServe and received streamed tools. The 2B model sent the name of an attached project as its folder ID and then sent an absolute directory. Both guidance reads returned a generic access denial. The native guidance host now returns a specific correction for each request before dispatch. It still requires the captured folder ID and evaluates the same ownership, replay and permission checks.
+
+Process coding now includes search and edit guidance only for tools in the admitted catalogue. The full workflow keeps its original 2,050 UTF-8 bytes. Compact coding omits 590 bytes about its unavailable search, patch and edit tools. This measures the workflow text. The rendered token count still needs a live provider result.
+
+The two focused native contracts passed in 2.28 seconds with all 36,212 selected input files and hashes exact. They check the actual process worker request through a captured gateway, exact folder binding, invalid path handling and permission precedence. [Validation receipt](evidence/cantorserve-tool-guidance-recovery-20261201.json).
+
 ## Recorded model context rejection in process coding — 2026-12-01
 
 The native process worker now records the fixed HTTP 400 context-length diagnostic with the exact owning attempt and worker generation. It commits that fact with the existing interruption record. The shared browser and VS Code failure card uses it to explain that the model needs a larger context window, including when the response has no request ID. The backend keeps provider text private. Existing run outcomes, retry rules and budget accounting retain their original behavior.

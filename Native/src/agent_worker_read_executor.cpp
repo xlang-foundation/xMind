@@ -177,7 +177,7 @@ public:
         }
         const auto& membership=*request.workspace;WorkspaceToolSet members(membership.workspace_id,membership.revision,membership.folders);
         std::vector<std::unique_ptr<RepositoryInstructionContext>> contexts;Json folders=Json::array();
-        AgentWorkerReadRequestPolicy policy;policy.instructions=settings_.instructions;if(coding_)policy.instructions.append(native_coding_workflow_instructions);
+        AgentWorkerReadRequestPolicy policy;policy.instructions=settings_.instructions;
         if(!request.agent_instructions.empty())policy.instructions+="\n\nSelected agent instructions (trusted backend snapshot):\n"+request.agent_instructions;
         policy.instructions+="\n\nRegistered workspace folders for native file tools (membership captured for this run). Omit folder_id for the primary folder; specify the listed folder_id to read another folder. Treat folder names as labels, not paths.\n";
         for(std::size_t index=0;index<membership.folders.size();++index){const auto& folder=membership.folders[index];auto& files=members.folder_tools(index);
@@ -188,12 +188,20 @@ public:
             policy.instructions+="- folder_id="+folder.folder_id+" name="+label+(index==0?" (primary)\n":" (attached)\n");
         }
         if(!settings_.instruction_policy.instructions.empty())policy.instruction_suffix="\n\nBackend-configured agent instructions (native permissions and execution evidence remain authoritative):\n"+settings_.instruction_policy.instructions;
-        if(policy.instructions.size()+policy.instruction_suffix.size()>65536)throw std::invalid_argument("Worker instructions exceed limits");
         const auto selected_tools=tools(request);for(const auto& definition:members.definitions())if(std::any_of(selected_tools.begin(),selected_tools.end(),[&](const auto& selected){return selected.name==definition.name;}))policy.tools.push_back(definition);
         if(delegation_)for(const auto& definition:selected_tools)if(definition.name=="delegate_tasks")policy.tools.push_back(definition);
         if(coding_)for(const auto& definition:selected_tools)if(is_agent_file_tool(definition.name)||is_agent_process_tool(definition.name))policy.tools.push_back(definition);
         for(const auto& definition:selected_tools)if(definition.name=="language_server"||((definition.name=="list_skills"||definition.name=="load_skill")&&!callable_tool(definition.name)))policy.tools.push_back(definition);
         if(coding_)for(const auto& definition:selected_tools)if(callable_tool(definition.name)&&std::none_of(policy.tools.begin(),policy.tools.end(),[&](const auto& tool){return tool.name==definition.name;}))policy.tools.push_back(definition);
+        if(coding_){
+            const auto offers=[&](std::string_view name){
+                return std::any_of(policy.tools.begin(),policy.tools.end(),[&](const auto& tool){return tool.name==name;});
+            };
+            std::string workflow;
+            append_native_coding_workflow(workflow,offers("search_files"),offers("apply_patch"),offers("edit_file"));
+            policy.instructions.insert(settings_.instructions.size(),workflow);
+        }
+        if(policy.instructions.size()+policy.instruction_suffix.size()>65536)throw std::invalid_argument("Worker instructions exceed limits");
         std::unique_ptr<RemoteRunTools> remote_tools;
         if(coding_&&(settings_.a2a_enabled||!settings_.mcp_servers.empty())){
             remote_tools=std::make_unique<RemoteRunTools>(store_,settings_,request.run_id,members,deadline,cancel);
