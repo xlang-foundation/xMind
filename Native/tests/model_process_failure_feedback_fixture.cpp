@@ -19,6 +19,114 @@ using namespace agentflow;
 using Json=nlohmann::json;
 namespace {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+void compact_process_history_contract(){
+    const auto capture=[](const std::string& data){
+        return Json{{"data",data},{"encoding","utf-8"},{"byte_count",data.size()},{"retained_bytes",data.size()},{"truncated",false}};
+    };
+    const auto append_process=[&](ModelRequest& request,const std::string& id,const std::string& stdout_text){
+        const auto operation="operation-"+id;
+        const auto output=Json{
+            {"profile_id","xlang3"},{"exit_code",2},{"termination","exited"},{"process_tree_retired",true},
+            {"operation_id",operation},{"job_id",operation},
+            {"output_artifact",{{"operation_id",operation},{"state","complete"},{"stdout_bytes",stdout_text.size()}}},
+            {"stdout",capture(stdout_text)},{"stderr",capture("compiler error\n")}
+        };
+        request.messages.push_back({MessageRole::assistant,"",{{id,"run_process",R"({"profile":"xlang3","arguments":["-m","unittest"]})"}}});
+        request.messages.push_back({MessageRole::tool,output.dump(),{},id});
+        return request.messages.size()-1;
+    };
+    const auto unchanged=[](ModelRequest request,const char* message,bool compact=true,std::vector<std::size_t>* protected_indices=nullptr){
+        const auto before=encode_agent_model_request(request);
+        require(!bound_historical_file_reads(request,protected_indices,nullptr,compact)&&encode_agent_model_request(request)==before,message);
+    };
+
+    ModelRequest short_log;
+    short_log.messages.push_back({MessageRole::user,"Verify the build."});
+    const auto result_index=append_process(short_log,"short-run","one test ran\n");
+    unchanged(short_log,"Compact mode must preserve the exact short process receipt");
+    auto no_savings=short_log;
+    auto receipt=Json::parse(no_savings.messages[result_index].content);
+    receipt["stdout"]=capture(std::string(257,'x'));
+    receipt["output_artifact"]["stdout_bytes"]=257;
+    no_savings.messages[result_index].content=receipt.dump();
+    unchanged(no_savings,"Compact mode must preserve a process receipt when excerpt metadata would make it larger");
+
+    const std::string log="first compiler diagnostic \xe4\xb8\xad\n"+std::string(900,'x')+"\nlast compiler diagnostic \xe9\x9b\xaa\n";
+    ModelRequest ordinary;
+    ordinary.messages.push_back({MessageRole::user,"Verify the build."});
+    const auto ordinary_index=append_process(ordinary,"ordinary-run",log);
+    unchanged(ordinary,"An ordinary request must preserve an exact roughly 1 KiB process receipt",false);
+
+    auto background=ordinary;
+    background.messages[ordinary_index-1].tool_calls[0].arguments_json=R"({"profile":"xlang3","arguments":["-m","unittest"],"background":true})";
+    unchanged(background,"Compact mode must leave a background process receipt exact");
+    auto hex=ordinary;
+    auto hex_receipt=Json::parse(hex.messages[ordinary_index].content);
+    hex_receipt["stdout"]={{"data",std::string(2000,'a')},{"encoding","hex"},{"byte_count",1000},{"retained_bytes",1000},{"truncated",false}};
+    hex_receipt["output_artifact"]["stdout_bytes"]=1000;
+    hex.messages[ordinary_index].content=hex_receipt.dump();
+    unchanged(hex,"Compact mode must leave a hexadecimal process receipt exact");
+    std::vector<std::size_t> protected_indices{ordinary_index};
+    unchanged(ordinary,"Compact mode must leave a protected process receipt exact",true,&protected_indices);
+
+    ModelRequest original;
+    original.messages.push_back({MessageRole::user,"Verify the earlier build."});
+    const auto older_first=append_process(original,"older-first",log);
+    const auto older_latest=append_process(original,"older-latest",log);
+    original.messages.push_back({MessageRole::user,"Verify the current build."});
+    const auto active_first=append_process(original,"active-first",log);
+    const auto active_middle=append_process(original,"active-middle",log);
+    const auto active_latest=append_process(original,"active-latest",log);
+    const auto original_wire=encode_agent_model_request(original);
+    auto compact=original;
+    require(bound_historical_file_reads(compact,nullptr,nullptr,true)&&encode_agent_model_request(compact).size()<original_wire.size(),
+        "Compact process history must reduce the encoded request");
+    const auto escaped_text_bytes=[](const Json& text){
+        const auto quoted=text.dump();
+        return Json(quoted.substr(1,quoted.size()-2)).dump().size()-2;
+    };
+    require(compact.messages.size()==original.messages.size(),"Compact process excerpts must retain complete tool pairs");
+    auto restored=compact;
+    const auto check_receipt=[&](std::size_t index){
+        const auto raw=Json::parse(original.messages[index].content);
+        auto value=Json::parse(compact.messages[index].content);
+        require(value.at("historical_process_excerpt")==true,"Compact excerpts must identify omitted process log content");
+        value.erase("historical_process_excerpt");
+        std::size_t bytes=0;
+        for(const auto* channel:{"stdout","stderr"}){
+            auto& stream=value.at(channel);
+            bytes+=escaped_text_bytes(stream.at("data"));
+            if(!stream.contains("historical_excerpt"))continue;
+            const auto data=raw.at(channel).at("data").get<std::string>();
+            const auto prefix=stream.at("data").get<std::string>(),suffix=stream.at("tail_data").get<std::string>();
+            require(stream.at("historical_excerpt")==true&&data.starts_with(prefix)&&data.ends_with(suffix)&&
+                stream.at("original_data_bytes")==data.size()&&stream.at("omitted_data_bytes")==data.size()-prefix.size()-suffix.size(),
+                "Compact excerpts must retain exact prefix and suffix text with actual omission accounting");
+            bytes+=escaped_text_bytes(stream.at("tail_data"));
+            stream["data"]=data;
+            stream.erase("historical_excerpt");
+            stream.erase("tail_data");
+            stream.erase("original_data_bytes");
+            stream.erase("omitted_data_bytes");
+        }
+        require(value==raw&&bytes<=256,"Compact results must preserve counts, status and provenance within 256 escaped log bytes");
+        restored.messages[index].content=original.messages[index].content;
+        return bytes;
+    };
+    const auto old_latest_bytes=check_receipt(older_latest),old_first_bytes=check_receipt(older_first);
+    const auto active_latest_bytes=check_receipt(active_latest),active_middle_bytes=check_receipt(active_middle),active_first_bytes=check_receipt(active_first);
+    require(old_latest_bytes>0&&old_first_bytes==0&&old_latest_bytes+old_first_bytes<=128,
+        "Earlier-turn logs must share 128 escaped bytes, newest first");
+    require(active_latest_bytes>0&&active_middle_bytes>0&&active_first_bytes==0&&active_latest_bytes+active_middle_bytes+active_first_bytes<=512,
+        "Active-turn logs must share 512 escaped bytes, newest first");
+    const auto latest=Json::parse(compact.messages[active_latest].content);
+    require(latest.at("stderr").at("data")=="compiler error\n"&&
+        latest.at("stdout").at("data").get<std::string>().starts_with("first compiler diagnostic \xe4\xb8\xad\n")&&
+        latest.at("stdout").at("tail_data").get<std::string>().ends_with("last compiler diagnostic \xe9\x9b\xaa\n"),
+        "Compact receipts must preserve the short error and UTF-8 diagnostic boundaries");
+    require(encode_agent_model_request(restored)==original_wire&&encode_agent_model_request(original)==original_wire,
+        "Compact process history must preserve prompts, tool correlation and the unprojected request");
+}
 }
 void check_sealed_coding_catalogue(PersistenceService& store,const std::string& run_id,
                                    const std::string& workspace_root,const ProcessProfile& profile){
@@ -35,6 +143,7 @@ void check_sealed_coding_catalogue(PersistenceService& store,const std::string& 
 }
 
 void contract(){
+    compact_process_history_contract();
     const auto captured=[](const std::string& text){
         return Json{{"data",text},{"encoding","utf-8"},{"byte_count",text.size()},{"retained_bytes",text.size()}};
     };

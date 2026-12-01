@@ -118,8 +118,14 @@ let unittestRequests=0,deliveredUnittest;
 const compactAgentId='fixture.compact',compactTools=['edit_file','read_file','run_process'];
 const compactWorkdir='compact-exercise',compactFile=compactWorkdir+'/arithmetic.py';
 const compactSourcePath=join(workspace,compactFile),compactTestPath=join(workspace,compactWorkdir,'arithmetic_test.py');
+const compactLogText=[
+ 'compact log start',
+ ...Array.from({length:17},(_,index)=>`case ${String(index+1).padStart(2,'0')}\t雪 C:\\fixture\\arithmetic.py \x1b[32mOK\x1b[0m`),
+ 'compact log end'
+].join('\n');
 const compactSourceLines=[
  ...Array.from({length:24},(_,index)=>`# Arithmetic fixture line ${index+1} stays unchanged during this scoped repair.`),
+ `print(${JSON.stringify(compactLogText).replaceAll('\\u001b','\\x1b')})`,
  '',
  'def add(left, right):',
  '    return left - right',
@@ -129,13 +135,15 @@ const compactBefore=compactSourceLines.join('\n');
 const compactAfter=compactBefore.replace('return left - right','return left + right');
 const compactLine=compactSourceLines.indexOf('    return left - right')+1;
 const compactEditArgs={path:compactFile,observed_lines:{start:compactLine,end:compactLine},new_text:'    return left + right\n'};
-const compactProcessArgs={profile:'xlang3',arguments:unittestArguments,workdir:compactWorkdir};
+// Keep the two-case unittest summary short enough to leave room for stderr and stdout together.
+const compactProcessArgs={profile:'xlang3',arguments:unittestArguments.slice(0,-1),workdir:compactWorkdir};
 const compactEditPrompt='Read compact-exercise/arithmetic.py and repair add with one approved native edit.';
 const compactCheckPrompt='Run both original arithmetic unittests from compact-exercise and report the observed result.';
 const compactReadId='compact-native-read',compactEditId='compact-native-edit',compactProcessId='compact-native-unittest';
 const compactEditFinal='The native arithmetic edit was applied.',compactCheckFinal='Both original arithmetic unittests passed.';
 const compactWireDigests=[];
 let compactReadResult,compactEditResult,compactProcessResult;
+const escapedStreamBytes=text=>Buffer.byteLength(JSON.stringify(JSON.stringify(text).slice(1,-1)).slice(1,-1));
 assert(Buffer.byteLength(compactBefore)>1024);
 await mkdir(join(workspace,compactWorkdir));
 await writeFile(compactSourcePath,compactBefore);
@@ -229,9 +237,15 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    assert.equal(outcome.profile_id,'xlang3');
    assert.equal(outcome.exit_code,0);
    assert.equal(outcome.termination,'exited');
-   const output=outcome.stdout.data+'\n'+outcome.stderr.data;
-   assert.match(output,/\bRan 2 tests\b/);
-   assert.match(output,/^OK\r?$/m);
+   assert.equal(outcome.historical_process_excerpt,true);
+   assert.equal(outcome.stdout.historical_excerpt,true);
+   assert(outcome.stdout.data.length&&outcome.stdout.tail_data.length,'Keep both ends of the stdout excerpt');
+   assert(outcome.stdout.original_data_bytes>=800&&outcome.stdout.omitted_data_bytes>0);
+   assert.match(outcome.stderr.data,/\bRan 2 tests\b/);
+   assert.match(outcome.stderr.data,/^OK\r?$/m);
+   const wireBytes=[outcome.stderr,outcome.stdout].reduce((total,stream)=>total+
+    escapedStreamBytes(stream.data)+escapedStreamBytes(stream.tail_data??''),0);
+   assert(wireBytes<=256,'The two streams must share the 256-byte nested JSON budget');
    send(response,'compact-native-unittest-final',body.model,{role:'assistant',content:compactCheckFinal},'stop');
   }
   return;
@@ -1118,6 +1132,7 @@ try{
  assert.deepEqual(unittestOperations.map(({id,tool,state})=>[id,tool,state]),[[unittestApproval,'run_process','succeeded']]);
  const unittestOutcome=JSON.parse(unittestOperations[0].result_json);
  assert.deepEqual(unittestOutcome,JSON.parse(deliveredUnittest));
+ assert(!Object.hasOwn(unittestOutcome,'historical_process_excerpt'));
  assert.equal(unittestOutcome.operation_id,unittestApproval);
  assert.deepEqual((await readdir(unittestPath)).sort(),Object.keys(unittestFiles).sort());
  for(const [name,content] of Object.entries(unittestFiles))assert.equal(await readFile(join(unittestPath,name),'utf8'),content);
@@ -1254,10 +1269,24 @@ try{
   assert.equal(compactWireDigests.length,4);
   assert.equal(plan.profile_id,'xlang3');
   assert.equal(plan.workdir,compactWorkdir);
-  assert.deepEqual(plan.arguments,['-B',...unittestArguments]);
+  assert.deepEqual(plan.arguments,['-B',...compactProcessArgs.arguments]);
  });
  assert.equal(compactWireDigests.length,5);
- assert.deepEqual(JSON.parse(compactCheck.operation.result_json),JSON.parse(compactProcessResult));
+ const exactProcessResult=compactCheck.operation.result_json;
+ const {stdout:exactStdout,stderr:exactStderr,...exactProcessMetadata}=JSON.parse(exactProcessResult);
+ const {stdout:wireStdout,stderr:wireStderr,historical_process_excerpt:processExcerpt,...wireProcessMetadata}=JSON.parse(compactProcessResult);
+ assert.equal(processExcerpt,true);
+ assert.deepEqual(wireProcessMetadata,exactProcessMetadata,'A model-only excerpt must retain all operation metadata');
+ assert.equal(exactStdout.encoding,'utf-8');
+ assert.equal(exactStdout.data.replaceAll('\r\n','\n'),compactLogText+'\n');
+ assert.deepEqual(wireStderr,exactStderr,'The complete short stderr test summary must take priority');
+ for(const key of ['encoding','byte_count','retained_bytes'])assert.equal(wireStdout[key],exactStdout[key]);
+ assert(exactStdout.data.startsWith(wireStdout.data)&&exactStdout.data.endsWith(wireStdout.tail_data));
+ assert.equal(wireStdout.original_data_bytes,Buffer.byteLength(exactStdout.data));
+ assert.equal(wireStdout.omitted_data_bytes,wireStdout.original_data_bytes-Buffer.byteLength(wireStdout.data)-Buffer.byteLength(wireStdout.tail_data));
+ assert(!Object.hasOwn(wireStdout,'original_data_sha256'));
+ assert(Buffer.byteLength(JSON.stringify(compactProcessResult))<Buffer.byteLength(JSON.stringify(exactProcessResult)),
+  'The excerpt must reduce the escaped model wire content');
  const compactDispatches=[...compactEdit.events,...compactCheck.events].filter(event=>event.kind==='worker.model.dispatching');
  assert.deepEqual(compactDispatches.map(event=>event.data.request_binding),compactWireDigests);
  const compactExcerpts=compactCheck.events.filter(event=>event.kind==='agent.read_history_excerpted');
@@ -1266,12 +1295,12 @@ try{
  const compactHistory=await managedClient.history(compactSession.id);
  assert.deepEqual(compactHistory.slice(0,historyBeforeCheck.length),historyBeforeCheck);
  assert.deepEqual(compactHistory.slice(historyBeforeCheck.length).map(message=>message.role),['user','assistant','tool','assistant']);
- assert.equal(compactHistory.at(-2).data.content,compactProcessResult);
+ assert.equal(compactHistory.at(-2).data.content,exactProcessResult,'The journal keeps the complete process outcome');
  assert.equal(compactHistory.at(-1).data.content,compactCheckFinal);
  assert.deepEqual(await managedClient.operations(compactEdit.run,compactSession.id),[compactEdit.operation]);
  assert.equal(await readFile(compactSourcePath,'utf8'),compactAfter);
  assert.equal(await readFile(compactTestPath,'utf8'),unittestFiles['arithmetic_test.py']);
- console.log('Compact native REST verified one approved line edit, two original xlang3 tests, and exact saved history across both turns.');
+ console.log('Compact native REST verified one approved line edit, two original xlang3 tests, a bounded wire log and exact saved history.');
 
 }finally{
   await stopCodingServer();

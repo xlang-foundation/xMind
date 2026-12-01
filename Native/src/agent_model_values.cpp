@@ -269,23 +269,49 @@ std::string utf8_tail(const std::string& text,std::size_t bytes){
     auto begin=text.size()-std::min(bytes,text.size());while(begin<text.size()&&(static_cast<unsigned char>(text[begin])&0xc0)==0x80)++begin;return text.substr(begin);
 }
 std::size_t encoded_text_bytes(const std::string& text){return Json(text).dump().size()-2;}
-std::pair<bool,std::size_t> bound_process_stream(Json& stream,std::size_t allowance){
-    if(!stream.is_object()||!stream.contains("data")||!stream["data"].is_string())return {false,0};
+bool matches_native_foreground_process(const Json& arguments,const Json& result){
+    return arguments.is_object()&&arguments.contains("profile")&&arguments["profile"].is_string()&&arguments["profile"]!=""&&
+        (!arguments.contains("background")||arguments["background"]==false)&&
+        (!arguments.contains("persistent")||arguments["persistent"]==false)&&
+        result.is_object()&&!result.contains("error")&&result.contains("exit_code")&&result["exit_code"].is_number_integer()&&
+        result.contains("termination")&&result["termination"]=="exited"&&
+        result.contains("process_tree_retired")&&result["process_tree_retired"]==true&&
+        result.contains("profile_id")&&result["profile_id"]==arguments["profile"]&&
+        result.contains("operation_id")&&result["operation_id"].is_string()&&result["operation_id"]!=""&&
+        result.contains("job_id")&&result["job_id"]==result["operation_id"]&&
+        result.contains("output_artifact")&&result["output_artifact"].is_object()&&
+        result["output_artifact"].contains("operation_id")&&result["output_artifact"]["operation_id"]==result["operation_id"]&&
+        result.contains("stdout")&&result["stdout"].is_object()&&result.contains("stderr")&&result["stderr"].is_object();
+}
+bool utf8_process_capture(const Json& stream){
+    return stream.contains("encoding")&&stream["encoding"]=="utf-8"&&stream.contains("data")&&stream["data"].is_string()&&
+        !stream.contains("historical_excerpt");
+}
+struct ProcessStreamBound {bool clipped;std::size_t retained,original;};
+ProcessStreamBound bound_process_stream(Json& stream,std::size_t allowance,bool compact){
+    if(!stream.is_object()||!stream.contains("data")||!stream["data"].is_string())return {false,0,0};
     const auto data=stream["data"].get<std::string>();const bool previous=stream.contains("historical_excerpt")&&stream["historical_excerpt"]==true&&stream.contains("tail_data")&&stream["tail_data"].is_string();
     const auto tail=previous?stream["tail_data"].get<std::string>():std::string{};
-    const auto current=encoded_text_bytes(data)+encoded_text_bytes(tail);if(current<=allowance)return {false,current};
+    const auto cost=[compact](const std::string& text){
+        const auto inner=Json(text).dump();
+        return compact?encoded_text_bytes(inner.substr(1,inner.size()-2)):inner.size()-2;
+    };
+    const auto current=cost(data)+cost(tail);if(current<=allowance)return {false,current,current};
     const auto pieces=[&](std::size_t bytes){auto head=utf8_head(data,bytes/2);auto end=utf8_tail(previous?tail:data,bytes-head.size());return std::pair{std::move(head),std::move(end)};};
-    std::size_t lower=0,upper=std::min(allowance,data.size()+tail.size());std::pair<std::string,std::string> kept;
+    std::size_t lower=0,upper=std::min(allowance,data.size()+tail.size());
     // Charge JSON-escaped bytes: terminal controls can otherwise expand a
-    // short source log beyond the actual model payload allowance.
-    while(lower<upper){const auto candidate=lower+(upper-lower+1)/2;auto value=pieces(candidate);if(encoded_text_bytes(value.first)+encoded_text_bytes(value.second)<=allowance){lower=candidate;kept=std::move(value);}else upper=candidate-1;}
-    if(lower==0)kept={};else kept=pieces(lower);
+    // short source log. Compact chat also charges escaping of the result string.
+    while(lower<upper){const auto candidate=lower+(upper-lower+1)/2;const auto value=pieces(candidate);if(cost(value.first)+cost(value.second)<=allowance)lower=candidate;else upper=candidate-1;}
+    auto kept=pieces(lower);
     const auto original_bytes=previous?stream.at("original_data_bytes").get<std::size_t>():data.size();
-    const auto original_hash=previous?stream.at("original_data_sha256").get<std::string>():context_digest(data);
-    const auto retained=kept.first.size()+kept.second.size(),used=encoded_text_bytes(kept.first)+encoded_text_bytes(kept.second);
+    const auto retained=kept.first.size()+kept.second.size(),used=cost(kept.first)+cost(kept.second);
+    if(!compact){
+        stream["original_data_sha256"]=previous?stream.at("original_data_sha256").get<std::string>():context_digest(data);
+        stream["excerpt_retained_bytes"]=retained;
+    }
     stream["data"]=std::move(kept.first);stream["tail_data"]=std::move(kept.second);stream["historical_excerpt"]=true;
-    stream["original_data_bytes"]=original_bytes;stream["original_data_sha256"]=original_hash;stream["excerpt_retained_bytes"]=retained;stream["omitted_data_bytes"]=original_bytes-retained;
-    return {true,used};
+    stream["original_data_bytes"]=original_bytes;stream["omitted_data_bytes"]=original_bytes-retained;
+    return {true,used,current};
 }
 }
 ModelMessage model_message_from_history(const Message& stored) {
@@ -309,11 +335,11 @@ ModelMessage model_message_from_history(const Message& stored) {
     return result;
 }
 bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>* protected_indices,
-                                  RepeatedFileReadProjection* repeated_reads,bool compact_inspections){
+                                  RepeatedFileReadProjection* repeated_reads,bool compact_history){
     if(repeated_reads)*repeated_reads={};
     if(request.canonical_window)return false;
     std::size_t latest_user=0;for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
-    bool changed=reference_previous_inspections(request,latest_user,protected_indices,compact_inspections?1024:32*1024);
+    bool changed=reference_previous_inspections(request,latest_user,protected_indices,compact_history?1024:32*1024);
     if(changed)for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     if(reference_repeated_denied_commands(request,latest_user,protected_indices)){
         changed=true;
@@ -330,19 +356,37 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
     if(repeated_reads)*repeated_reads=repeated;
-    std::map<std::string,std::string> pending;
+    const auto protected_message=[&](std::size_t index){
+        return protected_indices&&std::find(protected_indices->begin(),protected_indices->end(),index)!=protected_indices->end();
+    };
+    struct PendingCall {const ModelToolCall* call;std::size_t assistant;};
+    std::map<std::string,PendingCall> pending;
     struct Listing {std::size_t index;Json value;const char* field;};
     std::vector<Listing> listings;
     std::vector<std::pair<std::size_t,Json>> reads,processes;
     for(std::size_t index=0;index<request.messages.size();++index){
         const auto& message=request.messages[index];
-        if(message.role==MessageRole::assistant)for(const auto& call:message.tool_calls)pending[call.id]=call.name;
+        if(message.role==MessageRole::assistant)for(const auto& call:message.tool_calls)pending[call.id]={&call,index};
         if(message.role!=MessageRole::tool||message.provider_items_json!="[]")continue;
         const auto found=pending.find(message.tool_call_id);if(found==pending.end())continue;
-        const bool file=found->second=="read_file",process=found->second=="run_process"||found->second=="wait_process"||found->second=="stop_process";const auto* listing_field=found->second=="list_files"||found->second=="find_files"?"entries":found->second=="search_files"?"matches":found->second=="glob_files"?"paths":nullptr;pending.erase(found);if(!file&&!process&&!listing_field)continue;
+        const auto [call,assistant_index]=found->second;pending.erase(found);
+        const auto& name=call->name;
+        const bool file=name=="read_file",process=name=="run_process"||name=="wait_process"||name=="stop_process";
+        const auto* listing_field=name=="list_files"||name=="find_files"?"entries":name=="search_files"?"matches":name=="glob_files"?"paths":nullptr;
+        if(!file&&!process&&!listing_field)continue;
         auto value=Json::parse(message.content,nullptr,false);
         if(listing_field){if(value.is_object()&&!value.contains("error")&&value.contains(listing_field)&&value[listing_field].is_array())listings.push_back({index,std::move(value),listing_field});continue;}
-        if(process){if(value.is_object()&&!value.contains("error")&&(value.contains("stdout")||value.contains("stderr")))processes.emplace_back(index,std::move(value));continue;}
+        if(process){
+            if(!value.is_object()||value.contains("error")||(!value.contains("stdout")&&!value.contains("stderr")))continue;
+            const auto& assistant=request.messages[assistant_index];
+            if(compact_history&&(name!="run_process"||
+               protected_message(index)||protected_message(assistant_index)||
+               !message.refusal.empty()||!message.tool_calls.empty()||!assistant.refusal.empty()||assistant.provider_items_json!="[]"||
+               !matches_native_foreground_process(Json::parse(call->arguments_json,nullptr,false),value)||
+               !utf8_process_capture(value["stdout"])||!utf8_process_capture(value["stderr"])))continue;
+            processes.emplace_back(index,std::move(value));
+            continue;
+        }
         if(!value.is_object()||value.contains("error")||!value.contains("path")||!value["path"].is_string()||!value.contains("content")||!value["content"].is_string())continue;
         reads.emplace_back(index,std::move(value));
     }
@@ -386,17 +430,33 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         value["guidance"]="Model-only prefix of a stored directory/search observation, not complete coverage or a fresh query. Original counts, source limits and records remain stored; original_truncated describes the source result. Complete rows share 4 KiB for earlier turns and 16 KiB for the active turn, newest first, up to 8 KiB per result, charged as JSON-escaped row bytes. Narrow search_files by path/include/limit or use a focused read_file page for omitted source; do not repeat an identical broad listing.";
         message.content=value.dump();changed=true;
     }
-    std::size_t prior_process_remaining=4096,current_process_remaining=16*1024;
+    // Small windows prefer exit status and a short diagnostic. Cap the variable
+    // log text, and retain exact small receipts when metadata would cost more.
+    std::size_t prior_process_remaining=compact_history?128:4096;
+    std::size_t current_process_remaining=compact_history?512:16*1024;
+    const std::size_t per_process=compact_history?256:8192;
     for(auto entry=processes.rbegin();entry!=processes.rend();++entry){
         auto& message=request.messages[entry->first];auto& value=entry->second;auto& remaining=entry->first<latest_user?prior_process_remaining:current_process_remaining;
-        auto allowance=std::min(remaining,std::size_t{8192});bool excerpted=false;
+        const auto initial_allowance=std::min(remaining,per_process);
+        auto allowance=initial_allowance;std::size_t original_cost=0;bool excerpted=false;
         // Keep short compiler errors before allocating the rest to stdout.
-        for(const auto* stream:{"stderr","stdout"})if(value.contains(stream)){const auto [bounded,used]=bound_process_stream(value[stream],allowance);allowance-=used;remaining-=used;excerpted|=bounded;}
-        if(!excerpted)continue;
-        if(!value.contains("historical_process_excerpt")||value["historical_process_excerpt"]!=true)value["original_observation_sha256"]=context_digest(message.content);
+        for(const auto* stream:{"stderr","stdout"})if(value.contains(stream)){
+            const auto bound=bound_process_stream(value[stream],allowance,compact_history);
+            allowance-=bound.retained;original_cost+=bound.original;excerpted|=bound.clipped;
+        }
+        if(!excerpted){remaining-=initial_allowance-allowance;continue;}
+        if(!compact_history){
+            if(!value.contains("historical_process_excerpt")||value["historical_process_excerpt"]!=true)value["original_observation_sha256"]=context_digest(message.content);
+            value["guidance"]="Model-only excerpts of captured command logs. data is the captured prefix; tail_data is the captured suffix, with omitted_data_bytes between them. Capture counts, exit status, ownership and original operation output remain unchanged. Use a narrowed diagnostic if the omitted middle is needed; do not repeat an identical command merely to repeat its result.";
+        }
         value["historical_process_excerpt"]=true;
-        value["guidance"]="Model-only excerpts of captured command logs. data is the captured prefix; tail_data is the captured suffix, with omitted_data_bytes between them. Capture counts, exit status, ownership and original operation output remain unchanged. Use a narrowed diagnostic if the omitted middle is needed; do not repeat an identical command merely to repeat its result.";
-        message.content=value.dump();changed=true;
+        auto projected=value.dump();
+        if(compact_history&&encoded_text_bytes(projected)>=encoded_text_bytes(message.content)){
+            remaining-=std::min(remaining,original_cost);
+            continue;
+        }
+        remaining-=initial_allowance-allowance;
+        message.content=std::move(projected);changed=true;
     }
     if(repeated.feedback_observations){
         // Attach guidance to the result the model just received, after applying
@@ -500,19 +560,7 @@ bool add_native_process_failure_feedback(ModelRequest& request,const std::vector
 
         const auto arguments=Json::parse(call->arguments_json,nullptr,false);
         auto result=Json::parse(message.content,nullptr,false);
-        if(!arguments.is_object()||!arguments.contains("profile")||!arguments["profile"].is_string()||
-           arguments["profile"]==""||(arguments.contains("background")&&arguments["background"]!=false)||
-           (arguments.contains("persistent")&&arguments["persistent"]!=false)||
-           !result.is_object()||result.contains("error")||result.contains("native_process_feedback")||
-           !result.contains("exit_code")||!result["exit_code"].is_number_integer()||result["exit_code"]==0||
-           !result.contains("termination")||result["termination"]!="exited"||
-           !result.contains("process_tree_retired")||result["process_tree_retired"]!=true||
-           !result.contains("profile_id")||result["profile_id"]!=arguments["profile"]||
-           !result.contains("operation_id")||!result["operation_id"].is_string()||result["operation_id"]==""||
-           !result.contains("job_id")||result["job_id"]!=result["operation_id"]||
-           !result.contains("output_artifact")||!result["output_artifact"].is_object()||
-           !result["output_artifact"].contains("operation_id")||result["output_artifact"]["operation_id"]!=result["operation_id"]||
-           !result.contains("stdout")||!result["stdout"].is_object()||!result.contains("stderr")||!result["stderr"].is_object())
+        if(!matches_native_foreground_process(arguments,result)||result.contains("native_process_feedback")||result["exit_code"]==0)
             return false;
 
         std::string guidance="The command exited with a nonzero status. Treat the check as failed. Inspect stderr and stdout, then correct the reported problem or choose a runner available in the project. Run the focused check and report its actual result.";
