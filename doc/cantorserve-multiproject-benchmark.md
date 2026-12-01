@@ -169,3 +169,11 @@ Reload restored the failed root and its selections. Loading the older page resto
 ## Recovery guidance for an invalid folder selector
 
 The native worker now distinguishes an unregistered `list_files` folder selector from a permission denial. A scripted worker received the specific correction and used the primary workspace plus the relative exercise path. Access checks and the original rejected receipt stayed intact. The same C++ browser and all five earlier runs restored after the scoped owner upgrade. [Native and scripted REST validation](evidence/cantorserve-workspace-folder-diagnostic-20261201.json).
+
+### Live C++ REST result after the folder diagnostic
+
+The same conversation continued with `qwen3.5-2b-code-32k`. CantorServe returned HTTP 200 for all 14 requests and supplied 133,564 tokens across 13 usage frames. The model issued 13 identical invalid folder selectors. Each returned the new diagnostic before filesystem dispatch. The model kept using the invalid selector and reached the 600-second deadline with zero edits, commands, or original Catch tests. The complete browser transcript matched after loading two older pages. All six C++ runs and the Vue, C++, and Python fixture inventories matched. [Live evidence](evidence/cantorserve-folder-diagnostic-live-python-baseline-20261201.json).
+
+### Original test baseline for the next Python two-turn task
+
+Both starter suites ran with xlang3. Transpose passed 0 of 12 tests. Phone Number passed 0 of 21 tests, with 13 failures and eight errors. All 126 Python fixture files retained their original baseline for these two exercises and the saved state of earlier exercises. [Grading receipts](evidence/cantorserve-folder-diagnostic-live-python-baseline-20261201.json).

@@ -1,0 +1,199 @@
+{
+  "date": "2026-12-01",
+  "nativeRevision": "d5bd3805a0ff2901a1f75bf70fa0d254b7ab18ef",
+  "cpp": {
+    "workspace": "xmind-public-polyglot-cpp-20261201",
+    "session": "f189630058644102bc7767b8841b443c",
+    "root": "3ffe62ea7d134344a1fa931f47fea233",
+    "precedingRoot": "232495a145ed4a8ead28be50f5e85180",
+    "provider": {
+      "name": "CantorServe",
+      "transport": "configured REST",
+      "model": "qwen3.5-2b-code-32k",
+      "placement": "server selects the node from the model alias",
+      "responses": [
+        {
+          "code": 200,
+          "requestId": "658338ec21394174ad1c1f8af37356a5"
+        },
+        {
+          "code": 200,
+          "requestId": "d967a0e17b4a4d028918849e94ccd6dc"
+        },
+        {
+          "code": 200,
+          "requestId": "5a74b4ecfdb84ef69843b1a820204926"
+        },
+        {
+          "code": 200,
+          "requestId": "69fd422df76843e58145c2dd936dc2d1"
+        },
+        {
+          "code": 200,
+          "requestId": "f895ee10e1fb4d42bbc1efaa3cbaa8be"
+        },
+        {
+          "code": 200,
+          "requestId": "a0fa5b079e774ccd8bab62985263f0eb"
+        },
+        {
+          "code": 200,
+          "requestId": "e9b73751b2244a7dad78a1d2202f9f91"
+        },
+        {
+          "code": 200,
+          "requestId": "43000c7b6dbf49e3bca7b798f7c06821"
+        },
+        {
+          "code": 200,
+          "requestId": "26f90b528f3d4138aac09559b9461998"
+        },
+        {
+          "code": 200,
+          "requestId": "e5a2e38154db478a8f5bc816329cb212"
+        },
+        {
+          "code": 200,
+          "requestId": "655ba113f5fb49e0b7b2984e30788e47"
+        },
+        {
+          "code": 200,
+          "requestId": "4a1e9303cf80476b9ca5df5c40cf6262"
+        },
+        {
+          "code": 200,
+          "requestId": "75a94a7d197542a9acb9b29333074bab"
+        },
+        {
+          "code": 200,
+          "requestId": "364d4332c5f346a0a181208c2022d809"
+        }
+      ],
+      "firstBodyFrames": 14,
+      "usage": {
+        "frames": 13,
+        "input": 133044,
+        "output": 520,
+        "total": 133564
+      }
+    },
+    "run": {
+      "state": "failed",
+      "reason": "deadline",
+      "activeMs": 600005,
+      "diagnostics": 13,
+      "toolCall": {
+        "name": "list_files",
+        "arguments": {
+          "folder_id": "all-your-base",
+          "path": "."
+        }
+      },
+      "returnedDiagnostic": {
+        "code": "invalid_workspace_folder",
+        "message": "Use a registered workspace folder ID in folder_id, or omit folder_id to select the primary folder. Use path for a relative directory. Use path \".\" to list the selected folder root."
+      },
+      "starts": [
+        720,
+        739,
+        758,
+        777,
+        796,
+        815,
+        834,
+        853,
+        872,
+        891,
+        910,
+        929,
+        948
+      ],
+      "errors": [
+        723,
+        742,
+        761,
+        780,
+        799,
+        818,
+        837,
+        856,
+        875,
+        894,
+        913,
+        932,
+        951
+      ],
+      "allDeniedBeforeFileDispatch": true,
+      "operations": 0,
+      "originalTests": 0,
+      "workerRetired": true,
+      "exactWorkerProcessPresent": false
+    },
+    "browser": {
+      "sameTab": true,
+      "historyExact": true,
+      "olderPages": 2,
+      "historyChars": 2053,
+      "historyArticles": 96,
+      "selectionExact": true
+    },
+    "preservation": {
+      "earlierCppRootsExact": true,
+      "cppSettled": 6,
+      "otherVueRootsPreviouslyVerified": 71,
+      "replayedRoots": 0,
+      "recordsExactBeforeAndAfterReload": true,
+      "archive": ".agentflow/folder-selector-1796139369948-cpp-live-reload.json.gz",
+      "archiveSha256": "2dcc05040fc97e456a7e3074c43251b75968fb66f9c53dcc752d894b7da71aa7"
+    }
+  },
+  "python": {
+    "workspace": "xmind-polyglot-python-20261029",
+    "runtime": "xlang3",
+    "command": "-B -m unittest discover -p \"*_test.py\" -v",
+    "ordinaryBaselineOnly": true,
+    "results": [
+      {
+        "exercise": "transpose",
+        "tests": 12,
+        "passed": 0,
+        "failures": 12,
+        "errors": 0,
+        "exit": 1,
+        "log": ".agentflow/folder-selector-1796139369948-python-transpose.log",
+        "sha256": "248e373165c160461734eed8233ec4fbd55401c6ef4b02de72cbc2fdb035df41",
+        "visibleWindows": []
+      },
+      {
+        "exercise": "phone-number",
+        "tests": 21,
+        "passed": 0,
+        "failures": 13,
+        "errors": 8,
+        "exit": 1,
+        "log": ".agentflow/folder-selector-1796139369948-python-phone-number.log",
+        "sha256": "5834ae0500940f382de0ad47da90c1b28b7c9f7ee9b91f61f4ea354048c6c54d",
+        "visibleWindows": []
+      }
+    ],
+    "inputHashesExact": true
+  },
+  "fixtures": {
+    "cpp": {
+      "files": 200,
+      "expected": 200,
+      "differences": []
+    },
+    "python": {
+      "files": 126,
+      "expected": 126,
+      "differences": []
+    },
+    "vue": {
+      "files": 707,
+      "expected": 707,
+      "differences": []
+    }
+  },
+  "precedingValidation": "doc/evidence/cantorserve-workspace-folder-diagnostic-20261201.json"
+}
