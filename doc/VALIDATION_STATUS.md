@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Automatic placement request and CantorServe coordination — 2026-12-01
+
+Two additional actual C++ user turns fail before tools: qwen3.5-4b returns **501**, then qwen3.8-27b-chat-32k returns **503** in 1,452 ms (request ID 8f41c8424187402f9f3a6145bf0f31ed). The 27B request has no node constraint or manual model load. Per the user's clarified architecture, CantorServe owns finding an eligible node, loading the requested model and admitting inference. xMind requests the model through its native REST provider.
+
+The user explicitly authorized asking the existing chat **“Check Cantor nodes with model”** to fix this failure. The message was sent with the request IDs, required message/tool/streaming contract, automatic placement requirement and preservation constraints; that chat is investigating. Exact server-side causes remain unknown. There are now **7 fresh failed UI turns across Vue and C++**, 0 tools/operations, and no supplied usage; Python live execution and coding correctness across all three tracks remain pending. The prior 49 roots remain exact, the first C++ history/run entries are exact prefixes, and the profile has **21 sessions/51 settled roots**, all replay-prohibited. The 4B C++ failure reload restored exact 717-character rendered history. Prior checkpoint evidence below remains scoped to its original observations. [Follow-up receipts](evidence/cantorserve-cpp-requests-20261201.json).
+
 ## Multi-project benchmark setup and provider failures — 2026-12-01
 
 The actual browser backend now runs Native1fe0dd10/SDK9c55 after an authenticated, identity-checked handoff in the existing profile. Both 1,710-file runtime copies verify. Three distinct benchmark projects are attached: Vue/TypeScript, C++, and Python through xlang3. Their source/guidance inventories remain exact at 707/200/126 files. Each track requires consecutive user turns and original tests; C++ and Python live execution remains pending.

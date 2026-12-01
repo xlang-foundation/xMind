@@ -1,0 +1,154 @@
+{
+  "date": "2026-12-01",
+  "state": "awaiting-cantorserve-fix-in-user-named-chat",
+  "previousReceipt": "cantorserve-multiproject-20261201.json",
+  "previousCheckpoint": "58ce6297a8770df363d83c2f25fbaaea432d89c0",
+  "nativeRevision": "1fe0dd1099c775e2680746a1170c74cd77d052e2",
+  "session": "5447620ca72d4b91a52375c6da46f356",
+  "project": "D:/CantorAI2026/TestProj/xmind-public-polyglot-cpp-20261201",
+  "attempts": [
+    {
+      "root": "edc56627e64442ae9801fc2cc151e7e1",
+      "providerContext": {
+        "model_id": "qwen3.5-4b",
+        "profile_id": "cantorserve",
+        "profile_revision": 17,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "http": {
+        "request_id": "9b86ba0f50b144e28ddde8b11eb75245",
+        "status": 501
+      },
+      "activeElapsedMs": 992,
+      "events": 16,
+      "operations": 0,
+      "tools": 0,
+      "terminal": "failed",
+      "usage": null,
+      "replayProhibited": true
+    },
+    {
+      "root": "c356c34b82894ed09f7fcc01aa53f689",
+      "providerContext": {
+        "model_id": "qwen3.8-27b-chat-32k",
+        "profile_id": "cantorserve",
+        "profile_revision": 18,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "http": {
+        "request_id": "8f41c8424187402f9f3a6145bf0f31ed",
+        "status": 503
+      },
+      "activeElapsedMs": 1452,
+      "events": 16,
+      "operations": 0,
+      "tools": 0,
+      "terminal": "failed",
+      "usage": null,
+      "replayProhibited": true
+    }
+  ],
+  "totals": {
+    "freshUserTurns": 7,
+    "vue": 5,
+    "cpp": 2,
+    "python": 0,
+    "toolCalls": 0,
+    "operations": 0,
+    "suppliedUsage": null,
+    "cost": null
+  },
+  "placement": {
+    "automatic": true,
+    "selectedNodes": [],
+    "nodeConstraint": false,
+    "manualLoad": false,
+    "owner": "CantorServe",
+    "userDirection": "Request Qwen3.8 27B only. CantorServe should find an eligible node and automatically load it. Do not target shawn3080ti or another node.",
+    "localSourceObservation": {
+      "path": "D:/CantorAI/CantorServe/backend/cantorserve/app.py",
+      "sha256": "72d3481c6e8fafded4877f9ed9b696f1f03ba83cc15be0e65f6867cfb711d3e0",
+      "contract": "Normal admission calls ensure_provider when no matching ready offer exists. Local source inspection is not proof that a deployed load succeeded."
+    }
+  },
+  "serverCoordination": {
+    "explicitlyAuthorizedByUser": true,
+    "threadId": "01a211b0-f3d3-7372-9576-61619c80db3f",
+    "title": "Check Cantor nodes with model",
+    "messageSent": true,
+    "accepted": true,
+    "statusObserved": "active",
+    "request": "Correlate request IDs and fix automatic loading/admission and native messages/tools/streaming; preserve unrelated active GPU jobs and benchmark data."
+  },
+  "preservation": {
+    "previous20Sessions49RootsExact": true,
+    "previousCppEntriesPrefixExact": true,
+    "prior50RootEventsOperationsAndRunEntriesExact": true,
+    "currentSessions": 21,
+    "currentSettledRoots": 51,
+    "replayProhibitedForAllSettledRoots": true,
+    "projects": [
+      {
+        "project": "D:/CantorAI2026/TestProj/xmind-public-vue-core-20261125",
+        "files": 707,
+        "hashesAndFileSetExact": true
+      },
+      {
+        "project": "D:/CantorAI2026/TestProj/xmind-public-polyglot-cpp-20261201",
+        "files": 200,
+        "hashesAndFileSetExact": true
+      },
+      {
+        "project": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+        "files": 126,
+        "hashesAndFileSetExact": true
+      }
+    ],
+    "sourceHashesVerifiedAfter4b": true,
+    "cpp4bReload": {
+      "renderedHistoryExact": true,
+      "characters": 717,
+      "root": "edc56627e64442ae9801fc2cc151e7e1",
+      "model": "qwen3.5-4b"
+    },
+    "snapshot": {
+      "path": ".agentflow/matrix-records-after-27b-request-20261201.json.gz",
+      "sha256": "df2776e2c0035f9640f959a60405f61e332614bea32672a9a7351fda2e3b6f12"
+    }
+  },
+  "budgets": {
+    "modelMs": 120000,
+    "idleMs": 60000,
+    "rootMs": 600000,
+    "processMs": 120000,
+    "unchanged": true
+  },
+  "unknowns": [
+    "Exact server-side cause of the 503 and 501 responses",
+    "Whether concurrent GPU work contributed to availability"
+  ],
+  "next": "Wait for the named CantorServe chat to resolve model admission. Continue new ordinary xMind UI turns across all three benchmark tracks; never replay settled failures.",
+  "records": {
+    "file": "cantorserve-cpp-requests-20261201-records.json.gz",
+    "sha256": "fd5903b89b88993ac3b2dcf7026c75dd211394601aac7713fc92e2ac02a3ad80"
+  },
+  "processAudit": {
+    "performanceJobs": [],
+    "ownerVerified": true,
+    "stillPresent": [],
+    "launcherConsoleAllocated": false,
+    "benchmarkWorkerPids": [
+      66684,
+      212208,
+      263084,
+      19276,
+      309992,
+      218028,
+      319796
+    ]
+  }
+}

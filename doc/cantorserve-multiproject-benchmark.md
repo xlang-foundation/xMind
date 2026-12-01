@@ -24,10 +24,16 @@ For Python, run the original *_test.py unittest discovery in each selected exerc
 
 After model work, compare file sets and hashes, check final changes against the requested behavior and run independent checks. Freeze dependencies, tools, SDK and runtime inputs. Record actual command results, supplied token usage and elapsed times; missing usage/cost remains unknown. Verify UI reload restores history with no new inference or effects. First-turn correctness, follow-up retention, repair success and total outcomes are separate measures.
 
-## Current live result — 2026-12-01
+## Initial live result — 2026-12-01
 
 Five new Vue user turns across four advertised models failed before tools: 27B returned HTTP 503 twice; 9B returned 501; the 2B coding model returned 503; GPT-OSS 120B returned 501. There are zero tool calls or operations and no supplied usage. C++ and Python live turns have not started. These are provider failures, not coding correctness results. Model advertisement and the service health endpoint do not prove model readiness or tool/streaming qualification.
 
 The user reports another chat working on the RTX5090 and shawn3080ti eGPU Qwen3.8 27B setup. Contention or loading may affect availability, but no causal link is established. Do not stop, restart or reconfigure that work. Continue ordinary new UI turns once a suitable CantorServe model is available.
 
 All 707 Vue, 200 C++ and 126 Python source/guidance files match the frozen inventories. All prior 19 sessions/44 roots are exact. The profile now has 20 sessions/49 settled roots; never replay any of them. Reload restores the exact 2,528-character rendered history and selected failure/provider/model/permissions. Both 1,710-file development runtime copies verify. Installed 0.1.87 remains preserved. [Exact attempts and compact evidence](evidence/cantorserve-multiproject-20261201.json).
+
+## Additional C++ requests and server ownership
+
+The user authorized more model alternatives and then clarified that xMind should simply request Qwen3.8 27B. CantorServe owns eligible-node selection, automatic model loading and admission; xMind must not pin shawn3080ti or manually manage GPU processes. A fresh C++ 4B request returns 501. A new ordinary 27B continuation with no node constraint returns 503, request ID 8f41c8424187402f9f3a6145bf0f31ed. Neither ran tools.
+
+The user explicitly requested help from the existing “Check Cantor nodes with model” chat. The failure details and automatic-placement requirement were sent, and that chat is investigating. The latest state is 21 sessions/51 settled roots, with all previous root records exact and no replay. The Python track remains prepared and unstarted. [Additional raw receipts and handoff](evidence/cantorserve-cpp-requests-20261201.json).
