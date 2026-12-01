@@ -52,5 +52,26 @@
     "sessions": 32,
     "settledRoots": 65
   },
-  "qualification": "Synthetic transport fixture. Live model benchmark status is recorded separately."
+  "qualification": "Synthetic transport fixture. Live model benchmark status is recorded separately.",
+  "deployment": {
+    "revision": "618d61a9c934264e61d0cc92e8082bf59faf8f73",
+    "owner": 228048,
+    "birth": "134406049021618516",
+    "manifest": "508192b554cda5590154a5baa300026a9d0fa66dc38ac785391062a6dc5ba756",
+    "managedFiles": 1710,
+    "rollbackManifest": "35e30383daef03caf38a925277461aa1abde0c88cf2b4de3436913ef497a8955",
+    "archive": ".agentflow/chat-first-body-1796131126634-records-after-upgrade.json.gz",
+    "archiveSha256": "f26014ba41c50ee2d038c3e7e7f51b51616ee56685529c25ff4e76326e7dc76b",
+    "preserved": true,
+    "settledRoots": 65
+  },
+  "providerTrace": {
+    "sourceChat": "Check Cantor nodes with model",
+    "thread": "01a211b0-f3d3-7372-9576-61619c80db3f",
+    "turn": "01a231bb-b021-7921-a466-d4204059b4f4",
+    "status": "Worker stream batching under test",
+    "cppReportedAdmissionSeconds": 161.38,
+    "pythonReportedApiDeadlineSeconds": 660,
+    "pythonReportedApiTerminalDeliveryLost": true
+  }
 }
