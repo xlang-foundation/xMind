@@ -244,3 +244,9 @@ The scripted REST case covers a same-batch read that has yet to reach the model,
 A fresh GPT-OSS request returned HTTP 501 on the streaming tool path. The separate server chat reported a successful plain request to the same model alias. The approved 2B fallback received five HTTP 200 responses and reached the run deadline. Its one executed xlang3 command exited 1 before any tests ran, and repeated denied invocations never executed.
 
 Independent xlang3 discovery ran all 12 original Transpose tests, with 1 pass and 11 failures. All 126 fixture files stayed exact. Reload restored all 64 conversation articles and the selected run with zero new inference or effects. [Python provider and benchmark receipt](evidence/cantorserve-python-transpose-provider-followup-20261201.json).
+
+### Live C++ check of observed-line availability
+
+The rebuilt C++ development backend restored the existing Bank Account conversation and all prior runs. A fresh request for the exact 27B alias returned HTTP 503 before tools, and its receipt went to the CantorServe troubleshooting chat. The approved 2B fallback received six HTTP 200 responses. It returned a complete native header read and made four literal proposals that failed exact matching. It reached the run deadline without selecting a line range, applying an edit, or running a build.
+
+Both independent C++ builds again exited 1 at compilation, with zero Catch cases and zero assertions executed. All 200 fixture files stayed exact. The browser restored all 68 articles, and the pre-reload and post-reload archives matched byte for byte. [Live C++ provider, edit and grading receipt](evidence/cantorserve-live-cpp-observed-line-20261201.json).

@@ -1,0 +1,276 @@
+{
+  "date": "2026-12-01",
+  "sourceRevision": "d4325c4843aca206a041f6224ee823d587dacff9",
+  "qualification": "doc/evidence/cantorserve-native-observed-line-edit-20261201.json",
+  "workspace": "xmind-public-polyglot-cpp-20261201",
+  "session": "9b8270cde42b7ab11a809a43c2848fe6",
+  "permissions": "Default",
+  "prompt": "Continue the Bank Account exercise in this C++ project. Implement it using the original exercise instructions and workspace README. Change only bank-account/bank_account.h and bank-account/bank_account.cpp. Run the complete original Bank Account Catch suite with the configured CMake profile. Report the actual build exit, test case count, and assertion count for Bank Account.",
+  "handoff": {
+    "oldCppOwner": {
+      "pid": 121628,
+      "birth": "134406229771963459"
+    },
+    "newCppOwner": {
+      "pid": 289824,
+      "birth": "134406253871477606"
+    },
+    "sameTabRestoredPreviousArticles": 56,
+    "previousArchiveExact": true,
+    "manifestSha256": "4a25d63eac940525ee224aba46e47cec2b6e4ef4c38deb27b08a8e239c4bbb6c",
+    "verifiedFilesPerRuntime": 1710
+  },
+  "exactAlias": {
+    "root": "1dcefa96e9744bc8ab6a2f498754c902",
+    "provider": {
+      "model_id": "qwen3.8-27b-chat-32k",
+      "profile_id": "cantorserve",
+      "profile_revision": 9,
+      "provider": "openai-compatible",
+      "route_id": "openai.compatible",
+      "wire": "chat-completions"
+    },
+    "nodeSelector": null,
+    "terminal": "failed",
+    "reason": "provider_failure",
+    "requests": [
+      {
+        "seq": 2055,
+        "request_id": "ea0b99e3ebb8472a94db961e8807515f",
+        "status": 503
+      }
+    ],
+    "assistantTools": 0,
+    "operations": 0,
+    "forwardedToExistingTroubleshootingChat": true
+  },
+  "fallback": {
+    "root": "f8b45a18e86044ab85ae270dfd9e1db9",
+    "provider": {
+      "model_id": "qwen3.5-2b-code-32k",
+      "profile_id": "cantorserve",
+      "profile_revision": 10,
+      "provider": "openai-compatible",
+      "route_id": "openai.compatible",
+      "wire": "chat-completions"
+    },
+    "nodeSelector": null,
+    "terminal": "failed",
+    "reason": "deadline",
+    "requests": [
+      {
+        "seq": 2072,
+        "request_id": "91a8be8c4b444154a57be23cc491007a",
+        "status": 200
+      },
+      {
+        "seq": 2092,
+        "request_id": "e6e08c80f1c449fba34f38fcee1bd7f9",
+        "status": 200
+      },
+      {
+        "seq": 2112,
+        "request_id": "501f2ed9cc3f4bb9aede924c8f6252a7",
+        "status": 200
+      },
+      {
+        "seq": 2132,
+        "request_id": "5156054e2e5b4d00abe68da6204f3c11",
+        "status": 200
+      },
+      {
+        "seq": 2152,
+        "request_id": "1db534ec8e8646b88c46e7765bd41aca",
+        "status": 200
+      },
+      {
+        "seq": 2172,
+        "request_id": "44b769a3e97e49fdb70ed7d319f99da2",
+        "status": 200
+      }
+    ],
+    "usage": {
+      "frames": 5,
+      "promptTokens": 93795,
+      "completionTokens": 734,
+      "totalTokens": 94529
+    },
+    "budget": {
+      "active_elapsed_ms": 600002,
+      "remaining_active_ms": 0,
+      "segment_id": "f3bb1e333aa6d7745a11df505b7fd893"
+    },
+    "nativeRead": {
+      "start": 2100,
+      "completed": 2104,
+      "path": "bank-account/bank_account.h",
+      "bytes": 176,
+      "priorFileBytesExact": true,
+      "completeImplicit": true
+    },
+    "literalAttempts": [
+      {
+        "seq": 2080,
+        "path": "bank-account/bank_account.h",
+        "anchorBytes": 182,
+        "anchorSha256": "dc892256bda84d7aaf5df5526af3c051c673d3e7046df184309a50c154315ae6",
+        "exactOccurrence": false,
+        "compressedWhitespaceMatch": true,
+        "diagnostic": "edit_literal_mismatch"
+      },
+      {
+        "seq": 2120,
+        "path": "bank-account/bank_account.h",
+        "anchorBytes": 179,
+        "anchorSha256": "8a75a887a48a372c8acba44e4083d532f33cff41afb09b34c4fdd3a45cb3a915",
+        "exactOccurrence": false,
+        "compressedWhitespaceMatch": true,
+        "diagnostic": "edit_literal_mismatch"
+      },
+      {
+        "seq": 2140,
+        "path": "bank-account/bank_account.h",
+        "anchorBytes": 44,
+        "anchorSha256": "b5e00e6a794bb4d5125e394230fa462df1eba15ae99dc52378a49823d620ca36",
+        "exactOccurrence": false,
+        "compressedWhitespaceMatch": true,
+        "diagnostic": "edit_literal_mismatch"
+      },
+      {
+        "seq": 2160,
+        "path": "bank-account/bank_account.h",
+        "anchorBytes": 44,
+        "anchorSha256": "b5e00e6a794bb4d5125e394230fa462df1eba15ae99dc52378a49823d620ca36",
+        "exactOccurrence": false,
+        "compressedWhitespaceMatch": true,
+        "diagnostic": "edit_literal_mismatch"
+      }
+    ],
+    "observedLineAttempts": 0,
+    "operations": 0,
+    "toolBuildCalls": 0,
+    "retirement": {
+      "generation": "e095612d784fa10c85012e74c55edf2c",
+      "reason": "dispatch_error",
+      "uncertain_model_dispatches": 0
+    },
+    "worker": {
+      "pid": 180720,
+      "birth": "134406254506612870",
+      "samples": 650,
+      "visibleOwnedWindowPids": [],
+      "workerPresentAtEnd": false,
+      "log": ".agentflow/edit-anchor-reference-1796150150456-cpp-fallback-windows.json"
+    }
+  },
+  "fixture": {
+    "files": 200,
+    "expected": 200,
+    "differences": []
+  },
+  "independentCatch": {
+    "results": {
+      "all-your-base": {
+        "configureCacheReused": true,
+        "buildExit": 1,
+        "tests": 0,
+        "assertions": 0,
+        "allPassed": false,
+        "compilerErrorCodes": [
+          "C2039",
+          "C3861"
+        ],
+        "visibleOwnedWindowPids": [],
+        "artifact": ".agentflow/cpp-live-pair-1796146223942-grade-observed-line-live-check-all-your-base.log",
+        "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+      },
+      "bank-account": {
+        "configureCacheReused": true,
+        "buildExit": 1,
+        "tests": 0,
+        "assertions": 0,
+        "allPassed": false,
+        "compilerErrorCodes": [
+          "C2039"
+        ],
+        "visibleOwnedWindowPids": [],
+        "artifact": ".agentflow/cpp-live-pair-1796146223942-grade-observed-line-live-check-bank-account.log",
+        "sha256": "a75f56fc6c313ca6cba7f6d72d7289d014323761ec2c0e526616c6f6eab08eac"
+      }
+    },
+    "logsByteExactWithEarlierChecks": true
+  },
+  "restore": {
+    "sameTab": true,
+    "renderedExact": true,
+    "articles": 68,
+    "characters": 2661,
+    "prior": {
+      "histories": {
+        "exactPrior": true,
+        "before": 57,
+        "after": 68
+      },
+      "runsBySession": {
+        "exactPrior": true,
+        "before": 6,
+        "after": 7
+      },
+      "eventsByRoot": {
+        "exactPrior": true,
+        "previous": 12,
+        "after": 13,
+        "added": [
+          "f8b45a18e86044ab85ae270dfd9e1db9"
+        ]
+      },
+      "operationsByRoot": {
+        "exactPrior": true,
+        "previous": 12,
+        "after": 13,
+        "added": [
+          "f8b45a18e86044ab85ae270dfd9e1db9"
+        ]
+      }
+    },
+    "selectedRoot": "f8b45a18e86044ab85ae270dfd9e1db9",
+    "newInference": 0,
+    "newEffects": 0,
+    "rawArchiveExact": true,
+    "beforeHandoff": {
+      "path": ".agentflow/edit-anchor-reference-1796150150456-cpp-edit-ref-before.json.gz",
+      "bytes": 68995,
+      "sha256": "ae4ad096fe2c8aff92d4d95b531a51260d4b094e45ce27777c052d0e83d478ad"
+    },
+    "afterHandoff": {
+      "path": ".agentflow/edit-anchor-reference-1796150150456-cpp-edit-ref-handoff.json.gz",
+      "bytes": 68995,
+      "sha256": "ae4ad096fe2c8aff92d4d95b531a51260d4b094e45ce27777c052d0e83d478ad"
+    },
+    "afterProviderFailure": {
+      "path": ".agentflow/edit-anchor-reference-1796150150456-cpp-edit-ref-27.json.gz",
+      "bytes": 69533,
+      "sha256": "b2accce0028568086851f05d4f47b5d4e65eecbdb9cfe3191418b5c28c9355ca"
+    },
+    "beforeReload": {
+      "path": ".agentflow/edit-anchor-reference-1796150150456-cpp-edit-ref-final.json.gz",
+      "bytes": 74053,
+      "sha256": "15cad814563f6fa5d6c111c4426b6ece9ded1b57191ecdd9cefa03801bf25c96"
+    },
+    "afterReload": {
+      "path": ".agentflow/edit-anchor-reference-1796150150456-cpp-edit-ref-reload.json.gz",
+      "bytes": 74053,
+      "sha256": "15cad814563f6fa5d6c111c4426b6ece9ded1b57191ecdd9cefa03801bf25c96"
+    },
+    "vueExact": {
+      "path": ".agentflow/edit-anchor-reference-1796150150456-vue-edit-ref-preserved.json.gz",
+      "bytes": 727006,
+      "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e"
+    },
+    "pythonExact": {
+      "path": ".agentflow/edit-anchor-reference-1796150150456-python-edit-ref-preserved.json.gz",
+      "bytes": 42525,
+      "sha256": "d8fa4b0e979c9d890876208e5ea881886e0855aca45e9dfc8659d8f8ebadd0ff"
+    }
+  }
+}
