@@ -1,0 +1,241 @@
+{
+  "date": "2026-12-01",
+  "state": "live-benchmark-pending-provider-failures",
+  "nativeRevision": "1fe0dd1099c775e2680746a1170c74cd77d052e2",
+  "scope": "Three real project tracks prepared; five actual UI turns attempted only in Vue; no coding outcome established",
+  "provider": {
+    "endpoint": "https://serve.cantorai.com/v1/chat/completions",
+    "wire": "Chat Completions REST",
+    "savedKeyReused": true,
+    "alternateModelsAuthorized": true,
+    "advertisedModels": 18,
+    "serviceHealth": {
+      "status": 200,
+      "body": {
+        "status": "ready"
+      }
+    },
+    "catalogueReadinessProven": false,
+    "gpuWorkReportedByUser": "Another chat is working on RTX5090 and shawn3080ti eGPU running existing Qwen3.8 27B; interference is possible but unconfirmed",
+    "serverReasonAvailable": false,
+    "localServiceSourceObservation": {
+      "path": "D:/CantorAI/CantorServe/backend/cantorserve/app.py",
+      "sha256": "72d3481c6e8fafded4877f9ed9b696f1f03ba83cc15be0e65f6867cfb711d3e0",
+      "inference": "The local route can return HTTP 501 when function tools or streaming are not qualified. The deployed responses were not retained by xMind, so this does not establish the exact reason for either observed 501."
+    }
+  },
+  "projects": [
+    {
+      "project": "D:/CantorAI2026/TestProj/xmind-public-vue-core-20261125",
+      "files": 707,
+      "hashesAndFileSetExact": true
+    },
+    {
+      "project": "D:/CantorAI2026/TestProj/xmind-public-polyglot-cpp-20261201",
+      "files": 200,
+      "hashesAndFileSetExact": true
+    },
+    {
+      "project": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+      "files": 126,
+      "hashesAndFileSetExact": true
+    }
+  ],
+  "tracks": [
+    {
+      "language": "Vue/TypeScript",
+      "project": "D:/CantorAI2026/TestProj/xmind-public-vue-core-20261125",
+      "task": "Public lazy toValueOrElse helper, then consumer typing and edge cases, then full validation",
+      "roots": [
+        "b6b7076a5ee84fab95df9d066c52e4c4",
+        "8bb3f929b3e046afaf9ee64e64c4964d",
+        "bf94ec1d1b814fe6aa3314d6aa1b2862",
+        "720bd4637774432eb513cc41c63e3f76",
+        "acee48a4eb3343a8bf50e72a18177b0f"
+      ]
+    },
+    {
+      "language": "C++",
+      "project": "D:/CantorAI2026/TestProj/xmind-public-polyglot-cpp-20261201",
+      "sourceRevision": "7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f",
+      "tasks": [
+        "all-your-base",
+        "bank-account"
+      ],
+      "roots": []
+    },
+    {
+      "language": "Python via xlang3",
+      "project": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+      "sourceRevision": "7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f",
+      "tasks": [
+        "dominoes",
+        "connect"
+      ],
+      "roots": []
+    }
+  ],
+  "attempts": [
+    {
+      "root": "b6b7076a5ee84fab95df9d066c52e4c4",
+      "modelObservedInUI": "qwen3.8-27b-chat-32k",
+      "http": {
+        "request_id": "09d5e4d38d854a8e969bc2b1a83cc311",
+        "status": 503
+      },
+      "activeElapsedMs": 1327,
+      "events": 16,
+      "operations": 0,
+      "tools": 0,
+      "terminal": "failed",
+      "replayProhibited": true,
+      "usage": null
+    },
+    {
+      "root": "8bb3f929b3e046afaf9ee64e64c4964d",
+      "modelObservedInUI": "qwen3.8-27b-chat-32k",
+      "http": {
+        "request_id": "96c962bbccde4a29b350f747e41bf171",
+        "status": 503
+      },
+      "activeElapsedMs": 1428,
+      "events": 16,
+      "operations": 0,
+      "tools": 0,
+      "terminal": "failed",
+      "replayProhibited": true,
+      "usage": null
+    },
+    {
+      "root": "bf94ec1d1b814fe6aa3314d6aa1b2862",
+      "modelObservedInUI": "qwen3.5-9b-fp8-64k",
+      "http": {
+        "request_id": "c032b19ba81048bba317e52f3245b573",
+        "status": 501
+      },
+      "activeElapsedMs": 1699,
+      "events": 16,
+      "operations": 0,
+      "tools": 0,
+      "terminal": "failed",
+      "replayProhibited": true,
+      "usage": null
+    },
+    {
+      "root": "720bd4637774432eb513cc41c63e3f76",
+      "modelObservedInUI": "qwen3.5-2b-code-32k",
+      "http": {
+        "request_id": "e3b61c27bf454dd3a670d0d0869b7fa5",
+        "status": 503
+      },
+      "activeElapsedMs": 958,
+      "events": 16,
+      "operations": 0,
+      "tools": 0,
+      "terminal": "failed",
+      "replayProhibited": true,
+      "usage": null
+    },
+    {
+      "root": "acee48a4eb3343a8bf50e72a18177b0f",
+      "modelObservedInUI": "gpt-oss-120b-4080x2",
+      "http": {
+        "request_id": "b7f6ea8a6bbe4fe480e39d5ccdb6b88e",
+        "status": 501
+      },
+      "activeElapsedMs": 818,
+      "events": 16,
+      "operations": 0,
+      "tools": 0,
+      "terminal": "failed",
+      "replayProhibited": true,
+      "usage": null
+    }
+  ],
+  "totalOperations": 0,
+  "totalTools": 0,
+  "suppliedUsage": null,
+  "cost": null,
+  "budgets": {
+    "modelMs": 120000,
+    "idleMs": 60000,
+    "rootMs": 600000,
+    "processMs": 120000,
+    "unchanged": true
+  },
+  "preservation": {
+    "originalSessions": 19,
+    "originalSettledRoots": 44,
+    "allOriginalHistoriesRunsEventsOperationsDeepExact": true,
+    "finalSessions": 20,
+    "finalSettledRoots": 49,
+    "allFiveNewRootsTerminal": true,
+    "noReplay": true,
+    "uiReload": {
+      "renderedHistoryExact": true,
+      "characters": 2528,
+      "selectedRoot": "acee48a4eb3343a8bf50e72a18177b0f",
+      "provider": "CantorServe",
+      "model": "gpt-oss-120b-4080x2",
+      "permissions": "Default"
+    },
+    "before": {
+      "path": ".agentflow/matrix-records-before-utf8-20261201.json.gz",
+      "sha256": "f6a685909c0e31934d5ab8b1ad3ce930467181a5275bb4bad86d26dc6a3450d7"
+    },
+    "after": {
+      "path": ".agentflow/matrix-records-after-benchmark-20261201.json.gz",
+      "sha256": "ea290d7f1d5979d30b3ae41abec0ec7bc6cdad5c7def240c33cd01b05a5ed5e5"
+    }
+  },
+  "runtime": {
+    "owner": {
+      "pid": 216160,
+      "image": "D:\\CantorAI2026\\xMind\\.agentflow\\local-build-20261125-profiles\\3b1a0606d86721b1fde18fc5ef003fc3b88bf6930c7199429cac593771f48c92\\runtime-8c1a080badaf428c96e2d9a7caa2dfc2d3807e412eb41e4707ca50bcb2cdb732\\xmind.exe",
+      "birth": "134405898625688978"
+    },
+    "verifiedCopies": [
+      {
+        "path": "D:/CantorAI2026/xMind/.agentflow/local-runtime",
+        "files": 1710,
+        "manifest": "b71dc23b0a5645b30f7acf6eeaba8509e0b64453ebac7a2c67f14eb6061cdd90"
+      },
+      {
+        "path": "D:\\CantorAI2026\\xMind\\.agentflow\\local-build-20261125-profiles\\3b1a0606d86721b1fde18fc5ef003fc3b88bf6930c7199429cac593771f48c92\\runtime-8c1a080badaf428c96e2d9a7caa2dfc2d3807e412eb41e4707ca50bcb2cdb732",
+        "files": 1710,
+        "manifest": "b71dc23b0a5645b30f7acf6eeaba8509e0b64453ebac7a2c67f14eb6061cdd90"
+      }
+    ],
+    "stageBackup": ".agentflow/matrix-runtime-rollback-20261201.zip",
+    "handoff": "Authenticated native --upgrade-backend; exact original owner PID/birth verified; one existing profile reused; installed release unchanged",
+    "toolConfigurationSha256": "6e459f0b34a037d66d0f381c0336a84b2b9a3d5b94e83a44701bcd4318d4aeb2"
+  },
+  "diagnostics": {
+    "firstSnapshotInvalid": "Inherited CP936 stdout decoding corrupted UTF-8 JSON. Original failed snapshot retained; strict UTF-8 recapture exactly matched the prior authoritative records.",
+    "searchLauncherFailure": "Guessed Git rg.exe path was absent; no command or source effect. Continued with filesystem APIs."
+  },
+  "next": "Wait for a CantorServe model qualified for tools and streaming to become available; continue with new ordinary UI turns in each track, never replay settled roots. Run original project tests, independent grading and reload preservation before any comparative claim.",
+  "evidence": {
+    "inputs": {
+      "file": "cantorserve-multiproject-20261201-inputs.json.gz",
+      "sha256": "010b01fb46c67b59b1b96f3a001c03397d05e74aee4febffbf49080eddba8a9c"
+    },
+    "records": {
+      "file": "cantorserve-multiproject-20261201-records.json.gz",
+      "sha256": "51dbec1a0f6e8ef1a8096c2eb86656bfa0c25020d1adbf0aeaff8da90c1252ec"
+    }
+  },
+  "processAudit": {
+    "performanceJobs": [],
+    "ownerVerified": true,
+    "stillPresent": [],
+    "launcherConsoleAllocated": false,
+    "benchmarkWorkerPids": [
+      66684,
+      212208,
+      263084,
+      19276,
+      309992
+    ]
+  }
+}

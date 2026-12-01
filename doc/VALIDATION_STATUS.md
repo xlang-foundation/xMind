@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Multi-project benchmark setup and provider failures — 2026-12-01
+
+The actual browser backend now runs Native1fe0dd10/SDK9c55 after an authenticated, identity-checked handoff in the existing profile. Both 1,710-file runtime copies verify. Three distinct benchmark projects are attached: Vue/TypeScript, C++, and Python through xlang3. Their source/guidance inventories remain exact at 707/200/126 files. Each track requires consecutive user turns and original tests; C++ and Python live execution remains pending.
+
+Five new ordinary Vue UI turns fail before tools: qwen3.8-27b-chat-32k returns **503 twice**, qwen3.5-9b-fp8-64k **501**, qwen3.5-2b-code-32k **503**, and gpt-oss-120b-4080x2 **501**. Alternate models were user-authorized. There are **0 tool calls/operations** and no supplied usage or cost. These failures establish no coding correctness or comparative result. CantorServe health is ready and authenticated model discovery succeeds, but neither proves the selected model's readiness or qualified tool/streaming support. Concurrent GPU/model work in another chat may affect availability; causation is unconfirmed and that work was left untouched.
+
+All prior 19 sessions/44 settled roots, histories, runs, events and operations remain exact. The profile now contains 20 sessions/49 settled roots, all replay-prohibited. Full browser reload restores the exact 2,528-character rendered conversation, selected failed root, CantorServe/GPT-OSS model and Default permissions with no extra inference or effects. All five admitted worker PIDs are absent; the exact backend owner216160/birth134405898625688978 remains live. Installed0.1.87 is unchanged. Live multi-project coding acceptance remains open. [Matrix and protocol](cantorserve-multiproject-benchmark.md), [attempts and evidence](evidence/cantorserve-multiproject-20261201.json).
+
 ## CantorServe-first native context checkpoint — 2026-12-01
 
 Native history now bounds complete directory/search/fuzzy-find/glob result rows, with separate older/current allowances and recent observations first. Stored originals, ownership, hashes, coverage and opaque/canonical data stay preserved. The synthetic Chat Completions body falls from **60,738 to 9,299 bytes**; real coding performance is a separate scope.

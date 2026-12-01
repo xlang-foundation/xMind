@@ -1,0 +1,33 @@
+# CantorServe multi-project coding benchmark
+
+The user requires multiple projects and multiple user turns per project. Vue alone cannot qualify this work. This matrix evaluates xMind using public source and original tests; it is not an official Aider score or evidence of superiority over Cursor, OpenCode or Codex.
+
+## Fixed project tracks
+
+| Track | Project | Planned consecutive user turns |
+| --- | --- | --- |
+| Vue / TypeScript | Existing xmind-public-vue-core-20261125, upstream 50aaa3c75d4caed0a73b85e870ed907a76f9ec44 | Add public lazy toValueOrElse with tests; verify consumer typing and single-evaluation/lazy-fallback edge cases; run source typing, reactivity tests and declarations/build checks together. |
+| C++ | xmind-public-polyglot-cpp-20261201, public polyglot revision 7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f | Implement all-your-base; implement bank-account while retaining the first solution; run both complete original suites and report remaining failures. |
+| Python through xlang3 | Existing xmind-polyglot-python-20261029, same public polyglot revision | Implement untouched dominoes; implement untouched connect while retaining dominoes; run both original unittest suites through xlang3 and report remaining failures. |
+
+Project roots are under D:/CantorAI2026/TestProj. The Python fixture has earlier proverb work, which is preserved and excluded from these fresh exercises. The new C++ fixture contains 26 exercises and 197 original files, plus license/attribution/guidance. Reference implementations, approaches and articles are excluded. Every downloaded upstream blob was checked against its Git SHA and size; identical files share disk storage.
+
+## Execution and grading
+
+Send all model prompts, follow-ups and effect approvals through the actual xMind UI or interactive console. Use fresh conversations scoped to each track in the existing backend/profile. Do not replay settled roots, supply implementation patches manually, coach the model with diagnostic fixes, or edit upstream tests. Keep failures and recovery turns separate. Follow-up turns must retain and validate the earlier implementation.
+
+Use the native C++ runtime and backend-owned saved CantorServe credentials. Models may change with explicit user authorization; preserve the selected model per attempt. Keep model 120s, idle 60s, root 600s and process 120s. Default permissions require actual UI effect approvals. No CPython is allowed: Python execution uses the existing xlang3 runtime and pure source packages.
+
+For C++, preserve original Catch sources and CMake files. Configure EXERCISM_RUN_ALL_TESTS=ON and CMAKE_CXX_FLAGS=/utf-8, then build the default Debug target, which runs the original tests. A configure-only or implementation-target-only build is not a test pass. Record actual compiler exits, test cases and assertion counts.
+
+For Python, run the original *_test.py unittest discovery in each selected exercise through xlang3. Preserve any runtime compatibility failure as a separate gap. For Vue, preserve the existing toValueOr implementation and all prior tests; use thread-pool unit tests and distinguish actual source typing from unchecked declaration emit. Node built-in unit tests use --experimental-test-isolation=none to avoid console worker windows.
+
+After model work, compare file sets and hashes, check final changes against the requested behavior and run independent checks. Freeze dependencies, tools, SDK and runtime inputs. Record actual command results, supplied token usage and elapsed times; missing usage/cost remains unknown. Verify UI reload restores history with no new inference or effects. First-turn correctness, follow-up retention, repair success and total outcomes are separate measures.
+
+## Current live result — 2026-12-01
+
+Five new Vue user turns across four advertised models failed before tools: 27B returned HTTP 503 twice; 9B returned 501; the 2B coding model returned 503; GPT-OSS 120B returned 501. There are zero tool calls or operations and no supplied usage. C++ and Python live turns have not started. These are provider failures, not coding correctness results. Model advertisement and the service health endpoint do not prove model readiness or tool/streaming qualification.
+
+The user reports another chat working on the RTX5090 and shawn3080ti eGPU Qwen3.8 27B setup. Contention or loading may affect availability, but no causal link is established. Do not stop, restart or reconfigure that work. Continue ordinary new UI turns once a suitable CantorServe model is available.
+
+All 707 Vue, 200 C++ and 126 Python source/guidance files match the frozen inventories. All prior 19 sessions/44 roots are exact. The profile now has 20 sessions/49 settled roots; never replay any of them. Reload restores the exact 2,528-character rendered history and selected failure/provider/model/permissions. Both 1,710-file development runtime copies verify. Installed 0.1.87 remains preserved. [Exact attempts and compact evidence](evidence/cantorserve-multiproject-20261201.json).
