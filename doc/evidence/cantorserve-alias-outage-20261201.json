@@ -1,0 +1,148 @@
+{
+  "date": "2026-12-01",
+  "developmentNative": "9b2fd18bf5ee1dde45c5344ae922518c8b64a1f4",
+  "sdk": "9c55df9409d4219805746a8392519de9c4335b65",
+  "handoff": {
+    "beforeSessions": 26,
+    "beforeSettledRoots": 57,
+    "recordsExact": true,
+    "sourceManifest": "a7e0518991a3289d453f39580cc7f70a6e362450425d227d318ed98cfb01b07d",
+    "sourceFiles": 1710,
+    "rollbackManifest": "ab58499eb3c66da61607f16d3fd4b44ee5e04b2cc40cd33e9b9f2b372844c505",
+    "rollbackFiles": 1710,
+    "owner": 54716,
+    "birth": "134406005899199225",
+    "agentExecution": "process-code"
+  },
+  "route": {
+    "profile": "cantorserve",
+    "revision": 21,
+    "protocol": "REST Chat Completions",
+    "selection": "Exact per-conversation model ID through the published xMind session-model contract",
+    "nodeSelection": "CantorServe",
+    "savedKeyCatalogueStatus": 504
+  },
+  "benchmarkRuns": [
+    {
+      "project": "Python",
+      "root": "20dfd2552a8545499dbdb8d0c5890ee5",
+      "session": "b5d1f1c72d8f4f67ac797b0df483d1db",
+      "requestedModelId": "Qwen3.8-27B-INT4-GPU-4K",
+      "state": "failed",
+      "events": 15,
+      "sequenceRange": [
+        8777,
+        8791
+      ],
+      "attemptId": "29846011b6e8c6417eed1daad5caf932",
+      "workerGeneration": "779f2bf27c5693a84bd7e1b3a90fbe2b",
+      "failure": "deadline",
+      "activeMs": 61140,
+      "remainingRootMs": 538860,
+      "httpResponses": 0,
+      "usage": null,
+      "toolStarts": 0,
+      "operations": 0,
+      "uncertainDispatchesOnRetirement": 0,
+      "restoredHistoryCharacters": 367,
+      "liveAndRestoredMatch": true
+    },
+    {
+      "project": "Python",
+      "root": "3a0a4c642e7342df89302df7cd3eff56",
+      "session": "7458ade99807686bdf0a0aba83ec7b5d",
+      "requestedModelId": "qwen3.8-27b-chat-32k",
+      "state": "failed",
+      "events": 15,
+      "sequenceRange": [
+        8792,
+        8806
+      ],
+      "attemptId": "55acad3c16518e64cff33a463f122552",
+      "workerGeneration": "bf465e5e2ba4acdc4ea8aa2ee20cef95",
+      "failure": "deadline",
+      "activeMs": 61943,
+      "remainingRootMs": 538057,
+      "httpResponses": 0,
+      "usage": null,
+      "toolStarts": 0,
+      "operations": 0,
+      "uncertainDispatchesOnRetirement": 0,
+      "restoredHistoryCharacters": 367,
+      "liveAndRestoredMatch": true
+    },
+    {
+      "project": "Vue",
+      "root": "00855eeff7244e34864ad7364b360b07",
+      "session": "6c258913344caf579aeb760244a702cd",
+      "requestedModelId": "qwen3.5-2b-code-32k",
+      "state": "failed",
+      "events": 15,
+      "sequenceRange": [
+        8807,
+        8821
+      ],
+      "attemptId": "890c32f0f49c1529623cdc552e9bb394",
+      "workerGeneration": "6035985b35430611e160ffa80e39deae",
+      "failure": "deadline",
+      "activeMs": 63932,
+      "remainingRootMs": 536068,
+      "httpResponses": 0,
+      "usage": null,
+      "toolStarts": 0,
+      "operations": 0,
+      "uncertainDispatchesOnRetirement": 0,
+      "restoredHistoryCharacters": 526,
+      "liveAndRestoredMatch": true
+    }
+  ],
+  "fixtureInventory": {
+    "vue": {
+      "count": 707,
+      "exact": true
+    },
+    "cpp": {
+      "count": 200,
+      "exact": true
+    },
+    "python": {
+      "count": 126,
+      "exact": true
+    }
+  },
+  "preservation": {
+    "sessions": 29,
+    "settledRoots": 60,
+    "allEarlierRecordsExact": true,
+    "replayedRoots": 0
+  },
+  "budgetsMs": {
+    "model": 120000,
+    "idle": 60000,
+    "root": 600000,
+    "process": 120000
+  },
+  "privateEvidence": {
+    "archive": ".agentflow/matrix-overhead-outage-settled-1796126542489.json.gz",
+    "bytes": 655714,
+    "sha256": "2781cd2b00dfbd1c0ae63b9a2e422db4172749754b4dea75236543fd55ddf9cb"
+  },
+  "qualification": "All three turns ended before tool work. Implementation, project test execution and consecutive-turn completion remain pending.",
+  "serverCoordination": {
+    "source": "Check Cantor nodes with model",
+    "chat": "01a211b0-f3d3-7372-9576-61619c80db3f",
+    "reportedFailure": "Severe memory pressure stalled the API origin and readiness.",
+    "reportedRecovery": {
+      "readinessHttp": 200,
+      "discoveryHttp": 200,
+      "addedSwapGiB": 2,
+      "serviceRestarted": false,
+      "modelRestarted": false
+    },
+    "requested32kAlias": {
+      "deployedCompatibleProvider": false,
+      "qualifiedRecipe": "SM120/NVFP4"
+    },
+    "alternative27b": "Distinct ready 4K INT4 deployment"
+  }
+}

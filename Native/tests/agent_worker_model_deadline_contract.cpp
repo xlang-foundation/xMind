@@ -38,7 +38,7 @@ void coding_workflow_contract(){
     const auto full=check(true,true,true);
     require(context_digest(full)=="a983be9c460430f3dcd1d622a87937e541d176ae2579d9c0cf2948087146dde6","Full workflow must preserve its original UTF-8 bytes");
 }
-enum class Outcome { deadline, input_limit, other_bad_request };
+enum class Outcome { request_timeout, root_clipped_timeout, input_limit, other_bad_request };
 class FailingProvider final:public AgentModelGateway {
 public:
     FailingProvider(Outcome outcome,bool process_only):outcome_(outcome),process_only_(process_only){}
@@ -61,7 +61,7 @@ public:
                 instructions.find("apply_patch")==std::string::npos&&
                 instructions.find("edit_file")==std::string::npos;
         }
-        if(outcome_==Outcome::deadline)
+        if(outcome_==Outcome::request_timeout||outcome_==Outcome::root_clipped_timeout)
             throw TransportTimeout("Synthetic provider request deadline; private transport detail");
         ProviderHttpError error(400);
         error.code=outcome_==Outcome::input_limit?"context_length_exceeded":"private-unregistered-code";
@@ -98,14 +98,22 @@ int main(int argc,char** argv){
             settings.process_profiles.push_back({"fixture-process",argv[3],1,{}});
             AgentDefinitionStore(store).apply("agents:\n  - id: deadline.fixture\n    mode: primary\n    placement: process\n    model_id: deadline-fixture\n    instructions: Observe the provider outcome.\n    tools: []\n  - id: process.fixture\n    mode: primary\n    placement: process\n    model_id: deadline-fixture\n    instructions: Observe the process-only provider outcome.\n    tools: [run_process]\n");
             const auto image=ForegroundProcess::bind_executable(argv[3]);
-            for(const auto outcome:{Outcome::deadline,Outcome::input_limit,Outcome::other_bad_request}){
-                const std::string label=outcome==Outcome::deadline?"deadline":outcome==Outcome::input_limit?"input-limit":"other-bad-request";
+            for(const auto outcome:{Outcome::request_timeout,Outcome::root_clipped_timeout,Outcome::input_limit,Outcome::other_bad_request}){
+                std::string label;
+                switch(outcome){
+                case Outcome::request_timeout:label="request-timeout";break;
+                case Outcome::root_clipped_timeout:label="root-clipped-timeout";break;
+                case Outcome::input_limit:label="input-limit";break;
+                case Outcome::other_bad_request:label="other-bad-request";break;
+                }
+                auto run_settings=settings;
+                if(outcome==Outcome::request_timeout)run_settings.provider.deadline=5s;
                 const auto root=label+"-root",session=label+"-session";
                 const bool process_only=outcome==Outcome::other_bad_request;
                 const auto gateway=std::make_shared<FailingProvider>(outcome,process_only);
                 store.create_session(session,"Observe the provider outcome").get();
                 {
-                    ExecutionPlatform service(store,settings,1,2,[&](PersistenceService& actual,const AgentSettings& captured){
+                    ExecutionPlatform service(store,run_settings,1,2,[&](PersistenceService& actual,const AgentSettings& captured){
                         return make_agent_worker_coding_executor(actual,captured,image,gateway);
                     });
                     const auto agents=service.agent_definitions();
@@ -131,7 +139,8 @@ int main(int argc,char** argv){
                 require(gateway->calls==1&&store.root_budget(root).get().model_calls_reserved==1,"Provider failure must not replay or refund its dispatched model call");
                 require(store.run_history(root).get().size()==1&&store.operations(root).get().empty(),"Provider failure must not fabricate an assistant answer or tool effect");
                 const auto cause=find("worker.model.uncertain");
-                const auto reason=outcome==Outcome::deadline?"deadline":"provider_failure";
+                const bool timed_out=outcome==Outcome::request_timeout||outcome==Outcome::root_clipped_timeout;
+                const auto reason=timed_out?"deadline":"provider_failure";
                 require(cause!=events.end()&&count("worker.model.uncertain")==1,"Backend must retain one worker interruption");
                 const auto interruption=Json::parse(cause->json);
                 require(interruption.at("generation")==generation&&interruption.at("failure_code")==reason,"The original worker interruption reason must be preserved");
@@ -140,6 +149,16 @@ int main(int argc,char** argv){
                 const auto failed=find("run.failed");
                 require(failed!=events.end()&&Json::parse(failed->json).at("reason")==reason,"Provider failure reason must survive supervision");
                 require(count("run.failed")==1,"Provider failure must terminalize once");
+                const auto request_timeout=find("worker.model.request_timeout");
+                if(outcome==Outcome::request_timeout){
+                    const Json exact={{"attempt_id",attempt},{"generation",generation}};
+                    require(request_timeout!=events.end()&&count("worker.model.request_timeout")==1&&
+                            cause->sequence<request_timeout->sequence&&request_timeout->sequence<failed->sequence&&
+                            Json::parse(request_timeout->json)==exact,
+                            "Independent request timeout needs an exact typed receipt before terminalization");
+                }else{
+                    require(request_timeout==events.end(),"Root-clipped and HTTP outcomes must not claim an independent request timeout");
+                }
                 const auto input_limit=find("worker.model.provider_error");
                 if(outcome==Outcome::input_limit){
                     const Json exact={{"status",400},{"code","context_length_exceeded"},{"attempt_id",attempt},{"generation",generation}};

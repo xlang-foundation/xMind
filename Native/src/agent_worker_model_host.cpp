@@ -59,13 +59,28 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     if(policy_.request_context&&encode_agent_model_request(policy_.request_context(linked.get_token()))!=encode_agent_model_request(request))throw Conflict("Worker request differs from backend guidance or history");
     const auto bytes=request_bytes(provider_,request);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(bytes)};check();store_.claim_agent_worker_model(claim).get();
     ModelCompletion response;const auto started=std::chrono::steady_clock::now();std::optional<std::int64_t> first_token;
-    try{check();if(policy_.admit_context)policy_.admit_context(attempt,request,linked.get_token());check();auto selected=provider_;const auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(deadline_-std::chrono::steady_clock::now());if(remaining.count()<1)throw TransportTimeout("Worker model root deadline elapsed");selected.deadline=std::min(selected.deadline,remaining);selected.idle_timeout=std::min(selected.idle_timeout,selected.deadline);
+    bool independent_request_deadline=false;
+    try{
+        check();
+        if(policy_.admit_context)policy_.admit_context(attempt,request,linked.get_token());
+        check();
+        auto selected=provider_;
+        const auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(deadline_-std::chrono::steady_clock::now());
+        if(remaining.count()<1)throw TransportTimeout("Worker model root deadline elapsed");
+        selected.deadline=std::min(selected.deadline,remaining);
+        selected.idle_timeout=std::min(selected.idle_timeout,selected.deadline);
+        // Only a gateway timeout under a strictly earlier request cap can
+        // distinguish the request from the root deadline.
+        independent_request_deadline=selected.deadline<remaining;
         response=gateway_->complete(selected,request,[&](const ModelEvent& event){check();if(!first_token&&(event.kind=="model.text"||event.kind=="model.refusal"||event.kind=="model.tool_delta"||event.kind=="model.reasoning"))first_token=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();store_.record_agent_worker_model_event(claim,event.kind,event.json).get();sink(event);},linked.get_token());
     }catch(...){const auto failure=std::current_exception();AgentWorkerModelFailure code=AgentWorkerModelFailure::dispatch_error;
         try{std::rethrow_exception(failure);}
         catch(const TransportCancelled&){code=std::chrono::steady_clock::now()>=deadline_?AgentWorkerModelFailure::deadline:AgentWorkerModelFailure::cancelled;}
         catch(const AgentWorkerAuthorityCancelled&){code=AgentWorkerModelFailure::cancelled;}
-        catch(const TransportTimeout&){code=AgentWorkerModelFailure::deadline;}
+        catch(const TransportTimeout&){
+            code=independent_request_deadline&&!linked.stop_requested()&&std::chrono::steady_clock::now()<deadline_
+                ?AgentWorkerModelFailure::provider_request_timeout:AgentWorkerModelFailure::deadline;
+        }
         catch(const AgentWorkerAuthorityExpired&){code=AgentWorkerModelFailure::deadline;}
         catch(const ProviderHttpError& error){
             const bool input_limit=error.status==400&&error.code=="context_length_exceeded";

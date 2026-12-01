@@ -3744,7 +3744,7 @@ AgentWorkerModelClaimRecord Repository::claim_agent_worker_model(const AgentWork
 }
 
 AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const AgentWorkerModelClaimSpec& spec,AgentWorkerModelFailure failure){
-    std::string code;switch(failure){case AgentWorkerModelFailure::unknown:break;case AgentWorkerModelFailure::cancelled:code="cancelled";break;case AgentWorkerModelFailure::deadline:code="deadline";break;case AgentWorkerModelFailure::provider_failure:case AgentWorkerModelFailure::provider_input_limit:code="provider_failure";break;case AgentWorkerModelFailure::dispatch_error:code="dispatch_error";break;case AgentWorkerModelFailure::context_overflow:code="context_overflow";break;default:throw std::invalid_argument("Invalid backend worker model failure");}
+    std::string code;switch(failure){case AgentWorkerModelFailure::unknown:break;case AgentWorkerModelFailure::cancelled:code="cancelled";break;case AgentWorkerModelFailure::deadline:case AgentWorkerModelFailure::provider_request_timeout:code="deadline";break;case AgentWorkerModelFailure::provider_failure:case AgentWorkerModelFailure::provider_input_limit:code="provider_failure";break;case AgentWorkerModelFailure::dispatch_error:code="dispatch_error";break;case AgentWorkerModelFailure::context_overflow:code="context_overflow";break;default:throw std::invalid_argument("Invalid backend worker model failure");}
     (void)worker_claim_spec_json(spec);auto& db=impl_->database;Transaction tx(db);auto record=read_worker_claim(db,spec.root_run_id,spec.attempt_id);if(worker_claim_spec_json(record.spec)!=worker_claim_spec_json(spec))throw Conflict("Worker dispatch interruption has a foreign binding");
     if(record.state=="rejected"){if(failure!=AgentWorkerModelFailure::context_overflow)throw Conflict("Known context rejection cannot become uncertainty");tx.commit();return record;}
     if(failure==AgentWorkerModelFailure::context_overflow){
@@ -3757,6 +3757,8 @@ AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const Agent
     // The backend observed this fixed provider fact. Keep it separate from
     // the interruption state and its stricter counted-context rebuild proof.
     if(failure==AgentWorkerModelFailure::provider_input_limit)impl_->event(spec.owner_run_id,"worker.model.provider_error",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"status",400},{"code","context_length_exceeded"}}.dump());
+    if(failure==AgentWorkerModelFailure::provider_request_timeout)
+        impl_->event(spec.owner_run_id,"worker.model.request_timeout",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id}}.dump());
     tx.commit();return record;
 }
 

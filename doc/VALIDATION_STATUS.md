@@ -1,5 +1,14 @@
 # xMind validation status
 
+
+## Model-request timeout receipts — 2026-12-01
+
+A gateway timeout under an independently bounded model request now records the owning generation and model attempt. The shared view uses that fact for the selected failed run during live execution and reload. Older deadline records use neutral wording. The native regression checks root deadlines, worker retirement, and a single model dispatch.
+
+The native deadline contract passed 1/1. The editor suite passed 548/548 and the browser suite 189/189. All 36,873 frozen inputs matched and the owned validation processes had zero visible windows. The application build succeeded. [Validation receipt](evidence/cantorserve-request-timeout-20261201.json).
+
+The preceding development handoff and alias-only requests preserved all 60 settled runs and the three project file inventories. The exact 27B alias and authorized 2B fallback both ended during the API stall. [Live benchmark receipt](evidence/cantorserve-alias-outage-20261201.json).
+
 ## Shorter CantorServe coding requests — 2026-12-01
 
 A process-only coding request now asks the model to combine related reads into one short command and send one process call per reply. That workflow is 544 UTF-8 bytes, down from 1,460. Empty repository guidance uses a shorter introduction and still replaces earlier guidance for the same scopes. The three empty folders save another 1,134 bytes, for a combined 2,050 raw guidance bytes. The populated render, scope data and approval preconditions retain their existing behavior.

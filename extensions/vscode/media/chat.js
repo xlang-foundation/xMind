@@ -19,7 +19,7 @@ const a2aTaskCancellations=new Map();
 const RUN_ACTIVITY_MAX_LINES=240,RUN_ACTIVITY_MAX_CHARS=128*1024,RUN_ACTIVITY_MAX_LINE_CHARS=4096;
 const RUN_ACTIVITY_STREAM_KINDS=new Set(['model.reasoning','model.text','model.refusal','model.tool_delta','model.usage','model.done','process.output']);
 const runActivityLineLengths=[];let runActivityCharCount=0;
-const providerHttpFacts=new Map();
+const modelRequestFacts=new Map();
 let currentOperations=[];
 let pendingOperations=[];
 let operationActivityPhase;
@@ -50,19 +50,21 @@ function appendRunActivity(event){
   if(!event||RUN_ACTIVITY_STREAM_KINDS.has(event.kind))return;
   if(typeof event.run_id==='string'&&/^[a-f0-9]{32}$/.test(event.run_id)){
     const detail=event.data,status=detail?.status;
+    const workerBinding=typeof detail?.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(detail.attempt_id)&&
+      typeof detail?.generation==='string'&&/^[a-f0-9]{32}$/.test(detail.generation);
     let fact;
     if(event.kind==='model.http_response'&&Number.isInteger(status)&&status>=100&&status<=599){
       fact={status};
-    }else if(event.kind==='worker.model.provider_error'&&status===400&&detail.code==='context_length_exceeded'&&
-      typeof detail.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(detail.attempt_id)&&
-      typeof detail.generation==='string'&&/^[a-f0-9]{32}$/.test(detail.generation)){
+    }else if(event.kind==='worker.model.provider_error'&&status===400&&detail.code==='context_length_exceeded'&&workerBinding){
       fact={status,contextLimit:true};
+    }else if(event.kind==='worker.model.request_timeout'&&workerBinding){
+      fact={requestTimeout:true};
     }
     // A newer response discards any diagnostic from an earlier attempt.
-    if(event.kind==='model.http_response'||fact)providerHttpFacts.delete(event.run_id);
+    if(event.kind==='model.http_response'||fact)modelRequestFacts.delete(event.run_id);
     if(fact){
-      providerHttpFacts.set(event.run_id,fact);
-      if(providerHttpFacts.size>64)providerHttpFacts.delete(providerHttpFacts.keys().next().value);
+      modelRequestFacts.set(event.run_id,fact);
+      if(modelRequestFacts.size>64)modelRequestFacts.delete(modelRequestFacts.keys().next().value);
     }
   }
   let summary='';
@@ -85,7 +87,7 @@ function appendRunActivity(event){
   const output=byId('events');output.appendChild(document.createTextNode(line));runActivityLineLengths.push(line.length);runActivityCharCount+=line.length;
   while(runActivityLineLengths.length>RUN_ACTIVITY_MAX_LINES||runActivityCharCount>RUN_ACTIVITY_MAX_CHARS){runActivityCharCount-=runActivityLineLengths.shift();if(output.firstChild)output.removeChild(output.firstChild);}
 }
-function clearRunActivity(){runActivityLineLengths.length=0;runActivityCharCount=0;providerHttpFacts.clear();byId('events').replaceChildren();}
+function clearRunActivity(){runActivityLineLengths.length=0;runActivityCharCount=0;modelRequestFacts.clear();byId('events').replaceChildren();}
 let skillSnapshot,skillPending=false;
 const skillRows=new Map();
 function skillControls(){const disabled=skillPending||sessionBusy||activeRun||!skillSnapshot?.selection?.editable;for(const row of skillRows.values())row.button.disabled=disabled;byId('skills-clear').disabled=disabled;}
@@ -299,7 +301,7 @@ function runFailure(data,runId){
   const card=byId('run-failure');card.replaceChildren();card.hidden=false;byId('empty').hidden=true;
   byId('failure-notice').hidden=false;
   card.append(node('h4','Selected run failed'));
-  const status=data?.status;
+  const status=data?.status,observed=modelRequestFacts.get(runId);
   card.append(node('p',data?.reason==='provider_http_error'&&status===404
     ?'The model provider could not find the selected model or endpoint (HTTP 404). Choose another discovered model or check the provider route.'
     :data?.reason==='provider_http_error'&&status===429&&data.provider_error_code==='insufficient_quota'
@@ -322,7 +324,9 @@ function runFailure(data,runId){
     ?'This run reached its execution budget. Completed edits and command results remain saved. Review the recorded outcomes, then send a follow-up prompt for the remaining work.'
     :data?.reason==='model_turn_limit'
     ?'This run reached its model turn limit. Completed edits and command results remain saved. Review the recorded outcomes, then send a follow-up prompt for the remaining work.'
-    :data?.reason==='agent_timeout'||data?.reason==='deadline'
+    :data?.reason==='deadline'
+    ?(observed?.requestTimeout?'The model request timed out before it completed.':'A time limit was reached before this run completed.')+' Review the recorded edits and command results before sending a follow-up prompt for the remaining work.'
+    :data?.reason==='agent_timeout'
     ?'This run reached its time limit before completing. Review the recorded edits and command results before sending a follow-up prompt for the remaining work.'
     :data?.reason==='dispatch_error'
     ?'A worker request failed before this run could finish. Completed edits and command results remain saved. Review the recorded activity and outcomes before sending a follow-up prompt.'
@@ -347,7 +351,6 @@ function runFailure(data,runId){
     :data?.reason==='model_protocol_error'
     ?'The model response could not be validated, so this run stopped. Review the recorded tool outcomes before starting another run.'
     :'Execution failed. Inspect the selected run activity for the recorded reason.'));
-  const observed=providerHttpFacts.get(runId);
   if(data?.reason==='provider_failure'&&observed?.status>=400){
     card.append(node('p','Last recorded provider response: HTTP '+observed.status+'.'));
     if(observed.contextLimit)
@@ -857,7 +860,7 @@ window.addEventListener('message',event=>{
   const scroll=byId('scroll'),follow=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80,priorHeight=scroll.scrollHeight,priorTop=scroll.scrollTop;
   if(m.type==='workspace-clear')historySignature=undefined;
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
-  else if(m.type==='workspace-clear'){providerHttpFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
+  else if(m.type==='workspace-clear'){modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;showPromptFiles();}}
   else if(m.type==='graphs'){const select=byId('workflow');select.replaceChildren();const single=node('option','Agent (default)');single.value='';select.append(single);for(const graph of m.graphs){const option=node('option',graph.id+' · '+graph.node_count+' nodes'+(graph.executable?'':' · unavailable'));option.value=graph.id;option.disabled=!graph.executable;option.dataset.executable=graph.executable?'true':'';option.selected=graph.id===m.selected;select.append(option);}if(!m.selected)select.value='';workflowExecutable=!!m.graphs.find(g=>g.id===m.selected&&g.executable);byId('workflow-picker').hidden=!m.graphs.length;refreshSendControl();}
   else if(m.type==='graph-clear')clearGraph();

@@ -549,7 +549,7 @@ test('failure review stays outside transcript scrolling and navigates without re
 
 for(const [reason,explanation] of [
  ['agent_timeout',/run reached its time limit/],
- ['deadline',/run reached its time limit/],
+ ['deadline',/A time limit was reached before this run completed/],
  ['dispatch_error',/worker request failed before this run could finish/],
  ['process_effect_uncertain',/command ended without a confirmed outcome/]
 ])test(`recorded ${reason} explains why coding stopped without replaying commands`,()=>{
@@ -1187,5 +1187,52 @@ test('a recorded worker context limit identifies the failed model request',()=>{
   // The typed failure also supplies the status when no request-ID event exists.
   diagnostic();const withoutHeaders=failed();
   assert.match(withoutHeaders,message);assert.match(withoutHeaders,/Last recorded provider response: HTTP 400/);
+ }finally{r.dom.window.close();}
+});
+
+test('recorded worker request timeouts explain live and restored deadline failures',()=>{
+ for(const restored of [false,true]){
+  const r=renderer(),doc=r.dom.window.document,run='1'.repeat(32),initialPosts=r.posted.length;
+  const history=[{id:'msg_1',role:'user',data:{content:'Build the project'}}];
+  try{
+   r.send(restored?{type:'history',history}:{type:'user',text:'Build the project'});
+   doc.getElementById('prompt').value='Keep my unsent follow-up';
+   const card=doc.getElementById('run-failure');
+   r.send({type:'event',event:{run_id:run,kind:'worker.model.request_timeout',data:{attempt_id:'2'.repeat(32),generation:'3'.repeat(32)}}});
+   assert.equal(card.hidden,true);
+   r.send({type:'event',event:{run_id:run,kind:'run.failed',data:{reason:'deadline'}}});
+   r.send({type:'transcript',history});
+   assert.equal(card.hidden,false);
+   assert.match(card.textContent,/The model request timed out before it completed\./);
+   assert.doesNotMatch(card.textContent,/A time limit was reached|[23]{32}/);
+   assert.equal(doc.getElementById('prompt').value,'Keep my unsent follow-up');
+   assert.equal(doc.querySelector('#history .assistant'),null);
+   assert.equal(r.posted.length,initialPosts);
+  }finally{r.dom.window.close();}
+ }
+});
+
+test('request timeout diagnostics stay scoped to valid current deadline records',()=>{
+ const r=renderer(),doc=r.dom.window.document,run='1'.repeat(32),otherRun='2'.repeat(32);
+ const timeout=(run_id=run,extra={})=>r.send({type:'event',event:{run_id,kind:'worker.model.request_timeout',data:{attempt_id:'3'.repeat(32),generation:'4'.repeat(32),...extra}}});
+ const failure=(run_id=run,reason='deadline')=>{
+  r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason}}});
+  return doc.getElementById('run-failure').textContent;
+ };
+ const neutral=/A time limit was reached before this run completed/;
+ const specific=/The model request timed out before it completed/;
+ try{
+  r.send({type:'event',event:{run_id:run,kind:'worker.model.uncertain',data:{failure_code:'deadline',attempt_id:'3'.repeat(32),generation:'4'.repeat(32)}}});
+  assert.match(failure(),neutral);
+  timeout(otherRun);assert.match(failure(),neutral);
+  timeout('invalid-run');assert.match(failure('invalid-run'),neutral);
+  timeout(run,{attempt_id:''});assert.match(failure(),neutral);
+  timeout(run,{generation:'invalid'});assert.match(failure(),neutral);
+  timeout();assert.doesNotMatch(failure(run,'provider_failure'),specific);
+  assert.match(failure(),specific);
+  r.send({type:'event',event:{run_id:run,kind:'model.http_response',data:{status:200}}});
+  assert.match(failure(),neutral);
+  timeout();r.send({type:'reset-run'});assert.match(failure(),neutral);
+  timeout();r.send({type:'history',history:[]});assert.match(failure(),neutral);
  }finally{r.dom.window.close();}
 });

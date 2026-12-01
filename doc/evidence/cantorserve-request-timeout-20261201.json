@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-01",
+  "parent": "9b2fd18bf5ee1dde45c5344ae922518c8b64a1f4",
+  "observedBenchmarkReceipt": "doc/evidence/cantorserve-alias-outage-20261201.json",
+  "change": {
+    "workerFact": "worker.model.request_timeout",
+    "fields": [
+      "generation",
+      "attempt_id"
+    ],
+    "source": "TransportTimeout from gateway under an independent deadline while the root remains live",
+    "terminalReason": "deadline",
+    "legacyView": "A time limit was reached before this run completed.",
+    "specificView": "The model request timed out before it completed."
+  },
+  "native": {
+    "suite": "native_agent_worker_model_deadline_contract",
+    "passed": 1,
+    "total": 1,
+    "realSeconds": 0.98,
+    "productBuildExit": 0,
+    "binarySha256": "a209e48f36fee7f1bd43fb660979044c913b8da4ae30e455bb1ae14e75dc77be",
+    "initialCombinedBuildExit": 1,
+    "initialCombinedBuildDiagnostic": "Contract built. Application target was mistyped as xmind_native and was corrected to xmind."
+  },
+  "views": {
+    "editor": {
+      "tests": 548,
+      "pass": 548,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "duration_ms": 6077.4201
+    },
+    "browser": {
+      "tests": 189,
+      "pass": 189,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "duration_ms": 23848.8213
+    },
+    "sharedBrowserChatSha256": "d801015f993c14f266ec685ed86fcba1ff1e872f2e9911ccda6c9cf50ca10fbf"
+  },
+  "frozenInputs": {
+    "unchanged": true,
+    "filesBefore": 36873,
+    "filesAfter": 36873,
+    "differences": []
+  },
+  "windows": [
+    {
+      "exitCode": 0,
+      "parentConsoleAllocated": false,
+      "descendants": 4,
+      "visibleOwnedWindows": 0
+    },
+    {
+      "exitCode": 0,
+      "parentConsoleAllocated": false,
+      "descendants": 1,
+      "visibleOwnedWindows": 0
+    },
+    {
+      "exitCode": 0,
+      "parentConsoleAllocated": false,
+      "descendants": 1,
+      "visibleOwnedWindows": 0
+    }
+  ],
+  "qualification": "Synthetic gateway and shared renderer validation. The earlier live deadline records retain their original interpretation.",
+  "privateEvidence": {
+    "proofBase": ".agentflow/request-timeout-1796127460485-proof",
+    "failedBuildLog": ".agentflow/request-timeout-1796127460485-build.log"
+  }
+}

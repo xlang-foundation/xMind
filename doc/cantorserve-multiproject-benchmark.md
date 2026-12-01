@@ -65,3 +65,17 @@ The development profile now runs Native ece86343 with the same SDK. The normal i
 The 2B Python baseline had 14 HTTP 200 responses, one successful listing and zero command operations before its root deadline. With 27B Compact coding, Python completed an approved xlang3 lookup with exit 0, then reached the model deadline on its next response. The matching server receipt reports 2,909 input tokens, 59.65 seconds of prefill and 131.24 seconds of decode. The client disconnected at 119.92 seconds, before any visible tool output. C++ reached HTTP 200 and timed out before a tool. Vue recovered from an extra PowerShell flag with a corrected command that exited 0. Its third request produced the fixed HTTP 400 context-limit diagnostic in the actual browser.
 
 The Vue reload restored the same 476-character transcript and context-limit message. All 26 conversations and 57 settled roots match before and after reload, with zero new inference or effects. All 707 Vue, 200 C++ and 126 Python fixture files match their baselines. Implementation, original-suite passes, and successful follow-up turns across the three projects remain open. [Live benchmark receipt](evidence/cantorserve-warm-tool-benchmark-20261201.json).
+
+## Alias-only requests during the CantorServe API stall — 2026-12-01
+
+The native prompt-overhead checkpoint `9b2fd18b` took over the existing development backend. Its 26 conversations and 57 settled runs matched the pre-handoff archive exactly. Both 1,710-file managed runtimes verified.
+
+| Project | REST model ID | Active time | Root time remaining |
+| --- | --- | ---: | ---: |
+| Python | `Qwen3.8-27B-INT4-GPU-4K` | 61.140 s | 538.860 s |
+| Python | `qwen3.8-27b-chat-32k` | 61.943 s | 538.057 s |
+| Vue | `qwen3.5-2b-code-32k` | 63.932 s | 536.068 s |
+
+The first saved display value was a distinct model ID. The second and third conversations selected exact IDs through xMind's session model command and submitted new turns through the browser. Each went through the same CantorServe REST route, with node placement left to CantorServe. All three recorded a deadline before an HTTP response, model usage, or any tool effect. Saved-key catalogue discovery returned HTTP 504. The Cantor nodes chat reported severe memory pressure on the API host and later observed a recovered liveness response.
+
+Reload restored all three displayed results exactly. The archive includes 29 conversations and 60 settled runs, with every earlier record intact. The 707 Vue, 200 C++, and 126 Python fixture files match their inventories. Implementation, grading, and consecutive benchmark turns remain open. [Benchmark receipt](evidence/cantorserve-alias-outage-20261201.json).
