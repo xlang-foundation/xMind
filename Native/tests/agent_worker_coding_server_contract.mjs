@@ -44,6 +44,25 @@ const hintArgs={path:hintHeader,observed_lines:{start:5,end:5},new_text:hintRepl
 const hintPrompt='Use the native edit recovery hint to update the observed Bankaccount header.';
 await writeFile(hintHeaderPath,hintBefore);
 
+const readRecoveryBefore='#pragma once\n\nstruct Account {\n  int balance = 0;  // cents\n};\n';
+const readRecoveryAfter=readRecoveryBefore.replace('balance = 0','balance = 7');
+const readRecoveryCases=[
+ {tag:'required-read',prompt:'Recover from repeated literal mismatches and update required-read.h.'},
+ {tag:'wrong-recovery-path',prompt:'Reject a different file during required read recovery.',wrongPath:true}
+];
+for(const scenario of readRecoveryCases){
+ scenario.path=scenario.tag+'.h';
+ scenario.file=join(workspace,scenario.path);
+ scenario.requests=0;
+ scenario.firstMiss=scenario.tag+'-literal-one';
+ scenario.secondMiss=scenario.tag+'-literal-two';
+ scenario.readCall=scenario.tag+'-follow-on';
+ scenario.editCall=scenario.tag+'-range';
+ scenario.literalEdit={path:scenario.path,old_text:'  int balance = 0;   // cents',new_text:'  int balance = 7;  // cents'};
+ scenario.rangeEdit={path:scenario.path,observed_lines:{start:4,end:4},new_text:'  int balance = 7;  // cents\n'};
+ await writeFile(scenario.file,readRecoveryBefore);
+}
+
 const call=(index,id,name,args)=>({index,id,type:'function',function:{name,arguments:JSON.stringify(args)}});
 const send=(response,id,model,delta,finish)=>{
  response.writeHead(200,{'content-type':'text/event-stream'});
@@ -191,6 +210,68 @@ const provider=createServer((request,response)=>{let input='';request.on('data',
   deliveredHintEdit=toolResult('hint-range-retry');
   assert.equal(JSON.parse(deliveredHintEdit).path,hintHeader);
   send(response,'coding-server-hint-final',body.model,{role:'assistant',content:'Literal mismatch recovered.'},'stop');
+  return;
+ }
+ const readRecovery=readRecoveryCases.find(scenario=>body.messages.some(message=>message.role==='user'&&message.content===scenario.prompt));
+ if(readRecovery){
+  const phase=++readRecovery.requests;
+  assert(phase<=(readRecovery.wrongPath?3:5),'Recovery must consume only its expected model requests');
+  const toolResult=id=>body.messages.find(message=>message.role==='tool'&&message.tool_call_id===id)?.content;
+  const respondWithTool=(id,name,args)=>send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+  if(phase===1){
+   assert(body.tools.some(tool=>tool.function.name==='edit_file'));
+   assert(body.tools.some(tool=>tool.function.name==='read_file'));
+   readRecovery.fullCatalogue=body.tools;
+   respondWithTool(readRecovery.firstMiss,'edit_file',readRecovery.literalEdit);
+   return;
+  }
+  assert.equal(toolResult(readRecovery.firstMiss),JSON.stringify(mismatch),'The first miss must retain its original bytes');
+  if(phase===2){
+   assert.deepEqual(body.tools,readRecovery.fullCatalogue);
+   await readRecovery.beforeApproval();
+   respondWithTool(readRecovery.secondMiss,'edit_file',readRecovery.literalEdit);
+   return;
+  }
+  if(phase===3){
+   await readRecovery.beforeApproval();
+   assert(!Object.hasOwn(body,'tool_choice'),'Recovery must use the request-local tool catalogue without a wire tool_choice option');
+   assert.equal(body.tools.length,1);
+   const [{type,function:tool}]=body.tools;
+   assert.equal(type,'function');
+   assert.equal(tool.name,'read_file');
+   const schema=tool.parameters;
+   assert.equal(schema.type,'object');
+   assert.deepEqual(schema.required,['path']);
+   assert.deepEqual(Object.keys(schema.properties),['path']);
+   assert.equal(schema.properties.path.type,'string');
+   assert.deepEqual(schema.properties.path.enum,[readRecovery.path]);
+   assert.equal(schema.additionalProperties,false);
+   const {native_edit_feedback:feedback,...raw}=JSON.parse(toolResult(readRecovery.secondMiss));
+   assert.equal(JSON.stringify(raw),JSON.stringify(mismatch));
+   assert.deepEqual(Object.keys(feedback).sort(),['guidance','required_arguments','required_tool']);
+   assert.equal(feedback.required_tool,'read_file');
+   assert.deepEqual(feedback.required_arguments,{path:readRecovery.path});
+   assert.equal(typeof feedback.guidance,'string');
+   assert(feedback.guidance.trim());
+   respondWithTool(readRecovery.readCall,'read_file',readRecovery.wrongPath?{path:'input.txt'}:feedback.required_arguments);
+   return;
+  }
+  assert.deepEqual(body.tools,readRecovery.fullCatalogue,'The full catalogue must be restored after the single required read');
+  if(phase===4){
+   await readRecovery.beforeApproval();
+   readRecovery.deliveredRead=toolResult(readRecovery.readCall);
+   const observed=JSON.parse(readRecovery.deliveredRead);
+   assert.equal(observed.path,readRecovery.path);
+   assert.equal(observed.content,readRecoveryBefore);
+   assert.equal(observed.folder_id,observed.workspace_id);
+   assert(Number.isSafeInteger(observed.workspace_revision)&&observed.workspace_revision>0);
+   assert(!Object.hasOwn(observed,'truncated'),'The read must be an unpaged complete observation');
+   respondWithTool(readRecovery.editCall,'edit_file',readRecovery.rangeEdit);
+   return;
+  }
+  readRecovery.deliveredEdit=toolResult(readRecovery.editCall);
+  assert.equal(JSON.parse(readRecovery.deliveredEdit).path,readRecovery.path);
+  send(response,readRecovery.tag+'-final',body.model,{role:'assistant',content:'Required read recovery complete.'},'stop');
   return;
  }
  assert.ok(++requests<=2);
@@ -398,6 +479,80 @@ try{
  assert.equal(hintHistory.find(message=>message.data.tool_call_id==='hint-range-retry').data.content,deliveredHintEdit);
  assert.equal(hintHistory.at(-1).data.content,'Literal mismatch recovered.');
  console.log('Process-code REST suggested a unique range from a delivered native read and applied one explicit approved retry while preserving raw mismatches.');
+ for(const scenario of readRecoveryCases){
+  const session=await client.createSession('Required read recovery: '+scenario.tag);
+  scenario.beforeApproval=async()=>{
+   const [run]=await client.runs(session.id);
+   assert(run);
+   assert.deepEqual(await client.operations(run.id,session.id),[]);
+   assert.deepEqual((await client.sessionPermissions(session.id)).requests,[]);
+   assert.equal(await readFile(scenario.file,'utf8'),readRecoveryBefore);
+  };
+  const run=await client.run(session.id,scenario.prompt,'coding-server-fixture');
+  let approval,status;
+  const deadline=Date.now()+15000;
+  while(Date.now()<deadline){
+   if(failure)throw failure;
+   status=await client.status(run.id);
+   if(!['queued','running'].includes(status.state))break;
+   if(!approval){
+    const pending=(await client.sessionPermissions(session.id)).requests;
+    if(pending.length){
+     assert(!scenario.wrongPath,'A wrong constrained read must not create an approval');
+     assert.equal(pending.length,1);
+     assert.equal(scenario.requests,4,'Only the edit after the actual read can propose an effect');
+     const [proposal]=pending;
+     assert.equal(proposal.run_id,run.id);
+     assert.equal(proposal.tool,'replace_file');
+     const plan=JSON.parse(proposal.arguments_json);
+     assert.equal(plan.path,scenario.path);
+     assert.equal(plan.before_content,readRecoveryBefore);
+     assert.equal(plan.after_content,readRecoveryAfter);
+     assert.equal(plan.replaced_occurrences,1);
+     assert.equal(await readFile(scenario.file,'utf8'),readRecoveryBefore);
+     await client.replySessionPermission(session.id,proposal.id,'allow');
+     approval=proposal.id;
+    }
+   }
+   await delay(20);
+  }
+  if(failure)throw failure;
+  const events=await client.events(run.id,0);
+  const readDispatches=events.filter(event=>event.kind==='worker.read.dispatching').map(event=>event.data.call_id);
+  const effects=events.filter(event=>event.kind==='worker.file.effect_claimed').map(event=>[event.data.call_id,event.data.operation_id]);
+  const operations=await client.operations(run.id,session.id);
+  const history=await client.history(session.id);
+  const savedResult=id=>history.find(message=>message.role==='tool'&&message.data.tool_call_id===id)?.data.content;
+  for(const id of [scenario.firstMiss,scenario.secondMiss]){
+   assert.equal(savedResult(id),JSON.stringify(mismatch),'Model-only guidance must preserve the raw mismatch bytes in history');
+  }
+  if(scenario.wrongPath){
+   assert.equal(status?.state,'failed',JSON.stringify(status));
+   assert.equal(scenario.requests,3);
+   assert.deepEqual(readDispatches,[],'A different existing file must never be read on the constrained response');
+   assert.deepEqual(effects,[]);
+   assert.deepEqual(operations,[]);
+   assert.equal(savedResult(scenario.readCall),undefined);
+   assert.equal(await readFile(scenario.file,'utf8'),readRecoveryBefore);
+   continue;
+  }
+  assert.equal(status?.state,'completed',JSON.stringify(status));
+  assert.equal(scenario.requests,5);
+  assert(approval);
+  assert.deepEqual(readDispatches,[scenario.readCall]);
+  assert.deepEqual(effects,[[scenario.editCall,approval]]);
+  assert.deepEqual(operations.map(({id,state})=>({id,state})),[{id:approval,state:'succeeded'}]);
+  assert.equal(savedResult(scenario.readCall),scenario.deliveredRead);
+  assert.equal(savedResult(scenario.editCall),scenario.deliveredEdit);
+  assert.equal(JSON.parse(scenario.deliveredEdit).operation_id,approval);
+  const savedEdit=history.flatMap(message=>message.data.tool_calls??[]).find(tool=>tool.id===scenario.editCall);
+  assert.equal(savedEdit.name,'edit_file');
+  assert.deepEqual(JSON.parse(savedEdit.arguments),scenario.rangeEdit);
+  assert.equal(history.at(-1).data.content,'Required read recovery complete.');
+  assert.equal(await readFile(scenario.file,'utf8'),readRecoveryAfter);
+ }
+ console.log('Process-code REST constrained the next request after two identical literal mismatches, restored the catalogue after an actual read, and rejected an out-of-scope response without dispatch.');
+
 }finally{
  if(child&&child.exitCode===null){child.kill();await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Owned coding server exit unconfirmed')),5000);child.once('exit',()=>{clearTimeout(timer);resolve();});});}
  provider.closeAllConnections();await new Promise(resolve=>provider.close(resolve));

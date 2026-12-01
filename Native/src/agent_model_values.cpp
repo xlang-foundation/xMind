@@ -384,11 +384,64 @@ std::string execution_budget_advisory(std::int64_t remaining_ms,std::size_t insp
     if(remaining_ms<0)remaining_ms=0;
     return "\n\nNative execution budget snapshot: remaining_active_ms="+std::to_string(remaining_ms)+"; inspection_calls_completed="+std::to_string(inspections)+". This is time already available, not an extension. Batch independent inspections. Once existing observations are sufficient, perform the user's pending changes and validation instead of gathering more broad context. If validation has passed, report its actual results immediately. If time is insufficient, report remaining work honestly; never claim an unrun check passed.";
 }
-std::string encode_agent_model_request(const ModelRequest& request){
-    if(request.messages.size()>4096||request.tools.size()>64)invalid();Json messages=Json::array(),tools=Json::array();for(const auto& m:request.messages)messages.push_back({{"role",role(m.role)},{"content",m.content},{"tool_calls",calls(m.tool_calls)},{"tool_call_id",m.tool_call_id},{"refusal",m.refusal},{"provider_items_json",m.provider_items_json}});for(const auto& t:request.tools)tools.push_back({{"name",t.name},{"description",t.description},{"input_schema_json",t.input_schema_json}});
-    return bounded(Json{{"messages",std::move(messages)},{"tools",std::move(tools)},{"include_usage",request.include_usage},{"max_output_tokens",request.max_output_tokens?Json(*request.max_output_tokens):Json(nullptr)},{"canonical_window",request.canonical_window?Json(request.canonical_window->items_json()):Json(nullptr)}},4*1024*1024);
+static Json recovery_read_json(const ModelRecoveryRead& read){
+    const auto valid=[](const std::string& value,std::size_t limit){
+        return !value.empty()&&value.size()<=limit&&value.find('\0')==std::string::npos;
+    };
+    if(!valid(read.path,4096)||(read.folder_id&&!valid(*read.folder_id,256)))invalid();
+    return {{"path",read.path},{"folder_id",read.folder_id?Json(*read.folder_id):Json(nullptr)}};
 }
-ModelRequest decode_agent_model_request(const std::string& bytes){try{const auto value=parse(bytes,4*1024*1024);object(value,5);ModelRequest request;array(value.at("messages"),4096);for(const auto& m:value.at("messages")){object(m,6);request.messages.push_back({role(m.at("role").get<std::string>()),m.at("content").get<std::string>(),calls(m.at("tool_calls")),m.at("tool_call_id").get<std::string>(),m.at("refusal").get<std::string>(),m.at("provider_items_json").get<std::string>()});}array(value.at("tools"),64);for(const auto& t:value.at("tools")){object(t,3);request.tools.push_back({t.at("name").get<std::string>(),t.at("description").get<std::string>(),t.at("input_schema_json").get<std::string>()});}request.include_usage=value.at("include_usage").get<bool>();if(!value.at("max_output_tokens").is_null()){if(!value.at("max_output_tokens").is_number_integer())invalid();request.max_output_tokens=value.at("max_output_tokens").get<std::int64_t>();}if(!value.at("canonical_window").is_null())request.canonical_window=parse_responses_canonical_window(value.at("canonical_window").get<std::string>());return request;}catch(const Json::exception&){invalid();}}
+std::string encode_agent_model_request(const ModelRequest& request){
+    if(request.messages.size()>4096||request.tools.size()>64)invalid();
+    Json messages=Json::array(),tools=Json::array();
+    for(const auto& m:request.messages)
+        messages.push_back({{"role",role(m.role)},{"content",m.content},{"tool_calls",calls(m.tool_calls)},
+            {"tool_call_id",m.tool_call_id},{"refusal",m.refusal},{"provider_items_json",m.provider_items_json}});
+    for(const auto& t:request.tools)
+        tools.push_back({{"name",t.name},{"description",t.description},{"input_schema_json",t.input_schema_json}});
+    Json value={{"messages",std::move(messages)},{"tools",std::move(tools)},{"include_usage",request.include_usage},
+        {"max_output_tokens",request.max_output_tokens?Json(*request.max_output_tokens):Json(nullptr)},
+        {"canonical_window",request.canonical_window?Json(request.canonical_window->items_json()):Json(nullptr)}};
+    if(request.recovery_read)value["recovery_read"]=recovery_read_json(*request.recovery_read);
+    return bounded(value,4*1024*1024);
+}
+ModelRequest decode_agent_model_request(const std::string& bytes){
+    try{
+        const auto value=parse(bytes,4*1024*1024);
+        const auto has_recovery=value.contains("recovery_read");
+        object(value,has_recovery?6:5);
+        ModelRequest request;
+        array(value.at("messages"),4096);
+        for(const auto& m:value.at("messages")){
+            object(m,6);
+            request.messages.push_back({role(m.at("role").get<std::string>()),m.at("content").get<std::string>(),
+                calls(m.at("tool_calls")),m.at("tool_call_id").get<std::string>(),m.at("refusal").get<std::string>(),
+                m.at("provider_items_json").get<std::string>()});
+        }
+        array(value.at("tools"),64);
+        for(const auto& t:value.at("tools")){
+            object(t,3);
+            request.tools.push_back({t.at("name").get<std::string>(),t.at("description").get<std::string>(),
+                t.at("input_schema_json").get<std::string>()});
+        }
+        request.include_usage=value.at("include_usage").get<bool>();
+        if(!value.at("max_output_tokens").is_null()){
+            if(!value.at("max_output_tokens").is_number_integer())invalid();
+            request.max_output_tokens=value.at("max_output_tokens").get<std::int64_t>();
+        }
+        if(!value.at("canonical_window").is_null())
+            request.canonical_window=parse_responses_canonical_window(value.at("canonical_window").get<std::string>());
+        if(has_recovery){
+            const auto& read=value.at("recovery_read");
+            object(read,2);
+            ModelRecoveryRead decoded{read.at("path").get<std::string>(),{}};
+            if(!read.at("folder_id").is_null())decoded.folder_id=read.at("folder_id").get<std::string>();
+            (void)recovery_read_json(decoded);
+            request.recovery_read=std::move(decoded);
+        }
+        return request;
+    }catch(const Json::exception&){invalid();}
+}
 std::string encode_agent_model_completion(const ModelCompletion& response){return bounded(Json{{"content",response.content},{"refusal",response.refusal},{"finish_reason",response.finish_reason},{"usage_json",response.usage_json},{"provider_items_json",response.provider_items_json},{"tool_calls",calls(response.tool_calls)}},8*1024*1024);}
 ModelCompletion decode_agent_model_completion(const std::string& bytes){try{const auto value=parse(bytes,8*1024*1024);object(value,6);return {value.at("content").get<std::string>(),value.at("refusal").get<std::string>(),value.at("finish_reason").get<std::string>(),value.at("usage_json").get<std::string>(),calls(value.at("tool_calls")),value.at("provider_items_json").get<std::string>()};}catch(const Json::exception&){invalid();}}
 std::string encode_agent_model_event(const ModelEvent& event){if(event.kind.empty()||event.kind.size()>64)invalid();return bounded(Json{{"kind",event.kind},{"json",event.json}},4*1024*1024);}

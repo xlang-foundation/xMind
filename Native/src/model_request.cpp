@@ -29,6 +29,8 @@ Json object_json(const std::string& source,const char* error) {
 }
 static std::string serialize_request_fields(const ChatProviderConfig& config,const ModelRequest& request,std::size_t message_limit) {
     if(request.canonical_window)throw IncompatibleProviderHistory("Canonical context requires the Responses wire");
+    if(request.recovery_read&&(config.wire!=ProviderWire::chat_completions||config.chat_dialect!=ChatDialect::openai))
+        throw std::invalid_argument("Native read recovery requires generic Chat Completions");
     if(config.model.empty() || config.model.size()>512 || config.model.find('\0')!=std::string::npos || config.endpoint.empty()) throw std::invalid_argument("Missing or invalid model configuration");
     if(request.messages.empty())throw std::invalid_argument("Model request requires original messages");
     if(request.messages.size()>message_limit || request.tools.size()>64) throw ModelRequestCapacityExceeded("Model request exceeds configured limits");
@@ -57,13 +59,29 @@ static std::string serialize_request_fields(const ChatProviderConfig& config,con
     if(!request.tools.empty()) {
         require_capability(config.tools,"function calls");body["tools"]=Json::array();
         for(const auto& tool:request.tools) {
+            if(request.recovery_read&&tool.name!="read_file")continue;
             account(tool.name.size());account(tool.description.size());account(tool.input_schema_json.size());
             function_name(tool.name);
             if(!names.insert(tool.name).second || tool.description.size()>65536) throw std::invalid_argument("Invalid or duplicate tool definition");
-            const auto schema=object_json(tool.input_schema_json,"Invalid tool schema JSON");
-            body["tools"].push_back({{"type","function"},{"function",{{"name",tool.name},{"description",tool.description},{"parameters",schema}}}});
+            auto schema=object_json(tool.input_schema_json,"Invalid tool schema JSON");
+            auto description=tool.description;
+            if(request.recovery_read){
+                const auto& read=*request.recovery_read;
+                Json properties={{"path",{{"type","string"},{"enum",Json::array({read.path})}}}};
+                Json required=Json::array({"path"});
+                if(read.folder_id){
+                    properties["folder_id"]={{"type","string"},{"enum",Json::array({*read.folder_id})}};
+                    required.push_back("folder_id");
+                }
+                schema={{"type","object"},{"properties",std::move(properties)},{"required",std::move(required)},
+                    {"additionalProperties",false}};
+                description="Read the specified current file once, without pagination.";
+            }
+            body["tools"].push_back({{"type","function"},{"function",{{"name",tool.name},{"description",std::move(description)},{"parameters",std::move(schema)}}}});
         }
     }
+    if(request.recovery_read&&!names.contains("read_file"))
+        throw std::invalid_argument("Native read recovery has no admitted read_file tool");
     for(const auto& message:request.messages) {
         if(message.provider_items_json!="[]")throw IncompatibleProviderHistory("Responses continuation requires the Responses wire");
         account(message.content.size());account(message.tool_call_id.size());account(message.refusal.size());
@@ -105,6 +123,16 @@ static std::string serialize_request_fields(const ChatProviderConfig& config,con
     try {
         auto encoded=body.dump();if(encoded.size()>8*1024*1024) throw ModelRequestCapacityExceeded("Model request exceeds configured limits");return encoded;
     } catch(const Json::exception&) {throw std::invalid_argument("Invalid UTF-8 model request");}
+}
+void validate_model_recovery_read(const ModelRequest& request,const ModelCompletion& result){
+    if(!request.recovery_read)return;
+    const auto& read=*request.recovery_read;
+    Json expected={{"path",read.path}};
+    if(read.folder_id)expected["folder_id"]=*read.folder_id;
+    if(result.finish_reason!="tool_calls"||!result.refusal.empty()||result.tool_calls.size()!=1||
+       result.tool_calls.front().name!="read_file"||
+       Json::parse(result.tool_calls.front().arguments_json,nullptr,false)!=expected)
+        throw ModelProtocolError("Native edit recovery requires one read of the specified file");
 }
 std::string serialize_chat_request(const ChatProviderConfig& config,const ModelRequest& request){return serialize_request_fields(config,request,4096);}
 std::string serialize_mistral_request(const ChatProviderConfig& config,const ModelRequest& request){

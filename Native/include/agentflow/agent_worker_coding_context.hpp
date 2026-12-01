@@ -39,6 +39,11 @@ private:
         std::string attempt_id,call_id,arguments_json,output_json;
         ObservedFile file;
         std::string observed_content,feedback_json;
+        std::optional<ModelRecoveryRead> required_read;
+    };
+    struct UnobservedLiteralMiss {
+        std::string attempt_id,normalized_arguments;
+        ObservedFile file;
     };
     ModelRequest prepare_request(std::stop_token,ModelRequest* read_window);
     ObservedContent observations_in(const ModelRequest&)const;
@@ -52,6 +57,8 @@ private:
     ObservedContent delivered_edit_content_;
     std::string observed_edit_attempt_;
     std::optional<LiteralEditRecovery> literal_edit_recovery_;
+    std::optional<UnobservedLiteralMiss> unobserved_literal_miss_;
+    bool literal_read_recovery_used_=false;
 
     std::vector<ModelToolDefinition> tools_;
     std::unique_ptr<AgentWorkerFileHost> files_;

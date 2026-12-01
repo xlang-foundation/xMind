@@ -57,7 +57,9 @@ bool native_for(const ChatProviderConfig& target,const Receipt& value){
     return false;
 }
 void validate_source(const ModelRequest& original,const std::vector<std::optional<Receipt>>& receipts,Source source){
-    ModelRequest request=original;bool found=false;
+    ModelRequest request=original;
+    request.recovery_read.reset(); // A current Chat restriction does not apply to saved source receipts.
+    bool found=false;
     for(std::size_t index=0;index<receipts.size();++index){
         if(receipts[index]&&receipts[index]->source==source)found=true;
         else request.messages[index].provider_items_json="[]";
@@ -72,6 +74,8 @@ void validate_source(const ModelRequest& original,const std::vector<std::optiona
 }
 }
 ModelRequest project_provider_history(const ChatProviderConfig& target,const ModelRequest& request){
+    if(request.recovery_read&&(target.wire!=ProviderWire::chat_completions||target.chat_dialect!=ChatDialect::openai))
+        throw IncompatibleProviderHistory("Native read recovery requires generic Chat Completions");
     if(request.canonical_window&&target.wire!=ProviderWire::responses)
         throw IncompatibleProviderHistory("Canonical context requires the Responses wire");
     ModelRequest projected=request;std::vector<std::optional<Receipt>> receipts;receipts.reserve(request.messages.size());bool needs_projection=false;

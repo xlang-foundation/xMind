@@ -1,0 +1,143 @@
+{
+  "date": "2026-12-01",
+  "parent": "ccd21c5035b0f6df3006578adbb40f2710f882f7",
+  "priorLiveEvidence": {
+    "file": "doc/evidence/cantorserve-live-cpp-literal-range-feedback-20261201.json",
+    "run": "db2bb2592de547458b24a7666fdbb54a",
+    "matchingCompleteEditArguments": 3,
+    "freshReads": 0
+  },
+  "implementation": {
+    "trigger": "Two consecutive identical native literal edit rejections across distinct admitted attempts, with no complete current-turn delivered read of the affected file.",
+    "projection": "One generic Chat Completions request offers only read_file for the same unpaged path and the explicit registered folder when supplied. The admitted native catalogue remains stable.",
+    "validation": "The model must return exactly one read_file with the required arguments. The Chat adapter and native model host reject other completions before dispatch. The returned valid read uses existing authorization. Subsequent edits require ordinary approval.",
+    "modelOnlyFeedback": true,
+    "sourceSha256": {
+      "Native/include/agentflow/model_provider.hpp": "21fda35c6d5c64d7b02f7c4406d77576b4c8fdf1497622301d28ed7091162f40",
+      "Native/include/agentflow/agent_worker_coding_context.hpp": "da03569776e16aaab8937c9e08e941f2ff6e41e6a9792663a9bf655b3e543fdd",
+      "Native/src/agent_worker_coding_context.cpp": "da0c75bf855e7116788db0c8cc518395910957dc1faf3e7688c246ca66b2a017",
+      "Native/src/agent_model_values.cpp": "7b21e5bea5bb47bb079b310c07c0cb8fa87ab91a3f0b8892968db39238989f1f",
+      "Native/src/model_request.cpp": "deee4dfd001c4dacb107ed1375d86228f900e4b5e7cd839f2440d688f1dd469f",
+      "Native/src/chat_provider.cpp": "95d8b7b79793de617334726c6191d583cf24cc8f6aa49d7556477f5a9a39bab4",
+      "Native/src/provider_history_bridge.cpp": "16ab5a9f0d95ef97d08288b7a98f6dd211dee5f85be7075a482bfc7260969de0",
+      "Native/src/agent_worker_model_host.cpp": "40a7df6a7370e8a36d0f630acee960f4c5aca1c5477fe8d47750a354fbda035f",
+      "Native/src/agent_worker_read_context.cpp": "ed30d24fdca505b7f62fd13043c624fc1cef657dab9c61ca84196e630d4bdda6",
+      "Native/tests/agent_worker_coding_server_contract.mjs": "8f8a1749e399b443848df732c88b61dd503b32a72517a97faa021956b1d35bfc"
+    }
+  },
+  "before": {
+    "sha256": "e7582b6c16b01742b730480936e44240126edfd52d4c646c096dfb52888ad7c9",
+    "failedAsExpected": "19 offered tools instead of the required one",
+    "earlierReproductionLogSha256": "8c810116e243c81aedbe8ca1be8483486f402be43066a00a8a180dd56c0c415c"
+  },
+  "after": {
+    "sha256": "7ce94e6a55cccd1d7b45fb44a76ddcb87665e0d5d57f4c025024c64e2e4e73fe",
+    "buildExit": 0,
+    "configuredFocusedInventory": [
+      "model_request_contract",
+      "native_agent_file_tool_host_contract",
+      "native_agent_worker_coding_server_contract",
+      "native_provider_history_bridge_contract"
+    ],
+    "passedNative": [
+      "model_request_contract",
+      "native_provider_history_bridge_contract",
+      "native_agent_file_tool_host_contract"
+    ],
+    "scriptedRest": {
+      "name": "native_agent_worker_coding_server_contract",
+      "exit": 0,
+      "positiveRoot": {
+        "requests": 5,
+        "readDispatches": 1,
+        "approvals": 1,
+        "appliedEffects": 1,
+        "catalogueRestored": true
+      },
+      "wrongPathRoot": {
+        "requests": 3,
+        "readDispatches": 0,
+        "approvals": 0,
+        "appliedEffects": 0,
+        "state": "failed"
+      },
+      "priorCasesPassed": 4,
+      "preservedRawFailures": true
+    }
+  },
+  "proof": {
+    "inputSets": {
+      "red-input-comparison": {
+        "unchanged": true,
+        "filesBefore": 36908,
+        "filesAfter": 36908,
+        "differences": []
+      },
+      "build-input-comparison": {
+        "unchanged": true,
+        "filesBefore": 36908,
+        "filesAfter": 36908,
+        "differences": []
+      },
+      "input-comparison": {
+        "unchanged": true,
+        "filesBefore": 36908,
+        "filesAfter": 36908,
+        "differences": []
+      }
+    },
+    "hiddenOverlaySha256": "70140bfc08526e397b5cd57c6585bc3441b2195b9c5e6eb010eb08c8db322d7f",
+    "processes": {
+      "red-rest": [
+        {
+          "exitCode": 1,
+          "observedChildren": 19,
+          "ownerConsoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        }
+      ],
+      "build": [
+        {
+          "exitCode": 0,
+          "observedChildren": 215,
+          "ownerConsoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        }
+      ],
+      "ctest": [
+        {
+          "exitCode": 0,
+          "observedChildren": 2,
+          "ownerConsoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        }
+      ],
+      "green-rest": [
+        {
+          "exitCode": 0,
+          "observedChildren": 24,
+          "ownerConsoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        }
+      ]
+    },
+    "logs": {
+      "red-rest": {
+        "file": ".agentflow/literal-reread-1796153851509-final-red-rest.log",
+        "sha256": "f14566220f1a20acd2e99805c9bb105af52e46ef681143a55b29de883940a449"
+      },
+      "build": {
+        "file": ".agentflow/literal-reread-1796153851509-final-build.log",
+        "sha256": "ee60a0e9652f20d040c1f9576f794f6a2532adb45edb8842b86cb8e3b632a544"
+      },
+      "ctest": {
+        "file": ".agentflow/literal-reread-1796153851509-final-ctest.log",
+        "sha256": "eee40773fff9f71832cbe228af5eb4167505558ea478e3b5d17dd0bbc2f1e413"
+      },
+      "green-rest": {
+        "file": ".agentflow/literal-reread-1796153851509-final-green-rest.log",
+        "sha256": "daf51c57f8380b85d2d7982ca1f31ca75349c8f904f512354d50ba093df1a658"
+      }
+    }
+  }
+}

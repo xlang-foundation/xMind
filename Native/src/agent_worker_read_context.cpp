@@ -82,6 +82,7 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
     if(candidate.repeated_reads.omitted_pairs)scope["repeated_file_reads_omitted"]=candidate.repeated_reads.omitted_pairs;
     if(candidate.repeated_reads.feedback_observations)scope["file_read_feedback_observations"]=candidate.repeated_reads.feedback_observations;
     if(candidate.process_failure_feedback)scope["process_failure_feedback"]=true;
+    if(full_window&&full_window->recovery_read)scope["literal_edit_recovery_read"]=true;
     store_.append_event(lease_.owner_run_id,"agent.repository_scope",scope.dump()).get();check(cancel);contexts_=std::move(candidate.contexts);admitted_attempt_=attempt;prepared_budget_advisory_.clear();
 }
 AgentReadToolResult AgentWorkerReadContext::invoke(const AgentWorkspaceInvocation& call,std::stop_token cancel){

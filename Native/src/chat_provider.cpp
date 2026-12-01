@@ -60,8 +60,11 @@ ModelCompletion complete_chat(const ChatProviderConfig& config,const ModelReques
         if(!receipt.at(0).at("message").contains("reasoning_content"))
             throw ModelProtocolError("DeepSeek thinking continuation is missing");
     }
-    std::set<std::string> names;for(const auto& tool:request.tools) names.insert(tool.name);
-    for(const auto& call:result.tool_calls) if(!names.contains(call.name)) throw ModelProtocolError("Provider requested a tool outside this request");
+    validate_model_recovery_read(request,result);
+    if(!request.recovery_read){
+        std::set<std::string> names;for(const auto& tool:request.tools) names.insert(tool.name);
+        for(const auto& call:result.tool_calls) if(!names.contains(call.name)) throw ModelProtocolError("Provider requested a tool outside this request");
+    }
     sink({"model.done","{}"});
     // The agent/tool layer must validate each argument against its schema and
     // authorize execution. This provider adapter never invokes a tool.

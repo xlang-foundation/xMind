@@ -264,3 +264,9 @@ CantorServe independently qualified automatic routing and tool streaming for `Qw
 The next 2B turn in the original Bank Account conversation received four HTTP 200 responses. It reused the same 44-byte literal three times and received three exact-match errors. It never issued a fresh read in this turn, so the native line-range suggestion remained ineligible. The fourth request timed out with 166.631 seconds left in the root. No effects or model-requested builds occurred.
 
 Both independent Catch builds exited 1 at compilation with zero tests and zero assertions. All 200 C++ fixture files stayed exact. Reload restored all 75 rendered articles and the selected run. The C++ archives matched before and after reload, and the prior Vue, C++ and Python records stayed exact. [Live model routing, C++ grading and restore receipt](evidence/cantorserve-live-cpp-literal-range-feedback-20261201.json).
+
+### Scoped reread after repeated literal failures
+
+After two identical native literal rejections on separate model calls, without a complete current-turn read of that file, xMind offers only an unpaged read of the affected file for one generic Chat Completions request. The backend checks the returned tool and arguments before dispatch. Normal read authorization and later edit approval still apply. The full catalogue returns on the next request.
+
+The scripted REST regression previously saw all 19 tools in the recovery request. The rebuilt backend completed a five-request case with one authorized read and one approved line edit. A separate wrong-path response ended before read dispatch or any file effect. The three focused native contracts and four prior REST cases passed as well. [Native build and REST receipts](evidence/cantorserve-native-required-read-recovery-20261201.json).

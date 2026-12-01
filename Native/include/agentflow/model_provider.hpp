@@ -27,6 +27,10 @@ struct ModelMessage {
     std::string provider_items_json="[]";
 };
 struct ModelToolDefinition {std::string name,description,input_schema_json;};
+struct ModelRecoveryRead {
+    std::string path;
+    std::optional<std::string> folder_id;
+};
 struct ModelRequest {
     std::vector<ModelMessage> messages;
     std::vector<ModelToolDefinition> tools;
@@ -35,7 +39,11 @@ struct ModelRequest {
     // Private validated provider-native context. The Responses adapter places
     // it after current trusted instructions and before original tail messages.
     std::optional<ResponsesCanonicalWindow> canonical_window;
+    // Backend-owned, one-request restriction for a native coding recovery.
+    std::optional<ModelRecoveryRead> recovery_read;
 };
+// Reject a provider completion that fails a backend-owned read restriction.
+void validate_model_recovery_read(const ModelRequest&,const ModelCompletion&);
 struct ChatProviderConfig {
     // Backend-selected endpoint and model. Gemini uses a versioned endpoint
     // base; its model resource is bound into the path by the native adapter.

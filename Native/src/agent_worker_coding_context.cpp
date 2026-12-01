@@ -265,6 +265,7 @@ void AgentWorkerCodingContext::bind_observed_edits(const std::string& attempt,co
     observed_edit_attempt_.clear();
     delivered_edit_content_=observations_in(request);
     if(!request.canonical_window)observed_edit_attempt_=attempt;
+    if(request.recovery_read)literal_read_recovery_used_=true;
 }
 std::optional<std::string> AgentWorkerCodingContext::observed_edit_content(const AgentFileToolInvocation& call)const{
     // The coding file invocation already holds reads_.mutex_.
@@ -280,6 +281,8 @@ std::optional<std::string> AgentWorkerCodingContext::observed_edit_content(const
 }
 void AgentWorkerCodingContext::remember_literal_edit_recovery(const AgentFileToolInvocation& call,const AgentFileToolResult& result){
     literal_edit_recovery_.reset();
+    const auto previous=std::move(unobserved_literal_miss_);
+    unobserved_literal_miss_.reset();
     if(result.success)return;
     const auto output=Json::parse(result.output_json,nullptr,false);
     if(!output.is_object()||!output.contains("error")||!output["error"].is_object()||
@@ -292,8 +295,27 @@ void AgentWorkerCodingContext::remember_literal_edit_recovery(const AgentFileToo
        !args.contains("new_text")||!args["new_text"].is_string()||
        (args.contains("expected_occurrences")&&args["expected_occurrences"]!=1))
         return;
+    const auto& path=args.at("path").get_ref<const std::string&>();
+    const ObservedFile file{call.folder_id,path};
     auto observed=observed_edit_content(call);
-    if(!observed)return;
+    if(!observed){
+        if(literal_read_recovery_used_)return;
+        const auto normalized=args.dump();
+        unobserved_literal_miss_=UnobservedLiteralMiss{call.attempt_id,normalized,file};
+        if(!previous||previous->attempt_id==call.attempt_id||previous->file!=file||
+           previous->normalized_arguments!=normalized)
+            return;
+
+        ModelRecoveryRead read{path,args.contains("folder_id")?std::optional{call.folder_id}:std::nullopt};
+        Json read_arguments={{"path",path}};
+        if(read.folder_id)read_arguments["folder_id"]=*read.folder_id;
+        auto feedback=Json{{"required_tool","read_file"},{"required_arguments",std::move(read_arguments)},
+            {"guidance","The same edit failed twice. Call read_file once with these exact arguments to inspect current bytes."}}.dump();
+        if(feedback.size()+sizeof(",\"native_edit_feedback\":")>max_recovery_addition_bytes)return;
+        literal_edit_recovery_=LiteralEditRecovery{call.attempt_id,call.call_id,call.arguments_json,result.output_json,
+            file,{},std::move(feedback),std::move(read)};
+        return;
+    }
     const auto range=literal_recovery_range(*observed,args["old_text"].get_ref<const std::string&>());
     if(!range)return;
     auto replacement=args["new_text"].get<std::string>();
@@ -301,7 +323,6 @@ void AgentWorkerCodingContext::remember_literal_edit_recovery(const AgentFileToo
     if(replacement==range->selected_bytes||Json(replacement).dump().size()>max_recovery_replacement_json_bytes)
         return;
 
-    const auto& path=args["path"].get_ref<const std::string&>();
     Json suggested={{"path",path},{"observed_lines",{{"start",range->start},{"end",range->end}}},
                     {"new_text",std::move(replacement)}};
     if(args.contains("folder_id"))suggested["folder_id"]=call.folder_id;
@@ -309,7 +330,7 @@ void AgentWorkerCodingContext::remember_literal_edit_recovery(const AgentFileToo
         {"guidance","Review the suggested arguments before submitting a fresh edit_file call. The edit still requires controller approval."}}.dump();
     if(feedback.size()+sizeof(",\"native_edit_feedback\":")>max_recovery_addition_bytes)return;
     literal_edit_recovery_=LiteralEditRecovery{call.attempt_id,call.call_id,call.arguments_json,result.output_json,
-        {call.folder_id,path},std::move(*observed),std::move(feedback)};
+        file,std::move(*observed),std::move(feedback),{}};
 }
 void AgentWorkerCodingContext::project_literal_edit_recovery(ModelRequest& request){
     std::lock_guard lock(reads_.mutex_);
@@ -324,9 +345,16 @@ void AgentWorkerCodingContext::project_literal_edit_recovery(ModelRequest& reque
         if(current->tool_call_id!=recovery.call_id||current->content!=recovery.output_json)continue;
         const auto* call=matching_tool_call(&*assistant,*current,"edit_file");
         if(!call||call->arguments_json!=recovery.arguments_json)continue;
-        const auto current_observations=observations_in(request);
-        const auto source=current_observations.find(recovery.file);
-        if(source==current_observations.end()||source->second!=recovery.observed_content)return;
+        if(recovery.required_read){
+            if(literal_read_recovery_used_||assistant->tool_calls.size()!=1||
+               observations_in(request).contains(recovery.file))
+                return;
+            request.recovery_read=recovery.required_read;
+        }else{
+            const auto current_observations=observations_in(request);
+            const auto source=current_observations.find(recovery.file);
+            if(source==current_observations.end()||source->second!=recovery.observed_content)return;
+        }
         auto projected=Json::parse(current->content);
         projected["native_edit_feedback"]=Json::parse(recovery.feedback_json);
         current->content=projected.dump();
