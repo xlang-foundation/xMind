@@ -284,3 +284,9 @@ The first browser reload stalled on the last history page. Reloading again and w
 When the exact recovery read is visible, xMind omits earlier plain native literal-failure pairs for that path and folder selector from the model request. A short summary retains the failure counts and points the model at the complete file observation. Saved user messages, read and edit results, and effect records stay exact.
 
 A two-turn native REST replay measured the post-read model messages at 5,753 bytes across eight messages, down from 7,192 bytes across fourteen. The full wire request went from 31,619 to 30,180 bytes. The regression verified the unrelated failure, complete read, approved line edit, and the exact saved history. Both focused native contracts passed. [Native validation and measured request bytes](evidence/cantorserve-native-recovered-edit-history-20261201.json).
+
+### Live follow-up for the model history projection
+
+The new native runtime restored all 17 prior C++ runs. A fresh Bank Account turn through the xMind browser used the authorized 2B model and timed out after 62.829 seconds, before an HTTP status, streamed output, or tool call. The live run did not reach the post-read projection measured in the scripted REST test.
+
+Both independent original Catch builds stopped at compilation, with zero cases and zero assertions. All 200 project files matched their baseline hashes. The hidden replacement tab restored all 83 entries after reload and sequential history paging. C++ archives matched byte for byte before and after reload, and the earlier Vue and Python records also matched. [Live attempt and preservation evidence](evidence/cantorserve-live-cpp-recovered-edit-history-20261201.json).

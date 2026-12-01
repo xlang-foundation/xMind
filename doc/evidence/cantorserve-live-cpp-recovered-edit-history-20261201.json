@@ -1,0 +1,198 @@
+{
+  "date": "2026-12-01",
+  "source": "4fbed9b43d3015ac871c9e28d5dd2e3ee692a773",
+  "nativeEvidence": "doc/evidence/cantorserve-native-recovered-edit-history-20261201.json",
+  "workspace": "xmind-public-polyglot-cpp-20261201",
+  "session": "9b8270cde42b7ab11a809a43c2848fe6",
+  "previousRoot": "9124670f4abe46c4b1e25330c48f64e3",
+  "newRoot": "d5f8d494204b4fc0a06eff486b345740",
+  "interface": "Existing xMind workspace opened in a hidden replacement tab after prior tab was unavailable",
+  "provider": "CantorServe",
+  "model": "qwen3.5-2b-code-32k",
+  "mode": "Default",
+  "selection": "model alias only",
+  "prompt": "Continue the Bank Account exercise in this C++ project. Implement it using the original exercise instructions and workspace README. Change only bank-account/bank_account.h and bank-account/bank_account.cpp. Run the complete original Bank Account Catch suite with the configured CMake profile. Report the actual build exit, test case count, and assertion count for Bank Account.",
+  "runtime": {
+    "oldOwner": 254752,
+    "owner": {
+      "pid": 239468,
+      "birth": "134406297053513602"
+    },
+    "binarySha256": "45c050e318fd35212340a7f5e054e7c60dd6da83e2c637836808c37f1e185c4f",
+    "copies": [
+      {
+        "files": 1710,
+        "manifestSha256": "7a300a788acb90470610466bcf5a1c1262834a361dc958973b27d911e4765c74"
+      },
+      {
+        "files": 1710,
+        "manifestSha256": "7a300a788acb90470610466bcf5a1c1262834a361dc958973b27d911e4765c74"
+      }
+    ]
+  },
+  "result": {
+    "state": "failed",
+    "describedStatus": "Model request timed out before HTTP status or body",
+    "httpStatusObserved": false,
+    "firstBodyObserved": false,
+    "usageFrames": 0,
+    "providerTokenUseKnown": false,
+    "requestBinding": "c298d32e7b1e2395111a2842a8a7fabfa37be185072915b7b347b4bb902f28d7",
+    "events": [
+      {
+        "seq": 2383,
+        "kind": "worker.model.request_timeout",
+        "data": {
+          "attempt_id": "4e37087483593f2be6ad41845f772848",
+          "generation": "5ac41bd7b64e9bb359935d6bf27b849f"
+        }
+      },
+      {
+        "seq": 2385,
+        "kind": "budget.segment.closed",
+        "data": {
+          "active_elapsed_ms": 62829,
+          "remaining_active_ms": 537171,
+          "segment_id": "9ecd96208404e4a7d98f379567469e10"
+        }
+      },
+      {
+        "seq": 2387,
+        "kind": "run.failed",
+        "data": {
+          "generation": "5ac41bd7b64e9bb359935d6bf27b849f",
+          "reason": "deadline"
+        }
+      }
+    ],
+    "recoveryOrHistoryProjectionReached": false,
+    "toolCalls": 0,
+    "operations": 0,
+    "worker": {
+      "pid": 47176,
+      "retirement": {
+        "generation": "5ac41bd7b64e9bb359935d6bf27b849f",
+        "reason": "dispatch_error",
+        "uncertain_model_dispatches": 0
+      },
+      "observerSamples": 58,
+      "visibleOwnedWindowPids": [],
+      "presentAtEnd": false
+    }
+  },
+  "benchmark": {
+    "fixtureFiles": 200,
+    "fixtureDifferences": [],
+    "independentOriginalCatch": {
+      "all-your-base": {
+        "configureCacheReused": true,
+        "buildExit": 1,
+        "tests": 0,
+        "assertions": 0,
+        "allPassed": false,
+        "compilerErrorCodes": [
+          "C2039",
+          "C3861"
+        ],
+        "visibleOwnedWindowPids": [],
+        "artifact": ".agentflow/cpp-live-pair-1796146223942-grade-recovered-edit-history-live-all-your-base.log",
+        "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+      },
+      "bank-account": {
+        "configureCacheReused": true,
+        "buildExit": 1,
+        "tests": 0,
+        "assertions": 0,
+        "allPassed": false,
+        "compilerErrorCodes": [
+          "C2039"
+        ],
+        "visibleOwnedWindowPids": [],
+        "artifact": ".agentflow/cpp-live-pair-1796146223942-grade-recovered-edit-history-live-bank-account.log",
+        "sha256": "a75f56fc6c313ca6cba7f6d72d7289d014323761ec2c0e526616c6f6eab08eac"
+      }
+    }
+  },
+  "history": {
+    "rendered": {
+      "sameTab": true,
+      "identical": true,
+      "articles": 83,
+      "characters": 3807,
+      "pages": [
+        40,
+        80,
+        83
+      ],
+      "selectedRoot": "d5f8d494204b4fc0a06eff486b345740"
+    },
+    "newInferenceOnReload": 0,
+    "newEffectsOnReload": 0,
+    "previousCppRecords": {
+      "histories": {
+        "exactPrior": true,
+        "before": 82,
+        "after": 83
+      },
+      "runsBySession": {
+        "exactPrior": true,
+        "before": 9,
+        "after": 10
+      },
+      "eventsByRoot": {
+        "exactPrior": true,
+        "previous": 17,
+        "after": 18,
+        "added": [
+          "d5f8d494204b4fc0a06eff486b345740"
+        ]
+      },
+      "operationsByRoot": {
+        "exactPrior": true,
+        "previous": 17,
+        "after": 18,
+        "added": [
+          "d5f8d494204b4fc0a06eff486b345740"
+        ]
+      }
+    },
+    "otherCppSessionsExact": true,
+    "settledRoots": {
+      "vue": 71,
+      "cpp": 18,
+      "python": 6
+    },
+    "archives": {
+      "beforeUpgrade": {
+        "file": ".agentflow/recovered-edit-history-1796155755747-cpp-recovered-history-before.json.gz",
+        "bytes": 80331,
+        "sha256": "3b52dae57d7ee57fc9f7b827bcfa2572e3e5dbe296f113621c9670212037dae5"
+      },
+      "afterUpgrade": {
+        "file": ".agentflow/recovered-edit-history-1796155755747-cpp-recovered-history-handoff.json.gz",
+        "bytes": 80331,
+        "sha256": "3b52dae57d7ee57fc9f7b827bcfa2572e3e5dbe296f113621c9670212037dae5"
+      },
+      "beforeReload": {
+        "file": ".agentflow/recovered-edit-history-1796155755747-cpp-recovered-history-final.json.gz",
+        "bytes": 80776,
+        "sha256": "05e245acf45442c45c6e4087b45a9e040796c7a0439de22b760bc816573effd2"
+      },
+      "afterReload": {
+        "file": ".agentflow/recovered-edit-history-1796155755747-cpp-recovered-history-reload.json.gz",
+        "bytes": 80776,
+        "sha256": "05e245acf45442c45c6e4087b45a9e040796c7a0439de22b760bc816573effd2"
+      },
+      "vue": {
+        "file": ".agentflow/recovered-edit-history-1796155755747-vue-recovered-history-preserved.json.gz",
+        "bytes": 727006,
+        "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e"
+      },
+      "python": {
+        "file": ".agentflow/recovered-edit-history-1796155755747-python-recovered-history-preserved.json.gz",
+        "bytes": 42525,
+        "sha256": "d8fa4b0e979c9d890876208e5ea881886e0855aca45e9dfc8659d8f8ebadd0ff"
+      }
+    }
+  }
+}
