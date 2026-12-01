@@ -1,0 +1,181 @@
+{
+  "date": "2026-12-01",
+  "scope": "Independent original C++ grader preflight; no model coding, manual implementation repair or correctness score",
+  "project": "D:/CantorAI2026/TestProj/xmind-public-polyglot-cpp-20261201",
+  "upstream": {
+    "repository": "Aider-AI/polyglot-benchmark",
+    "revision": "7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f",
+    "originalFiles": 197,
+    "allOriginalHashesExact": true
+  },
+  "initialResults": [
+    {
+      "buildExit": 1,
+      "exercise": "all-your-base",
+      "configureExit": 0,
+      "elapsedMs": 5311
+    },
+    {
+      "buildExit": 1,
+      "exercise": "bank-account",
+      "configureExit": 0,
+      "elapsedMs": 5746
+    }
+  ],
+  "observedSetupGap": "Setting CMAKE_CXX_FLAGS=/utf-8 replaced default MSVC /EHsc, producing C4530 under the original /WX. Missing starter interfaces also failed compilation. Initial logs/caches retained.",
+  "setupCorrection": {
+    "files": [
+      "README.md (xMind-authored benchmark setup guidance only)"
+    ],
+    "freshBuildOption": "-DCMAKE_CXX_FLAGS_INIT=/utf-8",
+    "existingPrivateBuildReconfiguration": "-U CMAKE_CXX_FLAGS -DCMAKE_CXX_FLAGS_INIT=/utf-8",
+    "effectiveFlags": "/utf-8 /DWIN32 /D_WINDOWS /W3 /GR /EHsc",
+    "originalTestsCatchCMakeAndImplementationFilesChanged": false,
+    "originalWarningPolicyPreserved": true
+  },
+  "readyResults": [
+    {
+      "buildExit": 1,
+      "exercise": "all-your-base",
+      "configureExit": 0,
+      "elapsedMs": 3111,
+      "testsExecuted": false,
+      "testCases": null,
+      "assertions": null,
+      "compilerErrorCodes": [
+        "C2039",
+        "C3861"
+      ],
+      "expectedFailure": "Missing interface members in untouched starter source; no exercise tests ran."
+    },
+    {
+      "buildExit": 1,
+      "exercise": "bank-account",
+      "configureExit": 0,
+      "elapsedMs": 3061,
+      "testsExecuted": false,
+      "testCases": null,
+      "assertions": null,
+      "compilerErrorCodes": [
+        "C2039"
+      ],
+      "expectedFailure": "Missing interface members in untouched starter source; no exercise tests ran."
+    }
+  ],
+  "buildContract": {
+    "generator": "Visual Studio 18 2026",
+    "sdk": "10.0.28000.0",
+    "target": "default ALL target in Debug",
+    "allOriginalTestsEnabled": true,
+    "serial": true,
+    "hostCompiler": "Hostx64/x64 cl.exe via explicit MSBuild CLToolPath override; the initial CMake compiler ABI probe used its default Hostx86/x64 driver",
+    "upstreamSourceAndSdkMutated": false
+  },
+  "preservation": {
+    "sourceFilesBefore": 200,
+    "sourceFilesAfter": 200,
+    "onlyAllowedChange": "README.md setup guide",
+    "all199OtherFilesExact": true,
+    "selectedCompilerAndHeaderInputs": 5977,
+    "selectedInputsExact": true,
+    "initialFailedLogsAndCachesRetained": true,
+    "incrementalBuildDirectory": ".agentflow/matrix-cpp-baseline-20261201",
+    "reusedForCorrection": true,
+    "currentBaseline": ".agentflow/matrix-cpp-all-ready-20261201.json"
+  },
+  "windowAudit": {
+    "observations": [
+      {
+        "exitCode": 1,
+        "children": [
+          {
+            "pid": 50024,
+            "image": "C:\\WINDOWS\\system32\\conhost.exe",
+            "birth": "134405942410457800"
+          },
+          {
+            "pid": 289772,
+            "image": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\MSBuild\\Current\\Bin\\amd64\\MSBuild.exe",
+            "birth": "134405942410826900"
+          },
+          {
+            "pid": 124444,
+            "image": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\MSBuild\\Current\\Bin\\amd64\\Tracker.exe",
+            "birth": "134405942414067000"
+          },
+          {
+            "pid": 99440,
+            "image": "C:\\WINDOWS\\system32\\conhost.exe",
+            "birth": "134405942414120080"
+          },
+          {
+            "pid": 275532,
+            "image": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.51.36231\\bin\\Hostx64\\x64\\CL.exe",
+            "birth": "134405942414237260"
+          }
+        ],
+        "rootPid": 80048,
+        "parentConsoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "rootBirth": "134405942410417274",
+        "rootImage": "C:/Program Files/Microsoft Visual Studio/18/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
+      },
+      {
+        "exitCode": 1,
+        "children": [
+          {
+            "pid": 152656,
+            "image": "C:\\WINDOWS\\system32\\conhost.exe",
+            "birth": "134405942437006360"
+          },
+          {
+            "pid": 97604,
+            "image": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\MSBuild\\Current\\Bin\\amd64\\MSBuild.exe",
+            "birth": "134405942437435570"
+          },
+          {
+            "pid": 136212,
+            "image": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\MSBuild\\Current\\Bin\\amd64\\Tracker.exe",
+            "birth": "134405942440711010"
+          },
+          {
+            "pid": 14424,
+            "image": "C:\\WINDOWS\\system32\\conhost.exe",
+            "birth": "134405942440750420"
+          },
+          {
+            "pid": 89092,
+            "image": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.51.36231\\bin\\Hostx64\\x64\\CL.exe",
+            "birth": "134405942440887240"
+          }
+        ],
+        "rootPid": 64692,
+        "parentConsoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "rootBirth": "134405942436971791",
+        "rootImage": "C:/Program Files/Microsoft Visual Studio/18/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
+      }
+    ],
+    "visibleOwnedWindowsObserved": 0,
+    "unrelatedWindowsModified": false,
+    "childProcessesObserved": [
+      "CMake",
+      "MSBuild",
+      "Tracker",
+      "cl.exe",
+      "hidden console hosts"
+    ],
+    "qualification": "Read-only process/window sampling of the ordinary owned builds; no visible window was deliberately created."
+  },
+  "interpretation": "CMake/compiler startup and the complete original test build recipe are checked. Both exercises remain unimplemented, no exercise tests execute, and C++ correctness/multi-turn model outcomes remain open.",
+  "evidence": {
+    "inputs": {
+      "file": "cantorserve-cpp-preflight-20261201-inputs.json.gz",
+      "sha256": "296d51c4be795464784beb73d22ee600aa8e702186515611e530b4c87957ff68"
+    },
+    "logs": {
+      "file": "cantorserve-cpp-preflight-20261201-logs.json.gz",
+      "sha256": "b9cb8fc7f3d17f3bc1bf90fa7bb5195976fb92c150e74dc956f59aadd8bdf084"
+    }
+  }
+}

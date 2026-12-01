@@ -18,7 +18,7 @@ Send all model prompts, follow-ups and effect approvals through the actual xMind
 
 Use the native C++ runtime and backend-owned saved CantorServe credentials. Models may change with explicit user authorization; preserve the selected model per attempt. Keep model 120s, idle 60s, root 600s and process 120s. Default permissions require actual UI effect approvals. No CPython is allowed: Python execution uses the existing xlang3 runtime and pure source packages.
 
-For C++, preserve original Catch sources and CMake files. Configure EXERCISM_RUN_ALL_TESTS=ON and CMAKE_CXX_FLAGS=/utf-8, then build the default Debug target, which runs the original tests. A configure-only or implementation-target-only build is not a test pass. Record actual compiler exits, test cases and assertion counts.
+For C++, preserve original Catch sources and CMake files. Configure EXERCISM_RUN_ALL_TESTS=ON and CMAKE_CXX_FLAGS_INIT=/utf-8, then build the default Debug target, which runs the original tests. A configure-only or implementation-target-only build is not a test pass. Record actual compiler exits, test cases and assertion counts.
 
 For Python, run the original *_test.py unittest discovery in each selected exercise through xlang3. Preserve any runtime compatibility failure as a separate gap. For Vue, preserve the existing toValueOr implementation and all prior tests; use thread-pool unit tests and distinguish actual source typing from unchecked declaration emit. Node built-in unit tests use --experimental-test-isolation=none to avoid console worker windows.
 
@@ -41,3 +41,9 @@ The user explicitly requested help from the existing “Check Cantor nodes with 
 ## Python grader starting check
 
 The original dominoes and connect stubs were tested independently through xlang3 -B. Their unmodified suites run 13 and 10 tests, respectively, with 7 and 10 expected implementation failures and no import/runtime errors observed. All126source/guidance/cache file entries remain exact. This verifies the starting test runner only; it is not an AI coding result or proof that every future solution feature is compatible. [Preflight receipt](evidence/cantorserve-python-preflight-20261201.json).
+
+## C++ grader starting check and setup correction
+
+Both original exercises configure under Visual Studio18, x64 and Windows SDK10.0.28000.0, with all original tests enabled. Their default Debug builds fail on the missing starter interfaces; no exercise test cases or assertions execute. The first preflight also exposed a setup error: CMAKE_CXX_FLAGS=/utf-8 replaced MSVC’s default exception flag. The xMind-authored root guide now uses CMAKE_CXX_FLAGS_INIT=/utf-8 on fresh builds, preserving /W3, /GR and /EHsc. The private existing baseline caches were reconfigured without replacing the original tests, Catch files, CMake files or implementation stubs. Initial failed logs and caches remain preserved.
+
+Only the setup README changed among200project files; all197upstream files and the other two metadata files remain exact. The current baseline is .agentflow/matrix-cpp-all-ready-20261201.json. All5,977selected compiler/header inputs remain exact. Read-only sampling observes the owned CMake/MSBuild/Tracker/compiler chains and hidden console hosts with0visible owned windows. These are independent grader checks, not model coding results. [Receipt, source inventories and raw failures](evidence/cantorserve-cpp-preflight-20261201.json).

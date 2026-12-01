@@ -1,5 +1,11 @@
 # xMind validation status
 
+## C++ benchmark grader preflight — 2026-12-01
+
+The all-your-base and bank-account fixtures configure successfully with all original tests enabled; both default Debug builds then fail on their unimplemented interfaces. No exercise tests or assertions run. The initial preflight also caught an xMind setup-guide error: replacing CMAKE_CXX_FLAGS with /utf-8 dropped MSVC’s default exception flag. The guide now uses **CMAKE_CXX_FLAGS_INIT=/utf-8**, preserving **/W3 /GR /EHsc**; corrected builds have no C4530 error. Initial logs/caches remain retained.
+
+Only the xMind-authored setup README changes among200project files; all197upstream files plus the other2metadata files remain exact. Current ready inventory: .agentflow/matrix-cpp-all-ready-20261201.json. All5,977selected compiler/header inputs are unchanged. Sampling of the owned CMake/MSBuild/Tracker/compiler chains observes0visible windows; unrelated windows/jobs remain untouched. This is independent grader preflight, with no model coding or correctness score. [Complete receipt and compact evidence](evidence/cantorserve-cpp-preflight-20261201.json).
+
 ## Python benchmark grader preflight — 2026-12-01
 
 The original untouched dominoes and connect suites execute through **xlang3 -B**, with no CPython. Dominoes runs **13 tests: 6 pass, 7 expected stub failures**; connect runs **10 tests: 10 expected stub failures**. Both child processes exit1 as expected for their empty implementations. No import/runtime errors appear in this preflight, and all126project files and cache contents remain exact. This is an independent grader/runtime starting check, not model execution or coding correctness qualification. [Raw results and preservation receipt](evidence/cantorserve-python-preflight-20261201.json).
