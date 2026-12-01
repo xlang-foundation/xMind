@@ -17,10 +17,19 @@ const server=createServer((request,response)=>{
       assert.equal(body.stream_options.include_usage,true);assert.equal(body.max_completion_tokens,64);
       assert.ok(!source.includes('provider-protocol-test-not-a-real-key'),'Credential must not enter model request body');
       if(request.url==='/http-error'){response.writeHead(429,{'Content-Type':'application/json','X-Request-Id':'0123456789abcdef0123456789abcdef'});response.end('{}');return;}
-      response.writeHead(200,{'Content-Type':'text/event-stream',...(request.url==='/chat'?{'X-Request-Id':'0123456789abcdef0123456789abcdef'}:{})});
+      const stall=request.url==='/header-stall'||request.url==='/partial-body-stall';
+      const correlated=request.url==='/chat'||stall;
+      response.writeHead(200,{'Content-Type':'text/event-stream',...(correlated?{'X-Request-Id':'0123456789abcdef0123456789abcdef'}:{})});
+      if(stall) {
+        response.flushHeaders();
+        if(request.url==='/partial-body-stall') response.write(': private fixture comment\n\ndata: private incomplete frame');
+        return;
+      }
       if(request.url==='/incomplete') {
         response.end('data: '+JSON.stringify({choices:[{index:0,delta:{content:'partial'}}]})+'\n\n');return;
       }
+      // Exceed the native transport read buffer without delivering SSE model data.
+      if(request.url==='/chat') response.write(': private fixture comment\n\n'.repeat(512));
       const name=request.url==='/unknown'?'unoffered_tool':'read_file';
       const chunks=[
         {choices:[{index:0,delta:{tool_calls:[{index:0,id:'call-1',type:'function',function:{name,arguments:'{"path":'}}]}}]},
@@ -36,6 +45,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/chat','/unknown','/incomplete','/http-error']);
+  assert.deepEqual(routes,['/chat','/unknown','/incomplete','/http-error','/header-stall','/partial-body-stall']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

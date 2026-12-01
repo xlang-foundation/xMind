@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-01",
+  "parent": "75d318dc3d504eeca5fe8c631e0b0d6a67eb8626",
+  "target": "CantorServe-compatible native REST Chat Completions",
+  "change": {
+    "event": "model.http_first_body",
+    "payload": {},
+    "scope": "First positive response body read before SSE parsing, one per request",
+    "requestBudgetChanged": false,
+    "bodyBytesStored": false
+  },
+  "build": {
+    "sourceSha256": {
+      "Native/src/chat_provider.cpp": "89b390b8e67cab811cb2be369f33f6037f318e15ccdbbe7d692c9ebf0a1f0bfe",
+      "Native/tests/chat_provider_contract.cpp": "af3a8a876735b1d6dec58f70eb40da37f3a21e9cfaae1bff8ccb0e2f73cbf84b",
+      "Native/tests/chat_provider_peer.mjs": "dc467bc9cf439c88a3bad6ad93f68f1b3f1fe03f9b57c865bf2e61ae2d2095e0"
+    },
+    "nativeExecutableSha256": "518c7985bbe46f67bb36319618fc32b4b865d847ece7c0f894658d25a6a60257",
+    "productExit": 0,
+    "fixtureExit": 0
+  },
+  "validation": {
+    "registeredInventory": [
+      "native_chat_provider_contract"
+    ],
+    "caseSource": "Native/tests/chat_provider_contract.cpp",
+    "peerSource": "Native/tests/chat_provider_peer.mjs",
+    "launcher": "Same synthetic loopback peer with only child launch relayed to a hidden native process",
+    "peerLaunchBridgeSha256": "09d420063d6050986e54c2bbc4ed1952111bd383565f760075cc4303f44431a9",
+    "clientExit": 0,
+    "clientElapsedMs": 4794,
+    "allowedClientMs": 15000,
+    "proofExit": 0,
+    "inputIntegrity": {
+      "unchanged": true,
+      "filesBefore": 36880,
+      "filesAfter": 36880,
+      "differences": []
+    },
+    "visibleOwnedWindows": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "privateProof": ".agentflow/chat-first-body-1796131126634-proof"
+  },
+  "preservationBeforeUpgrade": {
+    "archive": ".agentflow/chat-first-body-1796131126634-records-before-upgrade.json.gz",
+    "archiveSha256": "f26014ba41c50ee2d038c3e7e7f51b51616ee56685529c25ff4e76326e7dc76b",
+    "earlierExact": true,
+    "sessions": 32,
+    "settledRoots": 65
+  },
+  "qualification": "Synthetic transport fixture. Live model benchmark status is recorded separately."
+}

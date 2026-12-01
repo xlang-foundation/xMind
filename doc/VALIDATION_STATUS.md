@@ -4,6 +4,13 @@
 
 
 
+
+## Chat Completions first-body receipt — 2026-12-01
+
+The native Chat Completions path now records one content-free event when response bytes first arrive, before SSE parsing. A keepalive or incomplete frame can establish body arrival separately from a parsed model event. Existing request-ID correlation and request deadlines remain at their earlier contracts.
+
+The native Chat Completions loopback fixture passed with a console-free launcher for its C++ client. It covers multiple body reads, partial data before a timeout, headers followed by a timeout, and a response without an accepted request ID. The registered client completed in 4.794 seconds. All 36,880 frozen inputs matched, and no owned console windows were visible. [Validation receipt](evidence/cantorserve-first-body-receipt-20261201.json).
+
 ## Repeated command denials in model history — 2026-12-01
 
 The Python continuation produced six identical controller-denied requests for one unavailable command. In the retained native model-input history, an adjacent sequence of identical denied exchanges now keeps its latest exact pair and reports the omitted count. The model receives the user’s requested validation method as the priority. Prior denials describe their own attempts.

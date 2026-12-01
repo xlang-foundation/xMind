@@ -41,8 +41,16 @@ ModelCompletion complete_chat(const ChatProviderConfig& config,const ModelReques
     if(!sink) throw std::invalid_argument("Model event sink is required");
     if(config.chat_dialect==ChatDialect::deepseek&&!bearer)throw std::invalid_argument("DeepSeek requires a backend credential");
     ChatCompletionStream stream([&](const ModelEvent& event){if(event.kind!="model.done") sink(event);},config.chat_dialect,config.model);
+    bool received_body=false;
     post_event_stream(observed_provider_request({config.endpoint,body,config.deadline,config.idle_timeout},sink),bearer,
-        [&](std::string_view bytes){stream.feed(bytes);},cancel);
+        [&](std::string_view bytes){
+            if(!received_body&&!bytes.empty()){
+                received_body=true;
+                // Mark native body delivery before parsing any SSE frame.
+                sink({"model.http_first_body","{}"});
+            }
+            stream.feed(bytes);
+        },cancel);
     auto result=stream.finish();
     if(config.chat_dialect==ChatDialect::deepseek&&!request.tools.empty()&&
         (!config.reasoning_effort||*config.reasoning_effort!=ReasoningEffort::none)){
