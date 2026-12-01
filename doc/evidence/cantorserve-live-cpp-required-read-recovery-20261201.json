@@ -1,0 +1,274 @@
+{
+  "date": "2026-12-01",
+  "source": "2f42aa14b34a7c0c324c09efc567750d7e5f50e6",
+  "nativeEvidence": "doc/evidence/cantorserve-native-required-read-recovery-20261201.json",
+  "workspace": "xmind-public-polyglot-cpp-20261201",
+  "session": "9b8270cde42b7ab11a809a43c2848fe6",
+  "root": "9124670f4abe46c4b1e25330c48f64e3",
+  "previousFailedRoot": "db2bb2592de547458b24a7666fdbb54a",
+  "entryPoint": "Existing hidden xMind browser and active C++ benchmark conversation",
+  "provider": "CantorServe",
+  "route": "Generic Chat Completions REST",
+  "alias": "qwen3.5-2b-code-32k",
+  "access": "Default",
+  "selector": "model alias only",
+  "prompt": "Continue the Bank Account exercise in this C++ project. Implement it using the original exercise instructions and workspace README. Change only bank-account/bank_account.h and bank-account/bank_account.cpp. Run the complete original Bank Account Catch suite with the configured CMake profile. Report the actual build exit, test case count, and assertion count for Bank Account.",
+  "runtime": {
+    "previousOwner": {
+      "pid": 45296,
+      "birth": "134406264842740678"
+    },
+    "currentOwner": {
+      "pid": 254752,
+      "birth": "134406286269426672"
+    },
+    "stage": {
+      "files": 1710,
+      "manifestSha256": "59a38ea00ede841459b841df4fbd6bd90b4ee6b838b6023c54f65387fde09ee8"
+    },
+    "managed": {
+      "files": 1710,
+      "manifestSha256": "59a38ea00ede841459b841df4fbd6bd90b4ee6b838b6023c54f65387fde09ee8"
+    },
+    "binarySha256": "7ce94e6a55cccd1d7b45fb44a76ddcb87665e0d5d57f4c025024c64e2e4e73fe"
+  },
+  "result": {
+    "terminalState": "failed",
+    "requests": [
+      {
+        "seq": 2303,
+        "request_id": "b5d38e2b9e5b4e55804ce0f680851d42",
+        "status": 200
+      },
+      {
+        "seq": 2323,
+        "request_id": "01084ac5cf7a4a828a7d52d09d6fadee",
+        "status": 200
+      },
+      {
+        "seq": 2343,
+        "request_id": "7b611e89e9c74bd4bc8124db9ab73006",
+        "status": 200
+      },
+      {
+        "seq": 2363,
+        "request_id": "5d6dd6b24f7d47b185b97de1031527af",
+        "status": 200
+      }
+    ],
+    "usage": {
+      "frames": 3,
+      "promptTokens": 54569,
+      "completionTokens": 306,
+      "totalTokens": 54875
+    },
+    "repeatedLiteralAttempts": [
+      {
+        "sequence": 2311,
+        "callId": "call_2626823a13be4337872537ac8696da01",
+        "path": "bank-account/bank_account.h",
+        "oldTextBytes": 44,
+        "argumentsSha256": "67b41e73d59063670fa35c16a0ecbeab1ddd074d5c2d04b6fff221b997709b89",
+        "error": "edit_literal_mismatch"
+      },
+      {
+        "sequence": 2331,
+        "callId": "call_82679714b9f34aa994f948db0eb92eb5",
+        "path": "bank-account/bank_account.h",
+        "oldTextBytes": 44,
+        "argumentsSha256": "67b41e73d59063670fa35c16a0ecbeab1ddd074d5c2d04b6fff221b997709b89",
+        "error": "edit_literal_mismatch"
+      }
+    ],
+    "recovery": {
+      "scope": {
+        "sequence": 2342,
+        "attempt": "e05c75e0335b6ac7b6b48c4704552493"
+      },
+      "requestBinding": "cc8aa063d287d656e0f7a0f8b2ae15994dc40a766774d369f5b32ea112731352",
+      "httpRequestSequence": 2343,
+      "providerReturnedTool": "read_file",
+      "exactArguments": {
+        "path": "bank-account/bank_account.h"
+      },
+      "callId": "call_82f40dc21ba6401e969855fc54e20643",
+      "started": 2351,
+      "dispatched": 2353,
+      "returned": 2354,
+      "completed": 2355,
+      "read": {
+        "path": "bank-account/bank_account.h",
+        "bytes": 176,
+        "sha256": "8c4b10886bda02bd21516b36bbf15c1fbd05b9e01e196f4955eb1f4dc67009b0",
+        "sourceFields": [
+          "content",
+          "folder_id",
+          "path",
+          "workspace_id",
+          "workspace_revision"
+        ],
+        "resultSequence": 2355
+      },
+      "originalBytesExact": true,
+      "savedReadExact": true
+    },
+    "timeout": [
+      {
+        "seq": 2366,
+        "kind": "worker.model.request_timeout",
+        "data": {
+          "attempt_id": "13fb45430c97b14f4175cee1a4c19ce6",
+          "generation": "e2092e0b99ea9817331ba3ecc1c379b1"
+        }
+      },
+      {
+        "seq": 2368,
+        "kind": "budget.segment.closed",
+        "data": {
+          "active_elapsed_ms": 389858,
+          "remaining_active_ms": 210142,
+          "segment_id": "e06a14a17442f75b3ab0d50e6d671763"
+        }
+      },
+      {
+        "seq": 2370,
+        "kind": "run.failed",
+        "data": {
+          "generation": "e2092e0b99ea9817331ba3ecc1c379b1",
+          "reason": "deadline"
+        }
+      }
+    ],
+    "operations": 0,
+    "modelExecutedCommands": 0,
+    "worker": {
+      "pid": 42136,
+      "retirement": {
+        "generation": "e2092e0b99ea9817331ba3ecc1c379b1",
+        "reason": "dispatch_error",
+        "uncertain_model_dispatches": 0
+      },
+      "samples": 378,
+      "visibleOwnedWindowPids": [],
+      "presentAtEnd": false
+    }
+  },
+  "benchmark": {
+    "independentCatch": {
+      "all-your-base": {
+        "configureCacheReused": true,
+        "buildExit": 1,
+        "tests": 0,
+        "assertions": 0,
+        "allPassed": false,
+        "compilerErrorCodes": [
+          "C2039",
+          "C3861"
+        ],
+        "visibleOwnedWindowPids": [],
+        "artifact": ".agentflow/cpp-live-pair-1796146223942-grade-required-read-live-all-your-base.log",
+        "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+      },
+      "bank-account": {
+        "configureCacheReused": true,
+        "buildExit": 1,
+        "tests": 0,
+        "assertions": 0,
+        "allPassed": false,
+        "compilerErrorCodes": [
+          "C2039"
+        ],
+        "visibleOwnedWindowPids": [],
+        "artifact": ".agentflow/cpp-live-pair-1796146223942-grade-required-read-live-bank-account.log",
+        "sha256": "a75f56fc6c313ca6cba7f6d72d7289d014323761ec2c0e526616c6f6eab08eac"
+      }
+    },
+    "allFixtureFiles": 200,
+    "fixtureDifferences": []
+  },
+  "history": {
+    "firstReload": {
+      "renderedArticles": 80,
+      "olderHistoryLoadingPersisted": true
+    },
+    "secondReload": {
+      "sameTab": true,
+      "renderedExact": true,
+      "perPageArticles": [
+        40,
+        80,
+        82
+      ],
+      "characters": 3429,
+      "selectedRoot": "9124670f4abe46c4b1e25330c48f64e3",
+      "selectedAvailableRoots": 9
+    },
+    "provenNewInferenceFromReload": 0,
+    "provenNewEffectsFromReload": 0,
+    "previousRecords": {
+      "histories": {
+        "exactPrior": true,
+        "before": 75,
+        "after": 82
+      },
+      "runsBySession": {
+        "exactPrior": true,
+        "before": 8,
+        "after": 9
+      },
+      "eventsByRoot": {
+        "exactPrior": true,
+        "previous": 16,
+        "after": 17,
+        "added": [
+          "9124670f4abe46c4b1e25330c48f64e3"
+        ]
+      },
+      "operationsByRoot": {
+        "exactPrior": true,
+        "previous": 16,
+        "after": 17,
+        "added": [
+          "9124670f4abe46c4b1e25330c48f64e3"
+        ]
+      }
+    },
+    "otherCppSessionsExact": true,
+    "settledRoots": {
+      "vue": 71,
+      "cpp": 17,
+      "python": 6
+    },
+    "priorPreserved": true,
+    "preHandoff": {
+      "file": ".agentflow/literal-reread-1796153851509-final-cpp-reread-before.json.gz",
+      "bytes": 77675,
+      "sha256": "ae27d880f8ebac7d0572472e68b497d01b289c27a2667ab9bc7cec8131af70aa"
+    },
+    "postHandoff": {
+      "file": ".agentflow/literal-reread-1796153851509-final-cpp-reread-handoff.json.gz",
+      "bytes": 77675,
+      "sha256": "ae27d880f8ebac7d0572472e68b497d01b289c27a2667ab9bc7cec8131af70aa"
+    },
+    "beforeReload": {
+      "file": ".agentflow/literal-reread-1796153851509-final-cpp-reread-final.json.gz",
+      "bytes": 80331,
+      "sha256": "3b52dae57d7ee57fc9f7b827bcfa2572e3e5dbe296f113621c9670212037dae5"
+    },
+    "afterReload": {
+      "file": ".agentflow/literal-reread-1796153851509-final-cpp-reread-reloaded.json.gz",
+      "bytes": 80331,
+      "sha256": "3b52dae57d7ee57fc9f7b827bcfa2572e3e5dbe296f113621c9670212037dae5"
+    },
+    "otherVue": {
+      "file": ".agentflow/literal-reread-1796153851509-final-vue-reread-preserved.json.gz",
+      "bytes": 727006,
+      "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e"
+    },
+    "otherPython": {
+      "file": ".agentflow/literal-reread-1796153851509-final-python-reread-preserved.json.gz",
+      "bytes": 42525,
+      "sha256": "d8fa4b0e979c9d890876208e5ea881886e0855aca45e9dfc8659d8f8ebadd0ff"
+    }
+  }
+}

@@ -270,3 +270,11 @@ Both independent Catch builds exited 1 at compilation with zero tests and zero a
 After two identical native literal rejections on separate model calls, without a complete current-turn read of that file, xMind offers only an unpaged read of the affected file for one generic Chat Completions request. The backend checks the returned tool and arguments before dispatch. Normal read authorization and later edit approval still apply. The full catalogue returns on the next request.
 
 The scripted REST regression previously saw all 19 tools in the recovery request. The rebuilt backend completed a five-request case with one authorized read and one approved line edit. A separate wrong-path response ended before read dispatch or any file effect. The three focused native contracts and four prior REST cases passed as well. [Native build and REST receipts](evidence/cantorserve-native-required-read-recovery-20261201.json).
+
+### Live CantorServe reread in the C++ benchmark
+
+A new turn in the existing Bank Account conversation used the approved 2B fallback. Its first two model requests returned identical literal edits and received identical native mismatch errors. The third request used the scoped recovery catalogue. CantorServe returned one exact unpaged `read_file` call. The native read successfully returned all 176 bytes of the same header, with its original SHA-256 and a byte-exact saved tool result.
+
+Four requests returned HTTP 200. The fourth timed out before a new tool call with 210.142 seconds left in the root budget. The model proposed no approved effect and ran no build. Both independent original Catch builds failed at compilation with zero tests and assertions. All 200 C++ fixture files matched their original hashes.
+
+The first browser reload stalled on the last history page. Reloading again and waiting for each older page restored all 82 entries exactly. The settled C++ records matched before and after reload, with all prior Vue, C++, and Python roots preserved. [Live scope, grading, and restore receipt](evidence/cantorserve-live-cpp-required-read-recovery-20261201.json).
