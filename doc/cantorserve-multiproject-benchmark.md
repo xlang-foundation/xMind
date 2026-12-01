@@ -216,3 +216,11 @@ The last C++ run repeated the exercise name in the workspace selector 13 times. 
 The previous browser build could not switch from Python to the cached C++ workspace after a backend replacement. The corrected build was qualified against the same failure and then verified in the original browser tab. All Vue, C++, and Python histories stayed exact, with zero model requests or command effects during the switch.
 
 The native C++ console requested `qwen3.8-27b-chat-32k` using the alias alone. CantorServe returned HTTP 503 before tool use. This provider attempt adds no coding score to the C++ benchmark. [Reconnect and exact request evidence](evidence/cantorserve-cached-workspace-switch-20261201.json).
+
+### Live same-conversation C++ Catch pair
+
+After the exact 27B request returned HTTP 503, two ordinary browser turns used the approved CantorServe `qwen3.5-2b-code-32k` fallback in the same conversation. The `all-your-base` turn received 13 HTTP 200 responses and reached the 600-second root deadline. The `bank-account` follow-up received five HTTP 200 responses and ended on a 120-second model request timeout after 459.300 active seconds. Both reached the intended C++ sources with zero invalid folder selectors.
+
+The first turn had two native access denials for the multiply linked `all-your-base/CMakeLists.txt`. The follow-up successfully read its own singly linked CMake file. Each turn proposed header replacements whose literal anchors differed from the unchanged source. These failed before approval. The reported file-change diagnostic obscured the literal mismatch. Neither turn executed a build or changed a file.
+
+Independent default Debug builds exited 1 for both exercises, before any Catch cases or assertions executed. All 200 fixture files and the earlier grader log stayed exact. Reload restored all 42 rendered articles and the selected terminal root with zero new model requests or effects. The existing Vue and Python records also stayed exact. [Live C++ receipts and independent grading](evidence/cantorserve-live-cpp-catch-pair-20261201.json).
