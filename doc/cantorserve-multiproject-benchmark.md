@@ -196,3 +196,9 @@ Both live turns reached the 600-second deadline without running the original sui
 ### Recovery guidance after a failed command
 
 The next native coding request now marks a confirmed nonzero foreground command as failed and tells the model how to inspect the logs and choose an available runner. The xlang3 hint includes the directory and file-pattern arguments for unittest discovery. The scripted REST case preserved a successful command and an exit-7 command in the same tool turn. It decorated only the nonzero result and kept both durable results exact. [Focused native and REST evidence](evidence/cantorserve-native-process-recovery-20261201.json).
+
+### Live Python validation and the planning-path correction
+
+In the third turn of the same Python conversation, the fallback model received six HTTP 200 responses, executed one xlang3 command that exited 1 with “No module named python,” and reached the 600-second deadline. It did not execute either original suite. Independent xlang3 grading again found Transpose at 1/12 and Phone Number at 3/21. All 126 fixture files and both earlier runs stayed exact.
+
+The recorded exit showed that an uncounted planning lease had excluded the browser request from command recovery. The correction passed the planning-enabled scripted REST case. Only exit 7 received guidance, and both raw command results stayed exact. The corrected local runtime restored all three turns without any new inference or command. [Live and qualification evidence](evidence/cantorserve-python-planning-recovery-20261201.json).

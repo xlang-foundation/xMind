@@ -1,0 +1,347 @@
+{
+  "date": "2026-12-01",
+  "previousTwoTurns": "doc/evidence/cantorserve-python-two-turn-standalone-20261201.json",
+  "nativeRecovery": "doc/evidence/cantorserve-native-process-recovery-20261201.json",
+  "liveThirdTurn": {
+    "runtime": {
+      "nativeRevision": "8af90e45ec445af7fc8186bd17fabeb76b23e735",
+      "manifestSha256": "6f874f367ab7546ef29e819e4cdf13419c5cc4574e05ebcf581e6f69d2bfa01f",
+      "owner": 265692,
+      "birth": "134406172797174426",
+      "stageAndManagedFiles": 1710
+    },
+    "provider": {
+      "requestedAlias": "qwen3.5-2b-code-32k",
+      "preferredAlias": "qwen3.8-27b-chat-32k",
+      "routing": "CantorServe REST, server chooses node",
+      "profile": "CantorServe",
+      "wire": "chat-completions",
+      "permissions": "Default"
+    },
+    "session": "353554cd57e848349e3b65587b0d99b0",
+    "root": "01c65fe3bb3b4956a82230fbab6b0121",
+    "prompt": "Validate the current Transpose and Phone Number implementations. Run each complete original unittest suite through xlang3 from its own exercise directory. Leave all project files unchanged. Report each command’s actual exit and the test, failure, error, and skip counts.",
+    "terminal": {
+      "state": "failed",
+      "reason": "deadline",
+      "elapsedMs": 600003
+    },
+    "observed": {
+      "http": [
+        {
+          "seq": 599,
+          "request_id": "a5adac304ae04b2584a5242508964ab0",
+          "status": 200
+        },
+        {
+          "seq": 649,
+          "request_id": "fb17cc02cdbf4da78de91d944819013e",
+          "status": 200
+        },
+        {
+          "seq": 668,
+          "request_id": "a19377de4b8b41daae1134d66b3dbed9",
+          "status": 200
+        },
+        {
+          "seq": 703,
+          "request_id": "3bf8d126e5ef4ac18695ad4f319ef191",
+          "status": 200
+        },
+        {
+          "seq": 724,
+          "request_id": "2f254eafe30b422880966154d1060ea5",
+          "status": 200
+        },
+        {
+          "seq": 755,
+          "request_id": "045c7614120b4dcb8ae1aa4f6fedbce8",
+          "status": 200
+        }
+      ],
+      "usage": {
+        "frames": 5,
+        "promptTokens": 88094,
+        "completionTokens": 602,
+        "totalTokens": 88696
+      },
+      "operations": [
+        {
+          "id": "847a3f693b27356d7a54c865927efacb",
+          "tool": "run_process",
+          "state": "succeeded",
+          "path": null,
+          "workdir": ".",
+          "profile": "xlang3",
+          "args": [
+            "-B",
+            "-m",
+            "python",
+            "transpose/transpose_test.py"
+          ],
+          "resultKeys": [
+            "elapsed_ms",
+            "exit_code",
+            "independently_verified",
+            "job_id",
+            "operation_id",
+            "output_artifact",
+            "pid",
+            "process_tree_retired",
+            "profile_id",
+            "stderr",
+            "stdout",
+            "termination",
+            "truncated"
+          ],
+          "exitCode": 1
+        },
+        {
+          "id": "daee32c1454c5357cb2a9d31a4c7f6e5",
+          "tool": "run_process",
+          "state": "denied",
+          "path": null,
+          "workdir": ".",
+          "profile": "xlang3",
+          "args": [
+            "-B",
+            "-m",
+            "python",
+            "transpose/transpose_test.py"
+          ],
+          "resultKeys": [],
+          "exitCode": null
+        },
+        {
+          "id": "73cb1df7093b225ab6eb0b25a5ed28ce",
+          "tool": "run_process",
+          "state": "denied",
+          "path": null,
+          "workdir": ".",
+          "profile": "xlang3",
+          "args": [
+            "-B",
+            "python",
+            "transpose/transpose_test.py"
+          ],
+          "resultKeys": [],
+          "exitCode": null
+        }
+      ],
+      "originalTestsExecutedByModel": 0,
+      "confirmedError": "D:\\CantorAI2026\\xMind\\.agentflow\\local-runtime\\xlang3.exe: No module named python",
+      "feedbackAppliedCount": 0,
+      "chain": [
+        {
+          "seq": 591,
+          "kind": "plan.capabilities.finalized"
+        },
+        {
+          "seq": 592,
+          "kind": "budget.segment.opened"
+        },
+        {
+          "seq": 692,
+          "kind": "worker.process.effect_claimed"
+        },
+        {
+          "seq": 695,
+          "kind": "worker.process.returned"
+        },
+        {
+          "seq": 696,
+          "kind": "tool.completed"
+        },
+        {
+          "seq": 697,
+          "kind": "conversation.tool_turn"
+        },
+        {
+          "seq": 698,
+          "kind": "worker.tool_turn.committed"
+        },
+        {
+          "seq": 701,
+          "kind": "worker.model.dispatching"
+        },
+        {
+          "seq": 702,
+          "kind": "agent.repository_scope",
+          "processFailureFeedback": false,
+          "attempt": "9c96d92b50b638654301f33a2eb022e5"
+        },
+        {
+          "seq": 703,
+          "kind": "model.http_response",
+          "status": 200,
+          "requestId": "3bf8d126e5ef4ac18695ad4f319ef191"
+        }
+      ],
+      "plannerGate": "The previous source excluded policy.planning, while this live uncounted Chat root finalized planning capabilities and opened its native segment."
+    },
+    "grading": {
+      "transpose": {
+        "ran": 12,
+        "passed": 1,
+        "failures": 11,
+        "errors": 0,
+        "skipped": 0,
+        "exitCode": 1,
+        "consoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "artifact": ".agentflow/primary-file-tools-1796140595826-python-grade-process-recovery-third-transpose.log",
+        "sha256": "f2d41a71b6e72bda0e3f6de847e7431567267bb9fee6b58e2c030cbde66749cb"
+      },
+      "phone-number": {
+        "ran": 21,
+        "passed": 3,
+        "failures": 10,
+        "errors": 8,
+        "skipped": 0,
+        "exitCode": 1,
+        "consoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "artifact": ".agentflow/primary-file-tools-1796140595826-python-grade-process-recovery-third-phone-number.log",
+        "sha256": "61a0f3e969e2469782ebc0d12fd703ee3ce0d682b58e84c054de8830e331020c"
+      }
+    },
+    "files": {
+      "files": 126,
+      "expected": 126,
+      "differences": []
+    },
+    "worker": {
+      "pid": 223880,
+      "birth": "134406173344112180",
+      "generation": "d17131f461aeab210e86cd9b39a933b9",
+      "reason": "dispatch_error",
+      "uncertain_model_dispatches": 0,
+      "visibilityAudit": {
+        "samples": 481,
+        "visibleOwnedWindowPids": [],
+        "observedLiveInterpreterBySampler": false
+      }
+    },
+    "preservation": {
+      "priorRootRecordsExact": true,
+      "afterHandoffExact": true,
+      "vueAndCpp": {
+        "vue": {
+          "exact": true,
+          "sha256": "17baf5e92adcb256fec2edcf94710b772fb4a1f68349c96ca030b7579b601f0e"
+        },
+        "cpp": {
+          "exact": true,
+          "sha256": "2dcc05040fc97e456a7e3074c43251b75968fb66f9c53dcc752d894b7da71aa7"
+        }
+      },
+      "beforeReload": {
+        "sha256": "fddc61687ae309206e03a176f469acc59627366e1d64e000cb6bd7e12fcbd73b",
+        "artifact": ".agentflow/process-recovery-1796142807548-live-python-third-final.json.gz"
+      },
+      "afterReload": {
+        "sha256": "fddc61687ae309206e03a176f469acc59627366e1d64e000cb6bd7e12fcbd73b",
+        "artifact": ".agentflow/process-recovery-1796142807548-live-python-third-reload.json.gz"
+      },
+      "rendered": {
+        "exact": true,
+        "articles": 45,
+        "characters": 939,
+        "olderPagesRestored": 1
+      },
+      "newInferenceOrEffectsOnReload": 0
+    }
+  },
+  "correction": {
+    "sourceRevision": "7d12693393500b506880fa2ce0986845386e0718",
+    "nativeExecutableSha256": "9c57a54debcdfed52c73ad3784dd01ca46e50434a335e0914eab18bf089f545d",
+    "changedSources": {
+      "Native/src/agent_worker_coding_context.cpp": "bdccfdfc9de4d6ed9022eb8d7a1f6fc6ac6818fbcfd6624eb7462c24b02843a0",
+      "Native/tests/agent_worker_coding_process_fixture.hpp": "1e4fea615532ea6098eaefcfc06e7a6a1beee212dfdc9150bf83d123e5f1f143"
+    },
+    "scope": "Owned native foreground run_process in uncounted coding windows, including a native planning lease",
+    "focusedCTest": [
+      "native_agent_worker_model_deadline_contract",
+      "native_agent_read_tool_host_contract"
+    ],
+    "scriptedRest": {
+      "totalRequests": 219,
+      "planningCaseRequests": 2,
+      "processExitCodes": [
+        0,
+        7
+      ],
+      "approvedEffects": 3,
+      "hasFeedbackOnlyAfterNonzeroExit": true,
+      "rawCanonicalRecordsExact": true,
+      "actualSupervisorWorkerRetired": true,
+      "countedResponsesAndBackgroundCasesCovered": true,
+      "log": ".agentflow/process-recovery-1796142807548-planning-verify-transport.log"
+    },
+    "ledger": {
+      "requests": 1,
+      "log": ".agentflow/process-recovery-1796142807548-planning-verify-ledger.log"
+    },
+    "frozenInputs": {
+      "unchanged": true,
+      "filesBefore": 36898,
+      "filesAfter": 36898,
+      "differences": []
+    },
+    "frozenDuringBuild": {
+      "unchanged": true,
+      "filesBefore": 36898,
+      "filesAfter": 36898,
+      "differences": []
+    },
+    "windows": {
+      "compilerVisibleOwnedWindowPids": [],
+      "validation": [
+        {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        },
+        {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        },
+        {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        },
+        {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "visibleOwnedWindowPids": []
+        }
+      ]
+    }
+  },
+  "activePythonRuntime": {
+    "owner": 159668,
+    "birth": "134406182689952283",
+    "sourceRevision": "7d12693393500b506880fa2ce0986845386e0718",
+    "manifestSha256": "b0ed2164d7080174d12ebf62a0a2e22e9e918f313d5c94809ce61649cfb75ff4",
+    "stageFiles": 1710,
+    "managedFiles": 1710,
+    "savedModel": "qwen3.5-2b-code-32k",
+    "savedPermissions": "Default",
+    "oldSettledRootsExact": 3,
+    "beforeHandoff": ".agentflow/process-recovery-1796142807548-live-python-planning-before-handoff.json.gz",
+    "afterHandoff": ".agentflow/process-recovery-1796142807548-live-python-planning-after-handoff.json.gz",
+    "afterBrowserReload": ".agentflow/process-recovery-1796142807548-live-python-planning-after-reload.json.gz",
+    "archivesByteExact": true,
+    "archiveSha256": "fddc61687ae309206e03a176f469acc59627366e1d64e000cb6bd7e12fcbd73b",
+    "renderedHistory": {
+      "exact": true,
+      "messages": 45,
+      "characters": 939,
+      "olderPagesRestored": 1
+    },
+    "realModelRequestsSinceCorrection": 0,
+    "newOperationsSinceCorrection": 0
+  }
+}
