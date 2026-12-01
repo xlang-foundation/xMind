@@ -906,6 +906,15 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                             return;
                         }
                     }
+                    bool replaced_peer = false;
+                    if (target && target != current && target != connection) {
+                        // Selection starts with a valid source session. A cached destination
+                        // can have changed owners while no browser session was using it.
+                        if (auto observed = agentflow::observe_local_profile_replacement(*target)) {
+                            target = std::make_shared<agentflow::LocalProfileConnection>(std::move(*observed));
+                            replaced_peer = true;
+                        }
+                    }
                     if (!target) {
                         auto selected = options;
                         selected.workspace = chosen->root;
@@ -946,8 +955,12 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                             response(output, 503, "Previous browser workspace could not be detached");
                             return;
                         }
-                        workspaces.emplace(requested_id, target);
                         browser_sessions.erase(previous);
+                        workspaces.insert_or_assign(requested_id, target);
+                        if (replaced_peer)
+                            std::erase_if(browser_sessions, [&](const auto &entry) {
+                                return entry.second.workspace_id == requested_id;
+                            });
                         browser_sessions.emplace(replacement,
                                                  SessionBinding{requested_id, browser_origin});
                     }

@@ -114,6 +114,43 @@ try{
   assert.deepEqual(await client.history(peerSession.id),peerHistory,'The replacement peer must restore the exact message IDs, order and data');
   assert.deepEqual(await client.runs(peerSession.id),[],'Reconnecting the view must not create or replay a run');
 
+  // Re-select a replaced destination while the browser is still bound to the live host workspace.
+  const cachedPeerCookie=cookie;
+  const selectedSource=await request('/ui/workspaces/select',{workspace_id:firstId});
+  assert.equal(selectedSource.status,200);
+  assert(selectedSource.headers.has('set-cookie')&&cookie!==cachedPeerCookie);
+  const sourceCookie=cookie;
+  const cachedPeer=owners.get(replacementPeer.process_id);
+  await retireOwned(cachedPeer);
+  const unavailableSelection=await request('/ui/workspaces/select',{workspace_id:secondId});
+  assert.equal(unavailableSelection.status,503,'Selecting the unavailable cached destination must fail');
+  assert(!unavailableSelection.headers.has('set-cookie')&&cookie===sourceCookie,'An unavailable destination must leave the source browser session intact');
+  const stillOnSource=await request('/ui/workspaces');
+  assert.equal(stillOnSource.status,200);
+  assert.equal((await stillOnSource.json()).selected_workspace_id,firstId);
+  assert.deepEqual(await client.graph(run.id),graph);
+
+  const destinationPeer=await profileInfo(second);await remember(destinationPeer);
+  const destinationPeerBirth=owners.get(destinationPeer.process_id).process_birth;
+  assert.equal(destinationPeer.started,true,'Failed selection must leave starting the destination to explicit profile attach');
+  assert.notEqual(destinationPeer.process_id,cachedPeer.process_id);
+  assert.notEqual(destinationPeerBirth,cachedPeer.process_birth);
+  for(const field of ['profile_directory','workspace','agent_execution','workspace_edits'])assert.equal(destinationPeer[field],replacementPeer[field]);
+
+  const selectedDestination=await request('/ui/workspaces/select',{workspace_id:secondId});
+  assert.equal(selectedDestination.status,200,'Selection must reconnect a cached destination with a verified ready owner');
+  assert(selectedDestination.headers.has('set-cookie')&&cookie!==sourceCookie&&cookie!==cachedPeerCookie,'Selection must issue a fresh destination cookie');
+  client=makeClient();
+  assert.equal((await client.workspace()).root,await fs.realpath(second));
+  assert.equal((await (await request('/ui/workspaces')).json()).selected_workspace_id,secondId);
+  assert.deepEqual(await client.history(peerSession.id),peerHistory,'Selecting the new destination owner must restore the exact prior history');
+  assert.deepEqual(await client.runs(peerSession.id),[],'Selecting the new owner must create no runs');
+  for(const staleCookie of [cachedPeerCookie,sourceCookie]){
+    const stale=await request('/ui/workspaces',undefined,'GET',staleCookie);
+    assert.equal(stale.status,401,'Old browser bindings must stay revoked after selecting the new owner');
+    assert(!stale.headers.has('set-cookie'));
+  }
+
   // Connect to a profiled root through Create while the browser is on the process-code peer.
   const preexisting=await profileInfo(third,['--agent-execution','thread','--read-only']);await remember(preexisting);
   assert.equal(preexisting.started,true);
@@ -139,10 +176,10 @@ try{
   client=makeClient();
   assert((await client.sessions()).some(item=>item.id===session.id&&item.title==='Native main-process restoration'));
   assert.deepEqual(await client.graph(run.id),graph);assert.equal((await (await request('/ui/workspaces')).json()).workspaces.length,3);
-  assert.equal((await inspect(replacementPeer.process_id)).process_birth,replacementPeerBirth,'The other workspace owner must survive the main-host handoff');
+  assert.equal((await inspect(destinationPeer.process_id)).process_birth,destinationPeerBirth,'The other workspace owner must survive the main-host handoff');
   assert.equal((await inspect(preexisting.process_id)).process_birth,owners.get(preexisting.process_id).process_birth,'The preexisting workspace owner must survive the main-host handoff');
   const after=await verifyNativeWebRuntime(runtime);assert.equal(after.manifestSha256,verified.manifestSha256);
-  console.log(JSON.stringify({passed:true,scope:'Actual main-process FastAPI, standard SDK workspace routing, Create profile policy, stale peer recovery and managed handoff; zero-model graph; no rendered UI claim',url:replacement.url,initialOwner:original.process_id,replacementOwner:replacement.process_id,previousPeerOwner:initialPeer.process_id,peerOwner:replacementPeer.process_id,peerSession:peerSession.id,preexistingOwner:preexisting.process_id,session:session.id,root:run.id,paidInference:false,neverReplay:true}));passed=true;
+  console.log(JSON.stringify({passed:true,scope:'Actual main-process FastAPI, standard SDK workspace routing, Create profile policy, active and cached peer recovery, and managed handoff; zero-model graph; no rendered UI claim',url:replacement.url,initialOwner:original.process_id,replacementOwner:replacement.process_id,previousPeerOwner:initialPeer.process_id,activeReconnectPeerOwner:replacementPeer.process_id,peerOwner:destinationPeer.process_id,peerSession:peerSession.id,preexistingOwner:preexisting.process_id,session:session.id,root:run.id,paidInference:false,neverReplay:true}));passed=true;
 }finally{
   if(passed){for(const record of [...owners.values()])await retireOwned(record);
     const resolved=await fs.realpath(root),parent=await fs.realpath(path.join(repository,'build/skill-state-native'));assert.equal(path.dirname(resolved),parent);assert(path.basename(resolved).startsWith('ewc-'));
