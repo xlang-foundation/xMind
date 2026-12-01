@@ -7,6 +7,7 @@
 #include "agentflow/permission_waiter.hpp"
 #include "agentflow/repository_instruction_context.hpp"
 #include "nlohmann/json.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -143,6 +144,8 @@ void guidance_owner_contract(const std::filesystem::path& parent,const char* mod
 int main(int argc,char** argv){if(argc!=3)return 2;try{
     Directory directory;const auto primary=directory.path/"primary",secondary=directory.path/"attached";
     std::filesystem::create_directory(primary);std::filesystem::create_directory(secondary);std::filesystem::create_directory(primary/"private");
+    std::filesystem::create_directory(primary/"all-your-base");
+    write(primary/"all-your-base"/"exercise.txt","primary exercise marker\n");
     write(primary/"same.txt","primary bytes\n");write(secondary/"same.txt","attached bytes\n");write(primary/"secret.txt","denied secret\n");write(primary/"private"/"hidden.txt","restricted listing\n");write(secondary/"guidance.txt","not disclosed under stale guidance\n");
     WorkspaceTools workspace(primary.string()),attached(secondary.string());const auto workspace_id=workspace.identity(),attached_id=attached.identity();
     WorkspaceToolSet members(workspace_id,7,{{workspace_id,workspace.root_path()},{attached_id,attached.root_path()}});
@@ -152,6 +155,76 @@ int main(int argc,char** argv){if(argc!=3)return 2;try{
         PersistenceService store(database,{argv[1],argv[2]});store.create_session("session","Actual workspace read owner").get();store.start_prompt_run("run","session",R"({"content":"bound reads"})").get();store.transition("run",RunState::queued,RunState::running).get();
         AgentReadToolOwnerContext owner;owner.run_id="run";owner.primary_workspace=&workspace;owner.workspace_members=&members;owner.repository_context=[&](std::size_t index){return index==0?&root_context:&attached_context;};owner.offered_tool=is_agent_read_tool;owner.deadline=std::chrono::steady_clock::now()+30s;
         const auto call=[&](const std::string& id,const std::string& folder,const std::string& tool,Json args){AgentWorkspaceInvocation value;value.run_id="run";value.attempt_id="attempt-1";value.call_id=id;value.workspace_id=workspace_id;value.workspace_revision=7;value.folder_id=folder;value.tool_name=tool;value.arguments_json=args.dump();return value;};
+        {
+            unsigned dispatches=0;
+            auto listing_owner=owner;
+            listing_owner.authorize_dispatch=[&](const AgentWorkspaceInvocation&){++dispatches;};
+            auto listings=make_agent_read_tool_host(store,store,listing_owner);
+            const auto misbound=call("misbound-listing","all-your-base","list_files",{{"folder_id","all-your-base"},{"path","."}});
+            const Json expected={{"error",{
+                {"code","invalid_workspace_folder"},
+                {"message",R"(Use a registered workspace folder ID in folder_id, or omit folder_id to select the primary folder. Use path for a relative directory. Use path "." to list the selected folder root.)"}
+            }}};
+            const auto corrected=[&](const AgentReadToolResult& value){
+                return !value.success&&Json::parse(value.output_json)==expected;
+            };
+            need(corrected(listings->invoke(misbound)),"An exercise directory used as a folder ID needs the fixed correction");
+            const auto other_guess=call("other-guessed-listing","unregistered-guess","list_files",{{"folder_id","unregistered-guess"},{"path","unshared/path"}});
+            need(corrected(listings->invoke(other_guess)),"The fixed correction must omit guesses, registered IDs and requested paths");
+
+            auto inherited_owner=listing_owner;
+            inherited_owner.inherited_permission_layers={{{"list_files","*","deny"}}};
+            inherited_owner.permission_rules={{"list_files","*","allow"}};
+            auto inherited=make_agent_read_tool_host(store,store,inherited_owner);
+            rejects<AgentPermissionDenied>([&]{inherited->invoke(misbound);});
+            auto selected_owner=listing_owner;
+            selected_owner.permission_rules={{"list_files","*","deny"}};
+            auto selected=make_agent_read_tool_host(store,store,selected_owner);
+            rejects<AgentPermissionDenied>([&]{selected->invoke(misbound);});
+
+            auto ask_owner=listing_owner;
+            ask_owner.permission_rules={{"list_files","*","ask"}};
+            auto ask=make_agent_read_tool_host(store,store,ask_owner);
+            {
+                Task task(*ask,misbound);
+                need(task.result.wait_for(5s)==std::future_status::ready&&corrected(task.result.get()),
+                    "An unknown folder must return guidance before requesting controller approval");
+            }
+
+            auto mismatched=misbound;
+            mismatched.call_id="binding-mismatch";
+            mismatched.folder_id=workspace_id;
+            rejects<ToolAccessDenied>([&]{listings->invoke(mismatched);});
+            auto stale=misbound;
+            ++stale.workspace_revision;
+            rejects<ToolAccessDenied>([&]{listings->invoke(stale);});
+            auto missing_selector=misbound;
+            missing_selector.call_id="unknown-envelope-without-selector";
+            missing_selector.arguments_json=R"({"path":"."})";
+            rejects<ToolAccessDenied>([&]{listings->invoke(missing_selector);});
+            rejects<ToolAccessDenied>([&]{listings->invoke(call("matching-unknown-read-folder","all-your-base","read_file",{{"folder_id","all-your-base"},{"path","exercise.txt"}}));});
+            rejects<ToolAccessDenied>([&]{listings->invoke(call("attached-without-selector",attached_id,"list_files",{{"path","."}}));});
+            rejects<ToolAccessDenied>([&]{listings->invoke(call("known-folder-traversal",attached_id,"list_files",{{"folder_id",attached_id},{"path","../primary"}}));});
+            AgentPermissionGrantStore grants(store);
+            const auto grant_state=grants.list("session");
+            need(dispatches==0&&grant_state.grants.empty()&&grants.pending("session").empty()&&store.operations("run").get().empty(),
+                "Invalid selectors, denied policies and traversal must not dispatch or create approvals or grants");
+
+            const auto check_listing=[&](const AgentWorkspaceInvocation& invocation,const std::string& folder,const std::string& entry){
+                const auto result=listings->invoke(invocation);
+                const auto value=Json::parse(result.output_json);
+                need(result.success&&value.at("workspace_id")==workspace_id&&value.at("folder_id")==folder&&value.at("workspace_revision")==7&&
+                    std::any_of(value.at("entries").begin(),value.at("entries").end(),[&](const auto& item){return item.at("name")==entry;}),
+                    "A corrected listing must return actual entries only from its selected workspace folder");
+            };
+            check_listing(call("omitted-primary-list",workspace_id,"list_files",{{"path","."}}),workspace_id,"all-your-base");
+            check_listing(call("corrected-exercise-list",workspace_id,"list_files",{{"path","all-your-base"}}),workspace_id,"exercise.txt");
+            check_listing(call("explicit-attached-list",attached_id,"list_files",{{"folder_id",attached_id},{"path","."}}),attached_id,"guidance.txt");
+            auto reused_selector_call=misbound;
+            reused_selector_call.call_id="omitted-primary-list";
+            rejects<ToolAccessDenied>([&]{listings->invoke(reused_selector_call);});
+            need(dispatches==3&&store.operations("run").get().empty(),"Only the three valid listings must dispatch");
+        }
         auto host=make_agent_read_tool_host(store,store,owner);const auto original=call("actual-primary",workspace_id,"read_file",{{"path","same.txt"}});
         auto invalid=original;invalid.protocol_version=2;rejects<std::invalid_argument>([&]{host->invoke(invalid);});invalid=original;invalid.run_id="foreign";rejects<ToolAccessDenied>([&]{host->invoke(invalid);});invalid=original;invalid.workspace_revision=8;rejects<ToolAccessDenied>([&]{host->invoke(invalid);});invalid=original;invalid.folder_id="foreign";rejects<ToolAccessDenied>([&]{host->invoke(invalid);});invalid=original;invalid.folder_id=attached_id;rejects<ToolAccessDenied>([&]{host->invoke(invalid);});invalid=original;invalid.arguments_json=R"({"path":"same.txt","path":"secret.txt"})";rejects<std::invalid_argument>([&]{host->invoke(invalid);});
         const auto first=host->invoke(original);need(first.success&&Json::parse(first.output_json)["content"]=="primary bytes\n","Owner must read actual primary bytes");rejects<ToolAccessDenied>([&]{host->invoke(original);});

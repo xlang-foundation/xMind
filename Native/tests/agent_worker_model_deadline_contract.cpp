@@ -89,34 +89,43 @@ Json missing_list_path_error(){
         {"missing_required",Json::array({"path"})}
     }}};
 }
-bool listed_fixture(const Json& output){
+struct ListRecoveryScenario {
+    std::string name;
+    std::string rejected_call_id;
+    std::string rejected_arguments;
+    std::string corrected_path;
+    Json expected_error;
+};
+bool listed_fixture(const Json& output,const std::string& marker){
     if(!output.contains("entries")||output.at("truncated")!=false)return false;
     const auto& entries=output.at("entries");
-    return std::any_of(entries.begin(),entries.end(),[](const auto& entry){
-        return entry.at("name")=="list-path-fixture.txt";
+    return std::any_of(entries.begin(),entries.end(),[&](const auto& entry){
+        return entry.at("name")==marker;
     });
 }
-class ListPathRecoveryProvider final:public AgentModelGateway {
+class ListRecoveryProvider final:public AgentModelGateway {
 public:
+    ListRecoveryProvider(const ListRecoveryScenario& scenario,std::string marker)
+        :scenario_(scenario),marker_(std::move(marker)){}
     std::atomic<unsigned> calls=0;
     ModelCompletion complete(const ChatProviderConfig&,const ModelRequest& request,
         ChatCompletionStream::Sink,std::stop_token)override{
         require(request.tools.size()==1&&request.tools.front().name=="list_files",
                 "List recovery must retain the exact offered native tool");
         const auto turn=++calls;
-        if(turn==1)return {"","","tool_calls","{}",{{"omitted-list-path","list_files","{}"}},"[]"};
+        if(turn==1)return {"","","tool_calls","{}",{{scenario_.rejected_call_id,"list_files",scenario_.rejected_arguments}},"[]"};
         require(!request.messages.empty()&&request.messages.back().role==MessageRole::tool,
                 "List recovery must consume the committed read result");
         const auto& tool=request.messages.back();
-        const auto output=Json::parse(tool.content);
         if(turn==2){
-            require(tool.tool_call_id=="omitted-list-path"&&output==missing_list_path_error(),
-                    "The next model request must receive the exact omitted-path diagnostic");
-            return {"","","tool_calls","{}",{{"corrected-list-path","list_files",R"({"path":"."})"}},"[]"};
+            require(tool.tool_call_id==scenario_.rejected_call_id&&tool.content==scenario_.expected_error.dump(),
+                    "The next model request must receive the exact rejected list diagnostic");
+            const auto corrected_arguments=Json{{"path",scenario_.corrected_path}}.dump();
+            return {"","","tool_calls","{}",{{"corrected-list-path","list_files",corrected_arguments}},"[]"};
         }
-        require(turn==3&&tool.tool_call_id=="corrected-list-path"&&listed_fixture(output),
+        require(turn==3&&tool.tool_call_id=="corrected-list-path"&&listed_fixture(Json::parse(tool.content),marker_),
                 "The corrected relative path must return the actual fixture listing");
-        return {"Observed the selected workspace root.","","stop","{}",{},"[]"};
+        return {"Observed the selected workspace directory.","","stop","{}",{},"[]"};
     }
     ResponsesTokenCount count_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{
         throw std::logic_error("Context counting is outside the list recovery fixture");
@@ -124,18 +133,27 @@ public:
     ResponsesCompactionResult compact_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{
         throw std::logic_error("Context compaction is outside the list recovery fixture");
     }
+private:
+    const ListRecoveryScenario& scenario_;
+    std::string marker_;
 };
-void list_path_recovery_contract(PersistenceService& store,const AgentSettings& settings,
-                                const std::shared_ptr<const BoundProcessExecutable>& image){
-    const std::string root="list-path-recovery-root",session="list-path-recovery-session";
-    const auto gateway=std::make_shared<ListPathRecoveryProvider>();
+void list_recovery_contract(PersistenceService& store,const AgentSettings& settings,
+                            const std::shared_ptr<const BoundProcessExecutable>& image,
+                            const ListRecoveryScenario& scenario){
+    const auto root=scenario.name+"-recovery-root",session=scenario.name+"-recovery-session";
+    const auto marker_name=scenario.name+"-fixture.txt";
+    const auto fixture_directory=std::filesystem::u8path(*settings.workspace)/scenario.corrected_path;
+    if(scenario.corrected_path!="."){
+        require(std::filesystem::create_directory(fixture_directory),"Cannot prepare the list recovery subdirectory");
+    }
     {
-        std::ofstream marker(std::filesystem::u8path(*settings.workspace)/"list-path-fixture.txt",std::ios::binary);
+        std::ofstream marker(fixture_directory/marker_name,std::ios::binary);
         marker<<"Ordinary fixture file.";
         marker.close();
         require(bool(marker),"Cannot prepare actual list recovery fixture");
     }
-    store.create_session(session,"Recover an omitted list path").get();
+    const auto gateway=std::make_shared<ListRecoveryProvider>(scenario,marker_name);
+    store.create_session(session,"Recover a rejected list request").get();
     {
         ExecutionPlatform service(store,settings,1,2,[&](PersistenceService& actual,const AgentSettings& captured){
             return make_agent_worker_coding_executor(actual,captured,image,gateway);
@@ -144,11 +162,11 @@ void list_path_recovery_contract(PersistenceService& store,const AgentSettings& 
         const auto agent=std::find_if(agents.begin(),agents.end(),[](const auto& candidate){return candidate.id=="list.fixture";});
         require(agent!=agents.end(),"Expected list recovery fixture agent was not registered");
         service.select_session_agent(session,*agent,0);
-        service.submit(root,session,"List the selected workspace root.");
+        service.submit(root,session,"List a directory in the selected workspace.");
         const auto until=std::chrono::steady_clock::now()+10s;
         while(!service.idle()&&std::chrono::steady_clock::now()<until)std::this_thread::sleep_for(5ms);
         require(service.idle()&&service.healthy()&&store.run(root).get().state==RunState::completed,
-                "An omitted list path must allow correction in the same native worker run");
+                "A rejected list request must allow correction in the same native worker run");
     }
     const auto events=store.events(root).get();
     const auto with_call=[&](std::string_view kind,std::string_view id){
@@ -156,23 +174,34 @@ void list_path_recovery_contract(PersistenceService& store,const AgentSettings& 
             return event.kind==kind&&Json::parse(event.json).value("call_id",std::string{})==id;
         });
     };
-    const auto failed=with_call("tool.failed","omitted-list-path");
-    require(failed!=events.end()&&Json::parse(failed->json).at("data")==missing_list_path_error(),
-            "The omitted path must be a normal tool.failed with the exact diagnostic");
-    const auto claimed=with_call("worker.read.claimed","omitted-list-path");
+    const auto failed=with_call("tool.failed",scenario.rejected_call_id);
+    require(failed!=events.end()&&Json::parse(failed->json).at("data")==scenario.expected_error,
+            "The rejected read must be a normal tool.failed with the exact diagnostic");
+    const auto claimed=with_call("worker.read.claimed",scenario.rejected_call_id);
     require(claimed!=events.end(),"The malformed request must reach the backend-owned read host");
     const auto attempt=Json::parse(claimed->json).at("attempt_id").get<std::string>();
-    const auto rejected=store.agent_worker_read_claim(root,attempt,"omitted-list-path").get();
+    const auto rejected=store.agent_worker_read_claim(root,attempt,scenario.rejected_call_id).get();
     require(rejected.state=="returned"&&!rejected.success&&!rejected.dispatched&&
-            Json::parse(rejected.actual_output_json)==missing_list_path_error(),
-            "The malformed read must settle with its exact output and zero dispatch");
+            rejected.invocation.arguments_json==scenario.rejected_arguments&&rejected.actual_output_json==scenario.expected_error.dump(),
+            "The malformed read must settle with its original arguments, exact output and zero dispatch");
+    const auto history=store.run_history(root).get();
+    require(std::any_of(history.begin(),history.end(),[&](const auto& message){
+        if(message.role!="tool")return false;
+        const auto payload=Json::parse(message.json);
+        return payload.at("tool_call_id")==scenario.rejected_call_id&&payload.at("content")==rejected.actual_output_json;
+    }),"The rejected read's exact output must survive in committed history");
     const auto dispatch=with_call("worker.read.dispatching","corrected-list-path");
     const auto completed=with_call("tool.completed","corrected-list-path");
     require(dispatch!=events.end()&&completed!=events.end()&&
             failed->sequence<dispatch->sequence&&dispatch->sequence<completed->sequence&&
-            listed_fixture(Json::parse(completed->json).at("data"))&&
+            listed_fixture(Json::parse(completed->json).at("data"),marker_name)&&
             std::count_if(events.begin(),events.end(),[](const auto& event){return event.kind=="worker.read.dispatching";})==1,
             "Only the corrected list may dispatch and complete with real workspace data");
+    const auto corrected_attempt=Json::parse(dispatch->json).at("attempt_id").get<std::string>();
+    const auto corrected=store.agent_worker_read_claim(root,corrected_attempt,"corrected-list-path").get();
+    require(corrected.success&&corrected.dispatched&&corrected.invocation.folder_id==corrected.invocation.workspace_id&&
+            Json::parse(corrected.invocation.arguments_json)==Json{{"path",scenario.corrected_path}},
+            "The corrected list must omit the folder ID and dispatch through the captured primary folder");
     require(gateway->calls==3&&store.root_budget(root).get().model_calls_reserved==3&&store.operations(root).get().empty(),
             "List recovery must use three observed model requests and create no effect or approval");
 }
@@ -463,7 +492,16 @@ int main(int argc,char** argv){
                 }
                 for(const auto& event:events)require(event.json.find("private-provider-")==std::string::npos&&event.json.find("private-unregistered-code")==std::string::npos&&event.json.find("private transport detail")==std::string::npos,"Private provider diagnostics must stay outside worker records");
             }
-            list_path_recovery_contract(store,settings,image);
+            list_recovery_contract(store,settings,image,{
+                "list-path","omitted-list-path","{}",".",missing_list_path_error()
+            });
+            list_recovery_contract(store,settings,image,{
+                "list-folder","invalid-list-folder",R"({"folder_id":"all-your-base","path":"."})","all-your-base",
+                {{"error",{
+                    {"code","invalid_workspace_folder"},
+                    {"message",R"(Use a registered workspace folder ID in folder_id, or omit folder_id to select the primary folder. Use path for a relative directory. Use path "." to list the selected folder root.)"}
+                }}}
+            });
             read_feedback_contract(store,settings,image);
             placement_switch_contract(store,settings,image);
             store.close();

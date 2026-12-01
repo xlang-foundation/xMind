@@ -11,6 +11,7 @@
 #include <random>
 #include <set>
 #include <sstream>
+#include <utility>
 
 namespace agentflow {
 namespace {
@@ -42,14 +43,23 @@ public:
         const auto run=journal_.run(owner_.run_id).get();
         if(run.state!=RunState::running)throw ToolAccessDenied("Workspace read owner is no longer running");
         Json args;try{args=Json::parse(mcp_compact_object(call.arguments_json));}catch(const McpProtocolError&){throw std::invalid_argument("Invalid workspace read arguments");}
+        const bool explicit_folder=args.contains("folder_id");
+        if(explicit_folder&&(!args["folder_id"].is_string()||args["folder_id"].get<std::string>()!=call.folder_id))throw ToolAccessDenied("Workspace read folder differs from its arguments");
         std::size_t index=0;
-        if(owner_.workspace_members)index=owner_.workspace_members->folder_index(call.folder_id);
-        else if(call.folder_id!=workspace_id_)throw ToolAccessDenied("Workspace read folder is not admitted");
-        if(args.contains("folder_id")&&(!args["folder_id"].is_string()||args["folder_id"].get<std::string>()!=call.folder_id))throw ToolAccessDenied("Workspace read folder differs from its arguments");
-        if(index!=0&&!args.contains("folder_id"))throw ToolAccessDenied("Attached workspace read requires explicit folder selection");
+        bool unknown_list_folder=false;
+        try{
+            if(owner_.workspace_members)index=owner_.workspace_members->folder_index(call.folder_id);
+            else if(call.folder_id!=workspace_id_)throw ToolAccessDenied("Workspace read folder is not admitted");
+        }catch(const ToolAccessDenied&){
+            if(call.tool_name!="list_files"||!explicit_folder)throw;
+            unknown_list_folder=true;
+        }
+        if(index!=0&&!explicit_folder)throw ToolAccessDenied("Attached workspace read requires explicit folder selection");
         {
             std::lock_guard lock(calls_mutex_);
-            if(calls_.size()>=128*64||!calls_.emplace(call.attempt_id,call.call_id).second)throw ToolAccessDenied("Workspace read call identity is already used or exhausted");
+            const auto identity=std::make_pair(call.attempt_id,call.call_id);
+            if(calls_.size()>=128*64||calls_.contains(identity))throw ToolAccessDenied("Workspace read call identity is already used or exhausted");
+            if(!unknown_list_folder)calls_.insert(identity);
         }
         std::string resource="*";
         if(args.contains("path")&&args["path"].is_string()){
@@ -72,6 +82,11 @@ public:
                         {"message","Pass a workspace-relative string in path. Use path \".\" to list the selected workspace folder root."}};
             if(!args.contains("path"))error["missing_required"]=Json::array({"path"});
             return {false,Json{{"error",std::move(error)}}.dump()};
+        }
+        if(unknown_list_folder){
+            // This hint follows policy checks and never reaches workspace guidance,
+            // approval, or filesystem dispatch.
+            return {false,R"({"error":{"code":"invalid_workspace_folder","message":"Use a registered workspace folder ID in folder_id, or omit folder_id to select the primary folder. Use path for a relative directory. Use path \".\" to list the selected folder root."}})"};
         }
         auto* context=owner_.repository_context(index);
         const auto ready=[&](){
