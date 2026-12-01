@@ -100,3 +100,14 @@ The development backend upgraded to `885ff41f` and verified all 61 earlier settl
 The independent xlang3 `unittest` grader ran the 13 original tests after each turn. Both results were seven passing and six failing, exit 1. Only `dominoes/dominoes.py` differed from the Python baseline. The two allotted turns left the implementation incomplete.
 
 The second run recorded an owning model attempt and generation and rendered the model-request timeout live and after reload. The first run exhausted the root budget and displayed the legacy deadline message. All 63 settled runs are preserved, and the original tests and Vue and C++ fixture inventories matched. [Two-turn receipt](evidence/cantorserve-python-two-turn-20261201.json).
+
+## Repeated-denial projection and fresh CantorServe requests — 2026-12-01
+
+Native `886aec91` condensed repeated identical controller-denied commands in the model-input history. The idle backend handoff preserved all 63 earlier runs. The Python continuation remained in the same conversation and named the exact original xlang3 unittest command. A fresh C++ all-your-base run used Compact coding.
+
+| Request | Observed result |
+| --- | --- |
+| Python, turn 3 | History projection recorded, HTTP 200, then model timeout at 120.359 s. No tool calls or edits. The independent exact-command baseline was 7 of 13 passing. |
+| C++, fresh compact run | Model timeout at 63.519 s before an HTTP response or tool call. The source, CMake and original tests matched their inventory. |
+
+Both failure messages restored after reload. All 65 settled runs verified, with earlier histories, events and operations preserved. Saved-key discovery succeeded after the C++ timeout, and the inference receipts were sent to the Cantor nodes chat for correlation. The new runs leave implementation and grading open. [Live and native evidence](evidence/cantorserve-repeated-command-denial-20261201.json).

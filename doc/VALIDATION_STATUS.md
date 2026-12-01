@@ -10,6 +10,9 @@ The Python continuation produced six identical controller-denied requests for on
 
 The native process-host contract and the model-RPC executable’s values and clock phase passed. The projection tests cover exact call identities, prior and current turns, retained provider items and executed results. All 36,878 frozen inputs matched. The application build and validation had zero visible owned windows. [Validation receipt](evidence/cantorserve-repeated-command-denial-20261201.json).
 
+
+The upgrade initially preserved 63 settled runs. The real Python request recorded model-history projection before its timeout, and a fresh compact C++ request timed out before an HTTP response. Both UI failures restored exactly. All 65 records verified, and both requests ended before tool work. [Live receipts](evidence/cantorserve-repeated-command-denial-20261201.json).
+
 ## Live timeout receipt and consecutive Python turns — 2026-12-01
 
 The deployed `885ff41f` backend recorded a real model-request timeout in a second Dominoes turn. The failure text and 726-character rendered history restored exactly. Both original xlang3 unittest grades were 7/13, and the snapshot verified preservation of all 63 settled runs. [Two-turn evidence](evidence/cantorserve-python-two-turn-20261201.json).

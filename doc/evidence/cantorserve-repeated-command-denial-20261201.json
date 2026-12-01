@@ -74,5 +74,122 @@
     "archiveSha256": "ab171f743839f819760017f8f39809a036689c54f435be9890d8a7aad5933fbc",
     "allExact": true
   },
-  "qualification": "Focused native verification. The direct model-RPC phase does not run the registered transport and production HTTP peer."
+  "qualification": "Focused native verification. The direct model-RPC phase does not run the registered transport and production HTTP peer.",
+  "development": {
+    "nativeRevision": "886aec91f755b4db82edfdea47ef15064178a735",
+    "owner": 108528,
+    "birth": "134406039144175924",
+    "manifest": "35e30383daef03caf38a925277461aa1abde0c88cf2b4de3436913ef497a8955",
+    "managedFiles": 1710,
+    "rollbackManifest": "d016572d7a626b8f8e78366e362a0dd8f010f18203ebf0aba1527d9591f91971",
+    "rootsBeforeModel": 63,
+    "preUpgradeRecordsExact": true,
+    "postUpgradeArchive": ".agentflow/process-recovery-1796129841811-records-after-upgrade.json.gz",
+    "postUpgradeArchiveSha256": "ab171f743839f819760017f8f39809a036689c54f435be9890d8a7aad5933fbc"
+  },
+  "live": {
+    "alias": "qwen3.5-2b-code-32k",
+    "serviceRoute": "CantorServe REST Chat Completions",
+    "python": {
+      "root": "1f6eba9626eb42c9af3df79d26499d18",
+      "session": "406062e06a87a33e9ccd279c7ca27f99",
+      "state": "failed",
+      "provider": {
+        "model_id": "qwen3.5-2b-code-32k",
+        "profile_id": "cantorserve",
+        "profile_revision": 21,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "activeMs": 120359,
+      "remainingRootMs": 479641,
+      "http": [
+        {
+          "request_id": "97ed880d9ab74da5b625685356d01d7c",
+          "status": 200
+        }
+      ],
+      "usage": [],
+      "tools": 0,
+      "operations": 0,
+      "timeout": {
+        "sequence": 9459,
+        "attempt_id": "07acb44526c51cb1a56e8c69978ede72",
+        "generation": "dd53cddddaff5f31c82456f044f2050a",
+        "terminalSequence": 9463
+      },
+      "historyProjection": [
+        {
+          "policy": "native.tool-history-excerpt.v6",
+          "projection_binding": "27bc64f9b11a70513f7bdadd5881475e62eeb5b15734621a8e83d90bbb13c7e7",
+          "source_binding": "b38beee060487dde153b209adfd63a06e32d2b14007d33d3c07a679aa8668202"
+        }
+      ],
+      "renderedHistoryCharacters": 1126,
+      "historyAndFailureExactAfterReload": true,
+      "turn": 3,
+      "result": "Model request timed out before tools. The task explicitly specified the original unittest command.",
+      "independentBaseline": {
+        "tests": 13,
+        "failures": 6,
+        "errors": 0,
+        "skipped": 0,
+        "exit": 1,
+        "passed": 7
+      },
+      "archive": ".agentflow/process-recovery-1796129841811-python3-after-reload.json.gz",
+      "archiveSha256": "949a2d08aa9c5051778cc94e28da217d66495582800a1e5867da347c7db1ed13"
+    },
+    "cpp": {
+      "root": "d02512703bcf4cd6970d2c7d7946147b",
+      "session": "46b129a9fbe55ab516e25c6a3a75aaa7",
+      "state": "failed",
+      "provider": {
+        "model_id": "qwen3.5-2b-code-32k",
+        "profile_id": "cantorserve",
+        "profile_revision": 21,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "activeMs": 63519,
+      "remainingRootMs": 536481,
+      "http": [],
+      "usage": [],
+      "tools": 0,
+      "operations": 0,
+      "timeout": {
+        "sequence": 9475,
+        "attempt_id": "f2afbaa2c74f550504198a9c9b10f323",
+        "generation": "d8a865ed51f60a9970b9ea567a7dab97",
+        "terminalSequence": 9479
+      },
+      "historyProjection": [],
+      "renderedHistoryCharacters": 424,
+      "historyAndFailureExactAfterReload": true,
+      "preset": "Compact coding · separate process",
+      "exercise": "all-your-base",
+      "result": "Model request timed out before an HTTP response, tools, compiler or tests."
+    },
+    "catalogueAfterCpp": {
+      "exitCode": 0,
+      "modelsJson": true
+    },
+    "serviceTraceRequested": true,
+    "qualification": "Live history projection recorded in Python, including source and projection digests. Exact pair omission counts verified by the native model values regression. Neither live attempt reached validation."
+  },
+  "preservation": {
+    "sessions": 32,
+    "settledRoots": 65,
+    "earlierRecordsExact": true,
+    "archive": ".agentflow/process-recovery-1796129841811-cpp-after-reload.json.gz",
+    "archiveSha256": "f26014ba41c50ee2d038c3e7e7f51b51616ee56685529c25ff4e76326e7dc76b",
+    "fixtures": {
+      "vue": 707,
+      "cpp": 200,
+      "python": 126,
+      "changedInThisCheckpoint": []
+    }
+  }
 }
