@@ -72,6 +72,462 @@
     "status": "Worker stream batching under test",
     "cppReportedAdmissionSeconds": 161.38,
     "pythonReportedApiDeadlineSeconds": 660,
-    "pythonReportedApiTerminalDeliveryLost": true
+    "pythonReportedApiTerminalDeliveryLost": true,
+    "sender": {
+      "checkedBy": "Check Cantor nodes with model",
+      "case": "Fresh 2B tool stream",
+      "headerSeconds": 0.78,
+      "totalSeconds": 4.51,
+      "reportedDeliveryMs": 12,
+      "followUpStatus": "Native continuation finished, while its API reservation remained open."
+    }
+  },
+  "live": {
+    "cpp27B": {
+      "root": "e48a1a6c3e574feca2db8981ce25f7f4",
+      "session": "1db46c1a15c8e47568db6050ef94caf7",
+      "provider": {
+        "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile_id": "cantorserve",
+        "profile_revision": 21,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "state": "failed",
+      "http": [
+        {
+          "seq": 9490,
+          "request_id": "6e4a9b565fde47a8b413ae3432b0eedb",
+          "status": 200
+        },
+        {
+          "seq": 9515,
+          "request_id": "5f2740d807a046299f5d55d9d77a9a72",
+          "status": 200
+        }
+      ],
+      "firstBodies": [
+        {
+          "seq": 9491,
+          "payload": {}
+        },
+        {
+          "seq": 9516,
+          "payload": {}
+        }
+      ],
+      "activeMs": 232167,
+      "remainingRootMs": 367833,
+      "timeout": {
+        "seq": 9518,
+        "attempt_id": "b1e0e4ce476614ff7008a7cc28e613cc",
+        "generation": "c7356f1635108ed832bb18ae2231a93b"
+      },
+      "toolRequests": [
+        {
+          "seq": 9498,
+          "tool": "run_process",
+          "path": null,
+          "profile": "powershell"
+        }
+      ],
+      "completedTools": [
+        {
+          "seq": 9508,
+          "tool": "run_process",
+          "exitCode": 1,
+          "operationId": "858d96ec7b709fb99b0766935f4b78b0"
+        }
+      ],
+      "toolFailures": [],
+      "operations": [
+        {
+          "id": "858d96ec7b709fb99b0766935f4b78b0",
+          "state": "succeeded",
+          "tool": "run_process"
+        }
+      ],
+      "suppliedUsage": [
+        {
+          "completion_tokens": 147,
+          "prompt_tokens": 2153,
+          "total_tokens": 2300
+        }
+      ],
+      "renderedCharacters": 312,
+      "historyAndFailureExactAfterReload": true,
+      "agent": "Compact coding · separate process",
+      "result": "Approved PowerShell inspection exited 1 due to a redundant -Command argument; second model request timed out after body delivery.",
+      "archive": ".agentflow/chat-first-body-1796131126634-27b-cpp-after-reload.json.gz",
+      "archiveSha256": "af60ceac61e13972e1568da564567412f1b4b3666cb6eb9ae3ed2e0a5464b4ee"
+    },
+    "cpp2BFresh": {
+      "root": "171c28895fec41d7a1835cc5eb05532b",
+      "session": "292b5b322f8f3b7c5f970f86b5c43bb0",
+      "provider": {
+        "model_id": "qwen3.5-2b-code-32k",
+        "profile_id": "cantorserve",
+        "profile_revision": 21,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "state": "failed",
+      "http": [
+        {
+          "seq": 9535,
+          "request_id": "f0c7d5ef5248466980842540fdf78100",
+          "status": 200
+        },
+        {
+          "seq": 9599,
+          "request_id": "5ba8a36f33704c228243efd233eef73b",
+          "status": 200
+        },
+        {
+          "seq": 9638,
+          "request_id": "80da37f8b46d4eb195fec21f5f0ee038",
+          "status": 200
+        },
+        {
+          "seq": 9686,
+          "request_id": "e8b77aa7815c4848b438fdba0698d2fe",
+          "status": 200
+        },
+        {
+          "seq": 9741,
+          "request_id": "18880deab912472f8bb3d96bc88de074",
+          "status": 200
+        },
+        {
+          "seq": 9776,
+          "request_id": "fd1a53eb51ab41f2bf5b8d677169dff9",
+          "status": 200
+        },
+        {
+          "seq": 9803,
+          "request_id": "fd76b62ee18740f19e03b249a5710f42",
+          "status": 200
+        },
+        {
+          "seq": 9822,
+          "request_id": "5951a39767b04905a4116454c2d90e57",
+          "status": 200
+        }
+      ],
+      "firstBodies": [
+        {
+          "seq": 9536,
+          "payload": {}
+        },
+        {
+          "seq": 9600,
+          "payload": {}
+        },
+        {
+          "seq": 9639,
+          "payload": {}
+        },
+        {
+          "seq": 9687,
+          "payload": {}
+        },
+        {
+          "seq": 9742,
+          "payload": {}
+        },
+        {
+          "seq": 9777,
+          "payload": {}
+        },
+        {
+          "seq": 9804,
+          "payload": {}
+        },
+        {
+          "seq": 9823,
+          "payload": {}
+        }
+      ],
+      "activeMs": 542754,
+      "remainingRootMs": 57246,
+      "timeout": {
+        "seq": 9854,
+        "attempt_id": "551dd59f42c5e5d60d33a586ad404ff8",
+        "generation": "003860d371b07240e040cb83e7f7eb63"
+      },
+      "toolRequests": [
+        {
+          "seq": 9588,
+          "tool": "read_repository_instructions",
+          "path": null,
+          "profile": null
+        },
+        {
+          "seq": 9622,
+          "tool": "read_repository_instructions",
+          "path": null,
+          "profile": null
+        },
+        {
+          "seq": 9627,
+          "tool": "list_files",
+          "path": ".",
+          "profile": null
+        },
+        {
+          "seq": 9670,
+          "tool": "read_file",
+          "path": "README.md",
+          "profile": null
+        },
+        {
+          "seq": 9675,
+          "tool": "list_files",
+          "path": "all-your-base",
+          "profile": null
+        },
+        {
+          "seq": 9710,
+          "tool": "read_file",
+          "path": "all-your-base/.docs/instructions.md",
+          "profile": null
+        },
+        {
+          "seq": 9715,
+          "tool": "read_file",
+          "path": "all-your-base/all_your_base.h",
+          "profile": null
+        },
+        {
+          "seq": 9720,
+          "tool": "read_file",
+          "path": "all-your-base/all_your_base.cpp",
+          "profile": null
+        },
+        {
+          "seq": 9725,
+          "tool": "read_file",
+          "path": "all-your-base/all_your_base_test.cpp",
+          "profile": null
+        },
+        {
+          "seq": 9730,
+          "tool": "read_file",
+          "path": "all-your-base/.docs/CMakeLists.txt",
+          "profile": null
+        },
+        {
+          "seq": 9765,
+          "tool": "read_file",
+          "path": "all-your-base/CMakeLists.txt",
+          "profile": null
+        },
+        {
+          "seq": 9792,
+          "tool": "list_files",
+          "path": "all-your-base/test",
+          "profile": null
+        },
+        {
+          "seq": 9811,
+          "tool": "read_file",
+          "path": "all-your-base/test/tests-main.cpp",
+          "profile": null
+        },
+        {
+          "seq": 9842,
+          "tool": "list_files",
+          "path": "all-your-base",
+          "profile": null
+        }
+      ],
+      "completedTools": [
+        {
+          "seq": 9592,
+          "tool": "read_repository_instructions",
+          "exitCode": null,
+          "operationId": null
+        },
+        {
+          "seq": 9626,
+          "tool": "read_repository_instructions",
+          "exitCode": null,
+          "operationId": null
+        },
+        {
+          "seq": 9631,
+          "tool": "list_files",
+          "exitCode": null,
+          "operationId": null
+        },
+        {
+          "seq": 9674,
+          "tool": "read_file",
+          "exitCode": null,
+          "operationId": null
+        },
+        {
+          "seq": 9679,
+          "tool": "list_files",
+          "exitCode": null,
+          "operationId": null
+        },
+        {
+          "seq": 9714,
+          "tool": "read_file",
+          "exitCode": null,
+          "operationId": null
+        },
+        {
+          "seq": 9719,
+          "tool": "read_file",
+          "exitCode": null,
+          "operationId": null
+        },
+        {
+          "seq": 9724,
+          "tool": "read_file",
+          "exitCode": null,
+          "operationId": null
+        },
+        {
+          "seq": 9729,
+          "tool": "read_file",
+          "exitCode": null,
+          "operationId": null
+        },
+        {
+          "seq": 9796,
+          "tool": "list_files",
+          "exitCode": null,
+          "operationId": null
+        },
+        {
+          "seq": 9846,
+          "tool": "list_files",
+          "exitCode": null,
+          "operationId": null
+        }
+      ],
+      "toolFailures": [
+        "file_error",
+        "access_denied",
+        "access_denied"
+      ],
+      "operations": [],
+      "suppliedUsage": [
+        {
+          "completion_tokens": 139,
+          "prompt_tokens": 8349,
+          "total_tokens": 8488
+        },
+        {
+          "completion_tokens": 200,
+          "prompt_tokens": 8653,
+          "total_tokens": 8853
+        },
+        {
+          "completion_tokens": 210,
+          "prompt_tokens": 9432,
+          "total_tokens": 9642
+        },
+        {
+          "completion_tokens": 509,
+          "prompt_tokens": 10200,
+          "total_tokens": 10709
+        },
+        {
+          "completion_tokens": 114,
+          "prompt_tokens": 13024,
+          "total_tokens": 13138
+        },
+        {
+          "completion_tokens": 103,
+          "prompt_tokens": 13172,
+          "total_tokens": 13275
+        },
+        {
+          "completion_tokens": 98,
+          "prompt_tokens": 13443,
+          "total_tokens": 13541
+        },
+        {
+          "completion_tokens": 106,
+          "prompt_tokens": 13575,
+          "total_tokens": 13681
+        }
+      ],
+      "renderedCharacters": 538,
+      "historyAndFailureExactAfterReload": true,
+      "agent": "Agent (default)",
+      "result": "Eight model replies reached source inspection. The ninth request timed out without a recorded header or first-body event. The run did not reach a C++ source edit or build."
+    }
+  },
+  "localQueueRecovery": {
+    "root": "55ac3a51d44140ed9a0f62d2e13b0185",
+    "session": "46b129a9fbe55ab516e25c6a3a75aaa7",
+    "before": {
+      "owner": 228048,
+      "birth": "134406049021618516",
+      "health": "degraded",
+      "events": [
+        {
+          "data": {},
+          "kind": "run.queued",
+          "run_id": "55ac3a51d44140ed9a0f62d2e13b0185",
+          "seq": 9523
+        }
+      ],
+      "operations": 0,
+      "archive": ".agentflow/chat-first-body-1796131126634-before-cold-recovery.json.gz",
+      "archiveSha256": "2fe54217d69266e2b32986a8dba8b020f57a2255230d1af5e37c945dba593b1f",
+      "earlier66Exact": true,
+      "ownedChildren": 0
+    },
+    "controlledStopExactTaskOwner": true,
+    "after": {
+      "owner": 22300,
+      "birth": "134406058826110812",
+      "health": "ok",
+      "sameProfile": true,
+      "sameOrigin": true,
+      "events": [
+        {
+          "data": {},
+          "kind": "run.queued",
+          "run_id": "55ac3a51d44140ed9a0f62d2e13b0185",
+          "seq": 9523
+        },
+        {
+          "data": {
+            "reason": "server_restart"
+          },
+          "kind": "run.failed",
+          "run_id": "55ac3a51d44140ed9a0f62d2e13b0185",
+          "seq": 9524
+        }
+      ],
+      "archive": ".agentflow/chat-first-body-1796131126634-records-after-cold.json.gz",
+      "archiveSha256": "ea1bb8721a12a4cd9aadc51c9c8a432478eb9331c362214feb313b87b8d3ed37",
+      "earlierExact": true
+    },
+    "qualification": "The native fault occurred before model admission after changing the agent preset in an existing conversation. The original exception was not recorded. The clean default-agent conversation admitted normally."
+  },
+  "preservation": {
+    "settledRoots": 68,
+    "sessions": 34,
+    "oldRecordsExact": true,
+    "archive": ".agentflow/chat-first-body-1796131126634-fresh-cpp-after-reload.json.gz",
+    "archiveSha256": "df4da45fc2669a9f801c9475fbce6f34f9eca36bf59e2442d51959dadbe8c65d",
+    "latestOwner": 22300,
+    "latestHealth": "ok",
+    "fixtures": {
+      "vue": 707,
+      "cpp": 200,
+      "python": 126,
+      "changedInThisCheckpoint": []
+    }
   }
 }

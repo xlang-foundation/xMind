@@ -111,3 +111,15 @@ Native `886aec91` condensed repeated identical controller-denied commands in the
 | C++, fresh compact run | Model timeout at 63.519 s before an HTTP response or tool call. The source, CMake and original tests matched their inventory. |
 
 Both failure messages restored after reload. All 65 settled runs verified, with earlier histories, events and operations preserved. Saved-key discovery succeeded after the C++ timeout. The Cantor nodes chat correlated both requests to native jobs that generated one tool call each and reported 172.49 seconds of stream delivery for Python and 51.41 seconds for C++. The trace is still locating the delivery delay. The new runs leave implementation and grading open. [Live and native evidence](evidence/cantorserve-repeated-command-denial-20261201.json).
+
+## First-body receipts and C++ admission recovery — 2026-12-01
+
+The native backend `618d61a9` records response-body arrival separately from SSE model output. Its first-body events contain an empty object. The upgrade preserved all 65 prior runs and restored the previous C++ failure view exactly.
+
+| C++ run | Result |
+| --- | --- |
+| Compact 27B 4K | Two HTTP 200 responses and two first-body events. One approved PowerShell inspection exited 1 after a second `-Command` switch. The next model response timed out after body arrival. |
+| Existing 2B conversation after selecting the default agent | The native owner became degraded with the new root queued. The verified cold-start recovery recorded `server_restart` for that root. Its event history has no model attempt or operation. |
+| Fresh 2B default-agent conversation | Eight HTTP 200 responses, eight first-body events and ten completed reads. The ninth model request timed out. There were zero operation records. |
+
+The server chat measured 12 ms of stream delivery for a successful fresh 2B tool call and continued tracing the unsettled API continuation. The C++ source and original Catch tests matched their saved inventory. No live C++ build or grading ran in this checkpoint. All 68 settled runs are verified, including the retired queued attempt. [Native and live evidence](evidence/cantorserve-first-body-receipt-20261201.json).

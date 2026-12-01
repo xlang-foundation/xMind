@@ -11,6 +11,9 @@ The native Chat Completions path now records one content-free event when respons
 
 The native Chat Completions loopback fixture passed with a console-free launcher for its C++ client. It covers multiple body reads, partial data before a timeout, headers followed by a timeout, and a response without an accepted request ID. The registered client completed in 4.794 seconds. All 36,880 frozen inputs matched, and no owned console windows were visible. [Validation receipt](evidence/cantorserve-first-body-receipt-20261201.json).
 
+
+Live C++ runs on the deployed backend recorded two empty first-body events for the 27B route and eight for the 2B route. A separate default-agent continuation faulted before model admission. Same-profile cold recovery recorded `server_restart` for the sole interrupted root and preserved the earlier 66 results. The clean 2B conversation then admitted normally. Backend health and all 68 settled runs verified after its timeout. [Live receipts](evidence/cantorserve-first-body-receipt-20261201.json).
+
 ## Repeated command denials in model history — 2026-12-01
 
 The Python continuation produced six identical controller-denied requests for one unavailable command. In the retained native model-input history, an adjacent sequence of identical denied exchanges now keeps its latest exact pair and reports the omitted count. The model receives the user’s requested validation method as the priority. Prior denials describe their own attempts.
