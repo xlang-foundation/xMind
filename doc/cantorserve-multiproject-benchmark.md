@@ -177,3 +177,7 @@ The same conversation continued with `qwen3.5-2b-code-32k`. CantorServe returned
 ### Original test baseline for the next Python two-turn task
 
 Both starter suites ran with xlang3. Transpose passed 0 of 12 tests. Phone Number passed 0 of 21 tests, with 13 failures and eight errors. All 126 Python fixture files retained their original baseline for these two exercises and the saved state of earlier exercises. [Grading receipts](evidence/cantorserve-folder-diagnostic-live-python-baseline-20261201.json).
+
+## Single-folder file tools and standalone Python benchmark
+
+The existing Python folder now opens as its own workspace with an empty conversation history and the configured xlang3 command. The earlier attached Python history remains in the Vue workspace. Fresh single-folder coding requests receive simpler file tool schemas. The scripted REST validation covered the new shape and preserved explicit primary, attached, and counted requests. [Native and workspace evidence](evidence/cantorserve-single-primary-files-and-python-setup-20261201.json).

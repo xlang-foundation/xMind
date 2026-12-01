@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Simpler file tools for single-folder coding runs — 2026-12-01
+
+Native `1ebf7b00` presents relative paths and one-folder patch syntax to the model for fresh ordinary process-code runs with a single workspace folder. The native dispatcher keeps the existing scope and approval checks. The Chat REST peer verified the new schemas and exact later catalogues. Explicit primary and attached folder calls remained authorized by the existing native rules. Counted request schemas stayed exact. Both focused tests, 219 scripted REST requests, and the separate worker planning contract passed with all 36,893 frozen inputs exact.
+
+The existing Python project was registered as a standalone workspace, inherited process-code, approved edits, and its xlang3 command, and took over the verified native runtime. All 71 Vue and six C++ settled runs stayed exact, including the earlier Python turns attached to Vue. [Validation and setup evidence](evidence/cantorserve-single-primary-files-and-python-setup-20261201.json).
+
 ## Correcting an invalid workspace folder in list_files — 2026-12-01
 
 Native `d5bd3805` returns a fixed `invalid_workspace_folder` diagnostic when an explicit selection is outside the captured workspace. Policy denials take precedence. The scripted worker retried with the exercise directory in `path` and listed its real fixture without dispatching the rejected request or creating any approval. Both scoped native tests and all 219 scripted REST requests passed. The earlier aggregate watchdog timeout and diagnostic dump are retained. The passing run used the same limits and verified all 36,890 frozen inputs.
