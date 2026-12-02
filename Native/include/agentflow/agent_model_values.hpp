@@ -32,6 +32,7 @@ struct SmallChatHistoryScope {
     const std::vector<NativeModelReadPage>* earlier_pages=nullptr;
     std::vector<NativeModelReadPage>* offered_pages=nullptr;
     bool check_paging_progress=false;
+    bool recovering_provider_input_limit=false;
 };
 // Project inspection and process observations for the model without changing
 // stored results. Remap protected provider-message positions when supplied.

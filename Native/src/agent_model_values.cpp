@@ -562,8 +562,9 @@ std::vector<std::pair<std::size_t,std::string>> continued_read_references(const 
 
 bool bound_parallel_small_reads(ModelRequest& request,const std::vector<ReadObservation>& reads,
         const std::vector<ActiveInspection>& active,const SmallChatHistoryScope& scope){
-    constexpr std::size_t inline_bytes=3*1024;
     constexpr std::size_t projected_bytes=1536;
+    // A typed rejection activates the shared page budget even for medium reads.
+    const std::size_t inline_bytes=scope.recovering_provider_input_limit?projected_bytes:3*1024;
     if(scope.native_read_primary_folder.empty())return false;
     const auto group_size=static_cast<std::size_t>(std::count(active.begin(),active.end(),ActiveInspection::latest));
     if(group_size<2)return false;

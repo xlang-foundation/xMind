@@ -296,6 +296,28 @@ const inputLimitCases=new Map([
  ['Inspect the wide source and report a second exact input-limit rejection.',{recover:true,repeat:true,wire:[],http:[]}]
 ]);
 
+const followupLimitSeed='Acknowledge the initial instructions before the validation turn.';
+const followupLimitSeedFinal='Ready for the separate validation request.';
+const followupLimitPrompt='Read the starter and instructions together, then list the test sources and report the actual exit status.';
+const followupLimitFinal='The scoped directory listing exited successfully.';
+const followupLimitStarter=windowDirectory+'/input-limit-recovery-starter.h';
+const followupLimitInstructions=windowDirectory+'/input-limit-recovery-instructions.md';
+const followupLimitStarterSource='int count = 0;\n';
+const followupLimitLines=Array.from({length:26},(_,index)=>
+ `Step ${String(index+1).padStart(2,'0')}: Confirm the expected starter header before running the test suite.\n`);
+const followupLimitInstructionSource=followupLimitLines.join('');
+const followupLimitReads=[
+ ['followup-limit-starter',{path:followupLimitStarter},followupLimitStarterSource],
+ ['followup-limit-instructions',{path:followupLimitInstructions},followupLimitInstructionSource]
+];
+const followupLimitProcess='followup-limit-listing';
+const followupLimitScript=`[Console]::Out.Write((Get-ChildItem -File -Name | Sort-Object) -join '|')`;
+const followupLimitArgs={profile:powerShellProfile,arguments:[followupLimitScript],workdir:unittestWorkdir};
+const followupLimitListing='arithmetic.py|arithmetic_test.py';
+const followupLimitMaxInput=3072;
+const followupLimitOriginalInput=3472;
+const followupLimit={wire:[],http:[],originalReads:[]};
+
 const capabilityCases=new Map([
  ['Reject a required capability before assigning a request ID.',{status:501,code:'unsupported_capability',classified:true}],
  ['Report an unclassified HTTP 501.',{status:501,code:'unrecognized_provider_code',requestId:'1'.repeat(32)}],
@@ -339,6 +361,94 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const pagingProgressCase=pagingProgressCases.get(compactUserPrompts.at(-1));
   assert.equal(body.model,parallelCase||supersededSwitchCase||consumedPageCase||pagingProgressCase?smallWindowModel:
    (windowCase?.model??firstPageCase?.model??terminalCase?.model??'coding-server-fixture'));
+  if(compactUserPrompts.at(-1)===followupLimitSeed){
+   assert.deepEqual(compactUserPrompts,[followupLimitSeed]);
+   assert.deepEqual(body.messages.map(({role})=>role),['system','user']);
+   send(response,'followup-limit-seed',body.model,{role:'assistant',content:followupLimitSeedFinal},'stop');
+   return;
+  }
+  if(compactUserPrompts.at(-1)===followupLimitPrompt){
+   const phase=followupLimit.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=4,'Only one model retry may follow the exact input-limit rejection');
+   assert.deepEqual(compactUserPrompts,[followupLimitSeed,followupLimitPrompt]);
+   assert(body.messages.some(({role,content})=>role==='assistant'&&content===followupLimitSeedFinal));
+   const results=body.messages.filter(message=>message.role==='tool');
+   const expectedCalls=phase===1?[]:followupLimitReads.map(([id,args])=>[id,'read_file',args]);
+   if(phase>=3)expectedCalls.push([followupLimitProcess,'run_process',followupLimitArgs]);
+   assert.deepEqual(results.map(message=>message.tool_call_id),expectedCalls.map(([id])=>id));
+   assert.deepEqual(body.messages.flatMap(message=>message.tool_calls??[]).map(({id,function:tool})=>
+    [id,tool.name,tool.arguments]),expectedCalls.map(([id,name,args])=>[id,name,JSON.stringify(args)]));
+   const controls={tools:body.tools,tool_choice:body.tool_choice};
+   if(phase===1)followupLimit.controls=controls;
+   else assert.deepEqual(controls,followupLimit.controls);
+   const requestId='d'.repeat(31)+phase;
+   response.setHeader('x-request-id',requestId);
+   if(phase===1){
+    followupLimit.http.push([200,requestId]);
+    send(response,'followup-limit-inspection',body.model,{role:'assistant',tool_calls:
+     followupLimitReads.map(([id,args],index)=>call(index,id,'read_file',args))},'tool_calls');
+    return;
+   }
+   if(phase===2){
+    for(const [index,[,args,source]] of followupLimitReads.entries()){
+     const {content}=results[index],original=JSON.parse(content);
+     assert.equal(original.path,args.path);
+     assert.equal(original.content,source);
+     assert(!Object.hasOwn(original,'model_read_page'));
+     followupLimit.originalReads.push(content);
+    }
+    const combinedReadBytes=followupLimit.originalReads.reduce((total,raw)=>total+escapedToolResultBytes(raw),0);
+    const combinedSourceBytes=followupLimitReads.reduce((total,[,,source])=>total+escapedStreamBytes(source),0);
+    assert(combinedReadBytes>1536&&combinedReadBytes<=3072);
+    assert(combinedSourceBytes<=2048,'The old fallback must keep both sources complete');
+    followupLimit.http.push([200,requestId]);
+    send(response,followupLimitProcess,body.model,{role:'assistant',tool_calls:
+     [call(0,followupLimitProcess,'run_process',followupLimitArgs)]},'tool_calls');
+    return;
+   }
+   assert.equal(results[0].content,followupLimit.originalReads[0],'The short starter read stays exact');
+   const listing=JSON.parse(results[2].content);
+   assert.equal(listing.profile_id,powerShellProfile);
+   assert.equal(listing.exit_code,0);
+   assert.equal(listing.termination,'exited');
+   assert.equal(listing.process_tree_retired,true);
+   assert.equal(listing.stdout.data,followupLimitListing);
+   assert.equal(listing.stderr.data,'');
+   const messageBytes=Buffer.byteLength(JSON.stringify(body.messages));
+   if(phase===3){
+    assert.equal(results[1].content,followupLimit.originalReads[1]);
+    followupLimit.originalProcess=results[2].content;
+    followupLimit.rejectedMessageBytes=messageBytes;
+    followupLimit.rejectedWireBytes=wire.length;
+   }else{
+    assert.equal(listing.operation_id,JSON.parse(followupLimit.originalProcess).operation_id);
+    assert(wire.length<followupLimit.rejectedWireBytes);
+   }
+   // This deterministic provider fixture charges one input unit for each four
+   // bytes of serialized messages changed after the first rejection.
+   const inputTokens=followupLimitOriginalInput-Math.floor((followupLimit.rejectedMessageBytes-messageBytes)/4);
+   if(inputTokens>followupLimitMaxInput){
+    followupLimit.http.push([400,requestId]);
+    const message='The rendered chat input has '+inputTokens+' tokens; this model profile allows at most '+followupLimitMaxInput+' input tokens';
+    response.writeHead(400,{'content-type':'application/json'});
+    response.end(JSON.stringify({error:{type:'context_length_exceeded',code:'context_length_exceeded',message,param:null}}));
+    return;
+   }
+   assert.equal(phase,4);
+   const page=JSON.parse(results[1].content);
+   assert.equal(page.path,followupLimitInstructions);
+   assert.equal(page.model_read_page,true);
+   assert.equal(page.offset,1);
+   assert.equal(page.has_more,true);
+   assert(Number.isSafeInteger(page.lines_read)&&page.lines_read>0&&page.lines_read<followupLimitLines.length);
+   assert.equal(page.next_offset,1+page.lines_read);
+   assert.equal(page.content,followupLimitLines.slice(0,page.lines_read).join(''));
+   assert(escapedToolResultBytes(results[1].content)<=readPageWireBudget);
+   followupLimit.http.push([200,requestId]);
+   send(response,'followup-limit-final',body.model,{role:'assistant',content:followupLimitFinal},'stop');
+   return;
+  }
+
   const inputLimitCase=inputLimitCases.get(compactUserPrompts.at(-1));
   if(inputLimitCase){
    const phase=inputLimitCase.wire.push(createHash('sha256').update(wire).digest('hex'));
@@ -2395,6 +2505,58 @@ try{
   }
   console.log('Small-window Chat REST delivered one advisory on uninterrupted paging and none across an intervening rejected edit.');
 
+
+  await writeFile(join(workspace,followupLimitStarter),followupLimitStarterSource);
+  await writeFile(join(workspace,followupLimitInstructions),followupLimitInstructionSource);
+  const followupLimitSession=await managedClient.createSession('Exact Chat input-limit recovery after an approved listing');
+  await completeReadOnlyRun(managedClient,followupLimitSession,followupLimitSeed);
+  const followupLimitPriorHistory=await managedClient.history(followupLimitSession.id);
+  assert.deepEqual(followupLimitPriorHistory.map(({role,data})=>[role,data.content]),
+   [['user',followupLimitSeed],['assistant',followupLimitSeedFinal]]);
+  const recoveredListing=await completeApprovedTurn(followupLimitSession,followupLimitPrompt,'run_process',plan=>{
+   assert.equal(followupLimit.wire.length,2);
+   assert.equal(plan.profile_id,powerShellProfile);
+   assert.equal(plan.workdir,unittestWorkdir);
+   assert.deepEqual(plan.arguments,[...powerShellPrefix,followupLimitScript]);
+   assert.equal(plan.background,false);
+  });
+  const listingEvents=kind=>recoveredListing.events.filter(event=>event.kind===kind);
+  const recoveredDispatches=listingEvents('worker.model.dispatching');
+  assert.equal(followupLimit.wire.length,4);
+  assert.deepEqual(recoveredDispatches.map(({data})=>data.request_binding),followupLimit.wire);
+  assert.deepEqual(listingEvents('model.http_response').map(({data})=>[data.status,data.request_id]),followupLimit.http);
+  assert.deepEqual(followupLimit.http.map(([status])=>status),[200,200,400,200]);
+  const rejectedListingAttempt=recoveredDispatches[2].data.attempt_id;
+  const recoveredListingAttempt=recoveredDispatches[3].data.attempt_id;
+  assert.notEqual(rejectedListingAttempt,recoveredListingAttempt);
+  assert.deepEqual(listingEvents('worker.model.provider_error').map(({data})=>
+   [data.attempt_id,data.input_tokens,data.max_input_tokens]),[[rejectedListingAttempt,followupLimitOriginalInput,followupLimitMaxInput]]);
+  assert.deepEqual(listingEvents('worker.model.rejected').map(({data})=>[data.attempt_id,data.failure_code]),
+   [[rejectedListingAttempt,'provider_input_limit']]);
+  const modelCharges=listingEvents('budget.model_call.finished').map(({data})=>data.attempt_id);
+  assert.deepEqual(modelCharges,recoveredDispatches.map(({data})=>data.attempt_id));
+  assert(listingEvents('agent.read_history_excerpted').some(({data})=>data.projection_binding===followupLimit.wire[3]));
+  assert.deepEqual(listingEvents('worker.read.returned').map(({data})=>[data.call_id,data.success,data.output_binding]),
+   followupLimitReads.map(([id],index)=>[id,true,digest(followupLimit.originalReads[index])]));
+  assert.deepEqual(listingEvents('worker.process.effect_claimed').map(({data})=>[data.call_id,data.operation_id]),
+   [[followupLimitProcess,recoveredListing.operation.id]]);
+  assert.equal(followupLimit.originalProcess,recoveredListing.operation.result_json);
+  const followupLimitHistory=await managedClient.history(followupLimitSession.id);
+  assert.deepEqual(followupLimitHistory.slice(0,followupLimitPriorHistory.length),followupLimitPriorHistory);
+  const activeLimitHistory=followupLimitHistory.slice(followupLimitPriorHistory.length);
+  assert.deepEqual(activeLimitHistory.map(({role})=>role),['user','assistant','tool','tool','assistant','tool','assistant']);
+  assert.equal(activeLimitHistory[0].data.content,followupLimitPrompt);
+  assert.deepEqual(activeLimitHistory.flatMap(({data})=>data.tool_calls??[]).map(({id,name,arguments:args})=>[id,name,args]),[
+   ...followupLimitReads.map(([id,args])=>[id,'read_file',JSON.stringify(args)]),
+   [followupLimitProcess,'run_process',JSON.stringify(followupLimitArgs)]
+  ]);
+  assert.deepEqual(activeLimitHistory.filter(({role})=>role==='tool').map(({data})=>[data.tool_call_id,data.content]),[
+   ...followupLimitReads.map(([id],index)=>[id,followupLimit.originalReads[index]]),
+   [followupLimitProcess,followupLimit.originalProcess]
+  ]);
+  assert.equal(activeLimitHistory.at(-1).data.content,followupLimitFinal);
+  for(const [,args,source] of followupLimitReads)assert.equal(await readFile(join(workspace,args.path),'utf8'),source);
+  console.log('Native Chat REST recovered from the exact provider cap by paging the longer parallel read. The short starter, listing receipt and saved history stayed intact.');
 
   for(const [prompt,scenario] of inputLimitCases){
    const session=await managedClient.createSession('Exact native Chat input-limit recovery');

@@ -1,0 +1,333 @@
+{
+  "date": "2026-12-02",
+  "parent": "2e9822f31b97235b5a3353177b00e44e15407b8c",
+  "change": {
+    "description": "Apply the existing 1,536-byte combined native read projection during recovery from a typed provider input-limit rejection. Preserve exact small observations that fit, the continuation cursor, and the complete stored content and scope of tool results. Use the smaller effective input cap when configuration and the provider differ.",
+    "files": [
+      {
+        "path": "Native/include/agentflow/agent_model_values.hpp",
+        "sha256": "4ce699762e638118746cddcd8753883a33921c3508cac0827c8c63f86b5ee598"
+      },
+      {
+        "path": "Native/src/agent_worker_read_context.cpp",
+        "sha256": "159feeaab8cdc50cb09dc95631c6888f0d69e11f4ae5bb0e1ba728446bb7743a"
+      },
+      {
+        "path": "Native/src/agent_model_values.cpp",
+        "sha256": "9657db5cae1430168a3c3120d808c4872cf9f7d4322ae727268053d1cb5f2d62"
+      },
+      {
+        "path": "Native/tests/agent_worker_coding_server_contract.mjs",
+        "sha256": "68b24b81842ca6eb369fa6791fb78fcb6b53e5c86d2940079da2f51ee3389795"
+      }
+    ],
+    "individualPageWireBytes": 768,
+    "combinedProjectedWireBytes": 1536,
+    "configuredOnlyInlineWireBytes": 3072,
+    "providerRecoveryInlineWireBytes": 1536,
+    "maximumAutomaticRecoveryAttempts": 1
+  },
+  "motivation": {
+    "receipt": {
+      "path": "doc/evidence/cantorserve-live-bottle-song-compact-page-fit-20261202.json",
+      "sha256": "7fd0b0566987cb0c38562c51d2c51e02d5626fa2bb716b465a78d4f0bb77b769"
+    },
+    "liveRoot": "dd09f01145c3f1ce61e4bff64ecc6837",
+    "provider": {
+      "acceptedPromptTokens": [
+        2235,
+        3056
+      ],
+      "rejectedInputTokens": [
+        3472,
+        3355
+      ],
+      "maxInputTokens": 3072,
+      "retryReductionReportedTokens": 117,
+      "retryRemainingOverage": 283,
+      "terminal": "provider_failure",
+      "xlang3Invocations": 0
+    },
+    "projection": {
+      "prior": {
+        "originalParallelWire": 2666,
+        "inlineLimit": 3072,
+        "latestReadContentAllowance": 2048,
+        "stubSourceWire": 40,
+        "instructionsAllowanceAfterStub": 2008,
+        "instructionsSourceWire": 2087,
+        "instructionsBoundedPrefixSourceBytes": 1900,
+        "instructionsBoundedPrefixSourceWire": 2008,
+        "instructionsBoundedPrefixLines": 54,
+        "genericExcerptWire": 2547,
+        "exactInstructionsWire": 2360,
+        "result": "Parallel fit falls through and the nonshrinking generic excerpt guard bypasses native paging."
+      },
+      "candidate": {
+        "inlineLimit": 1536,
+        "projectedAllowance": 1536,
+        "pageWireLimit": 768,
+        "canonicalPairWire": 2666,
+        "projectedPairWire": 1072,
+        "pairWireReduction": 1594,
+        "exactStubWire": 306,
+        "projectedInstructions": {
+          "firstLine": 1,
+          "lineCount": 18,
+          "nextOffset": 19,
+          "sourceBytes": 553,
+          "sourceSha256": "b245f43f6cdbfeed25d442c10370f84280fa39a086dcb2e802d2be94def16350",
+          "wire": 766
+        }
+      }
+    },
+    "analysis": {
+      "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-live-pressure-analysis.json",
+      "sha256": "1e1f567fce381d2ff8b0ddfffdf0b84c2e920d77e0baa04852821d1d12c6b37d"
+    }
+  },
+  "regression": {
+    "shape": "Saved two-turn Chat REST session, exact parallel instructions and starter reads, then one approved scoped native listing. An exact typed input-limit rejection creates one new charged dispatch. The controlled peer returns success only if the projected request reduces the synthetic count enough to fit the cap.",
+    "syntheticRejectedInputUnits": 3472,
+    "syntheticLimitUnits": 3072,
+    "minimumSyntheticReductionMessageBytes": 1600,
+    "expectedHttpStatuses": [
+      200,
+      200,
+      400,
+      200
+    ],
+    "preserved": [
+      "prior user and assistant history",
+      "current user prompt",
+      "short starter read",
+      "native operation ID, exit status and exact short stdout/stderr",
+      "complete canonical conversation and read/operation receipts",
+      "unchanged tool catalogue"
+    ]
+  },
+  "baseline": {
+    "binarySha256": "0e2badc144376008b6b7821f0f1dcf38b9447902eeb8b3f197fb42823d992807",
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T12:32:30.3573085Z"
+    },
+    "reason": "Approved follow-up failed where the same fixture requires completion.",
+    "closure": {
+      "unchanged": true,
+      "filesBefore": 36962,
+      "filesAfter": 36962,
+      "differences": []
+    },
+    "log": {
+      "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-frozen-baseline-red-rest.log",
+      "sha256": "37682fc4c60b01fb49efe2be31517ccf7665b2b04f5d338de4550595603a8569"
+    },
+    "observer": {
+      "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-frozen-baseline-red-rest-processes.json",
+      "sha256": "7d2b361f6f8d7ffc37d300a36d49d27827d580060cd57f1a5dadd58aa9d6c9c3"
+    },
+    "process": {
+      "exit": 1,
+      "parentConsoleAllocated": false,
+      "visibleOwnedWindowPids": [],
+      "descendants": 74
+    }
+  },
+  "launcherDiagnostic": {
+    "description": "The first launcher stopped during input inventory because two fixture files were missing. The baseline ran with the complete frozen input inventory.",
+    "log": {
+      "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-baseline-freeze-prebuild.log",
+      "sha256": "e4bf89353ad0c3038d8117a0771dbc255aada1f08b8394e5c6181964de275046"
+    }
+  },
+  "validation": {
+    "qualifiedBinary": {
+      "path": "build/skill-state-native/Release/xmind.exe",
+      "sha256": "5023ec44941cce4a4b64bcf60d4ff30da23f98102d44e2ae255f820767a83dc8"
+    },
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T12:39:16.4203381Z"
+    },
+    "sourceAndDependenciesAcrossBuild": {
+      "unchanged": true,
+      "filesBefore": 36964,
+      "filesAfter": 36964,
+      "differences": []
+    },
+    "unchangedExactTestInputs": {
+      "unchanged": true,
+      "filesBefore": 36964,
+      "filesAfter": 36964,
+      "differences": []
+    },
+    "ctestNames": [
+      "native_agent_worker_model_deadline_contract",
+      "native_provider_yaml_config_contract",
+      "native_process_executor_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract",
+      "native_agent_worker_ledger_contract"
+    ],
+    "results": [
+      {
+        "scope": "native incremental build",
+        "log": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-build.log",
+          "sha256": "03d3d57e234baff60f29fe453186cafb9c51f71e3ed198fb3ed90c1dc9908260"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-build-processes.json",
+          "sha256": "329458d66b7e249af37657342b0b5d09b1d8b863947d545194e037822b2f1d8b"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 143
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_deadline_contract",
+        "log": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-ctest.log",
+          "sha256": "c14051eb6c3672b3a0e2eac96375ca6b7cdf2dd74ee5d3978e824b28964dd552"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-ctest-processes.json",
+          "sha256": "e4e4689b0fd3fdcec85a03809b9dda7a8079a1c5d53a2b3dfa5280d5a555891e"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6
+        }
+      },
+      {
+        "scope": "native_provider_yaml_config_contract",
+        "log": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-provider.log",
+          "sha256": "7c5f9ed4838e734a0a73f66b9126d396fef01e3ed08972375f0ef2e153091bfe"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-provider-processes.json",
+          "sha256": "1eb26f7e14459d2ed467985ad12dcb2e511426e16d3ae4d583049a625d447e71"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6
+        }
+      },
+      {
+        "scope": "native model clock and event repository",
+        "log": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-executor-processes.json",
+          "sha256": "b2f9acb3a8f8a1914f1d148f500e72986ae339b6dfbb8f3ab042f3fd17f0446a"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 0
+        }
+      },
+      {
+        "scope": "native_agent_worker_coding_server_contract",
+        "log": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-green-rest.log",
+          "sha256": "0bfa86be7bccc2a643ed2cab0c9745ef42cf0a6d34200c29678451a4ed2d8f54"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-green-rest-processes.json",
+          "sha256": "c0583c801422229195864d7c6e07fd12cf5648130dc3faac3313e6702e487118"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 68
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_rpc_contract",
+        "log": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-attached-rest.log",
+          "sha256": "89f74af3ff0c09ad35b699e406cb61860fd2226ef3fdc320ec45c70fd59ecc2c"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-attached-rest-processes.json",
+          "sha256": "ea1cbde0f2a1bd6ccbc53c7a7cf09703a47ba64d42e4453ded1e4e74de4b46b7"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 170
+        }
+      },
+      {
+        "scope": "native_process_executor_contract",
+        "log": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-native-process.log",
+          "sha256": "e8b4b6e53644080b7a36b956f2c8793f30322aa8680fe87f956727e4169bf1d5"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-native-process-processes.json",
+          "sha256": "c740526ecb1fafd132574b65141d110ee7663b923c6e3f1527869f8b6ce90ccf"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 14
+        }
+      },
+      {
+        "scope": "native_agent_worker_attached_scope_contract",
+        "log": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-attached-only.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-attached-only-processes.json",
+          "sha256": "083258d7e3c7855964e404da38746c579f430cb9e4fdb49d12fd0e9630adbf02"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6
+        }
+      },
+      {
+        "scope": "native_agent_worker_ledger_contract",
+        "log": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-ledger.log",
+          "sha256": "d6ac8624a388e13849ccf5ae1fb407c6c2ee061aa4bc5a3e0c49faaf86d0bf60"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-medium-read-input-fit-1796214630167-validated-ledger-processes.json",
+          "sha256": "646002d2fa7f5ebc72cf2f736e4ecf73b0031bbd24556977dbdc56dc29985305"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 109
+        }
+      }
+    ]
+  },
+  "scope": "Controlled native contract results and deterministic escaped read-payload reconstruction. CantorServe measures actual full-request input tokens."
+}
