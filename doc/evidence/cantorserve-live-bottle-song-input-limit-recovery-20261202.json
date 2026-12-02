@@ -1,0 +1,488 @@
+{
+  "date": "2026-12-02",
+  "source": "8fa57fa0731acd47aa4ff5fb27c410cafdaa1eac",
+  "controlledNative": {
+    "path": "doc/evidence/cantorserve-native-chat-input-limit-recovery-20261202.json",
+    "sha256": "110bd71caf626968b9e96dbd2ea12bb28195f49c7daf1aa5c8fe056fb8c9ab01"
+  },
+  "existingWorkspace": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+  "entry": "Native xMind console using the existing Python profile with a fresh same-session prompt pair",
+  "session": "2d24a8df68e5ebc57bacb4a8b05c0012",
+  "provider": {
+    "profile": "cantorserve",
+    "alias": "Qwen3.8-27B-INT4-GPU-4K",
+    "nodeConstraint": null,
+    "wire": "Chat Completions",
+    "serverInputCap": 3072,
+    "configuredLocalLimit": null
+  },
+  "turns": [
+    {
+      "runId": "9f810d1c23d3195445b217dfe943b2c7",
+      "prompt": "Implement the existing Bottle Song exercise. Read bottle-song/.docs/instructions.md and edit only bottle-song/bottle_song.py. Preserve the original tests and all other files. Summarize what you implemented.",
+      "submittedUtc": "2026-12-02T11:44:40.410Z",
+      "terminal": 1,
+      "reason": "deadline",
+      "activeElapsedMs": 600003,
+      "http": [
+        {
+          "sequence": 2837,
+          "status": 200,
+          "id": "adfdf43d64cf49a5a34797938a148b22"
+        },
+        {
+          "sequence": 2862,
+          "status": 200,
+          "id": "68a2320f61474e2faa3537ffd6ac61d5"
+        },
+        {
+          "sequence": 2881,
+          "status": 200,
+          "id": "cb1ef304dd1148e9a935445ea7b163f9"
+        },
+        {
+          "sequence": 2906,
+          "status": 200,
+          "id": "f8f1c839f1bb4df59a87ae3416e4bdb1"
+        },
+        {
+          "sequence": 2925,
+          "status": 400,
+          "id": "b12f14522acf4818b94550e8b75354df"
+        },
+        {
+          "sequence": 2934,
+          "status": 200,
+          "id": "46d366a6395d4373ad12bd5cff08eff9"
+        },
+        {
+          "sequence": 2954,
+          "status": 200,
+          "id": "69424f402f0748b2bf69c1d1ebe4b690"
+        },
+        {
+          "sequence": 2974,
+          "status": 200,
+          "id": "409d7a0e49bd413f9799ca4275be5f86"
+        },
+        {
+          "sequence": 2994,
+          "status": 200,
+          "id": "ce0be0c2a7a4474c831c515d8cdf9679"
+        }
+      ],
+      "streamCompleted": 7,
+      "providerSuppliedUsage": [
+        {
+          "completion_tokens": 63,
+          "prompt_tokens": 1564,
+          "total_tokens": 1627
+        },
+        {
+          "completion_tokens": 68,
+          "prompt_tokens": 2385,
+          "total_tokens": 2453
+        },
+        {
+          "completion_tokens": 64,
+          "prompt_tokens": 2519,
+          "total_tokens": 2583
+        },
+        {
+          "completion_tokens": 32,
+          "prompt_tokens": 2930,
+          "total_tokens": 2962
+        },
+        {
+          "completion_tokens": 59,
+          "prompt_tokens": 2704,
+          "total_tokens": 2763
+        },
+        {
+          "completion_tokens": 59,
+          "prompt_tokens": 2484,
+          "total_tokens": 2543
+        },
+        {
+          "completion_tokens": 59,
+          "prompt_tokens": 2690,
+          "total_tokens": 2749
+        }
+      ],
+      "usageTotal": {
+        "prompt_tokens": 17276,
+        "completion_tokens": 404,
+        "total_tokens": 17680
+      },
+      "modelTools": [
+        {
+          "sequence": 2846,
+          "name": "read_file",
+          "path": "bottle-song/.docs/instructions.md"
+        },
+        {
+          "sequence": 2851,
+          "name": "read_file",
+          "path": "bottle-song/bottle_song.py"
+        },
+        {
+          "sequence": 2870,
+          "name": "run_process",
+          "profile": "powershell"
+        },
+        {
+          "sequence": 2889,
+          "name": "run_process",
+          "profile": "powershell"
+        },
+        {
+          "sequence": 2914,
+          "name": "read_file",
+          "path": "bottle-song/bottle_song_test.py"
+        },
+        {
+          "sequence": 2942,
+          "name": "read_file",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 15,
+          "limit": 200
+        },
+        {
+          "sequence": 2962,
+          "name": "read_file",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 23,
+          "limit": 200
+        },
+        {
+          "sequence": 2982,
+          "name": "read_file",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 31,
+          "limit": 200
+        }
+      ],
+      "timeouts": []
+    },
+    {
+      "runId": "c5e28fdad0142f69138cdce1878bc370",
+      "prompt": "Run the complete original Bottle Song unittest suite from the bottle-song exercise directory using the configured xlang3 profile. If a test fails, repair only bottle-song/bottle_song.py. Preserve the original tests and report the actual exit status and test counts.",
+      "submittedUtc": "2026-12-02T11:55:44.960Z",
+      "terminal": 1,
+      "reason": "deadline",
+      "activeElapsedMs": 343839,
+      "http": [
+        {
+          "sequence": 3012,
+          "status": 200,
+          "id": "f325703b2e11467b9fde162c2f35635e"
+        },
+        {
+          "sequence": 3044,
+          "status": 400,
+          "id": "a1663e07221d4d6080cbf1f351cfeeec"
+        },
+        {
+          "sequence": 3053,
+          "status": 200,
+          "id": "e266e120f3324f20a2426670223c22e1"
+        },
+        {
+          "sequence": 3079,
+          "status": 200,
+          "id": "e3bc20f1cb5a430f8b3c84213bbd81d7"
+        }
+      ],
+      "streamCompleted": 2,
+      "providerSuppliedUsage": [
+        {
+          "completion_tokens": 95,
+          "prompt_tokens": 2220,
+          "total_tokens": 2315
+        },
+        {
+          "completion_tokens": 118,
+          "prompt_tokens": 2685,
+          "total_tokens": 2803
+        }
+      ],
+      "usageTotal": {
+        "prompt_tokens": 4905,
+        "completion_tokens": 213,
+        "total_tokens": 5118
+      },
+      "modelTools": [
+        {
+          "sequence": 3022,
+          "name": "read_file",
+          "path": "bottle-song/bottle_song.py"
+        },
+        {
+          "sequence": 3027,
+          "name": "read_file",
+          "path": "bottle-song/bottle_song_test.py"
+        },
+        {
+          "sequence": 3032,
+          "name": "read_file",
+          "path": "bottle-song/.docs/instructions.md"
+        },
+        {
+          "sequence": 3062,
+          "name": "read_file",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 7,
+          "limit": 2000
+        },
+        {
+          "sequence": 3067,
+          "name": "read_file",
+          "path": "bottle-song/.docs/instructions.md",
+          "offset": 9,
+          "limit": 2000
+        }
+      ],
+      "timeouts": [
+        {
+          "phase": "response_body",
+          "source": "deadline",
+          "sequence": 3082
+        }
+      ]
+    }
+  ],
+  "verifiedRecoveries": [
+    {
+      "runId": "9f810d1c23d3195445b217dfe943b2c7",
+      "canonicalRead": {
+        "sequence": 2918,
+        "path": "bottle-song/bottle_song_test.py",
+        "bytes": 5937,
+        "sha256": "c27aadffe3a14df3f04dfa65de1798d1ab7b4bf07126f8978808fbd25302b700"
+      },
+      "rejection": {
+        "requestId": "b12f14522acf4818b94550e8b75354df",
+        "httpSequence": 2925,
+        "providerErrorSequence": 2927,
+        "input": 4502,
+        "max": 3072,
+        "dispatch": {
+          "attempt_id": "c26543e0bb1cbd0979047b7068cd5816",
+          "generation": "528b1e863bbde106094b76c97c15efaf",
+          "request_binding": "0141935a7705c32db392d062bbc81910d92a7fd8a43acf20281b78cf97f59a90"
+        },
+        "rejectedSequence": 2928,
+        "chargeFinished": 2926
+      },
+      "recovery": {
+        "freshCharge": 2929,
+        "dispatch": {
+          "attempt_id": "018dc2936e99e42fa5113a4ce640eef7",
+          "generation": "528b1e863bbde106094b76c97c15efaf",
+          "request_binding": "34673d7dff97df45eb5ba1c45cc4c15226a8f93687e433af3635b0d74760d5cc"
+        },
+        "projectionSequence": 2932,
+        "httpSequence": 2934,
+        "requestId": "46d366a6395d4373ad12bd5cff08eff9",
+        "status": 200,
+        "completed": 2939,
+        "usage": {
+          "completion_tokens": 59,
+          "prompt_tokens": 2704,
+          "total_tokens": 2763
+        },
+        "nextPage": {
+          "sequence": 2942,
+          "limit": 200,
+          "offset": 15,
+          "path": "bottle-song/bottle_song_test.py"
+        }
+      },
+      "time": "2026-12-02T11:52:00.008Z"
+    },
+    {
+      "runId": "c5e28fdad0142f69138cdce1878bc370",
+      "canonicalRead": {
+        "sequence": 3031,
+        "path": "bottle-song/bottle_song_test.py",
+        "bytes": 5937,
+        "sha256": "c27aadffe3a14df3f04dfa65de1798d1ab7b4bf07126f8978808fbd25302b700"
+      },
+      "rejection": {
+        "requestId": "a1663e07221d4d6080cbf1f351cfeeec",
+        "httpSequence": 3044,
+        "providerErrorSequence": 3046,
+        "dispatch": {
+          "attempt_id": "2c304dbcccf1abce28368082433ba7f9",
+          "generation": "d24b65e7631fea36e8c9e98356756634",
+          "request_binding": "c9e6134294f465665ce4cab328faf207d930d6a0f68c99a0c7b469fef0de0f3e"
+        },
+        "rejectedSequence": 3047,
+        "input": 4601,
+        "max": 3072,
+        "chargeFinished": 3045
+      },
+      "recovery": {
+        "requestId": "e266e120f3324f20a2426670223c22e1",
+        "httpSequence": 3053,
+        "status": 200,
+        "completed": 3059,
+        "usage": {
+          "completion_tokens": 118,
+          "prompt_tokens": 2685,
+          "total_tokens": 2803
+        },
+        "projectionSequence": 3051,
+        "dispatch": {
+          "attempt_id": "4271acbe90c4b52ee46e07e8e30698e8",
+          "generation": "d24b65e7631fea36e8c9e98356756634",
+          "request_binding": "ae04df09b3f7946c364981c8527a2dd79914ae93aee78df4329569e956f1a729"
+        },
+        "freshCharge": 3048,
+        "nextReads": [
+          {
+            "seq": 3062,
+            "limit": 2000,
+            "offset": 7,
+            "path": "bottle-song/bottle_song_test.py"
+          },
+          {
+            "seq": 3067,
+            "limit": 2000,
+            "offset": 9,
+            "path": "bottle-song/.docs/instructions.md"
+          }
+        ]
+      }
+    }
+  ],
+  "independentGrade": {
+    "framework": "Original Bottle Song unittest suite through paired xlang3",
+    "baseline": {
+      "run": 7,
+      "passed": 0
+    },
+    "afterImplementation": {
+      "examined": 7,
+      "passed": 0,
+      "failures": 7,
+      "errors": 0,
+      "skipped": 0,
+      "exit": 1,
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T11:55:33.8634263Z"
+      },
+      "log": {
+        "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-after-first-python-grade-bottle-song.log",
+        "sha256": "5eed275ea11da08123db20aceb2512c2db1a0ea83ec4e63751a0412659c137cc"
+      },
+      "observer": {
+        "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-after-first-python-grade-processes.json",
+        "sha256": "772b592662063eb20914aab96c58fd1199faaf0e3fe3503a29fa1ebbb7d40332"
+      }
+    },
+    "afterFollowup": {
+      "examined": 7,
+      "passed": 0,
+      "failures": 7,
+      "errors": 0,
+      "skipped": 0,
+      "exit": 1,
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T12:02:24.8500771Z"
+      },
+      "log": {
+        "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-after-followup-python-grade-bottle-song.log",
+        "sha256": "5eed275ea11da08123db20aceb2512c2db1a0ea83ec4e63751a0412659c137cc"
+      },
+      "observer": {
+        "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-after-followup-python-grade-processes.json",
+        "sha256": "441c8e199da3b4675663b18ef8de3263a176d7be02d20833033a6fa2f081812b"
+      }
+    },
+    "modelExecutedOriginalSuite": false
+  },
+  "approvedOperation": {
+    "id": "fc23fb07f33a8348c733fb5aa29ce7df",
+    "run": "9f810d1c23d3195445b217dfe943b2c7",
+    "profile": "powershell",
+    "revision": 1,
+    "scope": "Read-only recursive filenames inside the Bottle Song exercise",
+    "state": "succeeded"
+  },
+  "preservation": {
+    "files": 126,
+    "changesAfterFirst": [],
+    "changesAfterFollowup": [],
+    "canonicalFullTestReads": 2,
+    "oldHistoriesExact": true,
+    "priorRoots": 31,
+    "finalRoots": 33,
+    "settledRootsReplayed": 0,
+    "savedDisplayedSessionRestored": "85cfa977829e46a2b1030a319b9affff",
+    "providerMetadataExact": true,
+    "providerConfigSha256": "8357d992446ebe4401cacbe4a3b9aa4486988fd37871545fd8742e7473900d4b",
+    "windowSamples": 1400,
+    "visibleOwnedWindowPids": []
+  },
+  "runtime": {
+    "owner": {
+      "pid": 221532,
+      "birth": "134406854360919365"
+    },
+    "developmentStage": {
+      "revision": "8fa57fa0731acd47aa4ff5fb27c410cafdaa1eac",
+      "binary": "0ea408d02fbfca62fbeafdc1bb381a719e3eccdf0a1f4250239e6284714f06b9",
+      "priorManifest": "06d6ffd6627bdf427af9dcbb5782a2d63367e6908d4ae705b1e6cf60951877e3",
+      "manifest": "c7f6e094b323e485a86ed9dd63fa7b080fdbd4a8ef3495f2ce71fd120831a02c",
+      "count": 1710
+    },
+    "installedPackageUntouched": true
+  },
+  "artifacts": [
+    {
+      "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-before-sources.json",
+      "sha256": "ff9faa9a0752568193586d88893e991694f219d96b2c49eed44264ab6c4c8651"
+    },
+    {
+      "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-after-first-sources.json",
+      "sha256": "ff9faa9a0752568193586d88893e991694f219d96b2c49eed44264ab6c4c8651"
+    },
+    {
+      "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-after-followup-sources.json",
+      "sha256": "ff9faa9a0752568193586d88893e991694f219d96b2c49eed44264ab6c4c8651"
+    },
+    {
+      "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-python-records-before.json.gz",
+      "sha256": "9df53e4e00a173656c2305d64c3cc2335ab761d909028191776d53a46a193203"
+    },
+    {
+      "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-python-records-final.json.gz",
+      "sha256": "5bb7794ce41e8bb9d42b30cce4cff1de967e008ffbed3a9236184eb7dfb46e87"
+    },
+    {
+      "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-profile-before-receipt.json",
+      "sha256": "a0e04e6be549628ec3f5f51c5f828d34d826df3143017bf60da4a2ffdd9ef193"
+    },
+    {
+      "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-recovered-request.json",
+      "sha256": "749cc58578134600a2d818666e60e6db021df3649ce5b804c628f36c85025999"
+    },
+    {
+      "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-recovered-request-followup.json",
+      "sha256": "f920665ba5bd39a011ca242b3562360bb831267b94d66abbff653d495bd88edf"
+    },
+    {
+      "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-observation-observed-windows.json",
+      "sha256": "77235a714a2f2df5f4bffdb00be52712511741093ecafc6c87563894b6f71f09"
+    },
+    {
+      "path": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-saved-console-chat-stdout.ndjson",
+      "sha256": "184afa1df7976912e3a0211033746766194d11701d06507e50f41af29f518d9e"
+    }
+  ]
+}
