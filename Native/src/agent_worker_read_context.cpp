@@ -56,7 +56,12 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
     if(policy_.history_owner){
         const auto history=store_.provider_history(*policy_.history_owner).get();std::vector<std::size_t> projected;
         for(const auto& payload:history.groups)for(const auto& original:payload.source.originals){auto decoded=model_message_from_history(original);if(payload.reproject_provider_items&&decoded.role==MessageRole::assistant&&decoded.provider_items_json!="[]")projected.push_back(result.request.messages.size());result.request.messages.push_back(std::move(decoded));}
-        const bool bounded=bound_historical_file_reads(result.request,&projected,&result.repeated_reads,policy_.compact_process_tool.has_value());
+        const SmallChatInspectionScope scope{lease_.workspace_id,lease_.workspace_revision};
+        const auto input_limit=policy_.history_provider->max_input_tokens();
+        const bool small_chat=native_&&!policy_.context&&policy_.history_provider->wire==ProviderWire::chat_completions&&
+            input_limit&&*input_limit<=4096;
+        const bool bounded=bound_historical_file_reads(result.request,&projected,&result.repeated_reads,
+            policy_.compact_process_tool.has_value(),small_chat?&scope:nullptr);
         result.recovered_literal_edits=reference_recovered_literal_edits(result.request,recovered_literal_read_call_id_,&projected);
         if(policy_.native_process_failure_feedback)result.process_failure_feedback=add_native_process_failure_feedback(result.request,projected);
         if(policy_.native_missing_path_feedback)result.missing_path_feedback=add_native_missing_path_feedback(

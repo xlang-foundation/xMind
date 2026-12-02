@@ -53,6 +53,20 @@ void pure_parser(const std::filesystem::path& root){
     parsed=parse_provider_yaml_config("version: 1\nopenai_compatible: {base_url: 'http://127.0.0.1:19446/v1', tools: supported, stream_usage: supported, models: {qualified-local: {}, qualified-remote: {tools: unsupported}}}\nprofiles: {}\n",allowed);
     const auto qualified=compatible_model_policy(*parsed.openai_compatible);
     require(qualified&&qualified->models.size()==2&&qualified->models.at("qualified-local").tools==Capability::supported&&qualified->models.at("qualified-remote").tools==Capability::unsupported,"Exact per-model capabilities preserve independent qualification");
+    const std::string limits_prefix="version: 1\nprofiles: {}\nopenai_compatible:\n  base_url: https://example.com/v1\n  model_input_limits: ";
+    parsed=parse_provider_yaml_config(limits_prefix+"{fixture-small: 3072, fixture-wide: 32768}\n",allowed);
+    require(parsed.openai_compatible&&parsed.openai_compatible->model_input_limits.size()==2&&!compatible_model_policy(*parsed.openai_compatible),"Trusted input limits preserve unrestricted model membership");
+    ChatProviderConfig capacity;capacity.model_input_limits=parsed.openai_compatible->model_input_limits;
+    capacity.model="fixture-small";require(capacity.max_input_tokens()==3072,"Exact small model input limit");
+    capacity.model="fixture-wide";require(capacity.max_input_tokens()==32768,"Exact wide model input limit");
+    capacity.model="Fixture-small";require(!capacity.max_input_tokens(),"Input limits are case-sensitive");
+    capacity.model="fixture-unknown";require(!capacity.max_input_tokens(),"Unlisted models inherit no input limit");
+    capacity.model="fixture-small";capacity.wire=ProviderWire::responses;
+    require(!capacity.max_input_tokens(),"Chat input limits leave Responses capacity independent");
+    for(const auto& value:std::vector<std::string>{"0","-1","4294967296","3072.0","'3072'","true","{}"})
+        reject_yaml(limits_prefix+"{fixture-small: "+value+"}\n",ProviderYamlErrorCode::invalid_schema);
+    reject_yaml(limits_prefix+"{fixture-small: 3072, fixture-small: 4096}\n",ProviderYamlErrorCode::duplicate_field);
+    reject_yaml(limits_prefix+"{sk-private-key: 3072}\n",ProviderYamlErrorCode::invalid_schema);
     for(const auto& invalid:std::vector<std::string>{"models: {}","model: one, models: {two: {}}","models: {one: {tools: invented}}","provider_name: ''","provider_name: 'contains spaces'","models: {one: {endpoint: 'https://elsewhere.invalid'}}"})
         reject_yaml("version: 1\nopenai_compatible: {base_url: 'https://example.com/v1', "+invalid+"}\nprofiles: {}\n",ProviderYamlErrorCode::invalid_schema);
     reject_yaml("version: 1\nopenai_compatible: {base_url: 'https://example.com/v1', models: {one: {}, one: {}}}\nprofiles: {}\n",ProviderYamlErrorCode::duplicate_field);
@@ -122,7 +136,9 @@ void registry(const std::filesystem::path& root,const std::vector<std::string>& 
         write(origin,"supported");rejects<Conflict>([&]{runtime.import_yaml_configuration(file,saved.revision);});
         {std::ofstream output(file);output<<"version: 1\nopenai_compatible: {base_url: '"<<origin<<"', tools: unsupported, model: unqualified}\nprofiles: {}\n";}
         rejects<Conflict>([&]{runtime.import_yaml_configuration(file,saved.revision);});
-        require(store.information("native-provider-profiles","registry").get()==original&&store.credentials("server").get().size()==1,"Endpoint or capability edits cannot redirect saved credentials or partially mutate a running generation");
+        {std::ofstream output(file);output<<"version: 1\nopenai_compatible: {base_url: '"<<origin<<"', tools: unsupported, model_input_limits: {fixture-small: 3072}}\nprofiles: {}\n";}
+        rejects<Conflict>([&]{runtime.import_yaml_configuration(file,saved.revision);});
+        require(store.information("native-provider-profiles","registry").get()==original&&store.credentials("server").get().size()==1,"Endpoint, capacity or capability edits cannot redirect saved credentials or partially mutate a running generation");
     }
     {
         PersistenceService store((root/"branded-compatible.sqlite").string(),imports);

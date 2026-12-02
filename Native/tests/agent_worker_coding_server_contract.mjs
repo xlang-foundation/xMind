@@ -104,6 +104,29 @@ const directoryListingPolicy='native.repeated-directory-listings.v1';
 const directoryListingFinal='Directory and child inspection complete.';
 let directoryListingRequests=0,directoryListingTools;
 
+const smallWindowModel='coding-server-small-window';
+const windowDirectory='window-inspections';
+const windowContextPath=windowDirectory+'/context.h',windowTargetPath=windowDirectory+'/target.h';
+const windowContext=Array.from({length:32},(_,index)=>
+ `// inspection ${String(index+1).padStart(2,'0')} ${'x'.repeat(34)}\n`).join('');
+const windowOtherFiles=Array.from({length:14},(_,index)=>`entry-${index}.txt`);
+const windowListedNames=[...windowOtherFiles,'context.h','target.h'].sort();
+const windowTargetLine=beforeHeader.split('\n').findIndex(line=>line.includes('count = 0'))+1;
+const windowInspectionCalls=[
+ ['window-list-directory','list_files',{path:windowDirectory}],
+ ['window-read-context','read_file',{path:windowContextPath}],
+ ['window-read-target','read_file',{path:windowTargetPath}]
+];
+const windowEditCall=['window-edit-target','edit_file',{path:windowTargetPath,
+ observed_lines:{start:windowTargetLine,end:windowTargetLine},new_text:'inline constexpr int count = 7;\n'}];
+const windowOrdinaryPrompt='Inspect the directory, context, and target in the ordinary model window.';
+const windowSmallPrompt='Inspect the directory, context, and target, then set the target count to seven.';
+const windowFinal='Finished the requested work using the inspected files.';
+const windowCases=new Map([
+ [windowOrdinaryPrompt,{model:'coding-server-fixture',calls:windowInspectionCalls,wire:[],raw:[]}],
+ [windowSmallPrompt,{model:smallWindowModel,calls:[...windowInspectionCalls,windowEditCall],wire:[],raw:[]}]
+]);
+
 const missingPathPrompt='Use the directory contents to recover from an unavailable file and report the observed readme.';
 const missingPathCalls=[
  ['missing-path-parent','list_files',{path:directoryListingRoot}],
@@ -221,8 +244,60 @@ let lineRequests=0,beforeLineRetry,deliveredLineRead,deliveredLineEdit,lastLineR
 let hintRequests=0,beforeHintRetry,deliveredHintEdit;
 const provider=createServer((request,response)=>{const chunks=[];request.on('data',chunk=>chunks.push(chunk));request.on('end',async()=>{try{
  const wire=Buffer.concat(chunks),input=wire.toString('utf8');
- assert.equal(request.headers.authorization,'Bearer '+key);assert(!input.includes(key));assert(!input.includes(privateMarker));const body=JSON.parse(input);assert.equal(body.model,'coding-server-fixture');assert.equal(body.stream,true);assert.match(body.messages[0].content,/CODING_SERVER_GUIDANCE/);assert.match(body.messages[0].content,/Do not repeat an identical diagnostic command/);
+  assert.equal(request.headers.authorization,'Bearer '+key);assert(!input.includes(key));assert(!input.includes(privateMarker));const body=JSON.parse(input);assert.equal(body.stream,true);assert.match(body.messages[0].content,/CODING_SERVER_GUIDANCE/);assert.match(body.messages[0].content,/Do not repeat an identical diagnostic command/);
  const compactUserPrompts=body.messages.filter(message=>message.role==='user').map(message=>message.content);
+  const windowCase=windowCases.get(compactUserPrompts.at(-1));
+  assert.equal(body.model,windowCase?.model??'coding-server-fixture');
+  if(windowCase){
+   const {calls,raw}=windowCase,small=body.model===smallWindowModel;
+   const phase=windowCase.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=calls.length+1);
+   const results=body.messages.filter(message=>message.role==='tool');
+   assert.deepEqual(results.map(message=>message.tool_call_id),calls.slice(0,phase-1).map(([id])=>id));
+   if(results.length)raw.push(results.at(-1).content);
+   if(phase===2){
+    const listing=JSON.parse(raw[0]);
+    assert.equal(listing.truncated,false);
+    assert.deepEqual(listing.entries.map(entry=>entry.name).sort(),windowListedNames);
+   }
+   if(phase>=3&&phase<=4){
+    if(small){
+     const listing=JSON.parse(results[0].content),original=JSON.parse(raw[0]);
+     assert.equal(listing.historical_listing_excerpt,true);
+     assert(listing.entries.length<original.entries.length);
+     assert.deepEqual(listing.entries,original.entries.slice(0,listing.entries.length));
+     const rowBytes=listing.entries.reduce((total,row,index)=>total+Buffer.byteLength(JSON.stringify(JSON.stringify(row)))-2+(index?1:0),0);
+     assert(rowBytes<=320);
+     assert.equal(listing.original_observation_sha256,createHash('sha256').update(raw[0]).digest('hex'));
+     assert(Buffer.byteLength(JSON.stringify(results[0].content))<Buffer.byteLength(JSON.stringify(raw[0])));
+    }else assert.equal(results[0].content,raw[0]);
+   }
+   if(phase===3)assert.equal(JSON.parse(raw[1]).content,windowContext);
+   if(phase===4){
+    if(small){
+     const earlier=JSON.parse(results[1].content);
+     assert.equal(earlier.historical_excerpt,true);
+     assert.equal(earlier.path,windowContextPath);
+     assert(windowContext.startsWith(earlier.content));
+     assert(earlier.content.length<windowContext.length);
+     assert(Buffer.byteLength(JSON.stringify(earlier.content))-2<=768);
+     assert.equal(earlier.original_observation_sha256,createHash('sha256').update(raw[1]).digest('hex'));
+     assert(Buffer.byteLength(JSON.stringify(results[1].content))<Buffer.byteLength(JSON.stringify(raw[1])));
+     assert(body.tools.find(tool=>tool.function.name==='edit_file').function.parameters.properties.observed_lines);
+    }else assert.equal(results[1].content,raw[1]);
+    const newest=JSON.parse(raw[2]);
+    assert.equal(newest.path,windowTargetPath);
+    assert.equal(newest.content,beforeHeader);
+    assert(!Object.hasOwn(newest,'historical_excerpt'),'The latest complete file remains usable as native edit evidence');
+   }
+   if(phase===5)assert.equal(JSON.parse(raw[3]).path,windowTargetPath);
+   if(phase===calls.length+1)send(response,'window-inspections-final',body.model,{role:'assistant',content:windowFinal},'stop');
+   else{
+    const [id,name,args]=calls[phase-1];
+    send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+   }
+   return;
+  }
   if(compactUserPrompts.at(-1)===powerShellPrompt){
    const phase=++powerShellRequests;
    assert(phase<=3,'The corrected PowerShell command must need exactly one new tool call');
@@ -1335,7 +1410,11 @@ try{
   `  base_url: http://127.0.0.1:${provider.address().port}/v1`,
   '  tools: supported',
   '  stream_usage: supported',
-  '  model: coding-server-fixture',
+  '  models:',
+  '    coding-server-fixture: {}',
+  `    ${smallWindowModel}: {}`,
+  '  model_input_limits:',
+  `    ${smallWindowModel}: 3072`,
   'profiles:',
   `  fixture-compatible: {route: openai.compatible, model: coding-server-fixture, api_key: ${key}}`,
   ''
@@ -1381,8 +1460,8 @@ try{
  const selectedAgent=await managedClient.replaceSessionAgent(compactSession.id,compactAgent,observedAgent,catalogue);
  assert.equal(selectedAgent.selected.id,compactAgentId);
 
-  const completeApprovedTurn=async (session,prompt,tool,verifyProposal)=>{
-   const run=await managedClient.run(session.id,prompt,'coding-server-fixture');
+   const completeApprovedTurn=async (session,prompt,tool,verifyProposal,model='coding-server-fixture')=>{
+    const run=await managedClient.run(session.id,prompt,model);
   let state,approval;
   const deadline=Date.now()+15000;
   while(Date.now()<deadline){
@@ -1543,6 +1622,52 @@ try{
    [data.call_id,data.success,data.output_binding]),missingEditCalls.map(([id],index)=>
    [id,index===2,createHash('sha256').update(originalEditResults[index]).digest('hex')]));
   console.log('Process-code REST guided an explicit edit path, preserved the raw malformed call and result, and applied one approved edit.');
+
+  const windowRoot=join(workspace,windowDirectory);
+  await mkdir(windowRoot);
+  await writeFile(join(workspace,windowContextPath),windowContext);
+  await writeFile(join(workspace,windowTargetPath),beforeHeader);
+  await Promise.all(windowOtherFiles.map(path=>writeFile(join(windowRoot,path),'Inspection fixture.\n')));
+  const verifyWindowHistory=async (session,prompt,events)=>{
+   const {calls,wire,raw}=windowCases.get(prompt);
+   assert.equal(wire.length,calls.length+1);
+   assert.deepEqual(events.filter(event=>event.kind==='worker.model.dispatching').map(event=>event.data.request_binding),wire);
+   assert.deepEqual(events.filter(event=>event.kind==='worker.read.dispatching').map(event=>event.data.call_id),
+    windowInspectionCalls.map(([id])=>id));
+   assert.deepEqual(events.filter(event=>event.kind==='worker.read.returned').map(({data})=>
+    [data.call_id,data.success,data.output_binding]),windowInspectionCalls.map(([id],index)=>
+    [id,true,createHash('sha256').update(raw[index]).digest('hex')]));
+   const history=await managedClient.history(session.id);
+   assert.deepEqual(history.map(message=>message.role),['user',...calls.flatMap(()=>['assistant','tool']),'assistant']);
+   assert.equal(history[0].data.content,prompt);
+   assert.equal(history.at(-1).data.content,windowFinal);
+   for(const [index,[id,name,args]] of calls.entries()){
+    assert.deepEqual(history[1+index*2].data.tool_calls.map(item=>[item.id,item.name,item.arguments]),[[id,name,JSON.stringify(args)]]);
+    assert.equal(history[2+index*2].data.tool_call_id,id);
+    assert.equal(history[2+index*2].data.content,raw[index]);
+   }
+  };
+  const windowOrdinary=await managedClient.createSession('Ordinary active-turn inspection results');
+  const windowOrdinaryEvents=await completeReadOnlyRun(managedClient,windowOrdinary,windowOrdinaryPrompt);
+  await verifyWindowHistory(windowOrdinary,windowOrdinaryPrompt,windowOrdinaryEvents);
+  assert(!windowOrdinaryEvents.some(event=>event.kind==='agent.read_history_excerpted'));
+
+  const windowSmall=await managedClient.createSession('Small-window active-turn inspection results');
+  const windowEdited=await completeApprovedTurn(windowSmall,windowSmallPrompt,'replace_file',async plan=>{
+   assert.equal(windowCases.get(windowSmallPrompt).wire.length,4);
+   assert.equal(plan.path,windowTargetPath);
+   assert.equal(plan.before_content,beforeHeader);
+   assert.equal(plan.after_content,afterHeader);
+   assert.equal(await readFile(join(workspace,windowTargetPath),'utf8'),beforeHeader);
+  },smallWindowModel);
+  await verifyWindowHistory(windowSmall,windowSmallPrompt,windowEdited.events);
+  const smallWindowWire=windowCases.get(windowSmallPrompt).wire;
+  assert(windowEdited.events.some(event=>event.kind==='agent.read_history_excerpted'&&event.data.projection_binding===smallWindowWire[3]));
+  assert.deepEqual(windowEdited.events.filter(event=>event.kind==='worker.file.effect_claimed').map(({data})=>
+   [data.call_id,data.operation_id]),[[windowEditCall[0],windowEdited.operation.id]]);
+  assert.equal(await readFile(join(workspace,windowTargetPath),'utf8'),afterHeader);
+  assert.equal(await readFile(join(workspace,windowContextPath),'utf8'),windowContext);
+  console.log('Small-window Chat REST shortened older active inspections, kept the latest complete read editable, and preserved exact durable native history.');
 
 }finally{
   await stopCodingServer();

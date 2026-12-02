@@ -78,6 +78,14 @@ const Value* field(const Value& value,const std::string& name){for(const auto& [
 const std::string& text(const Value& value){if(value.mapping||!text_tag(value.tag))fail(ProviderYamlErrorCode::invalid_schema);return value.scalar;}
 void fields(const Value& value,const std::set<std::string>& allowed){if(!value.mapping)fail(ProviderYamlErrorCode::invalid_schema);for(const auto& [key,node]:value.fields){(void)node;if(!allowed.contains(key))fail(ProviderYamlErrorCode::invalid_schema);}}
 Capability capability(const Value& value){const auto& name=text(value);if(name=="supported")return Capability::supported;if(name=="unsupported")return Capability::unsupported;if(name=="unknown")return Capability::unknown;fail(ProviderYamlErrorCode::invalid_schema);}
+std::uint32_t positive_integer(const Value& value){
+    if(value.mapping||(value.tag!="?"&&value.tag!="tag:yaml.org,2002:int"))fail(ProviderYamlErrorCode::invalid_schema);
+    const auto* end=value.scalar.data()+value.scalar.size();
+    std::uint32_t result=0;
+    const auto parsed=std::from_chars(value.scalar.data(),end,result);
+    if(parsed.ec!=std::errc{}||parsed.ptr!=end||result==0)fail(ProviderYamlErrorCode::invalid_schema);
+    return result;
+}
 std::string compatible_base(const Value& value){
     auto url=text(value);
     if(url.empty()||url.size()>2048||url.find_first_of("@?#\\")!=std::string::npos)fail(ProviderYamlErrorCode::invalid_schema);
@@ -104,7 +112,7 @@ ProviderYamlConfig decode(const Value& root,const std::vector<std::string>& allo
     if(!version||version->mapping||version->scalar!="1"||(version->tag!="?"&&version->tag!="tag:yaml.org,2002:int")||!profiles||!profiles->mapping||profiles->fields.size()>32)fail(ProviderYamlErrorCode::invalid_schema);
     ProviderYamlConfig result;
     if(const auto* compatible=field(root,"openai_compatible")){
-        fields(*compatible,{"base_url","tools","stream_usage","model","models"});const auto* base=field(*compatible,"base_url");if(!base)fail(ProviderYamlErrorCode::invalid_schema);
+        fields(*compatible,{"base_url","tools","stream_usage","model","models","model_input_limits"});const auto* base=field(*compatible,"base_url");if(!base)fail(ProviderYamlErrorCode::invalid_schema);
         OpenAICompatibleConfig config;config.base_url=compatible_base(*base);
         if(const auto* tools=field(*compatible,"tools"))config.tools=capability(*tools);
         if(const auto* usage=field(*compatible,"stream_usage"))config.stream_usage=capability(*usage);
@@ -119,13 +127,30 @@ ProviderYamlConfig decode(const Value& root,const std::vector<std::string>& allo
                 config.models.emplace(id,std::move(capabilities));
             }
         }
+        if(const auto* limits=field(*compatible,"model_input_limits")){
+            if(!limits->mapping||limits->fields.size()>32)fail(ProviderYamlErrorCode::invalid_schema);
+            for(const auto& [id,entry]:limits->fields){
+                identity(id);
+                config.model_input_limits.emplace(id,positive_integer(*entry));
+            }
+        }
         result.openai_compatible=std::move(config);routes.insert("openai.compatible");
     }
     for(const auto& [id,node]:profiles->fields){identity(id);fields(*node,{"route","api_key","model"});const auto* route=field(*node,"route");if(!route)fail(ProviderYamlErrorCode::invalid_schema);const auto& route_id=text(*route);identity(route_id);if(!routes.contains(route_id))fail(ProviderYamlErrorCode::route_unavailable);
         ProviderProfileConfigEntry entry;entry.id=id;entry.route_id=route_id;
         if(const auto* model=field(*node,"model")){entry.model=text(*model);identity(*entry.model);}
         if(const auto* key=field(*node,"api_key")){const auto& scalar=text(*key);for(const auto byte:scalar)if(static_cast<unsigned char>(byte)<33||static_cast<unsigned char>(byte)>126)fail(ProviderYamlErrorCode::invalid_schema);entry.key=SecretBytes({reinterpret_cast<const std::uint8_t*>(scalar.data()),scalar.size()});}
-        if(!entry.key.view().empty()){const auto bytes=entry.key.view();const auto reflects=[&](const std::string& value){return std::search(value.begin(),value.end(),bytes.begin(),bytes.end(),[](char a,std::uint8_t b){return static_cast<unsigned char>(a)==b;})!=value.end();};if(reflects(entry.id)||(entry.model&&reflects(*entry.model)))fail(ProviderYamlErrorCode::invalid_schema);if(result.openai_compatible){const auto& compatible=*result.openai_compatible;if(compatible.model&&reflects(*compatible.model))fail(ProviderYamlErrorCode::invalid_schema);for(const auto& [id,caps]:compatible.models){(void)caps;if(reflects(id))fail(ProviderYamlErrorCode::invalid_schema);}}}
+        if(!entry.key.view().empty()){
+            const auto bytes=entry.key.view();
+            const auto reflects=[&](const std::string& value){return std::search(value.begin(),value.end(),bytes.begin(),bytes.end(),[](char a,std::uint8_t b){return static_cast<unsigned char>(a)==b;})!=value.end();};
+            if(reflects(entry.id)||(entry.model&&reflects(*entry.model)))fail(ProviderYamlErrorCode::invalid_schema);
+            if(result.openai_compatible){
+                const auto& compatible=*result.openai_compatible;
+                if(compatible.model&&reflects(*compatible.model))fail(ProviderYamlErrorCode::invalid_schema);
+                for(const auto& model:compatible.models)if(reflects(model.first))fail(ProviderYamlErrorCode::invalid_schema);
+                for(const auto& limit:compatible.model_input_limits)if(reflects(limit.first))fail(ProviderYamlErrorCode::invalid_schema);
+            }
+        }
         result.profiles.push_back(std::move(entry));
     }
     // A partial document may select an unspecified existing profile. Its actual

@@ -411,6 +411,7 @@ int run_server(int argc,char** argv) {
                     add("openai.compatible","openai-compatible",compatible.base_url+"/chat/completions",agentflow::ProviderWire::chat_completions,compatible.base_url+"/models",agentflow::ProviderCatalogueFormat::openai);
                     policies.back().provider.tools=compatible.tools;
                     policies.back().provider.stream_usage=compatible.stream_usage;
+                    policies.back().provider.model_input_limits=compatible.model_input_limits;
                     policies.back().model_capabilities=agentflow::compatible_model_policy(compatible);
                 }
             }

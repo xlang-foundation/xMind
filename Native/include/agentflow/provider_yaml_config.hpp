@@ -22,6 +22,7 @@ struct OpenAICompatibleConfig {
     Capability tools=Capability::unknown,stream_usage=Capability::unknown;
     std::optional<std::string> model;
     std::map<std::string,NativeModelCapabilities> models;
+    std::map<std::string,std::uint32_t> model_input_limits;
 };
 std::optional<ProviderModelPolicy> compatible_model_policy(const OpenAICompatibleConfig& config);
 struct ProviderYamlConfig {

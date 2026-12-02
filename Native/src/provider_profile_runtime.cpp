@@ -74,6 +74,13 @@ std::vector<ProviderProfileRoute> routes(const std::vector<ProviderProfileExecut
             throw std::invalid_argument("Provider catalogue policy differs from route wire");
         if(value.context&&value.route.wire!=ProviderWire::responses)
             throw std::invalid_argument("Context strategy differs from provider route wire");
+        if(!value.provider.model_input_limits.empty()){
+            if(value.route.wire!=ProviderWire::chat_completions||value.provider.model_input_limits.size()>32)
+                throw std::invalid_argument("Invalid provider model input limits");
+            for(const auto& [model,limit]:value.provider.model_input_limits)
+                if(!limit||model.empty()||model.size()>256||model.starts_with("sk-")||model.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:/-")!=std::string::npos)
+                    throw std::invalid_argument("Invalid provider model input limit");
+        }
         if(value.model_capabilities){
             validate_provider_model_policy(*value.model_capabilities);
             if(value.model_capabilities->wire!=value.route.wire||!value.model_tools.empty())
@@ -320,6 +327,7 @@ ProviderProfileRuntimeMetadata ProviderProfileRuntime::import_yaml_configuration
         if(bound.route.provider!="openai-compatible"||bound.route.wire!=ProviderWire::chat_completions||
            bound.route.endpoint!=supplied.base_url+"/chat/completions"||!bound.catalogue||
            bound.catalogue->endpoint!=supplied.base_url+"/models"||bound.provider.tools!=supplied.tools||bound.provider.stream_usage!=supplied.stream_usage||
+           bound.provider.model_input_limits!=supplied.model_input_limits||
            !same_policy())
             throw Conflict("OpenAI-compatible route changed; restart with the trusted configuration");
     }

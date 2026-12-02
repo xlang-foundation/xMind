@@ -39,6 +39,18 @@ bool reference_history_groups(ModelRequest& request,const std::vector<bool>& omi
     request.messages=std::move(projected);if(protected_indices)*protected_indices=std::move(retained_indices);
     return true;
 }
+const char* inspection_result_field(std::string_view name){
+    if(name=="read_file")return "content";
+    if(name=="list_files"||name=="find_files")return "entries";
+    if(name=="search_files")return "matches";
+    if(name=="glob_files")return "paths";
+    return nullptr;
+}
+bool inspection_result(const Json& value,const char* field){
+    if(!value.is_object()||value.contains("error")||!value.contains(field))return false;
+    if(std::string_view(field)=="content")return value[field].is_string()&&value.contains("path")&&value["path"].is_string();
+    return value[field].is_array();
+}
 bool reference_previous_inspections(ModelRequest& request,std::size_t latest_user,std::vector<std::size_t>* protected_indices,
                                     std::size_t limit){
     std::vector<std::pair<std::size_t,std::size_t>> groups;std::size_t bytes=0,read_calls=0;
@@ -47,18 +59,15 @@ bool reference_previous_inspections(ModelRequest& request,std::size_t latest_use
         if(assistant.role!=MessageRole::assistant||!assistant.content.empty()||!assistant.refusal.empty()||assistant.provider_items_json!="[]"||!count||count>=latest_user-index)continue;
         std::map<std::string,std::string> names;bool eligible=true;
         for(const auto& call:assistant.tool_calls){
-            if((call.name!="read_file"&&call.name!="list_files"&&call.name!="search_files"&&call.name!="find_files"&&call.name!="glob_files")||!names.emplace(call.id,call.name).second){eligible=false;break;}
+            if(!inspection_result_field(call.name)||!names.emplace(call.id,call.name).second){eligible=false;break;}
         }
         std::size_t group_bytes=0;
         for(std::size_t offset=1;eligible&&offset<=count;++offset){
             const auto position=index+offset;const auto& result=request.messages[position];const auto found=names.find(result.tool_call_id);
             if(result.role!=MessageRole::tool||result.provider_items_json!="[]"||found==names.end()){eligible=false;break;}
-            const auto value=Json::parse(result.content,nullptr,false);const auto& name=found->second;
-            const bool shape=value.is_object()&&!value.contains("error")&&
-                (name=="read_file"?(value.contains("path")&&value["path"].is_string()&&value.contains("content")&&value["content"].is_string()):
-                 name=="search_files"?(value.contains("matches")&&value["matches"].is_array()):
-                 name=="glob_files"?(value.contains("paths")&&value["paths"].is_array()):(value.contains("entries")&&value["entries"].is_array()));
-            if(!shape){eligible=false;break;}
+            if(!inspection_result(Json::parse(result.content,nullptr,false),inspection_result_field(found->second))){
+                eligible=false;break;
+            }
             group_bytes+=result.content.size();names.erase(found);
         }
         if(eligible){groups.emplace_back(index,index+count);bytes+=group_bytes;read_calls+=count;index+=count;}
@@ -270,6 +279,70 @@ std::string utf8_tail(const std::string& text,std::size_t bytes){
     auto begin=text.size()-std::min(bytes,text.size());while(begin<text.size()&&(static_cast<unsigned char>(text[begin])&0xc0)==0x80)++begin;return text.substr(begin);
 }
 std::size_t encoded_text_bytes(const std::string& text){return Json(text).dump().size()-2;}
+std::size_t wire_json_text_bytes(const std::string& text){
+    const auto json=Json(text).dump();
+    return encoded_text_bytes(json.substr(1,json.size()-2));
+}
+std::string wire_bounded_text_prefix(const std::string& text,std::size_t end,std::size_t allowance){
+    std::size_t lower=0,upper=end;
+    while(lower<upper){
+        const auto candidate=lower+(upper-lower+1)/2;
+        if(wire_json_text_bytes(utf8_head(text,candidate))<=allowance)lower=candidate;
+        else upper=candidate-1;
+    }
+    return utf8_head(text,lower);
+}
+
+enum class ActiveInspection { ordinary, earlier, latest };
+std::vector<ActiveInspection> active_inspections(const ModelRequest& request,std::size_t latest_user,
+        const SmallChatInspectionScope& scope,const std::vector<std::size_t>* protected_indices){
+    const auto& messages=request.messages;
+    std::vector<ActiveInspection> result(messages.size(),ActiveInspection::ordinary);
+    if(messages.empty()||messages[latest_user].role!=MessageRole::user)return result;
+    const auto protected_message=[&](std::size_t index){
+        return protected_indices&&std::find(protected_indices->begin(),protected_indices->end(),index)!=protected_indices->end();
+    };
+    bool newest=true;
+    // Inspect closed groups newest first. Earlier results from the same group
+    // share one allowance with its last result, including parallel tool calls.
+    for(auto index=messages.size();index>latest_user+1;){
+        --index;
+        const auto& assistant=messages[index];
+        const auto count=assistant.tool_calls.size();
+        if(assistant.role!=MessageRole::assistant||!count||count>=messages.size()-index||
+           !assistant.content.empty()||!assistant.refusal.empty()||!assistant.tool_call_id.empty()||
+           assistant.provider_items_json!="[]"||protected_message(index))continue;
+        std::map<std::string,const char*> pending;
+        bool eligible=true;
+        for(const auto& call:assistant.tool_calls){
+            const auto* field=inspection_result_field(call.name);
+            if(!field||call.id.empty()||!pending.emplace(call.id,field).second){eligible=false;break;}
+        }
+        for(std::size_t offset=1;eligible&&offset<=count;++offset){
+            const auto position=index+offset;
+            const auto& message=messages[position];
+            const auto found=pending.find(message.tool_call_id);
+            if(message.role!=MessageRole::tool||found==pending.end()||!message.tool_calls.empty()||
+               !message.refusal.empty()||message.provider_items_json!="[]"||protected_message(position)){
+                eligible=false;break;
+            }
+            const auto value=Json::parse(message.content,nullptr,false);
+            if(!inspection_result(value,found->second)||!value.contains("workspace_id")||
+               !value["workspace_id"].is_string()||value["workspace_id"].get_ref<const std::string&>()!=scope.workspace_id||
+               !value.contains("workspace_revision")||!value["workspace_revision"].is_number_integer()||
+               value["workspace_revision"].get<std::int64_t>()!=scope.workspace_revision||
+               !value.contains("folder_id")||!value["folder_id"].is_string()||value["folder_id"]==""){
+                eligible=false;break;
+            }
+            pending.erase(found);
+        }
+        if(!eligible)continue;
+        const auto kind=newest?ActiveInspection::latest:ActiveInspection::earlier;
+        std::fill_n(result.begin()+index+1,count,kind);
+        newest=false;
+    }
+    return result;
+}
 bool matches_native_foreground_process(const Json& arguments,const Json& result){
     return arguments.is_object()&&arguments.contains("profile")&&arguments["profile"].is_string()&&arguments["profile"]!=""&&
         (!arguments.contains("background")||arguments["background"]==false)&&
@@ -294,8 +367,7 @@ ProcessStreamBound bound_process_stream(Json& stream,std::size_t allowance,bool 
     const auto data=stream["data"].get<std::string>();const bool previous=stream.contains("historical_excerpt")&&stream["historical_excerpt"]==true&&stream.contains("tail_data")&&stream["tail_data"].is_string();
     const auto tail=previous?stream["tail_data"].get<std::string>():std::string{};
     const auto cost=[compact](const std::string& text){
-        const auto inner=Json(text).dump();
-        return compact?encoded_text_bytes(inner.substr(1,inner.size()-2)):inner.size()-2;
+        return compact?wire_json_text_bytes(text):encoded_text_bytes(text);
     };
     const auto current=cost(data)+cost(tail);if(current<=allowance)return {false,current,current};
     const auto pieces=[&](std::size_t bytes){auto head=utf8_head(data,bytes/2);auto end=utf8_tail(previous?tail:data,bytes-head.size());return std::pair{std::move(head),std::move(end)};};
@@ -336,7 +408,8 @@ ModelMessage model_message_from_history(const Message& stored) {
     return result;
 }
 bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>* protected_indices,
-                                  RepeatedFileReadProjection* repeated_reads,bool compact_history){
+                                  RepeatedFileReadProjection* repeated_reads,bool compact_history,
+                                  const SmallChatInspectionScope* small_chat){
     if(repeated_reads)*repeated_reads={};
     if(request.canonical_window)return false;
     std::size_t latest_user=0;for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
@@ -357,6 +430,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
     if(repeated_reads)*repeated_reads=repeated;
+    const auto active=small_chat?active_inspections(request,latest_user,*small_chat,protected_indices):std::vector<ActiveInspection>{};
     const auto protected_message=[&](std::size_t index){
         return protected_indices&&std::find(protected_indices->begin(),protected_indices->end(),index)!=protected_indices->end();
     };
@@ -373,7 +447,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         const auto [call,assistant_index]=found->second;pending.erase(found);
         const auto& name=call->name;
         const bool file=name=="read_file",process=name=="run_process"||name=="wait_process"||name=="stop_process";
-        const auto* listing_field=name=="list_files"||name=="find_files"?"entries":name=="search_files"?"matches":name=="glob_files"?"paths":nullptr;
+        const auto* listing_field=file?nullptr:inspection_result_field(name);
         if(!file&&!process&&!listing_field)continue;
         auto value=Json::parse(message.content,nullptr,false);
         if(listing_field){if(value.is_object()&&!value.contains("error")&&value.contains(listing_field)&&value[listing_field].is_array())listings.push_back({index,std::move(value),listing_field});continue;}
@@ -394,30 +468,48 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     // Keep an active multi-file working set independently of older turns.
     // Exact originals stay in the repository; only the model view is bounded.
     std::size_t previous_remaining=8*1024,current_remaining=32*1024;
+    std::size_t earlier_small_read_remaining=768,latest_small_read_remaining=2048;
     for(auto entry=reads.rbegin();entry!=reads.rend();++entry){
         auto& message=request.messages[entry->first];const auto& value=entry->second;
-        auto& remaining=entry->first<latest_user?previous_remaining:current_remaining;const auto allowance=std::min(remaining,std::size_t{16*1024});
+        const auto scoped=active.empty()?ActiveInspection::ordinary:active[entry->first];
+        const bool tight=scoped!=ActiveInspection::ordinary;
+        auto& remaining=scoped==ActiveInspection::latest?latest_small_read_remaining:
+            scoped==ActiveInspection::earlier?earlier_small_read_remaining:
+            entry->first<latest_user?previous_remaining:current_remaining;
+        const auto allowance=std::min(remaining,std::size_t{16*1024});
         const auto& text=value["content"].get_ref<const std::string&>();
         std::size_t end=0,lines=0;while(end<text.size()&&end<allowance&&(value.contains("offset")||value.contains("original_offset")||lines<200)){if(text[end++]=='\n')++lines;}
         // Preserve complete UTF-8 code points, even when one source line fills
         // the byte allowance. This is explicitly an excerpt, not a new read.
         while(end<text.size()&&end&&(static_cast<unsigned char>(text[end])&0xc0)==0x80)--end;
-        remaining-=end;if(end==text.size())continue;
+        if(tight){
+            const auto prefix=wire_bounded_text_prefix(text,end,allowance);
+            end=prefix.size();lines=static_cast<std::size_t>(std::count(prefix.begin(),prefix.end(),'\n'));
+            remaining-=wire_json_text_bytes(prefix);
+        }else remaining-=end;
+        if(end==text.size())continue;
         const bool previous=value.contains("historical_excerpt")&&value["historical_excerpt"]==true;
-        Json excerpt={{"path",value["path"]},{"content",text.substr(0,end)},{"historical_excerpt",true},{"truncated",true},{"original_content_bytes",previous?value.at("original_content_bytes"):Json(text.size())},{"original_observation_sha256",previous?value.at("original_observation_sha256"):Json(context_digest(message.content))},{"guidance","Excerpt of a file observation, not a current file snapshot. File contents share separate allowances: 8 KiB for earlier turns and 32 KiB for the active turn, newest first. Exact originals remain stored. Use search_files or a focused read_file page for omitted code."}};
+        Json excerpt={{"path",value["path"]},{"content",text.substr(0,end)},{"historical_excerpt",true},{"truncated",true},{"original_content_bytes",previous?value.at("original_content_bytes"):Json(text.size())},{"original_observation_sha256",previous?value.at("original_observation_sha256"):Json(context_digest(message.content))},{"guidance",tight?"Small-window excerpt. Use a focused read_file page for omitted code.":
+             "Excerpt of a file observation, not a current file snapshot. File contents share separate allowances: 8 KiB for earlier turns and 32 KiB for the active turn, newest first. Exact originals remain stored. Use search_files or a focused read_file page for omitted code."}};
         for(const auto* field:{"folder_id","workspace_id","workspace_revision"})if(value.contains(field))excerpt[field]=value[field];
         for(const auto* field:{"offset","lines_read","next_offset","truncated_lines"})if(value.contains(field))excerpt[std::string("original_")+field]=value[field];
         for(const auto* field:{"original_offset","original_lines_read","original_next_offset","original_truncated_lines"})if(value.contains(field))excerpt[field]=value[field];
         if(end&&text[end-1]=='\n')excerpt["suggested_current_read_offset"]=value.value("offset",value.value("original_offset",std::size_t{1}))+lines;
-        message.content=excerpt.dump();changed=true;
+        auto projected=excerpt.dump();
+        if(tight&&encoded_text_bytes(projected)>=encoded_text_bytes(message.content)){remaining=0;continue;}
+        message.content=std::move(projected);changed=true;
     }
     // Listing/search rows share their own model-view allowance. Charge the
     // escaped JSON that will actually appear inside the REST content string,
     // and keep complete rows so paths, line numbers and match text stay paired.
     std::size_t prior_listing_remaining=4096,current_listing_remaining=16*1024;
+    std::size_t earlier_small_listing_remaining=320,latest_small_listing_remaining=768;
     for(auto entry=listings.rbegin();entry!=listings.rend();++entry){
         auto& message=request.messages[entry->index];auto& value=entry->value;
-        auto& remaining=entry->index<latest_user?prior_listing_remaining:current_listing_remaining;
+        const auto scoped=active.empty()?ActiveInspection::ordinary:active[entry->index];
+        auto& remaining=scoped==ActiveInspection::latest?latest_small_listing_remaining:
+            scoped==ActiveInspection::earlier?earlier_small_listing_remaining:
+            entry->index<latest_user?prior_listing_remaining:current_listing_remaining;
         const auto allowance=std::min(remaining,std::size_t{8192});const auto& rows=value[entry->field];
         std::size_t used=0,count=0;
         for(const auto& row:rows){const auto bytes=encoded_text_bytes(row.dump())+(count?1:0);if(bytes>allowance-used)break;used+=bytes;++count;}
@@ -428,8 +520,13 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         value[entry->field]=Json(rows.begin(),rows.begin()+count);
         value["historical_listing_excerpt"]=true;value["truncated"]=true;value["original_result_count"]=original_count;
         value["retained_result_count"]=count;value["omitted_result_count"]=original_count-count;
-        value["guidance"]="Model-only prefix of a stored directory/search observation, not complete coverage or a fresh query. Original counts, source limits and records remain stored; original_truncated describes the source result. Complete rows share 4 KiB for earlier turns and 16 KiB for the active turn, newest first, up to 8 KiB per result, charged as JSON-escaped row bytes. Narrow search_files by path/include/limit or use a focused read_file page for omitted source; do not repeat an identical broad listing.";
-        message.content=value.dump();changed=true;
+        value["guidance"]=scoped!=ActiveInspection::ordinary?"Small-window prefix of a stored observation. Narrow the query for omitted rows.":
+            "Model-only prefix of a stored directory/search observation, not complete coverage or a fresh query. Original counts, source limits and records remain stored; original_truncated describes the source result. Complete rows share 4 KiB for earlier turns and 16 KiB for the active turn, newest first, up to 8 KiB per result, charged as JSON-escaped row bytes. Narrow search_files by path/include/limit or use a focused read_file page for omitted source; do not repeat an identical broad listing.";
+        auto projected=value.dump();
+        if(scoped!=ActiveInspection::ordinary&&encoded_text_bytes(projected)>=encoded_text_bytes(message.content)){
+            remaining=0;continue;
+        }
+        message.content=std::move(projected);changed=true;
     }
     // Small windows prefer exit status and a short diagnostic. Cap the variable
     // log text, and retain exact small receipts when metadata would cost more.

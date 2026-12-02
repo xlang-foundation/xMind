@@ -2,6 +2,8 @@
 #include "agentflow/model_stream.hpp"
 #include "agentflow/http_stream_transport.hpp"
 #include "agentflow/responses_context.hpp"
+#include <cstdint>
+#include <map>
 #include <optional>
 #include <stdexcept>
 
@@ -57,6 +59,14 @@ struct ChatProviderConfig {
     ChatDialect chat_dialect=ChatDialect::openai;
     // Set per dispatch by the native coding owner. The admitted tools stay intact.
     bool omit_plan_revision=false;
+    // Route-owned, exact model input limits used by native Chat projection.
+    std::map<std::string,std::uint32_t> model_input_limits;
+    std::optional<std::uint32_t> max_input_tokens() const {
+        if(wire!=ProviderWire::chat_completions)return std::nullopt;
+        const auto limit=model_input_limits.find(model);
+        if(limit==model_input_limits.end())return std::nullopt;
+        return limit->second;
+    }
 };
 // Validate saved native provider receipts and make a per-request canonical
 // projection when conversation history crosses provider wires. The persisted
