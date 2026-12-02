@@ -52,7 +52,7 @@ void owner(PersistenceService& store,const std::string& run="run",const std::str
     store.create_session(session,"Actual approved process contract").get();store.start_prompt_run(run,session,R"({"content":"actual native process fixture"})").get();store.transition(run,RunState::queued,RunState::running).get();
 }
 }
-int main(int argc,char** argv){if(argc!=8)return 2;try{
+int main(int argc,char** argv){if(argc!=10)return 2;try{
     const auto started=std::chrono::steady_clock::now();
     const auto phase=[&](const char* name){std::cerr<<"[process-contract] phase="<<name<<" elapsed_ms="<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count()<<'\n'<<std::flush;};
     phase("workspace-setup");
@@ -197,6 +197,27 @@ int main(int argc,char** argv){if(argc!=8)return 2;try{
             require(tool.description.find(private_operand)==std::string::npos&&tool.input_schema_json.find(private_operand)==std::string::npos&&
                     tool.description.find(argv[6])==std::string::npos,
                     "The tool definition must keep prefix operands and executable paths private");
+        }
+        phase("cmake-argument-description");
+        {
+            const auto check_guidance=[&](std::vector<ProcessProfile> profiles,bool expect_cmake,bool expect_ctest){
+                ProcessExecutor hints(store,workspace,root.string(),std::move(profiles));
+                const auto full=hints.definition().description;
+                const auto compact=hints.compact_coding_definition().description;
+                require((full.find("Use the cmake profile for CMake projects")!=std::string::npos)==expect_cmake&&
+                        (full.find("['-S','.','-B','<build-dir>']")!=std::string::npos)==expect_cmake&&
+                        (full.find("['--build','<build-dir>','--config','<configuration>']")!=std::string::npos)==expect_cmake&&
+                        (compact.find("For CMake projects, use cmake")!=std::string::npos)==expect_cmake,
+                        "CMake guidance requires the stock ID, canonical executable, and no fixed arguments");
+                require((full.find("Use the ctest profile for suites registered with CTest")!=std::string::npos)==expect_ctest&&
+                        (full.find("--test-dir")!=std::string::npos)==expect_ctest&&
+                        (compact.find("Use ctest for CTest suites")!=std::string::npos)==expect_ctest,
+                        "CTest guidance requires the stock ID, canonical executable, and no fixed arguments");
+            };
+            check_guidance({{"cmake",argv[8],1,{},10s},{"ctest",argv[8],1,{},10s}},true,false);
+            check_guidance({{"cmake",argv[9],1,{},10s},{"ctest",argv[9],1,{},10s}},false,true);
+            check_guidance({{"configure-alias",argv[8],1,{},10s},{"test-alias",argv[9],1,{},10s}},false,false);
+            check_guidance({{"cmake",argv[8],1,{"--version"},10s},{"ctest",argv[9],1,{"--version"},10s}},false,false);
         }
         phase("approved-powershell-shell");
         const auto shell_effect=root/"powershell-shell-effect.txt";

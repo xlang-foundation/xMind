@@ -189,12 +189,12 @@ public:
             admitted.parent_id.empty()&&!settings_.context&&native_root_window;
         policy.observed_line_edits=fresh_coding_window&&settings_.provider.wire==ProviderWire::chat_completions&&
             settings_.provider.chat_dialect==ChatDialect::openai;
-        policy.single_primary_file_tools=fresh_coding_window&&membership.folders.size()==1&&
+        policy.single_primary_workspace_tools=fresh_coding_window&&membership.folders.size()==1&&
             std::any_of(selected_tools.begin(),selected_tools.end(),[&](const auto& tool){
-                return is_agent_worker_primary_file_tool(tool.name)&&!callable_tool(tool.name);
+                return (is_agent_worker_primary_file_tool(tool.name)||tool.name=="run_process")&&!callable_tool(tool.name);
             });
         if(!request.agent_instructions.empty())policy.instructions+="\n\nSelected agent instructions (trusted backend snapshot):\n"+request.agent_instructions;
-        if(policy.single_primary_file_tools)
+        if(policy.single_primary_workspace_tools)
             policy.instructions+="\n\nThis run has one workspace folder. Use paths and working directories relative to its root. Use \".\" to select the root for directory operations.\n";
         else
             members.append_membership_guidance(policy.instructions);
@@ -225,7 +225,7 @@ public:
                 policy.instructions.insert(settings_.instructions.size(),native_process_only_coding_workflow);
             }else{
                 std::string workflow;
-                append_native_coding_workflow(workflow,offers("search_files"),offers("apply_patch"),offers("edit_file"),!policy.single_primary_file_tools);
+                append_native_coding_workflow(workflow,offers("search_files"),offers("apply_patch"),offers("edit_file"),!policy.single_primary_workspace_tools);
                 policy.instructions.insert(settings_.instructions.size(),workflow);
             }
         }

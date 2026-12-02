@@ -1,0 +1,315 @@
+{
+  "date": "2026-12-01",
+  "parent": "faccd74e3b2a220f0436f87b7681658b58e189ff",
+  "observation": {
+    "receipt": {
+      "path": "doc/evidence/cantorserve-live-all-your-base-fallback-20261201.json",
+      "sha256": "5f73dbe3a472ca898361142e9e101ea1e4d95aefda8cce6859235e3ea2ccb544"
+    },
+    "project": "All Your Base",
+    "model": "qwen3.5-2b-code-32k",
+    "runId": "e2f53acfac06d18645e14babd0a3f69b",
+    "codeAtObservation": "07c7cb653930559eb195d5db630d3432e04504a0",
+    "findings": [
+      "Single-workspace run received an explicit folder ID fabricated from the exercise name.",
+      "The model selected the Python-compatible xlang3 command profile for a CMake project with registered CMake and CTest profiles.",
+      "Existing workspace hard-link checks denied direct reads of the hard-linked original CMake and test harness files."
+    ],
+    "gradeAfterFollowup": {
+      "buildExit": 1,
+      "originalCatchCases": 0
+    }
+  },
+  "change": {
+    "ordinaryAndCompact": "Omit the native run_process folder selector when one primary workspace is registered, including process-only agents. Preserve explicit folder selection in multi-folder schemas and preserve runtime validation.",
+    "cmake": "Describe stock CMake configure and build, and CTest test execution only for the matching registered executable profile IDs and an empty fixed prefix.",
+    "authorization": "Trusted executable identity, exact proposal review, folder guards, approval policies, time budgets, and original grader inputs remain unchanged."
+  },
+  "baseline": {
+    "nativeRevision": "31e8f828ad014fbf1e35e96cfef3ebd3c9d1688d",
+    "binarySha256": "1e60632a76ade4138219c146d5568fdd52edfd82854792279e54ec42b8332bb1",
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T04:00:32.8946017Z"
+    },
+    "expectedFailure": "Ordinary single-folder commands must omit the folder selector",
+    "process": {
+      "exit": 1,
+      "visibleOwnedWindowPids": [],
+      "descendants": 26,
+      "parentConsoleAllocated": false
+    },
+    "log": {
+      "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-baseline-red-rest.log",
+      "sha256": "06d824feca4f433987cfebd8bc67f13c74a442ec29e38a9a58579c8f3204c2dc"
+    },
+    "processArtifact": {
+      "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-baseline-red-rest-processes.json",
+      "sha256": "6b46f191628e789b3e0dee7427979ee8985e6859c0d5fc924fdd63065d617a20"
+    },
+    "frozenInputs": {
+      "unchanged": true,
+      "filesBefore": 36955,
+      "filesAfter": 36955,
+      "differences": []
+    }
+  },
+  "validation": {
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T04:05:08.6878512Z"
+    },
+    "binarySha256": "11f38fb2e060f8a24ab1be633534c98810fb0588e12dda209ef7dda75fcc86c0",
+    "inventory": [
+      "native_agent_worker_model_deadline_contract",
+      "native_provider_yaml_config_contract",
+      "native_process_executor_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract"
+    ],
+    "results": [
+      {
+        "scope": "incremental native build",
+        "log": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-build.log",
+          "sha256": "c3f4e7064725750bd24b03c9143532877161f73fa6f4fc082e9fd448a693e164"
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-build-processes.json",
+          "sha256": "e5bba02a4bf94d75a15686bd1611f487769cc34c341f737d4645ef43e38f1d79"
+        },
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 120,
+          "parentConsoleAllocated": false
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_deadline_contract",
+        "log": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-ctest.log",
+          "sha256": "6d08ed4cff329d837fcbc72970377b7c5b3f264fa819718a6b47cb8cc86a7f5e"
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-ctest-processes.json",
+          "sha256": "e3b003ce925fcce884abbac47d799783d0624c7af8c64504c2ed3f91d23c750c"
+        },
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 8,
+          "parentConsoleAllocated": false
+        }
+      },
+      {
+        "scope": "native_provider_yaml_config_contract",
+        "log": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-provider.log",
+          "sha256": "7c5f9ed4838e734a0a73f66b9126d396fef01e3ed08972375f0ef2e153091bfe"
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-provider-processes.json",
+          "sha256": "46d387ebc45f7138f1d0cd4cfc136d1171f9db580aba582bb0ecde8301f1b416"
+        },
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6,
+          "parentConsoleAllocated": false
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_rpc_contract: native clock ledgers",
+        "log": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-executor-processes.json",
+          "sha256": "3e741b2345d015541808b7c55b9253e619cd43c6406c68f07f7ab827b589f9ae"
+        },
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 1,
+          "parentConsoleAllocated": false
+        }
+      },
+      {
+        "scope": "native_agent_worker_coding_server_contract",
+        "log": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-green-rest.log",
+          "sha256": "a74071af06da8b99cac0ec604bb8a33a054b7eb120bd9a36af8403326c841e1a"
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-green-rest-processes.json",
+          "sha256": "074adfaf68db60b3af806541e676002631b76ad046468d4dd350275742abe6bc"
+        },
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 65,
+          "parentConsoleAllocated": false
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_rpc_contract: full controlled worker RPC peer",
+        "log": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-attached-rest.log",
+          "sha256": "f107646ea55081c8ee610055e340548baa79415ffdc74fc0badcc5568c32be16"
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-attached-rest-processes.json",
+          "sha256": "900314efbb70496e66f94ad94764333faeb34b4ff612ab53ea1956b83cc7c032"
+        },
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 166,
+          "parentConsoleAllocated": false
+        }
+      },
+      {
+        "scope": "native_process_executor_contract",
+        "log": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-native-process.log",
+          "sha256": "ee10ba22abbe019485584fa78c284cb442be6680bf8fbde7059d9c569da5af53"
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-native-process-processes.json",
+          "sha256": "25a36f419dbd96f7d4faafd2e3b1945c81a0e43f50860fcfd1ec74e2db4d64ed"
+        },
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 19,
+          "parentConsoleAllocated": false
+        }
+      }
+    ],
+    "frozenBuild": {
+      "unchanged": true,
+      "filesBefore": 36956,
+      "filesAfter": 36956,
+      "differences": []
+    },
+    "frozenTests": {
+      "unchanged": true,
+      "filesBefore": 36956,
+      "filesAfter": 36956,
+      "differences": []
+    },
+    "registration": {
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T04:01:12.3011004Z"
+      },
+      "process": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 1,
+        "parentConsoleAllocated": false
+      },
+      "log": {
+        "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-regenerate.log",
+        "sha256": "13c3b3fc65c789958e8ccee375cc1bd1540a8406691a502b7928992b4c695380"
+      }
+    },
+    "sources": [
+      {
+        "path": "Native/CMakeLists.txt",
+        "sha256": "a4f992f718fd73bffc5a27f78e88ec047146af8855965ca44c6d73d73617d559"
+      },
+      {
+        "path": "Native/include/agentflow/agent_worker_read_context.hpp",
+        "sha256": "33153dae8d3aa43cb02722d5cab4477eb98527279e2f279441997745ae54ff32"
+      },
+      {
+        "path": "Native/src/agent_worker_coding_context.cpp",
+        "sha256": "044747332707cbbf3aa6e98a8d0d86eb8f0e00b8c3ef726cb0a38e2a7b14dd9c"
+      },
+      {
+        "path": "Native/src/agent_worker_read_executor.cpp",
+        "sha256": "f42da8d338f863db606812ac40d3170c08b0039d2b39906b363107b31584e2ba"
+      },
+      {
+        "path": "Native/src/process_executor.cpp",
+        "sha256": "2dfe61c5c006a0bee726f7192f676188e5d60499ca6744ad4588362dae77d1df"
+      },
+      {
+        "path": "Native/tests/agent_worker_coding_server_contract.mjs",
+        "sha256": "ae54816a88420f0f0dfd0541beefd40fc436c3d46cb721057f0e97337c8ed4c7"
+      },
+      {
+        "path": "Native/tests/agent_worker_model_rpc_peer.mjs",
+        "sha256": "0c0c3c3fa744b5f2a6ad16e34b3c33066939bdc7ec7a20ce58549bc0e3576efc"
+      },
+      {
+        "path": "Native/tests/process_executor_contract.cpp",
+        "sha256": "1a77933560904e9e5fa32074d9a70f8026f87846faa433141823d30fc7423d5f"
+      },
+      {
+        "path": "Native/tests/process_executor_peer.mjs",
+        "sha256": "0bcadac304f6d8865c07045e86790a3ac4439dd2b94f2a7fe7d35b1c1f9196fd"
+      }
+    ],
+    "inputs": [
+      {
+        "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-prebuild.json.gz",
+        "sha256": "46f4c962673462c46e86614ee9fdc31b80b4f8311b4c67a859641c2ebc06694a"
+      },
+      {
+        "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-before.json.gz",
+        "sha256": "338cb4c44ec73813fe440509300329df55bc3d5b7c5f65109f0c292ee1d3d3d3"
+      },
+      {
+        "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-after.json.gz",
+        "sha256": "338cb4c44ec73813fe440509300329df55bc3d5b7c5f65109f0c292ee1d3d3d3"
+      }
+    ],
+    "fullSuite": false,
+    "attachedScope": {
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T04:05:52.0350654Z"
+      },
+      "process": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 6,
+        "parentConsoleAllocated": false
+      },
+      "log": {
+        "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-attached-only-rest.log",
+        "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+      },
+      "processArtifact": {
+        "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-attached-only-rest-processes.json",
+        "sha256": "6232b2e8e29c13a3f428ad269709ae0b9a726d2fb0eb0e4cd11be8d8670e8b63"
+      },
+      "frozenInputs": [
+        {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-attached-scope-before.json.gz",
+          "sha256": "338cb4c44ec73813fe440509300329df55bc3d5b7c5f65109f0c292ee1d3d3d3"
+        },
+        {
+          "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-verified-attached-scope-after.json.gz",
+          "sha256": "338cb4c44ec73813fe440509300329df55bc3d5b7c5f65109f0c292ee1d3d3d3"
+        }
+      ],
+      "requestCount": 4
+    }
+  },
+  "scope": "Controlled REST and native proof. Live C++ completion and matched competitor runs are outside this receipt.",
+  "preservation": {
+    "installedPackageUntouched": true,
+    "originalBenchmarksUneditedByController": true,
+    "settledRootsReplayed": 0
+  }
+}

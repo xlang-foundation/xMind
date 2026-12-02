@@ -699,6 +699,9 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    assert(compact.description.length<ordinary.description.length,'The compact '+name+' description must be shorter');
   }
   const process=definitions.run_process;
+  assert(!Object.hasOwn(process.parameters.properties,'folder_id'),'Compact single-folder commands must omit the folder selector');
+  assert.equal(process.parameters.properties.workdir.type,'string');
+  assert(process.parameters.properties.profile.enum.includes('xlang3'));
   assert(process.description.includes("['-m','unittest','discover','-s','.','-p','*_test.py','-v']"));
   assert.match(process.description,/10000/);
   assert.match(process.description,/relative to workdir/i);
@@ -1132,6 +1135,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    assert.match(pytestGuidance,/\bproject\b/i);
    assert.match(pytestGuidance,/\buser\b/i);
    assert.match(pytestGuidance,/\bavailable\b/i);
+   assert(!Object.hasOwn(processTool.parameters.properties,'folder_id'),'Ordinary single-folder commands must omit the folder selector');
    assert.match(processTool.parameters.properties.workdir.description,/command paths.*relative to/i);
    assert(processTool.parameters.properties.profile.enum.includes('xlang3'));
    const args={profile:'xlang3',arguments:unittestArguments,workdir:unittestWorkdir};
@@ -1706,6 +1710,7 @@ try{
    const planned=JSON.parse(proposal.arguments_json);
    assert.equal(planned.profile_id,'xlang3');
    assert.equal(planned.workdir,unittestWorkdir);
+   assert.equal(planned.folder_id,planned.workspace_id);
    assert.deepEqual(planned.arguments,['-B',...unittestArguments]);
    const beforeDecision=await client.operations(unittestRun.id,unittestSession.id);
    assert.deepEqual(beforeDecision.map(({id,state})=>[id,state]),[[proposal.id,'awaiting_approval']]);
@@ -1872,6 +1877,7 @@ try{
   assert.equal(compactWireDigests.length,4);
   assert.equal(plan.profile_id,'xlang3');
   assert.equal(plan.workdir,compactWorkdir);
+  assert.equal(plan.folder_id,plan.workspace_id);
   assert.deepEqual(plan.arguments,['-B',...compactProcessArgs.arguments]);
  });
  assert.equal(compactWireDigests.length,5);

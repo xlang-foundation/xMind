@@ -34,7 +34,7 @@ struct AgentWorkerReadRequestPolicy {
     // Backend-only orchestration. The worker supplies no assistant or result.
     std::function<AgentReadToolResult(const AgentWorkspaceInvocation&,const std::string&,std::stop_token)> delegation;
     bool show_execution_budget=false; // Backend-owned coding advisory only.
-    bool single_primary_file_tools=false; // Model catalogue only, independent of native folder authority.
+    bool single_primary_workspace_tools=false; // Model catalogue only, independent of native folder authority.
     bool observed_line_edits=false; // Fresh ordinary uncounted coding owner only.
     bool native_process_failure_feedback=false; // Set by the coding owner after resolving callable names.
     bool native_missing_path_feedback=false; // Native read_file and list_files only.

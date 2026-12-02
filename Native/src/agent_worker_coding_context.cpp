@@ -128,7 +128,7 @@ void project_observed_line_edit(ModelToolDefinition& tool,bool single_primary,bo
     }else tool.description="Prefer observed_lines with the path from a complete read_file result shown in this turn. Omit offset and limit when reading for this edit. Use 1-based inclusive observed_lines.start and observed_lines.end. Selected lines include their original terminators. Include in new_text any line break needed before unchanged following lines. "+tool.description;
 }
 
-void project_primary_file_tool(ModelToolDefinition& tool){
+void project_primary_folder_tool(ModelToolDefinition& tool){
     if(tool.name=="apply_patch"){
         tool=PatchTool::single_primary_definition();
         return;
@@ -207,11 +207,12 @@ ModelRequest AgentWorkerCodingContext::prepare_request(std::stop_token cancel,Mo
     if(!request.canonical_window)for(auto& tool:request.tools){
         if(callable_names_.contains(tool.name))continue;
         if(compact_process&&tool.name=="run_process")tool=*compact_process;
-        if(reads_.policy_.single_primary_file_tools&&is_agent_worker_primary_file_tool(tool.name))
-            project_primary_file_tool(tool);
+        if(reads_.policy_.single_primary_workspace_tools&&
+            (is_agent_worker_primary_file_tool(tool.name)||tool.name=="run_process"))
+            project_primary_folder_tool(tool);
         if(reads_.policy_.observed_line_edits){
-            if(tool.name=="read_file")project_observed_edit_read(tool,reads_.policy_.single_primary_file_tools,compact_process.has_value());
-            else if(tool.name=="edit_file")project_observed_line_edit(tool,reads_.policy_.single_primary_file_tools,compact_process.has_value());
+            if(tool.name=="read_file")project_observed_edit_read(tool,reads_.policy_.single_primary_workspace_tools,compact_process.has_value());
+            else if(tool.name=="edit_file")project_observed_line_edit(tool,reads_.policy_.single_primary_workspace_tools,compact_process.has_value());
         }
     }
     if(!reads_.policy_.context&&!request.canonical_window)project_literal_edit_recovery(request);

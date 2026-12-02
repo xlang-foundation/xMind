@@ -199,6 +199,7 @@ const server=createServer((request,response)=>{
   }
   if(mode==='coding_async'||mode==='coding_async_unrecorded'){
    const phase=counts[mode];assert.match(body.messages[0].content,/CODING_ASYNC_GUIDANCE/);assert.deepEqual(body.tools.map(t=>t.function.name),['run_process']);
+   assert.equal(Object.hasOwn(body.tools[0].function.parameters.properties,'folder_id'),false);
    sameToolCatalogue('coding_command/coding_async run_process',JSON.stringify(body.tools[0]));
    assert.deepEqual(processFeedbackCallIds(body.messages),[]);
    if(phase===2){assert.ok(body.messages.find(m=>m.tool_call_id==='async-launch'));assert.equal(body.messages.some(m=>m.role==='system'&&m.content.includes('background_processes_joined_before_final_response')),false);}
@@ -238,7 +239,8 @@ const server=createServer((request,response)=>{
     assert.equal(functions[name].parameters.additionalProperties,false);
     assert.doesNotMatch(functions[name].description,/folder_id/);
    }
-   assert.equal(functions.run_process.parameters.properties.folder_id.type,'string');
+   assert.equal(Object.hasOwn(functions.run_process.parameters.properties,'folder_id'),false);
+   assert.equal(functions.run_process.parameters.properties.workdir.type,'string');
    sameToolCatalogue('coding_command/coding_async run_process',JSON.stringify(body.tools.find(tool=>tool.function.name==='run_process')));
    assert.deepEqual(processFeedbackCallIds(body.messages),phase===1?[]:['command-process-failed']);
    if(phase===2){
