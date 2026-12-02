@@ -293,6 +293,80 @@ std::string wire_bounded_text_prefix(const std::string& text,std::size_t end,std
     return utf8_head(text,lower);
 }
 
+struct ModelReadPage {
+    std::string json;
+    std::size_t escaped_content_bytes;
+};
+
+std::optional<ModelReadPage> native_small_read_page(const Json& result,const ModelToolCall& call,
+        std::string_view primary_folder,std::size_t content_allowance){
+    constexpr std::size_t page_wire_limit=768;
+    if(primary_folder.empty()||!content_allowance)return {};
+    const auto args=Json::parse(call.arguments_json,nullptr,false);
+    if(!args.is_object()||!args.contains("path")||!args["path"].is_string())return {};
+    const auto& recorded_folder=result["folder_id"].get_ref<const std::string&>();
+    if(args.contains("folder_id")){
+        if(!args["folder_id"].is_string()||args["folder_id"].get_ref<const std::string&>()!=recorded_folder)return {};
+    }else if(recorded_folder!=primary_folder)return {};
+
+    if(result.contains("offset")&&(!result["offset"].is_number_unsigned()||result["offset"]==0||
+        result["offset"]>67108864))return {};
+    if(result.contains("has_more")&&!result["has_more"].is_boolean())return {};
+    if(result.contains("truncated_lines")&&(!result["truncated_lines"].is_array()||
+        !std::all_of(result["truncated_lines"].begin(),result["truncated_lines"].end(),
+            [](const auto& line){return line.is_number_unsigned();})))return {};
+    const auto& text=result["content"].get_ref<const std::string&>();
+    const auto start=result.value("offset",std::size_t{1});
+    const bool source_has_more=result.value("has_more",false);
+    Json page={{"model_read_page",true},{"path",result["path"]},{"folder_id",result["folder_id"]},
+        {"workspace_id",result["workspace_id"]},{"workspace_revision",result["workspace_revision"]},
+        {"offset",start},{"truncated",true}};
+    const auto try_page=[&](const std::string& content,std::size_t lines,std::size_t consumed,bool clipped_line)
+            -> std::optional<ModelReadPage>{
+        page["content"]=content;
+        page["lines_read"]=lines;
+        const bool has_more=consumed<text.size()||source_has_more;
+        page["has_more"]=has_more;
+        if(has_more)page["next_offset"]=start+lines;
+        else page.erase("next_offset");
+        auto clipped=Json::array();
+        if(clipped_line)clipped.push_back(start);
+        if(result.contains("truncated_lines"))for(const auto& line:result["truncated_lines"]){
+            const auto number=line.get<std::size_t>();
+            if(number>=start&&number-start<lines&&(!clipped_line||number!=start))clipped.push_back(line);
+        }
+        if(clipped.empty())page.erase("truncated_lines");
+        else page["truncated_lines"]=std::move(clipped);
+        const auto escaped=wire_json_text_bytes(content);
+        if(escaped>content_allowance)return {};
+        auto data=page.dump();
+        if(encoded_text_bytes(data)>page_wire_limit)return {};
+        return ModelReadPage{std::move(data),escaped};
+    };
+
+    std::optional<ModelReadPage> complete_lines;
+    for(std::size_t end=0,lines=1;end<text.size();++lines){
+        const auto newline=text.find('\n',end);
+        end=newline==std::string::npos?text.size():newline+1;
+        if(end==text.size()||end>page_wire_limit)break;
+        auto candidate=try_page(text.substr(0,end),lines,end,false);
+        if(!candidate)break;
+        complete_lines=std::move(candidate);
+    }
+    if(complete_lines)return complete_lines;
+
+    // Show a UTF-8 prefix of an oversized first line, explicitly mark the
+    // clipped line, and advance only when another source line is available.
+    const auto newline=text.find('\n');
+    const auto consumed=newline==std::string::npos?text.size():newline+1;
+    const auto metadata=try_page({},1,consumed,true);
+    if(!metadata)return {};
+    const auto line_bytes=newline==std::string::npos?text.size():newline-(newline>0&&text[newline-1]=='\r');
+    const auto prefix=wire_bounded_text_prefix(text,std::min(line_bytes,page_wire_limit),
+        std::min(content_allowance,page_wire_limit-encoded_text_bytes(metadata->json)));
+    if(prefix.empty())return {};
+    return try_page(prefix,1,consumed,true);
+}
 enum class ActiveInspection { ordinary, earlier, latest };
 std::vector<ActiveInspection> active_inspections(const ModelRequest& request,std::size_t latest_user,
         const SmallChatInspectionScope& scope,const std::vector<std::size_t>* protected_indices){
@@ -438,7 +512,9 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     std::map<std::string,PendingCall> pending;
     struct Listing {std::size_t index;Json value;const char* field;};
     std::vector<Listing> listings;
-    std::vector<std::pair<std::size_t,Json>> reads,processes;
+    struct ReadObservation {std::size_t index;Json value;const ModelToolCall* call;};
+    std::vector<ReadObservation> reads;
+    std::vector<std::pair<std::size_t,Json>> processes;
     for(std::size_t index=0;index<request.messages.size();++index){
         const auto& message=request.messages[index];
         if(message.role==MessageRole::assistant)for(const auto& call:message.tool_calls)pending[call.id]={&call,index};
@@ -463,19 +539,21 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             continue;
         }
         if(!value.is_object()||value.contains("error")||!value.contains("path")||!value["path"].is_string()||!value.contains("content")||!value["content"].is_string())continue;
-        reads.emplace_back(index,std::move(value));
+        reads.push_back({index,std::move(value),call});
     }
     // Keep an active multi-file working set independently of older turns.
     // Exact originals stay in the repository; only the model view is bounded.
     std::size_t previous_remaining=8*1024,current_remaining=32*1024;
     std::size_t earlier_small_read_remaining=768,latest_small_read_remaining=2048;
+    bool latest_read_is_page=false;
     for(auto entry=reads.rbegin();entry!=reads.rend();++entry){
-        auto& message=request.messages[entry->first];const auto& value=entry->second;
-        const auto scoped=active.empty()?ActiveInspection::ordinary:active[entry->first];
+        auto& message=request.messages[entry->index];const auto& value=entry->value;
+        const auto scoped=active.empty()?ActiveInspection::ordinary:active[entry->index];
         const bool tight=scoped!=ActiveInspection::ordinary;
         auto& remaining=scoped==ActiveInspection::latest?latest_small_read_remaining:
             scoped==ActiveInspection::earlier?earlier_small_read_remaining:
-            entry->first<latest_user?previous_remaining:current_remaining;
+            entry->index<latest_user?previous_remaining:current_remaining;
+        const auto available=remaining;
         const auto allowance=std::min(remaining,std::size_t{16*1024});
         const auto& text=value["content"].get_ref<const std::string&>();
         std::size_t end=0,lines=0;while(end<text.size()&&end<allowance&&(value.contains("offset")||value.contains("original_offset")||lines<200)){if(text[end++]=='\n')++lines;}
@@ -496,7 +574,22 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         for(const auto* field:{"original_offset","original_lines_read","original_next_offset","original_truncated_lines"})if(value.contains(field))excerpt[field]=value[field];
         if(end&&text[end-1]=='\n')excerpt["suggested_current_read_offset"]=value.value("offset",value.value("original_offset",std::size_t{1}))+lines;
         auto projected=excerpt.dump();
-        if(tight&&encoded_text_bytes(projected)>=encoded_text_bytes(message.content)){remaining=0;continue;}
+        if(tight){
+            const auto original_wire_bytes=encoded_text_bytes(message.content);
+            const bool excerpt_saves_bytes=encoded_text_bytes(projected)<original_wire_bytes;
+            // An oversized first line needs the page cursor even when the
+            // ordinary excerpt's metadata would outgrow the original.
+            if(scoped==ActiveInspection::latest&&(excerpt_saves_bytes||!lines)){
+                if(auto page=native_small_read_page(value,*entry->call,small_chat->native_read_primary_folder,allowance);
+                   page&&encoded_text_bytes(page->json)<original_wire_bytes){
+                    remaining=available-page->escaped_content_bytes;
+                    latest_read_is_page=entry->index+1==request.messages.size();
+                    message.content=std::move(page->json);changed=true;
+                    continue;
+                }
+            }
+            if(!excerpt_saves_bytes){remaining=0;continue;}
+        }
         message.content=std::move(projected);changed=true;
     }
     // Listing/search rows share their own model-view allowance. Charge the
@@ -556,7 +649,11 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         remaining-=initial_allowance-allowance;
         message.content=std::move(projected);changed=true;
     }
-    if(repeated.feedback_observations){
+    if(latest_read_is_page){
+        // The repeated-read system note already supplies guidance. Keep the
+        // bounded tool result within its own escaped wire allowance.
+        if(repeated_reads)repeated_reads->feedback_observations=0;
+    }else if(repeated.feedback_observations){
         // Attach guidance to the result the model just received, after applying
         // the normal read bounds. The journal still contains the exact native tool result.
         auto& latest=request.messages.back();

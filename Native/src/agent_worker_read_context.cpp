@@ -56,7 +56,12 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
     if(policy_.history_owner){
         const auto history=store_.provider_history(*policy_.history_owner).get();std::vector<std::size_t> projected;
         for(const auto& payload:history.groups)for(const auto& original:payload.source.originals){auto decoded=model_message_from_history(original);if(payload.reproject_provider_items&&decoded.role==MessageRole::assistant&&decoded.provider_items_json!="[]")projected.push_back(result.request.messages.size());result.request.messages.push_back(std::move(decoded));}
-        const SmallChatInspectionScope scope{lease_.workspace_id,lease_.workspace_revision};
+        const bool native_read_offered=std::any_of(policy_.tools.begin(),policy_.tools.end(),
+            [](const auto& tool){return tool.name=="read_file";});
+        const auto primary_folder=owner_.workspace_members?
+            std::string_view(owner_.workspace_members->folders().front().folder_id):std::string_view(lease_.workspace_id);
+        const SmallChatInspectionScope scope{lease_.workspace_id,lease_.workspace_revision,
+            native_read_offered?primary_folder:std::string_view{}};
         const auto input_limit=policy_.history_provider->max_input_tokens();
         const bool small_chat=native_&&!policy_.context&&policy_.history_provider->wire==ProviderWire::chat_completions&&
             input_limit&&*input_limit<=4096;

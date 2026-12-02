@@ -1,0 +1,190 @@
+{
+  "date": "2026-12-01",
+  "parent": "256dba64c9991c402b8d5793d01394f9e42a272a",
+  "motivation": "doc/evidence/cantorserve-live-bottle-song-small-chat-20261201.json",
+  "scope": "Owned native read_file model view for configured small Chat aliases. Controlled REST and native contract validation.",
+  "behavior": {
+    "wireField": "model_read_page",
+    "escapedModelResultBytes": 768,
+    "keepsQualifiedPathAndScope": true,
+    "preservesWholeUtf8LinesAndOneBasedCursor": true,
+    "oversizedLine": "A safe UTF-8 prefix marked truncated, with next_offset only when another source line exists.",
+    "rawSavedObservationsExact": true,
+    "hiddenLineCannotAuthorizeObservedEdit": true,
+    "requestBindingVerified": true,
+    "noTokenFitClaim": true
+  },
+  "validation": {
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T01:37:17.9863821Z"
+    },
+    "compiledExecutableSha256": "28e89c26cf601c22969cfe0403aedca4854e6a6301feeb673b5c6404aa89a683",
+    "frozenBuild": {
+      "unchanged": true,
+      "filesBefore": 36940,
+      "filesAfter": 36940,
+      "differences": []
+    },
+    "frozenTests": {
+      "unchanged": true,
+      "filesBefore": 36940,
+      "filesAfter": 36940,
+      "differences": []
+    },
+    "discoveredInventory": [
+      "native_agent_worker_model_deadline_contract",
+      "native_provider_yaml_config_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract"
+    ],
+    "executedScopes": [
+      "native deadline",
+      "provider YAML",
+      "worker model RPC clock scope",
+      "coding server REST",
+      "attached-scope REST"
+    ],
+    "checks": [
+      {
+        "scope": "build",
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "processes": {
+          "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-build-processes.json",
+          "sha256": "b074ed79f7ac260d68a9c04b1cab52793060522a7c9a8113ea7a9017112666ee"
+        },
+        "log": {
+          "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-build.log",
+          "sha256": "6ce0ba23ba01c91744cb8229bcfd15fd3a3b56e4d8ca33e35930f550214c35f9"
+        }
+      },
+      {
+        "scope": "ctest",
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "processes": {
+          "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-ctest-processes.json",
+          "sha256": "0069c207c8d361066856df2698a7780b38a0c591a22bb66f5e6d40fad418e3b7"
+        },
+        "log": {
+          "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-ctest.log",
+          "sha256": "17a57358448394a04a654ec7d9f7a08b0deb3cefc99886140ecfe3e5ecf80304"
+        }
+      },
+      {
+        "scope": "provider",
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "processes": {
+          "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-provider-processes.json",
+          "sha256": "b7c09c41902d52df21684585ba6d2ae05db64902b45b2d9671e8b9d06eb9ad46"
+        },
+        "log": {
+          "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-provider.log",
+          "sha256": "7c5f9ed4838e734a0a73f66b9126d396fef01e3ed08972375f0ef2e153091bfe"
+        }
+      },
+      {
+        "scope": "executor",
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "processes": {
+          "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-executor-processes.json",
+          "sha256": "533ac1d9dbf1f71eeae7a50677331700f88ecf8a09525e7ee1d3ba37475005a5"
+        },
+        "log": {
+          "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        }
+      },
+      {
+        "scope": "green-rest",
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "processes": {
+          "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-green-rest-processes.json",
+          "sha256": "efff0e4b740766b0730d7fbbdeddb07d20481bb80afbc0b581b07a181b8d846b"
+        },
+        "log": {
+          "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-green-rest.log",
+          "sha256": "9ff1c8ea2e0d8d6d525f6b687a0ecff78a08c4a023f7194249145e2d9361a92e"
+        }
+      },
+      {
+        "scope": "attached-rest",
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "processes": {
+          "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-attached-rest-processes.json",
+          "sha256": "ae571bd49c6cfbb2e483ab6909be29a419d46a7c033916ed60c00da7550ee147"
+        },
+        "log": {
+          "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-attached-rest.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        }
+      }
+    ],
+    "inputs": [
+      {
+        "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-prebuild.json.gz",
+        "sha256": "84459a324b9608bb272a05800bd9f318d9de28fd8d647b513997df9199fd8e62"
+      },
+      {
+        "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-before.json.gz",
+        "sha256": "2a36a7c6ec2d6559f72c574010f63042b6289e1f65f4eb7b5e96ec21f30cc14b"
+      },
+      {
+        "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-after.json.gz",
+        "sha256": "2a36a7c6ec2d6559f72c574010f63042b6289e1f65f4eb7b5e96ec21f30cc14b"
+      },
+      {
+        "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-input-comparison.json",
+        "sha256": "90133ac4dea7e53187e25a1c42f128ba0d8733e28b5d8c6c75b1909f8c112b5f"
+      },
+      {
+        "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-long-line-ctest-inventory.json",
+        "sha256": "37cb4236b24bddc63a19d307b1de1c4965722cbab878dab111f40f04ecb1fa29"
+      }
+    ]
+  },
+  "priorBinaryRegression": {
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T01:30:58.3702991Z"
+    },
+    "sha256": "9e12c19f93b19bb216d2acebcce25790b32af4069e53986c5de86fbb9b8482bc",
+    "reason": "Existing binary reached the multiline read fixture without the page marker.",
+    "inputComparison": {
+      "unchanged": true,
+      "filesBefore": 36940,
+      "filesAfter": 36940,
+      "differences": []
+    },
+    "log": {
+      "path": ".agentflow/cantor-native-read-pages-1796175000722-baseline-regression-red-rest.log",
+      "sha256": "4b4159dee23bf580771389fdd29cea2369def525dea75154ab5a5cc0c6406bc5"
+    }
+  },
+  "firstCandidate": {
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T01:35:30.0662831Z"
+    },
+    "reason": "The multiline page and continuation passed. The long-line fixture exposed that the generic excerpt growth guard skipped a needed page. The final candidate handles oversized lines with a forward cursor.",
+    "log": {
+      "path": ".agentflow/cantor-native-read-pages-1796175000722-verified-green-rest.log",
+      "sha256": "5ee2199b5d8541cba56ea67f9edaf6c3e3e18d756daaf9a7e2484467baad1ad3"
+    },
+    "inputComparison": {
+      "unchanged": true,
+      "filesBefore": 36940,
+      "filesAfter": 36940,
+      "differences": []
+    }
+  }
+}

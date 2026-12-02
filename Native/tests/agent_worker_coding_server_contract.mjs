@@ -126,6 +126,24 @@ const windowCases=new Map([
  [windowOrdinaryPrompt,{model:'coding-server-fixture',calls:windowInspectionCalls,wire:[],raw:[]}],
  [windowSmallPrompt,{model:smallWindowModel,calls:[...windowInspectionCalls,windowEditCall],wire:[],raw:[]}]
 ]);
+const firstPagePath=windowDirectory+'/paged-read.h';
+const firstPageLines=Array.from({length:72},(_,index)=>
+ `// line ${String(index+1).padStart(3,'0')} 雪 😀 C:\\fixture\\sample "${'x'.repeat(24)}"\r\n`);
+const firstPageSource=firstPageLines.join('');
+const firstPageOrdinaryPrompt='Read the full paging fixture with the ordinary model.';
+const firstPageSmallPrompt='Read the beginning of the paging fixture and inspect its next reported page.';
+const firstPageFinal='Finished inspecting the requested source.';
+const firstPageCall=['page-read-start','read_file',{path:firstPagePath}];
+const oversizedPagePath=windowDirectory+'/oversized-first-line.h';
+const oversizedFirstLine='雪😀\\ '.repeat(180);
+const oversizedPageSource=oversizedFirstLine+'\r\n// next line 雪\r\n';
+const oversizedPagePrompt='Read the first page of the source with one oversized first line.';
+const oversizedPageCall=['page-read-oversized-line','read_file',{path:oversizedPagePath}];
+const firstPageCases=new Map([
+ [firstPageOrdinaryPrompt,{model:'coding-server-fixture',calls:[firstPageCall],wire:[]}],
+ [firstPageSmallPrompt,{model:smallWindowModel,calls:[firstPageCall],wire:[]}],
+ [oversizedPagePrompt,{model:smallWindowModel,calls:[oversizedPageCall],wire:[],oversized:true}]
+]);
 
 const missingPathPrompt='Use the directory contents to recover from an unavailable file and report the observed readme.';
 const missingPathCalls=[
@@ -247,7 +265,74 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   assert.equal(request.headers.authorization,'Bearer '+key);assert(!input.includes(key));assert(!input.includes(privateMarker));const body=JSON.parse(input);assert.equal(body.stream,true);assert.match(body.messages[0].content,/CODING_SERVER_GUIDANCE/);assert.match(body.messages[0].content,/Do not repeat an identical diagnostic command/);
  const compactUserPrompts=body.messages.filter(message=>message.role==='user').map(message=>message.content);
   const windowCase=windowCases.get(compactUserPrompts.at(-1));
-  assert.equal(body.model,windowCase?.model??'coding-server-fixture');
+  const firstPageCase=firstPageCases.get(compactUserPrompts.at(-1));
+  assert.equal(body.model,windowCase?.model??firstPageCase?.model??'coding-server-fixture');
+  if(firstPageCase){
+   const {calls,oversized}=firstPageCase,small=body.model===smallWindowModel;
+   const lastPhase=small&&!oversized?4:2;
+   const phase=firstPageCase.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=lastPhase);
+   const results=body.messages.filter(message=>message.role==='tool');
+   assert.deepEqual(results.map(({tool_call_id})=>tool_call_id),calls.map(([id])=>id).slice(0,phase-1));
+   if(phase===2){
+    const first=JSON.parse(results[0].content);
+    assert.equal(first.path,calls[0][2].path);
+    if(oversized){
+     assert.equal(first.model_read_page,true);
+     assert.equal(first.offset,1);
+     assert.equal(first.lines_read,1);
+     assert.equal(first.has_more,true);
+     assert.equal(first.truncated,true);
+     assert.deepEqual(first.truncated_lines,[1]);
+     assert.equal(first.next_offset,2);
+     assert(first.content.length>0&&first.content.length<oversizedFirstLine.length);
+     assert(oversizedFirstLine.startsWith(first.content));
+     assert.equal(Buffer.from(first.content).toString('utf8'),first.content);
+     assert(Buffer.byteLength(JSON.stringify(results[0].content))-2<=768);
+    }else if(small){
+     assert.equal(first.model_read_page,true);
+     assert.equal(first.offset,1);
+     assert(Number.isSafeInteger(first.lines_read)&&first.lines_read>0);
+     assert.equal(first.content,firstPageLines.slice(0,first.lines_read).join(''));
+     assert.equal(first.has_more,true);
+     assert.equal(first.truncated,true);
+     assert.equal(first.next_offset,first.lines_read+1);
+     assert(first.next_offset+3<=firstPageLines.length);
+     const source=JSON.parse(firstPageCases.get(firstPageOrdinaryPrompt).original);
+     for(const field of ['workspace_id','folder_id','workspace_revision'])assert.equal(first[field],source[field]);
+     assert(!Object.hasOwn(first,'original_observation_sha256'));
+     assert(Buffer.byteLength(JSON.stringify(results[0].content))-2<=768);
+     firstPageCase.nextOffset=first.next_offset;
+     calls.push(['page-edit-unseen','edit_file',{path:firstPagePath,
+      observed_lines:{start:first.next_offset,end:first.next_offset},new_text:'// An unseen line must stay unchanged.\r\n'}]);
+    }else{
+     assert.equal(first.content,firstPageSource);
+     assert(!Object.hasOwn(first,'model_read_page')&&!Object.hasOwn(first,'next_offset'));
+     firstPageCase.original=results[0].content;
+    }
+   }
+   if(phase===3){
+    assert.deepEqual(JSON.parse(results[1].content),readRequired);
+    firstPageCase.rejected=results[1].content;
+    calls.push(['page-read-next','read_file',{path:firstPagePath,offset:firstPageCase.nextOffset,limit:3}]);
+   }
+   if(phase===4){
+    const next=JSON.parse(results[2].content),offset=firstPageCase.nextOffset;
+    assert.equal(next.path,firstPagePath);
+    assert.equal(next.offset,offset);
+    assert.equal(next.lines_read,3);
+    assert.equal(next.content,firstPageLines.slice(offset-1,offset+2).join(''));
+    assert.equal(next.next_offset,offset+3);
+    assert(!Object.hasOwn(next,'model_read_page'),'An already small native page must stay exact');
+    firstPageCase.next=results[2].content;
+   }
+   if(phase===lastPhase)send(response,'page-read-final',body.model,{role:'assistant',content:firstPageFinal},'stop');
+   else{
+    const [id,name,args]=calls[phase-1];
+    send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+   }
+   return;
+  }
   if(windowCase){
    const {calls,raw}=windowCase,small=body.model===smallWindowModel;
    const phase=windowCase.wire.push(createHash('sha256').update(wire).digest('hex'));
@@ -906,8 +991,8 @@ const stopCodingServer=async()=>{
   child.kill();
  });
 };
-const completeReadOnlyRun=async (client,session,prompt)=>{
- const run=await client.run(session.id,prompt,'coding-server-fixture');
+const completeReadOnlyRun=async (client,session,prompt,model='coding-server-fixture')=>{
+ const run=await client.run(session.id,prompt,model);
  let state;
  const deadline=Date.now()+15000;
  while(Date.now()<deadline){
@@ -1668,6 +1753,62 @@ try{
   assert.equal(await readFile(join(workspace,windowTargetPath),'utf8'),afterHeader);
   assert.equal(await readFile(join(workspace,windowContextPath),'utf8'),windowContext);
   console.log('Small-window Chat REST shortened older active inspections, kept the latest complete read editable, and preserved exact durable native history.');
+
+  await writeFile(join(workspace,firstPagePath),firstPageSource);
+  const pageOrdinarySession=await managedClient.createSession('Ordinary native first read');
+  const pageOrdinaryEvents=await completeReadOnlyRun(managedClient,pageOrdinarySession,firstPageOrdinaryPrompt);
+  const ordinaryFirstPage=firstPageCases.get(firstPageOrdinaryPrompt);
+  assert.equal(ordinaryFirstPage.wire.length,2);
+  assert(!pageOrdinaryEvents.some(event=>event.kind==='agent.read_history_excerpted'));
+  const ordinaryPageHistory=await managedClient.history(pageOrdinarySession.id);
+  assert.equal(ordinaryPageHistory[2].data.content,ordinaryFirstPage.original);
+
+  const pageSmallSession=await managedClient.createSession('Small-window native first page and explicit continuation');
+  const pageEvents=await completeReadOnlyRun(managedClient,pageSmallSession,firstPageSmallPrompt,smallWindowModel);
+  const paged=firstPageCases.get(firstPageSmallPrompt);
+  assert.equal(paged.wire.length,4);
+  assert.deepEqual(pageEvents.filter(event=>event.kind==='worker.model.dispatching').map(event=>event.data.request_binding),paged.wire);
+  assert(pageEvents.some(event=>event.kind==='agent.read_history_excerpted'&&event.data.projection_binding===paged.wire[1]));
+  assert.deepEqual(pageEvents.filter(event=>event.kind==='worker.read.dispatching').map(event=>event.data.call_id),
+   ['page-read-start','page-read-next']);
+  const digest=text=>createHash('sha256').update(text).digest('hex');
+  assert.deepEqual(pageEvents.filter(event=>event.kind==='worker.read.returned').map(({data})=>
+   [data.call_id,data.success,data.output_binding]),[
+   ['page-read-start',true,digest(ordinaryFirstPage.original)],['page-read-next',true,digest(paged.next)]
+  ]);
+  assert.deepEqual(pageEvents.filter(event=>event.kind==='worker.file.returned').map(({data})=>
+   [data.call_id,data.success,data.output_binding]),[['page-edit-unseen',false,digest(paged.rejected)]]);
+  assert(!pageEvents.some(event=>event.kind.endsWith('.effect_claimed')));
+  const pagedHistory=await managedClient.history(pageSmallSession.id);
+  assert.deepEqual(pagedHistory.map(message=>message.role),['user','assistant','tool','assistant','tool','assistant','tool','assistant']);
+  const pageOriginals=[ordinaryFirstPage.original,paged.rejected,paged.next];
+  for(const [index,[id,name,args]] of paged.calls.entries()){
+   assert.deepEqual(pagedHistory[1+2*index].data.tool_calls.map(item=>[item.id,item.name,item.arguments]),[[id,name,JSON.stringify(args)]]);
+   assert.equal(pagedHistory[2+2*index].data.tool_call_id,id);
+   assert.equal(pagedHistory[2+2*index].data.content,pageOriginals[index]);
+  }
+  assert.equal(pagedHistory.at(-1).data.content,firstPageFinal);
+  assert.equal(await readFile(join(workspace,firstPagePath),'utf8'),firstPageSource);
+  console.log('Small-window Chat REST delivered a bounded UTF-8 first page and exact next lines with unchanged source and saved receipts.');
+
+  await writeFile(join(workspace,oversizedPagePath),oversizedPageSource);
+  const oversizedPageSession=await managedClient.createSession('Small-window oversized native first line');
+  const oversizedPageEvents=await completeReadOnlyRun(managedClient,oversizedPageSession,oversizedPagePrompt,smallWindowModel);
+  const oversizedWire=firstPageCases.get(oversizedPagePrompt).wire;
+  assert.equal(oversizedWire.length,2);
+  assert(oversizedPageEvents.some(event=>event.kind==='agent.read_history_excerpted'&&event.data.projection_binding===oversizedWire[1]));
+  const oversizedHistory=await managedClient.history(oversizedPageSession.id);
+  assert.deepEqual(oversizedHistory.map(message=>message.role),['user','assistant','tool','assistant']);
+  const {content:oversizedRaw,tool_call_id:oversizedId}=oversizedHistory[2].data;
+  assert.equal(oversizedId,oversizedPageCall[0]);
+  const fullOversizedRead=JSON.parse(oversizedRaw);
+  assert.equal(fullOversizedRead.path,oversizedPagePath);
+  assert.equal(fullOversizedRead.content,oversizedPageSource);
+  assert(!Object.hasOwn(fullOversizedRead,'model_read_page')&&!Object.hasOwn(fullOversizedRead,'truncated_lines'));
+  assert.deepEqual(oversizedPageEvents.filter(event=>event.kind==='worker.read.returned').map(({data})=>
+   [data.call_id,data.success,data.output_binding]),[[oversizedId,true,digest(oversizedRaw)]]);
+  assert.equal(await readFile(join(workspace,oversizedPagePath),'utf8'),oversizedPageSource);
+  console.log('Small-window Chat REST marked an oversized first line and exposed the next line cursor with the complete original saved.');
 
 }finally{
   await stopCodingServer();

@@ -14,6 +14,7 @@ struct RepeatedFileReadProjection {
 struct SmallChatInspectionScope {
     std::string_view workspace_id;
     std::int64_t workspace_revision;
+    std::string_view native_read_primary_folder;
 };
 // Project inspection and process observations for the model without changing
 // stored results. Remap protected provider-message positions when supplied.
