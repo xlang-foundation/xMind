@@ -691,20 +691,16 @@ bool utf8_process_capture(const Json& stream){
     return stream.contains("encoding")&&stream["encoding"]=="utf-8"&&stream.contains("data")&&stream["data"].is_string()&&
         !stream.contains("historical_excerpt");
 }
-struct CompactProcessReceipt {
-    std::string json;
-    std::size_t escaped_stream_bytes;
-};
+constexpr std::size_t small_process_receipt_wire_bytes=768;
 
-std::optional<CompactProcessReceipt> small_chat_process_receipt(const Json& value,std::size_t stream_allowance){
-    constexpr std::size_t max_wire_bytes=768;
-    // Do not remove unknown receipt fields. The only removed identity and
-    // artifact fields are independently checked against the exact retained data.
+bool complete_native_process_receipt(const Json& value){
+    // Only the exact successful native shape may omit duplicate identities
+    // and capture metadata. The operation journal keeps the complete result.
     if(value.size()!=13||value["exit_code"]!=0||
        !value.contains("elapsed_ms")||!value["elapsed_ms"].is_number_unsigned()||
        !value.contains("pid")||!value["pid"].is_number_unsigned()||
        !value.contains("independently_verified")||!value["independently_verified"].is_boolean()||
-       !value.contains("truncated")||value["truncated"]!=false)return {};
+       !value.contains("truncated")||value["truncated"]!=false)return false;
     const auto& stdout_capture=value["stdout"];
     const auto& stderr_capture=value["stderr"];
     const auto complete_capture=[](const Json& capture){
@@ -714,24 +710,45 @@ std::optional<CompactProcessReceipt> small_chat_process_receipt(const Json& valu
         const auto bytes=capture["data"].get_ref<const std::string&>().size();
         return capture["byte_count"]==bytes&&capture["retained_bytes"]==bytes;
     };
-    if(!complete_capture(stdout_capture)||!complete_capture(stderr_capture))return {};
+    if(!complete_capture(stdout_capture)||!complete_capture(stderr_capture))return false;
     const auto& artifact=value["output_artifact"];
-    if(artifact.size()!=4||!artifact.contains("state")||artifact["state"]!="complete"||
-       !artifact.contains("stdout_bytes")||artifact["stdout_bytes"]!=stdout_capture["byte_count"]||
-       !artifact.contains("stderr_bytes")||artifact["stderr_bytes"]!=stderr_capture["byte_count"])return {};
+    return artifact.size()==4&&artifact.contains("state")&&artifact["state"]=="complete"&&
+        artifact.contains("stdout_bytes")&&artifact["stdout_bytes"]==stdout_capture["byte_count"]&&
+        artifact.contains("stderr_bytes")&&artifact["stderr_bytes"]==stderr_capture["byte_count"];
+}
 
-    const auto stream_bytes=wire_json_text_bytes(stdout_capture["data"].get_ref<const std::string&>())+
-        wire_json_text_bytes(stderr_capture["data"].get_ref<const std::string&>());
-    if(stream_bytes>stream_allowance)return {};
+std::string compact_process_receipt(const Json& value,bool excerpted){
     const auto compact_stream=[](const Json& stream){
-        return Json{{"data",stream["data"]},{"byte_count",stream["byte_count"]}};
+        Json result={{"data",stream["data"]},{"byte_count",stream["byte_count"]}};
+        if(stream.contains("historical_excerpt")){
+            result["tail_data"]=stream["tail_data"];
+            result["historical_excerpt"]=true;
+            result["retained_bytes"]=stream["data"].get_ref<const std::string&>().size()+
+                stream["tail_data"].get_ref<const std::string&>().size();
+            result["omitted_data_bytes"]=stream["omitted_data_bytes"];
+        }
+        return result;
     };
     Json receipt={{"model_process_receipt",true},{"operation_id",value["operation_id"]},
         {"profile_id",value["profile_id"]},{"exit_code",value["exit_code"]},{"termination",value["termination"]},
         {"process_tree_retired",value["process_tree_retired"]},{"independently_verified",value["independently_verified"]},
-        {"truncated",value["truncated"]},{"stdout",compact_stream(stdout_capture)},{"stderr",compact_stream(stderr_capture)}};
-    auto encoded=receipt.dump();
-    if(encoded_text_bytes(encoded)>max_wire_bytes)return {};
+        {"truncated",value["truncated"]},{"stdout",compact_stream(value["stdout"])},
+        {"stderr",compact_stream(value["stderr"])}};
+    if(excerpted)receipt["historical_process_excerpt"]=true;
+    return receipt.dump();
+}
+
+struct CompactProcessReceipt {
+    std::string json;
+    std::size_t escaped_stream_bytes;
+};
+
+std::optional<CompactProcessReceipt> small_chat_process_receipt(const Json& value,std::size_t stream_allowance){
+    const auto stream_bytes=wire_json_text_bytes(value["stdout"]["data"].get_ref<const std::string&>())+
+        wire_json_text_bytes(value["stderr"]["data"].get_ref<const std::string&>());
+    if(stream_bytes>stream_allowance)return {};
+    auto encoded=compact_process_receipt(value,false);
+    if(encoded_text_bytes(encoded)>small_process_receipt_wire_bytes)return {};
     return CompactProcessReceipt{std::move(encoded),stream_bytes};
 }
 
@@ -873,10 +890,11 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
                !message.refusal.empty()||!message.tool_calls.empty()||!assistant.refusal.empty()||assistant.provider_items_json!="[]"||
                !matches_native_foreground_process(Json::parse(call->arguments_json,nullptr,false),value)||
                !utf8_process_capture(value["stdout"])||!utf8_process_capture(value["stderr"])))continue;
-            const bool compact_native_receipt=small_chat&&small_chat->native_process_offered&&index>latest_user&&
+            const bool compact_native_receipt=small_chat&&small_chat->native_process_offered&&
                 name=="run_process"&&assistant_index+1==index&&!protected_message(index)&&!protected_message(assistant_index)&&
                 plain_tool_pair(assistant,message,"run_process")==call&&
-                matches_native_foreground_process(Json::parse(call->arguments_json,nullptr,false),value);
+                matches_native_foreground_process(Json::parse(call->arguments_json,nullptr,false),value)&&
+                complete_native_process_receipt(value);
             processes.push_back({index,std::move(value),compact_native_receipt});
             continue;
         }
@@ -984,7 +1002,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         auto& message=request.messages[entry->index];
         auto& value=entry->value;
         auto& remaining=entry->index<latest_user?prior_process_remaining:current_process_remaining;
-        if(entry->compact_native_receipt){
+        if(entry->compact_native_receipt&&entry->index>latest_user){
             // Try a complete receipt before truncating output to the ordinary
             // stream allowance. Preserve exact output if the whole result fits.
             if(auto receipt=small_chat_process_receipt(value,std::min(remaining,complete_native_stream_bytes));
@@ -1010,6 +1028,12 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         }
         value["historical_process_excerpt"]=true;
         auto projected=value.dump();
+        if(compact_history&&entry->compact_native_receipt){
+            auto receipt=compact_process_receipt(value,true);
+            const auto receipt_bytes=encoded_text_bytes(receipt);
+            if(receipt_bytes<=small_process_receipt_wire_bytes&&receipt_bytes<encoded_text_bytes(projected))
+                projected=std::move(receipt);
+        }
         if(compact_history&&encoded_text_bytes(projected)>=encoded_text_bytes(message.content)){
             remaining-=std::min(remaining,original_cost);
             continue;
