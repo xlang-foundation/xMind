@@ -1,0 +1,196 @@
+{
+  "date": "2026-12-01",
+  "parent": "ece9211a91ab8aa47fa86d3b8d1714454d19b2d4",
+  "scope": {
+    "modelHistory": "Configured small Chat route, active turn, native foreground owner",
+    "rule": "Two adjacent plain unprotected native run_process pairs, distinct call IDs, exact stock no-dispatch response, arguments differ only by the leading redundant option, and a matching successful settled process result.",
+    "effect": "Only the rejected pair is removed from the model request. A short note states that only the matching corrections ran. Both durable pairs, native result, approval and output artifact are exact.",
+    "control": "An otherwise successful correction in a different working directory keeps both pairs in the model request."
+  },
+  "previousLive": {
+    "operationId": "4712c5ca2538871bf8565da2ad8a65cb",
+    "rejectedResultBytes": 221,
+    "rejectedResultSha256": "74624692bd7ed0ad7949c67dee123faae6a5cfee7e1e2c80db7a27459af43b67",
+    "lastAcceptedInputTokens": 2970,
+    "inputCap": 3072,
+    "receipt": {
+      "path": "doc/evidence/cantorserve-live-bottle-song-native-read-pages-20261201.json",
+      "sha256": "1c12f846a153c3ab2893167dd031fa055546a9a773fb1d04f340de37c2cc8384"
+    }
+  },
+  "validation": {
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T02:12:59.1079435Z"
+    },
+    "binarySha256": "79a5e0dee1846af7925c644e7509a1a3e1ea5a062407e0625f1537975f576333",
+    "frozenBuild": {
+      "unchanged": true,
+      "filesBefore": 36946,
+      "filesAfter": 36946,
+      "differences": []
+    },
+    "frozenTests": {
+      "unchanged": true,
+      "filesBefore": 36946,
+      "filesAfter": 36946,
+      "differences": []
+    },
+    "inventory": [
+      "native_agent_worker_model_deadline_contract",
+      "native_provider_yaml_config_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract"
+    ],
+    "checks": [
+      {
+        "scope": "build",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 101,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-build-processes.json",
+          "sha256": "e75ff0e5e97df58c69513f02840d54b6b92fea952aad13d781ac911937b0074c"
+        },
+        "log": {
+          "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-build.log",
+          "sha256": "2b3c6f3c958f5238dbaef093fc6ab3ecd07c8c64b4e5f909161675e1031b7043"
+        }
+      },
+      {
+        "scope": "ctest",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-ctest-processes.json",
+          "sha256": "cbd981196ffed060284886f916a7270b159c106ac4ac0442c50addfaac482ddd"
+        },
+        "log": {
+          "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-ctest.log",
+          "sha256": "8e71c31d02afa0bbe3c88972466faf9dd347f93472d657a50b48ae5188676840"
+        }
+      },
+      {
+        "scope": "provider",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-provider-processes.json",
+          "sha256": "3fa5051dcdfe3f5c874c1f5386c14f020ca6c7d956192e583ef5a5bab290b441"
+        },
+        "log": {
+          "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-provider.log",
+          "sha256": "7c5f9ed4838e734a0a73f66b9126d396fef01e3ed08972375f0ef2e153091bfe"
+        }
+      },
+      {
+        "scope": "executor",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 0,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-executor-processes.json",
+          "sha256": "8392d37ad1b301500bf72bcfb93814770e13fa23e742da49d5419d390fc6dbef"
+        },
+        "log": {
+          "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        }
+      },
+      {
+        "scope": "green-rest",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 67,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-green-rest-processes.json",
+          "sha256": "e807bfe8eb63f7d46a2dff25149b383be1321c3d8daae684e4a774c164352c6d"
+        },
+        "log": {
+          "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-green-rest.log",
+          "sha256": "7186338bfffb8547e3f857d6f4d5c85668b3da2868656c0f82591e1e180253da"
+        }
+      },
+      {
+        "scope": "attached-rest",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-attached-rest-processes.json",
+          "sha256": "c42133c9ba74d24b13906b06760b812d4f5952bfddb846ab6dbdf70de15df54e"
+        },
+        "log": {
+          "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-attached-rest.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        }
+      }
+    ],
+    "scopes": [
+      "native deadline",
+      "provider YAML",
+      "worker model RPC clock scope",
+      "coding REST",
+      "attached-scope REST"
+    ],
+    "inputs": [
+      {
+        "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-prebuild.json.gz",
+        "sha256": "a87592448df3238115a953762fff8b509720070a6c835579d43b63106897e7ee"
+      },
+      {
+        "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-before.json.gz",
+        "sha256": "9723891b7e39fe3dbafc0d282ec961338799ba9f6ea504b496c57873a203676d"
+      },
+      {
+        "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-after.json.gz",
+        "sha256": "9723891b7e39fe3dbafc0d282ec961338799ba9f6ea504b496c57873a203676d"
+      },
+      {
+        "path": ".agentflow/cantor-corrected-process-history-1796177427241-verified-ctest-inventory.json",
+        "sha256": "37cb4236b24bddc63a19d307b1de1c4965722cbab878dab111f40f04ecb1fa29"
+      }
+    ]
+  },
+  "red": {
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T02:11:09.0516432Z"
+    },
+    "binarySha256": "33e37d3d069514703bb5085a3b80bffc579408ab102c794e2ba8be7e5481183d",
+    "unchangedInputs": {
+      "unchanged": true,
+      "filesBefore": 36946,
+      "filesAfter": 36946,
+      "differences": []
+    },
+    "reason": "The previous binary retained both tool pairs in the post-correction wire request.",
+    "log": {
+      "path": ".agentflow/cantor-corrected-process-history-1796177427241-baseline-regression-red-rest.log",
+      "sha256": "6f36ee839fff19b3bde8d958a4f28b6cc79904af2635061850c638ff5ee76167"
+    }
+  }
+}

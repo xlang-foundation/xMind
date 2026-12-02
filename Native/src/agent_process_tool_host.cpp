@@ -66,7 +66,7 @@ public:
                 const auto& profile_id=profile->get_ref<const std::string&>();
                 const auto binding=std::find_if(profiles.begin(),profiles.end(),[&](const auto& candidate){return candidate.id==profile_id;});
                 if(binding!=profiles.end()&&detail::repeats_powershell_command_option(*binding,arguments->front().get_ref<const std::string&>()))
-                    return {false,R"({"error":{"code":"process_redundant_command_option","message":"No command was dispatched. This PowerShell profile supplies -Command. Pass the script as arguments[0], without a leading -Command or -c.","argument_index":0}})"};
+                    return {false,detail::process_redundant_command_option_json};
             }
             if(owner_.before_effect)guidance.before_effect=[check=owner_.before_effect,call](const std::string& operation,std::stop_token token){check(call,operation,token);};
             const auto command_key=context_digest(Json{{"folder_id",call.folder_id},{"arguments",args}}.dump());

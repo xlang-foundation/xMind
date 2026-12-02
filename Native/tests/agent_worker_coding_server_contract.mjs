@@ -209,6 +209,11 @@ const powerShellRejection={error:{
 }};
 const powerShellFinal='The PowerShell fixture printed its marker.';
 let powerShellRequests=0,beforePowerShellRetry,rejectedPowerShellResult,correctedPowerShellResult;
+const supersededSwitchNote='Native process history: Redundant PowerShell command options were rejected before launch. Only the matching corrected commands ran.';
+const supersededSwitchCases=new Map([
+ ['Correct the PowerShell marker command in the same folder.',{workdir:unittestWorkdir,matched:true,wire:[]}],
+ ['Correct the PowerShell marker command in a different folder.',{workdir:windowDirectory,matched:false,wire:[]}]
+]);
 
 const terminalStdout='fixture stdout '.repeat(20).trimEnd();
 const terminalStderr='fixture stderr';
@@ -295,7 +300,45 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const firstPageCase=firstPageCases.get(compactUserPrompts.at(-1));
   const parallelCase=compactUserPrompts.at(-1)===parallelPrompt;
   const terminalCase=terminalCases.get(compactUserPrompts.at(-1));
-  assert.equal(body.model,parallelCase?smallWindowModel:(windowCase?.model??firstPageCase?.model??terminalCase?.model??'coding-server-fixture'));
+  const supersededSwitchCase=supersededSwitchCases.get(compactUserPrompts.at(-1));
+  assert.equal(body.model,parallelCase||supersededSwitchCase?smallWindowModel:(windowCase?.model??firstPageCase?.model??terminalCase?.model??'coding-server-fixture'));
+  if(supersededSwitchCase){
+   const phase=supersededSwitchCase.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=3);
+   const calls=body.messages.flatMap(message=>message.tool_calls??[]);
+   const results=body.messages.filter(message=>message.role==='tool');
+   const noteCount=body.messages.filter(message=>message.role==='system'&&message.content.includes(supersededSwitchNote)).length;
+   const [rejectedId,rejectedArgs]=powerShellCalls[0],correctedId=powerShellCalls[1][0];
+   const correctedArgs={...powerShellCalls[1][1],workdir:supersededSwitchCase.workdir};
+   if(phase===1){
+    assert.deepEqual(calls,[]);
+    assert.deepEqual(results,[]);
+    assert.equal(noteCount,0);
+    send(response,rejectedId,body.model,{role:'assistant',tool_calls:[call(0,rejectedId,'run_process',rejectedArgs)]},'tool_calls');
+   }else if(phase===2){
+    assert.deepEqual(calls.map(item=>item.id),[rejectedId]);
+    assert.deepEqual(results.map(message=>message.tool_call_id),[rejectedId]);
+    assert.equal(noteCount,0);
+    assert.deepEqual(JSON.parse(results[0].content),powerShellRejection);
+    supersededSwitchCase.rejected=results[0].content;
+    await supersededSwitchCase.beforeCorrection();
+    send(response,correctedId,body.model,{role:'assistant',tool_calls:[call(0,correctedId,'run_process',correctedArgs)]},'tool_calls');
+   }else{
+    const expected=supersededSwitchCase.matched?[correctedId]:[rejectedId,correctedId];
+    assert.deepEqual(calls.map(item=>item.id),expected);
+    assert.deepEqual(results.map(message=>message.tool_call_id),expected);
+    assert.equal(noteCount,supersededSwitchCase.matched?1:0);
+    if(!supersededSwitchCase.matched)assert.equal(results[0].content,supersededSwitchCase.rejected);
+    assert.deepEqual(JSON.parse(calls.at(-1).function.arguments),correctedArgs);
+    const executed=JSON.parse(results.at(-1).content);
+    assert.equal(executed.model_process_receipt,true);
+    assert.equal(executed.exit_code,0);
+    assert.equal(executed.stdout.data,powerShellMarker);
+    supersededSwitchCase.operationId=executed.operation_id;
+    send(response,'superseded-switch-final',body.model,{role:'assistant',content:powerShellFinal},'stop');
+   }
+   return;
+  }
   if(terminalCase){
    const phase=terminalCase.wire.push(createHash('sha256').update(wire).digest('hex'));
    assert(phase<=2);
@@ -1997,6 +2040,45 @@ try{
   assert.deepEqual((await readdir(unittestPath)).sort(),Object.keys(unittestFiles).sort());
   for(const [name,contents] of Object.entries(unittestFiles))assert.equal(await readFile(join(unittestPath,name),'utf8'),contents);
   console.log('Trusted small-window Chat REST retained exact process status and output in a shorter model receipt while durable artifacts stayed complete.');
+
+  for(const [prompt,scenario] of supersededSwitchCases){
+   const session=await managedClient.createSession(prompt);
+   scenario.beforeCorrection=async()=>{
+    const runs=await managedClient.runs(session.id);
+    assert.equal(runs.length,1);
+    assert.deepEqual(await managedClient.operations(runs[0].id,session.id),[]);
+    assert.deepEqual((await managedClient.sessionPermissions(session.id)).requests,[]);
+   };
+   const turn=await completeApprovedTurn(session,prompt,'run_process',plan=>{
+    assert.equal(scenario.wire.length,2);
+    assert.equal(plan.profile_id,powerShellProfile);
+    assert.equal(plan.workdir,scenario.workdir);
+    assert.deepEqual(plan.arguments,[...powerShellPrefix,powerShellScript]);
+   },smallWindowModel);
+   assert.equal(scenario.wire.length,3);
+   assert.equal(scenario.operationId,turn.operation.id);
+   assert.deepEqual(turn.events.filter(event=>event.kind==='worker.model.dispatching').map(event=>event.data.request_binding),scenario.wire);
+   assert.deepEqual(turn.events.filter(event=>event.kind==='agent.read_history_excerpted').map(event=>event.data.projection_binding),[scenario.wire[2]]);
+   assert.deepEqual(turn.events.filter(event=>event.kind==='worker.process.effect_claimed').map(({data})=>
+    [data.call_id,data.operation_id]),[[powerShellCalls[1][0],turn.operation.id]]);
+   const raw=turn.operation.result_json;
+   assert.deepEqual(turn.events.filter(event=>event.kind==='worker.process.returned').map(({data})=>
+    [data.call_id,data.success,data.output_binding]),[
+    [powerShellCalls[0][0],false,digest(scenario.rejected)],[powerShellCalls[1][0],true,digest(raw)]
+   ]);
+   const history=await managedClient.history(session.id);
+   assert.deepEqual(history.map(message=>message.role),['user','assistant','tool','assistant','tool','assistant']);
+   assert.equal(history[2].data.content,scenario.rejected);
+   assert.equal(history[4].data.content,raw);
+   assert.equal(history[5].data.content,powerShellFinal);
+   for(const [index,[id,args]] of powerShellCalls.entries()){
+    const actual=index===0?args:{...args,workdir:scenario.workdir};
+    assert.deepEqual(history[1+index*2].data.tool_calls.map(item=>[item.id,item.name,item.arguments]),
+     [[id,'run_process',JSON.stringify(actual)]]);
+    assert.equal(history[2+index*2].data.tool_call_id,id);
+   }
+  }
+  console.log('Small-window Chat REST omitted only an exactly superseded rejection and kept original process history and approval receipts.');
 
 }finally{
   await stopCodingServer();

@@ -472,6 +472,44 @@ bool matches_native_foreground_process(const Json& arguments,const Json& result)
         result["output_artifact"].contains("operation_id")&&result["output_artifact"]["operation_id"]==result["operation_id"]&&
         result.contains("stdout")&&result["stdout"].is_object()&&result.contains("stderr")&&result["stderr"].is_object();
 }
+bool reference_corrected_powershell_commands(ModelRequest& request,std::size_t latest_user,
+                                             std::vector<std::size_t>* protected_indices){
+    auto& messages=request.messages;
+    if(latest_user>=messages.size()||messages[latest_user].role!=MessageRole::user)return false;
+    std::vector<bool> omitted(messages.size(),false);
+    bool changed=false;
+    for(auto index=latest_user+1;index+3<messages.size();++index){
+        if(messages[index+1].content!=detail::process_redundant_command_option_json)continue;
+        const auto* rejected=plain_tool_pair(messages[index],messages[index+1],"run_process");
+        const auto* corrected=plain_tool_pair(messages[index+2],messages[index+3],"run_process");
+        if(!rejected||!corrected||rejected->id==corrected->id)continue;
+        if(protected_indices&&std::any_of(protected_indices->begin(),protected_indices->end(),
+            [index](std::size_t position){return position>=index&&position-index<4;}))continue;
+        try{
+            auto original=parse(rejected->arguments_json,65536);
+            if(!original.is_object()||!original.contains("arguments"))continue;
+            auto& arguments=original["arguments"];
+            if(!arguments.is_array()||arguments.size()<2||!arguments.front().is_string())continue;
+            // The exact native rejection above proves the first value was a
+            // redundant option for the captured PowerShell profile.
+            arguments.erase(arguments.begin());
+            const auto retry=parse(corrected->arguments_json,65536);
+            if(original.dump()!=retry.dump())continue;
+            const auto result=Json::parse(messages[index+3].content,nullptr,false);
+            if(!matches_native_foreground_process(retry,result)||result["exit_code"]!=0)continue;
+        }catch(const ModelProtocolError&){continue;}
+         catch(const Json::exception&){continue;}
+
+        omitted[index]=omitted[index+1]=true;
+        changed=true;
+        index+=3;
+    }
+    if(!changed)return false;
+    return reference_history_groups(request,omitted,
+        "Native process history: Redundant PowerShell command options were rejected before launch. Only the matching corrected commands ran.",
+        protected_indices);
+}
+
 bool utf8_process_capture(const Json& stream){
     return stream.contains("encoding")&&stream["encoding"]=="utf-8"&&stream.contains("data")&&stream["data"].is_string()&&
         !stream.contains("historical_excerpt");
@@ -572,7 +610,9 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     if(repeated_reads)*repeated_reads={};
     if(request.canonical_window)return false;
     std::size_t latest_user=0;for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
-    bool changed=reference_previous_inspections(request,latest_user,protected_indices,compact_history?1024:32*1024);
+    bool changed=small_chat&&small_chat->native_process_offered&&
+        reference_corrected_powershell_commands(request,latest_user,protected_indices);
+    changed|=reference_previous_inspections(request,latest_user,protected_indices,compact_history?1024:32*1024);
     if(changed)for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     if(reference_repeated_denied_commands(request,latest_user,protected_indices)){
         changed=true;
