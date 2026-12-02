@@ -298,9 +298,10 @@ struct ModelReadPage {
     std::size_t escaped_content_bytes;
 };
 
+constexpr std::size_t small_read_page_wire_bytes=768;
 std::optional<ModelReadPage> native_small_read_page(const Json& result,const ModelToolCall& call,
-        std::string_view primary_folder,std::size_t content_allowance){
-    constexpr std::size_t page_wire_limit=768;
+        std::string_view primary_folder,std::size_t content_allowance,
+        std::size_t page_wire_limit=small_read_page_wire_bytes){
     if(primary_folder.empty()||!content_allowance)return {};
     const auto args=Json::parse(call.arguments_json,nullptr,false);
     if(!args.is_object()||!args.contains("path")||!args["path"].is_string())return {};
@@ -368,6 +369,7 @@ std::optional<ModelReadPage> native_small_read_page(const Json& result,const Mod
     return try_page(prefix,1,consumed,true);
 }
 enum class ActiveInspection { ordinary, earlier, latest };
+struct ReadObservation {std::size_t index;Json value;const ModelToolCall* call;};
 std::vector<ActiveInspection> active_inspections(const ModelRequest& request,std::size_t latest_user,
         const SmallChatInspectionScope& scope,const std::vector<std::size_t>* protected_indices){
     const auto& messages=request.messages;
@@ -416,6 +418,45 @@ std::vector<ActiveInspection> active_inspections(const ModelRequest& request,std
         newest=false;
     }
     return result;
+}
+bool bound_parallel_small_reads(ModelRequest& request,const std::vector<ReadObservation>& reads,
+        const std::vector<ActiveInspection>& active,std::string_view primary_folder){
+    constexpr std::size_t inline_bytes=3*1024;
+    constexpr std::size_t projected_bytes=1536;
+    if(primary_folder.empty())return false;
+    const auto group_size=static_cast<std::size_t>(std::count(active.begin(),active.end(),ActiveInspection::latest));
+    if(group_size<2)return false;
+
+    struct Result {const ReadObservation* read;std::size_t bytes;};
+    std::vector<Result> group;
+    std::size_t original_bytes=0;
+    for(const auto& read:reads)if(active[read.index]==ActiveInspection::latest){
+        const auto bytes=encoded_text_bytes(request.messages[read.index].content);
+        group.push_back({&read,bytes});
+        original_bytes+=bytes;
+    }
+    // Only an entire closed native read group can share this allowance.
+    if(group.size()!=group_size||original_bytes<=inline_bytes)return false;
+
+    const auto initial_share=projected_bytes/group_size;
+    std::size_t remaining=projected_bytes,larger=0;
+    for(const auto& result:group){
+        if(result.bytes<=initial_share)remaining-=result.bytes;
+        else ++larger;
+    }
+    const auto page_allowance=std::min(small_read_page_wire_bytes,remaining/larger);
+    std::vector<std::pair<std::size_t,std::string>> pages;
+    for(const auto& result:group){
+        if(result.bytes<=std::max(initial_share,page_allowance))continue;
+        const auto& read=*result.read;
+        auto page=native_small_read_page(read.value,*read.call,primary_folder,page_allowance,page_allowance);
+        if(!page)return false;
+        pages.emplace_back(read.index,std::move(page->json));
+    }
+    // Stage every page before updating the request. If a route cannot fit
+    // a useful page and its metadata, use the existing per-result projection.
+    for(auto& [index,page]:pages)request.messages[index].content=std::move(page);
+    return true;
 }
 bool matches_native_foreground_process(const Json& arguments,const Json& result){
     return arguments.is_object()&&arguments.contains("profile")&&arguments["profile"].is_string()&&arguments["profile"]!=""&&
@@ -512,7 +553,6 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     std::map<std::string,PendingCall> pending;
     struct Listing {std::size_t index;Json value;const char* field;};
     std::vector<Listing> listings;
-    struct ReadObservation {std::size_t index;Json value;const ModelToolCall* call;};
     std::vector<ReadObservation> reads;
     std::vector<std::pair<std::size_t,Json>> processes;
     for(std::size_t index=0;index<request.messages.size();++index){
@@ -543,12 +583,15 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     }
     // Keep an active multi-file working set independently of older turns.
     // Exact originals stay in the repository; only the model view is bounded.
+    const bool bounded_parallel=small_chat&&bound_parallel_small_reads(request,reads,active,small_chat->native_read_primary_folder);
+    changed|=bounded_parallel;
     std::size_t previous_remaining=8*1024,current_remaining=32*1024;
     std::size_t earlier_small_read_remaining=768,latest_small_read_remaining=2048;
     bool latest_read_is_page=false;
     for(auto entry=reads.rbegin();entry!=reads.rend();++entry){
         auto& message=request.messages[entry->index];const auto& value=entry->value;
         const auto scoped=active.empty()?ActiveInspection::ordinary:active[entry->index];
+        if(bounded_parallel&&scoped==ActiveInspection::latest)continue;
         const bool tight=scoped!=ActiveInspection::ordinary;
         auto& remaining=scoped==ActiveInspection::latest?latest_small_read_remaining:
             scoped==ActiveInspection::earlier?earlier_small_read_remaining:

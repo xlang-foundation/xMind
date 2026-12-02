@@ -1,0 +1,182 @@
+{
+  "date": "2026-12-01",
+  "parent": "b54502ec5eb8fba6ede122d206284be89718fd9b",
+  "motivation": "doc/evidence/cantorserve-live-bottle-song-native-read-pages-20261201.json",
+  "behavior": {
+    "scope": "Latest closed native read_file group on a configured small Chat alias, when every read can retain an exact value or a bounded page.",
+    "inlineTriggerEscapedContentBytes": 3072,
+    "combinedEscapedToolResultContentBytes": 1536,
+    "perPageMaximumEscapedContentBytes": 768,
+    "allocation": "Reserve exact results that fit their initial equal share, divide the remaining bytes among larger siblings, and apply only a complete projection.",
+    "outOfScope": "Assistant tool call and Chat message envelope overhead are separate. Oversized or ineligible groups keep the existing per-result fallback. No provider token-fit assertion.",
+    "retainsNativeHistoryAndInputOrder": true
+  },
+  "controlledRest": {
+    "reads": [
+      "small editable starter",
+      "large tests",
+      "instructions returned last"
+    ],
+    "assertions": [
+      "both larger reads receive whole-line cursor pages",
+      "combined decoded tool content serialized for REST fits the shared budget",
+      "raw starter supports one observed-lines edit only after approval",
+      "wire binding, complete native results and exact call order are preserved"
+    ]
+  },
+  "validation": {
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T01:50:18.9525086Z"
+    },
+    "binarySha256": "ff74c17fe785986e7fc2ed0f6a23c41ff5c798f9db2f5e9c1d55c994d2d86e7e",
+    "buildFrozen": {
+      "unchanged": true,
+      "filesBefore": 36942,
+      "filesAfter": 36942,
+      "differences": []
+    },
+    "testsFrozen": {
+      "unchanged": true,
+      "filesBefore": 36942,
+      "filesAfter": 36942,
+      "differences": []
+    },
+    "discovered": [
+      "native_agent_worker_model_deadline_contract",
+      "native_provider_yaml_config_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract"
+    ],
+    "contractScopes": [
+      "native deadline",
+      "provider YAML",
+      "model RPC clock scope",
+      "coding REST",
+      "attached-scope REST"
+    ],
+    "checks": [
+      {
+        "scope": "build",
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "processes": {
+          "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-build-processes.json",
+          "sha256": "f87df021ddf5a98eef691c78dff31d9638887ddaeb7eba3879c5f416d3881f52"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-build.log",
+          "sha256": "6ce0ba23ba01c91744cb8229bcfd15fd3a3b56e4d8ca33e35930f550214c35f9"
+        }
+      },
+      {
+        "scope": "ctest",
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "processes": {
+          "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-ctest-processes.json",
+          "sha256": "31a6a1d0dde15603a9b85e647125c1856098b04df0c8fbc2e9e57ddaf1d16af5"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-ctest.log",
+          "sha256": "27e12e7c9085036dd960e8b08b64ec05109fc826151e019354cae40a6d647e47"
+        }
+      },
+      {
+        "scope": "provider",
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "processes": {
+          "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-provider-processes.json",
+          "sha256": "097a07df6650cbe9ca2daaf24de3c27c5a0a2dd52fd1d83b8027c097390e9c37"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-provider.log",
+          "sha256": "7c5f9ed4838e734a0a73f66b9126d396fef01e3ed08972375f0ef2e153091bfe"
+        }
+      },
+      {
+        "scope": "executor",
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "processes": {
+          "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-executor-processes.json",
+          "sha256": "e515b40b6c6852c7edd1f1aa41eefb75c0c107f265d89083b28a0d5dfe3e6656"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        }
+      },
+      {
+        "scope": "green-rest",
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "processes": {
+          "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-green-rest-processes.json",
+          "sha256": "cf4bc6d4bac327d2d94f8822e74decc889a160046cf6bdfe352c043ae9f6f81b"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-green-rest.log",
+          "sha256": "5f77ba1eda781ca8964ef5acae760c931b49a3552b6a54a0f23501ee686e8cb5"
+        }
+      },
+      {
+        "scope": "attached-rest",
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "processes": {
+          "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-attached-rest-processes.json",
+          "sha256": "1816a7396007b4d7ca2b033511c95953e0bfded6054e17bb1e669d729f6c7358"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-attached-rest.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        }
+      }
+    ],
+    "artifacts": [
+      {
+        "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-prebuild.json.gz",
+        "sha256": "be12c19ffd415b7d7bbabfd962db4dc0022509a1a623079f3aaca5de2cb09c09"
+      },
+      {
+        "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-before.json.gz",
+        "sha256": "ae7a8a075d8393039eab5a502d1c840495c824c8033a70a3dbfab686a4ba2cfe"
+      },
+      {
+        "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-after.json.gz",
+        "sha256": "ae7a8a075d8393039eab5a502d1c840495c824c8033a70a3dbfab686a4ba2cfe"
+      },
+      {
+        "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-input-comparison.json",
+        "sha256": "59601c6ce6b12964deca960b7886c47d46b6b2eb1c32b810a2a2ed56b1690c50"
+      },
+      {
+        "path": ".agentflow/cantor-parallel-read-budget-1796176078253-verified-ctest-inventory.json",
+        "sha256": "37cb4236b24bddc63a19d307b1de1c4965722cbab878dab111f40f04ecb1fa29"
+      }
+    ]
+  },
+  "priorBinary": {
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T01:48:35.2297840Z"
+    },
+    "sha256": "28e89c26cf601c22969cfe0403aedca4854e6a6301feeb673b5c6404aa89a683",
+    "reason": "The new fixture reached the previous binary and one large sibling lacked the expected native page.",
+    "inputComparison": {
+      "unchanged": true,
+      "filesBefore": 36942,
+      "filesAfter": 36942,
+      "differences": []
+    },
+    "log": {
+      "path": ".agentflow/cantor-parallel-read-budget-1796176078253-baseline-regression-red-rest.log",
+      "sha256": "a00acc02443bc162afdc0dae87598f0764b4e4a9e63dd76b44fdbbf493973758"
+    }
+  }
+}

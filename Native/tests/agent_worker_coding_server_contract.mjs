@@ -144,6 +144,20 @@ const firstPageCases=new Map([
  [firstPageSmallPrompt,{model:smallWindowModel,calls:[firstPageCall],wire:[]}],
  [oversizedPagePrompt,{model:smallWindowModel,calls:[oversizedPageCall],wire:[],oversized:true}]
 ]);
+const parallelSourceLines=(label,count)=>Array.from({length:count},(_,index)=>
+ `// ${label} ${String(index+1).padStart(3,'0')} 雪 ${'x'.repeat(35)}\r\n`);
+const parallelSources=[
+ {id:'parallel-read-starter',path:windowDirectory+'/parallel-starter.h',lines:['int count = 0;\n']},
+ {id:'parallel-read-tests',path:windowDirectory+'/parallel-tests.h',lines:parallelSourceLines('test',90)},
+ {id:'parallel-read-instructions',path:windowDirectory+'/parallel-instructions.md',lines:parallelSourceLines('instructions',32)}
+];
+const parallelEdit=['parallel-edit-starter','edit_file',{
+ path:parallelSources[0].path,observed_lines:{start:1,end:1},new_text:'int count = 7;\n'
+}];
+const parallelPrompt='Read the starter, tests, and instructions together, then set the starter count to seven.';
+const parallelFinal='The reviewed starter edit is complete.';
+const parallelWire=[];
+let parallelStarterResult,parallelEditResult;
 
 const missingPathPrompt='Use the directory contents to recover from an unavailable file and report the observed readme.';
 const missingPathCalls=[
@@ -266,7 +280,48 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
  const compactUserPrompts=body.messages.filter(message=>message.role==='user').map(message=>message.content);
   const windowCase=windowCases.get(compactUserPrompts.at(-1));
   const firstPageCase=firstPageCases.get(compactUserPrompts.at(-1));
-  assert.equal(body.model,windowCase?.model??firstPageCase?.model??'coding-server-fixture');
+  const parallelCase=compactUserPrompts.at(-1)===parallelPrompt;
+  assert.equal(body.model,parallelCase?smallWindowModel:(windowCase?.model??firstPageCase?.model??'coding-server-fixture'));
+  if(parallelCase){
+   const phase=parallelWire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=3);
+   const results=body.messages.filter(message=>message.role==='tool');
+   if(phase===1){
+    assert.deepEqual(results,[]);
+    send(response,'parallel-inspection',body.model,{role:'assistant',tool_calls:
+     parallelSources.map(({id,path},index)=>call(index,id,'read_file',{path}))},'tool_calls');
+   }else if(phase===2){
+    assert.deepEqual(results.map(message=>message.tool_call_id),parallelSources.map(source=>source.id));
+    parallelStarterResult=results[0].content;
+    const starter=JSON.parse(parallelStarterResult);
+    assert.equal(starter.path,parallelSources[0].path);
+    assert.equal(starter.content,parallelSources[0].lines.join(''));
+    assert(!Object.hasOwn(starter,'model_read_page'));
+    for(const [index,source] of parallelSources.entries()){
+     if(index===0)continue;
+     const page=JSON.parse(results[index].content);
+     assert.equal(page.path,source.path);
+     assert.equal(page.model_read_page,true);
+     assert.equal(page.offset,1);
+     assert(Number.isSafeInteger(page.lines_read)&&page.lines_read>0&&page.lines_read<source.lines.length);
+     assert.equal(page.next_offset,1+page.lines_read);
+     assert.equal(page.has_more,true);
+     assert.equal(page.truncated,true);
+     assert.equal(page.content,source.lines.slice(0,page.lines_read).join(''));
+     for(const field of ['workspace_id','folder_id','workspace_revision'])assert.equal(page[field],starter[field]);
+    }
+    const resultBytes=results.reduce((total,message)=>total+Buffer.byteLength(JSON.stringify(message.content))-2,0);
+    assert(resultBytes<=1536,`Parallel tool results consumed ${resultBytes} escaped bytes`);
+    const [id,name,args]=parallelEdit;
+    send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+   }else{
+    assert.deepEqual(results.map(message=>message.tool_call_id),[...parallelSources.map(source=>source.id),parallelEdit[0]]);
+    parallelEditResult=results.at(-1).content;
+    assert.equal(JSON.parse(parallelEditResult).path,parallelSources[0].path);
+    send(response,'parallel-inspection-final',body.model,{role:'assistant',content:parallelFinal},'stop');
+   }
+   return;
+  }
   if(firstPageCase){
    const {calls,oversized}=firstPageCase,small=body.model===smallWindowModel;
    const lastPhase=small&&!oversized?4:2;
@@ -1809,6 +1864,44 @@ try{
    [data.call_id,data.success,data.output_binding]),[[oversizedId,true,digest(oversizedRaw)]]);
   assert.equal(await readFile(join(workspace,oversizedPagePath),'utf8'),oversizedPageSource);
   console.log('Small-window Chat REST marked an oversized first line and exposed the next line cursor with the complete original saved.');
+
+  await Promise.all(parallelSources.map(({path,lines})=>writeFile(join(workspace,path),lines.join(''))));
+  const parallelSession=await managedClient.createSession('Small-window parallel native reads');
+  const parallelTurn=await completeApprovedTurn(parallelSession,parallelPrompt,'replace_file',async plan=>{
+   assert.equal(parallelWire.length,2);
+   assert.equal(plan.path,parallelSources[0].path);
+   assert.equal(plan.before_content,parallelSources[0].lines.join(''));
+   assert.equal(plan.after_content,parallelEdit[2].new_text);
+   assert.equal(await readFile(join(workspace,parallelSources[0].path),'utf8'),plan.before_content);
+  },smallWindowModel);
+  assert.equal(parallelWire.length,3);
+  assert.deepEqual(parallelTurn.events.filter(event=>event.kind==='worker.model.dispatching').map(event=>event.data.request_binding),parallelWire);
+  assert(parallelTurn.events.some(event=>event.kind==='agent.read_history_excerpted'&&event.data.projection_binding===parallelWire[1]));
+  assert.deepEqual(parallelTurn.events.filter(event=>event.kind==='worker.read.dispatching').map(event=>event.data.call_id),
+   parallelSources.map(source=>source.id));
+  assert.deepEqual(parallelTurn.events.filter(event=>event.kind==='worker.file.effect_claimed').map(({data})=>
+   [data.call_id,data.operation_id]),[[parallelEdit[0],parallelTurn.operation.id]]);
+  const parallelHistory=await managedClient.history(parallelSession.id);
+  assert.deepEqual(parallelHistory.map(message=>message.role),['user','assistant','tool','tool','tool','assistant','tool','assistant']);
+  assert.deepEqual(parallelHistory[1].data.tool_calls.map(item=>[item.id,item.name,item.arguments]),
+   parallelSources.map(({id,path})=>[id,'read_file',JSON.stringify({path})]));
+  const originalParallelReads=parallelHistory.slice(2,5).map(({data},index)=>{
+   const source=parallelSources[index],raw=JSON.parse(data.content);
+   assert.equal(data.tool_call_id,source.id);
+   assert.equal(raw.path,source.path);
+   assert.equal(raw.content,source.lines.join(''));
+   assert(!Object.hasOwn(raw,'model_read_page'));
+   return data.content;
+  });
+  assert.equal(originalParallelReads[0],parallelStarterResult);
+  assert.deepEqual(parallelTurn.events.filter(event=>event.kind==='worker.read.returned').map(({data})=>
+   [data.call_id,data.success,data.output_binding]),parallelSources.map(({id},index)=>
+   [id,true,digest(originalParallelReads[index])]));
+  assert.equal(parallelHistory[6].data.content,parallelEditResult);
+  assert.equal(parallelHistory.at(-1).data.content,parallelFinal);
+  assert.equal(await readFile(join(workspace,parallelSources[0].path),'utf8'),parallelEdit[2].new_text);
+  for(const {path,lines} of parallelSources.slice(1))assert.equal(await readFile(join(workspace,path),'utf8'),lines.join(''));
+  console.log('Small-window Chat REST delivered both parallel pages, kept the exact starter editable, and preserved every native read.');
 
 }finally{
   await stopCodingServer();
