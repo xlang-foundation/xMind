@@ -224,15 +224,19 @@ static void append_process_profile_limits(std::string& description,const std::ve
     }
     if(std::any_of(profiles.begin(),profiles.end(),[](const auto& profile){return profile.id=="cmd";}))description+=" For the cmd profile, pass one complete Windows command as arguments[0]; approval follows the registered profile and current permissions.";
 }
+static bool registered_cmake_profile(const ProcessProfile& profile){
+    return profile.id=="cmake"&&profile.prefix_arguments.empty()&&
+        equals_ascii_option(utf8(std::filesystem::u8path(profile.executable).filename()),"cmake.exe");
+}
 static void append_cmake_profile_guidance(std::string& description,const std::vector<ProcessProfile>& profiles,bool compact){
     for(const auto& profile:profiles){
         if(!profile.prefix_arguments.empty())continue;
-        const auto name=utf8(std::filesystem::u8path(profile.executable).filename());
-        if(profile.id=="cmake"&&equals_ascii_option(name,"cmake.exe")){
+        if(registered_cmake_profile(profile)){
             description+=compact?
                 " For CMake projects, use cmake and the project's configure/build recipe.":
                 " Use the cmake profile for CMake projects. In the source directory, configure with ['-S','.','-B','<build-dir>'] plus the project's required flags. Build that directory with ['--build','<build-dir>','--config','<configuration>']. Follow the project's test recipe.";
-        }else if(profile.id=="ctest"&&equals_ascii_option(name,"ctest.exe")){
+        }else if(profile.id=="ctest"&&
+            equals_ascii_option(utf8(std::filesystem::u8path(profile.executable).filename()),"ctest.exe")){
             description+=compact?
                 " Use ctest for CTest suites.":
                 " Use the ctest profile for suites registered with CTest. Pass ['--test-dir','<build-dir>','-C','<configuration>','--output-on-failure']. Report the observed build and test results.";
@@ -364,6 +368,8 @@ std::string ProcessExecutor::invoke_scoped(const std::string& id,const std::stri
         if(args.contains("timeout_ms")&&(!args["timeout_ms"].is_number_integer()||args["timeout_ms"]<30000))throw std::invalid_argument("Persistent service timeout must be at least 30 seconds; use the session terminal for shorter commands");
     }
     ProcessConfiguration launch;launch.executable=found->executable;launch.arguments=found->prefix_arguments;launch.timeout=found->max_timeout;launch.output_limit=65536;
+    // Idle reusable MSBuild nodes can keep the owned CMake job alive after its command exits.
+    if(registered_cmake_profile(*found))launch.environment.emplace_back("MSBUILDDISABLENODEREUSE","1");
     validate_process_module_paths(found->powershell_module_paths,true);
     if(!found->powershell_module_paths.empty()){
         std::string paths;for(const auto& path:found->powershell_module_paths){if(!paths.empty())paths.push_back(';');paths+=path;}

@@ -680,6 +680,12 @@ void remember_native_read_page(const ReadObservation& read,const ModelMessage& o
         page.value("truncated_lines",std::vector<std::size_t>{})});
 }
 
+void remember_native_test_outline(const ReadObservation& read,const ModelMessage& original,
+        const std::string& outline,const SmallChatHistoryScope& scope){
+    if(scope.offered_test_outlines&&scope.offered_test_outlines->size()<64)
+        scope.offered_test_outlines->push_back({read.call->id,context_digest(original.content),outline});
+}
+
 using ReadCallCounts=std::map<std::string,std::pair<std::size_t,std::size_t>>;
 ReadCallCounts count_tracked_read_calls(const ModelRequest& request,std::size_t latest_user,
         const SmallChatHistoryScope& scope){
@@ -901,7 +907,7 @@ std::size_t collapse_continued_read_pairs(ModelRequest& request,std::vector<Cont
 }
 
 bool bound_parallel_small_reads(ModelRequest& request,const std::vector<ReadObservation>& reads,
-        const std::vector<ActiveInspection>& active,const SmallChatHistoryScope& scope){
+        const std::vector<ActiveInspection>& active,const SmallChatHistoryScope& scope,bool allow_test_outline){
     constexpr std::size_t projected_bytes=1536;
     // A typed rejection activates the shared page budget even for medium reads.
     const std::size_t inline_bytes=scope.recovering_provider_input_limit?projected_bytes:3*1024;
@@ -926,21 +932,52 @@ bool bound_parallel_small_reads(ModelRequest& request,const std::vector<ReadObse
         if(result.bytes<=initial_share)remaining-=result.bytes;
         else ++larger;
     }
-    const auto page_allowance=std::min(small_read_page_wire_bytes,remaining/larger);
     std::vector<std::pair<const ReadObservation*,std::string>> pages;
-    for(const auto& result:group){
-        if(result.bytes<=std::max(initial_share,page_allowance))continue;
-        const auto& read=*result.read;
-        auto page=native_small_read_page(read.value,*read.call,scope.native_read_primary_folder,page_allowance,page_allowance);
-        if(!page)return false;
-        pages.emplace_back(&read,std::move(page->json));
+    const auto stage_pages=[&](const ReadObservation* outlined,std::size_t allowance){
+        pages.clear();
+        for(const auto& result:group){
+            if(result.read==outlined||result.bytes<=std::max(initial_share,allowance))continue;
+            const auto& read=*result.read;
+            auto page=native_small_read_page(read.value,*read.call,scope.native_read_primary_folder,allowance,allowance);
+            if(!page)return false;
+            pages.emplace_back(&read,std::move(page->json));
+        }
+        return true;
+    };
+
+    const ReadObservation* outlined=nullptr;
+    std::string outline;
+    if(allow_test_outline&&scope.recovering_provider_input_limit&&active.back()==ActiveInspection::latest){
+        for(const auto& result:group){
+            if(result.bytes<=initial_share)continue;
+            const auto& read=*result.read;
+            const auto& message=request.messages[read.index];
+            auto candidate=native_test_outline(read.value,*read.call,message.content,
+                scope.native_read_primary_folder,std::min(remaining,small_read_page_wire_bytes));
+            if(!candidate)continue;
+            const auto bytes=encoded_text_bytes(*candidate);
+            if(bytes>=result.bytes)continue;
+            // Charge the outline to the existing group budget. The remaining
+            // large results share the balance while short reads stay exact.
+            const auto allowance=larger>1?std::min(small_read_page_wire_bytes,(remaining-bytes)/(larger-1)):0;
+            if(stage_pages(&read,allowance)){
+                outlined=&read;
+                outline=std::move(*candidate);
+            }
+            break;
+        }
     }
-    // Stage every page before updating the request. If a route cannot fit
-    // a useful page and its metadata, use the existing per-result projection.
+    // A failed outline allocation leaves every message and page receipt untouched.
+    if(!outlined&&!stage_pages(nullptr,std::min(small_read_page_wire_bytes,remaining/larger)))return false;
     for(auto& [read,page]:pages){
         auto& message=request.messages[read->index];
         remember_native_read_page(*read,message,page,scope);
         message.content=std::move(page);
+    }
+    if(outlined){
+        auto& message=request.messages[outlined->index];
+        remember_native_test_outline(*outlined,message,outline,scope);
+        message.content=std::move(outline);
     }
     return true;
 }
@@ -1250,7 +1287,8 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         continued_read_references(request,reads,active,*continuations,tracked_calls,
             small_chat->check_paging_progress&&repeated_reads?&repeated_reads->paging_progress_ready:nullptr):
         std::vector<ContinuedReadReference>{};
-    const bool bounded_parallel=small_chat&&bound_parallel_small_reads(request,reads,active,*small_chat);
+    const bool bounded_parallel=small_chat&&bound_parallel_small_reads(request,reads,active,*small_chat,
+        compact_history&&!repeated.feedback_observations);
     changed|=bounded_parallel;
     std::size_t previous_remaining=8*1024,current_remaining=32*1024;
     std::size_t earlier_small_read_remaining=768,latest_small_read_remaining=2048;
@@ -1296,9 +1334,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
                             small_chat->native_read_primary_folder,std::min(allowance,small_read_page_wire_bytes))){
                         remaining=available-encoded_text_bytes(*outline);
                         latest_read_is_bounded=true;
-                        if(small_chat->offered_test_outlines)
-                            small_chat->offered_test_outlines->push_back(
-                                {entry->call->id,context_digest(message.content),*outline});
+                        remember_native_test_outline(*entry,message,*outline,*small_chat);
                         message.content=std::move(*outline);changed=true;
                         continue;
                     }

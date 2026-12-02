@@ -219,6 +219,41 @@ int main(int argc,char** argv){if(argc!=10)return 2;try{
             check_guidance({{"configure-alias",argv[8],1,{},10s},{"test-alias",argv[9],1,{},10s}},false,false);
             check_guidance({{"cmake",argv[8],1,{"--version"},10s},{"ctest",argv[9],1,{"--version"},10s}},false,false);
         }
+        phase("cmake-process-environment");
+        {
+            const auto probe=root/"cmake-process-env.cmake";
+            {
+                std::ofstream script(probe,std::ios::binary);
+                script<<R"cmake(file(WRITE "${CMAKE_CURRENT_LIST_DIR}/${probe_output}" "$ENV{MSBUILDDISABLENODEREUSE}")
+)cmake";
+                require(bool(script),"CMake environment probe must be written");
+            }
+            ProcessExecutor cmake_executor(store,workspace,root.string(),
+                {{"cmake",argv[8],1,{},10s},{"configure-alias",argv[8],1,{},10s}});
+            const auto check_environment=[&](const std::string& profile,const std::string& id,const Json& expected_environment,
+                const std::string& expected_value){
+                const auto output_path=id+".txt";
+                const auto arguments=Json::array({"-Dprobe_output="+output_path,"-P",probe.filename().string()});
+                const auto request=Json{{"profile",profile},{"arguments",arguments},{"workdir","."}}.dump();
+                Task task(cmake_executor,id,request);
+                const auto proposal=proposed(store,id);
+                const auto approved=Json::parse(proposal.spec.arguments_json);
+                require(approved.at("environment")==expected_environment,
+                        "Reviewed CMake environment must disable node reuse only for the stock profile");
+                require(approved.at("arguments")==arguments&&approved.at("workdir")=="."&&
+                        approved.at("timeout_ms")==10000&&!std::filesystem::exists(root/output_path),
+                        "CMake must preserve the reviewed command and budget and await controller approval");
+                store.decide_operation(id,OperationDecision::allow,"actual-fixture-controller").get();
+                const auto result=Json::parse(task.result.get());
+                require(result.at("exit_code")==0&&result.at("termination")=="exited"&&
+                        result.at("process_tree_retired")==true&&store.operation(id).get().state==OperationState::succeeded&&
+                        std::filesystem::is_regular_file(root/output_path)&&file(root/output_path)==expected_value,
+                        "The actual CMake child must receive only the environment bound to its reviewed profile");
+            };
+            check_environment("cmake","cmake-no-node-reuse",
+                Json::array({{{"name","MSBUILDDISABLENODEREUSE"},{"value","1"}}}),"1");
+            check_environment("configure-alias","cmake-profile-alias",Json::array(),"");
+        }
         phase("approved-powershell-shell");
         const auto shell_effect=root/"powershell-shell-effect.txt";
         wchar_t windows_directory[32768]{};const auto windows_length=GetWindowsDirectoryW(windows_directory,static_cast<UINT>(std::size(windows_directory)));

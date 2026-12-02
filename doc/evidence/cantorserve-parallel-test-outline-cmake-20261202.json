@@ -1,0 +1,279 @@
+{
+  "schemaVersion": 1,
+  "recordedUtc": "2026-12-02T23:37:47.241Z",
+  "sourceParent": "59c3671b8d1a9f8eb8452261d366e5175ea610cd",
+  "nativeInputs": {
+    "Native/src/agent_model_values.cpp": {
+      "same": true,
+      "sha256": "077dedcae05d4228016f5cbc552f6838d15839fa1befa53e14f9263d9b70cb94"
+    },
+    "Native/src/process_executor.cpp": {
+      "same": true,
+      "sha256": "0c20a2e503594aac33d779b7082731e909222b9fce8fe9a10e47dcb72edcf863"
+    },
+    "Native/tests/agent_worker_coding_server_contract.mjs": {
+      "same": true,
+      "sha256": "d9e5c78a28e860b905d4e8bd989a364bf1296150264c4cb28a3a0bfc6c24d356"
+    },
+    "Native/tests/process_executor_contract.cpp": {
+      "same": true,
+      "sha256": "1c98c3b81030f010df8a574279003909fc116c44abc15ed0a4b22c8ebb572cee"
+    },
+    "build/skill-state-native/Release/xmind.exe": {
+      "same": true,
+      "sha256": "ffa1e12d61379d4e9987826e48155cee5451c854503e8fddfff1ea6021e205a2"
+    },
+    "build/skill-state-native/Release/agentflow_process_executor_contract.exe": {
+      "same": true,
+      "sha256": "7c9e609c0939f1cba76416f93200119eeb000cc8adc9580525e411e2ce706d2e"
+    }
+  },
+  "red": {
+    "testedRuntimeRevision": "7c32ed7cb1e0fa7aaa2228a84408211308471b3e",
+    "binary": "5ff260979c5a13e82f52c95a4c7f4f981570d644f5d2c3218259d057e8aacc62",
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T16:25:01.0364672Z"
+    },
+    "matchedAssertion": "A typed retry must outline the implicit Python test in the closed parallel read group",
+    "log": {
+      "path": ".agentflow/cantor-parallel-test-context-1796228583427-parent-red-rest.log",
+      "sha256": "689662a910060426b64a14eb8b1ca7103f377b70c95d773b2c9166785a33f1f5"
+    },
+    "exactInputClosure": {
+      "unchanged": true,
+      "filesBefore": 36980,
+      "filesAfter": 36980,
+      "differences": []
+    }
+  },
+  "green": {
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T16:29:07.4280541Z"
+    },
+    "sourceAndDependenciesAcrossBuild": {
+      "unchanged": true,
+      "filesBefore": 36980,
+      "filesAfter": 36980,
+      "differences": []
+    },
+    "frozenTestInputs": {
+      "unchanged": true,
+      "filesBefore": 36980,
+      "filesAfter": 36980,
+      "differences": []
+    },
+    "ctestInventory": [
+      "native_agent_worker_model_deadline_contract",
+      "native_provider_yaml_config_contract",
+      "native_process_executor_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract",
+      "native_agent_worker_ledger_contract"
+    ],
+    "results": [
+      {
+        "scope": "build",
+        "processes": [
+          {
+            "exit": 0,
+            "childCount": 145,
+            "visibleOwnedWindowPids": [],
+            "consoleAllocated": false
+          }
+        ],
+        "observer": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-build-processes.json",
+          "sha256": "7cee727c5766f8c80b8dd57f957fc670861b98b0814199afff58994ce26767bd"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-build.log",
+          "sha256": "12a81b7f98e9a2efe046c639984cf4c78b518770d620aa2bd6185bdc3f3ff937"
+        }
+      },
+      {
+        "scope": "ctest",
+        "processes": [
+          {
+            "exit": 0,
+            "childCount": 6,
+            "visibleOwnedWindowPids": [],
+            "consoleAllocated": false
+          }
+        ],
+        "observer": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-ctest-processes.json",
+          "sha256": "7b5d9b9b31a5bcc6037d1146235a8fabbc1322991e966b9e90e78a2538b681e9"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-ctest.log",
+          "sha256": "35dced5fbf2afe4db73435302cc1cc151065e5fd4754e50b7f6af983cc5c3a2f"
+        }
+      },
+      {
+        "scope": "executor",
+        "processes": [
+          {
+            "exit": 0,
+            "childCount": 3,
+            "visibleOwnedWindowPids": [],
+            "consoleAllocated": false
+          }
+        ],
+        "observer": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-executor-processes.json",
+          "sha256": "6e8facee5cc4e161fbc6dd6d69da5c6b6234ab06de7d3e7cda74de1ca3eadef3"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        }
+      },
+      {
+        "scope": "provider",
+        "processes": [
+          {
+            "exit": 0,
+            "childCount": 6,
+            "visibleOwnedWindowPids": [],
+            "consoleAllocated": false
+          }
+        ],
+        "observer": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-provider-processes.json",
+          "sha256": "0ea47d90f47719b02b4bb7616426a7918d69315d34f9033b4455f346a295f576"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-provider.log",
+          "sha256": "7c5f9ed4838e734a0a73f66b9126d396fef01e3ed08972375f0ef2e153091bfe"
+        }
+      },
+      {
+        "scope": "green-rest",
+        "processes": [
+          {
+            "exit": 0,
+            "childCount": 90,
+            "visibleOwnedWindowPids": [],
+            "consoleAllocated": false
+          }
+        ],
+        "observer": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-green-rest-processes.json",
+          "sha256": "a5da520d2a189eb6c9fd0e112a047f76311ed418019c9b0718f78ae5497d89b0"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-green-rest.log",
+          "sha256": "f74058b9efbd8e86e353afda971dc4d5787af1e89020191777922fff57dc4610"
+        }
+      },
+      {
+        "scope": "attached-rest",
+        "processes": [
+          {
+            "exit": 0,
+            "childCount": 176,
+            "visibleOwnedWindowPids": [],
+            "consoleAllocated": false
+          }
+        ],
+        "observer": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-attached-rest-processes.json",
+          "sha256": "98c8344b30475cf5cc5873f759fcd3305d103f2507edd6b24654b51d8fc3899e"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-attached-rest.log",
+          "sha256": "1e2b4f480ad63f2786084c15ca4fca46f0993ba0614cc85e07032c0a2d7fecee"
+        }
+      },
+      {
+        "scope": "native-process",
+        "processes": [
+          {
+            "exit": 0,
+            "childCount": 12,
+            "visibleOwnedWindowPids": [],
+            "consoleAllocated": false
+          }
+        ],
+        "observer": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-native-process-processes.json",
+          "sha256": "475a1fd24d4d912e4c47aec48306373dc2100758f7e2fbea44e60beb3a61fae8"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-native-process.log",
+          "sha256": "cb8a7a1e28ee55c1eb538c20c216b243ae35e09fbfd844e1f6c95dbca57c6796"
+        }
+      },
+      {
+        "scope": "attached-only",
+        "processes": [
+          {
+            "exit": 0,
+            "childCount": 6,
+            "visibleOwnedWindowPids": [],
+            "consoleAllocated": false
+          }
+        ],
+        "observer": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-attached-only-processes.json",
+          "sha256": "ad7c60af734ab468e134d004b3873ebafc2ba168aa558ec0d071bd09b69facb8"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-attached-only.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        }
+      },
+      {
+        "scope": "ledger",
+        "processes": [
+          {
+            "exit": 0,
+            "childCount": 122,
+            "visibleOwnedWindowPids": [],
+            "consoleAllocated": false
+          }
+        ],
+        "observer": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-ledger-processes.json",
+          "sha256": "430728743e45c21cf0be9c10f1417e576ece03c92b6fd6021b7e7bebde91f9c8"
+        },
+        "log": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-candidate-ledger.log",
+          "sha256": "f847e1f0ebcecd82f9365e0e05cb4d6cf6624a0ab23f7b894df801c06ab46b3c"
+        }
+      }
+    ]
+  },
+  "restRegression": {
+    "source": "Native/tests/agent_worker_coding_server_contract.mjs",
+    "mockProvider": true,
+    "rejectionInputTokens": 4421,
+    "providerInputCap": 3072,
+    "parallelReadResults": 3,
+    "testOutlineHasCursor": false,
+    "totalEscapedResultBudget": 1536,
+    "storedObservationsPreserved": true,
+    "exactStarterEditable": true,
+    "outlineEditDenied": true,
+    "approvedEdits": 1
+  },
+  "cmake": {
+    "priorLiveEvidence": "doc/evidence/cantorserve-live-validation-multiproject-20261202.json",
+    "priorOperation": "0cdcfa3632605c24925b41a6469b099e",
+    "priorExitCode": 0,
+    "priorTermination": "timed_out",
+    "priorElapsedMs": 120018,
+    "stockChildSetting": {
+      "MSBUILDDISABLENODEREUSE": "1"
+    },
+    "aliasSettingAbsent": true,
+    "realProbe": "cmake -P",
+    "provedVisualStudioConfigureAfterChange": false,
+    "priorUncertainOperationReconciled": false
+  }
+}

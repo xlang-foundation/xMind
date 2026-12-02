@@ -441,6 +441,50 @@ const followupLimitMaxInput=3072;
 const followupLimitOriginalInput=3472;
 const followupLimit={wire:[],http:[],originalReads:[]};
 
+const parallelOutlineRetryPrompt='Read the instructions, starter, and original Python tests together, then repair the starter.';
+const parallelOutlineRetryFinal='The approved starter edit uses the documented test values.';
+const parallelOutlineRetryStarter=windowDirectory+'/parallel_outline_retry_starter.py';
+const parallelOutlineRetryTest=windowDirectory+'/parallel_outline_retry_test.py';
+const parallelOutlineRetryDocs=windowDirectory+'/parallel_outline_retry_instructions.md';
+const parallelOutlineRetryValues=[
+ 'First source value preserves punctuation.',
+ 'Second source value confirms sequence.',
+ 'Third value preserves quotes and comma.',
+ 'Last value covers the fixture boundary.'
+];
+const parallelOutlineRetrySetup=['        expected = [',
+ ...parallelOutlineRetryValues.map(value=>'            '+JSON.stringify(value)+','),'        ]'];
+const parallelOutlineRetryCases=[
+ ['test_first_result','self.assertEqual(build_values(), expected)'],
+ ...['test_adjacent_values','test_case_sensitive_input','test_empty_input','test_order_is_kept',
+  'test_literal_spacing','test_final_boundary'].map(name=>[name,'self.assertTrue(True)'])
+];
+const parallelOutlineRetryLines=['import unittest','from parallel_outline_retry_starter import build_values','',
+ 'class ParallelOutlineFixture(unittest.TestCase):',
+ ...parallelOutlineRetryCases.flatMap((entry,index)=>[
+  ...testOutlineMethod(entry,index===0?parallelOutlineRetrySetup:[]),...testOutlinePadding(17)
+ ])];
+const parallelOutlineRetryExample={
+ test_line:parallelOutlineRetryLines.indexOf('    def test_first_result(self):')+1,
+ first_line:parallelOutlineRetryLines.indexOf(parallelOutlineRetrySetup[0])+1,
+ source:parallelOutlineRetrySetup.map(line=>line.trim()).join('\n')
+};
+const parallelOutlineRetryCheck=[
+ parallelOutlineRetryLines.indexOf('        '+parallelOutlineRetryCases[0][1])+1,parallelOutlineRetryCases[0][1]
+];
+const parallelOutlineRetryReads=[
+ ['parallel-outline-docs',{path:parallelOutlineRetryDocs},followupLimitInstructionSource],
+ ['parallel-outline-starter',{path:parallelOutlineRetryStarter},'def build_values():\n    return []\n'],
+ ['parallel-outline-test',{path:parallelOutlineRetryTest},parallelOutlineRetryLines.join('\n')+'\n']
+];
+const parallelOutlineRetryEdits=[
+ ['parallel-outline-rejected-edit','edit_file',{path:parallelOutlineRetryTest,
+  observed_lines:{start:parallelOutlineRetryExample.first_line,end:parallelOutlineRetryExample.first_line},new_text:'        expected = []\n'}],
+ ['parallel-outline-approved-edit','edit_file',{path:parallelOutlineRetryStarter,
+  observed_lines:{start:2,end:2},new_text:'    return '+JSON.stringify(parallelOutlineRetryValues)+'\n'}]
+];
+const parallelOutlineRetry={wire:[],originalReads:[]};
+
 const paletteRecoverySeed='Confirm you are ready for the next scoped coding task.';
 const paletteRecoverySeedFinal='Ready for the next coding task.';
 const paletteRecoveryPrompt='Read the palette fixture and set its count to seven with one approved edit.';
@@ -566,6 +610,74 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    }else{
     const [id,name,args]=validationRepairCalls[phase-1];
     send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+   }
+   return;
+  }
+
+  if(compactUserPrompts.at(-1)===parallelOutlineRetryPrompt){
+   const phase=parallelOutlineRetry.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=4,'A typed provider limit permits one retry in this turn');
+   assert.deepEqual(compactUserPrompts,[parallelOutlineRetryPrompt]);
+   const controls={tools:body.tools,tool_choice:body.tool_choice};
+   if(phase===1)parallelOutlineRetry.controls=controls;
+   else assert.deepEqual(controls,parallelOutlineRetry.controls);
+   assert.deepEqual(body.tools.map(({function:tool})=>tool.name).sort(),[...compactTools].sort());
+   const reads=parallelOutlineRetryReads.map(([id,args])=>[id,'read_file',args]);
+   const expectedCalls=phase===1?[]:phase===4?[...reads,...parallelOutlineRetryEdits]:reads;
+   const results=body.messages.filter(({role})=>role==='tool');
+   assert.deepEqual(results.map(({tool_call_id})=>tool_call_id),expectedCalls.map(([id])=>id));
+   assert.deepEqual(body.messages.flatMap(message=>message.tool_calls??[]).map(({id,function:tool})=>
+    [id,tool.name,tool.arguments]),expectedCalls.map(([id,name,args])=>[id,name,JSON.stringify(args)]));
+   if(phase===1){
+    send(response,'parallel-outline-reads',body.model,{role:'assistant',tool_calls:
+     reads.map(([id,name,args],index)=>call(index,id,name,args))},'tool_calls');
+   }else if(phase===2){
+    parallelOutlineRetry.rejectedBytes=wire.length;
+    for(const [index,[,args,source]] of parallelOutlineRetryReads.entries()){
+     const raw=results[index].content,receipt=JSON.parse(raw);
+     assert.equal(receipt.path,args.path);
+     assert.equal(receipt.content,source);
+     assert.deepEqual(Object.keys(receipt).sort(),['content','folder_id','path','workspace_id','workspace_revision']);
+     parallelOutlineRetry.originalReads.push(raw);
+    }
+    response.writeHead(400,{'content-type':'application/json','x-request-id':'4'.repeat(32)});
+    response.end(JSON.stringify({error:{type:'context_length_exceeded',code:'context_length_exceeded',
+     message:'The rendered chat input has 4421 tokens; this model profile allows at most 3072 input tokens',param:null}}));
+   }else if(phase===3){
+    assert(wire.length<parallelOutlineRetry.rejectedBytes);
+    const [docs,starter,test]=results.map(({content})=>content);
+    assert.equal(starter,parallelOutlineRetry.originalReads[1],'The editable starter result remains exact');
+    const outline=JSON.parse(test);
+    assert.equal(outline.model_test_outline,true,'A typed retry must outline the implicit Python test in the closed parallel read group');
+    assert.equal(outline.path,parallelOutlineRetryTest);
+    assert.equal(outline.source_lines,parallelOutlineRetryLines.length);
+    assert.equal(outline.source_omitted,true);
+    assert.equal(outline.omitted_tests??0,0);
+    assert(!Object.hasOwn(outline,'next_offset')&&!Object.hasOwn(outline,'model_read_page'));
+    assert.deepEqual(outline.tests.map(row=>row.slice(0,2)),parallelOutlineRetryCases.map(([name])=>
+     [parallelOutlineRetryLines.indexOf('    def '+name+'(self):')+1,name]));
+    assert.deepEqual(outline.tests[0].slice(2),parallelOutlineRetryCheck);
+    assert.deepEqual(outline.example,parallelOutlineRetryExample);
+    const page=JSON.parse(docs);
+    assert.equal(page.model_read_page,true);
+    assert.equal(page.path,parallelOutlineRetryDocs);
+    assert.equal(page.offset,1);
+    assert(Number.isSafeInteger(page.lines_read)&&page.lines_read>0&&page.lines_read<followupLimitLines.length);
+    assert.equal(page.content,followupLimitLines.slice(0,page.lines_read).join(''));
+    assert.equal(page.next_offset,page.lines_read+1);
+    const [docsBytes,starterBytes,testBytes]=[docs,starter,test].map(escapedToolResultBytes);
+    assert(testBytes>Math.floor((parallelReadWireBudget-starterBytes)/2),
+     'The representative example must require borrowing from the old equal share');
+    assert(testBytes<=readPageWireBudget&&docsBytes+starterBytes+testBytes<=parallelReadWireBudget);
+    send(response,'parallel-outline-edits',body.model,{role:'assistant',tool_calls:
+     parallelOutlineRetryEdits.map(([id,name,args],index)=>call(index,id,name,args))},'tool_calls');
+   }else{
+    const rejected=JSON.parse(results[3].content);
+    assert.deepEqual(rejected,readRequired,'The outline cannot authorize an observed-line edit');
+    const edited=JSON.parse(results[4].content);
+    assert.equal(edited.path,parallelOutlineRetryStarter);
+    parallelOutlineRetry.editResults=results.slice(3).map(({content})=>content);
+    send(response,'parallel-outline-final',body.model,{role:'assistant',content:parallelOutlineRetryFinal},'stop');
    }
    return;
   }
@@ -2961,6 +3073,49 @@ try{
   assert.equal(await readFile(join(workspace,parallelSources[0].path),'utf8'),parallelEdit[2].new_text);
   for(const {path,lines} of parallelSources.slice(1))assert.equal(await readFile(join(workspace,path),'utf8'),lines.join(''));
   console.log('Small-window Chat REST delivered both parallel pages, kept the exact starter editable, and preserved every native read.');
+
+  for(const [,args,source] of parallelOutlineRetryReads)await writeFile(join(workspace,args.path),source);
+  const parallelOutlineSession=await managedClient.createSession('Parallel test outline after a typed context rejection');
+  const observedParallelOutlineAgent=await managedClient.sessionAgent(parallelOutlineSession.id,catalogue);
+  const selectedParallelOutlineAgent=await managedClient.replaceSessionAgent(parallelOutlineSession.id,compactAgent,
+   observedParallelOutlineAgent,catalogue);
+  assert.equal(selectedParallelOutlineAgent.selected.id,compactAgentId);
+  const expectedParallelEdit=parallelOutlineRetryReads[1][2].replace('    return []\n',parallelOutlineRetryEdits[1][2].new_text);
+  const parallelOutlineTurn=await completeApprovedTurn(parallelOutlineSession,parallelOutlineRetryPrompt,'replace_file',async plan=>{
+   assert.equal(parallelOutlineRetry.wire.length,3);
+   assert.equal(plan.path,parallelOutlineRetryStarter);
+   assert.equal(plan.before_content,parallelOutlineRetryReads[1][2]);
+   assert.equal(plan.after_content,expectedParallelEdit);
+   assert.equal(await readFile(join(workspace,parallelOutlineRetryStarter),'utf8'),plan.before_content);
+  });
+  const parallelOutlineEvents=kind=>parallelOutlineTurn.events.filter(event=>event.kind===kind);
+  assert.equal(parallelOutlineRetry.wire.length,4);
+  const parallelOutlineDispatches=parallelOutlineEvents('worker.model.dispatching');
+  assert.deepEqual(parallelOutlineDispatches.map(({data})=>data.request_binding),parallelOutlineRetry.wire);
+  assert.deepEqual(parallelOutlineEvents('worker.model.provider_error').map(({data})=>
+   [data.attempt_id,data.code,data.input_tokens,data.max_input_tokens]),
+   [[parallelOutlineDispatches[1].data.attempt_id,'context_length_exceeded',4421,3072]]);
+  assert.equal(parallelOutlineEvents('worker.model.rejected').length,1);
+  assert(parallelOutlineEvents('agent.repository_scope').some(({data})=>
+   data.attempt_id===parallelOutlineDispatches[2].data.attempt_id&&data.test_outline===true));
+  assert.deepEqual(parallelOutlineEvents('worker.read.returned').map(({data})=>
+   [data.call_id,data.success,data.output_binding]),parallelOutlineRetryReads.map(([id],index)=>
+   [id,true,digest(parallelOutlineRetry.originalReads[index])]));
+  assert.deepEqual(parallelOutlineEvents('worker.file.effect_claimed').map(({data})=>
+   [data.call_id,data.operation_id]),[[parallelOutlineRetryEdits[1][0],parallelOutlineTurn.operation.id]]);
+  const parallelOutlineHistory=await managedClient.history(parallelOutlineSession.id);
+  assert.deepEqual(parallelOutlineHistory.map(({role})=>role),
+   ['user','assistant','tool','tool','tool','assistant','tool','tool','assistant']);
+  assert.equal(parallelOutlineHistory[0].data.content,parallelOutlineRetryPrompt);
+  assert.deepEqual(parallelOutlineHistory.filter(({role})=>role==='tool').map(({data})=>
+   [data.tool_call_id,data.content]),[
+   ...parallelOutlineRetryReads.map(([id],index)=>[id,parallelOutlineRetry.originalReads[index]]),
+   ...parallelOutlineRetryEdits.map(([id],index)=>[id,parallelOutlineRetry.editResults[index]])
+  ]);
+  assert.equal(parallelOutlineHistory.at(-1).data.content,parallelOutlineRetryFinal);
+  for(const [,args,source] of parallelOutlineRetryReads)assert.equal(await readFile(join(workspace,args.path),'utf8'),
+   args.path===parallelOutlineRetryStarter?expectedParallelEdit:source);
+  console.log('Typed Chat recovery outlined the exact parallel Python test and approved only the complete starter edit.');
 
   for(const [prompt,contract] of terminalCases){
    const args=contract.bounded?terminalLongArgs:terminalArgs;
