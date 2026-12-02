@@ -1,0 +1,447 @@
+{
+  "schemaVersion": 1,
+  "recordedUtc": "2026-12-02T23:47:29.522Z",
+  "checkpoint": "a97ebbc1314ffbad59e08263ac8dfc6b15d72ee1",
+  "nativeEvidence": "doc/evidence/cantorserve-parallel-test-outline-cmake-20261202.json",
+  "stage": {
+    "revision": "a97ebbc1314ffbad59e08263ac8dfc6b15d72ee1",
+    "binary": "ffa1e12d61379d4e9987826e48155cee5451c854503e8fddfff1ea6021e205a2",
+    "manifest": "e94fcdfcaf5ea7db0d3c422bcaadeaf99d6709ac45b453d3d0d8a93eb2a80a21",
+    "count": 1710,
+    "previous": "8adec7b0b997b96b75686b76fae2c3e75ca496dc8d37857e44ed717599cd690e"
+  },
+  "profile": "cantorserve",
+  "model": "Qwen3.8-27B-INT4-GPU-4K",
+  "nodeConstraint": null,
+  "modelTurnsSerialized": true,
+  "sourcePriorEvidence": "doc/evidence/cantorserve-live-validation-multiproject-20261202.json",
+  "python": {
+    "workspace": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+    "originalFiles": {
+      "count": 126,
+      "exact": true
+    },
+    "sameSession": "78259fbc09b08000ce7d4da7636a905e",
+    "prompts": [
+      "Implement the existing Bottle Song exercise. Read bottle-song/.docs/instructions.md and edit only bottle-song/bottle_song.py. Preserve the original tests and all other files. Summarize what you implemented.",
+      "Run the complete original Bottle Song unittest suite from the bottle-song exercise directory using the configured xlang3 profile. If a test fails, repair only bottle-song/bottle_song.py. Preserve the original tests and report the actual exit status and test counts."
+    ],
+    "turns": [
+      {
+        "run": "da13bc4e8947661705953d29b18b2203",
+        "session": "78259fbc09b08000ce7d4da7636a905e",
+        "providerContext": {
+          "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+          "profile_id": "cantorserve",
+          "profile_revision": 8,
+          "provider": "openai-compatible",
+          "route_id": "openai.compatible",
+          "wire": "chat-completions"
+        },
+        "submittedUtc": "2026-12-02T23:41:35.335Z",
+        "outcome": {
+          "kind": "run.failed",
+          "reason": "provider_failure"
+        },
+        "workerRetirement": {
+          "generation": "f0be9bd646d717a888f91cbdd4fd971c",
+          "reason": "dispatch_error",
+          "uncertain_model_dispatches": 0
+        },
+        "requests": [
+          {
+            "scopeSequence": 4836,
+            "attemptId": "30264ea369079885c582fdff50a58a2b",
+            "outline": false,
+            "retained": 0,
+            "http": {
+              "status": 200,
+              "requestId": "3575a0d36a0d438bbe8fbd111f6c21a5"
+            },
+            "completed": true,
+            "usage": {
+              "completion_tokens": 95,
+              "prompt_tokens": 2039,
+              "total_tokens": 2134
+            },
+            "providerError": null
+          },
+          {
+            "scopeSequence": 4867,
+            "attemptId": "3ff75db9ba790550d77cb57c7e6c4548",
+            "outline": false,
+            "retained": 0,
+            "http": {
+              "status": 400,
+              "requestId": "95973c54933b47a6b720391e7d3943db"
+            },
+            "completed": false,
+            "usage": null,
+            "providerError": {
+              "code": "context_length_exceeded",
+              "input_tokens": 4420,
+              "max_input_tokens": 3072
+            }
+          },
+          {
+            "scopeSequence": 4876,
+            "attemptId": "91a85c6f25860ac721d33407429d4e86",
+            "outline": true,
+            "retained": 0,
+            "http": {
+              "status": 200,
+              "requestId": "1f893fddc53e424b8d98c143c12aae40"
+            },
+            "completed": true,
+            "usage": {
+              "completion_tokens": 116,
+              "prompt_tokens": 2625,
+              "total_tokens": 2741
+            },
+            "providerError": null
+          },
+          {
+            "scopeSequence": 4902,
+            "attemptId": "551ed4c482dd0040205516e2b2f9c6bd",
+            "outline": false,
+            "retained": 0,
+            "http": {
+              "status": 400,
+              "requestId": "cad694bfad8a439d8e8e287bf17aacea"
+            },
+            "completed": false,
+            "usage": null,
+            "providerError": {
+              "code": "context_length_exceeded",
+              "input_tokens": 3239,
+              "max_input_tokens": 3072
+            }
+          }
+        ],
+        "tools": [
+          {
+            "seq": 4847,
+            "name": "read_file",
+            "path": "bottle-song/.docs/instructions.md"
+          },
+          {
+            "seq": 4852,
+            "name": "read_file",
+            "path": "bottle-song/bottle_song.py"
+          },
+          {
+            "seq": 4857,
+            "name": "read_file",
+            "path": "bottle-song/bottle_song_test.py"
+          },
+          {
+            "seq": 4886,
+            "name": "read_file",
+            "path": "bottle-song/.docs/instructions.md",
+            "offset": 1,
+            "limit": 191
+          },
+          {
+            "seq": 4891,
+            "name": "read_file",
+            "path": "bottle-song/bottle_song_test.py",
+            "offset": 1,
+            "limit": 134
+          }
+        ],
+        "approvedEdits": 0
+      },
+      {
+        "run": "04ae4b8dcfb51506cfcb5bc3edd6d4ff",
+        "session": "78259fbc09b08000ce7d4da7636a905e",
+        "providerContext": {
+          "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+          "profile_id": "cantorserve",
+          "profile_revision": 8,
+          "provider": "openai-compatible",
+          "route_id": "openai.compatible",
+          "wire": "chat-completions"
+        },
+        "submittedUtc": "2026-12-02T23:45:00.915Z",
+        "outcome": {
+          "kind": "run.failed",
+          "reason": "provider_failure"
+        },
+        "workerRetirement": {
+          "generation": "d87a852d539b8f354d7ba242df452cde",
+          "reason": "dispatch_error",
+          "uncertain_model_dispatches": 0
+        },
+        "requests": [
+          {
+            "scopeSequence": 4938,
+            "attemptId": "c31382c0ad1d173b19f970092b5f7baf",
+            "outline": false,
+            "retained": 0,
+            "http": {
+              "status": 200,
+              "requestId": "50c474adddfa4efb84a4640ee6d12dc4"
+            },
+            "completed": true,
+            "usage": {
+              "completion_tokens": 95,
+              "prompt_tokens": 2668,
+              "total_tokens": 2763
+            },
+            "providerError": null
+          },
+          {
+            "scopeSequence": 4970,
+            "attemptId": "a647e0dd87588255f570f85ac227eb51",
+            "outline": false,
+            "retained": 0,
+            "http": {
+              "status": 400,
+              "requestId": "375d964fb6ed417980bb2cb1b207825c"
+            },
+            "completed": false,
+            "usage": null,
+            "providerError": {
+              "code": "context_length_exceeded",
+              "input_tokens": 5049,
+              "max_input_tokens": 3072
+            }
+          },
+          {
+            "scopeSequence": 4979,
+            "attemptId": "415bac5d1bddce3b5643c815dcdb55ba",
+            "outline": true,
+            "retained": 0,
+            "http": {
+              "status": 400,
+              "requestId": "c66013a9d9ea4e61aeacc07e0596548a"
+            },
+            "completed": false,
+            "usage": null,
+            "providerError": {
+              "code": "context_length_exceeded",
+              "input_tokens": 3254,
+              "max_input_tokens": 3072
+            }
+          }
+        ],
+        "tools": [
+          {
+            "seq": 4949,
+            "name": "read_file",
+            "path": "bottle-song/.docs/instructions.md"
+          },
+          {
+            "seq": 4954,
+            "name": "read_file",
+            "path": "bottle-song/bottle_song.py"
+          },
+          {
+            "seq": 4959,
+            "name": "read_file",
+            "path": "bottle-song/bottle_song_test.py"
+          }
+        ],
+        "approvedEdits": 0
+      }
+    ],
+    "originalFinalUnittest": {
+      "passed": 0,
+      "failed": 7,
+      "errors": 0
+    },
+    "nativeValidations": [
+      {
+        "run": "c52b0dede5b84b71e49241a6cbcbb422",
+        "session": "78259fbc09b08000ce7d4da7636a905e",
+        "state": "failed",
+        "operation": "861b78b97ef9150d6be58eca02e2eb54",
+        "elapsedMs": 562,
+        "exit": 1,
+        "termination": "exited",
+        "treeRetired": true,
+        "readbackArtifact": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-live-python-validation-readback-operation.log",
+          "sha256": "c31cbab7be4ad2b5a3e1e2e2e7ee1475f0fe39053a060e0c63cb435df823751a"
+        },
+        "consoleApprovalResponse": "unavailable",
+        "duplicateApproval": false
+      },
+      {
+        "run": "db5562c938059907801be9eff287b2e4",
+        "session": "78259fbc09b08000ce7d4da7636a905e",
+        "state": "run.failed",
+        "operation": "067b58a00fa61408f37221f5461a67e8",
+        "elapsedMs": 449,
+        "exit": 1,
+        "controllerModelDispatches": 0,
+        "outputSha256": "f72d32321768f03e58c749bfe8df03385e3d31033655166031e8665e26196ddb",
+        "artifact": {
+          "operation_id": "067b58a00fa61408f37221f5461a67e8",
+          "state": "complete",
+          "stderr_bytes": 4896,
+          "stdout_bytes": 0
+        }
+      },
+      {
+        "run": "0eff12ed3a66bdad316f1a1c1026ad67",
+        "session": "78259fbc09b08000ce7d4da7636a905e",
+        "state": "run.failed",
+        "operation": "84acb8ada24ac28910d3f1c9a25500f2",
+        "elapsedMs": 441,
+        "exit": 1,
+        "controllerModelDispatches": 0,
+        "outputSha256": "8e93ebf07a41779d22490ed5ca1ade1096663bf0985712f7c2e89c7b2b99cf81",
+        "artifact": {
+          "operation_id": "84acb8ada24ac28910d3f1c9a25500f2",
+          "state": "complete",
+          "stderr_bytes": 4896,
+          "stdout_bytes": 0
+        }
+      }
+    ],
+    "traces": [
+      {
+        "path": ".agentflow/cantor-parallel-test-context-1796228583427-live-python-saved-console-chat-stdout.ndjson",
+        "sha256": "b53d9645c7b39c023d4cf81d54570982faa8fd8978e69186165f95dd2b0bcc1e"
+      },
+      {
+        "path": ".agentflow/cantor-parallel-test-context-1796228583427-live-python-continued-saved-console-chat-stdout.ndjson",
+        "sha256": "5db38d7921202891548f24ef361bf20240fff12dcd5da171341f0effd0a93869"
+      }
+    ],
+    "history": {
+      "before": {
+        "settled": true,
+        "sessions": 20,
+        "roots": 49
+      },
+      "after": {
+        "settled": true,
+        "sessions": 21,
+        "roots": 54
+      },
+      "preservation": [
+        {
+          "kind": "eventsByRoot",
+          "count": 49,
+          "exact": true
+        },
+        {
+          "kind": "operationsByRoot",
+          "count": 49,
+          "exact": true
+        },
+        {
+          "kind": "histories",
+          "count": 20,
+          "exact": true
+        },
+        {
+          "kind": "runsBySession",
+          "count": 20,
+          "exact": true
+        }
+      ],
+      "priorRootsReplayed": 0,
+      "archives": [
+        {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-live-python-python-records-resume-before.json.gz",
+          "sha256": "ecacb080d417eabce749b0ff9f921c00b638546b696cbd53acace86a8e41ef3b"
+        },
+        {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-live-python-python-records-upgraded.json.gz",
+          "sha256": "ecacb080d417eabce749b0ff9f921c00b638546b696cbd53acace86a8e41ef3b"
+        },
+        {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-live-python-python-records-final.json.gz",
+          "sha256": "42b43e91b58b918cce5f929e480c12a849e22d9e6fe3bea138b53266a6801a57"
+        }
+      ]
+    },
+    "windows": [
+      {
+        "samples": 89,
+        "visibleOwnedWindowPids": [],
+        "artifact": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-live-python-observation-observed-windows.json",
+          "sha256": "509f16b49f1a6aaef4f8134808c90e52d987cb734e0c013f01b3c157b785d648"
+        }
+      },
+      {
+        "samples": 362,
+        "visibleOwnedWindowPids": [],
+        "artifact": {
+          "path": ".agentflow/cantor-parallel-test-context-1796228583427-live-python-continued-observation-observed-windows.json",
+          "sha256": "9ca87829d982763d92a2a84f2bef9f8fe2cec47ab40d02a20b77789d94f51ce7"
+        }
+      }
+    ]
+  },
+  "vue": {
+    "project": "D:/CantorAI2026/TestProj/xmind-public-vue-core-20261125",
+    "scope": {
+      "settled": true,
+      "sessions": 43,
+      "roots": 87
+    },
+    "previousRecordsPreserved": [
+      {
+        "kind": "eventsByRoot",
+        "count": 86,
+        "exact": true
+      },
+      {
+        "kind": "operationsByRoot",
+        "count": 86,
+        "exact": true
+      },
+      {
+        "kind": "histories",
+        "count": 42,
+        "exact": true
+      },
+      {
+        "kind": "runsBySession",
+        "count": 42,
+        "exact": true
+      }
+    ],
+    "fileCount": 957,
+    "originalTestResults": {
+      "passed": 465,
+      "skipped": 4,
+      "failed": 0
+    },
+    "operation": "c64a02a5c40896b4b12264c93ffeb7b0",
+    "validationRun": "47f8f5b9eb3edbaf54b811390d0c1970",
+    "controllerModelDispatches": 0,
+    "stdoutSha256": "b6f2768e500ec82c147e39856d1973aec5967516195beeab380e2624b1fe703c",
+    "observer": {
+      "path": ".agentflow/cantor-parallel-test-context-1796228583427-live-vue-control-observation-observed-windows.json",
+      "sha256": "aa26b08bd3efa03135c93dba6e7c7ae5113aae6edaea90c818ec2057f8c388e5"
+    },
+    "trace": {
+      "path": ".agentflow/cantor-parallel-test-context-1796228583427-live-vue-control-saved-console-chat-stdout.ndjson",
+      "sha256": "49efe0c42e6b8ec35b604addd763945a6ec9f1f7563ac0f7b7743d3f9bd3702e"
+    }
+  },
+  "cpp": {
+    "priorOperation": "0cdcfa3632605c24925b41a6469b099e",
+    "savedRecordExact": true,
+    "state": "uncertain",
+    "liveConfigureAttempted": false,
+    "controlledNativeProbe": "Recorded in native evidence"
+  },
+  "providerOutcome": {
+    "initialRecoveredRequestAcceptedWithOutline": true,
+    "firstTurnReReads": [
+      "bottle-song/.docs/instructions.md",
+      "bottle-song/bottle_song_test.py"
+    ],
+    "firstTurnRejectedInputTokens": 3239,
+    "secondTurnRejectedInputTokens": 3254,
+    "providerInputCap": 3072,
+    "codeChangesInBenchmarks": 0
+  }
+}
