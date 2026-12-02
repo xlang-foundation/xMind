@@ -1,0 +1,300 @@
+{
+  "date": "2026-12-02",
+  "parent": "4f146bc7ad1ec25c863607b2e518e25ef4cef687",
+  "liveMotivation": {
+    "receipt": {
+      "path": "doc/evidence/cantorserve-live-cpp-first-request-compact-recovery-20261202.json",
+      "sha256": "d79677327b7112012c713eac04a5d5f3088a11fe422e3c881a539e97a7894cfe"
+    },
+    "afterInitialRecoveryLimit": 3072,
+    "laterRejectedInputTokens": [
+      3080,
+      3409
+    ],
+    "savedTrace": {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-saved-console-chat-stdout.ndjson",
+      "sha256": "9a8ca3003271f114b4eab846a52e04ad7f44e68a5c75010953b8df3c139b4917"
+    },
+    "projection": {
+      "method": "Serialize the exact archived assistant calls and tool result messages using the Chat wire envelopes. Charge the existing correction note. The follow-up calculation uses the existing past-inspection projection because other eligible prior reads already total 1,898 canonical bytes and trigger the 1,024-byte threshold. Figures cover the selected fragments.",
+      "mixedAssistantSequence": 278,
+      "retainedReadSequence": 279,
+      "supersededRejectionSequence": 280,
+      "correctedAssistantSequence": 281,
+      "approvedReceiptSequence": 282,
+      "sourceFragmentWireBytes": 1621,
+      "retainedReadFragmentWireBytes": 1063,
+      "historyNoteEscapedBytes": 135,
+      "activeRequestFragmentSavings": 423,
+      "priorRequestFragmentSavingsWhenReadsAreReferenced": 1486,
+      "priorPlainInspectionCanonicalBytes": 1898,
+      "currentUserAndRereads": [
+        {
+          "sequence": 283,
+          "role": "user",
+          "canonicalContentBytes": 321
+        },
+        {
+          "sequence": 284,
+          "role": "assistant",
+          "canonicalContentBytes": 0
+        },
+        {
+          "sequence": 285,
+          "role": "tool",
+          "canonicalContentBytes": 1231
+        },
+        {
+          "sequence": 286,
+          "role": "tool",
+          "canonicalContentBytes": 396
+        },
+        {
+          "sequence": 287,
+          "role": "tool",
+          "canonicalContentBytes": 345
+        },
+        {
+          "sequence": 288,
+          "role": "tool",
+          "canonicalContentBytes": 85
+        }
+      ]
+    }
+  },
+  "change": {
+    "description": "Recognize a closed partial native correction when a redundant PowerShell rejection shares an assistant batch with valid scope-bound inspections and the immediately following action reports the exact corrected foreground command with exit zero. Keep surviving calls in order and compact prior batches within their own user turns before projecting older reads.",
+    "sources": [
+      {
+        "path": "Native/src/agent_model_values.cpp",
+        "sha256": "3e80ea759a31d3121e455e2eafeeeeba0da09ba7bf75545f886611099d6db002"
+      },
+      {
+        "path": "Native/tests/agent_worker_coding_server_contract.mjs",
+        "sha256": "7a21f110fc496e7019f7e2e8913fc6b5b9611d60b6c0574a47d7f7cb7acf6f6c"
+      }
+    ],
+    "originalRecords": "The checked native journal retains every original tool request and response, including the rejected predispatch call and the approved corrected action."
+  },
+  "regression": {
+    "priorBinary": {
+      "path": "build/skill-state-native/Release/xmind.exe",
+      "sha256": "205a168ac59b47afc3f8d6c7e32160d3dff1a3433b62893358aac87910be9eb1"
+    },
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T13:14:41.3003590Z"
+    },
+    "expectedBeforeFailure": "Redundant process call stayed in the projected mixed tool group alongside the exact read and corrected process.",
+    "inputs": {
+      "unchanged": true,
+      "filesBefore": 36966,
+      "filesAfter": 36966,
+      "differences": []
+    },
+    "log": {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-baseline-red-rest.log",
+      "sha256": "7d43ebaa1ad0c881e603c270f03160fd74b3ed3635ac6f07bf2c81681496e567"
+    },
+    "observer": {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-baseline-red-rest-processes.json",
+      "sha256": "6518f47a04b5143784e8d0124eaedcdc192c640e2ada032b9ea5a85cf8e25c28"
+    },
+    "process": {
+      "exit": 1,
+      "parentConsoleAllocated": false,
+      "visibleOwnedWindowPids": [],
+      "descendants": 60
+    },
+    "controlledAfter": "The active and saved-session requests retain the exact sibling read, the corrected command and approval, both user prompts, and the complete saved history."
+  },
+  "validation": {
+    "qualifiedBinary": {
+      "path": "build/skill-state-native/Release/xmind.exe",
+      "sha256": "c96d18a90dbf21e51d867c389dd707da2617a01487e32e5f50dc4c26a3385bcd"
+    },
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T13:18:40.1664551Z"
+    },
+    "sourceAndDependenciesAcrossBuild": {
+      "unchanged": true,
+      "filesBefore": 36968,
+      "filesAfter": 36968,
+      "differences": []
+    },
+    "unchangedExactTestInputs": {
+      "unchanged": true,
+      "filesBefore": 36968,
+      "filesAfter": 36968,
+      "differences": []
+    },
+    "ctestNames": [
+      "native_agent_worker_model_deadline_contract",
+      "native_provider_yaml_config_contract",
+      "native_process_executor_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract",
+      "native_agent_worker_ledger_contract"
+    ],
+    "results": [
+      {
+        "scope": "native incremental build",
+        "log": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-build.log",
+          "sha256": "fa59dd9b2ee9b89d9f979c475010e552aff074c8a948a3a22ee2139ddcc7b3eb"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-build-processes.json",
+          "sha256": "d2acb678eee51efd9b27b419483f5090676588f175a7a4e387dce9c1992cccc9"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 133
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_deadline_contract",
+        "log": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-ctest.log",
+          "sha256": "72cd1d4aff43a13752ee0ba66f8762281548ef2d873a44730c7e6e5dc283f29b"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-ctest-processes.json",
+          "sha256": "fd99e48bfeec152237b152a313c0c008b8cb05218b0434a4242a5955a65be9a6"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6
+        }
+      },
+      {
+        "scope": "native_provider_yaml_config_contract",
+        "log": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-provider.log",
+          "sha256": "7c5f9ed4838e734a0a73f66b9126d396fef01e3ed08972375f0ef2e153091bfe"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-provider-processes.json",
+          "sha256": "3442c4259e5ce57055bac394acb9d961f5d00faface14a1ec9c4936b5937df14"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6
+        }
+      },
+      {
+        "scope": "native model clock and event repository",
+        "log": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-executor-processes.json",
+          "sha256": "db49d980c0f5dfc6d8cf50ea2d83d2ab28688fbbcda1bd134667e648a6416c02"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 3
+        }
+      },
+      {
+        "scope": "native_agent_worker_coding_server_contract",
+        "log": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-green-rest.log",
+          "sha256": "eb5410193aa4e3160c0d11067d835b08f27ed02b9fd5b8df73e6631dbb8260e1"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-green-rest-processes.json",
+          "sha256": "80a07717e2120a976d208669d504a49b007b24e1e778582815b67e22e204b75c"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 83
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_rpc_contract",
+        "log": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-attached-rest.log",
+          "sha256": "689cf0bf28ce1394863d409904ce896efcf575445f75298dc2a70988fa97471b"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-attached-rest-processes.json",
+          "sha256": "1363c90f7c485ac59133d8c7e7b1c6b1ee2b278a081c853a0834b57281ad0882"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 162
+        }
+      },
+      {
+        "scope": "native_process_executor_contract",
+        "log": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-native-process.log",
+          "sha256": "8aa6bce3d6fc49086450c06db0c942a28a27f2b606decb74ba533e208ea20b67"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-native-process-processes.json",
+          "sha256": "372654432f32143d364c2c7c7ee296cd976930980c38794d9d668874354569af"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 22
+        }
+      },
+      {
+        "scope": "native_agent_worker_attached_scope_contract",
+        "log": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-attached-only.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-attached-only-processes.json",
+          "sha256": "b5f673c6737f4d65c9c5af166ef504e8d9e120ca489d8ed94b0b43dcd37fe229"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 8
+        }
+      },
+      {
+        "scope": "native_agent_worker_ledger_contract",
+        "log": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-ledger.log",
+          "sha256": "d648fbc2e68fb049153c974a9aaffab633ed9e906ef6c5c9a797dc3490059541"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-mixed-process-history-1796217235127-validated-ledger-processes.json",
+          "sha256": "7bf43c323f869dfa219a7ffbda9bb353a44b6f6f261c38f72364d0b6b044d28a"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 127
+        }
+      }
+    ]
+  },
+  "scope": "Controlled native contract checks and deterministic byte reconstruction. The reconstruction covers history fragments and has no provider token measurement."
+}

@@ -379,6 +379,13 @@ struct ReadObservation {
     const ModelToolCall* call;
     const NativeModelReadPage* earlier_page;
 };
+bool scoped_native_inspection(const Json& value,const char* field,const SmallChatHistoryScope& scope){
+    return inspection_result(value,field)&&value.contains("workspace_id")&&value["workspace_id"].is_string()&&
+        value["workspace_id"].get_ref<const std::string&>()==scope.workspace_id&&
+        value.contains("workspace_revision")&&value["workspace_revision"].is_number_integer()&&
+        value["workspace_revision"].get<std::int64_t>()==scope.workspace_revision&&
+        value.contains("folder_id")&&value["folder_id"].is_string()&&value["folder_id"]!="";
+}
 std::vector<ActiveInspection> active_inspections(const ModelRequest& request,std::size_t latest_user,
         const SmallChatHistoryScope& scope,const std::vector<std::size_t>* protected_indices){
     const auto& messages=request.messages;
@@ -412,11 +419,7 @@ std::vector<ActiveInspection> active_inspections(const ModelRequest& request,std
                 eligible=false;break;
             }
             const auto value=Json::parse(message.content,nullptr,false);
-            if(!inspection_result(value,found->second)||!value.contains("workspace_id")||
-               !value["workspace_id"].is_string()||value["workspace_id"].get_ref<const std::string&>()!=scope.workspace_id||
-               !value.contains("workspace_revision")||!value["workspace_revision"].is_number_integer()||
-               value["workspace_revision"].get<std::int64_t>()!=scope.workspace_revision||
-               !value.contains("folder_id")||!value["folder_id"].is_string()||value["folder_id"]==""){
+            if(!scoped_native_inspection(value,found->second,scope)){
                 eligible=false;break;
             }
             pending.erase(found);
@@ -618,42 +621,70 @@ bool matches_native_foreground_process(const Json& arguments,const Json& result)
         result["output_artifact"].contains("operation_id")&&result["output_artifact"]["operation_id"]==result["operation_id"]&&
         result.contains("stdout")&&result["stdout"].is_object()&&result.contains("stderr")&&result["stderr"].is_object();
 }
-bool reference_corrected_powershell_commands(ModelRequest& request,std::size_t latest_user,
-                                             std::vector<std::size_t>* protected_indices){
+bool reference_corrected_powershell_commands(ModelRequest& request,const SmallChatHistoryScope& scope,
+                                              std::vector<std::size_t>* protected_indices){
     auto& messages=request.messages;
-    if(latest_user>=messages.size()||messages[latest_user].role!=MessageRole::user)return false;
     std::vector<bool> omitted(messages.size(),false);
-    bool changed=false;
-    for(auto index=latest_user+1;index+3<messages.size();++index){
-        if(messages[index+1].content!=detail::process_redundant_command_option_json)continue;
-        const auto* rejected=plain_tool_pair(messages[index],messages[index+1],"run_process");
-        const auto* corrected=plain_tool_pair(messages[index+2],messages[index+3],"run_process");
-        if(!rejected||!corrected||rejected->id==corrected->id)continue;
-        if(protected_indices&&std::any_of(protected_indices->begin(),protected_indices->end(),
-            [index](std::size_t position){return position>=index&&position-index<4;}))continue;
+    bool in_user_turn=false,changed=false;
+    for(std::size_t index=0;index<messages.size();++index){
+        auto& group=messages[index];
+        if(group.role==MessageRole::user)in_user_turn=true;
+        const auto count=group.tool_calls.size();
+        if(!in_user_turn||group.role!=MessageRole::assistant||!count||count>64||count+2>=messages.size()-index||
+           !group.content.empty()||!group.refusal.empty()||!group.tool_call_id.empty()||group.provider_items_json!="[]")continue;
+        const auto correction=index+count+1;
+        const auto* corrected=plain_tool_pair(messages[correction],messages[correction+1],"run_process");
+        if(!corrected||(protected_indices&&std::any_of(protected_indices->begin(),protected_indices->end(),
+            [index,correction](std::size_t position){return position>=index&&position<=correction+1;})))continue;
+
+        // The complete group and next pair must be adjacent within one user turn.
+        // Match results by ID so all surviving inspections keep their order.
+        std::map<std::string_view,const ModelToolCall*> pending;
+        for(const auto& call:group.tool_calls)pending.emplace(call.id,&call);
+        if(pending.size()!=count||pending.contains("")||pending.contains(corrected->id))continue;
+        const ModelToolCall* rejected=nullptr;
+        std::size_t rejected_result=0;
+        for(auto position=index+1;position<correction;++position){
+            const auto& result=messages[position];
+            const auto found=pending.find(result.tool_call_id);
+            if(result.role!=MessageRole::tool||found==pending.end()||!result.tool_calls.empty()||
+               !result.refusal.empty()||result.provider_items_json!="[]")break;
+            const auto* call=found->second;
+            if(call->name=="run_process"){
+                if(rejected||result.content!=detail::process_redundant_command_option_json)break;
+                rejected=call;
+                rejected_result=position;
+            }else{
+                const auto* field=inspection_result_field(call->name);
+                if(!field||!scoped_native_inspection(Json::parse(result.content,nullptr,false),field,scope))break;
+            }
+            pending.erase(found);
+        }
+        if(!pending.empty()||!rejected)continue;
         try{
             auto original=parse(rejected->arguments_json,65536);
             if(!original.is_object()||!original.contains("arguments"))continue;
             auto& arguments=original["arguments"];
             if(!arguments.is_array()||arguments.size()<2||!arguments.front().is_string())continue;
-            // The exact native rejection above proves the first value was a
-            // redundant option for the captured PowerShell profile.
+            // The exact rejection proves the first value was a redundant option.
             arguments.erase(arguments.begin());
             const auto retry=parse(corrected->arguments_json,65536);
             if(original.dump()!=retry.dump())continue;
-            const auto result=Json::parse(messages[index+3].content,nullptr,false);
+            const auto result=Json::parse(messages[correction+1].content,nullptr,false);
             if(!matches_native_foreground_process(retry,result)||result["exit_code"]!=0)continue;
         }catch(const ModelProtocolError&){continue;}
          catch(const Json::exception&){continue;}
 
-        omitted[index]=omitted[index+1]=true;
+        omitted[rejected_result]=true;
+        if(count==1)omitted[index]=true;
+        else group.tool_calls.erase(group.tool_calls.begin()+(rejected-group.tool_calls.data()));
         changed=true;
-        index+=3;
+        index=correction+1;
     }
     if(!changed)return false;
     return reference_history_groups(request,omitted,
-        "Native process history: Redundant PowerShell command options were rejected before launch. Only the matching corrected commands ran.",
-        protected_indices);
+         "Native process history: Redundant PowerShell command options were rejected before launch. Only the matching corrected commands ran.",
+         protected_indices);
 }
 
 bool utf8_process_capture(const Json& stream){
@@ -790,9 +821,12 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     std::size_t latest_user=0;for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     const auto tracked_calls=small_chat?count_tracked_read_calls(request,latest_user,*small_chat):ReadCallCounts{};
     bool changed=small_chat&&small_chat->native_process_offered&&
-        reference_corrected_powershell_commands(request,latest_user,protected_indices);
-    changed|=reference_previous_inspections(request,latest_user,protected_indices,compact_history?1024:32*1024);
+        reference_corrected_powershell_commands(request,*small_chat,protected_indices);
     if(changed)for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
+    if(reference_previous_inspections(request,latest_user,protected_indices,compact_history?1024:32*1024)){
+        changed=true;
+        for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
+    }
     if(reference_repeated_denied_commands(request,latest_user,protected_indices)){
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;

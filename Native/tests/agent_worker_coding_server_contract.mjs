@@ -236,9 +236,14 @@ const powerShellRejection={error:{
 const powerShellFinal='The PowerShell fixture printed its marker.';
 let powerShellRequests=0,beforePowerShellRetry,rejectedPowerShellResult,correctedPowerShellResult;
 const supersededSwitchNote='Native process history: Redundant PowerShell command options were rejected before launch. Only the matching corrected commands ran.';
+const supersededSwitchRead=['superseded-switch-read','read_file',{path:'input.txt'}];
+const supersededSwitchMixedPrompt='Read the input alongside the PowerShell call and correct the redundant option in the same folder.';
+const supersededSwitchFollowup='Report the earlier input observation and corrected PowerShell exit status without running anything again.';
+const supersededSwitchFollowupFinal='The earlier input was observed and the corrected command exited successfully.';
 const supersededSwitchCases=new Map([
  ['Correct the PowerShell marker command in the same folder.',{workdir:unittestWorkdir,matched:true,wire:[]}],
- ['Correct the PowerShell marker command in a different folder.',{workdir:windowDirectory,matched:false,wire:[]}]
+ ['Correct the PowerShell marker command in a different folder.',{workdir:windowDirectory,matched:false,wire:[]}],
+ [supersededSwitchMixedPrompt,{workdir:unittestWorkdir,matched:true,sibling:supersededSwitchRead,wire:[],followupWire:[]}]
 ]);
 
 const terminalStdout='fixture stdout '.repeat(20).trimEnd();
@@ -381,7 +386,8 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const firstPageCase=firstPageCases.get(compactUserPrompts.at(-1));
   const parallelCase=compactUserPrompts.at(-1)===parallelPrompt;
   const terminalCase=terminalCases.get(compactUserPrompts.at(-1));
-  const supersededSwitchCase=supersededSwitchCases.get(compactUserPrompts.at(-1));
+  const switchFollowup=compactUserPrompts.at(-1)===supersededSwitchFollowup;
+  const supersededSwitchCase=supersededSwitchCases.get(switchFollowup?supersededSwitchMixedPrompt:compactUserPrompts.at(-1));
   const consumedPageCase=consumedPageCases.get(compactUserPrompts.at(-1));
   const pagingProgressCase=pagingProgressCases.get(compactUserPrompts.at(-1));
   assert.equal(body.model,parallelCase||supersededSwitchCase||consumedPageCase||pagingProgressCase?smallWindowModel:
@@ -724,39 +730,72 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    return;
   }
   if(supersededSwitchCase){
-   const phase=supersededSwitchCase.wire.push(createHash('sha256').update(wire).digest('hex'));
-   assert(phase<=3);
+   const wireReceipts=switchFollowup?supersededSwitchCase.followupWire:supersededSwitchCase.wire;
+   const received=wireReceipts.push(createHash('sha256').update(wire).digest('hex'));
+   assert(received<=(switchFollowup?1:3));
+   const phase=switchFollowup?4:received;
+   if(switchFollowup){
+    assert.deepEqual(compactUserPrompts,[supersededSwitchMixedPrompt,supersededSwitchFollowup]);
+    assert(body.messages.some(({role,content})=>role==='assistant'&&content===powerShellFinal));
+   }
    const calls=body.messages.flatMap(message=>message.tool_calls??[]);
    const results=body.messages.filter(message=>message.role==='tool');
    const noteCount=body.messages.filter(message=>message.role==='system'&&message.content.includes(supersededSwitchNote)).length;
    const [rejectedId,rejectedArgs]=powerShellCalls[0],correctedId=powerShellCalls[1][0];
-   const correctedArgs={...powerShellCalls[1][1],workdir:supersededSwitchCase.workdir};
+   const {matched,sibling,workdir}=supersededSwitchCase;
+   const correctedArgs={...powerShellCalls[1][1],workdir};
+   const initialCalls=[...(sibling?[sibling]:[]),[rejectedId,'run_process',rejectedArgs]];
    if(phase===1){
     assert.deepEqual(calls,[]);
     assert.deepEqual(results,[]);
     assert.equal(noteCount,0);
-    send(response,rejectedId,body.model,{role:'assistant',tool_calls:[call(0,rejectedId,'run_process',rejectedArgs)]},'tool_calls');
+    send(response,rejectedId,body.model,{role:'assistant',tool_calls:
+     initialCalls.map(([id,name,args],index)=>call(index,id,name,args))},'tool_calls');
    }else if(phase===2){
-    assert.deepEqual(calls.map(item=>item.id),[rejectedId]);
-    assert.deepEqual(results.map(message=>message.tool_call_id),[rejectedId]);
+    const expected=initialCalls.map(([id])=>id);
+    assert.deepEqual(calls.map(item=>item.id),expected);
+    assert.deepEqual(results.map(message=>message.tool_call_id),expected);
     assert.equal(noteCount,0);
-    assert.deepEqual(JSON.parse(results[0].content),powerShellRejection);
-    supersededSwitchCase.rejected=results[0].content;
+    if(sibling){
+     const read=JSON.parse(results[0].content);
+     assert.equal(read.path,sibling[2].path);
+     assert.equal(read.content,marker);
+     supersededSwitchCase.siblingCall=calls[0];
+     supersededSwitchCase.siblingResult=results[0];
+    }
+    assert.deepEqual(JSON.parse(results.at(-1).content),powerShellRejection);
+    supersededSwitchCase.rejected=results.at(-1).content;
     await supersededSwitchCase.beforeCorrection();
     send(response,correctedId,body.model,{role:'assistant',tool_calls:[call(0,correctedId,'run_process',correctedArgs)]},'tool_calls');
    }else{
-    const expected=supersededSwitchCase.matched?[correctedId]:[rejectedId,correctedId];
+    const expected=initialCalls.filter(([id])=>!matched||id!==rejectedId).map(([id])=>id);
+    expected.push(correctedId);
     assert.deepEqual(calls.map(item=>item.id),expected);
     assert.deepEqual(results.map(message=>message.tool_call_id),expected);
-    assert.equal(noteCount,supersededSwitchCase.matched?1:0);
-    if(!supersededSwitchCase.matched)assert.equal(results[0].content,supersededSwitchCase.rejected);
+    assert.equal(noteCount,matched?1:0);
+    if(!matched)assert.equal(results.at(-2).content,supersededSwitchCase.rejected);
+    if(sibling){
+     assert.deepEqual(calls[0],supersededSwitchCase.siblingCall);
+     assert.deepEqual(results[0],supersededSwitchCase.siblingResult);
+    }
     assert.deepEqual(JSON.parse(calls.at(-1).function.arguments),correctedArgs);
-    const executed=JSON.parse(results.at(-1).content);
-    assert.equal(executed.model_process_receipt,true);
+    const receipt=results.at(-1).content,executed=JSON.parse(receipt);
+    assert.equal(executed.profile_id,powerShellProfile);
     assert.equal(executed.exit_code,0);
+    assert.equal(executed.termination,'exited');
     assert.equal(executed.stdout.data,powerShellMarker);
-    supersededSwitchCase.operationId=executed.operation_id;
-    send(response,'superseded-switch-final',body.model,{role:'assistant',content:powerShellFinal},'stop');
+    assert.equal(executed.stderr.data,'');
+    if(switchFollowup){
+     assert.equal(executed.operation_id,supersededSwitchCase.operationId);
+     assert.equal(receipt,executed.model_process_receipt===true?
+      supersededSwitchCase.correctedView:supersededSwitchCase.correctedRaw);
+     send(response,'superseded-switch-followup-final',body.model,{role:'assistant',content:supersededSwitchFollowupFinal},'stop');
+    }else{
+     assert.equal(executed.model_process_receipt,true);
+     supersededSwitchCase.operationId=executed.operation_id;
+     supersededSwitchCase.correctedView=receipt;
+     send(response,'superseded-switch-final',body.model,{role:'assistant',content:powerShellFinal},'stop');
+    }
    }
    return;
   }
@@ -2503,19 +2542,40 @@ try{
     [data.call_id,data.success,data.output_binding]),[
     [powerShellCalls[0][0],false,digest(scenario.rejected)],[powerShellCalls[1][0],true,digest(raw)]
    ]);
+   const expectedReadReturns=scenario.sibling?[[scenario.sibling[0],true,digest(scenario.siblingResult.content)]]:[];
+   assert.deepEqual(turn.events.filter(event=>event.kind==='worker.read.returned').map(({data})=>
+    [data.call_id,data.success,data.output_binding]),expectedReadReturns);
    const history=await managedClient.history(session.id);
-   assert.deepEqual(history.map(message=>message.role),['user','assistant','tool','assistant','tool','assistant']);
-   assert.equal(history[2].data.content,scenario.rejected);
-   assert.equal(history[4].data.content,raw);
-   assert.equal(history[5].data.content,powerShellFinal);
-   for(const [index,[id,args]] of powerShellCalls.entries()){
-    const actual=index===0?args:{...args,workdir:scenario.workdir};
-    assert.deepEqual(history[1+index*2].data.tool_calls.map(item=>[item.id,item.name,item.arguments]),
-     [[id,'run_process',JSON.stringify(actual)]]);
-    assert.equal(history[2+index*2].data.tool_call_id,id);
+   const initialCalls=[...(scenario.sibling?[scenario.sibling]:[]),[powerShellCalls[0][0],'run_process',powerShellCalls[0][1]]];
+   const initialResults=[...(scenario.sibling?[scenario.siblingResult.content]:[]),scenario.rejected];
+   const correctedCall=[powerShellCalls[1][0],'run_process',{...powerShellCalls[1][1],workdir:scenario.workdir}];
+   assert.deepEqual(history.map(message=>message.role),
+    ['user','assistant',...initialCalls.map(()=>'tool'),'assistant','tool','assistant']);
+   assert.equal(history[0].data.content,prompt);
+   assert.equal(history.at(-1).data.content,powerShellFinal);
+   const savedCalls=message=>message.data.tool_calls.map(item=>[item.id,item.name,item.arguments]);
+   const serializeCall=([id,name,args])=>[id,name,JSON.stringify(args)];
+   assert.deepEqual(savedCalls(history[1]),initialCalls.map(serializeCall));
+   assert.deepEqual(savedCalls(history.at(-3)),[serializeCall(correctedCall)]);
+   assert.deepEqual(history.filter(({role})=>role==='tool').map(({data})=>[data.tool_call_id,data.content]),
+    [...initialCalls.map(([id],index)=>[id,initialResults[index]]),[correctedCall[0],raw]]);
+   if(scenario.sibling){
+    scenario.correctedRaw=raw;
+    const followupEvents=await completeReadOnlyRun(managedClient,session,supersededSwitchFollowup,smallWindowModel);
+    assert.equal(scenario.followupWire.length,1);
+    assert.deepEqual(followupEvents.filter(({kind})=>kind==='worker.model.dispatching').map(({data})=>
+     data.request_binding),scenario.followupWire);
+    assert.deepEqual(followupEvents.filter(({kind})=>kind==='agent.read_history_excerpted').map(({data})=>
+     data.projection_binding),scenario.followupWire);
+    assert(!followupEvents.some(({kind})=>kind.startsWith('tool.')||kind.startsWith('operation.')||kind.endsWith('.effect_claimed')));
+    assert.deepEqual(await managedClient.operations(turn.run,session.id),[turn.operation]);
+    const continuedHistory=await managedClient.history(session.id);
+    assert.deepEqual(continuedHistory.slice(0,history.length),history);
+    assert.deepEqual(continuedHistory.slice(history.length).map(({role,data})=>[role,data.content]),
+     [['user',supersededSwitchFollowup],['assistant',supersededSwitchFollowupFinal]]);
    }
   }
-  console.log('Small-window Chat REST omitted only an exactly superseded rejection and kept original process history and approval receipts.');
+  console.log('Small-window Chat REST omitted exactly superseded rejections in the first turn and follow-up while preserving native read, saved history, and approval receipts.');
 
   for(const [prompt,scenario] of consumedPageCases){
    const session=await managedClient.createSession(prompt);
