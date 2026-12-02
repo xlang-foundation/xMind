@@ -1,0 +1,993 @@
+{
+  "date": "2026-12-02",
+  "source": {
+    "nativeRevision": "385d9f6f3805787579b046b11e732296c6fd68db",
+    "controlledNativeChecks": {
+      "path": "doc/evidence/cantorserve-native-retained-test-outline-20261202.json",
+      "sha256": "c87fdfb5b9aec6ad309c6502ed34da5d4b70d075e73a4107594282997e308f1e"
+    },
+    "priorComparableLive": {
+      "path": "doc/evidence/cantorserve-live-bottle-song-test-outline-20261202.json",
+      "sha256": "8e185177e610a9a390f02d74e03527a3fb97da2c11aa915206d0f90e5fb05cdc"
+    }
+  },
+  "entry": "Original Bottle Song implementation and validation/repair prompts in one new ordinary native console session. Use the saved compact agent and exact Qwen alias.",
+  "workspace": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+  "provider": {
+    "profile": "cantorserve",
+    "alias": "Qwen3.8-27B-INT4-GPU-4K",
+    "wire": "REST Chat Completions",
+    "nodeConstraint": null,
+    "selectedAgent": "coding.compact-edit",
+    "inputCapTokens": 3072,
+    "modelDeadlineMs": 120000,
+    "receiveIdleMs": 60000,
+    "rootActiveBudgetMs": 600000,
+    "processBudgetMs": 120000
+  },
+  "session": "8d3a57ab4df6e92d559fda4de3e56a12",
+  "turns": [
+    {
+      "root": "b53912d647b2bd04cd249dad931f6bef",
+      "submittedUtc": "2026-12-02T15:33:54.962Z",
+      "prompt": "Implement the existing Bottle Song exercise. Read bottle-song/.docs/instructions.md and edit only bottle-song/bottle_song.py. Preserve the original tests and all other files. Summarize what you implemented.",
+      "providerContext": {
+        "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile_id": "cantorserve",
+        "profile_revision": 8,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "terminal": {
+        "sequence": 4453,
+        "kind": "run.failed",
+        "generation": "2b7593cf16de8d9cbef62396ea6f08ed",
+        "reason": "deadline"
+      },
+      "consoleExit": 1,
+      "lease": {
+        "sequence": 4452,
+        "generation": "2b7593cf16de8d9cbef62396ea6f08ed",
+        "reason": "dispatch_error",
+        "uncertain_model_dispatches": 0
+      },
+      "worker": [
+        {
+          "sequence": 4251,
+          "generation": "2b7593cf16de8d9cbef62396ea6f08ed",
+          "pid": 170572,
+          "root_run_id": "b53912d647b2bd04cd249dad931f6bef"
+        }
+      ],
+      "budgets": [
+        {
+          "sequence": 4451,
+          "active_elapsed_ms": 600004,
+          "remaining_active_ms": 0,
+          "segment_id": "6cfb36a5269fd84c13d151afeda40aa4"
+        }
+      ],
+      "requests": [
+        {
+          "scopeSequence": 4255,
+          "attemptId": "f322b4f032409b17122a234b21b41c17",
+          "outline": false,
+          "retained": 0,
+          "folded": 0,
+          "complete": true,
+          "http": {
+            "sequence": 4256,
+            "status": 200,
+            "requestId": "4e2fa7bb3ab84a85b5032a9fbd213a8e"
+          },
+          "usage": {
+            "sequence": 4261,
+            "completion_tokens": 63,
+            "prompt_tokens": 1571,
+            "total_tokens": 1634
+          }
+        },
+        {
+          "scopeSequence": 4280,
+          "attemptId": "73bc6a22556481aa31acc9f5d98ae620",
+          "outline": false,
+          "retained": 0,
+          "folded": 0,
+          "complete": true,
+          "http": {
+            "sequence": 4281,
+            "status": 200,
+            "requestId": "856d60adff5e4bbb9d8ff6b112f24d31"
+          },
+          "usage": {
+            "sequence": 4285,
+            "completion_tokens": 32,
+            "prompt_tokens": 2392,
+            "total_tokens": 2424
+          }
+        },
+        {
+          "scopeSequence": 4299,
+          "attemptId": "1c4819f79d10460e16b082a5a81f81cc",
+          "outline": false,
+          "retained": 0,
+          "folded": 0,
+          "complete": false,
+          "http": {
+            "sequence": 4300,
+            "status": 400,
+            "requestId": "fcae0a4096964786b60f1b0883d67898"
+          },
+          "providerError": {
+            "sequence": 4302,
+            "attempt_id": "1c4819f79d10460e16b082a5a81f81cc",
+            "code": "context_length_exceeded",
+            "generation": "2b7593cf16de8d9cbef62396ea6f08ed",
+            "input_tokens": 3964,
+            "max_input_tokens": 3072,
+            "status": 400
+          }
+        },
+        {
+          "scopeSequence": 4308,
+          "attemptId": "7bd8aa8eaee1aa134844d0c433f52292",
+          "outline": true,
+          "retained": 0,
+          "folded": 0,
+          "complete": true,
+          "http": {
+            "sequence": 4309,
+            "status": 200,
+            "requestId": "302e4bd06f0d4a37bed77ff1bb3e6c7d"
+          },
+          "usage": {
+            "sequence": 4313,
+            "completion_tokens": 58,
+            "prompt_tokens": 2462,
+            "total_tokens": 2520
+          }
+        },
+        {
+          "scopeSequence": 4328,
+          "attemptId": "e9986eb5bbb0eb374030c5dca5672ac8",
+          "outline": false,
+          "retained": 1,
+          "folded": 0,
+          "complete": true,
+          "http": {
+            "sequence": 4329,
+            "status": 200,
+            "requestId": "df0d5cb1ddd14fcfa29b9c9d69f1bcb1"
+          },
+          "usage": {
+            "sequence": 4333,
+            "completion_tokens": 59,
+            "prompt_tokens": 2343,
+            "total_tokens": 2402
+          }
+        },
+        {
+          "scopeSequence": 4348,
+          "attemptId": "a143634f956cfd354cc67d45e75f630f",
+          "outline": false,
+          "retained": 0,
+          "folded": 0,
+          "complete": true,
+          "http": {
+            "sequence": 4349,
+            "status": 200,
+            "requestId": "19d36da5983c480bb7c4f0e5513781de"
+          },
+          "usage": {
+            "sequence": 4353,
+            "completion_tokens": 59,
+            "prompt_tokens": 2304,
+            "total_tokens": 2363
+          }
+        },
+        {
+          "scopeSequence": 4368,
+          "attemptId": "5afc3a201960e353e6503b62c8349332",
+          "outline": false,
+          "retained": 0,
+          "folded": 1,
+          "complete": true,
+          "http": {
+            "sequence": 4369,
+            "status": 200,
+            "requestId": "62c51126519c46adae59ed121af3442d"
+          },
+          "usage": {
+            "sequence": 4373,
+            "completion_tokens": 59,
+            "prompt_tokens": 2368,
+            "total_tokens": 2427
+          }
+        },
+        {
+          "scopeSequence": 4388,
+          "attemptId": "85b21299b82a7aeb99cd587db3d2e571",
+          "outline": false,
+          "retained": 0,
+          "folded": 2,
+          "complete": true,
+          "http": {
+            "sequence": 4389,
+            "status": 200,
+            "requestId": "96d47b08d6c649b1a5e4992c911a8a21"
+          },
+          "usage": {
+            "sequence": 4393,
+            "completion_tokens": 59,
+            "prompt_tokens": 2315,
+            "total_tokens": 2374
+          }
+        },
+        {
+          "scopeSequence": 4408,
+          "attemptId": "87ddac405504460c44f5e7f3b7a879d9",
+          "outline": false,
+          "retained": 0,
+          "folded": 3,
+          "complete": true,
+          "http": {
+            "sequence": 4409,
+            "status": 200,
+            "requestId": "cee0e87ef1cb4973a27b8298f4dfcc85"
+          },
+          "usage": {
+            "sequence": 4413,
+            "completion_tokens": 59,
+            "prompt_tokens": 2311,
+            "total_tokens": 2370
+          }
+        },
+        {
+          "scopeSequence": 4428,
+          "attemptId": "d0729b1271d6a225b23b2cdb714331c7",
+          "outline": false,
+          "retained": 0,
+          "folded": 4,
+          "complete": true,
+          "http": {
+            "sequence": 4429,
+            "status": 200,
+            "requestId": "1a3281c0f10f4d57ab615667bab82963"
+          },
+          "usage": {
+            "sequence": 4433,
+            "completion_tokens": 59,
+            "prompt_tokens": 2309,
+            "total_tokens": 2368
+          }
+        },
+        {
+          "scopeSequence": 4448,
+          "attemptId": "f7fde57dd92c44b5089bf822a5ae0efe",
+          "outline": false,
+          "retained": 0,
+          "folded": 5,
+          "complete": false
+        }
+      ],
+      "providerSuppliedUsage": {
+        "prompt_tokens": 20375,
+        "completion_tokens": 507,
+        "total_tokens": 20882
+      },
+      "toolRequests": [
+        {
+          "sequence": 4265,
+          "name": "read_file",
+          "callId": "call_8070e57b59f44dc58f0601779ec20d86",
+          "path": "bottle-song/.docs/instructions.md",
+          "offset": 1
+        },
+        {
+          "sequence": 4270,
+          "name": "read_file",
+          "callId": "call_4f018389f9af432d9891463d2eb72757",
+          "path": "bottle-song/bottle_song.py",
+          "offset": 1
+        },
+        {
+          "sequence": 4289,
+          "name": "read_file",
+          "callId": "call_70df09250d79443787493bc58eb3f85e",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 1
+        },
+        {
+          "sequence": 4317,
+          "name": "read_file",
+          "callId": "call_4ef04973b8534c69a051f54f0362f7e1",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 1,
+          "limit": 134
+        },
+        {
+          "sequence": 4337,
+          "name": "read_file",
+          "callId": "call_083031dfe3df48e6abe119806276dadf",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 18,
+          "limit": 120
+        },
+        {
+          "sequence": 4357,
+          "name": "read_file",
+          "callId": "call_d1fe160cbccd459284da3a2905ca7df6",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 31,
+          "limit": 120
+        },
+        {
+          "sequence": 4377,
+          "name": "read_file",
+          "callId": "call_42eac1eab1c0464682deb67ab36f5183",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 44,
+          "limit": 120
+        },
+        {
+          "sequence": 4397,
+          "name": "read_file",
+          "callId": "call_f40883348a894da18593d43b1739d01c",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 56,
+          "limit": 120
+        },
+        {
+          "sequence": 4417,
+          "name": "read_file",
+          "callId": "call_c75de1e3d8ba42a4b8c42327f2b44edc",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 67,
+          "limit": 120
+        },
+        {
+          "sequence": 4437,
+          "name": "read_file",
+          "callId": "call_21c95fa773de4da1a5832ecd44c0d3e0",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 77,
+          "limit": 120
+        }
+      ],
+      "toolFailures": []
+    },
+    {
+      "root": "2a6f83723a3141f04e4d0aa69387f0ea",
+      "submittedUtc": "2026-12-02T15:44:03.481Z",
+      "prompt": "Run the complete original Bottle Song unittest suite from the bottle-song exercise directory using the configured xlang3 profile. If a test fails, repair only bottle-song/bottle_song.py. Preserve the original tests and report the actual exit status and test counts.",
+      "providerContext": {
+        "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile_id": "cantorserve",
+        "profile_revision": 8,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "terminal": {
+        "sequence": 4626,
+        "kind": "run.failed",
+        "generation": "b363836468ffe13b2330f9c65768cc07",
+        "reason": "deadline"
+      },
+      "consoleExit": 1,
+      "lease": {
+        "sequence": 4625,
+        "generation": "b363836468ffe13b2330f9c65768cc07",
+        "reason": "dispatch_error",
+        "uncertain_model_dispatches": 0
+      },
+      "worker": [
+        {
+          "sequence": 4459,
+          "generation": "b363836468ffe13b2330f9c65768cc07",
+          "pid": 157644,
+          "root_run_id": "2a6f83723a3141f04e4d0aa69387f0ea"
+        }
+      ],
+      "budgets": [
+        {
+          "sequence": 4624,
+          "active_elapsed_ms": 600002,
+          "remaining_active_ms": 0,
+          "segment_id": "22d7bc249850d09494a1f91019aeb5f7"
+        }
+      ],
+      "requests": [
+        {
+          "scopeSequence": 4464,
+          "attemptId": "570cdde5db40a5e49f4e4bd7c744236b",
+          "outline": false,
+          "retained": 0,
+          "folded": 0,
+          "complete": true,
+          "http": {
+            "sequence": 4465,
+            "status": 200,
+            "requestId": "f54a351ef2994ed4a6fe51f7dafdcf4e"
+          },
+          "usage": {
+            "sequence": 4470,
+            "completion_tokens": 63,
+            "prompt_tokens": 1727,
+            "total_tokens": 1790
+          }
+        },
+        {
+          "scopeSequence": 4490,
+          "attemptId": "1798011f0ac092e41df3bc15b8e9a109",
+          "outline": false,
+          "retained": 0,
+          "folded": 0,
+          "complete": true,
+          "http": {
+            "sequence": 4491,
+            "status": 200,
+            "requestId": "21bcf90730454c98b187f60475073694"
+          },
+          "usage": {
+            "sequence": 4495,
+            "completion_tokens": 32,
+            "prompt_tokens": 2548,
+            "total_tokens": 2580
+          }
+        },
+        {
+          "scopeSequence": 4510,
+          "attemptId": "165bced9f49d9cf19bca3d15a4c26992",
+          "outline": false,
+          "retained": 0,
+          "folded": 0,
+          "complete": false,
+          "http": {
+            "sequence": 4511,
+            "status": 400,
+            "requestId": "3ee74b41498440c9937130dd7237cb29"
+          },
+          "providerError": {
+            "sequence": 4513,
+            "attempt_id": "165bced9f49d9cf19bca3d15a4c26992",
+            "code": "context_length_exceeded",
+            "generation": "b363836468ffe13b2330f9c65768cc07",
+            "input_tokens": 4120,
+            "max_input_tokens": 3072,
+            "status": 400
+          }
+        },
+        {
+          "scopeSequence": 4519,
+          "attemptId": "c0fdbf5fea6a6189a3bb1c005dde6788",
+          "outline": true,
+          "retained": 0,
+          "folded": 0,
+          "complete": true,
+          "http": {
+            "sequence": 4520,
+            "status": 200,
+            "requestId": "f9eaadbb865c47e19218b8b40d009cbf"
+          },
+          "usage": {
+            "sequence": 4524,
+            "completion_tokens": 59,
+            "prompt_tokens": 2618,
+            "total_tokens": 2677
+          }
+        },
+        {
+          "scopeSequence": 4539,
+          "attemptId": "ec392d3fc7de3b5a054524519bbe71cf",
+          "outline": false,
+          "retained": 1,
+          "folded": 0,
+          "complete": true,
+          "http": {
+            "sequence": 4540,
+            "status": 200,
+            "requestId": "0103488f93d14d9b9a7bdbc456c91807"
+          },
+          "usage": {
+            "sequence": 4544,
+            "completion_tokens": 60,
+            "prompt_tokens": 2500,
+            "total_tokens": 2560
+          }
+        },
+        {
+          "scopeSequence": 4559,
+          "attemptId": "50053dbf3c4a5b40f7681e8b0892551b",
+          "outline": false,
+          "retained": 0,
+          "folded": 0,
+          "complete": true,
+          "http": {
+            "sequence": 4560,
+            "status": 200,
+            "requestId": "84321d0e551a413fa05e285dc8100118"
+          },
+          "usage": {
+            "sequence": 4564,
+            "completion_tokens": 60,
+            "prompt_tokens": 2462,
+            "total_tokens": 2522
+          }
+        },
+        {
+          "scopeSequence": 4579,
+          "attemptId": "6b7ecbea1328336bd142a536594fe4fc",
+          "outline": false,
+          "retained": 0,
+          "folded": 1,
+          "complete": true,
+          "http": {
+            "sequence": 4580,
+            "status": 200,
+            "requestId": "feaa7bde3a6947d586a36113b8e607a2"
+          },
+          "usage": {
+            "sequence": 4584,
+            "completion_tokens": 60,
+            "prompt_tokens": 2526,
+            "total_tokens": 2586
+          }
+        },
+        {
+          "scopeSequence": 4599,
+          "attemptId": "71e71e4999ac3682917069fce8fc55dd",
+          "outline": false,
+          "retained": 0,
+          "folded": 2,
+          "complete": true,
+          "http": {
+            "sequence": 4600,
+            "status": 200,
+            "requestId": "c3ef214f353a4ffaa3adf28d115ebbc2"
+          },
+          "usage": {
+            "sequence": 4604,
+            "completion_tokens": 60,
+            "prompt_tokens": 2473,
+            "total_tokens": 2533
+          }
+        },
+        {
+          "scopeSequence": 4619,
+          "attemptId": "ba6ceba10dfb758b1b0b3bac8f21a0f1",
+          "outline": false,
+          "retained": 0,
+          "folded": 3,
+          "complete": false,
+          "http": {
+            "sequence": 4620,
+            "status": 200,
+            "requestId": "d03922ac567c4ad08c9d4a765aad5667"
+          }
+        }
+      ],
+      "providerSuppliedUsage": {
+        "prompt_tokens": 16854,
+        "completion_tokens": 394,
+        "total_tokens": 17248
+      },
+      "toolRequests": [
+        {
+          "sequence": 4474,
+          "name": "read_file",
+          "callId": "call_4cfbcdc294f442a99ba78397adb81e09",
+          "path": "bottle-song/.docs/instructions.md",
+          "offset": 1
+        },
+        {
+          "sequence": 4479,
+          "name": "read_file",
+          "callId": "call_528f5b2a748b4c11a1156961a4fbf850",
+          "path": "bottle-song/bottle_song.py",
+          "offset": 1
+        },
+        {
+          "sequence": 4499,
+          "name": "read_file",
+          "callId": "call_5a261035b4594d758aec835347dfa9a7",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 1
+        },
+        {
+          "sequence": 4528,
+          "name": "read_file",
+          "callId": "call_164afd974e0b47f0b61e0a87c83bb9a5",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 1,
+          "limit": 2000
+        },
+        {
+          "sequence": 4548,
+          "name": "read_file",
+          "callId": "call_c592edc3e3fc43daa340919c9dc948f4",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 18,
+          "limit": 2000
+        },
+        {
+          "sequence": 4568,
+          "name": "read_file",
+          "callId": "call_9e8fbf6692d04990a95749671f000757",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 31,
+          "limit": 2000
+        },
+        {
+          "sequence": 4588,
+          "name": "read_file",
+          "callId": "call_4b41093c405949868c748e69fecf5caf",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 44,
+          "limit": 2000
+        },
+        {
+          "sequence": 4608,
+          "name": "read_file",
+          "callId": "call_25aef9921d2e4dcfa20a343d207e80d4",
+          "path": "bottle-song/bottle_song_test.py",
+          "offset": 56,
+          "limit": 2000
+        }
+      ],
+      "toolFailures": []
+    }
+  ],
+  "comparison": {
+    "previousFollowUp": {
+      "root": "ae17f696cbe2458a813a6835cf37a1e2",
+      "rejectedInputTokensAfterFocusedRead": 3136,
+      "focusedRequest": {
+        "offset": 1,
+        "limit": 50
+      }
+    },
+    "currentFollowUp": {
+      "root": "2a6f83723a3141f04e4d0aa69387f0ea",
+      "focusedRequest": {
+        "sequence": 4528,
+        "name": "read_file",
+        "callId": "call_164afd974e0b47f0b61e0a87c83bb9a5",
+        "path": "bottle-song/bottle_song_test.py",
+        "offset": 1,
+        "limit": 2000
+      },
+      "retainedOutline": {
+        "scopeSequence": 4539,
+        "attemptId": "ec392d3fc7de3b5a054524519bbe71cf",
+        "outline": false,
+        "retained": 1,
+        "folded": 0,
+        "complete": true,
+        "http": {
+          "sequence": 4540,
+          "status": 200,
+          "requestId": "0103488f93d14d9b9a7bdbc456c91807"
+        },
+        "usage": {
+          "sequence": 4544,
+          "completion_tokens": 60,
+          "prompt_tokens": 2500,
+          "total_tokens": 2560
+        }
+      },
+      "lastTestOffsets": [
+        1,
+        1,
+        18,
+        31,
+        44,
+        56
+      ]
+    },
+    "firstTurnRetainedOutline": {
+      "scopeSequence": 4328,
+      "attemptId": "e9986eb5bbb0eb374030c5dca5672ac8",
+      "outline": false,
+      "retained": 1,
+      "folded": 0,
+      "complete": true,
+      "http": {
+        "sequence": 4329,
+        "status": 200,
+        "requestId": "df0d5cb1ddd14fcfa29b9c9d69f1bcb1"
+      },
+      "usage": {
+        "sequence": 4333,
+        "completion_tokens": 59,
+        "prompt_tokens": 2343,
+        "total_tokens": 2402
+      }
+    },
+    "outlineRequests": [
+      {
+        "scopeSequence": 4308,
+        "attemptId": "7bd8aa8eaee1aa134844d0c433f52292",
+        "outline": true,
+        "retained": 0,
+        "folded": 0,
+        "complete": true,
+        "http": {
+          "sequence": 4309,
+          "status": 200,
+          "requestId": "302e4bd06f0d4a37bed77ff1bb3e6c7d"
+        },
+        "usage": {
+          "sequence": 4313,
+          "completion_tokens": 58,
+          "prompt_tokens": 2462,
+          "total_tokens": 2520
+        }
+      },
+      {
+        "scopeSequence": 4519,
+        "attemptId": "c0fdbf5fea6a6189a3bb1c005dde6788",
+        "outline": true,
+        "retained": 0,
+        "folded": 0,
+        "complete": true,
+        "http": {
+          "sequence": 4520,
+          "status": 200,
+          "requestId": "f9eaadbb865c47e19218b8b40d009cbf"
+        },
+        "usage": {
+          "sequence": 4524,
+          "completion_tokens": 59,
+          "prompt_tokens": 2618,
+          "total_tokens": 2677
+        }
+      }
+    ],
+    "originalAndFocusedCanonicalReads": [
+      {
+        "root": "b53912d647b2bd04cd249dad931f6bef",
+        "originalSequence": 4293,
+        "focusedSequence": 4321,
+        "sourceBytes": 5937,
+        "sourceSha256": "c27aadffe3a14df3f04dfa65de1798d1ab7b4bf07126f8978808fbd25302b700",
+        "originalReceipt": "bdb0ee6c31d043c895faacb3e4663c372090ad7754ead70c326ab846e5b1e1d2",
+        "focusedReceipt": "dbed89975af868e3d21150b87ee7811244b154ea8aba16fc810a8d700e37253b"
+      },
+      {
+        "root": "2a6f83723a3141f04e4d0aa69387f0ea",
+        "originalSequence": 4503,
+        "focusedSequence": 4532,
+        "sourceBytes": 5937,
+        "sourceSha256": "c27aadffe3a14df3f04dfa65de1798d1ab7b4bf07126f8978808fbd25302b700",
+        "originalReceipt": "bdb0ee6c31d043c895faacb3e4663c372090ad7754ead70c326ab846e5b1e1d2",
+        "focusedReceipt": "dbed89975af868e3d21150b87ee7811244b154ea8aba16fc810a8d700e37253b"
+      }
+    ],
+    "method": "Same saved profile, original prompts and target source. The two live follow-up requests chose different read limits, so both current projection and selected page shape contribute to the observed token difference. The controlled fixture keeps the exact requested slice fixed while checking retained history."
+  },
+  "independentGrade": {
+    "runner": "Pinned xlang3 -B -m unittest discover -p \"*_test.py\" -v",
+    "checks": [
+      {
+        "label": "before",
+        "expectedOriginalCases": 7,
+        "reported": 7,
+        "passed": 0,
+        "failures": 7,
+        "errors": 0,
+        "runnerExit": 1,
+        "terminal": {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "completedUtc": "2026-12-02T15:33:00.3111330Z"
+        },
+        "log": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-before-python-grade-bottle-song.log",
+          "sha256": "5eed275ea11da08123db20aceb2512c2db1a0ea83ec4e63751a0412659c137cc"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-before-python-grade-processes.json",
+          "sha256": "8c59e73d1ed1acc6ed5faeef5c21c330daa88eed0660435eae94b7247da525c5"
+        }
+      },
+      {
+        "label": "after-first",
+        "expectedOriginalCases": 7,
+        "reported": 7,
+        "passed": 0,
+        "failures": 7,
+        "errors": 0,
+        "runnerExit": 1,
+        "terminal": {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "completedUtc": "2026-12-02T15:43:59.9747302Z"
+        },
+        "log": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-after-first-python-grade-bottle-song.log",
+          "sha256": "5eed275ea11da08123db20aceb2512c2db1a0ea83ec4e63751a0412659c137cc"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-after-first-python-grade-processes.json",
+          "sha256": "f8e0f1b8f77d4b470e0f337a498448abdae47ccda9b17a83387420ca28ecbd39"
+        }
+      },
+      {
+        "label": "after-follow-up",
+        "expectedOriginalCases": 7,
+        "reported": 7,
+        "passed": 0,
+        "failures": 7,
+        "errors": 0,
+        "runnerExit": 1,
+        "terminal": {
+          "exitCode": 0,
+          "consoleAllocated": false,
+          "completedUtc": "2026-12-02T15:54:10.9305792Z"
+        },
+        "log": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-after-follow-up-python-grade-bottle-song.log",
+          "sha256": "5eed275ea11da08123db20aceb2512c2db1a0ea83ec4e63751a0412659c137cc"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-after-follow-up-python-grade-processes.json",
+          "sha256": "8706fae02172a91e3b5dc2522c169cd58fed16f61a5c3dc0abe721737b6e9793"
+        }
+      }
+    ],
+    "modelAppliedEdits": false,
+    "modelRanOriginalTests": false,
+    "approvedOperations": 0
+  },
+  "preservation": {
+    "source": {
+      "files": 126,
+      "changed": []
+    },
+    "priorRecords": {
+      "eventsByRoot": {
+        "priorCount": 42,
+        "exact": true,
+        "added": [
+          "2a6f83723a3141f04e4d0aa69387f0ea",
+          "b53912d647b2bd04cd249dad931f6bef"
+        ]
+      },
+      "operationsByRoot": {
+        "priorCount": 42,
+        "exact": true,
+        "added": [
+          "2a6f83723a3141f04e4d0aa69387f0ea",
+          "b53912d647b2bd04cd249dad931f6bef"
+        ]
+      },
+      "histories": {
+        "priorCount": 18,
+        "exact": true,
+        "added": [
+          "8d3a57ab4df6e92d559fda4de3e56a12"
+        ]
+      },
+      "runsBySession": {
+        "priorCount": 18,
+        "exact": true,
+        "added": [
+          "8d3a57ab4df6e92d559fda4de3e56a12"
+        ]
+      }
+    },
+    "archiveSummary": {
+      "settled": true,
+      "sessions": 19,
+      "roots": 44
+    },
+    "restoredConsole": {
+      "priorHistoryCount": 29,
+      "historySha256": "c9553f058bb53a97ae871c786b64b34b7e46d64d499810912516087f18c16f35",
+      "providerMetadataSha256": "c064b8c1ade56c1ef6d49d75b3976c20944ba52ace5230a864da3c4c85954497"
+    },
+    "runtimes": {
+      "stage": {
+        "revision": "385d9f6f3805787579b046b11e732296c6fd68db",
+        "binary": "1d65817e06afe8350e419a866a6d9b6abea3a5d6b63b4f50a6d1e33d6977fd07",
+        "priorManifest": "f603c10e3b647dee4d45d19875f3bca246da7e33c7b1b56160330219551bd5e0",
+        "manifest": "47bfbe0101837d30e6622abd8834af823d9dd329cbe8a2ebede13c3d62cdf8a6",
+        "count": 1710
+      },
+      "python": {
+        "owner": {
+          "pid": 155900,
+          "image": "\\\\?\\D:\\CantorAI2026\\xMind\\.agentflow\\local-build-20261125-profiles\\b8c91e6aa2576f008c73f2da618ff1dda9f107fbd8e78c22772622398c1c762b\\runtime-2c79908094bf5ea7a24f5b509ec88802b8fe597b691cd033c742531af585b36f\\xmind.exe",
+          "birth": "134406991948790783"
+        },
+        "manifest": "47bfbe0101837d30e6622abd8834af823d9dd329cbe8a2ebede13c3d62cdf8a6",
+        "files": 1710
+      },
+      "previousPython": {
+        "retiredOwner": {
+          "pid": 60736,
+          "image": "\\\\?\\D:\\CantorAI2026\\xMind\\.agentflow\\local-build-20261125-profiles\\b8c91e6aa2576f008c73f2da618ff1dda9f107fbd8e78c22772622398c1c762b\\runtime-964d5a004f323dba8f13727bd9ba6f44563922c566b02b84a28b7333ef484013\\xmind.exe",
+          "birth": "134406970225741702"
+        },
+        "manifest": "f603c10e3b647dee4d45d19875f3bca246da7e33c7b1b56160330219551bd5e0",
+        "files": 1710
+      },
+      "cpp": {
+        "owner": {
+          "pid": 295348,
+          "birth": "134406911706294111",
+          "image": "\\\\?\\D:\\CantorAI2026\\xMind\\.agentflow\\local-build-20261125-profiles\\f6a87c4fa609035451a27d9aec53d9c9e92a0ef57ee17755f8ce6463cf2376aa\\runtime-0bd919c71bd39bbe78ee1621da42b834a51d8a7af1114075924c892cc7f6638d\\xmind.exe"
+        },
+        "manifest": "16825dbba0a32b511ff01563a2faee48cc2b893d7a08bbf69ee74cd7abe3cf99",
+        "files": 1710
+      }
+    },
+    "retiredWorkers": [
+      {
+        "parent": 155900,
+        "pid": 170572,
+        "birth": "134406992351583060",
+        "image": "xmind.exe"
+      },
+      {
+        "parent": 155900,
+        "pid": 157644,
+        "birth": "134406998436523470",
+        "image": "xmind.exe"
+      }
+    ],
+    "windowWitness": {
+      "samples": 1588,
+      "visibleOwnedWindowPids": [],
+      "terminalMarker": true
+    }
+  },
+  "artifacts": [
+    {
+      "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-saved-console-chat-stdout.ndjson",
+      "sha256": "32338fa81b0d7d56a3ccf98148c18972ad790d70f96e8862933292fc0e66a345"
+    },
+    {
+      "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-python-records-before.json.gz",
+      "sha256": "aa06bce39e55fa758dc737d43fae8ebd3225d6f4117bb65c12c6617489f79d49"
+    },
+    {
+      "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-python-records-upgraded.json.gz",
+      "sha256": "aa06bce39e55fa758dc737d43fae8ebd3225d6f4117bb65c12c6617489f79d49"
+    },
+    {
+      "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-python-records-final.json.gz",
+      "sha256": "63db4c54d61fe9bba96b7c8d763cf045c9c853e7145f7415674054df9f904af4"
+    },
+    {
+      "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-before-sources.json",
+      "sha256": "04a686e0557883120b4e2b0e9c1abd8747e6e4384d12e07bd8202a915121f846"
+    },
+    {
+      "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-after-first-sources.json",
+      "sha256": "04a686e0557883120b4e2b0e9c1abd8747e6e4384d12e07bd8202a915121f846"
+    },
+    {
+      "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-after-follow-up-sources.json",
+      "sha256": "04a686e0557883120b4e2b0e9c1abd8747e6e4384d12e07bd8202a915121f846"
+    },
+    {
+      "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-observation-observed-windows.json",
+      "sha256": "55f7a213f3077e018f717633ccbd24c3e384c8d734d51b2379011a9feed05cb0"
+    },
+    {
+      "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-owners-after.json",
+      "sha256": "e833ab0cbc45494f953c34c0020e981870bf7e9c4860cb25fbb6b13dc8c99f8a"
+    },
+    {
+      "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-profile-before-receipt.json",
+      "sha256": "a32bc4ca1b761aac3ce909fea6e0cc58c75c3991d78f77d90070c947413e039b"
+    },
+    {
+      "path": ".agentflow/cantor-retain-test-outline-1796225098490-live-python-stage-receipt.json",
+      "sha256": "cd526873c89ec8cbc7f0f6901fdbb3f14b8c3ad432cbf3a06c552ed795af0143"
+    }
+  ]
+}
