@@ -140,6 +140,18 @@ const oversizedPageSource=oversizedFirstLine+'\r\n// next line 雪\r\n';
 const oversizedPagePrompt='Read the first page of the source with one oversized first line.';
 const oversizedPageCall=['page-read-oversized-line','read_file',{path:oversizedPagePath}];
 const readScopeFields=['workspace_id','folder_id','workspace_revision'];
+const readPageWireBudget=768;
+const parallelReadWireBudget=1536;
+const escapedToolResultBytes=result=>Buffer.byteLength(JSON.stringify(result))-2;
+function assertReadPageFillsBudget(result,page,sourceLines,budget){
+ const currentBytes=escapedToolResultBytes(result);
+ assert(currentBytes<=budget,`Read page ${page.path} used ${currentBytes} escaped bytes of ${budget}`);
+ assert(page.lines_read+1<sourceLines.length);
+ const extended={...page,content:page.content+sourceLines[page.lines_read],
+  lines_read:page.lines_read+1,next_offset:page.next_offset+1};
+ const extendedBytes=escapedToolResultBytes(JSON.stringify(extended));
+ assert(extendedBytes>budget,`Read page ${page.path} can fit another complete line in ${extendedBytes} escaped bytes of ${budget}`);
+}
 const firstPageCases=new Map([
  [firstPageOrdinaryPrompt,{model:'coding-server-fixture',calls:[firstPageCall],wire:[]}],
  [firstPageSmallPrompt,{model:smallWindowModel,calls:[firstPageCall],wire:[]}],
@@ -572,6 +584,9 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
     assert.equal(starter.path,parallelSources[0].path);
     assert.equal(starter.content,parallelSources[0].lines.join(''));
     assert(!Object.hasOwn(starter,'model_read_page'));
+    const starterBytes=escapedToolResultBytes(parallelStarterResult);
+    assert(starterBytes<=Math.floor(parallelReadWireBudget/results.length));
+    const pageBudget=Math.min(readPageWireBudget,Math.floor((parallelReadWireBudget-starterBytes)/(results.length-1)));
     for(const [index,source] of parallelSources.entries()){
      if(index===0)continue;
      const page=JSON.parse(results[index].content);
@@ -584,9 +599,10 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
      assert.equal(page.truncated,true);
      assert.equal(page.content,source.lines.slice(0,page.lines_read).join(''));
      for(const field of readScopeFields)assert(!Object.hasOwn(page,field));
+     assertReadPageFillsBudget(results[index].content,page,source.lines,pageBudget);
     }
-    const resultBytes=results.reduce((total,message)=>total+Buffer.byteLength(JSON.stringify(message.content))-2,0);
-    assert(resultBytes<=1536,`Parallel tool results consumed ${resultBytes} escaped bytes`);
+    const resultBytes=results.reduce((total,message)=>total+escapedToolResultBytes(message.content),0);
+    assert(resultBytes<=parallelReadWireBudget,`Parallel tool results consumed ${resultBytes} escaped bytes`);
     const [id,name,args]=parallelEdit;
     send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
    }else{
@@ -619,7 +635,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
      assert(first.content.length>0&&first.content.length<oversizedFirstLine.length);
      assert(oversizedFirstLine.startsWith(first.content));
      assert.equal(Buffer.from(first.content).toString('utf8'),first.content);
-     assert(Buffer.byteLength(JSON.stringify(results[0].content))-2<=768);
+     assert(escapedToolResultBytes(results[0].content)<=readPageWireBudget);
     }else if(small){
      assert.equal(first.model_read_page,true);
      assert.equal(first.offset,1);
@@ -630,7 +646,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
      assert.equal(first.next_offset,first.lines_read+1);
      assert(first.next_offset+3<=firstPageLines.length);
      assert(!Object.hasOwn(first,'original_observation_sha256'));
-     assert(Buffer.byteLength(JSON.stringify(results[0].content))-2<=768);
+     assertReadPageFillsBudget(results[0].content,first,firstPageLines,readPageWireBudget);
      firstPageCase.nextOffset=first.next_offset;
      calls.push(['page-edit-unseen','edit_file',{path:firstPagePath,
       observed_lines:{start:first.next_offset,end:first.next_offset},new_text:'// An unseen line must stay unchanged.\r\n'}]);

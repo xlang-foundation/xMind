@@ -1,0 +1,567 @@
+{
+  "date": "2026-12-02",
+  "parent": "133126631b543e87faac806feb1bc56fef71c814",
+  "change": {
+    "routine": "native_small_read_page",
+    "description": "Bind implicit primary scope against the original tool result and fit complete lines into the serialized model payload. Explicit folder selections retain all scope fields and their byte cost. The canonical read and cursor checks retain the original authority.",
+    "projectedPageWireBytes": 768,
+    "parallelProjectedPageWireBytes": 1536,
+    "sources": [
+      {
+        "path": "Native/src/agent_model_values.cpp",
+        "sha256": "69cc8e9aec4c53ae788a34805cb3bd872ba0b0d6341bca855110aa98e3b24210"
+      },
+      {
+        "path": "Native/tests/agent_worker_coding_server_contract.mjs",
+        "sha256": "2e28c2fa46eb97e468cabdc2c16fb3db387a6921d3568bfeb6f5bceb888fa887"
+      }
+    ]
+  },
+  "motivatingLiveTrace": {
+    "receipt": {
+      "path": "doc/evidence/cantorserve-live-bottle-song-input-limit-recovery-20261202.json",
+      "sha256": "650e412e9307a1eb88ead86f6b26bec65d5a86fd9f638d65d1806408581eafa5"
+    },
+    "firstTurnCompletedModelCalls": 7,
+    "firstTurnCompletedModelTimeMs": 583825,
+    "firstTurnCompletedModelTimeToFirstTokenMs": 583642,
+    "firstTurnActiveMs": 600003,
+    "followUpCompletedModelCalls": 2,
+    "followUpCompletedModelTimeMs": 222190,
+    "followUpCompletedModelTimeToFirstTokenMs": 222157,
+    "followUpActiveMs": 343839,
+    "observedContinuationOffsets": [
+      15,
+      23,
+      31
+    ]
+  },
+  "deterministicSourceReconstruction": {
+    "method": "Deterministic contiguous paging. A single newest implicit primary read per request with exact source and scope, no concurrent reads, and up to 200 lines in the canonical offset response. Escaped tool payload bytes exclude repeated history, tools, prompts, rejected requests and latency. An initial model dispatch to request the first read is common and outside the payload count.",
+    "evidence": {
+      "report": "doc/evidence/cantorserve-live-bottle-song-input-limit-recovery-20261202.json",
+      "trace": ".agentflow/cantor-chat-input-recovery-1796210306658-live-python-saved-console-chat-stdout.ndjson",
+      "traceSha256": "184afa1df7976912e3a0211033746766194d11701d06507e50f41af29f518d9e",
+      "observedToolCompletedSequences": [
+        2918,
+        2946,
+        2966,
+        2986
+      ],
+      "observedOffsets": [
+        1,
+        15,
+        23,
+        31
+      ],
+      "workspaceMembershipSeq": 2831,
+      "scope": {
+        "folder_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+        "workspace_id": "windows-local-file-v1:746a389f6a386052:000000000000000009f02a0000000000",
+        "workspace_revision": 1
+      },
+      "sourcePath": "bottle-song/bottle_song_test.py",
+      "sourceSha256": "c27aadffe3a14df3f04dfa65de1798d1ab7b4bf07126f8978808fbd25302b700",
+      "sourceBytes": 5937,
+      "lfCount": 134,
+      "crlfCount": 0,
+      "currentNativeSourceSha256": "69cc8e9aec4c53ae788a34805cb3bd872ba0b0d6341bca855110aa98e3b24210"
+    },
+    "limits": {
+      "projectedPageWireBytes": 768,
+      "latestReadSourceWireBytes": 2048
+    },
+    "oldImplicit": {
+      "pages": [
+        {
+          "firstLine": 1,
+          "lastLine": 14,
+          "lineCount": 14,
+          "sourceBytes": 355,
+          "sourceWireBytes": 383,
+          "payloadWireBytes": 558,
+          "sizingWireBytes": 766,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 15,
+          "lastLine": 22,
+          "lineCount": 8,
+          "sourceBytes": 343,
+          "sourceWireBytes": 383,
+          "payloadWireBytes": 558,
+          "sizingWireBytes": 766,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 23,
+          "lastLine": 30,
+          "lineCount": 8,
+          "sourceBytes": 327,
+          "sourceWireBytes": 367,
+          "payloadWireBytes": 542,
+          "sizingWireBytes": 750,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 31,
+          "lastLine": 37,
+          "lineCount": 7,
+          "sourceBytes": 310,
+          "sourceWireBytes": 348,
+          "payloadWireBytes": 523,
+          "sizingWireBytes": 731,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 38,
+          "lastLine": 44,
+          "lineCount": 7,
+          "sourceBytes": 285,
+          "sourceWireBytes": 317,
+          "payloadWireBytes": 492,
+          "sizingWireBytes": 700,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 45,
+          "lastLine": 52,
+          "lineCount": 8,
+          "sourceBytes": 294,
+          "sourceWireBytes": 328,
+          "payloadWireBytes": 503,
+          "sizingWireBytes": 711,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 53,
+          "lastLine": 58,
+          "lineCount": 6,
+          "sourceBytes": 323,
+          "sourceWireBytes": 371,
+          "payloadWireBytes": 546,
+          "sizingWireBytes": 754,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 59,
+          "lastLine": 66,
+          "lineCount": 8,
+          "sourceBytes": 311,
+          "sourceWireBytes": 345,
+          "payloadWireBytes": 520,
+          "sizingWireBytes": 728,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 67,
+          "lastLine": 72,
+          "lineCount": 6,
+          "sourceBytes": 320,
+          "sourceWireBytes": 368,
+          "payloadWireBytes": 543,
+          "sizingWireBytes": 751,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 73,
+          "lastLine": 79,
+          "lineCount": 7,
+          "sourceBytes": 327,
+          "sourceWireBytes": 377,
+          "payloadWireBytes": 552,
+          "sizingWireBytes": 760,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 80,
+          "lastLine": 86,
+          "lineCount": 7,
+          "sourceBytes": 286,
+          "sourceWireBytes": 318,
+          "payloadWireBytes": 493,
+          "sizingWireBytes": 701,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 87,
+          "lastLine": 92,
+          "lineCount": 6,
+          "sourceBytes": 326,
+          "sourceWireBytes": 374,
+          "payloadWireBytes": 549,
+          "sizingWireBytes": 757,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 93,
+          "lastLine": 98,
+          "lineCount": 6,
+          "sourceBytes": 277,
+          "sourceWireBytes": 325,
+          "payloadWireBytes": 500,
+          "sizingWireBytes": 708,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 99,
+          "lastLine": 104,
+          "lineCount": 6,
+          "sourceBytes": 313,
+          "sourceWireBytes": 361,
+          "payloadWireBytes": 537,
+          "sizingWireBytes": 745,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 105,
+          "lastLine": 134,
+          "lineCount": 30,
+          "sourceBytes": 1540,
+          "sourceWireBytes": 1768,
+          "payloadWireBytes": 2134,
+          "sizingWireBytes": 2134,
+          "kind": "complete EOF"
+        }
+      ],
+      "projectedPages": 14,
+      "totalPayloads": 15,
+      "sourceLineCount": 134,
+      "sourceBytes": 5937,
+      "payloadWireBytes": 9550,
+      "maxProjectedPayloadWireBytes": 558
+    },
+    "currentImplicit": {
+      "pages": [
+        {
+          "firstLine": 1,
+          "lastLine": 17,
+          "lineCount": 17,
+          "sourceBytes": 528,
+          "sourceWireBytes": 580,
+          "payloadWireBytes": 755,
+          "sizingWireBytes": 755,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 18,
+          "lastLine": 30,
+          "lineCount": 13,
+          "sourceBytes": 497,
+          "sourceWireBytes": 553,
+          "payloadWireBytes": 729,
+          "sizingWireBytes": 729,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 31,
+          "lastLine": 43,
+          "lineCount": 13,
+          "sourceBytes": 530,
+          "sourceWireBytes": 592,
+          "payloadWireBytes": 768,
+          "sizingWireBytes": 768,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 44,
+          "lastLine": 55,
+          "lineCount": 12,
+          "sourceBytes": 507,
+          "sourceWireBytes": 573,
+          "payloadWireBytes": 749,
+          "sizingWireBytes": 749,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 56,
+          "lastLine": 66,
+          "lineCount": 11,
+          "sourceBytes": 486,
+          "sourceWireBytes": 544,
+          "payloadWireBytes": 720,
+          "sizingWireBytes": 720,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 67,
+          "lastLine": 76,
+          "lineCount": 10,
+          "sourceBytes": 507,
+          "sourceWireBytes": 587,
+          "payloadWireBytes": 763,
+          "sizingWireBytes": 763,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 77,
+          "lastLine": 88,
+          "lineCount": 12,
+          "sourceBytes": 509,
+          "sourceWireBytes": 575,
+          "payloadWireBytes": 751,
+          "sizingWireBytes": 751,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 89,
+          "lastLine": 97,
+          "lineCount": 9,
+          "sourceBytes": 504,
+          "sourceWireBytes": 576,
+          "payloadWireBytes": 751,
+          "sizingWireBytes": 751,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 98,
+          "lastLine": 106,
+          "lineCount": 9,
+          "sourceBytes": 448,
+          "sourceWireBytes": 520,
+          "payloadWireBytes": 696,
+          "sizingWireBytes": 696,
+          "kind": "projected"
+        },
+        {
+          "firstLine": 107,
+          "lastLine": 134,
+          "lineCount": 28,
+          "sourceBytes": 1421,
+          "sourceWireBytes": 1633,
+          "payloadWireBytes": 1999,
+          "sizingWireBytes": 1999,
+          "kind": "complete EOF"
+        }
+      ],
+      "projectedPages": 9,
+      "totalPayloads": 10,
+      "sourceLineCount": 134,
+      "sourceBytes": 5937,
+      "payloadWireBytes": 8681,
+      "maxProjectedPayloadWireBytes": 768
+    },
+    "explicitFolderIdentical": true,
+    "artifact": {
+      "path": ".agentflow/cantor-compact-page-fit-1796213128037-live-trace-envelope-simulation.json",
+      "sha256": "6c07aee7f1789cec3a78ef1c15c0e9c944965c284b76bfddf0f8a845510ec29a"
+    }
+  },
+  "baseline": {
+    "binarySha256": "0ea408d02fbfca62fbeafdc1bb381a719e3eccdf0a1f4250239e6284714f06b9",
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T12:06:37.5105126Z"
+    },
+    "testResult": "AssertionError: Read page window-inspections/paged-read.h can fit another complete line in 588 escaped bytes of 768",
+    "inputClosure": {
+      "unchanged": true,
+      "filesBefore": 36960,
+      "filesAfter": 36960,
+      "differences": []
+    },
+    "log": {
+      "path": ".agentflow/cantor-compact-page-fit-1796213128037-baseline-red-rest.log",
+      "sha256": "40b728564aad0a89745e35c26b583321052cd2f799ff8585e71064f80a43c221"
+    },
+    "observer": {
+      "path": ".agentflow/cantor-compact-page-fit-1796213128037-baseline-red-rest-processes.json",
+      "sha256": "e8c36295b64094f3135ce05086392f71a9821b2d3fa184c04745bbeca406a8ae"
+    },
+    "process": {
+      "exit": 1,
+      "parentConsoleAllocated": false,
+      "visibleOwnedWindowPids": [],
+      "descendants": 51
+    }
+  },
+  "validation": {
+    "qualifiedBinary": {
+      "path": "build/skill-state-native/Release/xmind.exe",
+      "sha256": "0e2badc144376008b6b7821f0f1dcf38b9447902eeb8b3f197fb42823d992807"
+    },
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T12:10:49.8856238Z"
+    },
+    "sourceAndDependenciesAcrossBuild": {
+      "unchanged": true,
+      "filesBefore": 36962,
+      "filesAfter": 36962,
+      "differences": []
+    },
+    "unchangedExactTestInputs": {
+      "unchanged": true,
+      "filesBefore": 36962,
+      "filesAfter": 36962,
+      "differences": []
+    },
+    "ctestNames": [
+      "native_agent_worker_model_deadline_contract",
+      "native_provider_yaml_config_contract",
+      "native_process_executor_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract",
+      "native_agent_worker_ledger_contract"
+    ],
+    "results": [
+      {
+        "scope": "native incremental build",
+        "log": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-build.log",
+          "sha256": "fa59dd9b2ee9b89d9f979c475010e552aff074c8a948a3a22ee2139ddcc7b3eb"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-build-processes.json",
+          "sha256": "8acab78abf1e70922443c7df77cb4edd3a3a926b33822ece088c0c54faa7d83c"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 130
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_deadline_contract",
+        "log": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-ctest.log",
+          "sha256": "162b6f56c9537f73290b957e87b81431eda49781f8f365d30aee5b33ba28bb7c"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-ctest-processes.json",
+          "sha256": "258c95668ecd3d6e9d1eafe01a7a824d8956193fb2572e0e1ca48e47338d9268"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6
+        }
+      },
+      {
+        "scope": "native_provider_yaml_config_contract",
+        "log": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-provider.log",
+          "sha256": "7c5f9ed4838e734a0a73f66b9126d396fef01e3ed08972375f0ef2e153091bfe"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-provider-processes.json",
+          "sha256": "a4ac79c22ef82751d9add08ad14d9af9857ef1e6c63fab39dddb1fbfa5316570"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6
+        }
+      },
+      {
+        "scope": "native model clock and event repository",
+        "log": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-executor-processes.json",
+          "sha256": "c67bf4578b94c2e4db2232ca01355875995eca5eacf28e33a8a8a943191fd7f4"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 1
+        }
+      },
+      {
+        "scope": "native_agent_worker_coding_server_contract",
+        "log": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-green-rest.log",
+          "sha256": "4e6a0ee8b080a4dabfe97b6cc73b071f0c8f44dd4f604ba23051b589d4acdd71"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-green-rest-processes.json",
+          "sha256": "449abcf104d5b81dc93973253f00a34fff0d2fa55f67221823b148e51e4d2bb0"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 64
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_rpc_contract",
+        "log": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-attached-rest.log",
+          "sha256": "efa97e876ba248e179e19f65bb4754f17a043f1691146c88dfe5e6045a38568a"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-attached-rest-processes.json",
+          "sha256": "6c9cdfe8e50649fca50a117f540e4d8bb8908290cab7d0875c63a03b3b45b05a"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 172
+        }
+      },
+      {
+        "scope": "native_process_executor_contract",
+        "log": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-native-process.log",
+          "sha256": "0b69283f30c6a5a46b25db411079fef14bf3d3df0fd5a42039c33e46473efedb"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-native-process-processes.json",
+          "sha256": "b4ae1773d64aed23070139e202c1178ff2268c4159ea75b86f9f60bbb1215682"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 15
+        }
+      },
+      {
+        "scope": "native_agent_worker_attached_scope_contract",
+        "log": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-attached-only.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-attached-only-processes.json",
+          "sha256": "9f7effa9bb6c8102d5cb6a3d3ad1598e3578155ae68d41cf1bb0374474f80df4"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 8
+        }
+      },
+      {
+        "scope": "native_agent_worker_ledger_contract",
+        "log": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-ledger.log",
+          "sha256": "87fb23ec7d1521a4b8c6d6d05882d7641a1ef6a7780cfe4023d2125404b74b4f"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-compact-page-fit-1796213128037-validated-ledger-processes.json",
+          "sha256": "39765e27ba03f434934b71365c799722f9c322111f71771000377f3dc3102dbf"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 119
+        }
+      }
+    ]
+  },
+  "scope": "Controlled native executable and REST peer checks plus deterministic reconstruction from an earlier live trace. The reconstruction measures payload packing. The incremental build is separate from the installed release."
+}

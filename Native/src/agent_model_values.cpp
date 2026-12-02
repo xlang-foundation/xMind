@@ -306,7 +306,8 @@ std::optional<ModelReadPage> native_small_read_page(const Json& result,const Mod
     const auto args=Json::parse(call.arguments_json,nullptr,false);
     if(!args.is_object()||!args.contains("path")||!args["path"].is_string())return {};
     const auto& recorded_folder=result["folder_id"].get_ref<const std::string&>();
-    if(args.contains("folder_id")){
+    const bool explicit_folder=args.contains("folder_id");
+    if(explicit_folder){
         if(!args["folder_id"].is_string()||args["folder_id"].get_ref<const std::string&>()!=recorded_folder)return {};
     }else if(recorded_folder!=primary_folder)return {};
 
@@ -319,9 +320,12 @@ std::optional<ModelReadPage> native_small_read_page(const Json& result,const Mod
     const auto& text=result["content"].get_ref<const std::string&>();
     const auto start=result.value("offset",std::size_t{1});
     const bool source_has_more=result.value("has_more",false);
-    Json page={{"model_read_page",true},{"path",result["path"]},{"folder_id",result["folder_id"]},
-        {"workspace_id",result["workspace_id"]},{"workspace_revision",result["workspace_revision"]},
-        {"offset",start},{"truncated",true}};
+    // Fit complete lines into the envelope sent to the model. The canonical
+    // result still carries the binding for the implicit primary folder.
+    Json page={{"model_read_page",true},{"path",result["path"]},{"offset",start},{"truncated",true}};
+    if(explicit_folder){
+        for(const auto* field:{"folder_id","workspace_id","workspace_revision"})page[field]=result[field];
+    }
     const auto try_page=[&](const std::string& content,std::size_t lines,std::size_t consumed,bool clipped_line)
             -> std::optional<ModelReadPage>{
         page["content"]=content;
@@ -345,18 +349,6 @@ std::optional<ModelReadPage> native_small_read_page(const Json& result,const Mod
         return ModelReadPage{std::move(data),escaped};
     };
 
-    // Select the same source range using the full scope metadata first.
-    // The implicit primary already comes from the captured tool binding.
-    const auto compact_page=[&](ModelReadPage selected){
-        if(recorded_folder==primary_folder&&!args.contains("folder_id")){
-            auto wire=Json::parse(selected.json);
-            wire.erase("folder_id");
-            wire.erase("workspace_id");
-            wire.erase("workspace_revision");
-            selected.json=wire.dump();
-        }
-        return selected;
-    };
     std::optional<ModelReadPage> complete_lines;
     for(std::size_t end=0,lines=1;end<text.size();++lines){
         const auto newline=text.find('\n',end);
@@ -366,7 +358,7 @@ std::optional<ModelReadPage> native_small_read_page(const Json& result,const Mod
         if(!candidate)break;
         complete_lines=std::move(candidate);
     }
-    if(complete_lines)return compact_page(std::move(*complete_lines));
+    if(complete_lines)return complete_lines;
 
     // Show a UTF-8 prefix of an oversized first line, explicitly mark the
     // clipped line, and advance only when another source line is available.
@@ -378,9 +370,7 @@ std::optional<ModelReadPage> native_small_read_page(const Json& result,const Mod
     const auto prefix=wire_bounded_text_prefix(text,std::min(line_bytes,page_wire_limit),
         std::min(content_allowance,page_wire_limit-encoded_text_bytes(metadata->json)));
     if(prefix.empty())return {};
-    auto clipped=try_page(prefix,1,consumed,true);
-    if(!clipped)return {};
-    return compact_page(std::move(*clipped));
+    return try_page(prefix,1,consumed,true);
 }
 enum class ActiveInspection { ordinary, earlier, latest };
 struct ReadObservation {
