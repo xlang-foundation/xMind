@@ -13,7 +13,8 @@
     "alias": "Qwen3.8-27B-INT4-GPU-4K",
     "nodeConstraint": null,
     "wire": "Chat Completions",
-    "inputLimit": 3072
+    "serverInputLimit": 3072,
+    "localTrustedInputLimit": null
   },
   "service": {
     "chat": "Check Cantor nodes with model",
@@ -132,5 +133,18 @@
       "path": ".agentflow/cantor-cpp-process-guidance-1796183877862-python-followup-terminal-audit.json",
       "sha256": "ee3e7f930106c2454d594dbf800c43fb8ce776696e12827eaac2f51bc913658c"
     }
-  ]
+  ],
+  "admission": {
+    "ownerAudit": {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-restored-v7-provider-config-verified-result.json",
+      "sha256": "97b1a2c3eeafa537ce41eb00111bd899bd238967b447337fa5c10d265933103d"
+    },
+    "localConfig": {
+      "path": ".config/providers-cantorserve-public-20261125.yaml",
+      "sha256": "8357d992446ebe4401cacbe4a3b9aa4486988fd37871545fd8742e7473900d4b"
+    },
+    "latestTestSourceBytes": 5937,
+    "modelHistoryWasExcerpted": false,
+    "reason": "The restored provider profile did not configure the alias limit. Native Chat used its standard read allowance and sent the full latest test read."
+  }
 }
