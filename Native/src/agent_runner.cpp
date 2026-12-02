@@ -298,6 +298,9 @@ Run AgentRunner::start(std::string id,std::string session_id,std::string prompt,
     if(read_workspace_)throw RunUnavailable("Read workspace port executes only backend-admitted runs");
     if(prompt.empty() || prompt.size()>1024*1024) throw std::invalid_argument("Prompt must contain 1-1048576 UTF-8 bytes");
     auto input=Json{{"content",std::move(prompt)}};const auto context=provider_context_json(settings_,model_id);if(!context.empty())input["provider_context"]=Json::parse(context);
+    if(attachments.empty() && expected_workspace_revision>0 &&
+        workspace_membership_snapshot().revision!=expected_workspace_revision)
+        throw Conflict("Workspace membership changed before agent admission");
     if(!attachments.empty()){
         if(attachments.size()>32||!workspace_||expected_workspace_revision<1)throw ToolAccessDenied("Prompt attachments require current workspace membership admission");
         auto membership=workspace_membership_snapshot();

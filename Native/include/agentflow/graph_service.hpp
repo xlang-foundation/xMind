@@ -4,6 +4,15 @@
 #include "agentflow/root_admission_pool.hpp"
 
 namespace agentflow {
+struct ValidationRequest {
+    WorkspaceAdmission workspace;
+    std::string profile_id, workdir, folder_id;
+    std::int64_t profile_revision=0;
+    std::vector<std::string> arguments;
+};
+std::string validation_repair_evidence(PersistenceService&, const std::string& session,
+    const std::string& run, const WorkspaceAdmission&);
+
 struct GraphExecutionMetadata {
     std::string id;
     std::int64_t revision;
@@ -34,6 +43,7 @@ public:
     virtual Run submit_graph_profile(std::string,std::string,std::string,std::int64_t,std::string,std::string,ProviderProfileAdmission){throw RunUnavailable("Graph provider profile admission is unavailable");}
     virtual Run submit_graph(std::string id,std::string session,std::string graph,
         std::int64_t revision,std::string prompt,std::string model={})=0;
+    virtual Run start_validation(std::string,std::string,ValidationRequest){throw RunUnavailable("Direct validation is unavailable");}
     virtual Run restore_operation(std::string,std::string,std::string){throw RunUnavailable("Direct file restore is unavailable");}
     virtual GraphRootRecord human_input(const std::string& root,const std::string& node,
         const std::string& input,const std::string& actor,std::int64_t revision)=0;
@@ -55,6 +65,7 @@ public:
         std::int64_t revision,std::string prompt,std::string model={}) override;
     Run submit_graph_with_attachments(std::string id,std::string session,std::string graph,std::int64_t revision,
         std::string prompt,std::string model,std::vector<PromptFileAttachment> files,std::int64_t expected_workspace_revision);
+    Run start_validation(std::string id,std::string session,ValidationRequest request) override;
     Run restore_operation(std::string id,std::string session,std::string operation_id) override;
     GraphRootRecord human_input(const std::string& root,const std::string& node,
         const std::string& input,const std::string& actor,std::int64_t revision) override;

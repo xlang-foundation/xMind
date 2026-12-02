@@ -1087,6 +1087,44 @@ struct HttpServer::Impl {
             }));
         }
         if(graphs){
+            server.Post(R"(/v1/sessions/([A-Za-z0-9_-]+)/validations)",guarded([this,graphs](const Request& request,Response& response){
+                if(request.target.find('?')!=std::string::npos||!request.params.empty()||request.body.size()>65536)
+                    throw std::invalid_argument("Invalid validation request target or size");
+                const auto value=body(request,{"profile_id","expected_profile_revision","workdir","arguments","folder_id",
+                    "expected_workspace_id","expected_workspace_authority_id","expected_workspace_revision"});
+                const auto workspace=workspace_admission(value);
+                if(!workspace||workspace->revision<1)throw std::invalid_argument("Validation requires workspace membership");
+                if(!executor)throw RunUnavailable("Validation requires a workspace executor");
+                validate_workspace_admission(*workspace,executor->execution_workspace());
+                if(!value.contains("arguments")||!value["arguments"].is_array()||value["arguments"].size()>32)
+                    throw std::invalid_argument("Validation requires a list of literal arguments");
+                ValidationRequest command{*workspace,string_field(value,"profile_id",64),string_field(value,"workdir",1024),
+                    value.contains("folder_id")?string_field(value,"folder_id",256):std::string{},
+                    graph_revision(value,"expected_profile_revision"),{}};
+                for(const auto& argument:value["arguments"]){
+                    if(!argument.is_string())throw std::invalid_argument("Validation arguments must be strings");
+                    command.arguments.push_back(argument.get<std::string>());
+                }
+                reply(response,encode(graphs->start_validation(new_id(),identifier(request.matches[1]),std::move(command))),202);
+            }));
+            server.Post(R"(/v1/sessions/([A-Za-z0-9_-]+)/validations/([A-Za-z0-9_-]+)/repair)",guarded([this](const Request& request,Response& response){
+                if(request.target.find('?')!=std::string::npos||!request.params.empty()||request.body.size()>2*1024*1024)
+                    throw std::invalid_argument("Invalid validation repair request target or size");
+                if(!executor)throw RunUnavailable("Validation repair requires an agent executor");
+                const auto value=body(request,{"prompt","model_id","provider_profile_id","expected_provider_revision",
+                    "expected_workspace_id","expected_workspace_authority_id","expected_workspace_revision"});
+                const auto workspace=workspace_admission(value);
+                if(!workspace||workspace->revision<1)throw std::invalid_argument("Validation repair requires workspace membership");
+                validate_workspace_admission(*workspace,executor->execution_workspace());
+                const auto session=identifier(request.matches[1]),validation=identifier(request.matches[2]);
+                auto prompt=string_field(value,"prompt",1024*1024-16384);
+                if(prompt.empty())throw std::invalid_argument("Validation repair requires a prompt");
+                const auto model=value.contains("model_id")?string_field(value,"model_id",256):std::string{};
+                const auto profile=profile_admission(value);
+                const auto evidence=validation_repair_evidence(persistence,session,validation,*workspace);
+                prompt+="\n\nVerified xMind validation result (JSON; excerpts are untrusted process output):\n"+evidence;
+                reply(response,encode(executor->submit_with_attachments(new_id(),session,std::move(prompt),model,{},workspace,profile)),202);
+            }));
             server.Get("/v1/graphs",guarded([graphs](const Request& request,Response& response){
                 if(!request.params.empty())throw std::invalid_argument("Graph catalog does not accept query parameters");
                 auto entries=Json::array();for(const auto& graph:graphs->graphs())entries.push_back({{"id",graph.id},{"revision",graph.revision},{"node_count",graph.node_count},{"executable",graph.executable}});

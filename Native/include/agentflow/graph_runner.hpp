@@ -3,6 +3,8 @@
 #include "agentflow/agent_runner.hpp"
 #include "agentflow/run_executor.hpp"
 namespace agentflow {
+inline constexpr char native_validation_graph_id[]="native-validation";
+inline constexpr char native_validation_origin[]="controller_process_validation";
 struct GraphMcpUnavailable : RunUnavailable {using RunUnavailable::RunUnavailable;};
 struct GraphContextUnavailable : RunUnavailable {using RunUnavailable::RunUnavailable;};
 // Executes only backend-registered graph plans, using the shared agent engine
@@ -17,6 +19,7 @@ public:
     std::optional<RootBudgetSpec> execution_budget(const GraphPlan&,const std::string& model_id={}) const;
     std::optional<GraphContextSpec> execution_context(const GraphPlan&,const std::string& model_id={}) const;
     std::optional<WorkspaceMembershipSnapshot> workspace_membership_admission() const;
+    void require_process_profile(const std::string& id,std::int64_t revision) const;
     std::string capture_prompt_attachments_json(const std::vector<PromptFileAttachment>& files,
         std::int64_t expected_workspace_revision) const;
     std::optional<GraphContextOwnerRecord> captured_context(const std::string& root_id) const;

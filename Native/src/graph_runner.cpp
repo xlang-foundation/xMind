@@ -137,6 +137,13 @@ std::optional<GraphContextSpec> GraphRunner::execution_context(const GraphPlan& 
     }
     result.backend_identity=context_digest(std::string(result.token_context?"native.graph.context.v1:":"native.graph.process.v1:")+plan.json()+":"+bindings.dump());return result;
 }
+void GraphRunner::require_process_profile(const std::string& id,std::int64_t revision) const {
+    const auto found=std::find_if(settings_.process_profiles.begin(),settings_.process_profiles.end(),
+        [&](const auto& profile){return profile.id==id;});
+    if(found==settings_.process_profiles.end())throw NotFound("Validation process profile is not registered");
+    if(found->revision!=revision)throw Conflict("Validation process profile revision changed");
+}
+
 std::optional<WorkspaceMembershipSnapshot> GraphRunner::workspace_membership_admission()const{
     if(!workspace_)return {};
     auto snapshot=settings_.workspace_membership_snapshot?settings_.workspace_membership_snapshot():WorkspaceMembershipSnapshot{
@@ -419,6 +426,10 @@ Run GraphRunner::execute_owned(const std::string& id,std::stop_token external,bo
         }
 
         if(decisions.finished && flights.empty()){
+            if(root.graph_id==native_validation_graph_id && input.value("origin",std::string{})==native_validation_origin){
+                const auto summary=Json{{"content","Validation completed with exit code 0."},{"source",native_validation_origin}};
+                return store_.complete_run(id,summary.dump()).get();
+            }
             const auto snapshot=Json::parse(root.checkpoint_json);auto outputs=Json::array();for(const auto& node:snapshot.at("nodes"))outputs.push_back(node);
             const auto join=Json{{"content","Completed graph "+root.graph_id+".\n\n```json\n"+outputs.dump(2)+"\n```"},{"source","graph_join"},{"graph_id",root.graph_id},{"nodes",std::move(outputs)}}.dump();
             if(context){try{return store_.complete_graph_context_owner(boundary(),join).get();}catch(const ContextSourceChanged&){continue;}catch(const ContextBudgetChanged&){continue;}

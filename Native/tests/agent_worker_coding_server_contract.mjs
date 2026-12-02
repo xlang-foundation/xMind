@@ -466,6 +466,23 @@ const paletteRecoveryCases=new Map([
   {background:true,typed:true,firstInput:6123,requestDigit:'9',wire:[],http:[],raw:[]}]
 ]);
 
+const validationRepairPrompt='Repair the reviewed validation fixture by setting its count to seven.';
+const validationRepairFinal='The approved repair set the validation fixture count to seven.';
+const validationResultMarker='Verified xMind validation result';
+const validationTarget='validation-first.h';
+const validationBefore='inline constexpr int count = 0;\n';
+const validationAfter='inline constexpr int count = 7;\n';
+const validationEffect='validation-first-proof.txt';
+const validationError='fixture validation failed';
+const validationWorkdir='.';
+const validationScript=`[IO.File]::AppendAllText('${validationEffect}','once'); [Console]::Out.Write([Environment]::CurrentDirectory); [Console]::Error.Write('${validationError}'); exit 7`;
+const validationRepairCalls=[
+ ['validation-repair-read','read_file',{path:validationTarget}],
+ ['validation-repair-edit','edit_file',{path:validationTarget,observed_lines:{start:1,end:1},new_text:validationAfter}]
+];
+const validationRepairCase={wire:[],results:[]};
+let validationProviderRequests=0;
+
 const capabilityCases=new Map([
  ['Reject a required capability before assigning a request ID.',{status:501,code:'unsupported_capability',classified:true}],
  ['Report an unclassified HTTP 501.',{status:501,code:'unrecognized_provider_code',requestId:'1'.repeat(32)}],
@@ -497,6 +514,7 @@ let requests=0,editRequests=0,beforeEditRetry,deliveredEdit,failure,child,stdout
 let lineRequests=0,beforeLineRetry,deliveredLineRead,deliveredLineEdit,lastLineRemaining;
 let hintRequests=0,beforeHintRetry,deliveredHintEdit;
 const provider=createServer((request,response)=>{const chunks=[];request.on('data',chunk=>chunks.push(chunk));request.on('end',async()=>{try{
+ ++validationProviderRequests;
  const wire=Buffer.concat(chunks),input=wire.toString('utf8');
   assert.equal(request.headers.authorization,'Bearer '+key);assert(!input.includes(key));assert(!input.includes(privateMarker));const body=JSON.parse(input);assert.equal(body.stream,true);assert.match(body.messages[0].content,/CODING_SERVER_GUIDANCE/);assert.match(body.messages[0].content,/Do not repeat an identical diagnostic command|repeat diagnostics only after inputs change\./);
  const compactUserPrompts=body.messages.filter(message=>message.role==='user').map(message=>message.content);
@@ -513,6 +531,45 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const pagingProgressCase=pagingProgressCases.get(compactUserPrompts.at(-1));
   assert.equal(body.model,parallelCase||supersededSwitchCase||consumedPageCase||pagingStarter||pagingProgressCase?smallWindowModel:
    (windowCase?.model??firstPageCase?.model??testOutlineCase?.model??terminalCase?.model??'coding-server-fixture'));
+  if(compactUserPrompts.at(-1)?.includes(validationRepairPrompt)){
+   const phase=validationRepairCase.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=3);
+   const prompt=compactUserPrompts.at(-1);
+   const markerAt=prompt.indexOf(validationResultMarker);
+   assert(markerAt>=0);
+   const reportStart=prompt.indexOf('{',markerAt+validationResultMarker.length);
+   const reportEnd=prompt.lastIndexOf('}');
+   assert(reportStart>markerAt&&reportEnd>reportStart);
+   const report=JSON.parse(prompt.slice(reportStart,reportEnd+1));
+   assert.equal(report.profile_id,powerShellProfile);
+   assert.equal(report.workdir,validationWorkdir);
+   assert.equal(report.exit_code,7);
+   assert.equal(report.stdout_excerpt,validationRepairCase.reportWorkingDirectory);
+   assert.equal(report.stderr_excerpt,validationError);
+   assert.equal(report.operation_id,validationRepairCase.validationOperation);
+   if(phase===1)validationRepairCase.userMessage=prompt;
+   else assert.equal(prompt,validationRepairCase.userMessage);
+   const results=body.messages.filter(({role})=>role==='tool');
+   const admitted=validationRepairCalls.slice(0,phase-1);
+   assert.deepEqual(results.map(({tool_call_id})=>tool_call_id),admitted.map(([id])=>id));
+   assert.deepEqual(body.messages.flatMap(message=>message.tool_calls??[]).map(({id,function:tool})=>
+    [id,tool.name,tool.arguments]),admitted.map(([id,name,args])=>[id,name,JSON.stringify(args)]));
+   if(phase>=2){
+    const read=JSON.parse(results[0].content);
+    assert.equal(read.path,validationTarget);
+    assert.equal(read.content,validationBefore);
+    validationRepairCase.results[0]=results[0].content;
+   }
+   if(phase===3){
+    validationRepairCase.results[1]=results[1].content;
+    send(response,'validation-repair-final',body.model,{role:'assistant',content:validationRepairFinal},'stop');
+   }else{
+    const [id,name,args]=validationRepairCalls[phase-1];
+    send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+   }
+   return;
+  }
+
   if(compactUserPrompts.at(-1)===followupLimitSeed){
    assert.deepEqual(compactUserPrompts,[followupLimitSeed]);
    assert.deepEqual(body.messages.map(({role})=>role),['system','user']);
@@ -2413,8 +2470,7 @@ try{
  const selectedAgent=await managedClient.replaceSessionAgent(compactSession.id,compactAgent,observedAgent,catalogue);
  assert.equal(selectedAgent.selected.id,compactAgentId);
 
-   const completeApprovedTurn=async (session,prompt,tool,verifyProposal,model='coding-server-fixture')=>{
-    const run=await managedClient.run(session.id,prompt,model);
+  const completeApprovedRun=async (session,run,tool,verifyProposal)=>{
   let state,approval;
   const deadline=Date.now()+15000;
   while(Date.now()<deadline){
@@ -2445,6 +2501,159 @@ try{
   assert.deepEqual(operations.map(({id,tool,state})=>[id,tool,state]),[[approval,tool,'succeeded']]);
   return {run:run.id,operation:operations[0],events:await managedClient.events(run.id,0)};
  };
+
+  const completeApprovedTurn=async (session,prompt,tool,verifyProposal,model='coding-server-fixture')=>
+   completeApprovedRun(session,await managedClient.run(session.id,prompt,model),tool,verifyProposal);
+
+  const validationSession=await managedClient.createSession('Explicit validation before ordinary Chat repair');
+  const unrelatedValidationSession=await managedClient.createSession('Unrelated validation scope');
+  const validationWorkspace=await managedClient.workspace();
+  const validationMembership=await managedClient.workspaceMembership(validationWorkspace);
+  const validationBinding={expected_workspace_id:validationWorkspace.workspace_id,
+   expected_workspace_authority_id:validationWorkspace.authority_id,expected_workspace_revision:validationMembership.revision};
+  const profiles=await managedClient.request('/v1/process/profiles');
+  const validationProfile=profiles.profiles.find(({id})=>id===powerShellProfile);
+  assert(Number.isSafeInteger(validationProfile?.revision)&&validationProfile.revision>0);
+  const validationFixture=join(workspace,validationTarget),validationMarker=join(workspace,validationEffect);
+  await writeFile(validationFixture,validationBefore);
+  const validationRoute=session=>'/v1/sessions/'+encodeURIComponent(session.id)+'/validations';
+  const postValidation=async (route,body)=>{
+   const response=await fetch(managedClient.baseUrl+route,{method:'POST',
+    headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},
+    body:JSON.stringify(body),signal:AbortSignal.timeout(5000)});
+   return {status:response.status,data:await response.json()};
+  };
+  const command={profile_id:validationProfile.id,expected_profile_revision:validationProfile.revision,
+   workdir:validationWorkdir,arguments:[validationScript],folder_id:validationMembership.primary_folder_id,...validationBinding};
+  const validationPeerBaseline=validationProviderRequests;
+  const staleValidation=await postValidation(validationRoute(validationSession),
+   {...command,expected_profile_revision:validationProfile.revision+1});
+  assert.equal(staleValidation.status,409,JSON.stringify(staleValidation.data));
+  assert.deepEqual(await managedClient.runs(validationSession.id),[]);
+  assert.deepEqual((await managedClient.sessionPermissions(validationSession.id)).requests,[]);
+  await assert.rejects(readFile(validationMarker,'utf8'),error=>error.code==='ENOENT');
+  assert.equal(validationProviderRequests,validationPeerBaseline);
+
+  const validationAdmission=await postValidation(validationRoute(validationSession),command);
+  assert.equal(validationAdmission.status,202,JSON.stringify(validationAdmission.data));
+  const validationRun=validationAdmission.data;
+  assert.equal(validationRun.session_id,validationSession.id);
+  assert.equal(validationRun.graph_root,true);
+  let validationProposal;
+  const approvalDeadline=Date.now()+15000;
+  while(Date.now()<approvalDeadline){
+   if(failure)throw failure;
+   const requests=(await managedClient.sessionPermissions(validationSession.id)).requests;
+   if(requests.length){
+    assert.equal(requests.length,1);
+    [validationProposal]=requests;
+    break;
+   }
+   const current=await managedClient.status(validationRun.id);
+   assert(['queued','running','paused'].includes(current.state),JSON.stringify(current));
+   await delay(20);
+  }
+  assert(validationProposal,'The explicit native process must await controller approval');
+  assert.equal(validationProposal.tool,'run_process');
+  const [validationChild]=await managedClient.graphChildren(validationRun.id);
+  assert.equal(validationChild?.id,validationProposal.run_id);
+  assert.equal(validationChild.parent_id,validationRun.id);
+  const plan=JSON.parse(validationProposal.arguments_json);
+  assert.equal(plan.profile_id,powerShellProfile);
+  assert.equal(plan.workdir,validationWorkdir);
+  assert.equal(plan.workspace_id,validationBinding.expected_workspace_id);
+  assert.equal(plan.workspace_revision,validationBinding.expected_workspace_revision);
+  assert.equal(plan.folder_id,command.folder_id);
+  assert.deepEqual(plan.arguments,[...powerShellPrefix,validationScript]);
+  assert.equal(plan.background,false);
+  assert.equal(plan.persistent,false);
+  assert.deepEqual((await managedClient.operations(validationChild.id,validationSession.id)).map(({id,state})=>[id,state]),
+   [[validationProposal.id,'awaiting_approval']]);
+  await assert.rejects(readFile(validationMarker,'utf8'),error=>error.code==='ENOENT');
+  assert.equal(await readFile(validationFixture,'utf8'),validationBefore);
+  const validationRepairInput={prompt:validationRepairPrompt,model_id:'coding-server-fixture',...validationBinding};
+  const repairRoute=session=>validationRoute(session)+'/'+encodeURIComponent(validationRun.id)+'/repair';
+  const pendingRepair=await postValidation(repairRoute(validationSession),validationRepairInput);
+  assert.equal(pendingRepair.status,409,JSON.stringify(pendingRepair.data));
+  assert.deepEqual((await managedClient.runs(validationSession.id)).map(({id})=>id),[validationRun.id]);
+  assert.equal(validationProviderRequests,validationPeerBaseline);
+
+  await managedClient.replySessionPermission(validationSession.id,validationProposal.id,'allow');
+  let validationState;
+  const validationDeadline=Date.now()+15000;
+  while(Date.now()<validationDeadline){
+   if(failure)throw failure;
+   validationState=await managedClient.status(validationRun.id);
+   if(!['queued','running','paused'].includes(validationState.state))break;
+   await delay(20);
+  }
+  assert.equal(validationState?.state,'failed',JSON.stringify(validationState));
+  assert.deepEqual((await managedClient.graphChildren(validationRun.id)).map(({id,state})=>[id,state]),
+   [[validationChild.id,'failed']]);
+  assert.deepEqual((await managedClient.sessionPermissions(validationSession.id)).requests,[]);
+  const validationOperations=await managedClient.operations(validationChild.id,validationSession.id);
+  assert.deepEqual(validationOperations.map(({id,tool,state})=>[id,tool,state]),
+   [[validationProposal.id,'run_process','succeeded']]);
+  const validationOperation=validationOperations[0];
+  const validationResult=JSON.parse(validationOperation.result_json);
+  assert.equal(validationResult.operation_id,validationOperation.id);
+  assert.equal(validationResult.profile_id,powerShellProfile);
+  assert.equal(validationResult.exit_code,7);
+  assert.equal(validationResult.termination,'exited');
+  assert.equal(validationResult.process_tree_retired,true);
+  assert.equal(validationResult.stdout.data.toLowerCase(),workspace.toLowerCase());
+  assert.equal(validationResult.stderr.data,validationError);
+  assert.equal(await readFile(validationMarker,'utf8'),'once');
+  assert.equal(await readFile(validationFixture,'utf8'),validationBefore);
+  for(const channel of ['stdout','stderr']){
+   const output=await managedClient.processOutput(validationOperation.id,channel);
+   assert.equal(output.complete,true);
+   assert.equal(Buffer.from(output.data,'hex').toString('utf8'),validationResult[channel].data);
+  }
+  const validationEvents=[...await managedClient.events(validationRun.id,0),
+   ...await managedClient.events(validationChild.id,0)];
+  assert(!validationEvents.some(({kind})=>kind.startsWith('model.')||kind.startsWith('worker.model.')||kind.startsWith('budget.model_call.')));
+  validationRepairCase.reportWorkingDirectory=validationResult.stdout.data;
+  validationRepairCase.validationOperation=validationOperation.id;
+  const beforeValidationRepair=await managedClient.history(validationSession.id);
+  const foreignRepair=await postValidation(repairRoute(unrelatedValidationSession),validationRepairInput);
+  assert.equal(foreignRepair.status,403,JSON.stringify(foreignRepair.data));
+  assert.deepEqual(await managedClient.runs(unrelatedValidationSession.id),[]);
+  assert.deepEqual(await managedClient.history(unrelatedValidationSession.id),[]);
+  assert.equal(validationProviderRequests,validationPeerBaseline);
+
+  const repairAdmission=await postValidation(repairRoute(validationSession),validationRepairInput);
+  assert.equal(repairAdmission.status,202,JSON.stringify(repairAdmission.data));
+  const repairRun=repairAdmission.data;
+  assert.equal(repairRun.session_id,validationSession.id);
+  assert.notEqual(repairRun.graph_root,true);
+  assert.notEqual(repairRun.id,validationRun.id);
+  const validationRepair=await completeApprovedRun(validationSession,repairRun,'replace_file',async edit=>{
+   assert.equal(validationRepairCase.wire.length,2);
+   assert.equal(edit.path,validationTarget);
+   assert.equal(edit.before_content,validationBefore);
+   assert.equal(edit.after_content,validationAfter);
+   assert.equal(await readFile(validationFixture,'utf8'),validationBefore);
+   assert.equal(await readFile(validationMarker,'utf8'),'once');
+  });
+  assert.equal(validationProviderRequests,validationPeerBaseline+3);
+  assert.equal(validationRepairCase.wire.length,3);
+  assert.deepEqual(validationRepair.events.filter(({kind})=>kind==='worker.model.dispatching').map(({data})=>data.request_binding),
+   validationRepairCase.wire);
+  assert.deepEqual(validationRepair.events.filter(({kind})=>kind==='worker.file.effect_claimed').map(({data})=>
+   [data.call_id,data.operation_id]),[[validationRepairCalls[1][0],validationRepair.operation.id]]);
+  assert.equal(await readFile(validationFixture,'utf8'),validationAfter);
+  assert.equal(await readFile(validationMarker,'utf8'),'once');
+  assert.deepEqual(await managedClient.operations(validationChild.id,validationSession.id),[validationOperation]);
+  const repairedHistory=await managedClient.history(validationSession.id);
+  assert.deepEqual(repairedHistory.slice(0,beforeValidationRepair.length),beforeValidationRepair);
+  const repairHistory=repairedHistory.slice(beforeValidationRepair.length);
+  assert.deepEqual(repairHistory.map(({role})=>role),['user','assistant','tool','assistant','tool','assistant']);
+  assert.equal(repairHistory[0].data.content,validationRepairCase.userMessage);
+  assert.deepEqual(repairHistory.filter(({role})=>role==='tool').map(({data})=>[data.tool_call_id,data.content]),
+   validationRepairCalls.map(([id],index)=>[id,validationRepairCase.results[index]]));
+  assert.equal(repairHistory.at(-1).data.content,validationRepairFinal);
+  console.log('Explicit native REST validation ran once with controller approval and zero inference, then ordinary Chat repaired only the reviewed file using the bound nonzero receipt.');
 
   const compactEdit=await completeApprovedTurn(compactSession,compactEditPrompt,'replace_file',async plan=>{
   assert.equal(compactWireDigests.length,2);

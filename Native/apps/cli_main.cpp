@@ -136,6 +136,23 @@ std::string workspace_relative_attachment_path(std::string value){
 std::string workspace_folder_identity(const std::string& value){
     if(value.empty()||value.size()>256||value.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-")!=std::string::npos)throw std::invalid_argument("Invalid workspace folder ID");return value;
 }
+nlohmann::json workspace_admission_binding(const nlohmann::json& workspace,const nlohmann::json& membership){
+    if(!workspace.is_object()||workspace.value("configured",false)!=true||
+       !workspace.contains("workspace_id")||!workspace["workspace_id"].is_string()||
+       !workspace.contains("authority_id")||!workspace["authority_id"].is_string()||
+       workspace["authority_id"].get_ref<const std::string&>().size()!=32||
+       workspace["authority_id"].get_ref<const std::string&>().find_first_not_of("0123456789abcdef")!=std::string::npos||
+       !membership.is_object()||!membership.contains("workspace_id")||!membership["workspace_id"].is_string()||
+       membership["workspace_id"]!=workspace["workspace_id"]||
+       !membership.contains("revision")||!membership["revision"].is_number_integer()||
+       membership["revision"]<1||membership["revision"]>9007199254740991LL||
+       !membership.contains("primary_folder_id")||!membership["primary_folder_id"].is_string()||
+       !membership.contains("folders")||!membership["folders"].is_array()||
+       membership["folders"].empty()||membership["folders"].size()>64)
+        throw std::runtime_error("Backend returned invalid workspace admission metadata");
+    return {{"expected_workspace_id",workspace["workspace_id"]},{"expected_workspace_authority_id",workspace["authority_id"]},
+        {"expected_workspace_revision",membership["revision"]}};
+}
 nlohmann::json validate_connection_catalog(const nlohmann::json& value){
     using Json=nlohmann::json;
     constexpr std::int64_t maximum=9007199254740991;
@@ -635,6 +652,13 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
         if(tree&&events.size()>256)throw std::runtime_error("Invalid tree event page");
         // Ownership is read after events so newly admitted children are covered.
         const auto owned=owners();
+        bool validation=false;
+        if(!graph_owners.empty()){
+            const auto& snapshot=graph_owners.front().record;
+            const auto task=snapshot.find("input");
+            validation=snapshot.value("graph_id",std::string{})=="native-validation"&&task!=snapshot.end()&&
+                task->is_object()&&task->value("origin",std::string{})=="controller_process_validation";
+        }
         for(const auto& event:events) {
             if(!event.is_object() || !event.contains("seq") || !event["seq"].is_number_integer() || event["seq"]<=cursor || event["seq"]>std::numeric_limits<std::int64_t>::max() || !event.contains("run_id") || !event["run_id"].is_string() || !owned.contains(event["run_id"].get<std::string>()) || !event.contains("kind") || !event["kind"].is_string() || !event.contains("data"))throw std::runtime_error("Invalid backend event identity or cursor");
             if(!human){std::cout<<event.dump()<<'\n'<<std::flush;if(!std::cout)throw std::runtime_error("Run observation output is unavailable");}
@@ -645,7 +669,12 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                 }else if(kind=="tool.started"){
                     if(data.is_object()&&data.contains("name")&&data["name"].is_string())std::cerr<<"\nUsing "<<terminal_safe_text(data["name"].get_ref<const std::string&>())<<"…\n";
                 }else if(kind=="tool.completed"||kind=="tool.failed"){
-                    if(data.is_object()&&data.contains("name")&&data["name"].is_string())std::cerr<<(kind=="tool.completed"?"Finished ":"Failed ")<<terminal_safe_text(data["name"].get_ref<const std::string&>())<<".\n";
+                    const auto receipt=data.is_object()?data.find("data"):data.end();
+                    if(validation&&receipt!=data.end()&&receipt->is_object()&&data.value("name",std::string{})=="run_process"&&
+                       receipt->contains("exit_code")&&receipt->at("exit_code").is_number_integer()&&
+                       receipt->value("termination",std::string{})=="exited"){
+                        std::cerr<<"Validation exited with code "<<receipt->at("exit_code").get<std::int64_t>()<<".\n";
+                    }else if(data.is_object()&&data.contains("name")&&data["name"].is_string())std::cerr<<(kind=="tool.completed"?"Finished ":"Failed ")<<terminal_safe_text(data["name"].get_ref<const std::string&>())<<".\n";
                 }else if(kind=="model.usage"&&data.is_object()){
                     pending_usage[event["run_id"].get<std::string>()]=data;
                 }else if(kind=="model.done"||kind=="budget.model_call.finished"||kind=="run.completed"||kind=="run.cancelled"){
@@ -933,6 +962,8 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             std::cerr<<"Agent /watch includes actual owned inspection or coding children and native plan questions when supported. Direct commands: children RUN, child-history PARENT CHILD, tree-events RUN [CURSOR], delegation, planning, inspect-plan RUN.\n";
             std::cerr<<"/graphs lists registered backend graphs; /graph GRAPH_ID REQUEST starts one at its displayed catalog revision.\n";
             std::cerr<<"/commands lists workspace Markdown commands, invoked as /command-id arguments.\n";
+            std::cerr<<"/validate PROFILE {\"workdir\":\".\",\"arguments\":[\"arg\"]} runs a registered foreground command with its configured approval policy. Optional folder_id selects a workspace folder.\n";
+            std::cerr<<"/repair VALIDATION_RUN_ID PROMPT starts an agent turn in this conversation using the saved validation result.\n";
             std::cerr<<"/watch RUN_ID attaches an existing single-agent run; /graph-watch ROOT_ID attaches a graph with explicit input/approvals. Neither submits another run.\n";
             std::cerr<<"/profiles lists saved provider metadata without changing this chat's admission binding; /profile ID REVISION explicitly selects a shared profile and clears this chat's model override.\n";
             std::cerr<<"/agents lists named agent definitions; /agent shows this conversation's selection; /agent ID selects one and /agent default clears it. Selection is revision-checked and locked while a run is active.\n";
@@ -1202,7 +1233,71 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             }
             composed=true;
         }
-        if((!composed&&(prompt=="/graphs"||prompt.starts_with("/graph ")))||(composed&&!graphId.empty())){
+        std::optional<Json> validation;
+        std::string repair_root;
+        Json action_workspace;
+        const auto command_end=prompt.find_first_of(" \t");
+        const auto command=std::string_view(prompt).substr(0,command_end);
+        if(!composed&&(command=="/validate"||command=="/repair")){
+            const bool start_validation=command=="/validate";
+            try{
+                const auto subject_start=prompt.find_first_not_of(" \t",command.size());
+                const auto subject_end=subject_start==std::string::npos?subject_start:prompt.find_first_of(" \t",subject_start);
+                const auto payload_start=subject_end==std::string::npos?subject_end:prompt.find_first_not_of(" \t",subject_end);
+                if(payload_start==std::string::npos)
+                    throw std::invalid_argument(start_validation?
+                        "Use /validate PROFILE with a JSON object containing workdir and arguments":
+                        "Use /repair VALIDATION_RUN_ID PROMPT");
+                const auto subject=prompt.substr(subject_start,subject_end-subject_start);
+                const auto payload=std::string_view(prompt).substr(payload_start);
+                if(start_validation){
+                    auto options=Json::parse(payload,nullptr,false);
+                    if(!options.is_object()||!options.contains("workdir")||!options["workdir"].is_string()||
+                       !options.contains("arguments")||!options["arguments"].is_array()||
+                       options.size()!=(options.contains("folder_id")?3:2)||
+                       (options.contains("folder_id")&&!options["folder_id"].is_string())||
+                       !std::all_of(options["arguments"].begin(),options["arguments"].end(),
+                           [](const Json& argument){return argument.is_string();}))
+                        throw std::invalid_argument("Validation requires a JSON workdir and an array of literal argument strings");
+                    const auto catalogue=request("/v1/process/profiles");
+                    if(!catalogue.is_object()||!catalogue.contains("profiles")||!catalogue["profiles"].is_array())
+                        throw std::runtime_error("Invalid backend process profile catalogue");
+                    const auto& profiles=catalogue["profiles"];
+                    const auto selected=std::find_if(profiles.begin(),profiles.end(),[&](const Json& profile){
+                        return profile.is_object()&&profile.contains("id")&&profile["id"]==subject;
+                    });
+                    if(selected==profiles.end())throw std::invalid_argument("Registered process profile was not found");
+                    if(!selected->contains("revision")||!selected->at("revision").is_number_integer()||
+                       selected->at("revision")<1||selected->at("revision")>9007199254740991LL)
+                        throw std::runtime_error("Invalid registered process profile revision");
+                    options["profile_id"]=subject;
+                    options["expected_profile_revision"]=selected->at("revision");
+                    validation=std::move(options);
+                }else{
+                    if(subject.size()>128||subject.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos||
+                       payload.find_first_not_of(" \t\r\n")==std::string_view::npos)
+                        throw std::invalid_argument("Use /repair VALIDATION_RUN_ID PROMPT with a recorded validation run ID");
+                    if(session.empty())throw std::invalid_argument("Select the validation's conversation with /session before requesting repair");
+                    repair_root=subject;
+                }
+                const auto workspace=request("/v1/workspace");
+                const auto membership=request("/v1/workspace/membership");
+                action_workspace=workspace_admission_binding(workspace,membership);
+                if(validation&&validation->contains("folder_id")){
+                    const auto folder=workspace_folder_identity(validation->at("folder_id").get<std::string>());
+                    const auto& folders=membership["folders"];
+                    if(std::none_of(folders.begin(),folders.end(),[&](const Json& item){
+                        return item.is_object()&&item.contains("folder_id")&&item["folder_id"]==folder;
+                    }))throw std::invalid_argument("Validation folder is not registered in the current workspace");
+                }
+                // Avoid copying command arguments into the conversation title.
+                const std::string task=start_validation?"Validate with "+subject:std::string(payload);
+                prompt=task;
+            }catch(const std::exception& error){
+                std::cerr<<error.what()<<'\n';last_result=1;continue;
+            }
+        }
+        if((!composed&&repair_root.empty()&&(prompt=="/graphs"||prompt.starts_with("/graph ")))||(composed&&!graphId.empty())){
             const auto catalogue=request("/v1/graphs");
             if(!catalogue.is_object()||!catalogue.contains("graphs")||!catalogue["graphs"].is_array())throw std::runtime_error("Invalid backend graph catalogue");
             if(!composed&&prompt=="/graphs"){std::cout<<Json{{"type","graphs"},{"catalogue",catalogue}}.dump()<<'\n'<<std::flush;continue;}
@@ -1217,7 +1312,7 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             graphRevision=(*selected)["revision"].get<std::int64_t>();graphSubmission=true;prompt=task;
         }
         std::optional<std::string> workspace_command;std::string workspace_command_arguments;Json workspace_command_catalogue;
-        if(!composed&&!graphSubmission&&prompt.front()=='/'){
+        if(!composed&&!graphSubmission&&!validation&&repair_root.empty()&&prompt.front()=='/'){
             if(prompt.starts_with("//"))prompt.erase(0,1);
             else {
                 try{workspace_command_catalogue=request("/v1/workspace/commands");}
@@ -1233,7 +1328,8 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             }
         }
         if(prompt.size()>1024*1024)throw std::invalid_argument("Prompt exceeds limits");
-        if(!graphSubmission){const auto current=request("/v1/health");
+        const bool graph_run=graphSubmission||validation.has_value();
+        if(!graph_run){const auto current=request("/v1/health");
         if(!current.is_object()||!current.contains("agent_execution")||!current["agent_execution"].is_boolean())throw std::runtime_error("Invalid backend chat capabilities");
         if(!current["agent_execution"].get<bool>()){std::cerr<<"Configure a backend model before submitting a request. Saved conversations and runs remain available for inspection.\n";continue;}}
         if(session.empty()){
@@ -1250,9 +1346,17 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
         if(graphSubmission){body["graph_id"]=graphId;body["graph_revision"]=graphRevision;}
         if(health.value(graphSubmission?"graph_provider_profile_admission":"provider_profile_admission",false)&&!provider_binding.value("provider_profile_id",std::string{}).empty())body.update(provider_binding);
         if(workspace_command){body.erase("prompt");body.erase("session_id");body["command_id"]=*workspace_command;body["arguments"]=workspace_command_arguments;body["expected_workspace_id"]=workspace_command_catalogue["workspace_id"];body["expected_workspace_authority_id"]=workspace_command_catalogue["authority_id"];}
-        const auto admitted=client.Post(workspace_command?"/v1/sessions/"+session+"/commands":graphSubmission?"/v1/graph-runs":"/v1/runs",headers,body.dump(),"application/json");
+        auto endpoint=workspace_command?"/v1/sessions/"+session+"/commands":graphSubmission?"/v1/graph-runs":"/v1/runs";
+        if(validation||!repair_root.empty()){
+            endpoint="/v1/sessions/"+session+"/validations";
+            if(validation)body=std::move(*validation);
+            else {endpoint+="/"+repair_root+"/repair";body.erase("session_id");}
+            body.update(action_workspace);
+        }
+        const auto admitted=client.Post(endpoint,headers,body.dump(),"application/json");
         if(!admitted)throw std::runtime_error("Cannot reach xMind Server during run admission; admission outcome is unknown. Inspect /runs before resubmitting.");
-        if(admitted->status==400||admitted->status==404||admitted->status==409||admitted->status==429||admitted->status==503){
+        if(admitted->status==400||admitted->status==404||admitted->status==409||admitted->status==429||admitted->status==503||
+           (admitted->status==403&&(validation||!repair_root.empty()))){
             std::cout<<Json{{"type","run_rejected"},{"session_id",session},{"http_status",admitted->status},{"prompt",prompt},{"graph_id",graphSubmission?graphId:std::string{}},{"command_id",workspace_command?Json(*workspace_command):Json(nullptr)}}.dump()<<'\n'<<std::flush;
             const auto diagnostic=provider_rejection(admitted->body);const auto detail=diagnostic.value("detail",std::string{});
             std::cerr<<"Backend rejected run admission (HTTP "<<admitted->status<<")"<<(detail.empty()?std::string{}:": "+detail)<<". Request retained above; no automatic retry. Use /runs to inspect existing work.\n";
@@ -1260,10 +1364,10 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
         }
         if(admitted->status!=202)throw std::runtime_error("Unexpected run admission response; inspect /runs before resubmitting");
         const auto run=Json::parse(admitted->body);
-        if(!run.is_object() || run.value("session_id",std::string{})!=session || run.value("graph_root",false)!=graphSubmission || !run.contains("id") || !run["id"].is_string())throw std::runtime_error("Invalid chat run admission");const auto id=run["id"].get<std::string>();
+        if(!run.is_object() || run.value("session_id",std::string{})!=session || run.value("graph_root",false)!=graph_run || !run.contains("id") || !run["id"].is_string())throw std::runtime_error("Invalid chat run admission");const auto id=run["id"].get<std::string>();
         if(id.empty() || id.size()>128 || id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)throw std::runtime_error("Invalid chat run identity");
         if(human)std::cerr<<"Run started · "<<id<<"\n";else std::cout<<Json{{"type","run"},{"run",run}}.dump()<<'\n'<<std::flush;
-        const auto watched=watch_run(client,headers,id,0,graphSubmission,true,&input);if(watched==run_detached)return exit_status();last_result=watched;profile_result=0;
+        const auto watched=watch_run(client,headers,id,0,graph_run,true,&input);if(watched==run_detached)return exit_status();last_result=watched;profile_result=0;
         if(!human)std::cout<<Json{{"type","turn_finished"},{"run_id",id},{"exit_status",last_result}}.dump()<<'\n'<<std::flush;
         if(drain_inbox())return exit_status();
     }
@@ -1710,10 +1814,9 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 const auto workspace_response=client.Get("/v1/workspace",headers),membership_response=client.Get("/v1/workspace/membership",headers);
                 if(!workspace_response||workspace_response->status!=200||!membership_response||membership_response->status!=200)throw std::runtime_error("Cannot inspect the current workspace for prompt file attachments");
                 const auto workspace_metadata=Json::parse(workspace_response->body),membership=Json::parse(membership_response->body);
-                if(!workspace_metadata.is_object()||workspace_metadata.value("configured",false)!=true||!workspace_metadata.contains("workspace_id")||!workspace_metadata["workspace_id"].is_string()||!workspace_metadata.contains("authority_id")||!workspace_metadata["authority_id"].is_string()||workspace_metadata["authority_id"].get_ref<const std::string&>().size()!=32||workspace_metadata["authority_id"].get_ref<const std::string&>().find_first_not_of("0123456789abcdef")!=std::string::npos||
-                   !membership.is_object()||!membership.contains("workspace_id")||!membership["workspace_id"].is_string()||membership["workspace_id"].get_ref<const std::string&>()!=workspace_metadata["workspace_id"].get_ref<const std::string&>()||!membership.contains("revision")||!membership["revision"].is_number_integer()||membership["revision"]<1||membership["revision"]>9007199254740991||!membership.contains("primary_folder_id")||!membership["primary_folder_id"].is_string()||!membership.contains("folders")||!membership["folders"].is_array()||membership["folders"].empty()||membership["folders"].size()>64)throw std::runtime_error("Backend returned invalid workspace attachment metadata");
+                const auto binding=workspace_admission_binding(workspace_metadata,membership);
                 for(auto& file:body["files"]){if(!file.contains("folder_id"))file["folder_id"]=membership["primary_folder_id"];const auto folder=workspace_folder_identity(file["folder_id"].get<std::string>());const auto found=std::find_if(membership["folders"].begin(),membership["folders"].end(),[&](const Json& item){return item.is_object()&&item.value("folder_id",std::string{})==folder;});if(found==membership["folders"].end())throw std::invalid_argument("Prompt attachment folder is not registered in the current workspace");file["folder_id"]=folder;}
-                body["expected_workspace_id"]=workspace_metadata["workspace_id"];body["expected_workspace_authority_id"]=workspace_metadata["authority_id"];body["expected_workspace_revision"]=membership["revision"];
+                body.update(binding);
             }
         }
         auto response=session_delete?client.Delete(path,headers):post?((path=="/v1/provider/profiles/models"||path=="/v1/provider/models")?provider_discovery_request(client,headers,path,body):client.Post(path,headers,body.dump(),"application/json")):client.Get(path,headers);

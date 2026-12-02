@@ -504,7 +504,10 @@ Run AgentService::submit_with_attachments(std::string id,std::string session,std
     std::optional<AgentDefinition> profile=impl_->profile_for_new_run(session);
     if(profile){job->agent_instructions=profile->instructions;job->agent_tools=profile->tools;job->agent_permissions=profile->permissions;job->placement=profile->placement;if(model.empty()&&!profile->model_id.empty())model=profile->model_id;}
     if(!model.empty()&&!impl_->runner.provider_bound_model_overrides()){const auto configured=impl_->runner.models();if(std::find(configured.begin(),configured.end(),model)==configured.end())throw std::invalid_argument("Model is not configured on this backend");}
-    job->model=std::move(model);impl_->capture_execution(job);if(!impl_->active.emplace(id,job).second)throw Conflict("Run already exists");
+    job->model=std::move(model);impl_->capture_execution(job);
+    if(workspace && workspace->revision>0 && job->execution_workspace && job->execution_workspace->revision!=workspace->revision)
+        throw Conflict("Workspace membership changed before agent admission");
+    if(!impl_->active.emplace(id,job).second)throw Conflict("Run already exists");
     try{impl_->reserve_wake(job);}catch(...){impl_->active.erase(id);throw;}
     Run result;try{result=impl_->runner.start(id,std::move(session),std::move(prompt),job->model,profile,{},std::move(files),workspace?workspace->revision:0);}
     catch(...){impl_->remove_ticket(job);impl_->active.erase(id);throw;}

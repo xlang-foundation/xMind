@@ -275,6 +275,16 @@ bool ExecutionPlatform::available() const{return static_cast<bool>(agents_);}
 bool ExecutionPlatform::idle() const{return (!agents_ || agents_->idle()) && graphs_->idle();}
 std::vector<GraphExecutionMetadata> ExecutionPlatform::graphs() const{auto result=graphs_->graphs();if(!healthy())for(auto& graph:result)graph.executable=false;return result;}
 Run ExecutionPlatform::submit_graph(std::string id,std::string session,std::string graph,std::int64_t revision,std::string prompt,std::string model){if(!healthy())throw RunUnavailable("Backend execution requires fault reconciliation");return graphs_->submit_graph(std::move(id),std::move(session),std::move(graph),revision,std::move(prompt),std::move(model));}
+Run ExecutionPlatform::start_validation(std::string id,std::string session,ValidationRequest request){
+    const auto authority=request.workspace.authority_id;
+    return start_validation(std::move(id),std::move(session),std::move(request),authority);
+}
+Run ExecutionPlatform::start_validation(std::string id,std::string session,ValidationRequest request,const std::string& public_authority){
+    if(!healthy())throw RunUnavailable("Backend execution requires fault reconciliation");
+    validate_workspace_admission(request.workspace,execution_workspace());
+    request.workspace.authority_id=public_authority;
+    return graphs_->start_validation(std::move(id),std::move(session),std::move(request));
+}
 Run ExecutionPlatform::restore_operation(std::string id,std::string session,std::string operation_id){if(!healthy())throw RunUnavailable("Backend execution requires fault reconciliation");return graphs_->restore_operation(std::move(id),std::move(session),std::move(operation_id));}
 bool ExecutionPlatform::supports_graph_tree_human_input()const{return graphs_&&graphs_->supports_graph_tree_human_input();}
 GraphRootRecord ExecutionPlatform::tree_human_input(const std::string& root,const std::string& owner,const std::string& node,const std::string& input,const std::string& actor,std::int64_t root_revision,std::int64_t owner_revision){if(!graphs_)throw RunUnavailable("Nested graph human input is unavailable");return graphs_->tree_human_input(root,owner,node,input,actor,root_revision,owner_revision);}

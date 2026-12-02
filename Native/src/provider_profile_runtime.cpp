@@ -533,6 +533,14 @@ Run ProviderProfileRuntime::plan_input(const std::string& root,const std::string
 Run ProviderProfileRuntime::resume_plan(const std::string& root,const std::string& actor,std::int64_t revision,std::int64_t sequence){std::lock_guard lock(impl_->mutex);return impl_->service->resume_plan(root,actor,revision,sequence);}
 bool ProviderProfileRuntime::available()const{std::lock_guard lock(impl_->mutex);return impl_->service->available();}
 std::vector<GraphExecutionMetadata> ProviderProfileRuntime::graphs()const{std::lock_guard lock(impl_->mutex);return impl_->service->graphs();}
+Run ProviderProfileRuntime::start_validation(std::string id,std::string session,ValidationRequest request){
+    std::lock_guard lock(impl_->mutex);
+    validate_workspace_admission(request.workspace,impl_->workspace_metadata());
+    const auto backend=impl_->service->execution_workspace();
+    const auto authority=request.workspace.authority_id;
+    request.workspace.authority_id=backend.authority_id;
+    return impl_->service->start_validation(std::move(id),std::move(session),std::move(request),authority);
+}
 Run ProviderProfileRuntime::restore_operation(std::string id,std::string session,std::string operation_id){std::lock_guard lock(impl_->mutex);return impl_->service->restore_operation(std::move(id),std::move(session),std::move(operation_id));}
 Run ProviderProfileRuntime::submit_graph(std::string id,std::string session,std::string graph,std::int64_t revision,std::string prompt,std::string model){std::lock_guard lock(impl_->mutex);impl_->validate_unbound_model(session,model);return impl_->service->submit_graph(std::move(id),std::move(session),std::move(graph),revision,std::move(prompt),std::move(model));}
 bool ProviderProfileRuntime::supports_graph_tree_human_input()const{std::lock_guard lock(impl_->mutex);return impl_->service&&impl_->service->supports_graph_tree_human_input();}

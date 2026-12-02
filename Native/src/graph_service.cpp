@@ -1,4 +1,5 @@
 #include "agentflow/graph_service.hpp"
+#include "agentflow/context_records.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <condition_variable>
@@ -13,6 +14,28 @@ namespace {
 using Json=nlohmann::json;
 bool terminal(RunState state) {
     return state==RunState::completed || state==RunState::failed || state==RunState::cancelled;
+}
+std::size_t quoted_byte_cost(unsigned char byte) {
+    if(byte=='"'||byte==92||byte==8||byte==9||byte==10||byte==12||byte==13)return 2;
+    return byte<32?6:1;
+}
+std::string validation_excerpt(const Json& stream) {
+    if(stream.value("encoding",std::string{})!="utf-8")return "[binary output]";
+    const auto& data=stream.at("data").get_ref<const std::string&>();
+    constexpr std::size_t limit=720;
+    const auto cost=[](const std::string& bytes,std::size_t index){return quoted_byte_cost(static_cast<unsigned char>(bytes[index]));};
+    const auto continuation=[](char byte){return (static_cast<unsigned char>(byte)&0xc0)==0x80;};
+    std::size_t length=0,total=0;
+    while(length<data.size()&&total+cost(data,length)<=limit)total+=cost(data,length++);
+    if(length==data.size())return data;
+    constexpr std::string_view omitted=" [...] ";
+    const auto half=(limit-omitted.size())/2;
+    std::size_t head=0,tail=data.size();
+    for(total=0;head<data.size()&&total+cost(data,head)<=half;)total+=cost(data,head++);
+    for(total=0;tail>head&&total+cost(data,tail-1)<=half;)total+=cost(data,--tail);
+    while(head>0&&continuation(data[head]))--head;
+    while(tail<data.size()&&continuation(data[tail]))++tail;
+    return data.substr(0,head)+std::string(omitted)+data.substr(tail);
 }
 void controller(const std::string& actor) {
     if(actor.empty() || actor.size()>128 || actor.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)throw std::invalid_argument("Invalid graph controller identity");
@@ -33,6 +56,22 @@ struct GraphService::Impl {
     std::condition_variable changed;
     std::map<std::string,std::shared_ptr<Job>> active;
     std::deque<std::shared_ptr<Job>> pending;
+    Run start_direct(const std::string& id,const std::string& session,const char* graph,
+        const GraphPlan& plan,const std::string& input,const std::optional<WorkspaceMembershipSnapshot>& membership) {
+        auto job=std::make_shared<Job>();
+        job->id=id;
+        job->admission=root_admission->try_reserve();
+        if(!job->admission)throw RunBusy("Combined agent and graph root capacity is full");
+        const auto [owned,inserted]=active.emplace(id,job);
+        if(!inserted)throw Conflict("Graph is already owned");
+        try{enqueue(job);}catch(...){active.erase(owned);throw;}
+        Run result;
+        try{result=store.start_graph_run(id,session,graph,1,plan,input,{}, {},membership).get();}
+        catch(...){drop_pending_back();active.erase(owned);throw;}
+        publish_locked();
+        changed.notify_one();
+        return result;
+    }
     std::vector<std::thread> workers;
     bool accepting=true,faulted=false;
 
@@ -250,6 +289,89 @@ Run GraphService::submit_graph_with_attachments(std::string id,std::string sessi
     catch(...){impl_->drop_pending_back();impl_->active.erase(owned);throw;}
     impl_->publish_locked();lock.unlock();impl_->changed.notify_one();return result;
 }
+Run GraphService::start_validation(std::string id,std::string session,ValidationRequest request) {
+    if(request.profile_id.empty()||request.profile_revision<1||request.workspace.revision<1||
+       request.workdir.empty()||request.workdir.size()>1024||request.workdir.find('\0')!=std::string::npos||
+       request.arguments.size()>32)
+        throw std::invalid_argument("Invalid validation command");
+    for(const auto& argument:request.arguments)
+        if(argument.size()>4096||argument.find('\0')!=std::string::npos)
+            throw std::invalid_argument("Invalid literal validation argument");
+    std::unique_lock lock(impl_->mutex);
+    impl_->require_available();
+    if(impl_->active.size()>=impl_->capacity)throw RunBusy("Graph ownership capacity is full");
+    impl_->runner.require_process_profile(request.profile_id,request.profile_revision);
+    const auto membership=impl_->runner.workspace_membership_admission();
+    if(!membership||membership->workspace_id!=request.workspace.workspace_id||membership->revision!=request.workspace.revision)
+        throw Conflict("Workspace membership changed before validation admission");
+    if(request.folder_id.empty())request.folder_id=membership->folders.front().folder_id;
+    if(std::none_of(membership->folders.begin(),membership->folders.end(),[&](const auto& folder){
+        return folder.folder_id==request.folder_id;
+    }))throw ToolAccessDenied("Validation folder is outside the workspace");
+
+    const Json arguments={{"profile",request.profile_id},{"arguments",std::move(request.arguments)},
+        {"workdir",request.workdir},{"folder_id",request.folder_id}};
+    if(arguments.dump().size()>60*1024)throw std::invalid_argument("Validation arguments exceed limits");
+    const Json specification={{"nodes",Json::array({Json{{"id","validate"},{"type","tool"},
+        {"tool","run_process"},{"arguments",arguments}}})}};
+    const GraphPlan plan(specification.dump());
+    impl_->runner.validate(plan);
+    const Json capture={{"workspace_id",request.workspace.workspace_id},{"authority_id",request.workspace.authority_id},
+        {"workspace_revision",request.workspace.revision},{"folder_id",request.folder_id},
+        {"profile_id",request.profile_id},{"profile_revision",request.profile_revision},{"workdir",request.workdir}};
+    const auto input=Json{{"content","Run workspace validation with profile "+request.profile_id+"."},
+        {"model_id",""},{"origin",native_validation_origin},{"validation",capture}}.dump();
+    return impl_->start_direct(id,session,native_validation_graph_id,plan,input,membership);
+}
+
+std::string validation_repair_evidence(PersistenceService& store,const std::string& session,
+    const std::string& run,const WorkspaceAdmission& workspace) {
+    const auto root=store.graph_run(run).get();
+    if(root.run.session_id!=session)throw ToolAccessDenied("Validation belongs to another conversation");
+    if(!root.run.parent_id.empty()||root.graph_id!=native_validation_graph_id||root.graph_revision!=1||
+       (root.run.state!=RunState::completed&&root.run.state!=RunState::failed))
+        throw Conflict("Repair requires a settled native validation");
+    const auto input=Json::parse(root.input_json);
+    if(input.value("origin",std::string{})!=native_validation_origin)
+        throw Conflict("Run is not a controller validation");
+    const auto& capture=input.at("validation");
+    if(capture.at("workspace_id")!=workspace.workspace_id||capture.at("authority_id")!=workspace.authority_id||
+       capture.at("workspace_revision")!=workspace.revision)
+        throw Conflict("Validation belongs to a different workspace snapshot");
+
+    const auto children=store.children(run).get();
+    if(children.size()!=1||children.front().node_id!="validate"||children.front().graph_root||
+       children.front().parent_id!=run||children.front().session_id!=session||
+       children.front().state!=root.run.state)
+        throw Conflict("Validation has no settled process child");
+    const auto operations=store.operations(children.front().id).get();
+    if(operations.size()!=1||operations.front().state!=OperationState::succeeded||
+       operations.front().spec.tool!="run_process"||operations.front().spec.run_id!=children.front().id)
+        throw Conflict("Validation has no confirmed process exit");
+    const auto& operation=operations.front();
+    const auto scope=Json::parse(operation.spec.arguments_json);
+    for(const auto* field:{"workspace_id","workspace_revision","folder_id","profile_id","profile_revision"}){
+        if(scope.at(field)!=capture.at(field))throw Conflict("Validation operation binding changed");
+    }
+    if(scope.at("background")!=false||scope.at("persistent")!=false)
+        throw Conflict("Validation operation was not a foreground command");
+    const auto result=Json::parse(operation.result_json);
+    const auto& artifact=result.at("output_artifact");
+    if(result.at("operation_id")!=operation.id||result.at("job_id")!=operation.id||
+       artifact.at("operation_id")!=operation.id||artifact.at("state")!="complete"||
+       result.at("profile_id")!=capture.at("profile_id")||
+       result.at("termination")!="exited"||result.at("process_tree_retired")!=true||
+       !result.at("exit_code").is_number_integer()||
+       (result.at("exit_code")==0)!=(root.run.state==RunState::completed))
+        throw Conflict("Validation did not record a normal process exit");
+    return Json{{"validation_run_id",run},{"operation_id",operation.id},
+        {"profile_id",capture.at("profile_id")},{"profile_revision",capture.at("profile_revision")},
+        {"workdir",capture.at("workdir")},{"folder_id",capture.at("folder_id")},
+        {"exit_code",result.at("exit_code")},{"termination","exited"},
+        {"stdout_excerpt",validation_excerpt(result.at("stdout"))},{"stderr_excerpt",validation_excerpt(result.at("stderr"))},
+        {"capture_truncated",result.at("truncated")},{"receipt_sha256",context_digest(operation.result_json)}}.dump();
+}
+
 Run GraphService::restore_operation(std::string id,std::string session,std::string operation_id) {
     if(id.empty()||id.size()>128||id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-")!=std::string::npos||
        operation_id.empty()||operation_id.size()>128||operation_id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-")!=std::string::npos)
@@ -268,13 +390,7 @@ Run GraphService::restore_operation(std::string id,std::string session,std::stri
     const GraphPlan plan(specification.dump());impl_->runner.validate(plan);
     const auto membership=impl_->runner.workspace_membership_admission();
     const auto input=Json{{"content","Restore saved file operation "+operation_id},{"model_id",""}}.dump();
-    auto job=std::make_shared<Impl::Job>();job->id=id;job->admission=impl_->root_admission->try_reserve();if(!job->admission)throw RunBusy("Combined agent and graph root capacity is full");
-    const auto [owned,inserted]=impl_->active.emplace(id,job);if(!inserted)throw Conflict("Graph is already owned");
-    try{impl_->enqueue(job);}catch(...){impl_->active.erase(owned);throw;}
-    Run result;
-    try{result=impl_->store.start_graph_run(id,session,"native-restore-operation",1,plan,input,{}, {},membership).get();}
-    catch(...){impl_->drop_pending_back();impl_->active.erase(owned);throw;}
-    impl_->publish_locked();lock.unlock();impl_->changed.notify_one();return result;
+    return impl_->start_direct(id,session,"native-restore-operation",plan,input,membership);
 }
 GraphRootRecord GraphService::human_input(const std::string& id,const std::string& node,
     const std::string& input,const std::string& actor,std::int64_t revision) {

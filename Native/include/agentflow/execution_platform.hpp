@@ -72,6 +72,8 @@ public:
     std::vector<GraphExecutionMetadata> graphs() const override;
     Run submit_graph(std::string id,std::string session,std::string graph,std::int64_t revision,
         std::string prompt,std::string model={}) override;
+    Run start_validation(std::string id,std::string session,ValidationRequest request) override;
+    Run start_validation(std::string id,std::string session,ValidationRequest request,const std::string& public_authority);
     Run restore_operation(std::string id,std::string session,std::string operation_id) override;
     bool supports_graph_tree_human_input()const override;
     GraphRootRecord tree_human_input(const std::string& root,const std::string& owner,const std::string& node,
