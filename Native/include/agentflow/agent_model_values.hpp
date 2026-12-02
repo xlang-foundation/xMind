@@ -12,6 +12,7 @@ struct RepeatedFileReadProjection {
     std::size_t omitted_directory_listings=0;
     std::size_t earlier_pages_bounded=0;
     std::size_t empty_read_references=0;
+    bool paging_progress_ready=false;
 };
 struct NativeModelReadPage {
     std::string call_id, path, folder_id, source_binding, projected_result;
@@ -30,6 +31,7 @@ struct SmallChatHistoryScope {
     const std::vector<NativeModelReadContinuation>* continuations=nullptr;
     const std::vector<NativeModelReadPage>* earlier_pages=nullptr;
     std::vector<NativeModelReadPage>* offered_pages=nullptr;
+    bool check_paging_progress=false;
 };
 // Project inspection and process observations for the model without changing
 // stored results. Remap protected provider-message positions when supplied.

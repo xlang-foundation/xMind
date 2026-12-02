@@ -165,6 +165,13 @@ const consumedPageCases=new Map([
  ['Read both native sources and continue at both advertised page offsets.',{sources:parallelSources.slice(1),matched:true,wire:[]}],
  ['Read both native sources, then inspect offsets different from the advertised offsets.',{sources:parallelSources.slice(1),matched:false,wire:[]}]
 ]);
+const pagingProgressMarker='You have followed multiple pages of one file.';
+const pagingProgressFinal='The requested consecutive pages have been inspected.';
+const pagingProgressSource=parallelSources[1];
+const pagingProgressCases=new Map([
+ ['Inspect consecutive parts of the same source at its advertised page offsets.',{wire:[],calls:[],barrier:false}],
+ ['Continue at the exact source cursors across a rejected edit call.',{wire:[],calls:[],barrier:true}]
+]);
 
 const missingPathPrompt='Use the directory contents to recover from an unavailable file and report the observed readme.';
 const missingPathCalls=[
@@ -309,11 +316,64 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const terminalCase=terminalCases.get(compactUserPrompts.at(-1));
   const supersededSwitchCase=supersededSwitchCases.get(compactUserPrompts.at(-1));
   const consumedPageCase=consumedPageCases.get(compactUserPrompts.at(-1));
-  assert.equal(body.model,parallelCase||supersededSwitchCase||consumedPageCase?smallWindowModel:(windowCase?.model??firstPageCase?.model??terminalCase?.model??'coding-server-fixture'));
+  const pagingProgressCase=pagingProgressCases.get(compactUserPrompts.at(-1));
+  assert.equal(body.model,parallelCase||supersededSwitchCase||consumedPageCase||pagingProgressCase?smallWindowModel:
+   (windowCase?.model??firstPageCase?.model??terminalCase?.model??'coding-server-fixture'));
+  if(pagingProgressCase){
+   const {calls,barrier}=pagingProgressCase;
+   const phase=pagingProgressCase.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=5);
+   const controls={tools:body.tools,tool_choice:body.tool_choice};
+   if(phase===1)pagingProgressCase.controls=controls;
+   else assert.deepEqual(controls,pagingProgressCase.controls);
+   assert.equal(body.messages[0].role,'system');
+   assert.equal(body.messages[0].content.split(pagingProgressMarker).length-1,phase===4&&!barrier?1:0);
+   assert(!body.messages.slice(1).some(message=>message.content?.includes(pagingProgressMarker)));
+   const results=body.messages.filter(message=>message.role==='tool');
+   assert.deepEqual(results.map(message=>message.tool_call_id),calls.map(({id})=>id));
+   assert.deepEqual(body.messages.flatMap(message=>message.tool_calls??[]).map(item=>[item.id,item.function.name,item.function.arguments]),
+    calls.map(({id,name,args})=>[id,name,JSON.stringify(args)]));
+   const {path,lines}=pagingProgressSource;
+   const args={path};
+   if(results.length){
+    const lastRead=calls.findLastIndex(({name})=>name==='read_file');
+    const latest=JSON.parse(results[lastRead].content),expectedOffset=calls[lastRead].args.offset??1;
+    assert.equal(latest.model_read_page,true);
+    assert.equal(latest.path,path);
+    assert.equal(latest.offset,expectedOffset);
+    assert(Number.isSafeInteger(latest.lines_read)&&latest.lines_read>0);
+    assert.equal(latest.content,lines.slice(expectedOffset-1,expectedOffset+latest.lines_read-1).join(''));
+    assert.equal(latest.next_offset,expectedOffset+latest.lines_read);
+    args.offset=latest.next_offset;
+    args.limit=48;
+    if(barrier&&phase===3)pagingProgressCase.pageBeforeBarrier=results[lastRead].content;
+    if(barrier&&phase===4){
+     assert.equal(results.at(-1).content,missingEditRaw);
+     assert.equal(results[lastRead].content,pagingProgressCase.pageBeforeBarrier);
+    }
+    if(barrier&&phase===5){
+     for(const [previous,next] of [[0,1],[1,3]]){
+      const reference=JSON.parse(results[previous].content);
+      assert.equal(reference.model_read_page_reference,true,'Both exact cursor advances must still be linked');
+      assert.equal(reference.continued_at,calls[next].args.offset);
+     }
+    }
+   }
+   if(phase===5)send(response,'paging-progress-final',body.model,{role:'assistant',content:pagingProgressFinal},'stop');
+   else{
+    const id=`paging-progress-${phase}`;
+    const reject=barrier&&phase===3;
+    const name=reject?'edit_file':'read_file',argumentsForCall=reject?missingEditCalls[0][1]:args;
+    calls.push({id,name,args:argumentsForCall});
+    send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,argumentsForCall)]},'tool_calls');
+   }
+   return;
+  }
   if(consumedPageCase){
    const {sources,matched}=consumedPageCase;
    const phase=consumedPageCase.wire.push(createHash('sha256').update(wire).digest('hex'));
    assert(phase<=3);
+   assert(!body.messages.some(message=>message.content?.includes(pagingProgressMarker)));
    const calls=body.messages.flatMap(message=>message.tool_calls??[]);
    const results=body.messages.filter(message=>message.role==='tool');
    if(phase===1){
@@ -2170,6 +2230,7 @@ try{
    const scopes=events.filter(event=>event.kind==='agent.repository_scope');
    assert.deepEqual(scopes.map(({data})=>[data.earlier_read_pages_bounded,data.empty_read_references]),
     [[undefined,undefined],[undefined,undefined],scenario.matched?[undefined,undefined]:[1,1]]);
+   assert(scopes.every(({data})=>!Object.hasOwn(data,'paging_progress_advisory')));
    const batches=[scenario.starts,scenario.continuations];
    const readIds=batches.flat().map(({id})=>id);
    assert.deepEqual(events.filter(event=>event.kind==='worker.read.dispatching').map(event=>event.data.call_id),readIds);
@@ -2198,6 +2259,54 @@ try{
     [data.call_id,data.success,data.output_binding]),originals.map(({tool_call_id,content})=>[tool_call_id,true,digest(content)]));
   }
   console.log('Small-window Chat REST retained raw parallel reads, bounded earlier pages, and distinguished exact from wrong cursors.');
+
+  for(const [prompt,{wire,calls,barrier}] of pagingProgressCases){
+   const session=await managedClient.createSession(prompt);
+   const permissions=await managedClient.sessionPermissions(session.id);
+   const events=await completeReadOnlyRun(managedClient,session,prompt,smallWindowModel);
+   assert.equal(wire.length,5);
+   assert.equal(calls.length,4);
+   assert.deepEqual(await managedClient.sessionPermissions(session.id),permissions);
+   const dispatches=events.filter(event=>event.kind==='worker.model.dispatching');
+   assert.deepEqual(dispatches.map(event=>event.data.request_binding),wire);
+   const scopes=events.filter(event=>event.kind==='agent.repository_scope');
+   assert.deepEqual(scopes.map(({data})=>data.paging_progress_advisory),[undefined,undefined,undefined,barrier?undefined:true,undefined]);
+   assert.equal(scopes[3].data.attempt_id,dispatches[3].data.attempt_id);
+   if(barrier)assert.deepEqual(scopes[3].data.contexts,scopes[2].data.contexts);
+   assert.deepEqual(events.filter(event=>event.kind==='worker.read.dispatching').map(event=>event.data.call_id),
+    calls.filter(({name})=>name==='read_file').map(({id})=>id));
+   assert(!events.some(event=>event.kind.endsWith('.effect_claimed')));
+   const history=await managedClient.history(session.id);
+   assert.deepEqual(history.map(message=>message.role),['user',...calls.flatMap(()=>['assistant','tool']),'assistant']);
+   assert.equal(history[0].data.content,prompt);
+   assert.equal(history.at(-1).data.content,pagingProgressFinal);
+   const readReturns=[],fileReturns=[];
+   for(const [index,{id,name,args}] of calls.entries()){
+    const assistant=history[1+index*2].data,tool=history[2+index*2].data;
+    assert.deepEqual(assistant.tool_calls.map(item=>[item.id,item.name,item.arguments]),[[id,name,JSON.stringify(args)]]);
+    assert.equal(tool.tool_call_id,id);
+    if(name==='edit_file'){
+     assert.equal(tool.content,missingEditRaw);
+     fileReturns.push([id,false,digest(tool.content)]);
+     continue;
+    }
+    const raw=JSON.parse(tool.content);
+    assert.equal(raw.path,args.path);
+    assert(!Object.hasOwn(raw,'model_read_page')&&!Object.hasOwn(raw,'model_read_page_reference'));
+    if(index===0)assert.equal(raw.content,pagingProgressSource.lines.join(''));
+    else{
+     assert.equal(raw.offset,args.offset);
+     assert.equal(raw.lines_read,args.limit);
+     assert.equal(raw.content,pagingProgressSource.lines.slice(args.offset-1,args.offset-1+args.limit).join(''));
+    }
+    readReturns.push([id,true,digest(tool.content)]);
+   }
+   const returns=kind=>events.filter(event=>event.kind===kind).map(({data})=>[data.call_id,data.success,data.output_binding]);
+   assert.deepEqual(returns('worker.read.returned'),readReturns);
+   assert.deepEqual(returns('worker.file.returned'),fileReturns);
+   assert.equal(await readFile(join(workspace,pagingProgressSource.path),'utf8'),pagingProgressSource.lines.join(''));
+  }
+  console.log('Small-window Chat REST delivered one advisory on uninterrupted paging and none across an intervening rejected edit.');
 
 }finally{
   await stopCodingServer();

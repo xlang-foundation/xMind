@@ -1,0 +1,215 @@
+{
+  "date": "2026-12-01",
+  "parent": "54fbe895f207961d8a98d6d98f6ba7776608c9c5",
+  "scope": {
+    "route": "Active uncounted native small-window Chat coding owner with actual read and edit capabilities",
+    "proof": "Two linked successful continuations of one actually admitted file page, raw-result hashes and call IDs matching closed active native groups. The newest continuation is at the active tail. Intervening noninspection calls break the streak.",
+    "effect": "One fixed note in trusted leading system instructions asks the model to act on sufficient evidence or read only for a specific open question. The note is consumed on admission of the matching request. Tool contracts, approvals, active deadlines and raw outputs are preserved."
+  },
+  "previousLive": {
+    "receipt": {
+      "path": "doc/evidence/cantorserve-live-bottle-song-read-envelope-20261201.json",
+      "sha256": "6bbfa139f02e15e866d70c1c5857cf5ab263ce7f44be8c2fa4002daa2eea3797"
+    },
+    "sameFileOffsets": [
+      15,
+      23,
+      31
+    ],
+    "activeElapsedMs": 600002,
+    "grade": "0/7",
+    "priorAdvisoryAbsent": true
+  },
+  "baseline": {
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T03:28:44.6813216Z"
+    },
+    "binarySha256": "dcbae27dea4ac0bfc5af7761ae2cf276ba6abf65dd014fb4e8d841362e8174f8",
+    "reason": "Previous binary omitted the expected note on request four.",
+    "frozen": {
+      "unchanged": true,
+      "filesBefore": 36952,
+      "filesAfter": 36952,
+      "differences": []
+    },
+    "log": {
+      "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-baseline-red-rest.log",
+      "sha256": "27684ab674ebbc1bc6b2c437b6a6e87b91a042aa50d855c6ce55dea7980fc580"
+    },
+    "inputSet": {
+      "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-baseline-redAfter.json.gz",
+      "sha256": "7a32ee75821cd4a258a4762d73d52da680822814f8b4d313b677af1980d0f499"
+    }
+  },
+  "validation": {
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T03:33:01.5283287Z"
+    },
+    "binarySha256": "1e60632a76ade4138219c146d5568fdd52edfd82854792279e54ec42b8332bb1",
+    "inventory": [
+      "native_agent_worker_model_deadline_contract",
+      "native_provider_yaml_config_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract"
+    ],
+    "results": [
+      {
+        "scope": "build",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 127,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-build-processes.json",
+          "sha256": "64bd750847a248c24b4d8117adcdf158db57ddd778ab10471298d9554c01bfad"
+        },
+        "log": {
+          "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-build.log",
+          "sha256": "c186eef9275947f5a1d37de7be6ee1d8ec43eb9e0952a175ef18ef3ac0418067"
+        }
+      },
+      {
+        "scope": "ctest",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-ctest-processes.json",
+          "sha256": "463f694cffec445982c5fd8c50bab5b9a4df4eb540d5cd39af02f145b5089c11"
+        },
+        "log": {
+          "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-ctest.log",
+          "sha256": "a79818b571a44edcace989d8c7b64583fa7612ba4423f85f77d69aaa7836d189"
+        }
+      },
+      {
+        "scope": "provider",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-provider-processes.json",
+          "sha256": "74401c01f669af635413ba68daa5eed21089cdc56f3cc4b810ff50d4596ed23e"
+        },
+        "log": {
+          "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-provider.log",
+          "sha256": "7c5f9ed4838e734a0a73f66b9126d396fef01e3ed08972375f0ef2e153091bfe"
+        }
+      },
+      {
+        "scope": "executor",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 3,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-executor-processes.json",
+          "sha256": "fa59516faed465d796c92ab97451ffad01c3926de9a40b935a0cafe91efdfe82"
+        },
+        "log": {
+          "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        }
+      },
+      {
+        "scope": "green-rest",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 59,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-green-rest-processes.json",
+          "sha256": "bd59680e3a0c8d129bfc81801477e90473fa7b9772f4fc961b94800838fe6d30"
+        },
+        "log": {
+          "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-green-rest.log",
+          "sha256": "754a3752353d4b9a42ab7f1ae4f278484aa6dce2e4d9287420042f55c101065a"
+        }
+      },
+      {
+        "scope": "attached-rest",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-attached-rest-processes.json",
+          "sha256": "62a5b297d39edeb1e98304b6ed502427acbb4bcec0a76ac01d54ad391b8692a8"
+        },
+        "log": {
+          "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-attached-rest.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        }
+      }
+    ],
+    "frozenBuild": {
+      "unchanged": true,
+      "filesBefore": 36952,
+      "filesAfter": 36952,
+      "differences": []
+    },
+    "frozenTests": {
+      "unchanged": true,
+      "filesBefore": 36952,
+      "filesAfter": 36952,
+      "differences": []
+    },
+    "sources": [
+      {
+        "path": "Native/include/agentflow/agent_model_values.hpp",
+        "sha256": "4725ca723acee0a74ca3798365e9d34162651b79998e4e2afd33dcecaf4b18ce"
+      },
+      {
+        "path": "Native/include/agentflow/agent_worker_read_context.hpp",
+        "sha256": "ece96b7d053b4cdc5cc56894dd638d6ec2cf0d504fe0403d195657bf27e0722f"
+      },
+      {
+        "path": "Native/src/agent_model_values.cpp",
+        "sha256": "d0ca5847fe77e62c805031865658dbd459e969cd83d36284eb75ab1cb7164f07"
+      },
+      {
+        "path": "Native/src/agent_worker_read_context.cpp",
+        "sha256": "61dab24eb2f301113dbe419a4606db992188c58aba3504df79df07fd90630525"
+      },
+      {
+        "path": "Native/tests/agent_worker_coding_server_contract.mjs",
+        "sha256": "a82008e7a88785bce48304ac55bd7bfd3c83aadfd19a334d7bb6bfcb189c025c"
+      }
+    ],
+    "inputs": [
+      {
+        "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-prebuild.json.gz",
+        "sha256": "d31f748397609ca8a575b6e4a29ea64bc68c4c396fc73a2837a77fdcf10b2fe6"
+      },
+      {
+        "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-before.json.gz",
+        "sha256": "b2ca8b7aa6062ed8b7cc119f3f3014be3b1794120aaca61bbbf5ed442ed75025"
+      },
+      {
+        "path": ".agentflow/cantor-coding-progress-1796181914151-frozen-verified-after.json.gz",
+        "sha256": "b2ca8b7aa6062ed8b7cc119f3f3014be3b1794120aaca61bbbf5ed442ed75025"
+      }
+    ],
+    "modelRpcScope": "Clock-only native fixture plus separate attached REST",
+    "fullSuite": false
+  }
+}

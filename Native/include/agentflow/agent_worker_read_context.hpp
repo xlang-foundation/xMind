@@ -73,6 +73,7 @@ private:
     std::string recovered_literal_read_call_id_;
     std::string prepared_budget_advisory_;
     std::size_t inspection_calls_completed_=0;
+    bool paging_progress_advised_=false;
     std::mutex mutex_;
 };
 }

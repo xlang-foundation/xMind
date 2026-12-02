@@ -524,7 +524,8 @@ EarlierReadProjection compact_earlier_native_read(ModelMessage& message,const Re
 
 std::vector<std::pair<std::size_t,std::string>> continued_read_references(const ModelRequest& request,
         const std::vector<ReadObservation>& reads,const std::vector<ActiveInspection>& active,
-        const std::vector<NativeModelReadContinuation>& continuations,const ReadCallCounts& counts){
+        const std::vector<NativeModelReadContinuation>& continuations,const ReadCallCounts& counts,
+        bool* paging_progress_ready){
     std::vector<std::pair<std::size_t,std::string>> references;
     const auto find_read=[&](const std::string& call_id,const std::string& binding){
         if(!has_unique_read_pair(counts,call_id))return reads.end();
@@ -539,6 +540,28 @@ std::vector<std::pair<std::size_t,std::string>> continued_read_references(const 
         if(source==reads.end())continue;
         const auto successor=find_read(continuation.call_id,continuation.source_binding);
         if(successor==reads.end()||successor->index<=source->index)continue;
+        // Ask for a decision after a second verified advance while the newest
+        // completed tool turn still consists of native inspections.
+        if(paging_progress_ready&&!*paging_progress_ready&&active.back()==ActiveInspection::latest&&
+            active[successor->index]==ActiveInspection::latest&&active[source->index]==ActiveInspection::earlier){
+            for(const auto& previous:continuations){
+                if(previous.call_id!=page.call_id||previous.source_binding!=page.source_binding||
+                    previous.page.path!=page.path||previous.page.folder_id!=page.folder_id||
+                    previous.page.next_offset!=page.offset)continue;
+                const auto first=find_read(previous.page.call_id,previous.page.source_binding);
+                if(first==reads.end()||first->index>=source->index)continue;
+                const auto before_successor=request.messages.begin()+successor->index;
+                const auto other_tool=std::any_of(request.messages.begin()+first->index+1,before_successor,
+                    [](const auto& message){
+                        return message.role==MessageRole::assistant&&
+                            std::any_of(message.tool_calls.begin(),message.tool_calls.end(),
+                                [](const auto& call){return !inspection_result_field(call.name);});
+                    });
+                if(other_tool)continue;
+                *paging_progress_ready=true;
+                break;
+            }
+        }
         Json reference={{"model_read_page_reference",true},{"path",page.path},{"folder_id",page.folder_id},
             {"first_line",page.offset},{"last_line",page.next_offset-1},{"continued_at",page.next_offset}};
         if(!page.truncated_lines.empty())reference["truncated_lines"]=page.truncated_lines;
@@ -809,7 +832,8 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     // Exact originals stay in the repository; only the model view is bounded.
     const auto* continuations=small_chat?small_chat->continuations:nullptr;
     auto consumed=continuations&&!continuations->empty()?
-        continued_read_references(request,reads,active,*continuations,tracked_calls):
+        continued_read_references(request,reads,active,*continuations,tracked_calls,
+            small_chat->check_paging_progress&&repeated_reads?&repeated_reads->paging_progress_ready:nullptr):
         std::vector<std::pair<std::size_t,std::string>>{};
     const bool bounded_parallel=small_chat&&bound_parallel_small_reads(request,reads,active,*small_chat);
     changed|=bounded_parallel;

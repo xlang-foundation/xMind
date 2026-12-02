@@ -13,6 +13,9 @@
 namespace agentflow {
 using Json=nlohmann::json;
 namespace {
+constexpr std::string_view paging_progress_note=
+    "\n\nYou have followed multiple pages of one file. Use another page only for a specific detail the task still needs. "
+    "If the evidence is sufficient, act now on any remaining edit or check the user requested.";
 bool read_page_was_delivered(const ModelRequest& request,const NativeModelReadPage& page){
     if(request.canonical_window)return false;
     const auto user=std::find_if(request.messages.rbegin(),request.messages.rend(),
@@ -45,6 +48,7 @@ struct AgentWorkerReadContext::Preview {
     bool process_failure_feedback=false;
     bool missing_path_feedback=false;
     bool attached_folder_feedback=false;
+    bool paging_progress_advisory=false;
 };
 AgentWorkerReadContext::AgentWorkerReadContext(AgentRunJournal& journal,PersistenceService& store,AgentWorkerLeaseSpec lease,AgentReadToolOwnerContext owner,AgentWorkerReadRequestPolicy policy,std::stop_token cancel)
     :store_(store),lease_(std::move(lease)),owner_(std::move(owner)),policy_(std::move(policy)),owner_cancel_(cancel){
@@ -75,7 +79,9 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
     for(std::size_t index=0;index<contexts_.size();++index){auto copy=std::make_unique<RepositoryInstructionContext>(*contexts_[index]);if(!index)copy->skills().restore(selected,cancel);if(index)instructions+="\n\nRepository guidance for registered workspace folder "+owner_.workspace_members->folders().at(index).folder_id+" (paths relative to this folder):\n";instructions+=copy->prepare(cancel);result.contexts.push_back(std::move(copy));}
     instructions+=policy_.instruction_suffix;
     if(policy_.show_execution_budget&&instructions.size()+prepared_budget_advisory_.size()<=65536)instructions+=prepared_budget_advisory_;
-    if(instructions.size()>65536)throw ToolFileError("Combined backend worker instructions exceed limits");if(!instructions.empty())result.request.messages.push_back({MessageRole::system,std::move(instructions)});
+    if(instructions.size()>65536)throw ToolFileError("Combined backend worker instructions exceed limits");
+    const bool has_trusted_instructions=!instructions.empty();
+    if(has_trusted_instructions)result.request.messages.push_back({MessageRole::system,std::move(instructions)});
     result.request.tools=policy_.tools;result.request.include_usage=policy_.include_usage;result.request.max_output_tokens=policy_.max_output_tokens;
     if(policy_.history_owner){
         const auto history=store_.provider_history(*policy_.history_owner).get();std::vector<std::size_t> projected;
@@ -86,12 +92,20 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
             std::string_view(owner_.workspace_members->folders().front().folder_id):std::string_view(lease_.workspace_id);
         const SmallChatHistoryScope scope{lease_.workspace_id,lease_.workspace_revision,
             native_read_offered?primary_folder:std::string_view{},policy_.native_process_failure_feedback,
-            &continued_read_pages_,&delivered_read_pages_,&result.offered_read_pages};
+            &continued_read_pages_,&delivered_read_pages_,&result.offered_read_pages,
+            policy_.observed_line_edits&&!paging_progress_advised_};
         const auto input_limit=policy_.history_provider->max_input_tokens();
         const bool small_chat=native_&&!policy_.context&&policy_.history_provider->wire==ProviderWire::chat_completions&&
             input_limit&&*input_limit<=4096;
         const bool bounded=bound_historical_file_reads(result.request,&projected,&result.repeated_reads,
             policy_.compact_process_tool.has_value(),small_chat?&scope:nullptr);
+        if(result.repeated_reads.paging_progress_ready&&has_trusted_instructions){
+            auto& trusted=result.request.messages.front();
+            if(trusted.role==MessageRole::system&&trusted.content.size()<=65536-paging_progress_note.size()){
+                trusted.content+=paging_progress_note;
+                result.paging_progress_advisory=true;
+            }
+        }
         result.recovered_literal_edits=reference_recovered_literal_edits(result.request,recovered_literal_read_call_id_,&projected);
         if(policy_.native_process_failure_feedback)result.process_failure_feedback=add_native_process_failure_feedback(result.request,projected);
         if(policy_.native_missing_path_feedback)result.missing_path_feedback=add_native_missing_path_feedback(
@@ -147,11 +161,13 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
     if(candidate.process_failure_feedback)scope["process_failure_feedback"]=true;
     if(candidate.missing_path_feedback)scope["missing_path_feedback"]=true;
     if(candidate.attached_folder_feedback)scope["attached_folder_feedback"]=true;
+    if(candidate.paging_progress_advisory)scope["paging_progress_advisory"]=true;
     if(full_window&&full_window->recovery_read)scope["literal_edit_recovery_read"]=true;
     auto& pages=candidate.offered_read_pages;
     std::erase_if(pages,[&](const auto& page){return !read_page_was_delivered(full_window?*full_window:request,page);});
     store_.append_event(lease_.owner_run_id,"agent.repository_scope",scope.dump()).get();check(cancel);
     contexts_=std::move(candidate.contexts);admitted_attempt_=attempt;
+    if(candidate.paging_progress_advisory)paging_progress_advised_=true;
     for(const auto& page:pages){
         if(delivered_read_pages_.size()>=64)break;
         if(std::none_of(delivered_read_pages_.begin(),delivered_read_pages_.end(),
