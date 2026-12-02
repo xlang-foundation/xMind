@@ -1,0 +1,1068 @@
+{
+  "schemaVersion": 1,
+  "recordedUtc": "2026-12-02T16:21:46.764Z",
+  "scope": "Two settled model turns in one fresh native console conversation per project, followed by original benchmark checks",
+  "nativeRevision": "7c32ed7cb1e0fa7aaa2228a84408211308471b3e",
+  "qualifiedStage": {
+    "revision": "7c32ed7cb1e0fa7aaa2228a84408211308471b3e",
+    "binary": "5ff260979c5a13e82f52c95a4c7f4f981570d644f5d2c3218259d057e8aacc62",
+    "priorManifest": "47bfbe0101837d30e6622abd8834af823d9dd329cbe8a2ebede13c3d62cdf8a6",
+    "manifest": "8adec7b0b997b96b75686b76fae2c3e75ca496dc8d37857e44ed717599cd690e",
+    "count": 1710
+  },
+  "endpointProtocol": "CantorServe OpenAI-compatible REST Chat Completions",
+  "providerProfile": "cantorserve",
+  "requestedModel": "Qwen3.8-27B-INT4-GPU-4K",
+  "nodeConstraint": null,
+  "benchmarkModelRequestsOverlap": true,
+  "budgetsMs": {
+    "model": 120000,
+    "idle": 60000,
+    "root": 600000,
+    "process": 120000
+  },
+  "modelTurns": {
+    "python": [
+      {
+        "run_id": "5e3d5323817ef77312fdeff7bdfe548d",
+        "session_id": "592d110d764b87ed929fb1925732194f",
+        "protocol": {
+          "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+          "profile_id": "cantorserve",
+          "profile_revision": 8,
+          "provider": "openai-compatible",
+          "route_id": "openai.compatible",
+          "wire": "chat-completions"
+        },
+        "prompt": "Implement the existing Bottle Song exercise. Read bottle-song/.docs/instructions.md and edit only bottle-song/bottle_song.py. Preserve the original tests and all other files. Summarize what you implemented.",
+        "submittedUtc": "2026-12-02T16:10:20.409Z",
+        "settlement": "run.failed",
+        "reason": "provider_failure",
+        "exit": 1,
+        "lease": {
+          "generation": "7ee3235f4c020399d8242ae0549a886b",
+          "reason": "dispatch_error",
+          "uncertain_model_dispatches": 0
+        },
+        "attempts": [
+          {
+            "scopeSequence": 4654,
+            "attemptId": "d20988a765a0eed8da153ef97bcb42da",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": true,
+            "http": {
+              "sequence": 4655,
+              "status": 200,
+              "requestId": "2463b0fed6fe4303a8de44bb0b70988d"
+            },
+            "usage": {
+              "sequence": 4661,
+              "completion_tokens": 95,
+              "prompt_tokens": 2040,
+              "total_tokens": 2135
+            }
+          },
+          {
+            "scopeSequence": 4685,
+            "attemptId": "72ca9909509a341773a8ab685990abe9",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": false,
+            "http": {
+              "sequence": 4686,
+              "status": 400,
+              "requestId": "0d49dc655bb34779953c415f772b5fa7"
+            },
+            "providerError": {
+              "sequence": 4688,
+              "attempt_id": "72ca9909509a341773a8ab685990abe9",
+              "code": "context_length_exceeded",
+              "generation": "7ee3235f4c020399d8242ae0549a886b",
+              "input_tokens": 4421,
+              "max_input_tokens": 3072,
+              "status": 400
+            }
+          },
+          {
+            "scopeSequence": 4694,
+            "attemptId": "8954def94fcf8a568dc874f5c6fc28f0",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": true,
+            "http": {
+              "sequence": 4695,
+              "status": 200,
+              "requestId": "1368500fe146494d9e3a957342f5df75"
+            },
+            "usage": {
+              "sequence": 4700,
+              "completion_tokens": 90,
+              "prompt_tokens": 2598,
+              "total_tokens": 2688
+            }
+          },
+          {
+            "scopeSequence": 4720,
+            "attemptId": "9d72d6a5fafb31efb759e87706339f73",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": true,
+            "http": {
+              "sequence": 4721,
+              "status": 200,
+              "requestId": "678f31c2ae4d48ea89d6021d4ab48b02"
+            },
+            "usage": {
+              "sequence": 4726,
+              "completion_tokens": 90,
+              "prompt_tokens": 2943,
+              "total_tokens": 3033
+            }
+          },
+          {
+            "scopeSequence": 4746,
+            "attemptId": "8d7f0293c3c5215ad0297d4c677c45f8",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": false,
+            "http": {
+              "sequence": 4747,
+              "status": 400,
+              "requestId": "e8cbf189d0664ce598979c1afe775b12"
+            },
+            "providerError": {
+              "sequence": 4749,
+              "attempt_id": "8d7f0293c3c5215ad0297d4c677c45f8",
+              "code": "context_length_exceeded",
+              "generation": "7ee3235f4c020399d8242ae0549a886b",
+              "input_tokens": 3300,
+              "max_input_tokens": 3072,
+              "status": 400
+            }
+          }
+        ],
+        "tools": [
+          {
+            "seq": 4665,
+            "tool": "read_file",
+            "path": "bottle-song/.docs/instructions.md"
+          },
+          {
+            "seq": 4670,
+            "tool": "read_file",
+            "path": "bottle-song/bottle_song.py"
+          },
+          {
+            "seq": 4675,
+            "tool": "read_file",
+            "path": "bottle-song/bottle_song_test.py"
+          },
+          {
+            "seq": 4704,
+            "tool": "read_file",
+            "path": "bottle-song/.docs/instructions.md",
+            "offset": 15
+          },
+          {
+            "seq": 4709,
+            "tool": "read_file",
+            "path": "bottle-song/bottle_song_test.py",
+            "offset": 15
+          },
+          {
+            "seq": 4730,
+            "tool": "read_file",
+            "path": "bottle-song/.docs/instructions.md",
+            "offset": 30
+          },
+          {
+            "seq": 4735,
+            "tool": "read_file",
+            "path": "bottle-song/bottle_song_test.py",
+            "offset": 26
+          }
+        ],
+        "effectCount": 0,
+        "budget": [
+          {
+            "active_elapsed_ms": 252214,
+            "remaining_active_ms": 347786,
+            "segment_id": "05aff2dd7788a6557bb609fc02162658"
+          }
+        ],
+        "providerSuppliedUsageForObservedReceipts": {
+          "prompt_tokens": 7581,
+          "completion_tokens": 275,
+          "total_tokens": 7856
+        }
+      },
+      {
+        "run_id": "3d55eb9926cedaf7513c206d1db94f3e",
+        "session_id": "592d110d764b87ed929fb1925732194f",
+        "protocol": {
+          "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+          "profile_id": "cantorserve",
+          "profile_revision": 8,
+          "provider": "openai-compatible",
+          "route_id": "openai.compatible",
+          "wire": "chat-completions"
+        },
+        "prompt": "Run the complete original Bottle Song unittest suite from the bottle-song exercise directory using the configured xlang3 profile. If a test fails, repair only bottle-song/bottle_song.py. Preserve the original tests and report the actual exit status and test counts.",
+        "submittedUtc": "2026-12-02T16:15:09.491Z",
+        "settlement": "run.failed",
+        "reason": "deadline",
+        "exit": 1,
+        "lease": {
+          "generation": "aea46ddd575a1abcd88e89150c66f115",
+          "reason": "dispatch_error",
+          "uncertain_model_dispatches": 0
+        },
+        "attempts": [
+          {
+            "scopeSequence": 4782,
+            "attemptId": "1f3270192b7cecb13f6a50acd3ae6583",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": false,
+            "http": {
+              "sequence": 4783,
+              "status": 200,
+              "requestId": "a30a220a8d074454aaa4f5c9a8b6a348"
+            }
+          }
+        ],
+        "tools": [],
+        "effectCount": 0,
+        "budget": [
+          {
+            "active_elapsed_ms": 120261,
+            "remaining_active_ms": 479739,
+            "segment_id": "d6e61fe198104958a0ec880bc0dba0a5"
+          }
+        ],
+        "providerSuppliedUsageForObservedReceipts": null
+      }
+    ],
+    "cpp": [
+      {
+        "run_id": "55e4f267a7b9e5f747ac87389405502b",
+        "session_id": "5857afeb6c8ef9826e46d7ea1d51ecb4",
+        "protocol": {
+          "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+          "profile_id": "cantorserve",
+          "profile_revision": 12,
+          "provider": "openai-compatible",
+          "route_id": "openai.compatible",
+          "wire": "chat-completions"
+        },
+        "prompt": "Implement the existing All Your Base exercise. Read all-your-base/.docs/instructions.md and edit only all-your-base/all_your_base.h and all-your-base/all_your_base.cpp. Preserve original tests and all other files. Summarize what you implemented.",
+        "submittedUtc": "2026-12-02T16:14:26.573Z",
+        "settlement": "run.failed",
+        "reason": "deadline",
+        "exit": 1,
+        "lease": {
+          "generation": "f916fbaddd5788cf98fde568acc91334",
+          "reason": "dispatch_error",
+          "uncertain_model_dispatches": 0
+        },
+        "attempts": [
+          {
+            "scopeSequence": 4034,
+            "attemptId": "b86be098fc138f33c90a4a091627ed32",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": false,
+            "http": {
+              "sequence": 4035,
+              "status": 400,
+              "requestId": "8bfe564f1dd141aeaa9c7e45e73af26b"
+            },
+            "providerError": {
+              "sequence": 4037,
+              "attempt_id": "b86be098fc138f33c90a4a091627ed32",
+              "code": "context_length_exceeded",
+              "generation": "f916fbaddd5788cf98fde568acc91334",
+              "input_tokens": 6139,
+              "max_input_tokens": 3072,
+              "status": 400
+            }
+          },
+          {
+            "scopeSequence": 4043,
+            "attemptId": "f8f93fb2cbe81324a1be0411c0205c69",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": true,
+            "http": {
+              "sequence": 4044,
+              "status": 200,
+              "requestId": "24ad1ba3143b46b389c680c3ff39e3e3"
+            },
+            "usage": {
+              "sequence": 4050,
+              "completion_tokens": 96,
+              "prompt_tokens": 1553,
+              "total_tokens": 1649
+            }
+          },
+          {
+            "scopeSequence": 4075,
+            "attemptId": "1f64679f40d83c7cdd4319c0901cbb78",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": false,
+            "http": {
+              "sequence": 4076,
+              "status": 200,
+              "requestId": "b85f41f56e674f04a651e86dcc6d66fa"
+            }
+          }
+        ],
+        "tools": [
+          {
+            "seq": 4054,
+            "tool": "read_file",
+            "path": "all-your-base/.docs/instructions.md"
+          },
+          {
+            "seq": 4059,
+            "tool": "read_file",
+            "path": "all-your-base/all_your_base.h"
+          },
+          {
+            "seq": 4064,
+            "tool": "read_file",
+            "path": "all-your-base/all_your_base.cpp"
+          }
+        ],
+        "effectCount": 0,
+        "budget": [
+          {
+            "active_elapsed_ms": 191656,
+            "remaining_active_ms": 408344,
+            "segment_id": "50e71b773bda89efd5fd5061b89f50aa"
+          }
+        ],
+        "providerSuppliedUsageForObservedReceipts": {
+          "prompt_tokens": 1553,
+          "completion_tokens": 96,
+          "total_tokens": 1649
+        }
+      },
+      {
+        "run_id": "1e332be9f8f3142d1ec7a12b689c75d9",
+        "session_id": "5857afeb6c8ef9826e46d7ea1d51ecb4",
+        "protocol": {
+          "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+          "profile_id": "cantorserve",
+          "profile_revision": 12,
+          "provider": "openai-compatible",
+          "route_id": "openai.compatible",
+          "wire": "chat-completions"
+        },
+        "prompt": "Implement the existing Bank Account exercise. Read bank-account/.docs/instructions.md and change only bank-account/bank_account.h and bank-account/bank_account.cpp. Preserve All Your Base and all original tests. Summarize the implementation and any checks you actually ran.",
+        "submittedUtc": "2026-12-02T16:17:54.644Z",
+        "settlement": "run.failed",
+        "reason": "deadline",
+        "exit": 1,
+        "lease": {
+          "generation": "8baa148375aea74180f68445f7813e91",
+          "reason": "dispatch_error",
+          "uncertain_model_dispatches": 0
+        },
+        "attempts": [
+          {
+            "scopeSequence": 4093,
+            "attemptId": "e4b07a52cfd763095a3463a18e18fe2f",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": false,
+            "http": {
+              "sequence": 4094,
+              "status": 400,
+              "requestId": "03fe5e4f2cb641789f723d568de79051"
+            },
+            "providerError": {
+              "sequence": 4096,
+              "attempt_id": "e4b07a52cfd763095a3463a18e18fe2f",
+              "code": "context_length_exceeded",
+              "generation": "8baa148375aea74180f68445f7813e91",
+              "input_tokens": 7111,
+              "max_input_tokens": 3072,
+              "status": 400
+            }
+          },
+          {
+            "scopeSequence": 4103,
+            "attemptId": "e1fae6e30f4eba55a85152f5fd1f22b2",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": false,
+            "http": {
+              "sequence": 4104,
+              "status": 200,
+              "requestId": "6ec33714de4a46c99ca1e41f42b8f18a"
+            }
+          }
+        ],
+        "tools": [],
+        "effectCount": 0,
+        "budget": [
+          {
+            "active_elapsed_ms": 126052,
+            "remaining_active_ms": 473948,
+            "segment_id": "f6f917f349f75b1f7a60c8842d21c14d"
+          }
+        ],
+        "providerSuppliedUsageForObservedReceipts": null
+      }
+    ],
+    "vue": [
+      {
+        "run_id": "38e4df8ce75c045c7ffce20f19d3a19d",
+        "session_id": "ca42b91fff85465cce40e64ad73c1e31",
+        "protocol": {
+          "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+          "profile_id": "cantorserve",
+          "profile_revision": 25,
+          "provider": "openai-compatible",
+          "route_id": "openai.compatible",
+          "wire": "chat-completions"
+        },
+        "prompt": "Implement and export a lazy toValueOrElse helper in Vue reactivity. Change only packages/reactivity/src/ref.ts and packages/reactivity/src/index.ts. Resolve the value, ref or getter once and call the fallback once only when that value is null or undefined. Preserve false, zero and an empty string, and preserve the existing toValueOr. Summarize the public change.",
+        "submittedUtc": "2026-12-02T16:14:53.210Z",
+        "settlement": "run.failed",
+        "reason": "provider_failure",
+        "exit": 1,
+        "lease": {
+          "generation": "e4c3510cd0cd8d65b0dea6d613348aa0",
+          "reason": "dispatch_error",
+          "uncertain_model_dispatches": 0
+        },
+        "attempts": [
+          {
+            "scopeSequence": 12535,
+            "attemptId": "547069e6eb165e8fddd0beb6d6c03a11",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": false,
+            "http": {
+              "sequence": 12536,
+              "status": 400,
+              "requestId": "21a60e4ab8ad4c3e8317e171d1d960ba"
+            },
+            "providerError": {
+              "sequence": 12538,
+              "attempt_id": "547069e6eb165e8fddd0beb6d6c03a11",
+              "code": "context_length_exceeded",
+              "generation": "e4c3510cd0cd8d65b0dea6d613348aa0",
+              "input_tokens": 8003,
+              "max_input_tokens": 3072,
+              "status": 400
+            }
+          },
+          {
+            "scopeSequence": 12544,
+            "attemptId": "e2883c96ce01bf4cdb454d99f34b7e01",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": true,
+            "http": {
+              "sequence": 12545,
+              "status": 200,
+              "requestId": "7eb5fa945ab54b30bdb36435eadb7838"
+            },
+            "usage": {
+              "sequence": 12550,
+              "completion_tokens": 60,
+              "prompt_tokens": 2937,
+              "total_tokens": 2997
+            }
+          },
+          {
+            "scopeSequence": 12570,
+            "attemptId": "604b6397302fd8a03a60ccf494848b64",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": false,
+            "http": {
+              "sequence": 12571,
+              "status": 400,
+              "requestId": "f033d71eeb8545268e87754317394478"
+            },
+            "providerError": {
+              "sequence": 12573,
+              "attempt_id": "604b6397302fd8a03a60ccf494848b64",
+              "code": "context_length_exceeded",
+              "generation": "e4c3510cd0cd8d65b0dea6d613348aa0",
+              "input_tokens": 3477,
+              "max_input_tokens": 3072,
+              "status": 400
+            }
+          }
+        ],
+        "tools": [
+          {
+            "seq": 12554,
+            "tool": "read_file",
+            "path": "packages/reactivity/src/ref.ts"
+          },
+          {
+            "seq": 12559,
+            "tool": "read_file",
+            "path": "packages/reactivity/src/index.ts"
+          }
+        ],
+        "effectCount": 0,
+        "budget": [
+          {
+            "active_elapsed_ms": 127629,
+            "remaining_active_ms": 472371,
+            "segment_id": "234206824aa98efb3160a63bbf33bc82"
+          }
+        ],
+        "providerSuppliedUsageForObservedReceipts": {
+          "prompt_tokens": 2937,
+          "completion_tokens": 60,
+          "total_tokens": 2997
+        }
+      },
+      {
+        "run_id": "a7c801f0fbdfd2fdb2e7bccd8fcc3f35",
+        "session_id": "ca42b91fff85465cce40e64ad73c1e31",
+        "protocol": {
+          "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+          "profile_id": "cantorserve",
+          "profile_revision": 25,
+          "provider": "openai-compatible",
+          "route_id": "openai.compatible",
+          "wire": "chat-completions"
+        },
+        "prompt": "Add the original follow-up regression tests for toValueOrElse in packages/reactivity/__tests__/toValueOrElse.spec.ts. Verify that the getter runs once, null and undefined call the fallback once, and false, zero and an empty string pass through with no fallback. Finish the two requested source files if needed. Preserve existing tests and toValueOr.",
+        "submittedUtc": "2026-12-02T16:17:54.644Z",
+        "settlement": "run.failed",
+        "reason": "provider_failure",
+        "exit": 1,
+        "lease": {
+          "generation": "1d670704bf93aa860f98695e5490dab0",
+          "reason": "dispatch_error",
+          "uncertain_model_dispatches": 0
+        },
+        "attempts": [
+          {
+            "scopeSequence": 12608,
+            "attemptId": "005db14b0bebd33be50467a0be8eb0da",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": false,
+            "http": {
+              "sequence": 12609,
+              "status": 400,
+              "requestId": "841e76c0f22b44e8968d2d96ca37cd18"
+            },
+            "providerError": {
+              "sequence": 12611,
+              "attempt_id": "005db14b0bebd33be50467a0be8eb0da",
+              "code": "context_length_exceeded",
+              "generation": "1d670704bf93aa860f98695e5490dab0",
+              "input_tokens": 11382,
+              "max_input_tokens": 3072,
+              "status": 400
+            }
+          },
+          {
+            "scopeSequence": 12618,
+            "attemptId": "98403f2a04eeea3321573758663343ce",
+            "outline": false,
+            "retained": 0,
+            "folded": 0,
+            "complete": false,
+            "http": {
+              "sequence": 12619,
+              "status": 400,
+              "requestId": "1af57fcd3c594920bd304b23db5f428f"
+            },
+            "providerError": {
+              "sequence": 12621,
+              "attempt_id": "98403f2a04eeea3321573758663343ce",
+              "code": "context_length_exceeded",
+              "generation": "1d670704bf93aa860f98695e5490dab0",
+              "input_tokens": 3890,
+              "max_input_tokens": 3072,
+              "status": 400
+            }
+          }
+        ],
+        "tools": [],
+        "effectCount": 0,
+        "budget": [
+          {
+            "active_elapsed_ms": 13278,
+            "remaining_active_ms": 586722,
+            "segment_id": "a560a1d569f5e2f43c9d0183cb141264"
+          }
+        ],
+        "providerSuppliedUsageForObservedReceipts": null
+      }
+    ]
+  },
+  "httpStatuses": {
+    "200": 8,
+    "400": 8
+  },
+  "completedModelResponses": 5,
+  "approvedModelEffects": 0,
+  "nativeCommands": {
+    "python": [
+      {
+        "run_id": "90065a81e6b578d13448f5982d4eb89e",
+        "session_id": "592d110d764b87ed929fb1925732194f",
+        "graph_settlement": "run.failed",
+        "operation_id": "509def6adef3e42d33659193b94e07d5",
+        "profile_id": "xlang3",
+        "exit_code": 1,
+        "termination": "exited",
+        "elapsed_ms": 439,
+        "model_requests": 0,
+        "retired": true,
+        "artifact": {
+          "operation_id": "509def6adef3e42d33659193b94e07d5",
+          "state": "complete",
+          "stderr_bytes": 4896,
+          "stdout_bytes": 0
+        },
+        "stdout_sha256": "4cddcf12ef755b04b7a88b11c744f09f03bec20e3ba8808269aee97705b253a3",
+        "stderr_sha256": "7762168a63dd10d077e4aeb4fead76a9f36c9008528496402d568ef292716d78"
+      },
+      {
+        "run_id": "e88922c31100ecfe07bf4f46908f9db8",
+        "session_id": "592d110d764b87ed929fb1925732194f",
+        "graph_settlement": "run.failed",
+        "operation_id": "9ac06b7006721d19b4aa43018d3f8225",
+        "profile_id": "xlang3",
+        "exit_code": 1,
+        "termination": "exited",
+        "elapsed_ms": 457,
+        "model_requests": 0,
+        "retired": true,
+        "artifact": {
+          "operation_id": "9ac06b7006721d19b4aa43018d3f8225",
+          "state": "complete",
+          "stderr_bytes": 4896,
+          "stdout_bytes": 0
+        },
+        "stdout_sha256": "4cddcf12ef755b04b7a88b11c744f09f03bec20e3ba8808269aee97705b253a3",
+        "stderr_sha256": "5021383191ac75eb5ce800ee5eb40208aac3532c3b51772d00a7ee98d6d927eb"
+      },
+      {
+        "run_id": "7d7e8a2dc212a7be63ff80924e541aa8",
+        "session_id": "592d110d764b87ed929fb1925732194f",
+        "graph_settlement": "run.failed",
+        "operation_id": "74470180ec3b6f0038c4474857cd0109",
+        "profile_id": "xlang3",
+        "exit_code": 1,
+        "termination": "exited",
+        "elapsed_ms": 442,
+        "model_requests": 0,
+        "retired": true,
+        "artifact": {
+          "operation_id": "74470180ec3b6f0038c4474857cd0109",
+          "state": "complete",
+          "stderr_bytes": 4896,
+          "stdout_bytes": 0
+        },
+        "stdout_sha256": "4cddcf12ef755b04b7a88b11c744f09f03bec20e3ba8808269aee97705b253a3",
+        "stderr_sha256": "239b8b7ff9aa1fbaf72013e133800f14e6d2f383a72e61692289ba216ad43912"
+      }
+    ],
+    "vue": [
+      {
+        "run_id": "3302d646a65ad4f70b43b7c762f9ac9f",
+        "session_id": "ca42b91fff85465cce40e64ad73c1e31",
+        "graph_settlement": "run.completed",
+        "operation_id": "b6c3dc1cbbcd850f691a5428853325a4",
+        "profile_id": "node",
+        "exit_code": 0,
+        "termination": "exited",
+        "elapsed_ms": 1345,
+        "model_requests": 0,
+        "retired": true,
+        "artifact": {
+          "operation_id": "b6c3dc1cbbcd850f691a5428853325a4",
+          "state": "complete",
+          "stderr_bytes": 0,
+          "stdout_bytes": 3257
+        },
+        "stdout_sha256": "6a71428c93d7c09764d4cb70f83a8f0bc0558eade62f583d16ddee3c3988fa11",
+        "stderr_sha256": "4cddcf12ef755b04b7a88b11c744f09f03bec20e3ba8808269aee97705b253a3"
+      },
+      {
+        "run_id": "37dc55e879e2d87012827ee33ef0cfd8",
+        "session_id": "ca42b91fff85465cce40e64ad73c1e31",
+        "graph_settlement": "run.completed",
+        "operation_id": "a6c01f88ef3cf4b4d5101af9880e588b",
+        "profile_id": "node",
+        "exit_code": 0,
+        "termination": "exited",
+        "elapsed_ms": 1342,
+        "model_requests": 0,
+        "retired": true,
+        "artifact": {
+          "operation_id": "a6c01f88ef3cf4b4d5101af9880e588b",
+          "state": "complete",
+          "stderr_bytes": 0,
+          "stdout_bytes": 3257
+        },
+        "stdout_sha256": "3021fe3a9fe0cb78bcb948be46879f0fe71ae6daa4c3c985c8955e7d38b75851",
+        "stderr_sha256": "4cddcf12ef755b04b7a88b11c744f09f03bec20e3ba8808269aee97705b253a3"
+      },
+      {
+        "run_id": "ce09b1f564cfdc080399902965871132",
+        "session_id": "ca42b91fff85465cce40e64ad73c1e31",
+        "graph_settlement": "run.completed",
+        "operation_id": "6e3a789b5de504e0025fbb16b55ba7e8",
+        "profile_id": "node",
+        "exit_code": 0,
+        "termination": "exited",
+        "elapsed_ms": 1390,
+        "model_requests": 0,
+        "retired": true,
+        "artifact": {
+          "operation_id": "6e3a789b5de504e0025fbb16b55ba7e8",
+          "state": "complete",
+          "stderr_bytes": 0,
+          "stdout_bytes": 3254
+        },
+        "stdout_sha256": "01bf2bdf3b06da437a55967f4c4464cc817020789e0076b85362226d53304ceb",
+        "stderr_sha256": "4cddcf12ef755b04b7a88b11c744f09f03bec20e3ba8808269aee97705b253a3"
+      }
+    ],
+    "cpp": {
+      "run_id": "13e886caeea484eedecf5fb212d391d7",
+      "session_id": "5857afeb6c8ef9826e46d7ea1d51ecb4",
+      "operation_id": "0cdcfa3632605c24925b41a6469b099e",
+      "operation_state": "uncertain",
+      "root_process_exit": 0,
+      "termination": "timed_out",
+      "elapsed_ms": 120018,
+      "process_tree_retired": true,
+      "model_requests": 0,
+      "managed_plan_environment_includes_msbuild_no_reuse": false,
+      "output_artifact": {
+        "operation_id": "0cdcfa3632605c24925b41a6469b099e",
+        "state": "complete",
+        "stderr_bytes": 370,
+        "stdout_bytes": 672
+      },
+      "evidenceFile": {
+        "path": ".agentflow/cantor-native-validation-1796227155308-live-cpp-operation-uncertain.log",
+        "sha256": "65f8b4f19e42156efbefcf706ec9ca65a817865fef2dafb68fca554d23458255"
+      }
+    }
+  },
+  "projectGrade": {
+    "python": {
+      "interpreter": "xlang3",
+      "exercise": "Bottle Song",
+      "originalCases": 7,
+      "passed": 0,
+      "failed": 7,
+      "errors": 0
+    },
+    "cpp": {
+      "independentFullTargets": [
+        {
+          "exercise": "all-your-base",
+          "wrapper": {
+            "exitCode": 0,
+            "consoleAllocated": false,
+            "completedUtc": "2026-12-02T16:20:38.0373571Z"
+          },
+          "buildExit": 1,
+          "testExit": null,
+          "compilerCodes": [
+            "error C2039",
+            "error C3861"
+          ],
+          "buildLog": {
+            "path": ".agentflow/cantor-native-validation-1796227155308-live-cpp-grade-final-all-your-base-all-your-base.log",
+            "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+          },
+          "observer": {
+            "path": ".agentflow/cantor-native-validation-1796227155308-live-cpp-grade-final-all-your-base-processes.json",
+            "sha256": "ff6761563925c55d57d8d41e60ca5a2bdf0d96a57cdf374f9b98e943dd0dff09"
+          }
+        },
+        {
+          "exercise": "bank-account",
+          "wrapper": {
+            "exitCode": 0,
+            "consoleAllocated": false,
+            "completedUtc": "2026-12-02T16:20:47.1610890Z"
+          },
+          "buildExit": 1,
+          "testExit": null,
+          "compilerCodes": [
+            "error C2039"
+          ],
+          "buildLog": {
+            "path": ".agentflow/cantor-native-validation-1796227155308-live-cpp-grade-final-bank-account-all-your-base.log",
+            "sha256": "a75f56fc6c313ca6cba7f6d72d7289d014323761ec2c0e526616c6f6eab08eac"
+          },
+          "observer": {
+            "path": ".agentflow/cantor-native-validation-1796227155308-live-cpp-grade-final-bank-account-processes.json",
+            "sha256": "223a7a9f4111cd906207f7ead8f50aee873316b46c401197736997ea9e61e668"
+          }
+        }
+      ]
+    },
+    "vue": {
+      "originalReactivityTests": {
+        "pass": 465,
+        "skipped": 4,
+        "fail": 0
+      },
+      "files": {
+        "pass": 17,
+        "skipped": 1
+      },
+      "newHelperPresent": false
+    }
+  },
+  "fixtureInputs": {
+    "fileCounts": {
+      "python": 126,
+      "cpp": 200,
+      "vue": 957
+    },
+    "unchanged": true,
+    "vueExclusions": [
+      ".git",
+      "node_modules"
+    ],
+    "artifact": {
+      "path": ".agentflow/cantor-native-validation-1796227155308-benchmark-source-inventories.json.gz",
+      "sha256": "f77f82e164934f7c89f2391583b4b68bb0ce76b8f4726a9244d98cb0c51d6fcd"
+    }
+  },
+  "priorRecords": {
+    "priorProfileSummaries": {
+      "python": {
+        "settled": true,
+        "sessions": 19,
+        "roots": 44
+      },
+      "cpp": {
+        "settled": true,
+        "sessions": 11,
+        "roots": 33
+      },
+      "vue": {
+        "settled": true,
+        "sessions": 41,
+        "roots": 81
+      }
+    },
+    "finalProfileSummaries": {
+      "python": {
+        "settled": true,
+        "sessions": 20,
+        "roots": 49
+      },
+      "cpp": {
+        "settled": true,
+        "sessions": 12,
+        "roots": 36
+      },
+      "vue": {
+        "settled": true,
+        "sessions": 42,
+        "roots": 86
+      }
+    },
+    "checks": {
+      "python": [
+        {
+          "kind": "eventsByRoot",
+          "entries": 44,
+          "exact": true
+        },
+        {
+          "kind": "operationsByRoot",
+          "entries": 44,
+          "exact": true
+        },
+        {
+          "kind": "histories",
+          "entries": 19,
+          "exact": true
+        },
+        {
+          "kind": "runsBySession",
+          "entries": 19,
+          "exact": true
+        }
+      ],
+      "cpp": [
+        {
+          "kind": "eventsByRoot",
+          "entries": 33,
+          "exact": true
+        },
+        {
+          "kind": "operationsByRoot",
+          "entries": 33,
+          "exact": true
+        },
+        {
+          "kind": "histories",
+          "entries": 11,
+          "exact": true
+        },
+        {
+          "kind": "runsBySession",
+          "entries": 11,
+          "exact": true
+        }
+      ],
+      "vue": [
+        {
+          "kind": "eventsByRoot",
+          "entries": 81,
+          "exact": true
+        },
+        {
+          "kind": "operationsByRoot",
+          "entries": 81,
+          "exact": true
+        },
+        {
+          "kind": "histories",
+          "entries": 41,
+          "exact": true
+        },
+        {
+          "kind": "runsBySession",
+          "entries": 41,
+          "exact": true
+        }
+      ]
+    },
+    "archives": {
+      "python": [
+        {
+          "path": ".agentflow/cantor-native-validation-1796227155308-live-python-python-records-before.json.gz",
+          "sha256": "63db4c54d61fe9bba96b7c8d763cf045c9c853e7145f7415674054df9f904af4"
+        },
+        {
+          "path": ".agentflow/cantor-native-validation-1796227155308-live-python-python-records-upgraded.json.gz",
+          "sha256": "63db4c54d61fe9bba96b7c8d763cf045c9c853e7145f7415674054df9f904af4"
+        },
+        {
+          "path": ".agentflow/cantor-native-validation-1796227155308-live-python-python-records-final.json.gz",
+          "sha256": "ecacb080d417eabce749b0ff9f921c00b638546b696cbd53acace86a8e41ef3b"
+        }
+      ],
+      "cpp": [
+        {
+          "path": ".agentflow/cantor-native-validation-1796227155308-live-cpp-cpp-records-before.json.gz",
+          "sha256": "672a783c0ce706ad044f9261ecfe37f5ae7cd98e3b59ffd7909217df760d6ab4"
+        },
+        {
+          "path": ".agentflow/cantor-native-validation-1796227155308-live-cpp-cpp-records-upgraded.json.gz",
+          "sha256": "672a783c0ce706ad044f9261ecfe37f5ae7cd98e3b59ffd7909217df760d6ab4"
+        },
+        {
+          "path": ".agentflow/cantor-native-validation-1796227155308-live-cpp-cpp-records-final.json.gz",
+          "sha256": "3fa7455d9c1fbe88fda8043f2f87fc200f2daeb1c5acf67de6dca44f3175d3f4"
+        }
+      ],
+      "vue": [
+        {
+          "path": ".agentflow/cantor-native-validation-1796227155308-live-vue-vue-records-before.json.gz",
+          "sha256": "cc92af31436a42ef7f08bc88db660d208625e5a954db30da42ee0aea03f3eb52"
+        },
+        {
+          "path": ".agentflow/cantor-native-validation-1796227155308-live-vue-vue-records-upgraded.json.gz",
+          "sha256": "cc92af31436a42ef7f08bc88db660d208625e5a954db30da42ee0aea03f3eb52"
+        },
+        {
+          "path": ".agentflow/cantor-native-validation-1796227155308-live-vue-vue-records-final.json.gz",
+          "sha256": "4e55423bc3d94f2368e2151f5483adb8dec134c1d77052dfcc735eb959f42cac"
+        }
+      ]
+    },
+    "replayedSettledRoots": 0
+  },
+  "windows": {
+    "python": {
+      "samples": 496,
+      "visibleOwnedWindowPids": [],
+      "consoleAllocated": false,
+      "startedAfterInitialValidation": true,
+      "artifact": {
+        "path": ".agentflow/cantor-native-validation-1796227155308-live-python-observation-observed-windows.json",
+        "sha256": "99a262940336a2d01e7eb40cf66fcd35601e8c56f848a654c8b1c6010eaa246e"
+      }
+    },
+    "cpp": {
+      "samples": 657,
+      "visibleOwnedWindowPids": [],
+      "consoleAllocated": false,
+      "startedAfterInitialValidation": false,
+      "artifact": {
+        "path": ".agentflow/cantor-native-validation-1796227155308-live-cpp-observation-observed-windows.json",
+        "sha256": "8d79eadcd0713bfc5aef3b0216656eef44496505c14e2c33acd6142a095ee196"
+      }
+    },
+    "vue": {
+      "samples": 411,
+      "visibleOwnedWindowPids": [],
+      "consoleAllocated": false,
+      "startedAfterInitialValidation": false,
+      "artifact": {
+        "path": ".agentflow/cantor-native-validation-1796227155308-live-vue-observation-observed-windows.json",
+        "sha256": "0d9ffe7f74ee6ba75210812425c307dada3175fa200ac045c96240a76099eed8"
+      }
+    }
+  },
+  "realConsoleTraces": [
+    {
+      "path": ".agentflow/cantor-native-validation-1796227155308-live-python-saved-console-chat-stdout.ndjson",
+      "sha256": "5e8d11a6459eba8a9860d2195ef7192979423d58fe415603842c0108f6dff63b"
+    },
+    {
+      "path": ".agentflow/cantor-native-validation-1796227155308-live-cpp-saved-console-chat-stdout.ndjson",
+      "sha256": "23d55c56e7e0274ca05244c0c1b555a1981ce91b9b18f50389b23d04daf47050"
+    },
+    {
+      "path": ".agentflow/cantor-native-validation-1796227155308-live-vue-saved-console-chat-stdout.ndjson",
+      "sha256": "9b23c9b9cf9ca9e01d81260f0450357cc371b4b6def1191ab35729404db859e7"
+    }
+  ],
+  "providerEscalation": {
+    "chatTitle": "Check Cantor nodes with model",
+    "chatId": "01a211b0-f3d3-7372-9576-61619c80db3f",
+    "requestIds": [
+      "a30a220a8d074454aaa4f5c9a8b6a348",
+      "b85f41f56e674f04a651e86dcc6d66fa"
+    ],
+    "priorGptOssRequest": "b7f6ea8a6bbe4fe480e39d5ccdb6b88e"
+  }
+}

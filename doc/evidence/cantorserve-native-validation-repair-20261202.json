@@ -284,7 +284,6 @@
     "approvedProcessInvocations": 1,
     "processExitCode": 7,
     "modelRequestsDuringValidation": 0,
-    "completeOutputArtifacts": 2,
     "deniedRepairScopes": [
       "unsettled result",
       "other conversation"
@@ -296,7 +295,14 @@
     "approvedRepairEdits": 1,
     "repairInput": "Verified same-session process receipt with bounded quoted stdout and stderr. Source test artifacts remain exact.",
     "stdoutMaxEscapedBytes": 720,
-    "stderrMaxEscapedBytes": 720
+    "stderrMaxEscapedBytes": 720,
+    "completeOutputArtifact": {
+      "count": 1,
+      "verifiedStreams": [
+        "stdout",
+        "stderr"
+      ]
+    }
   },
   "liveCantorServeRequests": 0
 }
