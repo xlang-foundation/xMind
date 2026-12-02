@@ -7,10 +7,33 @@
 #include "agentflow/agent_permissions.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
+#include <iterator>
 #include <set>
 
 namespace agentflow {
 using Json=nlohmann::json;
+namespace {
+bool read_page_was_delivered(const ModelRequest& request,const NativeModelReadPage& page){
+    if(request.canonical_window)return false;
+    const auto user=std::find_if(request.messages.rbegin(),request.messages.rend(),
+        [](const auto& message){return message.role==MessageRole::user;});
+    if(user==request.messages.rend())return false;
+    std::size_t calls=0,results=0;
+    bool matched=false;
+    for(auto current=user.base();current!=request.messages.end();++current){
+        if(current->role==MessageRole::assistant)for(const auto& call:current->tool_calls){
+            if(call.id!=page.call_id)continue;
+            if(call.name!="read_file")return false;
+            ++calls;
+        }
+        if(current->role==MessageRole::tool&&current->tool_call_id==page.call_id){
+            ++results;
+            matched=current->provider_items_json=="[]"&&context_digest(current->content)==page.delivered_binding;
+        }
+    }
+    return calls==1&&results==1&&matched;
+}
+}
 struct AgentWorkerReadContext::Preview {
     ModelRequest request;
     std::vector<std::unique_ptr<RepositoryInstructionContext>> contexts;
@@ -18,6 +41,7 @@ struct AgentWorkerReadContext::Preview {
     std::string excerpt_source_binding;
     RepeatedFileReadProjection repeated_reads;
     RecoveredLiteralEditProjection recovered_literal_edits;
+    std::vector<NativeModelReadPage> offered_read_pages;
     bool process_failure_feedback=false;
     bool missing_path_feedback=false;
     bool attached_folder_feedback=false;
@@ -61,7 +85,8 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
         const auto primary_folder=owner_.workspace_members?
             std::string_view(owner_.workspace_members->folders().front().folder_id):std::string_view(lease_.workspace_id);
         const SmallChatHistoryScope scope{lease_.workspace_id,lease_.workspace_revision,
-            native_read_offered?primary_folder:std::string_view{},policy_.native_process_failure_feedback};
+            native_read_offered?primary_folder:std::string_view{},policy_.native_process_failure_feedback,
+            &continued_read_pages_,&result.offered_read_pages};
         const auto input_limit=policy_.history_provider->max_input_tokens();
         const bool small_chat=native_&&!policy_.context&&policy_.history_provider->wire==ProviderWire::chat_completions&&
             input_limit&&*input_limit<=4096;
@@ -121,11 +146,48 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
     if(candidate.missing_path_feedback)scope["missing_path_feedback"]=true;
     if(candidate.attached_folder_feedback)scope["attached_folder_feedback"]=true;
     if(full_window&&full_window->recovery_read)scope["literal_edit_recovery_read"]=true;
-    store_.append_event(lease_.owner_run_id,"agent.repository_scope",scope.dump()).get();check(cancel);contexts_=std::move(candidate.contexts);admitted_attempt_=attempt;prepared_budget_advisory_.clear();
+    auto& pages=candidate.offered_read_pages;
+    std::erase_if(pages,[&](const auto& page){return !read_page_was_delivered(full_window?*full_window:request,page);});
+    store_.append_event(lease_.owner_run_id,"agent.repository_scope",scope.dump()).get();check(cancel);
+    contexts_=std::move(candidate.contexts);admitted_attempt_=attempt;
+    admitted_read_pages_=std::move(pages);prepared_budget_advisory_.clear();
+}
+void AgentWorkerReadContext::remember_continued_read(const AgentWorkspaceInvocation& call,const AgentReadToolResult& result){
+    if(call.tool_name!="read_file"||!result.success||admitted_read_pages_.empty()||
+        continued_read_pages_.size()>=64)return;
+    const auto arguments=Json::parse(call.arguments_json,nullptr,false);
+    if(!arguments.is_object()||!arguments.contains("path")||!arguments["path"].is_string()||
+        !arguments.contains("offset")||!arguments["offset"].is_number_unsigned())return;
+
+    const auto matches=[&](const NativeModelReadPage& page){
+        return page.call_id!=call.call_id&&page.folder_id==call.folder_id&&
+            arguments["path"]==page.path&&arguments["offset"]==page.next_offset;
+    };
+    const auto page=std::find_if(admitted_read_pages_.begin(),admitted_read_pages_.end(),matches);
+    if(page==admitted_read_pages_.end()||std::any_of(std::next(page),admitted_read_pages_.end(),matches))return;
+    if(std::any_of(continued_read_pages_.begin(),continued_read_pages_.end(),
+        [&](const auto& proof){return proof.page.call_id==page->call_id;}))return;
+
+    // Only a successful native result from the admitted attempt can consume
+    // the advertised cursor. Preview must also see both exact durable results.
+    const auto value=Json::parse(result.output_json,nullptr,false);
+    if(!value.is_object()||value.contains("error")||!value.contains("path")||value["path"]!=page->path||
+        !value.contains("folder_id")||value["folder_id"]!=page->folder_id||
+        !value.contains("workspace_id")||value["workspace_id"]!=lease_.workspace_id||
+        !value.contains("workspace_revision")||value["workspace_revision"]!=lease_.workspace_revision||
+        !value.contains("offset")||value["offset"]!=page->next_offset||
+        !value.contains("lines_read")||!value["lines_read"].is_number_unsigned()||value["lines_read"]==0||
+        !value.contains("content")||!value["content"].is_string()||value["content"]=="")return;
+    continued_read_pages_.push_back({*page,call.call_id,context_digest(result.output_json)});
 }
 AgentReadToolResult AgentWorkerReadContext::invoke(const AgentWorkspaceInvocation& call,std::stop_token cancel){
     std::unique_lock lock(mutex_,std::try_to_lock);if(!lock.owns_lock())throw Conflict("Worker read context is busy");check(cancel);if(!native_)throw Conflict("Model-only worker has no workspace tool authority");if(call.attempt_id!=admitted_attempt_)throw Conflict("Worker read has no actually admitted guidance window");
-    if(call.tool_name!="delegate_tasks"){auto result=native_->invoke(call,cancel);++inspection_calls_completed_;return result;}
+    if(call.tool_name!="delegate_tasks"){
+        auto result=native_->invoke(call,cancel);
+        ++inspection_calls_completed_;
+        remember_continued_read(call,result);
+        return result;
+    }
     if(!policy_.delegation||lease_.root_run_id!=lease_.owner_run_id||!owner_.offered_tool(call.tool_name)||std::none_of(policy_.tools.begin(),policy_.tools.end(),[&](const auto& tool){return tool.name==call.tool_name;}))throw Conflict("Worker has no captured delegation capability");
     const auto claimed=store_.claim_agent_worker_read(lease_,call,owner_.deadline,owner_cancel_,cancel).get();
     AgentReadToolResult result;bool denied=agent_permission_denies(owner_.permission_rules,call.tool_name,"*");for(const auto& layer:owner_.inherited_permission_layers)denied=denied||agent_permission_denies(layer,call.tool_name,"*");

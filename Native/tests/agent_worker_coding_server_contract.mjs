@@ -159,6 +159,12 @@ const parallelFinal='The reviewed starter edit is complete.';
 const parallelWire=[];
 let parallelStarterResult,parallelEditResult;
 
+const consumedPageFinal='The requested source pages have been inspected.';
+const consumedPageCases=new Map([
+ ['Read both native sources and continue at both advertised page offsets.',{sources:parallelSources.slice(1),matched:true,wire:[]}],
+ ['Read one native source and inspect a different offset from the advertised one.',{sources:parallelSources.slice(1,2),matched:false,wire:[]}]
+]);
+
 const missingPathPrompt='Use the directory contents to recover from an unavailable file and report the observed readme.';
 const missingPathCalls=[
  ['missing-path-parent','list_files',{path:directoryListingRoot}],
@@ -301,7 +307,70 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const parallelCase=compactUserPrompts.at(-1)===parallelPrompt;
   const terminalCase=terminalCases.get(compactUserPrompts.at(-1));
   const supersededSwitchCase=supersededSwitchCases.get(compactUserPrompts.at(-1));
-  assert.equal(body.model,parallelCase||supersededSwitchCase?smallWindowModel:(windowCase?.model??firstPageCase?.model??terminalCase?.model??'coding-server-fixture'));
+  const consumedPageCase=consumedPageCases.get(compactUserPrompts.at(-1));
+  assert.equal(body.model,parallelCase||supersededSwitchCase||consumedPageCase?smallWindowModel:(windowCase?.model??firstPageCase?.model??terminalCase?.model??'coding-server-fixture'));
+  if(consumedPageCase){
+   const {sources,matched}=consumedPageCase;
+   const phase=consumedPageCase.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=3);
+   const calls=body.messages.flatMap(message=>message.tool_calls??[]);
+   const results=body.messages.filter(message=>message.role==='tool');
+   if(phase===1){
+    assert.deepEqual(calls,[]);
+    assert.deepEqual(results,[]);
+    consumedPageCase.starts=sources.map(({path},index)=>({id:`consume-page-start-${index}`,args:{path}}));
+    send(response,'consume-page-start',body.model,{role:'assistant',tool_calls:
+     consumedPageCase.starts.map(({id,args},index)=>call(index,id,'read_file',args))},'tool_calls');
+   }else if(phase===2){
+    const expected=consumedPageCase.starts.map(({id})=>id);
+    assert.deepEqual(calls.map(item=>item.id),expected);
+    assert.deepEqual(results.map(message=>message.tool_call_id),expected);
+    consumedPageCase.advertised=results.map((message,index)=>{
+     const source=sources[index],page=JSON.parse(message.content);
+     assert.equal(page.model_read_page,true);
+     assert(!Object.hasOwn(page,'model_read_page_reference'));
+     assert.equal(page.path,source.path);
+     assert.equal(page.offset,1);
+     assert(Number.isSafeInteger(page.lines_read)&&page.lines_read>0);
+     assert.equal(page.content,source.lines.slice(0,page.lines_read).join(''));
+     assert.equal(page.next_offset,page.offset+page.lines_read);
+     return {page,wire:message.content};
+    });
+    consumedPageCase.continuations=consumedPageCase.advertised.map(({page},index)=>({id:`consume-page-next-${index}`,
+     args:{path:page.path,offset:page.next_offset+(matched?0:1),limit:2}}));
+    send(response,'consume-page-followup',body.model,{role:'assistant',tool_calls:
+     consumedPageCase.continuations.map(({id,args},index)=>call(index,id,'read_file',args))},'tool_calls');
+   }else{
+    const expected=[...consumedPageCase.starts,...consumedPageCase.continuations].map(({id})=>id);
+    assert.deepEqual(calls.map(item=>item.id),expected);
+    assert.deepEqual(results.map(message=>message.tool_call_id),expected);
+    for(const [index,{page,wire:advertised}] of consumedPageCase.advertised.entries()){
+     const earlier=JSON.parse(results[index].content);
+     if(matched){
+      assert.equal(earlier.model_read_page_reference,true);
+      assert.equal(earlier.path,page.path);
+      assert.equal(earlier.first_line,page.offset);
+      assert.equal(earlier.last_line,page.offset+page.lines_read-1);
+      assert.equal(earlier.continued_at,page.next_offset);
+      for(const field of ['content','has_more','next_offset','model_read_page'])assert(!Object.hasOwn(earlier,field));
+      assert(Buffer.byteLength(JSON.stringify(results[index].content))<Buffer.byteLength(JSON.stringify(advertised)));
+     }else assert(!Object.hasOwn(earlier,'model_read_page_reference'));
+    }
+    consumedPageCase.latest=results.slice(sources.length).map((message,index)=>{
+     const {path,offset,limit}=consumedPageCase.continuations[index].args;
+     const next=JSON.parse(message.content);
+     assert.equal(next.path,path);
+     assert.equal(next.offset,offset);
+     assert.equal(next.lines_read,limit);
+     assert.equal(next.next_offset,offset+limit);
+     assert.equal(next.content,sources[index].lines.slice(offset-1,offset-1+limit).join(''));
+     assert(!Object.hasOwn(next,'model_read_page')&&!Object.hasOwn(next,'model_read_page_reference'));
+     return message.content;
+    });
+    send(response,'consume-page-final',body.model,{role:'assistant',content:consumedPageFinal},'stop');
+   }
+   return;
+  }
   if(supersededSwitchCase){
    const phase=supersededSwitchCase.wire.push(createHash('sha256').update(wire).digest('hex'));
    assert(phase<=3);
@@ -2079,6 +2148,39 @@ try{
    }
   }
   console.log('Small-window Chat REST omitted only an exactly superseded rejection and kept original process history and approval receipts.');
+
+  for(const [prompt,scenario] of consumedPageCases){
+   const session=await managedClient.createSession(prompt);
+   const events=await completeReadOnlyRun(managedClient,session,prompt,smallWindowModel);
+   assert.equal(scenario.wire.length,3);
+   assert.deepEqual(events.filter(event=>event.kind==='worker.model.dispatching').map(event=>event.data.request_binding),scenario.wire);
+   if(scenario.matched)assert(events.some(event=>event.kind==='agent.read_history_excerpted'&&event.data.projection_binding===scenario.wire[2]));
+   const batches=[scenario.starts,scenario.continuations];
+   const readIds=batches.flat().map(({id})=>id);
+   assert.deepEqual(events.filter(event=>event.kind==='worker.read.dispatching').map(event=>event.data.call_id),readIds);
+   assert(!events.some(event=>event.kind.endsWith('.effect_claimed')));
+   const history=await managedClient.history(session.id);
+   assert.deepEqual(history.map(message=>message.role),['user',...batches.flatMap(batch=>['assistant',...batch.map(()=>'tool')]),'assistant']);
+   assert.equal(history[0].data.content,prompt);
+   assert.equal(history.at(-1).data.content,consumedPageFinal);
+   for(const [index,assistant] of history.filter(message=>message.data.tool_calls?.length).entries()){
+    assert.deepEqual(assistant.data.tool_calls.map(item=>[item.id,item.name,item.arguments]),
+     batches[index].map(({id,args})=>[id,'read_file',JSON.stringify(args)]));
+   }
+   const originals=history.filter(message=>message.role==='tool').map(message=>message.data);
+   assert.deepEqual(originals.map(({tool_call_id})=>tool_call_id),readIds);
+   for(const [index,{path,lines}] of scenario.sources.entries()){
+    const raw=JSON.parse(originals[index].content);
+    assert.equal(raw.path,path);
+    assert.equal(raw.content,lines.join(''));
+    assert(!Object.hasOwn(raw,'model_read_page')&&!Object.hasOwn(raw,'model_read_page_reference'));
+    assert.equal(await readFile(join(workspace,path),'utf8'),lines.join(''));
+   }
+   assert.deepEqual(originals.slice(scenario.sources.length).map(({content})=>content),scenario.latest);
+   assert.deepEqual(events.filter(event=>event.kind==='worker.read.returned').map(({data})=>
+    [data.call_id,data.success,data.output_binding]),originals.map(({tool_call_id,content})=>[tool_call_id,true,digest(content)]));
+  }
+  console.log('Small-window Chat REST retained prior tool IDs, shortened only consumed parallel pages, and preserved raw native reads.');
 
 }finally{
   await stopCodingServer();

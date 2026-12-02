@@ -419,11 +419,68 @@ std::vector<ActiveInspection> active_inspections(const ModelRequest& request,std
     }
     return result;
 }
+void remember_native_read_page(const ReadObservation& read,const ModelMessage& original,
+        const std::string& projected,const SmallChatHistoryScope& scope){
+    if(!scope.offered_pages||scope.offered_pages->size()>=64)return;
+    const auto page=Json::parse(projected);
+    if(!page.contains("next_offset"))return;
+    scope.offered_pages->push_back({read.call->id,page["path"].get<std::string>(),
+        page["folder_id"].get<std::string>(),context_digest(original.content),context_digest(projected),
+        page["offset"].get<std::size_t>(),page["next_offset"].get<std::size_t>(),
+        page.value("truncated_lines",std::vector<std::size_t>{})});
+}
+
+using ReadCallCounts=std::map<std::string,std::pair<std::size_t,std::size_t>>;
+ReadCallCounts count_continued_read_calls(const ModelRequest& request,std::size_t latest_user,
+        const std::vector<NativeModelReadContinuation>& continuations){
+    ReadCallCounts counts;
+    for(const auto& continuation:continuations){
+        counts.try_emplace(continuation.page.call_id);
+        counts.try_emplace(continuation.call_id);
+    }
+    for(auto index=latest_user+1;index<request.messages.size();++index){
+        const auto& message=request.messages[index];
+        if(message.role==MessageRole::assistant)for(const auto& call:message.tool_calls){
+            if(auto found=counts.find(call.id);found!=counts.end())++found->second.first;
+        }
+        if(message.role==MessageRole::tool){
+            if(auto found=counts.find(message.tool_call_id);found!=counts.end())++found->second.second;
+        }
+    }
+    return counts;
+}
+
+std::vector<std::pair<std::size_t,std::string>> continued_read_references(const ModelRequest& request,
+        const std::vector<ReadObservation>& reads,const std::vector<ActiveInspection>& active,
+        const std::vector<NativeModelReadContinuation>& continuations,const ReadCallCounts& counts){
+    std::vector<std::pair<std::size_t,std::string>> references;
+    const auto find_read=[&](const std::string& call_id,const std::string& binding){
+        const auto count=counts.find(call_id);
+        if(count==counts.end()||count->second!=std::pair<std::size_t,std::size_t>{1,1})return reads.end();
+        return std::find_if(reads.begin(),reads.end(),[&](const auto& read){
+            return read.call->id==call_id&&active[read.index]!=ActiveInspection::ordinary&&
+                context_digest(request.messages[read.index].content)==binding;
+        });
+    };
+    for(const auto& continuation:continuations){
+        const auto& page=continuation.page;
+        const auto source=find_read(page.call_id,page.source_binding);
+        if(source==reads.end())continue;
+        const auto successor=find_read(continuation.call_id,continuation.source_binding);
+        if(successor==reads.end()||successor->index<=source->index)continue;
+        Json reference={{"model_read_page_reference",true},{"path",page.path},{"folder_id",page.folder_id},
+            {"first_line",page.offset},{"last_line",page.next_offset-1},{"continued_at",page.next_offset}};
+        if(!page.truncated_lines.empty())reference["truncated_lines"]=page.truncated_lines;
+        references.emplace_back(source->index,reference.dump());
+    }
+    return references;
+}
+
 bool bound_parallel_small_reads(ModelRequest& request,const std::vector<ReadObservation>& reads,
-        const std::vector<ActiveInspection>& active,std::string_view primary_folder){
+        const std::vector<ActiveInspection>& active,const SmallChatHistoryScope& scope){
     constexpr std::size_t inline_bytes=3*1024;
     constexpr std::size_t projected_bytes=1536;
-    if(primary_folder.empty())return false;
+    if(scope.native_read_primary_folder.empty())return false;
     const auto group_size=static_cast<std::size_t>(std::count(active.begin(),active.end(),ActiveInspection::latest));
     if(group_size<2)return false;
 
@@ -445,17 +502,21 @@ bool bound_parallel_small_reads(ModelRequest& request,const std::vector<ReadObse
         else ++larger;
     }
     const auto page_allowance=std::min(small_read_page_wire_bytes,remaining/larger);
-    std::vector<std::pair<std::size_t,std::string>> pages;
+    std::vector<std::pair<const ReadObservation*,std::string>> pages;
     for(const auto& result:group){
         if(result.bytes<=std::max(initial_share,page_allowance))continue;
         const auto& read=*result.read;
-        auto page=native_small_read_page(read.value,*read.call,primary_folder,page_allowance,page_allowance);
+        auto page=native_small_read_page(read.value,*read.call,scope.native_read_primary_folder,page_allowance,page_allowance);
         if(!page)return false;
-        pages.emplace_back(read.index,std::move(page->json));
+        pages.emplace_back(&read,std::move(page->json));
     }
     // Stage every page before updating the request. If a route cannot fit
     // a useful page and its metadata, use the existing per-result projection.
-    for(auto& [index,page]:pages)request.messages[index].content=std::move(page);
+    for(auto& [read,page]:pages){
+        auto& message=request.messages[read->index];
+        remember_native_read_page(*read,message,page,scope);
+        message.content=std::move(page);
+    }
     return true;
 }
 bool matches_native_foreground_process(const Json& arguments,const Json& result){
@@ -610,6 +671,9 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     if(repeated_reads)*repeated_reads={};
     if(request.canonical_window)return false;
     std::size_t latest_user=0;for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
+    const auto* continuations=small_chat?small_chat->continuations:nullptr;
+    const auto continued_calls=continuations&&!continuations->empty()?
+        count_continued_read_calls(request,latest_user,*continuations):ReadCallCounts{};
     bool changed=small_chat&&small_chat->native_process_offered&&
         reference_corrected_powershell_commands(request,latest_user,protected_indices);
     changed|=reference_previous_inspections(request,latest_user,protected_indices,compact_history?1024:32*1024);
@@ -672,7 +736,9 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     }
     // Keep an active multi-file working set independently of older turns.
     // Exact originals stay in the repository; only the model view is bounded.
-    const bool bounded_parallel=small_chat&&bound_parallel_small_reads(request,reads,active,small_chat->native_read_primary_folder);
+    auto consumed=continued_calls.empty()?std::vector<std::pair<std::size_t,std::string>>{}:
+        continued_read_references(request,reads,active,*continuations,continued_calls);
+    const bool bounded_parallel=small_chat&&bound_parallel_small_reads(request,reads,active,*small_chat);
     changed|=bounded_parallel;
     std::size_t previous_remaining=8*1024,current_remaining=32*1024;
     std::size_t earlier_small_read_remaining=768,latest_small_read_remaining=2048;
@@ -716,6 +782,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
                    page&&encoded_text_bytes(page->json)<original_wire_bytes){
                     remaining=available-page->escaped_content_bytes;
                     latest_read_is_page=entry->index+1==request.messages.size();
+                    remember_native_read_page(*entry,message,page->json,*small_chat);
                     message.content=std::move(page->json);changed=true;
                     continue;
                 }
@@ -810,6 +877,15 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             {"guidance","Use this file observation to take the next coding or validation step. Inspect a different file or request a focused range if more evidence is needed. Read this file again if it may have changed. Report the blocker if you cannot proceed."}
         };
         latest.content=observation.dump();
+    }
+    // Charge the ordinary history allowances first. Retiring a page must not
+    // let unrelated earlier excerpts grow into the space it freed.
+    for(auto& [index,reference]:consumed){
+        auto& content=request.messages[index].content;
+        if(encoded_text_bytes(reference)<encoded_text_bytes(content)){
+            content=std::move(reference);
+            changed=true;
+        }
     }
     return changed;
 }

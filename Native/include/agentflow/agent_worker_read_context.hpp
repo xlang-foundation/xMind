@@ -1,5 +1,6 @@
 #pragma once
 #include "agentflow/agent_worker_read_host.hpp"
+#include "agentflow/agent_model_values.hpp"
 #include "agentflow/context_records.hpp"
 #include "agentflow/context_manager.hpp"
 #include "agentflow/model_provider.hpp"
@@ -57,6 +58,7 @@ private:
     struct Preview;
     Preview preview(std::stop_token);
     void check(std::stop_token);
+    void remember_continued_read(const AgentWorkspaceInvocation&,const AgentReadToolResult&);
     PersistenceService& store_;
     AgentWorkerLeaseSpec lease_;
     AgentReadToolOwnerContext owner_;
@@ -65,6 +67,8 @@ private:
     std::vector<std::unique_ptr<RepositoryInstructionContext>> contexts_;
     std::unique_ptr<AgentWorkerReadHost> native_;
     std::string admitted_attempt_;
+    std::vector<NativeModelReadPage> admitted_read_pages_;
+    std::vector<NativeModelReadContinuation> continued_read_pages_;
     std::string recovered_literal_read_call_id_;
     std::string prepared_budget_advisory_;
     std::size_t inspection_calls_completed_=0;

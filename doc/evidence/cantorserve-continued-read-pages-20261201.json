@@ -1,0 +1,226 @@
+{
+  "date": "2026-12-01",
+  "parent": "c7c03096af84674e645aba7dc2f8f004ade3ab16",
+  "scope": {
+    "provider": "Configured native small-window Chat Completions",
+    "rule": "An exact read cursor in the admitted request is followed at its advertised offset by a successful native read on the same path and folder. The backend checks both durable result digests and unique call/result pairs in the current turn.",
+    "projection": "A shorter reference records the displayed range, clipping if present, and the continued offset. Existing history budget bounds are charged first. References apply within the same native owner and have no file content or new edit authority.",
+    "control": "A successful read at a different offset never uses the new reference. The original call ID and exact durable file results are retained."
+  },
+  "observedLiveBoundary": {
+    "evidence": {
+      "path": "doc/evidence/cantorserve-live-bottle-song-corrected-powershell-history-20261201.json",
+      "sha256": "3298a21429a8d755a0ccafdf25c57ab09662d049c062780c91076b49daacdb47"
+    },
+    "alias": "Qwen3.8-27B-INT4-GPU-4K",
+    "inputLimit": 3072,
+    "lastAcceptedInputTokens": [
+      2831,
+      2947
+    ],
+    "nextStatus": [
+      400,
+      400
+    ],
+    "failureCode": "context_length_exceeded",
+    "rejectedWireBodiesAvailable": false
+  },
+  "red": {
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T02:30:24.0849064Z"
+    },
+    "unchangedInputs": {
+      "unchanged": true,
+      "filesBefore": 36948,
+      "filesAfter": 36948,
+      "differences": []
+    },
+    "binarySha256": "79a5e0dee1846af7925c644e7509a1a3e1ea5a062407e0625f1537975f576333",
+    "reason": "The previous binary delivered the native continuation but the projected predecessor lacked model_read_page_reference at the new assertion.",
+    "process": {
+      "exit": 1,
+      "visibleOwnedWindowPids": [],
+      "descendants": 53,
+      "parentConsoleAllocated": false
+    },
+    "log": {
+      "path": ".agentflow/cantor-continued-read-pages-1796178575142-baseline-red-rest.log",
+      "sha256": "e40a061b828d9eb85e3525fc818bd67a053313e8f1604a8c7fc4c7c862181f57"
+    },
+    "inputs": {
+      "path": ".agentflow/cantor-continued-read-pages-1796178575142-baseline-redAfter.json.gz",
+      "sha256": "25eaecf8d1ae51b1ddc1a75ae1ac7e0459b0344b60a78b39add8443cfea5a393"
+    }
+  },
+  "validation": {
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T02:35:31.6300174Z"
+    },
+    "binarySha256": "3a4ddd86a23a4bf07a743ca5e5b32126cd6a23036960909ee254af1ed1a3fcd6",
+    "frozenBuild": {
+      "unchanged": true,
+      "filesBefore": 36948,
+      "filesAfter": 36948,
+      "differences": []
+    },
+    "frozenTests": {
+      "unchanged": true,
+      "filesBefore": 36948,
+      "filesAfter": 36948,
+      "differences": []
+    },
+    "checks": [
+      {
+        "scope": "build",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 120,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-build-processes.json",
+          "sha256": "942aa63d7cf12c01f7c7ff7726d3fd1eab0b4f5a0e11b1ea09356179fc494bb5"
+        },
+        "log": {
+          "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-build.log",
+          "sha256": "c186eef9275947f5a1d37de7be6ee1d8ec43eb9e0952a175ef18ef3ac0418067"
+        }
+      },
+      {
+        "scope": "ctest",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-ctest-processes.json",
+          "sha256": "5e1b19cd09f7b534210c645bd7183b708ea2cb0a9c4bed38a5818c47aa6dbdaa"
+        },
+        "log": {
+          "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-ctest.log",
+          "sha256": "b22d7113709508217c0661dcfa55a0ae974fa757e392a2bf1b96197647ad74bb"
+        }
+      },
+      {
+        "scope": "provider",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-provider-processes.json",
+          "sha256": "c38b207cdb36bcb2502c5f827cf9ba2acbfc20444634e20db7afe9cd337b65b9"
+        },
+        "log": {
+          "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-provider.log",
+          "sha256": "7c5f9ed4838e734a0a73f66b9126d396fef01e3ed08972375f0ef2e153091bfe"
+        }
+      },
+      {
+        "scope": "executor",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 0,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-executor-processes.json",
+          "sha256": "67409a9bd0f1c9c81007e76f3c2e87aa86dc6bdccf9228052f2d539a1e746ed3"
+        },
+        "log": {
+          "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        }
+      },
+      {
+        "scope": "green-rest",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 56,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-green-rest-processes.json",
+          "sha256": "9b5c852568292c1d3714cb1f5877ed31d80cf0206e641b633a4c9dbe220cfbb9"
+        },
+        "log": {
+          "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-green-rest.log",
+          "sha256": "a7d1acdddc3910bb171f5302a2e236bb1397ef93ea3affeeb66807ddf1aa9617"
+        }
+      },
+      {
+        "scope": "attached-rest",
+        "process": {
+          "exit": 0,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6,
+          "parentConsoleAllocated": false
+        },
+        "processArtifact": {
+          "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-attached-rest-processes.json",
+          "sha256": "0e443f71e272437404a71ab7d79485985e523794d7a05b4cb00efa03da81d4df"
+        },
+        "log": {
+          "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-attached-rest.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        }
+      }
+    ],
+    "inputs": [
+      {
+        "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-prebuild.json.gz",
+        "sha256": "94e726f78f3bb010ae0f79296dcc5b3d54c501b93099b8369db45fc94e8be2d8"
+      },
+      {
+        "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-before.json.gz",
+        "sha256": "12a5e98c38532ecdde8840c25673bc59b8f06e6c1d8c82e833c21b99d3a89c13"
+      },
+      {
+        "path": ".agentflow/cantor-continued-read-pages-1796178575142-verified-after.json.gz",
+        "sha256": "12a5e98c38532ecdde8840c25673bc59b8f06e6c1d8c82e833c21b99d3a89c13"
+      }
+    ],
+    "inventory": [
+      "native_agent_worker_model_deadline_contract",
+      "native_provider_yaml_config_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract"
+    ],
+    "modelRpcScope": "Clock-only native fixture plus separate attached REST",
+    "source": [
+      {
+        "path": "Native/include/agentflow/agent_model_values.hpp",
+        "sha256": "d25afdb0e66aabc97b79e8c21fc8adf324926a404e2d33819110e1f46f9fb1df"
+      },
+      {
+        "path": "Native/include/agentflow/agent_worker_read_context.hpp",
+        "sha256": "c592efa9fe65057c6c889cecabfd303a4dd3af9d9fc22ca39652055f42c5eaff"
+      },
+      {
+        "path": "Native/src/agent_model_values.cpp",
+        "sha256": "9900659d218e57672c7cb23b7b4876eeeb98e5e6f01f8f470513dd5e711c498f"
+      },
+      {
+        "path": "Native/src/agent_worker_read_context.cpp",
+        "sha256": "21a1bf62f7d04884a28aaf4c639fe703576e376a2e720a5b63c362d0adfd0a3a"
+      },
+      {
+        "path": "Native/tests/agent_worker_coding_server_contract.mjs",
+        "sha256": "9ab3e1fa6e938f3be569814defffae290ebe5b2694f74bb1cec3d78bb5dd4f0e"
+      }
+    ],
+    "fullSuite": false
+  }
+}

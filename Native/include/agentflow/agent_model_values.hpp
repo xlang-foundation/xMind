@@ -11,11 +11,22 @@ struct RepeatedFileReadProjection {
     std::size_t feedback_observations=0;
     std::size_t omitted_directory_listings=0;
 };
+struct NativeModelReadPage {
+    std::string call_id, path, folder_id, source_binding, delivered_binding;
+    std::size_t offset, next_offset;
+    std::vector<std::size_t> truncated_lines;
+};
+struct NativeModelReadContinuation {
+    NativeModelReadPage page;
+    std::string call_id, source_binding;
+};
 struct SmallChatHistoryScope {
     std::string_view workspace_id;
     std::int64_t workspace_revision;
     std::string_view native_read_primary_folder;
     bool native_process_offered=false;
+    const std::vector<NativeModelReadContinuation>* continuations=nullptr;
+    std::vector<NativeModelReadPage>* offered_pages=nullptr;
 };
 // Project inspection and process observations for the model without changing
 // stored results. Remap protected provider-message positions when supplied.
