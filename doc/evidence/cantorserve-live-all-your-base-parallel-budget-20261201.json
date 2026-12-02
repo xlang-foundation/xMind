@@ -1,0 +1,287 @@
+{
+  "date": "2026-12-01",
+  "source": "07c7cb653930559eb195d5db630d3432e04504a0",
+  "workspace": "D:/CantorAI2026/TestProj/xmind-public-polyglot-cpp-20261201",
+  "exercise": "All Your Base",
+  "entry": "Native interactive console, existing default C++ agent, one fresh session",
+  "session": "e5957841e1520dfbb9a2cd3ad85b84e6",
+  "provider": {
+    "profile": "cantorserve",
+    "model": "qwen3.5-2b-code-32k",
+    "wire": "REST Chat Completions",
+    "nodeConstraint": null,
+    "usage": "Previously qualified fallback alias after the matched 27B Python pair",
+    "discoveryHttpStatus": 504
+  },
+  "turns": [
+    {
+      "runId": "8eb093b0362d76be1be65910500c7607",
+      "session": "e5957841e1520dfbb9a2cd3ad85b84e6",
+      "providerContext": {
+        "model_id": "qwen3.5-2b-code-32k",
+        "profile_id": "cantorserve",
+        "profile_revision": 12,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "exit": 1,
+      "final": {
+        "sequence": 2970,
+        "kind": "run.failed",
+        "data": {
+          "generation": "b8e0f746f2e157636cb8cfecc1536832",
+          "reason": "deadline"
+        }
+      },
+      "activeElapsedMs": 63678,
+      "requestTimeouts": [
+        {
+          "sequence": 2966,
+          "kind": "worker.model.request_timeout",
+          "data": {
+            "attempt_id": "461b86dd9394304c2c5cfbad3c9e4184",
+            "generation": "b8e0f746f2e157636cb8cfecc1536832",
+            "phase": "request_send",
+            "source": "native_operation"
+          }
+        }
+      ],
+      "httpReceipts": [],
+      "firstResponseBodies": 0,
+      "suppliedUsage": null,
+      "readAndToolCalls": [],
+      "failedTools": [],
+      "operationReviews": [],
+      "prompt": "Implement the existing All Your Base exercise. Read all-your-base/.docs/instructions.md and the original tests. Change only all-your-base/all_your_base.h and all-your-base/all_your_base.cpp. Summarize what you implemented.",
+      "providerErrors": [],
+      "workerRetirement": [
+        {
+          "sequence": 2969,
+          "kind": "worker.lease.retired",
+          "data": {
+            "generation": "b8e0f746f2e157636cb8cfecc1536832",
+            "reason": "dispatch_error",
+            "uncertain_model_dispatches": 0
+          }
+        }
+      ],
+      "decisions": []
+    },
+    {
+      "runId": "27f63b4bdd655aede03a68284cdc814f",
+      "session": "e5957841e1520dfbb9a2cd3ad85b84e6",
+      "providerContext": {
+        "model_id": "qwen3.5-2b-code-32k",
+        "profile_id": "cantorserve",
+        "profile_revision": 12,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "exit": 1,
+      "final": {
+        "sequence": 2986,
+        "kind": "run.failed",
+        "data": {
+          "generation": "2cea720a40274e63c4eff9cbef1d4e85",
+          "reason": "provider_failure"
+        }
+      },
+      "activeElapsedMs": 47381,
+      "requestTimeouts": [],
+      "httpReceipts": [
+        {
+          "event": 2981,
+          "status": 503,
+          "requestId": "7c7a632bf51247429214581b0b5393bb"
+        }
+      ],
+      "firstResponseBodies": 0,
+      "suppliedUsage": null,
+      "readAndToolCalls": [],
+      "failedTools": [],
+      "operationReviews": [],
+      "prompt": "Run the complete original All Your Base Catch suite using the configured CMake profile and the build recipe in the workspace README. If it fails, repair only all-your-base/all_your_base.h and all-your-base/all_your_base.cpp. Preserve the original tests. Report the actual build exit, test case count, and assertion count.",
+      "providerErrors": [],
+      "workerRetirement": [
+        {
+          "sequence": 2985,
+          "kind": "worker.lease.retired",
+          "data": {
+            "generation": "2cea720a40274e63c4eff9cbef1d4e85",
+            "reason": "dispatch_error",
+            "uncertain_model_dispatches": 0
+          }
+        }
+      ],
+      "decisions": []
+    }
+  ],
+  "grade": {
+    "method": "Native CMake and Catch with the original test suite and existing Debug cache",
+    "baseline": {
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T01:57:23.3350032Z"
+      },
+      "buildExit": 1,
+      "testExit": null,
+      "casesExecuted": 0,
+      "assertionsExecuted": 0,
+      "compilerErrors": [
+        "C2039",
+        "C3861"
+      ],
+      "visibleOwnedWindowPids": [],
+      "logs": {
+        "build": {
+          "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-grade-baseline-all-your-base.log",
+          "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+        },
+        "tests": null,
+        "processes": {
+          "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-grade-baseline-processes.json",
+          "sha256": "42de7803ae59f6f99d166e30831a1f4fe88a002dcb02fd2677b495fde7d09afb"
+        }
+      }
+    },
+    "afterFirst": {
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T02:00:16.1102965Z"
+      },
+      "buildExit": 1,
+      "testExit": null,
+      "casesExecuted": 0,
+      "assertionsExecuted": 0,
+      "compilerErrors": [
+        "C2039",
+        "C3861"
+      ],
+      "visibleOwnedWindowPids": [],
+      "logs": {
+        "build": {
+          "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-grade-after-first-all-your-base.log",
+          "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+        },
+        "tests": null,
+        "processes": {
+          "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-grade-after-first-processes.json",
+          "sha256": "a126d9ad3a9316f272ca97895d5d2d6aa58063f89ff6f132c7fb199debbb37d8"
+        }
+      }
+    },
+    "afterFollowup": {
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T02:01:14.4299940Z"
+      },
+      "buildExit": 1,
+      "testExit": null,
+      "casesExecuted": 0,
+      "assertionsExecuted": 0,
+      "compilerErrors": [
+        "C2039",
+        "C3861"
+      ],
+      "visibleOwnedWindowPids": [],
+      "logs": {
+        "build": {
+          "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-grade-after-second-all-your-base.log",
+          "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+        },
+        "tests": null,
+        "processes": {
+          "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-grade-after-second-processes.json",
+          "sha256": "bddef386a9a77d4d159531db5ca85c31c5913f73f642b73a91c775e0fad148f5"
+        }
+      }
+    }
+  },
+  "preservation": {
+    "fixtureFiles": 200,
+    "changesAfterFirst": [],
+    "changesAfterFollowup": [],
+    "previousViewRestored": "9b8270cde42b7ab11a809a43c2848fe6",
+    "providerAndProcessSettingsExact": true,
+    "oldRecordsByteExact": true,
+    "settledRootsReplayed": 0,
+    "before": {
+      "sessions": 5,
+      "messages": 222,
+      "roots": 21,
+      "events": 2954,
+      "operations": 1
+    },
+    "after": {
+      "sessions": 6,
+      "messages": 224,
+      "roots": 23,
+      "events": 2986,
+      "operations": 1
+    }
+  },
+  "runtime": {
+    "managedManifest": "e2758c3e525ad5ff5c693e68ac02d6f3e9778dcdeecbea270b7853d01b4ee62b",
+    "runtimeFiles": 1710,
+    "installedExtensionChanged": false,
+    "windowSamples": 200,
+    "visiblePids": []
+  },
+  "scope": {
+    "matchedPromptsAndModel": true,
+    "testsDispatchedByModel": false,
+    "description": "C++ established source and fallback route benchmark. The first turn timed out in request send before headers. The follow-up returned HTTP 503. The original build continued to exit 1 with zero cases and assertions, and there were no model tool effects.",
+    "sharedReadBudgetProvedInControlledSmallAliasFixture": "doc/evidence/cantorserve-parallel-native-read-budget-20261201.json"
+  },
+  "artifacts": {
+    "sourceBefore": {
+      "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-source-before.json",
+      "sha256": "149a121e9ec5889d82c369040b83a56041f5cc1257f10fe89eef1196d025e492"
+    },
+    "sourceAfterFirst": {
+      "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-source-after-first.json",
+      "sha256": "149a121e9ec5889d82c369040b83a56041f5cc1257f10fe89eef1196d025e492"
+    },
+    "sourceAfterFollowup": {
+      "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-source-after-second.json",
+      "sha256": "149a121e9ec5889d82c369040b83a56041f5cc1257f10fe89eef1196d025e492"
+    },
+    "recordsBefore": {
+      "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-cpp-records-before.json.gz",
+      "sha256": "eec7ab59bf075308dd450893f667a5555418baed261bdc64931aac9005ff800a"
+    },
+    "recordsAfterUpgrade": {
+      "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-cpp-records-upgraded.json.gz",
+      "sha256": "eec7ab59bf075308dd450893f667a5555418baed261bdc64931aac9005ff800a"
+    },
+    "recordsFinal": {
+      "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-cpp-records-final.json.gz",
+      "sha256": "7299646352fc1575c066d6286b0905598e932ffcaf393a1e932036f64d5b14df"
+    },
+    "configurationProof": {
+      "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-original-config-check-result.json",
+      "sha256": "e3de84b5181b8bb5399ac2829eb3aabecaaa2daa43a765521861742409378923"
+    },
+    "profileBackupProof": {
+      "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-profile-backup-scoped-verification.json",
+      "sha256": "7e0ec9efbad47090ff7f444ca1ad005629a3a3dff6f28a199e9de726d3d633f2"
+    },
+    "console": {
+      "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-saved-console-chat-stdout.ndjson",
+      "sha256": "38086cfa817d3925d89b5f54750732dd8da3dd33f9830404b3babe6ad3680784"
+    },
+    "window": {
+      "path": ".agentflow/cantor-all-your-base-parallel-budget-1796176078253-observed-windows.json",
+      "sha256": "4cdcee42ebdcdb1555a0b47a182d32e642efe47b909d9ad6a292c12f8329fced"
+    },
+    "originalPriorBenchmark": {
+      "path": "doc/evidence/cantorserve-live-cpp-timeout-classification-20261201.json",
+      "sha256": "57d2600f7d90dfe01f52e9a76c1b40a1b4da84190e6099a7a97413544d571634"
+    }
+  }
+}
