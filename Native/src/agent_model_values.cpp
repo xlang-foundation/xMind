@@ -372,6 +372,180 @@ std::optional<ModelReadPage> native_small_read_page(const Json& result,const Mod
     if(prefix.empty())return {};
     return try_page(prefix,1,consumed,true);
 }
+enum class TestSourceSyntax { python, cpp, javascript };
+
+std::optional<TestSourceSyntax> test_source_syntax(std::string_view path){
+    const auto slash=path.find_last_of("/\\");
+    const auto filename=slash==std::string_view::npos?path:path.substr(slash+1);
+    const auto dot=filename.rfind('.');
+    if(dot==std::string_view::npos)return {};
+    const auto stem=filename.substr(0,dot);
+    if(!stem.starts_with("test_")&&!stem.ends_with("_test")&&!stem.ends_with(".test")&&
+       !stem.ends_with(".spec")&&stem!="tests"&&stem!="test")return {};
+    const auto extension=filename.substr(dot+1);
+    if(extension=="py")return TestSourceSyntax::python;
+    if(extension=="cpp"||extension=="cc"||extension=="cxx"||extension=="c")
+        return TestSourceSyntax::cpp;
+    if(extension=="js"||extension=="ts"||extension=="jsx"||extension=="tsx"||
+       extension=="mjs"||extension=="mts"||extension=="cjs"||extension=="cts")
+        return TestSourceSyntax::javascript;
+    return {};
+}
+
+std::string_view trim_test_source(std::string_view line){
+    const auto start=line.find_first_not_of(" \t\r");
+    if(start==std::string_view::npos)return {};
+    return line.substr(start,line.find_last_not_of(" \t\r")-start+1);
+}
+
+std::string_view test_call_arguments(std::string_view line,std::string_view name){
+    if(!line.starts_with(name))return {};
+    line=trim_test_source(line.substr(name.size()));
+    return line.starts_with('(')?trim_test_source(line.substr(1)):std::string_view{};
+}
+
+std::string_view quoted_test_name(std::string_view arguments){
+    if(arguments.empty())return {};
+    const auto quote=arguments.front();
+    if(quote!='"'&&quote!='\''&&quote!='`')return {};
+    bool escaped=false;
+    for(std::size_t index=1;index<arguments.size();++index){
+        const auto character=arguments[index];
+        if(!escaped&&character==quote)return arguments.substr(1,index-1);
+        escaped=!escaped&&character=='\\';
+    }
+    return {};
+}
+
+std::string_view test_declaration_name(std::string_view line,TestSourceSyntax syntax){
+    constexpr std::string_view identifier_chars="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789";
+    if(syntax==TestSourceSyntax::python){
+        if(line.starts_with("async "))line.remove_prefix(6);
+        if(!line.starts_with("def test_"))return {};
+        line.remove_prefix(4);
+        const auto end=line.find_first_not_of(identifier_chars);
+        if(end<=5||end==std::string_view::npos||!trim_test_source(line.substr(end)).starts_with('('))return {};
+        return line.substr(0,end);
+    }
+    if(syntax==TestSourceSyntax::cpp){
+        for(const auto* macro:{"TEST_CASE","TEMPLATE_TEST_CASE","SCENARIO"})
+            if(auto name=quoted_test_name(test_call_arguments(line,macro));!name.empty())return name;
+        for(const auto* macro:{"TEST","TEST_F","TEST_P","TYPED_TEST","TYPED_TEST_P"}){
+            const auto arguments=test_call_arguments(line,macro);
+            const auto end=arguments.find(')');
+            if(end==std::string_view::npos)continue;
+            const auto name=trim_test_source(arguments.substr(0,end));
+            const auto comma=name.find(',');
+            if(comma==std::string_view::npos)continue;
+            const auto suite=trim_test_source(name.substr(0,comma));
+            const auto test=trim_test_source(name.substr(comma+1));
+            if(!suite.empty()&&!test.empty()&&suite.find_first_not_of(identifier_chars)==std::string_view::npos&&
+               test.find_first_not_of(identifier_chars)==std::string_view::npos)return name;
+        }
+        return {};
+    }
+    for(const auto* call:{"test","it","test.only","it.only","test.skip","it.skip","test.concurrent","it.concurrent"})
+        if(auto name=quoted_test_name(test_call_arguments(line,call));!name.empty())return name;
+    return {};
+}
+
+bool test_check_line(std::string_view line,TestSourceSyntax syntax){
+    if(syntax==TestSourceSyntax::python&&line.starts_with("assert "))return true;
+    const auto open=line.find('(');
+    if(open==std::string_view::npos)return false;
+    const auto name=trim_test_source(line.substr(0,open));
+    if(name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789.")!=std::string_view::npos)
+        return false;
+    if(syntax==TestSourceSyntax::python)return name.starts_with("self.assert");
+    if(syntax==TestSourceSyntax::cpp)
+        return name=="REQUIRE"||name=="CHECK"||name.starts_with("REQUIRE_")||name.starts_with("CHECK_")||
+            name.starts_with("EXPECT_")||name.starts_with("ASSERT_");
+    return name=="expect"||name=="assert"||name.starts_with("assert.");
+}
+
+// Extract source landmarks from an already authorized, complete native read.
+// The outline is inspection context and never an exact edit observation.
+std::optional<std::string> native_test_outline(const Json& value,const ModelToolCall& call,
+        const std::string& original,std::string_view primary_folder,std::size_t allowance){
+    const auto& path=value["path"].get_ref<const std::string&>();
+    const auto syntax=test_source_syntax(path);
+    if(!syntax||primary_folder.empty()||!complete_scoped_file_read(call.arguments_json,original))return {};
+    const auto args=Json::parse(call.arguments_json);
+    if(args["path"]!=path||(!args.contains("folder_id")&&value["folder_id"]!=std::string(primary_folder)))return {};
+
+    struct Entry {
+        std::size_t line,indent;
+        std::string_view name,check;
+        std::size_t check_line=0;
+    };
+    const auto& source=value["content"].get_ref<const std::string&>();
+    std::vector<Entry> entries;
+    std::size_t line_number=0,recognized_tests=0;
+    bool active_test=false;
+    for(std::string_view rest=source;!rest.empty();){
+        const auto end=rest.find('\n');
+        const auto raw=rest.substr(0,end);
+        rest=end==std::string_view::npos?std::string_view{}:rest.substr(end+1);
+        ++line_number;
+        const auto line=trim_test_source(raw);
+        if(line.empty())continue;
+        const auto indent=static_cast<std::size_t>(line.data()-raw.data());
+        const auto name=test_declaration_name(line,*syntax);
+        if(!name.empty()){
+            ++recognized_tests;
+            active_test=name.size()<=96;
+            if(active_test)entries.push_back({line_number,indent,name,{}});
+        }else if(active_test){
+            auto& current=entries.back();
+            if(indent<=current.indent&&!line.starts_with('#')&&line!="{")active_test=false;
+            if(active_test&&indent>current.indent&&current.check.empty()&&line.size()<=120&&
+               test_check_line(line,*syntax)){
+                current.check=line;
+                current.check_line=line_number;
+            }
+        }
+    }
+    if(entries.size()<2)return {};
+
+    std::vector<bool> included(entries.size(),false),checks(entries.size(),false);
+    const auto encode=[&]{
+        Json tests=Json::array();
+        for(std::size_t index=0;index<entries.size();++index)if(included[index]){
+            const auto& entry=entries[index];
+            auto row=Json::array({entry.line,std::string(entry.name)});
+            if(checks[index]){
+                row.push_back(entry.check_line);
+                row.push_back(std::string(entry.check));
+            }
+            tests.push_back(std::move(row));
+        }
+        const auto omitted=recognized_tests-tests.size();
+        Json outline={{"model_test_outline",true},{"path",path},{"source_lines",line_number},
+            {"source_omitted",true},{"tests",std::move(tests)}};
+        if(args.contains("folder_id"))outline["folder_id"]=value["folder_id"];
+        if(omitted)outline["omitted_tests"]=omitted;
+        return outline.dump();
+    };
+    const auto fits=[&](const std::string& text){return encoded_text_bytes(text)<=allowance;};
+    // Prioritize declarations and include both ends of a long suite.
+    // Optional check lines must never displace another case declaration.
+    for(std::size_t position=0;position<entries.size();++position){
+        const auto index=position%2?entries.size()-1-position/2:position/2;
+        included[index]=true;
+        if(!fits(encode()))included[index]=false;
+    }
+    if(std::count(included.begin(),included.end(),true)<2)return {};
+    for(std::size_t position=0;position<entries.size();++position){
+        const auto index=position%2?entries.size()-1-position/2:position/2;
+        if(!included[index]||entries[index].check.empty())continue;
+        checks[index]=true;
+        if(!fits(encode()))checks[index]=false;
+    }
+    auto outline=encode();
+    if(encoded_text_bytes(outline)>=encoded_text_bytes(original))return {};
+    return outline;
+}
+
 enum class ActiveInspection { ordinary, earlier, latest };
 struct ReadObservation {
     std::size_t index;
@@ -979,7 +1153,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     changed|=bounded_parallel;
     std::size_t previous_remaining=8*1024,current_remaining=32*1024;
     std::size_t earlier_small_read_remaining=768,latest_small_read_remaining=2048;
-    bool latest_read_is_page=false;
+    bool latest_read_is_bounded=false;
     for(auto entry=reads.rbegin();entry!=reads.rend();++entry){
         auto& message=request.messages[entry->index];const auto& value=entry->value;
         const auto scoped=active.empty()?ActiveInspection::ordinary:active[entry->index];
@@ -1015,10 +1189,21 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             // An oversized first line needs the page cursor even when the
             // ordinary excerpt's metadata would outgrow the original.
             if(scoped==ActiveInspection::latest&&(excerpt_saves_bytes||!lines)){
+                if(compact_history&&entry->index&&entry->index+1==request.messages.size()&&!repeated.feedback_observations&&
+                   plain_tool_pair(request.messages[entry->index-1],message,"read_file")==entry->call){
+                    if(auto outline=native_test_outline(value,*entry->call,message.content,
+                            small_chat->native_read_primary_folder,std::min(allowance,small_read_page_wire_bytes))){
+                        remaining=available-encoded_text_bytes(*outline);
+                        latest_read_is_bounded=true;
+                        if(repeated_reads)repeated_reads->test_outline=true;
+                        message.content=std::move(*outline);changed=true;
+                        continue;
+                    }
+                }
                 if(auto page=native_small_read_page(value,*entry->call,small_chat->native_read_primary_folder,allowance);
                    page&&encoded_text_bytes(page->json)<original_wire_bytes){
                     remaining=available-page->escaped_content_bytes;
-                    latest_read_is_page=entry->index+1==request.messages.size();
+                    latest_read_is_bounded=entry->index+1==request.messages.size();
                     remember_native_read_page(*entry,message,page->json,*small_chat);
                     message.content=std::move(page->json);changed=true;
                     continue;
@@ -1106,7 +1291,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         remaining-=initial_allowance-allowance;
         message.content=std::move(projected);changed=true;
     }
-    if(latest_read_is_page){
+    if(latest_read_is_bounded){
         // The repeated-read system note already supplies guidance. Keep the
         // bounded tool result within its own escaped wire allowance.
         if(repeated_reads)repeated_reads->feedback_observations=0;

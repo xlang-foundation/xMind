@@ -157,6 +157,83 @@ const firstPageCases=new Map([
  [firstPageSmallPrompt,{model:smallWindowModel,calls:[firstPageCall],wire:[]}],
  [oversizedPagePrompt,{model:smallWindowModel,calls:[oversizedPageCall],wire:[],oversized:true}]
 ]);
+const testOutlinePath=windowDirectory+'/line_outline_test.py';
+const shortTestOutlinePath=windowDirectory+'/short_outline_test.py';
+const testOutlineMethods=[
+ ['test_first_case','self.assertEqual(2 + 2, 4)'],
+ ['test_middle_case','self.assertEqual("雪", "雪")'],
+ ['test_final_case','self.assertEqual(list(reversed([1, 2])), [2, 1])']
+];
+const testOutlineMethod=([name,check])=>[`    def ${name}(self):`,`        ${check}`,''];
+const testOutlinePadding=count=>Array.from({length:count},(_,index)=>
+ `    # Fixture line ${index+1} keeps the late declarations beyond the first source page.`);
+const testOutlineLines=[
+ 'import unittest','',
+ 'class OutlineFixture(unittest.TestCase):',
+ ...testOutlineMethod(testOutlineMethods[0]),
+ '    # def test_ignored_comment(self):',
+ "    label = 'def test_ignored_string(self):'",
+ ...testOutlinePadding(35),
+ ...testOutlineMethod(testOutlineMethods[1]),
+ ...testOutlinePadding(37),
+ ...testOutlineMethod(testOutlineMethods[2]),
+ '    marker = 7',
+ '    other = 8'
+];
+const testOutlineSource=testOutlineLines.join('\r\n');
+const shortTestOutlineSource=['import unittest','','class ShortFixture(unittest.TestCase):',
+ ...testOutlineMethod(testOutlineMethods[0])].join('\n');
+const testOutlineRows=testOutlineMethods.map(([name,check])=>[
+ testOutlineLines.indexOf(`    def ${name}(self):`)+1,name,
+ testOutlineLines.indexOf(`        ${check}`)+1,check
+]);
+const ordinaryTestOutlinePrompt='Inspect the full test layout with the ordinary model.';
+const smallTestOutlinePrompt='Find the test declarations and read just the final case.';
+const shortTestOutlinePrompt='Read the entire short test file from its path.';
+const testOutlineFinal='The requested native test source was inspected.';
+
+function additionalTestOutlineSource(path,headers,cases,close){
+ const block=([declaration,,check])=>[declaration,`    ${check}`,close,''];
+ const [first,last]=cases;
+ const lines=[...headers,'',...block(first),
+  ...Array.from({length:80},(_,index)=>`// Fixture line ${index+1} keeps the final case beyond the first source page.`),
+  ...block(last),'// End of the test source.'];
+ const rows=cases.map(([declaration,name,check])=>{
+  const line=lines.indexOf(declaration)+1;
+  return [line,name,line+1,check];
+ });
+ return {path,lines,rows,source:lines.join('\r\n')};
+}
+
+const cppTestOutline=additionalTestOutlineSource(windowDirectory+'/outline_test.cpp',[
+ '#include <catch2/catch_test_macros.hpp>',
+ '#include <gtest/gtest.h>'
+],[
+ ['TEST_CASE("adds small values", "[arithmetic]") {','adds small values','CHECK(2 + 2 == 4);'],
+ ['TEST(Arithmetic, Adds) {','Arithmetic, Adds','EXPECT_EQ(3 + 2, 5);']
+],'}');
+const tsTestOutline=additionalTestOutlineSource(windowDirectory+'/vue-component-outline.test.ts',[
+ "import { computed, ref } from 'vue';",
+ "import { expect, it, test } from 'vitest';"
+],[
+ ['test("renders a counter", () => {','renders a counter','expect(ref(2).value).toBe(2);'],
+ ['it("updates a computed value", () => {','updates a computed value','expect(computed(() => ref(3).value * 2).value).toBe(6);']
+],'});');
+
+const testOutlinePair=(ordinaryPrompt,outlinePrompt,fixture)=>[
+ [ordinaryPrompt,{...fixture,model:'coding-server-fixture',wire:[],calls:[]}],
+ [outlinePrompt,{...fixture,model:smallWindowModel,outline:true,ordinaryPrompt,wire:[],calls:[]}]
+];
+const testOutlineCases=new Map([
+ ...testOutlinePair(ordinaryTestOutlinePrompt,smallTestOutlinePrompt,
+  {path:testOutlinePath,source:testOutlineSource,lines:testOutlineLines,rows:testOutlineRows}),
+ [shortTestOutlinePrompt,{model:smallWindowModel,path:shortTestOutlinePath,source:shortTestOutlineSource,wire:[],calls:[]}],
+ ...testOutlinePair('Inspect the full C++ test source with the ordinary model.',
+  'Find the Catch and GTest cases and read the final C++ case.',cppTestOutline),
+ ...testOutlinePair('Inspect the full Vue test source with the ordinary model.',
+  'Find the Vue test cases and read the final TypeScript case.',tsTestOutline)
+]);
+
 const parallelSourceLines=(label,count)=>Array.from({length:count},(_,index)=>
  `// ${label} ${String(index+1).padStart(3,'0')} 雪 ${'x'.repeat(35)}\r\n`);
 const parallelSources=[
@@ -417,9 +494,10 @@ let lineRequests=0,beforeLineRetry,deliveredLineRead,deliveredLineEdit,lastLineR
 let hintRequests=0,beforeHintRetry,deliveredHintEdit;
 const provider=createServer((request,response)=>{const chunks=[];request.on('data',chunk=>chunks.push(chunk));request.on('end',async()=>{try{
  const wire=Buffer.concat(chunks),input=wire.toString('utf8');
-  assert.equal(request.headers.authorization,'Bearer '+key);assert(!input.includes(key));assert(!input.includes(privateMarker));const body=JSON.parse(input);assert.equal(body.stream,true);assert.match(body.messages[0].content,/CODING_SERVER_GUIDANCE/);assert.match(body.messages[0].content,/Do not repeat an identical diagnostic command/);
+  assert.equal(request.headers.authorization,'Bearer '+key);assert(!input.includes(key));assert(!input.includes(privateMarker));const body=JSON.parse(input);assert.equal(body.stream,true);assert.match(body.messages[0].content,/CODING_SERVER_GUIDANCE/);assert.match(body.messages[0].content,/Do not repeat an identical diagnostic command|repeat diagnostics only after inputs change\./);
  const compactUserPrompts=body.messages.filter(message=>message.role==='user').map(message=>message.content);
   const windowCase=windowCases.get(compactUserPrompts.at(-1));
+  const testOutlineCase=testOutlineCases.get(compactUserPrompts.at(-1));
   const firstPageCase=firstPageCases.get(compactUserPrompts.at(-1));
   const parallelCase=compactUserPrompts.at(-1)===parallelPrompt;
   const terminalFollowup=compactUserPrompts.at(-1)===terminalLongFollowup;
@@ -430,7 +508,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const pagingStarter=compactUserPrompts.at(-1)===pagingStarterPrompt;
   const pagingProgressCase=pagingProgressCases.get(compactUserPrompts.at(-1));
   assert.equal(body.model,parallelCase||supersededSwitchCase||consumedPageCase||pagingStarter||pagingProgressCase?smallWindowModel:
-   (windowCase?.model??firstPageCase?.model??terminalCase?.model??'coding-server-fixture'));
+   (windowCase?.model??firstPageCase?.model??testOutlineCase?.model??terminalCase?.model??'coding-server-fixture'));
   if(compactUserPrompts.at(-1)===followupLimitSeed){
    assert.deepEqual(compactUserPrompts,[followupLimitSeed]);
    assert.deepEqual(body.messages.map(({role})=>role),['system','user']);
@@ -981,6 +1059,58 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    }
    return;
   }
+  if(testOutlineCase){
+   const phase=testOutlineCase.wire.push(createHash('sha256').update(wire).digest('hex'));
+   const {calls,outline,path,lines,rows}=testOutlineCase;
+   assert(phase<=(outline?3:2));
+   const controls={tools:body.tools,tool_choice:body.tool_choice};
+   assert.deepEqual(body.tools.map(({function:tool})=>tool.name).sort(),[...compactTools].sort());
+   if(phase===1){
+    testOutlineCase.controls=controls;
+    calls.push(['test-outline-read','read_file',{path}]);
+   }else assert.deepEqual(controls,testOutlineCase.controls);
+   const results=body.messages.filter(({role})=>role==='tool');
+   const answeredCalls=calls.slice(0,phase-1);
+   assert.deepEqual(results.map(({tool_call_id})=>tool_call_id),answeredCalls.map(([id])=>id));
+   assert.deepEqual(body.messages.flatMap(message=>message.tool_calls??[]).map(({id,function:tool})=>
+    [id,tool.name,tool.arguments]),answeredCalls.map(([id,name,args])=>[id,name,JSON.stringify(args)]));
+   if(phase===2&&outline){
+    const result=results[0].content;
+    const {tests,omitted_tests,...header}=JSON.parse(result);
+    assert.deepEqual(header,{model_test_outline:true,path,source_lines:lines.length,source_omitted:true},
+     'A complete long recognized test gets one bounded, model-only overview');
+    assert.equal(omitted_tests??0,0);
+    assert.deepEqual(tests,rows);
+    assert(escapedToolResultBytes(result)<=readPageWireBudget);
+    const offset=tests.at(-1)[0];
+    assert(offset>80);
+    calls.push(['test-outline-focused','read_file',{path,offset,limit:3}]);
+   }else if(phase===2){
+    const exact=JSON.parse(results[0].content);
+    assert.equal(exact.path,path);
+    assert.equal(exact.content,testOutlineCase.source);
+    assert(!Object.hasOwn(exact,'model_test_outline')&&!Object.hasOwn(exact,'model_read_page'));
+    assert(!Object.hasOwn(exact,'next_offset'));
+    testOutlineCase.raw=results[0].content;
+   }else if(phase===3){
+    const exact=JSON.parse(results[1].content),{offset,limit}=calls[1][2];
+    assert.equal(exact.path,path);
+    assert.equal(exact.offset,offset);
+    assert.equal(exact.lines_read,limit);
+    assert.equal(exact.content,lines.slice(offset-1,offset+limit-1).join('\r\n')+'\r\n');
+    assert.equal(exact.next_offset,offset+limit);
+    assert(!Object.hasOwn(exact,'model_test_outline')&&!Object.hasOwn(exact,'model_read_page'));
+    testOutlineCase.focusedRaw=results[1].content;
+   }
+   if(phase===(outline?3:2)){
+    send(response,'test-outline-final',body.model,{role:'assistant',content:testOutlineFinal},'stop');
+   }else{
+    const [id,name,args]=calls.at(-1);
+    send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+   }
+   return;
+  }
+
   if(firstPageCase){
    const {calls,oversized}=firstPageCase,small=body.model===smallWindowModel;
    const lastPhase=small&&!oversized?4:2;
@@ -1131,7 +1261,9 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   if(phase===1)console.log('Scoped coding wire sizes: '+wire.length+' request bytes, '+Buffer.byteLength(JSON.stringify(body.tools))+' tool catalogue bytes.');
   assert(phase<=5,'Compact coding must dispatch exactly one call per expected model window');
   assert.deepEqual(compactUserPrompts,phase<=3?[compactEditPrompt]:[compactEditPrompt,compactCheckPrompt]);
-  assert.match(body.messages[0].content,/Trusted native coding workflow: Read the target and relevant tests\./);
+  assert.match(body.messages[0].content,/Trusted native coding workflow: For validation and test-and-repair requests, run the requested existing checks first\./);
+  assert.match(body.messages[0].content,/For implementation, read the target and a representative test, then edit and run checks\./);
+  assert.match(body.messages[0].content,/Keep output focused, respect approval denials, and repeat diagnostics only after inputs change\. Report observed results and remaining failures\./);
   const definitions=Object.fromEntries(body.tools.map(tool=>[tool.function.name,tool.function]));
   assert.deepEqual(Object.keys(definitions).sort(),compactTools);
   for(const name of compactTools){
@@ -2516,6 +2648,40 @@ try{
   assert.equal(pagedHistory.at(-1).data.content,firstPageFinal);
   assert.equal(await readFile(join(workspace,firstPagePath),'utf8'),firstPageSource);
   console.log('Small-window Chat REST delivered a bounded UTF-8 first page and exact next lines with unchanged source and saved receipts.');
+
+  const outlineSources=new Map(Array.from(testOutlineCases.values(),({path,source})=>[path,source]));
+  for(const [path,source] of outlineSources)await writeFile(join(workspace,path),source);
+  for(const [prompt,scenario] of testOutlineCases){
+   const session=await managedClient.createSession(prompt);
+   const observed=await managedClient.sessionAgent(session.id,catalogue);
+   const selected=await managedClient.replaceSessionAgent(session.id,compactAgent,observed,catalogue);
+   assert.equal(selected.selected.id,compactAgentId);
+   const events=await completeReadOnlyRun(managedClient,session,prompt,scenario.model);
+   const select=kind=>events.filter(event=>event.kind===kind);
+   assert.equal(scenario.wire.length,scenario.outline?3:2);
+   const dispatches=select('worker.model.dispatching');
+   assert.deepEqual(dispatches.map(({data})=>data.request_binding),scenario.wire);
+   assert.deepEqual(select('agent.repository_scope').map(({data})=>[data.attempt_id,data.test_outline]),
+    dispatches.map(({data},index)=>[data.attempt_id,scenario.outline&&index===1?true:undefined]));
+   const projections=select('agent.read_history_excerpted').map(({data})=>data.projection_binding);
+   if(scenario.outline)assert(projections.includes(scenario.wire[1]));
+   else assert.deepEqual(projections,[]);
+   assert(!events.some(({kind})=>kind.startsWith('operation.')||kind.endsWith('.effect_claimed')));
+   const history=await managedClient.history(session.id);
+   assert.deepEqual(history.map(({role})=>role),['user',...scenario.calls.flatMap(()=>['assistant','tool']),'assistant']);
+   assert.equal(history[0].data.content,prompt);
+   assert.deepEqual(history.flatMap(({data})=>data.tool_calls??[]).map(({id,name,arguments:args})=>[id,name,args]),
+    scenario.calls.map(([id,name,args])=>[id,name,JSON.stringify(args)]));
+   const raw=scenario.outline?testOutlineCases.get(scenario.ordinaryPrompt).raw:scenario.raw;
+   const expectedResults=[raw,...(scenario.outline?[scenario.focusedRaw]:[])];
+   assert.deepEqual(history.filter(({role})=>role==='tool').map(({data})=>[data.tool_call_id,data.content]),
+    scenario.calls.map(([id],index)=>[id,expectedResults[index]]));
+   assert.deepEqual(select('worker.read.returned').map(({data})=>[data.call_id,data.success,data.output_binding]),
+    scenario.calls.map(([id],index)=>[id,true,digest(expectedResults[index])]));
+   assert.equal(history.at(-1).data.content,testOutlineFinal);
+   assert.equal(await readFile(join(workspace,scenario.path),'utf8'),scenario.source);
+  }
+  console.log('Small-window Chat REST located final Python, C++, and TypeScript cases in one overview each, read exact ranges, and preserved the full sources.');
 
   await writeFile(join(workspace,oversizedPagePath),oversizedPageSource);
   const oversizedPageSession=await managedClient.createSession('Small-window oversized native first line');

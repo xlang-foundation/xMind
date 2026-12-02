@@ -172,6 +172,7 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
     if(candidate.missing_path_feedback)scope["missing_path_feedback"]=true;
     if(candidate.attached_folder_feedback)scope["attached_folder_feedback"]=true;
     if(candidate.paging_progress_advisory)scope["paging_progress_advisory"]=true;
+    if(candidate.repeated_reads.test_outline)scope["test_outline"]=true;
     if(full_window&&full_window->recovery_read)scope["literal_edit_recovery_read"]=true;
     auto& pages=candidate.offered_read_pages;
     std::erase_if(pages,[&](const auto& page){return !read_page_was_delivered(full_window?*full_window:request,page);});
