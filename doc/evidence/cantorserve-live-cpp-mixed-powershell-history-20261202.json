@@ -1,0 +1,543 @@
+{
+  "date": "2026-12-02",
+  "nativeRevision": "b7e220936683f76ab4d4706a6109bd19ac234301",
+  "controlledValidation": {
+    "path": "doc/evidence/cantorserve-native-mixed-powershell-history-20261202.json",
+    "sha256": "42654993b892580b5a755a56988c75964061a4b44e3b3c9769533db9a1ba170e"
+  },
+  "baseline": {
+    "path": "doc/evidence/cantorserve-live-cpp-first-request-compact-recovery-20261202.json",
+    "sha256": "d79677327b7112012c713eac04a5d5f3088a11fe422e3c881a539e97a7894cfe"
+  },
+  "workspace": "D:/CantorAI2026/TestProj/xmind-public-polyglot-cpp-20261201",
+  "exercise": "All Your Base",
+  "entry": "Existing default native C++ process-code profile with controller-approved effects and a fresh native-console session using the original two prompts.",
+  "session": "66da3aae34392a9afb2ae96179c99897",
+  "provider": {
+    "savedProfile": "cantorserve",
+    "alias": "Qwen3.8-27B-INT4-GPU-4K",
+    "wire": "REST Chat Completions",
+    "nodeConstraint": null,
+    "serverInputCap": 3072,
+    "modelDeadlineMs": 120000,
+    "receiveIdleMs": 60000,
+    "rootActiveBudgetMs": 600000
+  },
+  "turns": [
+    {
+      "runId": "ea268f626a76545cf53071c55b54ae13",
+      "prompt": "Implement the existing All Your Base exercise. Read all-your-base/.docs/instructions.md and the original tests. Change only all-your-base/all_your_base.h and all-your-base/all_your_base.cpp. Summarize what you implemented.",
+      "submittedUtc": "2026-12-02T13:19:56.792Z",
+      "reason": "provider_failure",
+      "terminal": "run.failed",
+      "terminalSequence": 3937,
+      "activeElapsedMs": 556032,
+      "providerContext": {
+        "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile_id": "cantorserve",
+        "profile_revision": 12,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "rejections": [
+        {
+          "sequence": 3771,
+          "attempt_id": "01bcd6021466be8f3ca9cca1949507ee",
+          "code": "context_length_exceeded",
+          "generation": "24cf0c7c434c7a60c191809f58af8d77",
+          "input_tokens": 6123,
+          "max_input_tokens": 3072,
+          "status": 400
+        },
+        {
+          "sequence": 3933,
+          "attempt_id": "c2b9bc0e312eb10ff48ad677c2d2f5c2",
+          "code": "context_length_exceeded",
+          "generation": "24cf0c7c434c7a60c191809f58af8d77",
+          "input_tokens": 3490,
+          "max_input_tokens": 3072,
+          "status": 400
+        }
+      ],
+      "http": [
+        {
+          "sequence": 3769,
+          "status": 400,
+          "requestId": "f60a9f6e1ec44ffdb223a4fdc47d1d93"
+        },
+        {
+          "sequence": 3778,
+          "status": 200,
+          "requestId": "8334f70c4d4c4ec295c8cbcc07d9f9c3"
+        },
+        {
+          "sequence": 3810,
+          "status": 200,
+          "requestId": "9b7635ec97944292950eade8a4c4bd9f"
+        },
+        {
+          "sequence": 3836,
+          "status": 200,
+          "requestId": "61afbf705a6b434ab86384352a8ade48"
+        },
+        {
+          "sequence": 3863,
+          "status": 200,
+          "requestId": "dbdd7550ed9d406a9605bb55120d90f2"
+        },
+        {
+          "sequence": 3883,
+          "status": 200,
+          "requestId": "a7bfd8fb0fc049c684104696677eee4d"
+        },
+        {
+          "sequence": 3905,
+          "status": 200,
+          "requestId": "738490a3ff224055ab653504987aad7f"
+        },
+        {
+          "sequence": 3931,
+          "status": 400,
+          "requestId": "29287703fadf40d98ed68bb362726f52"
+        }
+      ],
+      "compactRecovery": {
+        "sequence": 3773,
+        "max_input_tokens": 3072,
+        "rejected_attempt_id": "01bcd6021466be8f3ca9cca1949507ee",
+        "acceptedPromptTokens": 1530
+      },
+      "completedSse": 6,
+      "providerSuppliedUsage": [
+        {
+          "sequence": 3784,
+          "completion_tokens": 96,
+          "prompt_tokens": 1530,
+          "total_tokens": 1626
+        },
+        {
+          "sequence": 3815,
+          "completion_tokens": 106,
+          "prompt_tokens": 2193,
+          "total_tokens": 2299
+        },
+        {
+          "sequence": 3840,
+          "completion_tokens": 57,
+          "prompt_tokens": 2694,
+          "total_tokens": 2751
+        },
+        {
+          "sequence": 3867,
+          "completion_tokens": 31,
+          "prompt_tokens": 2900,
+          "total_tokens": 2931
+        },
+        {
+          "sequence": 3887,
+          "completion_tokens": 51,
+          "prompt_tokens": 2965,
+          "total_tokens": 3016
+        },
+        {
+          "sequence": 3909,
+          "completion_tokens": 64,
+          "prompt_tokens": 3071,
+          "total_tokens": 3135
+        }
+      ],
+      "tools": [
+        {
+          "sequence": 3788,
+          "name": "read_file",
+          "path": "all-your-base/.docs/instructions.md"
+        },
+        {
+          "sequence": 3793,
+          "name": "read_file",
+          "path": "all-your-base/all_your_base.h"
+        },
+        {
+          "sequence": 3798,
+          "name": "read_file",
+          "path": "all-your-base/all_your_base.cpp"
+        },
+        {
+          "sequence": 3819,
+          "name": "read_file",
+          "path": "all-your-base/.docs/instructions.md",
+          "offset": 18
+        },
+        {
+          "sequence": 3824,
+          "name": "run_process",
+          "profile": "powershell"
+        },
+        {
+          "sequence": 3844,
+          "name": "run_process",
+          "profile": "powershell"
+        },
+        {
+          "sequence": 3871,
+          "name": "read_file",
+          "path": "all-your-base/test/tests-main.cpp"
+        },
+        {
+          "sequence": 3891,
+          "name": "run_process",
+          "profile": "powershell"
+        },
+        {
+          "sequence": 3913,
+          "name": "run_process",
+          "profile": "powershell"
+        }
+      ],
+      "lease": {
+        "generation": "24cf0c7c434c7a60c191809f58af8d77",
+        "reason": "dispatch_error",
+        "uncertain_model_dispatches": 0
+      }
+    },
+    {
+      "runId": "6ae8aa2a79ff0f80b67f0abc005fbec3",
+      "prompt": "Run the complete original All Your Base Catch suite using the configured CMake profile and the build recipe in the workspace README. If it fails, repair only all-your-base/all_your_base.h and all-your-base/all_your_base.cpp. Preserve the original tests. Report the actual build exit, test case count, and assertion count.",
+      "submittedUtc": "2026-12-02T13:29:26.184Z",
+      "reason": "provider_failure",
+      "terminal": "run.failed",
+      "terminalSequence": 4004,
+      "activeElapsedMs": 240121,
+      "providerContext": {
+        "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile_id": "cantorserve",
+        "profile_revision": 12,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "rejections": [
+        {
+          "sequence": 3950,
+          "attempt_id": "823489813ee007c0ee193e1f31c0d10f",
+          "code": "context_length_exceeded",
+          "generation": "c11f036ade7e5c20c952a4cac219506a",
+          "input_tokens": 9163,
+          "max_input_tokens": 3072,
+          "status": 400
+        },
+        {
+          "sequence": 4000,
+          "attempt_id": "b5cfa2b95448b78964d61f1eed96b016",
+          "code": "context_length_exceeded",
+          "generation": "c11f036ade7e5c20c952a4cac219506a",
+          "input_tokens": 3474,
+          "max_input_tokens": 3072,
+          "status": 400
+        }
+      ],
+      "http": [
+        {
+          "sequence": 3948,
+          "status": 400,
+          "requestId": "1fb8a9f2e0ae4e99b278d63b8f8ccdcf"
+        },
+        {
+          "sequence": 3958,
+          "status": 200,
+          "requestId": "da902e0c783f499385cb17717a285f75"
+        },
+        {
+          "sequence": 3978,
+          "status": 200,
+          "requestId": "10b7f11fae1445d18de47f3316d81f5a"
+        },
+        {
+          "sequence": 3998,
+          "status": 400,
+          "requestId": "ddb471f352aa404ab7355d70661f189a"
+        }
+      ],
+      "compactRecovery": {
+        "sequence": 3952,
+        "max_input_tokens": 3072,
+        "rejected_attempt_id": "823489813ee007c0ee193e1f31c0d10f",
+        "acceptedPromptTokens": 2602
+      },
+      "completedSse": 2,
+      "providerSuppliedUsage": [
+        {
+          "sequence": 3962,
+          "completion_tokens": 26,
+          "prompt_tokens": 2602,
+          "total_tokens": 2628
+        },
+        {
+          "sequence": 3982,
+          "completion_tokens": 32,
+          "prompt_tokens": 2983,
+          "total_tokens": 3015
+        }
+      ],
+      "tools": [
+        {
+          "sequence": 3966,
+          "name": "read_file",
+          "path": "README.md"
+        },
+        {
+          "sequence": 3986,
+          "name": "read_file",
+          "path": "all-your-base/.docs/instructions.md"
+        }
+      ],
+      "lease": {
+        "generation": "c11f036ade7e5c20c952a4cac219506a",
+        "reason": "dispatch_error",
+        "uncertain_model_dispatches": 0
+      }
+    }
+  ],
+  "matchedFirstListing": {
+    "previousTypedRejection": {
+      "sequence": 3689,
+      "attempt_id": "7adcaaf3586a42cd5c012e499fe1b06d",
+      "code": "context_length_exceeded",
+      "generation": "95bc58bc0c80444388ca1d7cb4e9c422",
+      "input_tokens": 3080,
+      "max_input_tokens": 3072,
+      "status": 400
+    },
+    "currentAcceptedPromptTokens": 2900,
+    "currentUsageSequence": 3867,
+    "currentHttpSequence": 3863,
+    "providerReportedReduction": 180,
+    "matchedCanonicalRecords": [
+      {
+        "before": 3616,
+        "after": 3792,
+        "sha256": "2d7177ed0cae5e7277d841e8faaf5796eeb9f7342689748d80388d5414fa1895"
+      },
+      {
+        "before": 3621,
+        "after": 3797,
+        "sha256": "424b437803eeb96540fee000e8bf84caca5c9ffc95f1fe70bc64981be5ac2420"
+      },
+      {
+        "before": 3626,
+        "after": 3802,
+        "sha256": "50396a934911c77ac5fd465325c6e689c51b3d6e307a9913a35817b51d74cea2"
+      },
+      {
+        "before": 3647,
+        "after": 3823,
+        "sha256": "83b4bff13449098b785018115b6722e7890d500d0f07cadf7db08a78dde692a7"
+      },
+      {
+        "before": 3652,
+        "after": 3828,
+        "sha256": "98b42f040682636cbf7dd0ca63e8e29ae66548f2dd332a47e9e1fbdd991fba66"
+      }
+    ],
+    "matchedStdoutBytes": 1182,
+    "matchedStdoutSha256": "a3a4ff23bfa6f0d47cc9912232dddd054c5054cc04d4a985d96acfa9ef59526a",
+    "previousCompletedStreams": 3,
+    "currentCompletedStreams": 6
+  },
+  "operations": [
+    {
+      "id": "7d0c2ca8d73cfaa5f123a4e1b2087444",
+      "rootId": "ea268f626a76545cf53071c55b54ae13",
+      "profile": "powershell",
+      "command": "Get-ChildItem -Recurse all-your-base | Select-Object FullName",
+      "state": "succeeded",
+      "exitCode": 0
+    },
+    {
+      "id": "218639dd5a5f7fb1f7597120e0f62e76",
+      "rootId": "ea268f626a76545cf53071c55b54ae13",
+      "profile": "powershell",
+      "command": "Get-Content all-your-base/test/tests-main.cpp",
+      "state": "denied",
+      "reason": "Same path rejected by native workspace read policy",
+      "effectClaims": 0
+    },
+    {
+      "id": "6b52608fc8e4b849da8ec2e8ca2d2bcc",
+      "rootId": "ea268f626a76545cf53071c55b54ae13",
+      "profile": "powershell",
+      "command": "Get-ChildItem -Recurse all-your-base -File | ForEach-Object { $_.FullName }",
+      "state": "succeeded",
+      "exitCode": 0
+    }
+  ],
+  "independentGrades": [
+    {
+      "phase": "before",
+      "buildExit": 1,
+      "casesExecuted": 0,
+      "assertionsExecuted": 0,
+      "testExit": null,
+      "compilerErrors": [
+        "C2039",
+        "C3861"
+      ],
+      "report": {
+        "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-grade-before-all-your-base.log",
+        "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+      },
+      "process": {
+        "exit": 1,
+        "parentConsoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "descendants": 5
+      }
+    },
+    {
+      "phase": "after-first",
+      "buildExit": 1,
+      "casesExecuted": 0,
+      "assertionsExecuted": 0,
+      "testExit": null,
+      "compilerErrors": [
+        "C2039",
+        "C3861"
+      ],
+      "report": {
+        "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-grade-after-first-all-your-base.log",
+        "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+      },
+      "process": {
+        "exit": 1,
+        "parentConsoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "descendants": 5
+      }
+    },
+    {
+      "phase": "after-followup",
+      "buildExit": 1,
+      "casesExecuted": 0,
+      "assertionsExecuted": 0,
+      "testExit": null,
+      "compilerErrors": [
+        "C2039",
+        "C3861"
+      ],
+      "report": {
+        "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-grade-after-followup-all-your-base.log",
+        "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+      },
+      "process": {
+        "exit": 1,
+        "parentConsoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "descendants": 5
+      }
+    }
+  ],
+  "conclusion": {
+    "firstRecoveredRequestTokens": [
+      1530,
+      2602
+    ],
+    "laterRejectedInputs": [
+      3490,
+      3474
+    ],
+    "modelEdits": 0,
+    "modelCatchRuns": 0,
+    "followupComparedByTaskOnly": "The model took a different tool path after each first turn. The equivalent token comparison is the first turn’s matching corrected listing."
+  },
+  "preservation": {
+    "sourceFiles": 200,
+    "afterFirst": [],
+    "afterFollowup": [],
+    "generatedArtifacts": 0,
+    "priorRoots": 31,
+    "priorSessions": 10,
+    "finalRoots": 33,
+    "finalSessions": 11,
+    "priorRecordsExact": true,
+    "settledRootsReplayed": 0,
+    "displayedSessionRestored": "9b8270cde42b7ab11a809a43c2848fe6",
+    "displayedHistoryExact": true,
+    "savedProviderMetadataExact": true,
+    "protectedPythonOwner": {
+      "pid": 132692,
+      "birth": "134406871340468218"
+    },
+    "retiredWorkers": [
+      118848,
+      106484
+    ],
+    "windowSamples": 1071,
+    "visibleOwnedWindowPids": [],
+    "consoleTerminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T13:33:41.4161635Z"
+    },
+    "runtime": {
+      "owner": {
+        "pid": 295348,
+        "birth": "134406911706294111"
+      },
+      "stage": {
+        "revision": "b7e220936683f76ab4d4706a6109bd19ac234301",
+        "binary": "c96d18a90dbf21e51d867c389dd707da2617a01487e32e5f50dc4c26a3385bcd",
+        "priorManifest": "0e22332b7ba5847728d50010feb6b53c3b8d61ab59dd0da1e778fbfe2baf8134",
+        "manifest": "16825dbba0a32b511ff01563a2faee48cc2b893d7a08bbf69ee74cd7abe3cf99",
+        "count": 1710
+      },
+      "stageAndManagedFilesVerified": true
+    }
+  },
+  "artifacts": [
+    {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-before-sources.json",
+      "sha256": "3e5d668f0f6e6d250c1fea3feab611eef3f5a3132458413ab1e36ef05e02230a"
+    },
+    {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-after-first-sources.json",
+      "sha256": "3e5d668f0f6e6d250c1fea3feab611eef3f5a3132458413ab1e36ef05e02230a"
+    },
+    {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-after-followup-sources.json",
+      "sha256": "3e5d668f0f6e6d250c1fea3feab611eef3f5a3132458413ab1e36ef05e02230a"
+    },
+    {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-cpp-records-before.json.gz",
+      "sha256": "218be23633ae90c24e0f847298dc433dc85090ec60291ff5ba2fd7a2e06a0e8c"
+    },
+    {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-cpp-records-upgraded.json.gz",
+      "sha256": "218be23633ae90c24e0f847298dc433dc85090ec60291ff5ba2fd7a2e06a0e8c"
+    },
+    {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-cpp-records-final.json.gz",
+      "sha256": "672a783c0ce706ad044f9261ecfe37f5ae7cd98e3b59ffd7909217df760d6ab4"
+    },
+    {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-profile-before-receipt.json",
+      "sha256": "0b27c21efcae8e289fe332dfd62119c94df91ecf211049d0805a530cedfc933f"
+    },
+    {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-saved-console-chat-stdout.ndjson",
+      "sha256": "a41ddeda6a3284036139483b1fb3630b9cf85e461788cd63cbc2e289628435b6"
+    },
+    {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-observation-observed-windows.json",
+      "sha256": "6ed7f9a2f2ad021d69bd51c2219e894c095b5a15111b508e50fd3f338c9ec578"
+    },
+    {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-owners-before.json",
+      "sha256": "5cb9162a009355dd030022c2c8cad99fccd183cae2dcf31e91fc67ce76bded36"
+    },
+    {
+      "path": ".agentflow/cantor-mixed-process-history-1796217235127-live-cpp-owners-after.json",
+      "sha256": "e1bd2a70ac0c8c4c617bd5317579870e45cd1aa6f83c2386c76a75b2f1cc23e8"
+    }
+  ]
+}
