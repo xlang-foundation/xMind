@@ -15,6 +15,9 @@ constexpr std::size_t max_observed_reads=16;
 constexpr std::size_t max_recovery_anchor_bytes=4096;
 constexpr std::size_t max_recovery_replacement_json_bytes=2048;
 constexpr std::size_t max_recovery_addition_bytes=4096;
+// Exact generic result recorded by AgentWorkerFileHost for invalid arguments.
+constexpr std::string_view invalid_native_file_arguments=
+    R"({"error":{"code":"invalid_tool_arguments","message":"The native file call rejected its argument schema"}})";
 constexpr std::string_view folder_description=" Optional folder_id selects a registered workspace folder; without it, the primary folder is used.";
 
 auto active_user_window(const ModelRequest& request){
@@ -211,7 +214,7 @@ ModelRequest AgentWorkerCodingContext::prepare_request(std::stop_token cancel,Mo
             else if(tool.name=="edit_file")project_observed_line_edit(tool,reads_.policy_.single_primary_file_tools,compact_process.has_value());
         }
     }
-    if(reads_.policy_.observed_line_edits&&!request.canonical_window)project_literal_edit_recovery(request);
+    if(!reads_.policy_.context&&!request.canonical_window)project_literal_edit_recovery(request);
     for(const auto& note:joined_process_notes_)request.messages.push_back({MessageRole::system,note});
     return request;
 }
@@ -296,6 +299,16 @@ void AgentWorkerCodingContext::remember_literal_edit_recovery(const AgentFileToo
     const auto previous=std::move(unobserved_literal_miss_);
     unobserved_literal_miss_.reset();
     if(result.success)return;
+    if(result.output_json==invalid_native_file_arguments){
+        const auto args=Json::parse(call.arguments_json,nullptr,false);
+        if(!args.is_object()||args.contains("path"))return;
+        auto feedback=Json{{"missing_required",Json::array({"path"})},
+            {"guidance","Include path as the exact workspace-relative file path you intend to edit. Submit a fresh edit_file call with path and the edit arguments. The edit still requires approval."}}.dump();
+        literal_edit_recovery_=LiteralEditRecovery{call.attempt_id,call.call_id,call.arguments_json,result.output_json,
+            {},{},std::move(feedback),{}};
+        return;
+    }
+    if(!reads_.policy_.observed_line_edits)return;
     const auto output=Json::parse(result.output_json,nullptr,false);
     if(!output.is_object()||!output.contains("error")||!output["error"].is_object()||
        !output["error"].contains("code")||output["error"]["code"]!="edit_literal_mismatch")
@@ -362,7 +375,7 @@ void AgentWorkerCodingContext::project_literal_edit_recovery(ModelRequest& reque
                observations_in(request).contains(recovery.file))
                 return;
             request.recovery_read=recovery.required_read;
-        }else{
+        }else if(recovery.output_json!=invalid_native_file_arguments){
             const auto current_observations=observations_in(request);
             const auto source=current_observations.find(recovery.file);
             if(source==current_observations.end()||source->second!=recovery.observed_content)return;
@@ -377,7 +390,7 @@ AgentFileToolResult AgentWorkerCodingContext::invoke(const AgentFileToolInvocati
     std::unique_lock lock(reads_.mutex_,std::try_to_lock);if(!lock.owns_lock())throw Conflict("Coding workspace is busy");
     reads_.check(cancel);if(call.attempt_id!=reads_.admitted_attempt_)throw Conflict("File call lacks its actually admitted guidance window");
     auto result=files_->invoke(call,cancel);
-    if(reads_.policy_.observed_line_edits&&call.tool_name=="edit_file")
+    if(!reads_.policy_.context&&call.tool_name=="edit_file")
         remember_literal_edit_recovery(call,result);
     return result;
 }

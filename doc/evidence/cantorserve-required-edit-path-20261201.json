@@ -1,0 +1,187 @@
+{
+  "date": "2026-12-01",
+  "parent": "aab1d462b20fa6e0ababf9473ca768b81f08665e",
+  "scope": "Model-only required path feedback for a malformed admitted native edit_file call",
+  "motivation": {
+    "receipt": "doc/evidence/cantorserve-live-vue-primary-workspace-pair-20261201.json",
+    "runId": "339b1a9e667ee52beade10eb24e1cbc7",
+    "originalCallEvent": 12458,
+    "originalRejectionEvent": 12462,
+    "actualArgumentNames": [
+      "folder_id",
+      "new_text",
+      "old_text"
+    ],
+    "primaryWorkspaceWasSelected": true
+  },
+  "sourceSha256": {
+    "Native/src/agent_worker_coding_context.cpp": "994fc8766bbdbd5ba38bc88501afdccadf2f0785c19e2f83ca4eecc552942967",
+    "Native/tests/agent_worker_coding_server_contract.mjs": "de5b83012701bb346b580d87f5f91cbbab89c2c7b5966c8a2a02a1469097d270"
+  },
+  "policy": {
+    "onlyAfterExactNativeInvalidArgumentsResult": true,
+    "requiresAbsentPath": true,
+    "suppliedInvalidPathKeepsOriginalFeedback": true,
+    "annotation": "native_edit_feedback.missing_required",
+    "value": [
+      "path"
+    ],
+    "inferredDestination": false,
+    "automaticRecoveryRead": false,
+    "storedFailureUnchanged": true
+  },
+  "previousBuild": {
+    "binarySha256": "577024083bc6768635c308dfc4587a17ce1297e7b1c6f945297ec1a8646375c7",
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T00:48:59.3759694Z"
+    },
+    "outcome": "The supplied-null control kept the generic result. The omitted-path case reached the new assertion and the model request lacked the required field reminder.",
+    "inputs": {
+      "unchanged": true,
+      "filesBefore": 36933,
+      "filesAfter": 36933,
+      "differences": []
+    },
+    "log": {
+      "path": ".agentflow/cantor-required-edit-path-red-1796172501062-red-rest.log",
+      "sha256": "2bd92d8b141f5d84cbe1a99d964ec2ea1970469af4917dece41109e44a3035ce"
+    },
+    "process": {
+      "exit": 1,
+      "visibleOwnedWindowPids": [],
+      "descendants": 52,
+      "parentConsoleAllocated": false
+    }
+  },
+  "candidate": {
+    "binarySha256": "d51736ebe88329c1f53aceacb25967ef7194ab286ab805e820f6b992db562aed",
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T00:50:55.2490123Z"
+    },
+    "sourceAndBuildInputsExact": {
+      "unchanged": true,
+      "filesBefore": 36934,
+      "filesAfter": 36934,
+      "differences": []
+    },
+    "allInputsBeforeAfterExact": {
+      "unchanged": true,
+      "filesBefore": 36934,
+      "filesAfter": 36934,
+      "differences": []
+    },
+    "registered": [
+      "native_agent_worker_model_deadline_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract"
+    ],
+    "frozenBefore": {
+      "path": ".agentflow/cantor-required-edit-path-green-1796172501062-before.json.gz",
+      "sha256": "1c940da770cbad2098cadbdc9fc7b0dbe0f1ed6c4be02e4a61423b6f34627a26"
+    },
+    "frozenAfter": {
+      "path": ".agentflow/cantor-required-edit-path-green-1796172501062-after.json.gz",
+      "sha256": "1c940da770cbad2098cadbdc9fc7b0dbe0f1ed6c4be02e4a61423b6f34627a26"
+    },
+    "checks": {
+      "deadline": {
+        "status": "passed",
+        "log": {
+          "path": ".agentflow/cantor-required-edit-path-green-1796172501062-ctest.log",
+          "sha256": "ea43836835cd911e57e2518b30d0429f14cc20637b16e2b23d69d98bc97ec67a"
+        }
+      },
+      "modelValuesClock": {
+        "status": "passed",
+        "phase": "clock",
+        "log": {
+          "path": ".agentflow/cantor-required-edit-path-green-1796172501062-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        }
+      },
+      "ordinaryREST": {
+        "status": "passed",
+        "log": {
+          "path": ".agentflow/cantor-required-edit-path-green-1796172501062-green-rest.log",
+          "sha256": "74cf895318879f985b58cdd83e8afdfdadf62001e6dc5b70bcf38f2b06547895"
+        },
+        "editPathCase": {
+          "requests": 4,
+          "rawBothMalformedCallsAndResultsExact": true,
+          "approvalsBeforeValidRetry": 0,
+          "effectsBeforeValidRetry": 0,
+          "approvedEffectsAfterExplicitPath": 1
+        }
+      },
+      "attachedREST": {
+        "status": "passed",
+        "log": {
+          "path": ".agentflow/cantor-required-edit-path-green-1796172501062-attached-rest.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        }
+      }
+    },
+    "windowless": {
+      "build": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 77,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-required-edit-path-green-1796172501062-build-processes.json",
+          "sha256": "6c25ed36d0f810f22c5db80b4ff36750875198a015c5386de329524650219c42"
+        }
+      },
+      "nativeDeadline": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 10,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-required-edit-path-green-1796172501062-ctest-processes.json",
+          "sha256": "a245d04e9180592d91f00893ed231fe31c8630ad2ead6e9d278fa857ac465b33"
+        }
+      },
+      "nativeValuesAndClock": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 3,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-required-edit-path-green-1796172501062-executor-processes.json",
+          "sha256": "061bff619aedd0a6ae0c5051c9c230f44af35c5db9a23914e56ffbbc5ce10c8c"
+        }
+      },
+      "ordinaryREST": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 40,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-required-edit-path-green-1796172501062-green-rest-processes.json",
+          "sha256": "cf24af9dcda7f417b512eb2be04f520f420fa5992b1d7ba1d06e48a6f23e7079"
+        }
+      },
+      "attachedREST": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 8,
+        "parentConsoleAllocated": false,
+        "record": {
+          "path": ".agentflow/cantor-required-edit-path-green-1796172501062-attached-rest-processes.json",
+          "sha256": "f991c971f139d46fe2a1999c1ccdb2c3a8bc6519d0a19612236efd331fa91384"
+        }
+      }
+    }
+  },
+  "qualification": {
+    "fullNativeSuite": false,
+    "actualProviderInferenceInThisReceipt": false,
+    "modelOrProcessTimeoutChanges": false
+  }
+}

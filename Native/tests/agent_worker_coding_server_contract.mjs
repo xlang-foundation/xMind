@@ -19,6 +19,18 @@ const editPrompt='Update the count in anchor.h using an approved native edit.';
 const mismatch={error:{code:'edit_literal_mismatch',message:'The supplied old_text did not match the expected number of exact occurrences. No edit was proposed or applied. Use a short, unique substring copied verbatim from the current file, including whitespace.'}};
 await writeFile(headerPath,beforeHeader);
 
+const missingEditPath='missing-edit-path.h',missingEditFile=join(workspace,missingEditPath);
+const missingEditPrompt='Set the count in missing-edit-path.h to seven using a reviewed native edit.';
+const missingEditArgs={old_text:exactEdit.old_text,new_text:exactEdit.new_text};
+const missingEditCalls=[
+ ['null-edit-path',{path:null,...missingEditArgs}],
+ ['missing-edit-path',missingEditArgs],
+ ['explicit-edit-path',{path:missingEditPath,...missingEditArgs}]
+];
+const missingEditRaw=JSON.stringify({error:{code:'invalid_tool_arguments',message:'The native file call rejected its argument schema'}});
+const missingEditFinal='The explicitly named file was updated after approval.';
+let missingEditRequests=0,beforeMissingEditCorrection,correctedMissingEditResult;
+
 const lineHeader='observed-account.h',lineHeaderPath=join(workspace,lineHeader);
 const originalLine='  int balance = 0;  // cents';
 const changedLine='  int balance = 7;  // cents';
@@ -318,6 +330,37 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   if(capability.requestId)headers['x-request-id']=capability.requestId;
   response.writeHead(capability.status,headers);
   response.end(JSON.stringify({error:{message:privateMarker,type:capability.code,param:null,code:capability.code}}));
+  return;
+ }
+ if(compactUserPrompts.at(-1)===missingEditPrompt){
+  const phase=++missingEditRequests;
+  assert(phase<=4,'An omitted edit path must need exactly one explicit correction');
+  const results=body.messages.filter(message=>message.role==='tool');
+  assert.deepEqual(results.map(message=>message.tool_call_id),missingEditCalls.slice(0,phase-1).map(([id])=>id));
+  if(phase>1)assert.equal(results[0].content,missingEditRaw,'A supplied null path must keep its generic failure');
+  if(phase===1){
+   const parameters=body.tools.find(tool=>tool.function.name==='edit_file').function.parameters;
+   assert(parameters.required.includes('path'));
+   assert.equal(parameters.properties.path.type,'string');
+  }else if(phase===2){
+   await beforeMissingEditCorrection();
+  }else if(phase===3){
+   await beforeMissingEditCorrection();
+   const {native_edit_feedback:feedback,...original}=JSON.parse(results[1].content);
+   assert.deepEqual(original,JSON.parse(missingEditRaw));
+   assert.deepEqual(feedback?.missing_required,['path']);
+   assert.deepEqual(Object.keys(feedback).sort(),['guidance','missing_required']);
+   assert.match(feedback.guidance,/workspace-relative file path/i);
+   assert(!feedback.guidance.includes(missingEditPath),'The recovery hint must leave destination selection in the explicit call');
+  }else{
+   assert.equal(results[1].content,missingEditRaw,'The earlier rejected call must be unannotated after correction');
+   correctedMissingEditResult=results[2].content;
+   assert.equal(JSON.parse(correctedMissingEditResult).path,missingEditPath);
+   send(response,'missing-edit-path-final',body.model,{role:'assistant',content:missingEditFinal},'stop');
+   return;
+  }
+  const [id,args]=missingEditCalls[phase-1];
+  send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,'edit_file',args)]},'tool_calls');
   return;
  }
  if(body.messages.some(message=>message.role==='user'&&message.content===editPrompt)){
@@ -1462,6 +1505,44 @@ try{
   assert.equal(powerShellHistory[4].data.content,correctedPowerShellResult);
   assert.equal(powerShellHistory[5].data.content,powerShellFinal);
   console.log('Process-code REST rejected the duplicate PowerShell switch before approval and preserved the result of one approved correction.');
+
+  await writeFile(missingEditFile,beforeHeader);
+  const missingEditSession=await managedClient.createSession('Explicit path after an omitted edit target');
+  beforeMissingEditCorrection=async()=>{
+   const runs=await managedClient.runs(missingEditSession.id);
+   assert.equal(runs.length,1);
+   assert.deepEqual(await managedClient.operations(runs[0].id,missingEditSession.id),[]);
+   assert.deepEqual((await managedClient.sessionPermissions(missingEditSession.id)).requests,[]);
+   assert.equal(await readFile(missingEditFile,'utf8'),beforeHeader);
+  };
+  const missingEditTurn=await completeApprovedTurn(missingEditSession,missingEditPrompt,'replace_file',async plan=>{
+   assert.equal(missingEditRequests,3,'Only the explicit edit destination can reach approval');
+   assert.equal(plan.path,missingEditPath);
+   assert.equal(plan.before_content,beforeHeader);
+   assert.equal(plan.after_content,afterHeader);
+   assert.equal(plan.replaced_occurrences,1);
+   assert.equal(await readFile(missingEditFile,'utf8'),beforeHeader);
+  });
+  assert.equal(missingEditRequests,4);
+  assert.equal(await readFile(missingEditFile,'utf8'),afterHeader);
+  assert.equal(JSON.parse(correctedMissingEditResult).operation_id,missingEditTurn.operation.id);
+  assert.deepEqual(missingEditTurn.events.filter(event=>event.kind==='worker.file.effect_claimed').map(({data})=>
+   [data.call_id,data.operation_id]),[[missingEditCalls[2][0],missingEditTurn.operation.id]]);
+  const missingEditHistory=await managedClient.history(missingEditSession.id);
+  assert.deepEqual(missingEditHistory.map(message=>message.role),['user','assistant','tool','assistant','tool','assistant','tool','assistant']);
+  assert.equal(missingEditHistory[0].data.content,missingEditPrompt);
+  assert.equal(missingEditHistory.at(-1).data.content,missingEditFinal);
+  const originalEditResults=[missingEditRaw,missingEditRaw,correctedMissingEditResult];
+  for(const [index,[id,args]] of missingEditCalls.entries()){
+   assert.deepEqual(missingEditHistory[1+index*2].data.tool_calls.map(item=>[item.id,item.name,item.arguments]),
+    [[id,'edit_file',JSON.stringify(args)]]);
+   assert.equal(missingEditHistory[2+index*2].data.tool_call_id,id);
+   assert.equal(missingEditHistory[2+index*2].data.content,originalEditResults[index]);
+  }
+  assert.deepEqual(missingEditTurn.events.filter(event=>event.kind==='worker.file.returned').map(({data})=>
+   [data.call_id,data.success,data.output_binding]),missingEditCalls.map(([id],index)=>
+   [id,index===2,createHash('sha256').update(originalEditResults[index]).digest('hex')]));
+  console.log('Process-code REST guided an explicit edit path, preserved the raw malformed call and result, and applied one approved edit.');
 
 }finally{
   await stopCodingServer();
