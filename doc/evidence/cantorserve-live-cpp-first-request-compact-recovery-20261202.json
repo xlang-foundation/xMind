@@ -1,0 +1,491 @@
+{
+  "date": "2026-12-02",
+  "nativeRevision": "2696e4a419f2964194b1778f7ee3ec0c230aa4ec",
+  "controlledValidation": {
+    "path": "doc/evidence/cantorserve-native-first-request-compact-recovery-20261202.json",
+    "sha256": "04cbcafd9b92386f5c7c066f32173238c14708edbeb1ef35331d0ceafab39aeb"
+  },
+  "comparison": {
+    "path": "doc/evidence/cantorserve-live-cpp-all-your-base-initial-input-limit-20261202.json",
+    "sha256": "25f92f29c4cc737fcfbf1fc587c90ced27cf53d058c9a285edcfcd5d11c67842"
+  },
+  "workspace": "D:/CantorAI2026/TestProj/xmind-public-polyglot-cpp-20261201",
+  "exercise": "All Your Base",
+  "entry": "Existing default C++ process-code profile with controller-approved effects. Fresh native chat session and the original two prompts.",
+  "session": "ce62df344a22c4ab46729f1db2da26c4",
+  "provider": {
+    "savedProfile": "cantorserve",
+    "alias": "Qwen3.8-27B-INT4-GPU-4K",
+    "wire": "REST Chat Completions",
+    "nodeConstraint": null,
+    "serverInputCap": 3072,
+    "localConfiguredInputCap": null,
+    "modelDeadlineMs": 120000,
+    "receiveIdleMs": 60000,
+    "rootActiveBudgetMs": 600000
+  },
+  "turns": [
+    {
+      "runId": "6eefd5121f4e8797e11415d0c0ff67cb",
+      "prompt": "Implement the existing All Your Base exercise. Read all-your-base/.docs/instructions.md and the original tests. Change only all-your-base/all_your_base.h and all-your-base/all_your_base.cpp. Summarize what you implemented.",
+      "submittedUtc": "2026-12-02T13:03:25.521Z",
+      "activeElapsedMs": 286006,
+      "terminal": "run.failed",
+      "reason": "provider_failure",
+      "terminalSequence": 3693,
+      "providerContext": {
+        "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile_id": "cantorserve",
+        "profile_revision": 12,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "http": [
+        {
+          "sequence": 3593,
+          "status": 400,
+          "requestId": "3a975738b7cd4597b3f39a847236d974"
+        },
+        {
+          "sequence": 3602,
+          "status": 200,
+          "requestId": "d5b60469374b427589123d35900f2657"
+        },
+        {
+          "sequence": 3634,
+          "status": 200,
+          "requestId": "7833066510d34cad8a1b9ef7dda99b45"
+        },
+        {
+          "sequence": 3660,
+          "status": 200,
+          "requestId": "8f4710464108422db0045e441871949b"
+        },
+        {
+          "sequence": 3687,
+          "status": 400,
+          "requestId": "42e55f59761c477ba51503614f545411"
+        }
+      ],
+      "rejections": [
+        {
+          "sequence": 3595,
+          "attempt_id": "496fa50dd198177b77e7148ff90244cd",
+          "code": "context_length_exceeded",
+          "generation": "95bc58bc0c80444388ca1d7cb4e9c422",
+          "input_tokens": 6123,
+          "max_input_tokens": 3072,
+          "status": 400
+        },
+        {
+          "sequence": 3689,
+          "attempt_id": "7adcaaf3586a42cd5c012e499fe1b06d",
+          "code": "context_length_exceeded",
+          "generation": "95bc58bc0c80444388ca1d7cb4e9c422",
+          "input_tokens": 3080,
+          "max_input_tokens": 3072,
+          "status": 400
+        }
+      ],
+      "compactRecovery": {
+        "sequence": 3597,
+        "max_input_tokens": 3072,
+        "rejected_attempt_id": "496fa50dd198177b77e7148ff90244cd",
+        "acceptedPromptTokens": 1530
+      },
+      "completedSse": 3,
+      "providerSuppliedUsage": [
+        {
+          "sequence": 3608,
+          "completion_tokens": 96,
+          "prompt_tokens": 1530,
+          "total_tokens": 1626
+        },
+        {
+          "sequence": 3639,
+          "completion_tokens": 106,
+          "prompt_tokens": 2193,
+          "total_tokens": 2299
+        },
+        {
+          "sequence": 3664,
+          "completion_tokens": 57,
+          "prompt_tokens": 2694,
+          "total_tokens": 2751
+        }
+      ],
+      "nativeDispatches": [
+        {
+          "sequence": 3591,
+          "attemptId": "496fa50dd198177b77e7148ff90244cd",
+          "requestBinding": "67328da25046d7b8d0c70934f98b62ed7e3170df22cfbf61f3b33c2da0a21d90"
+        },
+        {
+          "sequence": 3600,
+          "attemptId": "0342c00405fdeeb00341241500ad47b7",
+          "requestBinding": "4645c8a44383b4992bf834ce8907595c12b4fa56a123c106f275170ba2cf4f41"
+        },
+        {
+          "sequence": 3631,
+          "attemptId": "a83a724aacdd583a03657bb07331edc8",
+          "requestBinding": "4e94268eb8dbe060c9e9efc9ab3e8ce766315c364e71f4f7048c0b45ffe60e13"
+        },
+        {
+          "sequence": 3657,
+          "attemptId": "011c5fbdd68305b461ec0a5cd6c2da24",
+          "requestBinding": "8fd207bb4e8592a690206705a98d046cf027064508b87f3259940ea3a025b07f"
+        },
+        {
+          "sequence": 3684,
+          "attemptId": "7adcaaf3586a42cd5c012e499fe1b06d",
+          "requestBinding": "9f511dd4fb639378f4445dcc3a8ff3d7a8f5312f7f62ac4cc91396b22439182a"
+        }
+      ],
+      "nativeToolCalls": [
+        {
+          "sequence": 3612,
+          "name": "read_file",
+          "path": "all-your-base/.docs/instructions.md"
+        },
+        {
+          "sequence": 3617,
+          "name": "read_file",
+          "path": "all-your-base/all_your_base.h"
+        },
+        {
+          "sequence": 3622,
+          "name": "read_file",
+          "path": "all-your-base/all_your_base.cpp"
+        },
+        {
+          "sequence": 3643,
+          "name": "read_file",
+          "path": "all-your-base/.docs/instructions.md",
+          "offset": 18
+        },
+        {
+          "sequence": 3648,
+          "name": "run_process",
+          "profile": "powershell"
+        },
+        {
+          "sequence": 3668,
+          "name": "run_process",
+          "profile": "powershell"
+        }
+      ],
+      "lease": {
+        "generation": "95bc58bc0c80444388ca1d7cb4e9c422",
+        "reason": "dispatch_error",
+        "uncertain_model_dispatches": 0
+      }
+    },
+    {
+      "runId": "e6d5f593809cd537a1380550b967bd17",
+      "prompt": "Run the complete original All Your Base Catch suite using the configured CMake profile and the build recipe in the workspace README. If it fails, repair only all-your-base/all_your_base.h and all-your-base/all_your_base.cpp. Preserve the original tests. Report the actual build exit, test case count, and assertion count.",
+      "submittedUtc": "2026-12-02T13:08:30.913Z",
+      "activeElapsedMs": 114447,
+      "terminal": "run.failed",
+      "reason": "provider_failure",
+      "terminalSequence": 3758,
+      "providerContext": {
+        "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile_id": "cantorserve",
+        "profile_revision": 12,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "http": [
+        {
+          "sequence": 3704,
+          "status": 400,
+          "requestId": "3a9a70c2857f4112b234994a7c481c10"
+        },
+        {
+          "sequence": 3714,
+          "status": 200,
+          "requestId": "3b9d859228eb4c2abbfe17b1a4bea7a7"
+        },
+        {
+          "sequence": 3752,
+          "status": 400,
+          "requestId": "22ed25c43c8a4012a5734e3f08539cee"
+        }
+      ],
+      "rejections": [
+        {
+          "sequence": 3706,
+          "attempt_id": "963d83bccabee8c946c9092a54a5cc76",
+          "code": "context_length_exceeded",
+          "generation": "b46097d0766158a058d44b659ef55c42",
+          "input_tokens": 8352,
+          "max_input_tokens": 3072,
+          "status": 400
+        },
+        {
+          "sequence": 3754,
+          "attempt_id": "4b3e598dd3312c46f29ccbe5834930d0",
+          "code": "context_length_exceeded",
+          "generation": "b46097d0766158a058d44b659ef55c42",
+          "input_tokens": 3409,
+          "max_input_tokens": 3072,
+          "status": 400
+        }
+      ],
+      "compactRecovery": {
+        "sequence": 3708,
+        "max_input_tokens": 3072,
+        "rejected_attempt_id": "963d83bccabee8c946c9092a54a5cc76",
+        "acceptedPromptTokens": 2552
+      },
+      "completedSse": 1,
+      "providerSuppliedUsage": [
+        {
+          "sequence": 3721,
+          "completion_tokens": 121,
+          "prompt_tokens": 2552,
+          "total_tokens": 2673
+        }
+      ],
+      "nativeDispatches": [
+        {
+          "sequence": 3702,
+          "attemptId": "963d83bccabee8c946c9092a54a5cc76",
+          "requestBinding": "47ff0322a28b5ed3e8f643c7c8f78c8e5fa3ac23d541d078f53b94d55b952708"
+        },
+        {
+          "sequence": 3711,
+          "attemptId": "1a5ba3a2aed6b8aee8122105c5d43402",
+          "requestBinding": "42269838935dc01efc5d9db39ac49e4c8e1bd8b5c205a8f4a05a8d7ab50d4b13"
+        },
+        {
+          "sequence": 3749,
+          "attemptId": "4b3e598dd3312c46f29ccbe5834930d0",
+          "requestBinding": "c3fed356e8f261efa73867e9546464cac76cb764bdfb98c333bc6e865663bc9d"
+        }
+      ],
+      "nativeToolCalls": [
+        {
+          "sequence": 3725,
+          "name": "read_file",
+          "path": "README.md"
+        },
+        {
+          "sequence": 3730,
+          "name": "read_file",
+          "path": "all-your-base/all_your_base.h"
+        },
+        {
+          "sequence": 3735,
+          "name": "read_file",
+          "path": "all-your-base/all_your_base.cpp"
+        },
+        {
+          "sequence": 3740,
+          "name": "read_file",
+          "path": "all-your-base/test/tests-main.cpp"
+        }
+      ],
+      "lease": {
+        "generation": "b46097d0766158a058d44b659ef55c42",
+        "reason": "dispatch_error",
+        "uncertain_model_dispatches": 0
+      }
+    }
+  ],
+  "approvedOperations": [
+    {
+      "id": "28229491359adacc70bfbdb61a352525",
+      "rootId": "6eefd5121f4e8797e11415d0c0ff67cb",
+      "profile": "powershell",
+      "workdir": ".",
+      "arguments": [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-ChildItem -Recurse all-your-base | Select-Object FullName"
+      ],
+      "background": false,
+      "persistent": false,
+      "status": "succeeded",
+      "exitCode": 0,
+      "stdoutBytes": 1182
+    }
+  ],
+  "independentGrades": [
+    {
+      "stage": "before",
+      "buildExit": 1,
+      "casesExecuted": 0,
+      "assertionsExecuted": 0,
+      "testExit": null,
+      "compilerErrors": [
+        "C2039",
+        "C3861"
+      ],
+      "report": {
+        "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-grade-before-all-your-base.log",
+        "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+      },
+      "process": {
+        "exit": 1,
+        "parentConsoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "descendants": 5
+      }
+    },
+    {
+      "stage": "after-first",
+      "buildExit": 1,
+      "casesExecuted": 0,
+      "assertionsExecuted": 0,
+      "testExit": null,
+      "compilerErrors": [
+        "C2039",
+        "C3861"
+      ],
+      "report": {
+        "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-grade-after-first-all-your-base.log",
+        "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+      },
+      "process": {
+        "exit": 1,
+        "parentConsoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "descendants": 5
+      }
+    },
+    {
+      "stage": "after-followup",
+      "buildExit": 1,
+      "casesExecuted": 0,
+      "assertionsExecuted": 0,
+      "testExit": null,
+      "compilerErrors": [
+        "C2039",
+        "C3861"
+      ],
+      "report": {
+        "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-grade-after-followup-all-your-base.log",
+        "sha256": "7188c997eac138ce19cdebee59a4ac0deb0ed796c3e3eb25448ccfa432aaf47a"
+      },
+      "process": {
+        "exit": 1,
+        "parentConsoleAllocated": false,
+        "visibleOwnedWindowPids": [],
+        "descendants": 5
+      }
+    }
+  ],
+  "conclusion": {
+    "firstRequestsAcceptedAfterRecovery": 2,
+    "firstRecoveryProviderInputs": [
+      1530,
+      2552
+    ],
+    "laterRejectedProviderInputs": [
+      3080,
+      3409
+    ],
+    "originalExerciseEdits": 0,
+    "modelCatchRuns": 0
+  },
+  "preservation": {
+    "workspaceSourceFiles": 200,
+    "changedAfterFirst": [],
+    "changedAfterFollowup": [],
+    "generatedArtifacts": 0,
+    "priorRoots": 29,
+    "priorSessions": 9,
+    "finalRoots": 31,
+    "finalSessions": 10,
+    "exactPriorRecords": true,
+    "settledRootsReplayed": 0,
+    "displayedSessionRestored": "9b8270cde42b7ab11a809a43c2848fe6",
+    "displayedHistoryExact": true,
+    "savedProviderMetadataExact": true,
+    "protectedPythonOwner": {
+      "pid": 132692,
+      "birth": "134406871340468218"
+    },
+    "ownedWorkersRetired": [
+      205336,
+      252924
+    ],
+    "seenWindowSamples": 604,
+    "visibleOwnedWindowPids": [],
+    "consoleTerminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T13:10:52.2745455Z"
+    },
+    "observerTerminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T13:10:56.8486388Z"
+    },
+    "runtime": {
+      "owner": {
+        "pid": 299948,
+        "birth": "134406901751221934"
+      },
+      "stage": {
+        "revision": "2696e4a419f2964194b1778f7ee3ec0c230aa4ec",
+        "binary": "205a168ac59b47afc3f8d6c7e32160d3dff1a3433b62893358aac87910be9eb1",
+        "priorManifest": "01b5096a3254fc0c3471d0b7dc58d7603b9f9e83fb8df66fe9d780c02d3327ad",
+        "manifest": "0e22332b7ba5847728d50010feb6b53c3b8d61ab59dd0da1e778fbfe2baf8134",
+        "count": 1710
+      },
+      "stageAndManagedFilesVerified": true
+    }
+  },
+  "artifacts": [
+    {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-before-sources.json",
+      "sha256": "3e5d668f0f6e6d250c1fea3feab611eef3f5a3132458413ab1e36ef05e02230a"
+    },
+    {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-after-first-sources.json",
+      "sha256": "3e5d668f0f6e6d250c1fea3feab611eef3f5a3132458413ab1e36ef05e02230a"
+    },
+    {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-after-followup-sources.json",
+      "sha256": "3e5d668f0f6e6d250c1fea3feab611eef3f5a3132458413ab1e36ef05e02230a"
+    },
+    {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-cpp-records-before.json.gz",
+      "sha256": "89d340dc8eab57c9f5f58b7f35a4769361f6aa2454de4227c4b3794bfa07979e"
+    },
+    {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-cpp-records-upgraded.json.gz",
+      "sha256": "89d340dc8eab57c9f5f58b7f35a4769361f6aa2454de4227c4b3794bfa07979e"
+    },
+    {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-cpp-records-final.json.gz",
+      "sha256": "218be23633ae90c24e0f847298dc433dc85090ec60291ff5ba2fd7a2e06a0e8c"
+    },
+    {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-profile-before-receipt.json",
+      "sha256": "d018892f6b234b4785ce95ace2bcd5f512d7e0cc3e0c525bc9aa97f35cc3900f"
+    },
+    {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-saved-console-chat-stdout.ndjson",
+      "sha256": "9a8ca3003271f114b4eab846a52e04ad7f44e68a5c75010953b8df3c139b4917"
+    },
+    {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-observation-observed-windows.json",
+      "sha256": "64df84cf958df392b91875c114938b1605c27171072f67e6566d47c2ecc5f053"
+    },
+    {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-owners-before.json",
+      "sha256": "acc0b9c3626f875795a2ba45c60d1900c83c16e3c5aa0e5fbb5c226be3a9f79a"
+    },
+    {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-live-cpp-owners-after.json",
+      "sha256": "5cb9162a009355dd030022c2c8cad99fccd183cae2dcf31e91fc67ce76bded36"
+    }
+  ]
+}
