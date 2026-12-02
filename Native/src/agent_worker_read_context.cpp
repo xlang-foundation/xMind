@@ -16,7 +16,7 @@ namespace {
 constexpr std::string_view paging_progress_note=
     "\n\nYou have followed multiple pages of one file. Use another page only for a specific detail the task still needs. "
     "If the evidence is sufficient, act now on any remaining edit or check the user requested.";
-bool read_page_was_delivered(const ModelRequest& request,const NativeModelReadPage& page){
+bool projected_read_was_delivered(const ModelRequest& request,std::string_view call_id,std::string_view content){
     if(request.canonical_window)return false;
     const auto user=std::find_if(request.messages.rbegin(),request.messages.rend(),
         [](const auto& message){return message.role==MessageRole::user;});
@@ -25,13 +25,13 @@ bool read_page_was_delivered(const ModelRequest& request,const NativeModelReadPa
     bool matched=false;
     for(auto current=user.base();current!=request.messages.end();++current){
         if(current->role==MessageRole::assistant)for(const auto& call:current->tool_calls){
-            if(call.id!=page.call_id)continue;
+            if(call.id!=call_id)continue;
             if(call.name!="read_file")return false;
             ++calls;
         }
-        if(current->role==MessageRole::tool&&current->tool_call_id==page.call_id){
+        if(current->role==MessageRole::tool&&current->tool_call_id==call_id){
             ++results;
-            matched=current->provider_items_json=="[]"&&current->content==page.projected_result;
+            matched=current->provider_items_json=="[]"&&current->content==content;
         }
     }
     return calls==1&&results==1&&matched;
@@ -45,6 +45,7 @@ struct AgentWorkerReadContext::Preview {
     RepeatedFileReadProjection repeated_reads;
     RecoveredLiteralEditProjection recovered_literal_edits;
     std::vector<NativeModelReadPage> offered_read_pages;
+    std::vector<NativeModelTestOutline> offered_test_outlines;
     bool process_failure_feedback=false;
     bool missing_path_feedback=false;
     bool attached_folder_feedback=false;
@@ -97,7 +98,8 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
         const SmallChatHistoryScope scope{lease_.workspace_id,lease_.workspace_revision,
             native_read_offered?primary_folder:std::string_view{},policy_.native_process_failure_feedback,
             &continued_read_pages_,&delivered_read_pages_,&result.offered_read_pages,
-            policy_.observed_line_edits&&!paging_progress_advised_,provider_limit.has_value()};
+            policy_.observed_line_edits&&!paging_progress_advised_,provider_limit.has_value(),
+            &delivered_test_outlines_,&result.offered_test_outlines};
         auto input_limit=policy_.history_provider->max_input_tokens();
         if(provider_limit&&(!input_limit||*provider_limit<*input_limit))input_limit=provider_limit;
         const bool small_chat=native_&&!policy_.context&&policy_.history_provider->wire==ProviderWire::chat_completions&&
@@ -172,10 +174,19 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
     if(candidate.missing_path_feedback)scope["missing_path_feedback"]=true;
     if(candidate.attached_folder_feedback)scope["attached_folder_feedback"]=true;
     if(candidate.paging_progress_advisory)scope["paging_progress_advisory"]=true;
-    if(candidate.repeated_reads.test_outline)scope["test_outline"]=true;
+    if(candidate.repeated_reads.earlier_test_outlines_retained)
+        scope["earlier_test_outlines_retained"]=candidate.repeated_reads.earlier_test_outlines_retained;
     if(full_window&&full_window->recovery_read)scope["literal_edit_recovery_read"]=true;
     auto& pages=candidate.offered_read_pages;
-    std::erase_if(pages,[&](const auto& page){return !read_page_was_delivered(full_window?*full_window:request,page);});
+    const auto& delivered=full_window?*full_window:request;
+    std::erase_if(pages,[&](const auto& page){
+        return !projected_read_was_delivered(delivered,page.call_id,page.projected_result);
+    });
+    auto& outlines=candidate.offered_test_outlines;
+    std::erase_if(outlines,[&](const auto& outline){
+        return !projected_read_was_delivered(delivered,outline.call_id,outline.projected_result);
+    });
+    if(!outlines.empty())scope["test_outline"]=true;
     store_.append_event(lease_.owner_run_id,"agent.repository_scope",scope.dump()).get();check(cancel);
     contexts_=std::move(candidate.contexts);admitted_attempt_=attempt;
     if(candidate.paging_progress_advisory)paging_progress_advised_=true;
@@ -184,6 +195,12 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
         if(std::none_of(delivered_read_pages_.begin(),delivered_read_pages_.end(),
             [&](const auto& previous){return previous.call_id==page.call_id;}))
             delivered_read_pages_.push_back(page);
+    }
+    for(auto& outline:outlines){
+        if(delivered_test_outlines_.size()>=64)break;
+        if(std::none_of(delivered_test_outlines_.begin(),delivered_test_outlines_.end(),
+            [&](const auto& previous){return previous.call_id==outline.call_id;}))
+            delivered_test_outlines_.push_back(std::move(outline));
     }
     admitted_read_pages_=std::move(pages);prepared_budget_advisory_.clear();
 }

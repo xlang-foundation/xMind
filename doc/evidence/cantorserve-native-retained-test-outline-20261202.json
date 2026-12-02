@@ -1,0 +1,314 @@
+{
+  "date": "2026-12-02",
+  "parent": "a16f7c24ed4017cd722ee089b7ba89ea2de539d5",
+  "change": {
+    "sourceFiles": [
+      {
+        "path": "Native/include/agentflow/agent_model_values.hpp",
+        "sha256": "7ec6ab315de5299501560ac3d5b304088f88292be879d678dcbb0caf17b6094e"
+      },
+      {
+        "path": "Native/include/agentflow/agent_worker_read_context.hpp",
+        "sha256": "334b5c9293fd04e1188d11cd1fea8ca0d3dee49e6329dd7334b3139762d3d5f5"
+      },
+      {
+        "path": "Native/src/agent_model_values.cpp",
+        "sha256": "1dca501b06769143fc7f84ac7eee9dbd48e67711eb2274cef18b42ab35500a44"
+      },
+      {
+        "path": "Native/src/agent_worker_read_context.cpp",
+        "sha256": "297e291ac44f3e6442636b8811bd59ab309eda47d0efe7de58495bf81b638311"
+      },
+      {
+        "path": "Native/tests/agent_worker_coding_server_contract.mjs",
+        "sha256": "46ed308c1c442a0f7f10c02044b8a62e83a277a5842220e126cf58aae7f1cecf"
+      }
+    ],
+    "retention": "Keep exact previously admitted native test-outline bytes beside a later closed, explicit native read of the same file when its source bytes still match the captured original at that offset. Bind by unique call identity, workspace and folder, source digest, and actual model delivery. Use the outline only when it is smaller than the usual history projection and skip it across intervening effect calls.",
+    "example": "A complete bounded Python literal list tied to the first corresponding self.assertEqual may be shown with the case and assignment line. Literal spellings and commas stay exact. Indentation and line endings are normalized within this model observation. Case names and one associated assertion take priority before optional additional checks.",
+    "bound": "The 768-byte outline budget, actual focused result, exact edit authority and canonical history keep their existing contracts."
+  },
+  "priorLive": {
+    "receipt": {
+      "path": "doc/evidence/cantorserve-live-bottle-song-test-outline-20261202.json",
+      "sha256": "8e185177e610a9a390f02d74e03527a3fb97da2c11aa915206d0f90e5fb05cdc"
+    },
+    "trace": {
+      "path": ".agentflow/cantor-test-outline-1796222627195-live-python-saved-console-chat-stdout.ndjson",
+      "sha256": "9c7b88c9909927bb434c507ae5d34795587ee99f862c8cce8dbe1e14cb7d66d9"
+    },
+    "root": "ae17f696cbe2458a813a6835cf37a1e2",
+    "acceptedOutlineInput": 2634,
+    "rejectedFocusedInput": 3136,
+    "inputCap": 3072,
+    "completeReadSequence": 4202,
+    "focusedReadSequence": 4231,
+    "completeReceiptDigest": "bdb0ee6c31d043c895faacb3e4663c372090ad7754ead70c326ab846e5b1e1d2",
+    "focusedReceiptDigest": "94bc766493e2f9a2aa71497a897278eebea732650c32cfa8e3275186a9c515f3",
+    "payloadProjection": {
+      "oldRepeatedHead": 1305,
+      "exactFocusedResult": 2383,
+      "duplicateOriginalSourceBytes": 700,
+      "retainedOutline": 763,
+      "currentTwoPayloadBytes": 3688,
+      "candidateTwoPayloadBytes": 3146,
+      "savedEscapedBytes": 542,
+      "exampleTestLine": 13,
+      "exampleAssignmentLine": 14,
+      "caseDeclarations": 7,
+      "method": "Exact JSON string escaped bytes of the paired tool payloads, reconstructed from the original canonical observations with the original native budget. This measures payload size."
+    }
+  },
+  "previousBinary": {
+    "pathAtRun": ".agentflow/local-runtime/xmind.exe",
+    "sha256": "d05f8a30eb72037dce605e3b4beffdf87226cbe9ccadbc1839608311a8742d00",
+    "preservedMatch": {
+      "path": ".agentflow/local-build-20261125-profiles/b8c91e6aa2576f008c73f2da618ff1dda9f107fbd8e78c22772622398c1c762b/runtime-964d5a004f323dba8f13727bd9ba6f44563922c566b02b84a28b7333ef484013/xmind.exe",
+      "sha256": "d05f8a30eb72037dce605e3b4beffdf87226cbe9ccadbc1839608311a8742d00"
+    }
+  },
+  "regressions": {
+    "example": {
+      "terminal": {
+        "exitCode": 1,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T15:25:30.4198181Z"
+      },
+      "inputs": {
+        "unchanged": true,
+        "filesBefore": 36976,
+        "filesAfter": 36976,
+        "differences": []
+      },
+      "log": {
+        "path": ".agentflow/cantor-retain-test-outline-1796225098490-prior-example-red-rest.log",
+        "sha256": "1916d645810edfb2080827eb080fca88de9e9e7229edd2a00bf48621e37f9efc"
+      },
+      "observer": {
+        "path": ".agentflow/cantor-retain-test-outline-1796225098490-prior-example-red-rest-processes.json",
+        "sha256": "89d79a1d66663bc1522bea64a3f6f982ee054decea7d31942c2abff3a4f58b31"
+      },
+      "expected": "The old outline contains no linked Python literal example."
+    },
+    "retention": {
+      "terminal": {
+        "exitCode": 1,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T15:26:05.8699501Z"
+      },
+      "inputs": {
+        "unchanged": true,
+        "filesBefore": 36976,
+        "filesAfter": 36976,
+        "differences": []
+      },
+      "log": {
+        "path": ".agentflow/cantor-retain-test-outline-1796225098490-prior-retained-red-rest.log",
+        "sha256": "173f703f57ef56b0afa1f71df6b47e8b718ede3c457168f96b14ca08582ded21"
+      },
+      "observer": {
+        "path": ".agentflow/cantor-retain-test-outline-1796225098490-prior-retained-red-rest-processes.json",
+        "sha256": "706ed1b3984d7e2a17a18f38c4d18877ae69f9a92fa27e1109c95e2ee2808041"
+      },
+      "privateFixture": {
+        "path": ".agentflow/cantor-retain-test-outline-1796225098490-prior-retained-fixture.mjs",
+        "sha256": "a18fe48fabb6351d05fee20a886f7d1504f62e44179ef71b6a7c2e66cda17ac1"
+      },
+      "expected": "The prior request replaces the historical outline with a source excerpt after the exact focused read.",
+      "isolation": "A private prior fixture expects the old absence of the example, then uses the same focused outline identity assertion."
+    }
+  },
+  "scope": "Focused controlled native checks and reconstruction of escaped JSON. Live tokens and project grades require their own receipts.",
+  "validation": {
+    "qualifiedBinary": {
+      "path": "build/skill-state-native/Release/xmind.exe",
+      "sha256": "1d65817e06afe8350e419a866a6d9b6abea3a5d6b63b4f50a6d1e33d6977fd07"
+    },
+    "fixture": {
+      "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-fixture.mjs",
+      "sha256": "029dad5f141c690d67cf8291af1a933271c906fc08bd78228850d62f3359cbfc"
+    },
+    "controlled": "Python, C++, and TypeScript use an exact retained outline beside a byte-exact later source range. The Python outline includes the complete literal list. The scope event confirms retention on the actual dispatched request. Canonical complete reads, focused ranges, ordinary and short controls, and approval records match.",
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T15:32:54.4096395Z"
+    },
+    "sourceAndDependenciesAcrossBuild": {
+      "unchanged": true,
+      "filesBefore": 36976,
+      "filesAfter": 36976,
+      "differences": []
+    },
+    "unchangedExactTestInputs": {
+      "unchanged": true,
+      "filesBefore": 36976,
+      "filesAfter": 36976,
+      "differences": []
+    },
+    "ctestNames": [
+      "native_agent_worker_model_deadline_contract",
+      "native_provider_yaml_config_contract",
+      "native_process_executor_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract",
+      "native_agent_worker_ledger_contract"
+    ],
+    "results": [
+      {
+        "scope": "native incremental build",
+        "log": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-build.log",
+          "sha256": "03d3d57e234baff60f29fe453186cafb9c51f71e3ed198fb3ed90c1dc9908260"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-build-processes.json",
+          "sha256": "37e0852d03f69ee96023a9fcddbea3303bc12d6c957d32a44f9fb8102cf5f494"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 149
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_deadline_contract",
+        "log": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-ctest.log",
+          "sha256": "5d5e888d15cd45c4115a096603d5216b6d5132bacc4dc83cc02d248c6b2b7877"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-ctest-processes.json",
+          "sha256": "8ca7e3d341a71f779c12b00ac2d10249d5b7fec535dcd885cbdc2905c44cc92c"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 8
+        }
+      },
+      {
+        "scope": "native_provider_yaml_config_contract",
+        "log": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-provider.log",
+          "sha256": "7c5f9ed4838e734a0a73f66b9126d396fef01e3ed08972375f0ef2e153091bfe"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-provider-processes.json",
+          "sha256": "14be621204be14674690c6726f54de5e31cc614de58f635c5f00a51a335b7f12"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6
+        }
+      },
+      {
+        "scope": "native model clock and event repository",
+        "log": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-executor-processes.json",
+          "sha256": "496d16050c24d89ff45da2906b325c8fea607a34095b577a7adf71de15de0fd8"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 1
+        }
+      },
+      {
+        "scope": "native_agent_worker_coding_server_contract",
+        "log": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-green-rest.log",
+          "sha256": "5c94b4a2840ea37d4fd2513483a2c9022e14253b8e4f68e6e48e6c219d289f51"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-green-rest-processes.json",
+          "sha256": "a4f764a39d470baba5d98d9e837d5c15a1150cbc460809691510f979e36cb7da"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 92
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_rpc_contract",
+        "log": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-attached-rest.log",
+          "sha256": "626720d23e705bda9c12fdad58d22afcbeba25e48f9de3f5794606b948a11489"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-attached-rest-processes.json",
+          "sha256": "fa4947f17ae4fe23a61207d919c05979b2e90ca8f983b57fbddc38b3ebc83827"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 166
+        }
+      },
+      {
+        "scope": "native_process_executor_contract",
+        "log": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-native-process.log",
+          "sha256": "e420e952aa6adb552df5360070d7a39f73e5c2115ee6909ffa3bef7904083d3b"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-native-process-processes.json",
+          "sha256": "50ebb42feedca13c7c759bc4d44b717d6bae27491c2d09646cc50ab6862cc177"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 15
+        }
+      },
+      {
+        "scope": "native_agent_worker_attached_scope_contract",
+        "log": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-attached-only.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-attached-only-processes.json",
+          "sha256": "35907482f823e2b5abc553c18324f5d4b094bd90b05a5805416bc3859cb55e26"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6
+        }
+      },
+      {
+        "scope": "native_agent_worker_ledger_contract",
+        "log": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-ledger.log",
+          "sha256": "6668f7dc813f638c474be3591dbd90b20f274e7f53f428f07db1958b5334f1fc"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-retain-test-outline-1796225098490-validated-ledger-processes.json",
+          "sha256": "af408b5e424e2f44cccef913d3b5e86d17cdda5bd286e659afae2ea9484560ee"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 126
+        }
+      }
+    ]
+  }
+}

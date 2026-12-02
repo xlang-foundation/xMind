@@ -160,17 +160,18 @@ const firstPageCases=new Map([
 const testOutlinePath=windowDirectory+'/line_outline_test.py';
 const shortTestOutlinePath=windowDirectory+'/short_outline_test.py';
 const testOutlineMethods=[
- ['test_first_case','self.assertEqual(2 + 2, 4)'],
+ ['test_first_case','self.assertEqual(["one", "two"], expected)'],
  ['test_middle_case','self.assertEqual("雪", "雪")'],
  ['test_final_case','self.assertEqual(list(reversed([1, 2])), [2, 1])']
 ];
-const testOutlineMethod=([name,check])=>[`    def ${name}(self):`,`        ${check}`,''];
+const testOutlineMethod=([name,check],setup=[])=>[`    def ${name}(self):`,...setup,`        ${check}`,''];
+const testOutlineLiteralExample=['        expected = [','            "one",','            "two",','        ]'];
 const testOutlinePadding=count=>Array.from({length:count},(_,index)=>
  `    # Fixture line ${index+1} keeps the late declarations beyond the first source page.`);
 const testOutlineLines=[
  'import unittest','',
  'class OutlineFixture(unittest.TestCase):',
- ...testOutlineMethod(testOutlineMethods[0]),
+ ...testOutlineMethod(testOutlineMethods[0],testOutlineLiteralExample),
  '    # def test_ignored_comment(self):',
  "    label = 'def test_ignored_string(self):'",
  ...testOutlinePadding(35),
@@ -182,11 +183,14 @@ const testOutlineLines=[
 ];
 const testOutlineSource=testOutlineLines.join('\r\n');
 const shortTestOutlineSource=['import unittest','','class ShortFixture(unittest.TestCase):',
- ...testOutlineMethod(testOutlineMethods[0])].join('\n');
+ ...testOutlineMethod([testOutlineMethods[0][0],'self.assertEqual(2 + 2, 4)'])].join('\n');
 const testOutlineRows=testOutlineMethods.map(([name,check])=>[
  testOutlineLines.indexOf(`    def ${name}(self):`)+1,name,
  testOutlineLines.indexOf(`        ${check}`)+1,check
 ]);
+const testOutlineExample={test_line:testOutlineRows[0][0],
+ first_line:testOutlineLines.indexOf(testOutlineLiteralExample[0])+1,
+ source:testOutlineLiteralExample.map(line=>line.trim()).join('\n')};
 const ordinaryTestOutlinePrompt='Inspect the full test layout with the ordinary model.';
 const smallTestOutlinePrompt='Find the test declarations and read just the final case.';
 const shortTestOutlinePrompt='Read the entire short test file from its path.';
@@ -226,7 +230,7 @@ const testOutlinePair=(ordinaryPrompt,outlinePrompt,fixture)=>[
 ];
 const testOutlineCases=new Map([
  ...testOutlinePair(ordinaryTestOutlinePrompt,smallTestOutlinePrompt,
-  {path:testOutlinePath,source:testOutlineSource,lines:testOutlineLines,rows:testOutlineRows}),
+  {path:testOutlinePath,source:testOutlineSource,lines:testOutlineLines,rows:testOutlineRows,example:testOutlineExample}),
  [shortTestOutlinePrompt,{model:smallWindowModel,path:shortTestOutlinePath,source:shortTestOutlineSource,wire:[],calls:[]}],
  ...testOutlinePair('Inspect the full C++ test source with the ordinary model.',
   'Find the Catch and GTest cases and read the final C++ case.',cppTestOutline),
@@ -1076,12 +1080,17 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
     [id,tool.name,tool.arguments]),answeredCalls.map(([id,name,args])=>[id,name,JSON.stringify(args)]));
    if(phase===2&&outline){
     const result=results[0].content;
-    const {tests,omitted_tests,...header}=JSON.parse(result);
+    const {tests,omitted_tests,example,...header}=JSON.parse(result);
     assert.deepEqual(header,{model_test_outline:true,path,source_lines:lines.length,source_omitted:true},
      'A complete long recognized test gets one bounded, model-only overview');
     assert.equal(omitted_tests??0,0);
-    assert.deepEqual(tests,rows);
+    assert.deepEqual(tests.map(row=>row.slice(0,2)),rows.map(row=>row.slice(0,2)));
+    for(const [index,row] of tests.entries()){
+     if(index<2||row.length>2)assert.deepEqual(row,rows[index]);
+    }
+    assert.deepEqual(example,testOutlineCase.example);
     assert(escapedToolResultBytes(result)<=readPageWireBudget);
+    testOutlineCase.outlineRaw=result;
     const offset=tests.at(-1)[0];
     assert(offset>80);
     calls.push(['test-outline-focused','read_file',{path,offset,limit:3}]);
@@ -1093,6 +1102,8 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
     assert(!Object.hasOwn(exact,'next_offset'));
     testOutlineCase.raw=results[0].content;
    }else if(phase===3){
+    assert.equal(results[0].content,testOutlineCase.outlineRaw,
+     'The earlier admitted outline stays exact after the focused read');
     const exact=JSON.parse(results[1].content),{offset,limit}=calls[1][2];
     assert.equal(exact.path,path);
     assert.equal(exact.offset,offset);
@@ -2661,8 +2672,10 @@ try{
    assert.equal(scenario.wire.length,scenario.outline?3:2);
    const dispatches=select('worker.model.dispatching');
    assert.deepEqual(dispatches.map(({data})=>data.request_binding),scenario.wire);
-   assert.deepEqual(select('agent.repository_scope').map(({data})=>[data.attempt_id,data.test_outline]),
-    dispatches.map(({data},index)=>[data.attempt_id,scenario.outline&&index===1?true:undefined]));
+   assert.deepEqual(select('agent.repository_scope').map(({data})=>
+    [data.attempt_id,data.test_outline,data.earlier_test_outlines_retained]),
+    dispatches.map(({data},index)=>[data.attempt_id,
+     scenario.outline&&index===1?true:undefined,scenario.outline&&index===2?1:undefined]));
    const projections=select('agent.read_history_excerpted').map(({data})=>data.projection_binding);
    if(scenario.outline)assert(projections.includes(scenario.wire[1]));
    else assert.deepEqual(projections,[]);

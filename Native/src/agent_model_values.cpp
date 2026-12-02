@@ -463,6 +463,56 @@ bool test_check_line(std::string_view line,TestSourceSyntax syntax){
     return name=="expect"||name=="assert"||name.starts_with("assert.");
 }
 
+std::optional<Json> python_literal_test_example(const std::vector<std::string_view>& lines,
+        std::size_t test_line,std::size_t check_line,std::string_view check){
+    if(!check_line||!check.starts_with("self.assertEqual(")||!check.ends_with(')'))return {};
+    check.remove_suffix(1);
+    const auto comma=check.rfind(',');
+    if(comma==std::string_view::npos)return {};
+    const auto variable=trim_test_source(check.substr(comma+1));
+    constexpr std::string_view identifier_letters="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
+    if(variable.empty()||identifier_letters.find(variable.front())==std::string_view::npos||
+       variable.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")!=std::string_view::npos)
+        return {};
+
+    for(auto first=test_line;first+1<check_line;++first){
+        const auto assignment=trim_test_source(lines[first]);
+        if(!assignment.starts_with(variable))continue;
+        auto suffix=trim_test_source(assignment.substr(variable.size()));
+        if(!suffix.starts_with('=')||trim_test_source(suffix.substr(1))!="[")continue;
+        const auto indent=static_cast<std::size_t>(assignment.data()-lines[first].data());
+        if(indent!=static_cast<std::size_t>(check.data()-lines[check_line-1].data()))continue;
+        std::string source(assignment);
+        std::size_t literals=0;
+        bool next_must_close=false;
+        for(auto index=first+1;index+1<check_line;++index){
+            const auto line=trim_test_source(lines[index]);
+            if(line.empty())break;
+            const auto line_indent=static_cast<std::size_t>(line.data()-lines[index].data());
+            if(line=="]"&&line_indent==indent&&literals){
+                // Bind the complete list to the immediately following assertion.
+                auto next=index+1;
+                while(next+1<check_line&&trim_test_source(lines[next]).empty())++next;
+                if(next+1==check_line){
+                    source+="\n]";
+                    return Json{{"test_line",test_line},{"first_line",first+1},{"source",std::move(source)}};
+                }
+                break;
+            }
+            if(line_indent<=indent||next_must_close||line.size()>120||literals>=6)break;
+            auto token=line;
+            next_must_close=!token.ends_with(',');
+            if(!next_must_close)token=trim_test_source(token.substr(0,token.size()-1));
+            if(token.size()<2||(token.front()!='"'&&token.front()!='\'')||token.back()!=token.front()||
+               quoted_test_name(token).size()+2!=token.size()||source.size()+line.size()+3>320)break;
+            source.push_back('\n');
+            source.append(line);
+            ++literals;
+        }
+    }
+    return {};
+}
+
 // Extract source landmarks from an already authorized, complete native read.
 // The outline is inspection context and never an exact edit observation.
 std::optional<std::string> native_test_outline(const Json& value,const ModelToolCall& call,
@@ -480,6 +530,7 @@ std::optional<std::string> native_test_outline(const Json& value,const ModelTool
     };
     const auto& source=value["content"].get_ref<const std::string&>();
     std::vector<Entry> entries;
+    std::vector<std::string_view> python_lines;
     std::size_t line_number=0,recognized_tests=0;
     bool active_test=false;
     for(std::string_view rest=source;!rest.empty();){
@@ -487,6 +538,7 @@ std::optional<std::string> native_test_outline(const Json& value,const ModelTool
         const auto raw=rest.substr(0,end);
         rest=end==std::string_view::npos?std::string_view{}:rest.substr(end+1);
         ++line_number;
+        if(*syntax==TestSourceSyntax::python)python_lines.push_back(raw);
         const auto line=trim_test_source(raw);
         if(line.empty())continue;
         const auto indent=static_cast<std::size_t>(line.data()-raw.data());
@@ -508,6 +560,7 @@ std::optional<std::string> native_test_outline(const Json& value,const ModelTool
     if(entries.size()<2)return {};
 
     std::vector<bool> included(entries.size(),false),checks(entries.size(),false);
+    std::optional<Json> example;
     const auto encode=[&]{
         Json tests=Json::array();
         for(std::size_t index=0;index<entries.size();++index)if(included[index]){
@@ -524,6 +577,7 @@ std::optional<std::string> native_test_outline(const Json& value,const ModelTool
             {"source_omitted",true},{"tests",std::move(tests)}};
         if(args.contains("folder_id"))outline["folder_id"]=value["folder_id"];
         if(omitted)outline["omitted_tests"]=omitted;
+        if(example)outline["example"]=*example;
         return outline.dump();
     };
     const auto fits=[&](const std::string& text){return encoded_text_bytes(text)<=allowance;};
@@ -535,9 +589,19 @@ std::optional<std::string> native_test_outline(const Json& value,const ModelTool
         if(!fits(encode()))included[index]=false;
     }
     if(std::count(included.begin(),included.end(),true)<2)return {};
+    if(!python_lines.empty())for(std::size_t index=0;index<entries.size();++index){
+        if(!included[index])continue;
+        const auto& entry=entries[index];
+        example=python_literal_test_example(python_lines,entry.line,entry.check_line,entry.check);
+        if(!example)continue;
+        checks[index]=true;
+        if(fits(encode()))break;
+        checks[index]=false;
+        example.reset();
+    }
     for(std::size_t position=0;position<entries.size();++position){
         const auto index=position%2?entries.size()-1-position/2:position/2;
-        if(!included[index]||entries[index].check.empty())continue;
+        if(!included[index]||checks[index]||entries[index].check.empty())continue;
         checks[index]=true;
         if(!fits(encode()))checks[index]=false;
     }
@@ -552,6 +616,7 @@ struct ReadObservation {
     Json value;
     const ModelToolCall* call;
     const NativeModelReadPage* earlier_page;
+    const NativeModelTestOutline* earlier_outline;
 };
 bool scoped_native_inspection(const Json& value,const char* field,const SmallChatHistoryScope& scope){
     return inspection_result(value,field)&&value.contains("workspace_id")&&value["workspace_id"].is_string()&&
@@ -620,6 +685,7 @@ ReadCallCounts count_tracked_read_calls(const ModelRequest& request,std::size_t 
         const SmallChatHistoryScope& scope){
     ReadCallCounts counts;
     if(scope.earlier_pages)for(const auto& page:*scope.earlier_pages)counts.try_emplace(page.call_id);
+    if(scope.earlier_test_outlines)for(const auto& outline:*scope.earlier_test_outlines)counts.try_emplace(outline.call_id);
     if(scope.continuations)for(const auto& continuation:*scope.continuations){
         counts.try_emplace(continuation.page.call_id);
         counts.try_emplace(continuation.call_id);
@@ -642,13 +708,45 @@ bool has_unique_read_pair(const ReadCallCounts& counts,const std::string& id){
     return count!=counts.end()&&count->second==std::pair<std::size_t,std::size_t>{1,1};
 }
 
-const NativeModelReadPage* earlier_admitted_read_page(const SmallChatHistoryScope& scope,
+template<typename Projection>
+const Projection* earlier_admitted_read(const std::vector<Projection>* records,
         const ReadCallCounts& counts,const ModelMessage& message){
-    if(!scope.earlier_pages||!has_unique_read_pair(counts,message.tool_call_id))return nullptr;
-    const auto page=std::find_if(scope.earlier_pages->begin(),scope.earlier_pages->end(),
+    if(!records||!has_unique_read_pair(counts,message.tool_call_id))return nullptr;
+    const auto found=std::find_if(records->begin(),records->end(),
         [&](const auto& record){return record.call_id==message.tool_call_id;});
-    if(page==scope.earlier_pages->end()||page->source_binding!=context_digest(message.content))return nullptr;
-    return &*page;
+    if(found==records->end()||found->source_binding!=context_digest(message.content))return nullptr;
+    return &*found;
+}
+
+bool retains_matching_test_outline(const ModelRequest& request,const ReadObservation& original,
+        const ReadObservation& focused){
+    if(!original.earlier_outline||original.index>=focused.index||
+       original.value["path"]!=focused.value["path"]||original.value["folder_id"]!=focused.value["folder_id"])
+        return false;
+
+    auto page=focused.value.find("offset");
+    if(page==focused.value.end()||!page->is_number_unsigned()||*page==0)return false;
+    const auto arguments=Json::parse(focused.call->arguments_json,nullptr,false);
+    if(!arguments.is_object()||(!arguments.contains("offset")&&!arguments.contains("limit")))return false;
+    if(const auto clipped=focused.value.find("truncated_lines");clipped!=focused.value.end()&&
+       (!clipped->is_array()||!clipped->empty()))return false;
+
+    const auto effect_between=std::any_of(request.messages.begin()+original.index+1,
+        request.messages.begin()+focused.index,[](const auto& message){
+            return message.role==MessageRole::assistant&&
+                std::any_of(message.tool_calls.begin(),message.tool_calls.end(),
+                    [](const auto& call){return !inspection_result_field(call.name);});
+        });
+    if(effect_between)return false;
+
+    std::string_view remaining=original.value["content"].get_ref<const std::string&>();
+    for(auto line=std::size_t{1};line<page->get<std::size_t>();++line){
+        const auto newline=remaining.find('\n');
+        if(newline==std::string_view::npos)return false;
+        remaining.remove_prefix(newline+1);
+    }
+    const auto& content=focused.value["content"].get_ref<const std::string&>();
+    return !content.empty()&&remaining.starts_with(content);
 }
 
 enum class EarlierReadProjection { unchanged, bounded_page, empty_reference };
@@ -1138,9 +1236,12 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             continue;
         }
         if(!value.is_object()||value.contains("error")||!value.contains("path")||!value["path"].is_string()||!value.contains("content")||!value["content"].is_string())continue;
-        const auto* earlier_page=small_chat&&active[index]==ActiveInspection::earlier?
-            earlier_admitted_read_page(*small_chat,tracked_calls,message):nullptr;
-        reads.push_back({index,std::move(value),call,earlier_page});
+        const bool earlier=small_chat&&active[index]==ActiveInspection::earlier;
+        const auto* earlier_page=earlier?earlier_admitted_read(small_chat->earlier_pages,tracked_calls,message):nullptr;
+        const auto* earlier_outline=earlier&&assistant_index+1==index&&
+            plain_tool_pair(request.messages[assistant_index],message,"read_file")==call?
+            earlier_admitted_read(small_chat->earlier_test_outlines,tracked_calls,message):nullptr;
+        reads.push_back({index,std::move(value),call,earlier_page,earlier_outline});
     }
     // Keep an active multi-file working set independently of older turns.
     // Exact originals stay in the repository; only the model view is bounded.
@@ -1195,7 +1296,9 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
                             small_chat->native_read_primary_folder,std::min(allowance,small_read_page_wire_bytes))){
                         remaining=available-encoded_text_bytes(*outline);
                         latest_read_is_bounded=true;
-                        if(repeated_reads)repeated_reads->test_outline=true;
+                        if(small_chat->offered_test_outlines)
+                            small_chat->offered_test_outlines->push_back(
+                                {entry->call->id,context_digest(message.content),*outline});
                         message.content=std::move(*outline);changed=true;
                         continue;
                     }
@@ -1316,9 +1419,20 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             changed=true;
         }
     }
+    const auto* focused=small_chat&&!reads.empty()&&reads.back().index&&
+        reads.back().index+1==request.messages.size()&&active.back()==ActiveInspection::latest&&
+        plain_tool_pair(request.messages[reads.back().index-1],request.messages.back(),"read_file")==reads.back().call?
+        &reads.back():nullptr;
     if(small_chat&&!small_chat->native_read_primary_folder.empty())for(const auto& read:reads){
         if(active[read.index]!=ActiveInspection::earlier)continue;
-        const auto outcome=compact_earlier_native_read(request.messages[read.index],read,small_chat->native_read_primary_folder);
+        auto& message=request.messages[read.index];
+        const auto outcome=compact_earlier_native_read(message,read,small_chat->native_read_primary_folder);
+        if(focused&&retains_matching_test_outline(request,read,*focused)&&
+           encoded_text_bytes(read.earlier_outline->projected_result)<encoded_text_bytes(message.content)){
+            message.content=read.earlier_outline->projected_result;changed=true;
+            if(repeated_reads)++repeated_reads->earlier_test_outlines_retained;
+            continue;
+        }
         changed|=outcome!=EarlierReadProjection::unchanged;
         if(repeated_reads){
             if(outcome==EarlierReadProjection::bounded_page)++repeated_reads->earlier_pages_bounded;
