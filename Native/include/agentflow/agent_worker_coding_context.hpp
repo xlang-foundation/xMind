@@ -24,6 +24,7 @@ public:
     std::optional<ModelRequest> try_chat_input_recovery(const std::string& attempt,const ModelRequest&,
         const ProviderInputLimitDetails&,std::stop_token);
     ModelRequest rebuild_chat_input(const std::string& attempt,const ModelRequest&,std::stop_token);
+    void validate_completion(const ModelRequest&,const ModelCompletion&);
     void admit(const std::string&,const ModelRequest&,std::stop_token={});
     AgentReadToolResult invoke(const AgentWorkspaceInvocation&,std::stop_token={})override;
     AgentFileToolResult invoke(const AgentFileToolInvocation&,std::stop_token={})override;
@@ -52,10 +53,11 @@ private:
     struct ChatInputRecovery {
         std::string rejected_attempt,rejected_request_binding;
         std::uint32_t input_limit;
+        bool compact_palette;
         ModelRequest request;
     };
     ModelRequest prepare_request(std::stop_token,ModelRequest* read_window,
-        std::optional<std::uint32_t> proposed_chat_limit={});
+        std::optional<std::uint32_t> proposed_chat_limit={},bool propose_compact=false);
     ObservedContent observations_in(const ModelRequest&)const;
     void bind_observed_edits(const std::string& attempt,const ModelRequest& request);
     std::optional<std::string> observed_edit_content(const AgentFileToolInvocation&)const;

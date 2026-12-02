@@ -98,6 +98,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             store_.record_agent_worker_model_event(claim,event.kind,event.json).get();sink(event);
         },linked.get_token());
         validate_model_recovery_read(request,response);
+        if(policy_.validate_completion)policy_.validate_completion(request,response);
     }catch(...){const auto failure=std::current_exception();AgentWorkerModelFailure code=AgentWorkerModelFailure::dispatch_error;
         std::optional<TransportTimeoutDetails> timeout;
         std::optional<ProviderInputLimitDetails> input_limit_details;

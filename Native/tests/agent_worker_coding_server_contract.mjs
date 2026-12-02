@@ -318,6 +318,31 @@ const followupLimitMaxInput=3072;
 const followupLimitOriginalInput=3472;
 const followupLimit={wire:[],http:[],originalReads:[]};
 
+const paletteRecoverySeed='Confirm you are ready for the next scoped coding task.';
+const paletteRecoverySeedFinal='Ready for the next coding task.';
+const paletteRecoveryPrompt='Read the palette fixture and set its count to seven with one approved edit.';
+const paletteRecoveryFinal='The approved edit set the fixture count to seven.';
+const paletteRecoveryPath=windowDirectory+'/palette-recovery.h';
+const paletteRecoveryBefore='inline constexpr int count = 0;\n';
+const paletteRecoveryAfter='inline constexpr int count = 7;\n';
+const paletteRecoveryCalls=[
+ ['palette-native-read','read_file',{path:paletteRecoveryPath}],
+ ['palette-native-edit','edit_file',{path:paletteRecoveryPath,observed_lines:{start:1,end:1},new_text:paletteRecoveryAfter}]
+];
+const paletteRecoveryTools=['edit_file','read_file','run_process'];
+const paletteRecoveryCap=3072;
+const paletteRecoveryCases=new Map([
+ [paletteRecoveryPrompt,{accepted:true,typed:true,firstInput:6123,requestDigit:'e',wire:[],http:[],raw:[]}],
+ ['Reject the first catalogue with a second exact input-limit response on the retry.',
+  {repeat:true,typed:true,firstInput:6195,secondInput:3150,requestDigit:'f',wire:[],http:[],raw:[]}],
+ ['Reject the first catalogue with malformed input-limit details.',
+  {requestDigit:'7',wire:[],http:[],raw:[]}],
+ ['Reject the first catalogue without a typed input-limit code.',
+  {untyped:true,requestDigit:'8',wire:[],http:[],raw:[]}],
+ ['Attempt a background launch on the compact native retry.',
+  {background:true,typed:true,firstInput:6123,requestDigit:'9',wire:[],http:[],raw:[]}]
+]);
+
 const capabilityCases=new Map([
  ['Reject a required capability before assigning a request ID.',{status:501,code:'unsupported_capability',classified:true}],
  ['Report an unclassified HTTP 501.',{status:501,code:'unrecognized_provider_code',requestId:'1'.repeat(32)}],
@@ -446,6 +471,80 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    assert(escapedToolResultBytes(results[1].content)<=readPageWireBudget);
    followupLimit.http.push([200,requestId]);
    send(response,'followup-limit-final',body.model,{role:'assistant',content:followupLimitFinal},'stop');
+   return;
+  }
+
+  if(compactUserPrompts.at(-1)===paletteRecoverySeed){
+   assert.deepEqual(compactUserPrompts,[paletteRecoverySeed]);
+   assert.deepEqual(body.messages.map(({role})=>role),['system','user']);
+   send(response,'palette-seed',body.model,{role:'assistant',content:paletteRecoverySeedFinal},'stop');
+   return;
+  }
+  const paletteCase=paletteRecoveryCases.get(compactUserPrompts.at(-1));
+  if(paletteCase){
+   const {accepted,repeat,background,typed,untyped,firstInput,secondInput,requestDigit}=paletteCase;
+   const phase=paletteCase.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=(accepted?4:typed?2:1),'A typed first-call rejection permits at most one compact retry');
+   assert.deepEqual(compactUserPrompts,accepted?[paletteRecoverySeed,paletteRecoveryPrompt]:[compactUserPrompts.at(-1)]);
+   if(accepted)assert(body.messages.some(({role,content})=>role==='assistant'&&content===paletteRecoverySeedFinal));
+   const results=body.messages.filter(({role})=>role==='tool');
+   const deliveredCalls=paletteRecoveryCalls.slice(0,Math.max(0,phase-2));
+   assert.deepEqual(results.map(message=>message.tool_call_id),deliveredCalls.map(([id])=>id));
+   assert.deepEqual(body.messages.flatMap(message=>message.tool_calls??[]).map(({id,function:tool})=>
+    [id,tool.name,tool.arguments]),deliveredCalls.map(([id,name,args])=>[id,name,JSON.stringify(args)]));
+   const names=body.tools.map(tool=>tool.function.name).sort();
+   if(phase===1){
+    assert.deepEqual(names,codingCatalogueWithoutRevision);
+    paletteCase.fullWireBytes=wire.length;
+    paletteCase.fullToolBytes=Buffer.byteLength(JSON.stringify(body.tools));
+    paletteCase.toolChoice=body.tool_choice;
+   }else{
+    assert.deepEqual(names,paletteRecoveryTools);
+    assert.deepEqual(body.tool_choice,paletteCase.toolChoice);
+    if(phase===2){
+     assert(wire.length<paletteCase.fullWireBytes,'The first retry must send fewer REST bytes');
+     assert(Buffer.byteLength(JSON.stringify(body.tools))<paletteCase.fullToolBytes);
+     const process=body.tools.find(tool=>tool.function.name==='run_process').function.parameters.properties;
+     assert(!Object.hasOwn(process,'background')&&!Object.hasOwn(process,'persistent'));
+     paletteCase.compactTools=body.tools;
+    }else{
+     assert.deepEqual(body.tools,paletteCase.compactTools,'The reduced native definitions stay exact through the active turn');
+    }
+   }
+   const requestId=requestDigit.repeat(31)+phase;
+   response.setHeader('x-request-id',requestId);
+   if(phase===1||repeat){
+    paletteCase.http.push([400,requestId]);
+    const code=untyped?'invalid_request_error':'context_length_exceeded';
+    const reportedInput=phase===1?firstInput:secondInput;
+    const message=typed||untyped?
+     'The rendered chat input has '+(reportedInput??6123)+' tokens; this model profile allows at most '+paletteRecoveryCap+' input tokens':
+     'The rendered chat input exceeds this model profile input limit';
+    response.writeHead(400,{'content-type':'application/json'});
+    response.end(JSON.stringify({error:{type:code,code,message,param:null}}));
+    return;
+   }
+   paletteCase.http.push([200,requestId]);
+   if(background){
+    const args={...followupLimitArgs,background:true};
+    send(response,'palette-native-background',body.model,{role:'assistant',tool_calls:
+     [call(0,'palette-native-background','run_process',args)]},'tool_calls');
+    return;
+   }
+   if(phase===3){
+    paletteCase.raw.push(results[0].content);
+    const original=JSON.parse(results[0].content);
+    assert.equal(original.path,paletteRecoveryPath);
+    assert.equal(original.content,paletteRecoveryBefore);
+   }
+   if(phase===4){
+    assert.equal(results[0].content,paletteCase.raw[0]);
+    paletteCase.raw.push(results[1].content);
+    send(response,'palette-native-final',body.model,{role:'assistant',content:paletteRecoveryFinal},'stop');
+   }else{
+    const [id,name,args]=paletteRecoveryCalls[phase-2];
+    send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+   }
    return;
   }
 
@@ -2557,6 +2656,86 @@ try{
   assert.equal(activeLimitHistory.at(-1).data.content,followupLimitFinal);
   for(const [,args,source] of followupLimitReads)assert.equal(await readFile(join(workspace,args.path),'utf8'),source);
   console.log('Native Chat REST recovered from the exact provider cap by paging the longer parallel read. The short starter, listing receipt and saved history stayed intact.');
+
+  await writeFile(join(workspace,paletteRecoveryPath),paletteRecoveryBefore);
+  for(const [prompt,scenario] of paletteRecoveryCases){
+   const session=await managedClient.createSession('Default native coding catalogue input-limit recovery');
+   const initialAgent=await managedClient.sessionAgent(session.id,catalogue);
+   assert.equal(initialAgent.selected,null);
+   if(scenario.accepted)await completeReadOnlyRun(managedClient,session,paletteRecoverySeed);
+   const priorHistory=await managedClient.history(session.id);
+   assert.deepEqual(priorHistory.map(({role,data})=>[role,data.content]),scenario.accepted?
+    [['user',paletteRecoverySeed],['assistant',paletteRecoverySeedFinal]]:[]);
+   let events;
+   if(scenario.accepted){
+    const turn=await completeApprovedTurn(session,prompt,'replace_file',async plan=>{
+     assert.equal(scenario.wire.length,3,'The edit needs an explicit review after the recovered native read');
+     assert.equal(plan.path,paletteRecoveryPath);
+     assert.equal(plan.before_content,paletteRecoveryBefore);
+     assert.equal(plan.after_content,paletteRecoveryAfter);
+     assert.equal(await readFile(join(workspace,paletteRecoveryPath),'utf8'),paletteRecoveryBefore);
+    });
+    const operationId=turn.operation.id;
+    assert.deepEqual(turn.events.filter(({kind})=>kind==='worker.file.effect_claimed').map(({data})=>
+     [data.call_id,data.operation_id]),[[paletteRecoveryCalls[1][0],operationId]]);
+    assert.equal(JSON.parse(scenario.raw[1]).operation_id,operationId);
+    assert.equal(await readFile(join(workspace,paletteRecoveryPath),'utf8'),paletteRecoveryAfter);
+    events=turn.events;
+   }else{
+    events=await completeReadOnlyRun(managedClient,session,prompt,'coding-server-fixture','failed');
+    assert(!events.some(({kind})=>kind.startsWith('operation.')||kind.endsWith('.effect_claimed')));
+    assert.equal(await readFile(join(workspace,paletteRecoveryPath),'utf8'),paletteRecoveryAfter);
+   }
+   const select=kind=>events.filter(event=>event.kind===kind);
+   const dispatches=select('worker.model.dispatching');
+   const attempts=dispatches.map(({data})=>data.attempt_id);
+   assert.deepEqual(dispatches.map(({data})=>data.request_binding),scenario.wire);
+   assert.equal(new Set(attempts).size,scenario.accepted?4:scenario.typed?2:1);
+   for(const kind of ['reserved','started'])
+    assert.deepEqual(select('budget.model_call.'+kind).map(({data})=>data.attempt_id),attempts);
+   assert.deepEqual(select('budget.model_call.finished').map(({data})=>data.attempt_id),
+    scenario.accepted?attempts:attempts.slice(0,-1));
+   assert.deepEqual(select('budget.model_call.interrupted').map(({data})=>data.attempt_id),
+    scenario.accepted?[]:attempts.slice(-1));
+   assert.deepEqual(select('model.http_response').map(({data})=>[data.status,data.request_id]),scenario.http);
+   assert.deepEqual(scenario.http.map(([status])=>status),
+    scenario.accepted?[400,200,200,200]:scenario.repeat?[400,400]:scenario.background?[400,200]:[400]);
+   assert.deepEqual(select('worker.model.responded').map(({data})=>data.attempt_id),scenario.accepted?attempts.slice(1):[]);
+   if(scenario.background){
+    assert.equal(select('model.tool_delta').length,1);
+    assert.equal(select('model.done').length,1);
+    assert.deepEqual(select('worker.model.uncertain').map(({data})=>[data.attempt_id,data.failure_code]),
+     [[attempts[1],'provider_failure']]);
+    assert.deepEqual(select('worker.process.dispatching'),[]);
+    assert.deepEqual(select('worker.process.claimed'),[]);
+   }
+   assert.deepEqual(select('worker.model.rejected').map(({data})=>[data.attempt_id,data.failure_code]),
+    scenario.typed?[[attempts[0],'provider_input_limit']]:[]);
+   const reportedLimits=scenario.untyped?[]:scenario.repeat?[scenario.firstInput,scenario.secondInput]:[scenario.firstInput];
+   assert.deepEqual(select('worker.model.provider_error').map(({data})=>[data.attempt_id,data.code,data.input_tokens,data.max_input_tokens]),
+    reportedLimits.map((inputTokens,index)=>[attempts[index],'context_length_exceeded',inputTokens,
+     scenario.typed?paletteRecoveryCap:undefined]));
+   assert.deepEqual(select('tool.started').map(({data})=>[data.call_id,data.name,data.arguments]),
+    scenario.accepted?paletteRecoveryCalls:[]);
+   const history=await managedClient.history(session.id);
+   assert.deepEqual(history.slice(0,priorHistory.length),priorHistory);
+   const active=history.slice(priorHistory.length);
+   assert.deepEqual(active.map(({role})=>role),scenario.accepted?['user','assistant','tool','assistant','tool','assistant']:['user']);
+   assert.equal(active[0].data.content,prompt);
+   if(scenario.accepted){
+    assert.deepEqual(active.flatMap(({data})=>data.tool_calls??[]).map(({id,name,arguments:args})=>[id,name,args]),
+     paletteRecoveryCalls.map(([id,name,args])=>[id,name,JSON.stringify(args)]));
+    assert.deepEqual(active.filter(({role})=>role==='tool').map(({data})=>[data.tool_call_id,data.content]),
+     paletteRecoveryCalls.map(([id],index)=>[id,scenario.raw[index]]));
+    assert.deepEqual(select('worker.read.returned').map(({data})=>[data.call_id,data.success,data.output_binding]),
+     [[paletteRecoveryCalls[0][0],true,digest(scenario.raw[0])]]);
+    assert.deepEqual(select('worker.file.returned').map(({data})=>[data.call_id,data.success,data.output_binding]),
+     [[paletteRecoveryCalls[1][0],true,digest(scenario.raw[1])]]);
+    assert.equal(active.at(-1).data.content,paletteRecoveryFinal);
+   }
+   assert.deepEqual(await managedClient.sessionAgent(session.id,catalogue),initialAgent);
+  }
+  console.log('Default native Chat REST used one compact catalogue retry, kept a real edit under approval, and preserved saved history. Malformed limits, duplicate rejections, and background calls settled safely.');
 
   for(const [prompt,scenario] of inputLimitCases){
    const session=await managedClient.createSession('Exact native Chat input-limit recovery');

@@ -730,6 +730,38 @@ ProcessStreamBound bound_process_stream(Json& stream,std::size_t allowance,bool 
     return {true,used,current};
 }
 }
+
+bool project_compact_native_coding_palette(ModelRequest& request,const ModelToolDefinition& compact_process){
+    if(request.canonical_window||request.recovery_read||compact_process.name!="run_process")return false;
+    auto process_schema=Json::parse(compact_process.input_schema_json,nullptr,false);
+    if(!process_schema.is_object()||process_schema.value("type",Json{})!="object"||
+       process_schema.value("required",Json{})!=Json::array({"profile","arguments"})||
+       process_schema.value("additionalProperties",Json{})!=false)return false;
+    auto properties=process_schema.find("properties");
+    if(properties==process_schema.end()||!properties->is_object()||
+       !properties->contains("profile")||!properties->contains("arguments"))return false;
+    properties->erase("background");
+    properties->erase("persistent");
+
+    std::vector<ModelToolDefinition> palette;
+    std::set<std::string_view> seen;
+    for(const auto& tool:request.tools){
+        if(tool.name!="read_file"&&tool.name!="edit_file"&&tool.name!="run_process")continue;
+        if(!seen.insert(tool.name).second)return false;
+        if(tool.name=="run_process"){
+            const auto admitted_schema=Json::parse(tool.input_schema_json,nullptr,false);
+            if(!admitted_schema.is_object())return false;
+            const auto admitted_properties=admitted_schema.find("properties");
+            if(admitted_properties==admitted_schema.end()||!admitted_properties->is_object()||
+               admitted_properties->value("folder_id",Json{})!=properties->value("folder_id",Json{}))return false;
+            palette.push_back({compact_process.name,compact_process.description,process_schema.dump()});
+        }else palette.push_back(tool);
+    }
+    if(palette.size()!=3)return false;
+    request.tools=std::move(palette);
+    return true;
+}
+
 ModelMessage model_message_from_history(const Message& stored) {
     const auto data=Json::parse(stored.json);
     if(!data.is_object() || !data.contains("content") || !data["content"].is_string()) throw ModelProtocolError("Unsupported stored conversation content");

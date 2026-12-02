@@ -1,0 +1,359 @@
+{
+  "date": "2026-12-02",
+  "parent": "f63a145f35dd89a9ec2a10112e7086d45eb23132",
+  "liveMotivation": {
+    "receipt": {
+      "path": "doc/evidence/cantorserve-live-cpp-all-your-base-initial-input-limit-20261202.json",
+      "sha256": "25f92f29c4cc737fcfbf1fc587c90ced27cf53d058c9a285edcfcd5d11c67842"
+    },
+    "firstRequestTokens": [
+      6123,
+      6195
+    ],
+    "providerLimit": 3072,
+    "completedStreams": [
+      0,
+      0
+    ]
+  },
+  "change": {
+    "description": "When a default native coding root receives an exact pre-output input-limit rejection on its first funded Chat request, rebuild with the existing native read, edit and foreground process definitions. Retain the projection through the remainder of that root and preserve the original capability, workspace, conversation and approval records.",
+    "tools": [
+      "read_file",
+      "edit_file",
+      "run_process"
+    ],
+    "maximumAdditionalAttempts": 1,
+    "scope": "Backend-owned Chat Completions within the existing retry lane, with a fresh parent scope, exact rejection receipt, and an actionable native-only catalogue.",
+    "process": "Validate the returned tool names and foreground arguments before recording a successful model completion. Continue to use existing native scope and approval checks.",
+    "sources": [
+      {
+        "path": "Native/include/agentflow/agent_worker_read_context.hpp",
+        "sha256": "319b29934cc1a5e91d9d97aeb6e7531430f98cf9584770286d8519d2b7a62bc9"
+      },
+      {
+        "path": "Native/include/agentflow/agent_worker_coding_context.hpp",
+        "sha256": "3e6206839b04acb8779dcbf7607c2c24dca3ac80a34e3c722bf49c75d984a8ff"
+      },
+      {
+        "path": "Native/include/agentflow/agent_worker_model_host.hpp",
+        "sha256": "87c72197f2d2141367a235f6b3e73f3f93351cbf0109c6ce6a767f66d447f8f8"
+      },
+      {
+        "path": "Native/src/agent_worker_read_executor.cpp",
+        "sha256": "914fa3bb36e97ad0d07c463c6ac8920e0cca511b30467de5495b5f22df7bff36"
+      },
+      {
+        "path": "Native/src/agent_worker_read_context.cpp",
+        "sha256": "79cb6d61921c027d6d6a9dad91207102d19938f1e024378e54eb38b98b31ccbc"
+      },
+      {
+        "path": "Native/src/agent_worker_coding_context.cpp",
+        "sha256": "e395db224fdc6f2ad3d2f767ec667698d75ad43b47757c4c286bd2f54ce8f730"
+      },
+      {
+        "path": "Native/src/agent_worker_coding_owner.cpp",
+        "sha256": "a5193f625491e32b4d6716f77809f363efa46bbd60329e8bce62265c8f962aa8"
+      },
+      {
+        "path": "Native/src/agent_worker_model_host.cpp",
+        "sha256": "4f5ea144aca8ce129e102245d80675bda666378c8182efa13363355d2939f4fb"
+      },
+      {
+        "path": "Native/include/agentflow/agent_model_values.hpp",
+        "sha256": "c02e6130273ee30d44c2bfb4630ea3f67d5778582d5e8737ec2c8c5357c57d96"
+      },
+      {
+        "path": "Native/src/agent_model_values.cpp",
+        "sha256": "66f4e8a2d8abbadfff17bcf7e90521d118af206d352eeaf28cad009166895890"
+      },
+      {
+        "path": "Native/tests/agent_worker_coding_server_contract.mjs",
+        "sha256": "ba010c9e062d5c12671343eafc850df6faa8faac0bd43114c707934dbdea4e46"
+      }
+    ]
+  },
+  "controlledRegression": {
+    "profile": "Saved compatible REST profile, default process-code session without a selected agent",
+    "firstRejection": {
+      "inputTokens": 6123,
+      "maxInputTokens": 3072
+    },
+    "successStatuses": [
+      400,
+      200,
+      200,
+      200
+    ],
+    "verified": "One additional charged attempt changes the model catalogue. A native read leads to one controller-approved observed edit. The follow-up keeps exact projected definitions and the saved conversation includes full canonical tool results.",
+    "invalidShapes": [
+      {
+        "case": "malformed or generic rejection",
+        "statuses": [
+          400
+        ],
+        "attempts": 1
+      },
+      {
+        "case": "typed rejection repeated",
+        "statuses": [
+          400,
+          400
+        ],
+        "attempts": 2
+      },
+      {
+        "case": "background process after retry",
+        "statuses": [
+          400,
+          200
+        ],
+        "attempts": 2,
+        "nativeProcessClaims": 0,
+        "controllerOperations": 0
+      }
+    ]
+  },
+  "baseline": {
+    "binary": {
+      "path": "build/skill-state-native/Release/xmind.exe",
+      "sha256": "5023ec44941cce4a4b64bcf60d4ff30da23f98102d44e2ae255f820767a83dc8"
+    },
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T12:45:58.7235073Z"
+    },
+    "expectedFailure": "Old binary settles the default task at the first rejection with no approved edit.",
+    "inputClosure": {
+      "unchanged": true,
+      "filesBefore": 36964,
+      "filesAfter": 36964,
+      "differences": []
+    },
+    "log": {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-baseline-red-rest.log",
+      "sha256": "0e83af10288289681e2d098cfab565fa5674079d2a766fe0b2704615f8f8695d"
+    },
+    "observer": {
+      "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-baseline-red-rest-processes.json",
+      "sha256": "d70e02cce6723ff55548fb257794b9b7e246f18f129d21ae74e5c1c1e6f32cd5"
+    }
+  },
+  "preservedIterations": [
+    {
+      "phase": "Initial activation guard",
+      "terminal": {
+        "exitCode": 1,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T12:53:53.6343408Z"
+      },
+      "description": "Managed defaults enabled dormant delegation and A2A regardless of the offered native-only palette. The controlled diagnosis recorded one HTTP 400 and zero retries.",
+      "diagnostic": {
+        "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-diagnose-red-rest.log",
+        "sha256": "32ce1436db55c497817bc8df4a527dcc471d328037a07181524588e9a5459eb7"
+      }
+    },
+    {
+      "phase": "Generic HTTP diagnostic assertion",
+      "terminal": {
+        "exitCode": 1,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T12:58:15.7349903Z"
+      },
+      "description": "The native read and approved edit completed. The fixture expected a structured error for a generic 400. The final assertion follows the allowlisted diagnostic contract.",
+      "log": {
+        "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-planned-validated-green-rest.log",
+        "sha256": "90ec643195d9bd3e6928b76134318cb2d6a745cb8c983e8edbbe925945a6025d"
+      }
+    }
+  ],
+  "validation": {
+    "qualifiedBinary": {
+      "path": "build/skill-state-native/Release/xmind.exe",
+      "sha256": "205a168ac59b47afc3f8d6c7e32160d3dff1a3433b62893358aac87910be9eb1"
+    },
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T13:02:05.2446967Z"
+    },
+    "sourceAndDependenciesAcrossBuild": {
+      "unchanged": true,
+      "filesBefore": 36966,
+      "filesAfter": 36966,
+      "differences": []
+    },
+    "unchangedExactTestInputs": {
+      "unchanged": true,
+      "filesBefore": 36966,
+      "filesAfter": 36966,
+      "differences": []
+    },
+    "ctestNames": [
+      "native_agent_worker_model_deadline_contract",
+      "native_provider_yaml_config_contract",
+      "native_process_executor_contract",
+      "native_agent_worker_model_rpc_contract",
+      "native_agent_worker_attached_scope_contract",
+      "native_agent_worker_coding_server_contract",
+      "native_agent_worker_ledger_contract"
+    ],
+    "results": [
+      {
+        "scope": "native incremental build",
+        "log": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-build.log",
+          "sha256": "f9646690c303ef2493d184503ae7620be5d0dcad1463803c7db8c700440c19cf"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-build-processes.json",
+          "sha256": "b207fb5c8768b4ae58a4c09c4e9a6ec3f7a318e4fc8dc1a41159bf7135bbbc66"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 143
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_deadline_contract",
+        "log": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-ctest.log",
+          "sha256": "0ecfa559ce7e7af0ba616e71fc9c3ae2ed0e87eed958e8b937d4cdc432a58128"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-ctest-processes.json",
+          "sha256": "6edd4d1bc9f370385b748a12a9e05670fa9e9558b097cc6b70db97f6f034dde5"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 8
+        }
+      },
+      {
+        "scope": "native_provider_yaml_config_contract",
+        "log": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-provider.log",
+          "sha256": "7c5f9ed4838e734a0a73f66b9126d396fef01e3ed08972375f0ef2e153091bfe"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-provider-processes.json",
+          "sha256": "b59617c6069f57f83e76a47ad1c1a09186f7caf8d0f99f6386acdb68f969d97f"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6
+        }
+      },
+      {
+        "scope": "native model clock and event repository",
+        "log": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-executor-processes.json",
+          "sha256": "529bb1ee29bd85b6a814f58903d9bf51b7dbbf58feeb0520b11e7bf456caf91b"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 0
+        }
+      },
+      {
+        "scope": "native_agent_worker_coding_server_contract",
+        "log": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-green-rest.log",
+          "sha256": "7eb56fe5a29b8da3b7e6064d65d4737d7ec858f9c6124d6e545a8dd6201ea650"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-green-rest-processes.json",
+          "sha256": "18eb5367bdbf150b24c43379c9cdffad58847ccf26bea3b7a1cd5b56d5f403e8"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 80
+        }
+      },
+      {
+        "scope": "native_agent_worker_model_rpc_contract",
+        "log": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-attached-rest.log",
+          "sha256": "32e7d732ff134e6fbb7a52657123ff0ffbbed93cd5630ee646a9156f5c285491"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-attached-rest-processes.json",
+          "sha256": "f41cf6477945e8cbae1ead7735fd6f3186e9e546bced210dc424ae13f1e46fe9"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 171
+        }
+      },
+      {
+        "scope": "native_process_executor_contract",
+        "log": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-native-process.log",
+          "sha256": "870d558b0e52a41e6ca9c0da8a995404b4b8f5816bbaa088eca28032d9934216"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-native-process-processes.json",
+          "sha256": "d47d6e5d28ad9e8f1802de0c03b6f5bf9c4f568ed0531a7fd0b12496ce26c24a"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 13
+        }
+      },
+      {
+        "scope": "native_agent_worker_attached_scope_contract",
+        "log": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-attached-only.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-attached-only-processes.json",
+          "sha256": "5cb7371ab011b51779bd0f1e91f199213bad2c1c7bedc23ad477daf020325800"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 6
+        }
+      },
+      {
+        "scope": "native_agent_worker_ledger_contract",
+        "log": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-ledger.log",
+          "sha256": "8b0735b3ecebf82583d05d9935518160ca5b5f5fa1016c1e161c285cc296e8a4"
+        },
+        "observer": {
+          "path": ".agentflow/cantor-native-first-request-recovery-1796215487427-fully-validated-ledger-processes.json",
+          "sha256": "d721686afdc71e462a6f331556a0475fbb1087e62779e2b67ea741c6afe7b449"
+        },
+        "process": {
+          "exit": 0,
+          "parentConsoleAllocated": false,
+          "visibleOwnedWindowPids": [],
+          "descendants": 140
+        }
+      }
+    ]
+  },
+  "scope": "Seven focused native contracts and their controlled peers. Actual request admission and grading use separate live receipts."
+}

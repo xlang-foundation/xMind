@@ -6,6 +6,8 @@ struct Message;
 struct WorkspaceToolFolder;
 // One shared history projection for the native loop and backend-owned windows.
 ModelMessage model_message_from_history(const Message&);
+// The coding owner verifies these are captured native tools before projecting them.
+bool project_compact_native_coding_palette(ModelRequest&,const ModelToolDefinition& compact_process);
 struct RepeatedFileReadProjection {
     std::size_t omitted_pairs=0;
     std::size_t feedback_observations=0;

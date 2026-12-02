@@ -56,6 +56,9 @@ struct AgentWorkerCodingOwner::Impl {
                 model_policy.rebuild_context=[this](const std::string& attempt,const ModelRequest& request,std::stop_token stop){
                     return context.rebuild_chat_input(attempt,request,stop);
                 };
+                model_policy.validate_completion=[this](const ModelRequest& request,const ModelCompletion& response){
+                    context.validate_completion(request,response);
+                };
             }
         }
         if(policy.planning&&!context_window)hooks.reserve_planning_continuation=[&store,lease,deadline,cancel,budget=policy.planning->budget](const std::string& call,const std::string& attempt,std::stop_token stop){if(!attempt.empty()&&store.dynamic_plan_call(call).get().continuation_attempt_id!=attempt)throw Conflict("Worker changed the backend-selected continuation attempt");return budget->reserve_continuation(call,stop,[&](const std::string& id,const std::string& selected,std::stop_token token){return store.reserve_agent_worker_planning_continuation(lease,id,selected,deadline,cancel,token).get();});};

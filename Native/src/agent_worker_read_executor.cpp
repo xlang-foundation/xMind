@@ -215,9 +215,17 @@ public:
             const auto& allowed=request.agent_tools?request.agent_tools:settings_.tool_allowlist;
             const bool process_only=!planning_child()&&allowed&&allowed->size()==1&&allowed->front()=="run_process"&&
                 policy.tools.size()==1&&policy.tools.front().name=="run_process";
-            const bool compact_edit=policy.observed_line_edits&&allowed&&allowed->size()==3&&policy.tools.size()==3&&
-                process_catalogue_&&offers("read_file")&&offers("edit_file")&&offers("run_process")&&
+            const bool native_edit_palette=policy.observed_line_edits&&process_catalogue_&&
+                offers("read_file")&&offers("edit_file")&&offers("run_process")&&
                 !callable_tool("read_file")&&!callable_tool("edit_file")&&!callable_tool("run_process");
+            const bool compact_edit=native_edit_palette&&allowed&&allowed->size()==3&&policy.tools.size()==3;
+            if(native_edit_palette&&!allowed&&(!delegation_||planning_root())&&
+               settings_.mcp_servers.empty()&&settings_.xlang_python_tools.empty()){
+                auto instructions=policy.instructions;
+                instructions.insert(settings_.instructions.size(),native_compact_edit_workflow);
+                policy.compact_input_recovery=AgentWorkerCompactInputRecovery{std::move(instructions),
+                    process_catalogue_->compact_coding_definition()};
+            }
             if(compact_edit){
                 policy.compact_process_tool=process_catalogue_->compact_coding_definition();
                 policy.instructions.insert(settings_.instructions.size(),native_compact_edit_workflow);
@@ -238,6 +246,7 @@ public:
                 if(allowed&&std::find(allowed->begin(),allowed->end(),definition.name)==allowed->end())continue;
                 if(policy.tools.size()>=64||std::any_of(policy.tools.begin(),policy.tools.end(),[&](const auto& tool){return tool.name==definition.name;}))throw std::invalid_argument("Worker tool catalogue exceeds limits or collides");
                 policy.tools.push_back(definition);
+                policy.compact_input_recovery.reset();
             }
             if(allowed)for(const auto& name:*allowed)if(is_agent_remote_tool(name)&&!callable_tool(name)&&std::none_of(policy.tools.begin(),policy.tools.end(),[&](const auto& tool){return tool.name==name;}))throw std::invalid_argument("Requested worker remote tool was not discovered");
         }

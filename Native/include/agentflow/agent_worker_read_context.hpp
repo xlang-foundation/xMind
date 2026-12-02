@@ -16,6 +16,10 @@ inline bool is_agent_worker_primary_file_tool(std::string_view name){
     return name=="read_file"||name=="list_files"||name=="search_files"||name=="find_files"||name=="glob_files"||
            name=="edit_file"||name=="create_file"||name=="apply_patch";
 }
+struct AgentWorkerCompactInputRecovery {
+    std::string instructions;
+    ModelToolDefinition process_tool;
+};
 struct AgentWorkerReadRequestPolicy {
     std::string instructions;
     // An empty catalogue captures an agent's explicit tools: [] policy. It
@@ -39,6 +43,7 @@ struct AgentWorkerReadRequestPolicy {
     bool native_process_failure_feedback=false; // Set by the coding owner after resolving callable names.
     bool native_missing_path_feedback=false; // Native read_file and list_files only.
     std::optional<ModelToolDefinition> compact_process_tool; // Model view for an explicit native read/edit/run catalogue.
+    std::optional<AgentWorkerCompactInputRecovery> compact_input_recovery;
 };
 // Backend-owned ordinary read context. Preparing a request works on copies of
 // real native guidance state. Only admission of a claimed, exact model request
@@ -56,8 +61,8 @@ public:
 private:
     friend class AgentWorkerCodingContext;
     struct Preview;
-    Preview preview(std::stop_token,std::optional<std::uint32_t> proposed_chat_limit={});
-    ModelRequest prepare(std::stop_token,std::optional<std::uint32_t> proposed_chat_limit);
+    Preview preview(std::stop_token,std::optional<std::uint32_t> proposed_chat_limit={},bool propose_compact=false);
+    ModelRequest prepare(std::stop_token,std::optional<std::uint32_t> proposed_chat_limit,bool propose_compact=false);
     void check(std::stop_token);
     void remember_continued_read(const AgentWorkspaceInvocation&,const AgentReadToolResult&);
     PersistenceService& store_;
@@ -74,6 +79,7 @@ private:
     std::string recovered_literal_read_call_id_;
     std::string prepared_budget_advisory_;
     std::optional<std::uint32_t> recovered_chat_input_limit_;
+    bool compact_chat_input_recovered_=false;
     std::size_t inspection_calls_completed_=0;
     bool paging_progress_advised_=false;
     std::mutex mutex_;

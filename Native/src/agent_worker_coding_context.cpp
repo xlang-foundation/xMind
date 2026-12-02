@@ -191,18 +191,22 @@ ModelRequest AgentWorkerCodingContext::prepare(std::stop_token cancel){
     return prepare_request(cancel,nullptr);
 }
 ModelRequest AgentWorkerCodingContext::prepare_request(std::stop_token cancel,ModelRequest* read_window,
-        std::optional<std::uint32_t> proposed_chat_limit){
+        std::optional<std::uint32_t> proposed_chat_limit,bool propose_compact){
+    bool compact=propose_compact;
     {std::unique_lock lock(reads_.mutex_,std::try_to_lock);if(!lock.owns_lock())throw Conflict("Coding workspace is busy");reads_.check(cancel);
+    compact|=reads_.compact_chat_input_recovered_;
     if(remote_catalogue_invalidated_){
         if(!refresh_catalogue_)throw Conflict("Invalidated worker remote catalogue has no native discovery owner");
         auto definitions=refresh_catalogue_(cancel);auto next=tools_;std::erase_if(next,[this](const auto& tool){return !callable_names_.contains(tool.name)&&is_agent_remote_tool(tool.name);});
         for(auto& tool:definitions){if(!is_agent_remote_tool(tool.name)||next.size()>=64||std::any_of(next.begin(),next.end(),[&](const auto& existing){return existing.name==tool.name;}))throw Conflict("Invalid refreshed worker remote catalogue");next.push_back(std::move(tool));}
         tools_=std::move(next);remote_catalogue_invalidated_=false;
     }}
-    auto request=reads_.prepare(cancel,proposed_chat_limit);
+    auto request=reads_.prepare(cancel,proposed_chat_limit,propose_compact);
     if(read_window)*read_window=request;
     request.tools=tools_;
     const auto& compact_process=reads_.policy_.compact_process_tool;
+    if(compact&&!project_compact_native_coding_palette(request,reads_.policy_.compact_input_recovery.value().process_tool))
+        throw Conflict("Compact input recovery differs from the admitted native catalogue");
     // Keep the native catalogue available to dispatch and approvals. Admission
     // rebuilds this same model view before matching the request bytes.
     if(!request.canonical_window)for(auto& tool:request.tools){
@@ -212,8 +216,8 @@ ModelRequest AgentWorkerCodingContext::prepare_request(std::stop_token cancel,Mo
             (is_agent_worker_primary_file_tool(tool.name)||tool.name=="run_process"))
             project_primary_folder_tool(tool);
         if(reads_.policy_.observed_line_edits){
-            if(tool.name=="read_file")project_observed_edit_read(tool,reads_.policy_.single_primary_workspace_tools,compact_process.has_value());
-            else if(tool.name=="edit_file")project_observed_line_edit(tool,reads_.policy_.single_primary_workspace_tools,compact_process.has_value());
+            if(tool.name=="read_file")project_observed_edit_read(tool,reads_.policy_.single_primary_workspace_tools,compact||compact_process.has_value());
+            else if(tool.name=="edit_file")project_observed_line_edit(tool,reads_.policy_.single_primary_workspace_tools,compact||compact_process.has_value());
         }
     }
     if(!reads_.policy_.context&&!request.canonical_window)project_literal_edit_recovery(request);
@@ -228,12 +232,19 @@ bool AgentWorkerCodingContext::has_native_history_read()const{
 std::optional<ModelRequest> AgentWorkerCodingContext::try_chat_input_recovery(const std::string& attempt,
         const ModelRequest& rejected,const ProviderInputLimitDetails& limit,std::stop_token cancel){
     if(!limit.valid()||limit.max_input_tokens>4096||rejected.canonical_window||rejected.recovery_read)return {};
+    bool compact=false;
     {
         std::lock_guard lock(reads_.mutex_);
         reads_.check(cancel);
         if(reads_.admitted_attempt_!=attempt||chat_input_recovery_||reads_.recovered_chat_input_limit_)return {};
+        // Only the first funded dispatch may narrow a default native palette.
+        compact=reads_.policy_.compact_input_recovery&&rejected.tools.size()>3&&
+            std::any_of(rejected.messages.begin(),rejected.messages.end(),[](const auto& message){return message.role==MessageRole::user;})&&
+            std::none_of(active_user_window(rejected),rejected.messages.end(),[](const auto& message){
+                return message.role==MessageRole::assistant||message.role==MessageRole::tool;
+            })&&reads_.store_.root_budget(reads_.lease_.root_run_id).get().model_calls_reserved==1;
     }
-    auto candidate=prepare_request(cancel,nullptr,limit.max_input_tokens);
+    auto candidate=prepare_request(cancel,nullptr,limit.max_input_tokens,compact);
     const auto same_tool=[](const ModelToolDefinition& left,const ModelToolDefinition& right){
         return left.name==right.name&&left.description==right.description&&left.input_schema_json==right.input_schema_json;
     };
@@ -242,16 +253,16 @@ std::optional<ModelRequest> AgentWorkerCodingContext::try_chat_input_recovery(co
         for(const auto& message:request.messages)if(message.role==MessageRole::tool)bytes+=message.content.size();
         return bytes;
     };
-    // Require a smaller tool observation window as well as the host's exact
-    // wire-size check. A changing budget advisory cannot justify another call.
-    if(candidate.recovery_read||candidate.canonical_window||
-       !std::equal(candidate.tools.begin(),candidate.tools.end(),rejected.tools.begin(),rejected.tools.end(),same_tool)||
-       tool_content_bytes(candidate)>=tool_content_bytes(rejected))return {};
+    // A reduction must come from the native palette or stored observations.
+    // The model host separately verifies that the exact request became smaller.
+    if(candidate.recovery_read||candidate.canonical_window)return {};
+    if(!compact&&(!std::equal(candidate.tools.begin(),candidate.tools.end(),rejected.tools.begin(),rejected.tools.end(),same_tool)||
+       tool_content_bytes(candidate)>=tool_content_bytes(rejected)))return {};
     std::lock_guard lock(reads_.mutex_);
     reads_.check(cancel);
     if(reads_.admitted_attempt_!=attempt||chat_input_recovery_||reads_.recovered_chat_input_limit_)return {};
     chat_input_recovery_=ChatInputRecovery{attempt,context_digest(encode_agent_model_request(rejected)),
-        limit.max_input_tokens,candidate};
+        limit.max_input_tokens,compact,candidate};
     return candidate;
 }
 ModelRequest AgentWorkerCodingContext::rebuild_chat_input(const std::string& attempt,const ModelRequest& rejected,
@@ -266,10 +277,27 @@ ModelRequest AgentWorkerCodingContext::rebuild_chat_input(const std::string& att
     if(claim.spec.generation!=lease.generation||claim.spec.owner_run_id!=lease.owner_run_id||claim.state!="rejected")
         throw Conflict("Coding input rebuild lacks its exact backend rejection receipt");
     reads_.check(cancel);
+    if(chat_input_recovery_->compact_palette)
+        reads_.store_.append_event(lease.owner_run_id,"agent.chat_input_recovery_compacted",
+            Json{{"rejected_attempt_id",attempt},{"max_input_tokens",chat_input_recovery_->input_limit}}.dump()).get();
     reads_.recovered_chat_input_limit_=chat_input_recovery_->input_limit;
+    reads_.compact_chat_input_recovered_=chat_input_recovery_->compact_palette;
     auto candidate=std::move(chat_input_recovery_->request);
     chat_input_recovery_.reset();
     return candidate;
+}
+void AgentWorkerCodingContext::validate_completion(const ModelRequest& request,const ModelCompletion& response){
+    std::lock_guard lock(reads_.mutex_);
+    if(!reads_.compact_chat_input_recovered_)return;
+    for(const auto& call:response.tool_calls){
+        if(std::none_of(request.tools.begin(),request.tools.end(),[&](const auto& tool){return tool.name==call.name;}))
+            throw ModelProtocolError("Model returned a tool outside the compact native catalogue");
+        if(call.name!="run_process")continue;
+        const auto arguments=Json::parse(call.arguments_json,nullptr,false);
+        if(!arguments.is_object()||(arguments.contains("background")&&arguments["background"]!=false)||
+           (arguments.contains("persistent")&&arguments["persistent"]!=false))
+            throw ModelProtocolError("Compact input recovery permits only foreground processes");
+    }
 }
 void AgentWorkerCodingContext::admit(const std::string& attempt,const ModelRequest& request,std::stop_token cancel){
     ModelRequest read_request;
