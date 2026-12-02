@@ -1,0 +1,374 @@
+{
+  "date": "2026-12-01",
+  "source": "07c7cb653930559eb195d5db630d3432e04504a0",
+  "workspace": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+  "exercise": "Bottle Song",
+  "entry": "Native interactive console, process-placed coding.compact-edit revision 1",
+  "session": "3c900cd2986100013a369a505e07fa27",
+  "provider": {
+    "profile": "cantorserve",
+    "wire": "REST Chat Completions",
+    "alias": "Qwen3.8-27B-INT4-GPU-4K",
+    "nodeConstraint": null,
+    "inputLimit": 3072
+  },
+  "turns": [
+    {
+      "runId": "08772bd7997bc83b4e5b2603b1157d88",
+      "session": "3c900cd2986100013a369a505e07fa27",
+      "providerContext": {
+        "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile_id": "cantorserve",
+        "profile_revision": 8,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "exit": 1,
+      "final": {
+        "sequence": 2138,
+        "kind": "run.failed",
+        "data": {
+          "generation": "427505113c4fea165a675aae6280b3ba",
+          "reason": "deadline"
+        }
+      },
+      "activeElapsedMs": 264566,
+      "requestTimeouts": [
+        {
+          "sequence": 2134,
+          "kind": "worker.model.request_timeout",
+          "data": {
+            "attempt_id": "815c7d9ff671a2a0800583f86b31bbc1",
+            "generation": "427505113c4fea165a675aae6280b3ba",
+            "phase": "response_body",
+            "source": "native_operation"
+          }
+        }
+      ],
+      "httpReceipts": [
+        {
+          "event": 2087,
+          "status": 200,
+          "requestId": "1d72505c0b474378b99cc507f21a4de5"
+        },
+        {
+          "event": 2112,
+          "status": 200,
+          "requestId": "01514a10b54947e3be2133d22f64004a"
+        },
+        {
+          "event": 2131,
+          "status": 200,
+          "requestId": "64a9c65e16ca4950a042f83a565102f3"
+        }
+      ],
+      "firstResponseBodies": 3,
+      "suppliedUsage": {
+        "receipts": 2,
+        "input": 3949,
+        "output": 131,
+        "total": 4080
+      },
+      "readAndToolCalls": [
+        {
+          "event": 2096,
+          "name": "read_file",
+          "args": {
+            "path": "bottle-song/.docs/instructions.md"
+          },
+          "callId": "call_fdb1cf54563d46bc9001082873295a7b"
+        },
+        {
+          "event": 2101,
+          "name": "read_file",
+          "args": {
+            "path": "bottle-song/bottle_song.py"
+          },
+          "callId": "call_4c81aadccc5847d6a6657cbf59aaec94"
+        },
+        {
+          "event": 2120,
+          "name": "run_process",
+          "args": {
+            "arguments": [
+              "-Command",
+              "Get-ChildItem -Recurse -File 'bottle-song' | Select-Object -ExpandProperty FullName"
+            ],
+            "profile": "powershell"
+          },
+          "callId": "call_81e107e254cf498d940e556b37b5f187"
+        }
+      ],
+      "failedTools": [
+        {
+          "event": 2124,
+          "name": "run_process",
+          "code": "process_redundant_command_option",
+          "callId": "call_81e107e254cf498d940e556b37b5f187"
+        }
+      ],
+      "operationReviews": [],
+      "prompt": "Implement the existing Bottle Song exercise. Read bottle-song/.docs/instructions.md and edit only bottle-song/bottle_song.py. Preserve the original tests and all other files. Summarize what you implemented.",
+      "perResponseUsage": [
+        {
+          "event": 2092,
+          "input": 1564,
+          "output": 63,
+          "total": 1627
+        },
+        {
+          "event": 2116,
+          "input": 2385,
+          "output": 68,
+          "total": 2453
+        }
+      ],
+      "providerErrors": [],
+      "modelOnlyProjection": [],
+      "workerRetirement": [
+        {
+          "sequence": 2137,
+          "kind": "worker.lease.retired",
+          "data": {
+            "generation": "427505113c4fea165a675aae6280b3ba",
+            "reason": "dispatch_error",
+            "uncertain_model_dispatches": 0
+          }
+        }
+      ],
+      "decisions": []
+    },
+    {
+      "runId": "45c8f694f7735ad51bd6c26e63bb7548",
+      "session": "3c900cd2986100013a369a505e07fa27",
+      "providerContext": {
+        "model_id": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile_id": "cantorserve",
+        "profile_revision": 8,
+        "provider": "openai-compatible",
+        "route_id": "openai.compatible",
+        "wire": "chat-completions"
+      },
+      "exit": 1,
+      "final": {
+        "sequence": 2155,
+        "kind": "run.failed",
+        "data": {
+          "generation": "6943426f0a0e344b3ab25d9f49dc600b",
+          "reason": "deadline"
+        }
+      },
+      "activeElapsedMs": 60763,
+      "requestTimeouts": [
+        {
+          "sequence": 2151,
+          "kind": "worker.model.request_timeout",
+          "data": {
+            "attempt_id": "24b567ba0c2b1d2adda453550cc8ec52",
+            "generation": "6943426f0a0e344b3ab25d9f49dc600b",
+            "phase": "request_send",
+            "source": "native_operation"
+          }
+        }
+      ],
+      "httpReceipts": [],
+      "firstResponseBodies": 0,
+      "suppliedUsage": null,
+      "readAndToolCalls": [],
+      "failedTools": [],
+      "operationReviews": [],
+      "prompt": "Run the complete original Bottle Song unittest suite from the bottle-song exercise directory using the configured xlang3 profile. If a test fails, repair only bottle-song/bottle_song.py. Preserve the original tests and report the actual exit status and test counts.",
+      "perResponseUsage": [],
+      "providerErrors": [],
+      "modelOnlyProjection": [
+        {
+          "sequence": 2148,
+          "kind": "agent.read_history_excerpted",
+          "data": {
+            "policy": "native.tool-history-excerpt.v6",
+            "projection_binding": "86b891504e2fc525057f170dc353f3a5539c00dec7b2cc9440cb64ed1c253262",
+            "source_binding": "85f2d3a12df1a05e53e98885be6a35e294522034e8589e184cf7cf19b808cf59"
+          }
+        }
+      ],
+      "workerRetirement": [
+        {
+          "sequence": 2154,
+          "kind": "worker.lease.retired",
+          "data": {
+            "generation": "6943426f0a0e344b3ab25d9f49dc600b",
+            "reason": "dispatch_error",
+            "uncertain_model_dispatches": 0
+          }
+        }
+      ],
+      "decisions": []
+    }
+  ],
+  "grading": {
+    "baseline": {
+      "tests": 7,
+      "passed": 0,
+      "failures": 7,
+      "errors": 0,
+      "skipped": 0,
+      "exit": 1,
+      "process": {
+        "exit": 1,
+        "visibleOwnedWindowPids": [],
+        "descendants": 0,
+        "parentConsoleAllocated": false
+      },
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T01:50:31.3540845Z"
+      },
+      "log": {
+        "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-baseline-python-grade-bottle-song.log",
+        "sha256": "347afb94fe9dee7c072df44b790ac172eee30f41420d0fbd087d4ac532adb9ce"
+      }
+    },
+    "afterFirst": {
+      "tests": 7,
+      "passed": 0,
+      "failures": 7,
+      "errors": 0,
+      "skipped": 0,
+      "exit": 1,
+      "process": {
+        "exit": 1,
+        "visibleOwnedWindowPids": [],
+        "descendants": 0,
+        "parentConsoleAllocated": false
+      },
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T01:55:34.8171633Z"
+      },
+      "log": {
+        "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-after-first-python-grade-bottle-song.log",
+        "sha256": "f72d32321768f03e58c749bfe8df03385e3d31033655166031e8665e26196ddb"
+      }
+    },
+    "afterFollowup": {
+      "tests": 7,
+      "passed": 0,
+      "failures": 7,
+      "errors": 0,
+      "skipped": 0,
+      "exit": 1,
+      "process": {
+        "exit": 1,
+        "visibleOwnedWindowPids": [],
+        "descendants": 0,
+        "parentConsoleAllocated": false
+      },
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T01:56:50.2707045Z"
+      },
+      "log": {
+        "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-after-second-python-grade-bottle-song.log",
+        "sha256": "5eed275ea11da08123db20aceb2512c2db1a0ea83ec4e63751a0412659c137cc"
+      }
+    },
+    "modelInvokedSuite": false
+  },
+  "preservation": {
+    "fixtureFiles": 126,
+    "changesAfterFirst": [],
+    "changesAfterFollowup": [],
+    "olderRootsReplayed": 0,
+    "olderHistoryExact": true,
+    "historyExactAfterRestore": true,
+    "originalConfigRestored": true,
+    "originalConfigSha256": "8357d992446ebe4401cacbe4a3b9aa4486988fd37871545fd8742e7473900d4b",
+    "savedProfileMetadataExact": true,
+    "priorConsoleViewRestored": "85cfa977829e46a2b1030a319b9affff",
+    "before": {
+      "sessions": 7,
+      "messages": 143,
+      "roots": 21,
+      "events": 2076,
+      "operations": 21
+    },
+    "after": {
+      "sessions": 8,
+      "messages": 150,
+      "roots": 23,
+      "events": 2155,
+      "operations": 21
+    }
+  },
+  "runtime": {
+    "managedManifest": "e2758c3e525ad5ff5c693e68ac02d6f3e9778dcdeecbea270b7853d01b4ee62b",
+    "installedExtensionChanged": false,
+    "verifiedRuntimeFiles": 1710,
+    "visibleWindowPids": []
+  },
+  "qualification": {
+    "controlledRestProvedParallelProjection": true,
+    "liveReachedPriorParallelBatch": false,
+    "description": "First turn issued native reads and then hit a response-body timeout after HTTP 200. Follow-up hit request-send timeout before headers, with no dispatched file reads. The native model accepted no edits. The unchanged original grade stayed at 0/7.",
+    "nodeSupportChat": "Check Cantor nodes with model",
+    "supportRequest": "Asked to check the exact alias automatically routed after the live response-body and request-send failures."
+  },
+  "artifacts": {
+    "nativeValidation": {
+      "path": "doc/evidence/cantorserve-parallel-native-read-budget-20261201.json",
+      "sha256": "47ca0f6e88223672d2ad5b5799b838ae1173fc87a2bae9ca86ffe94f338875cd"
+    },
+    "priorLive": {
+      "path": "doc/evidence/cantorserve-live-bottle-song-native-read-pages-20261201.json",
+      "sha256": "1c12f846a153c3ab2893167dd031fa055546a9a773fb1d04f340de37c2cc8384"
+    },
+    "console": {
+      "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-saved-console-chat-stdout.ndjson",
+      "sha256": "a510215ad33752b2437f4e0d9bd531fe305b622846aec8960d06e02ae793fcdd"
+    },
+    "recordsBefore": {
+      "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-python-records-before.json.gz",
+      "sha256": "ed2b89d2365fa504e4125369b179395a015bd8b4274d2429a7294ba66d2764ec"
+    },
+    "recordsTrial": {
+      "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-python-records-trial.json.gz",
+      "sha256": "8d87c30306c0cdc1f6ebaf0123be4dae2b968bca68f52be155046c794b61c125"
+    },
+    "recordsRestored": {
+      "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-python-records-final.json.gz",
+      "sha256": "8d87c30306c0cdc1f6ebaf0123be4dae2b968bca68f52be155046c794b61c125"
+    },
+    "sourceBefore": {
+      "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-python-files-before.json",
+      "sha256": "17107d22d1f0d3c19e6cc39ed204058802f47dc9ce5a714f80e16bd8d5ba296e"
+    },
+    "sourceAfterFirst": {
+      "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-python-files-after-first.json",
+      "sha256": "17107d22d1f0d3c19e6cc39ed204058802f47dc9ce5a714f80e16bd8d5ba296e"
+    },
+    "sourceAfterSecond": {
+      "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-python-files-after-second.json",
+      "sha256": "17107d22d1f0d3c19e6cc39ed204058802f47dc9ce5a714f80e16bd8d5ba296e"
+    },
+    "temporaryConfig": {
+      "path": ".agentflow/cantor-bottle-song-small-chat-1796173450456-trusted-provider.yaml",
+      "sha256": "f60e6a9edc6ba5e23e8838e9b7b664de2f510e3ca15aefc494ce984b6c52241d"
+    },
+    "temporaryConfigProof": {
+      "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-bounded-v7-provider-config-result.json",
+      "sha256": "f2be005dc74493240b27ce0fb0ed6f5b655a73af128c0d11aaafe12259163477"
+    },
+    "restoredConfigProof": {
+      "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-restored-v7-provider-config-result.json",
+      "sha256": "4e80d8330525f6ce59a6e48eb6c233f16c272f38ab9116b45d51914f47b5a830"
+    },
+    "windowProof": {
+      "path": ".agentflow/cantor-bottle-song-parallel-budget-1796176078253-observed-windows.json",
+      "sha256": "e465a20e47da38b6159e6965f3ab4e9572538b43938884142ee57193783a1af0"
+    }
+  }
+}
