@@ -5,12 +5,14 @@ namespace worker_coding_fixture {
 using namespace agentflow;using Json=nlohmann::json;using Clock=std::chrono::steady_clock;using namespace std::chrono_literals;
 using worker_read_fixture::check;using worker_read_fixture::rejects;using worker_read_fixture::write;
 inline std::string bytes(const std::filesystem::path& path){std::ifstream input(path,std::ios::binary);check(bool(input),"Coding fixture output must exist");return {std::istreambuf_iterator<char>(input),{}};}
-inline void parent(PersistenceService& store,const std::shared_ptr<const BoundProcessExecutable>& image,const std::string& endpoint,const std::filesystem::path& folder,const std::vector<std::string>& imports){
+inline void parent(PersistenceService& store,const std::shared_ptr<const BoundProcessExecutable>& image,const std::string& endpoint,const std::filesystem::path& folder,const std::vector<std::string>& imports,bool scope_recovery=false){
     for(const std::string mode:{"coding_create","coding_denied","coding_cancel","coding_unrecorded","coding_attached"}){
         const bool denied=mode=="coding_denied",cancelled=mode=="coding_cancel",unrecorded=mode=="coding_unrecorded",attached=mode=="coding_attached";
+        if(scope_recovery&&!attached)continue;
         const auto directory=folder/mode;check(std::filesystem::create_directory(directory),"Coding factory requires a fresh workspace");
         const auto marker="CODING_MARKER_"+std::to_string(std::random_device{}());write(directory/"AGENTS.md","CODING_ROOT_GUIDANCE\n");write(directory/"input.txt",marker+"\n");
         const auto extra=folder/(mode+"-extra");if(attached){check(std::filesystem::create_directory(extra),"Coding attached folder must be fresh");write(extra/"input.txt",marker+"\n");write(directory/"input.txt","Primary decoy bytes\n");}
+        if(scope_recovery)write(directory/"primary-only.txt","Primary-only recovery bytes\n");
         AgentSettings settings;settings.provider={endpoint+"/"+mode,"worker-rpc-fixture",Capability::supported,Capability::supported};settings.provider.output_limit=Capability::supported;
         settings.max_output_tokens=64;settings.workspace=directory.string();settings.approved_edits=true;settings.a2a_enabled=false;settings.run_timeout=20s;
         settings.instructions="Native coding worker base.";settings.credential=CredentialReference{"worker","rpc-model","provider:chat"};settings.provider_identity=ProviderExecutionIdentity{"worker-profile","controlled-route","openai",7};
@@ -37,12 +39,36 @@ inline void parent(PersistenceService& store,const std::shared_ptr<const BoundPr
         if(cancelled||unrecorded){check(history.size()==1&&store.root_budget(id).get().model_calls_reserved==1&&run.state==(cancelled?RunState::cancelled:RunState::failed),"Interrupted coding turn must not invent history, completion or another paid model");
             if(cancelled)check(!std::filesystem::exists(target)&&file.state=="returned"&&!file.success&&file.operation_ids.empty()&&store.operation(pending->id).get().state==OperationState::cancelled,"Cancellation during approval must retain a known no-effect receipt");
             else check(bytes(target)==marker+"\n"&&file.state=="uncertain"&&file.actual_output_json.empty()&&file.operation_ids.size()==1&&store.operation(file.operation_ids[0]).get().state==OperationState::succeeded,"Unrecorded coding result must retain actual bytes and native operation without replay");
-        }else{check(run.state==RunState::completed&&history.size()==5&&store.root_budget(id).get().model_calls_reserved==2,"Coding runner must commit a mixed tool turn and exact final model once");
-            check(Json::parse(history[2].json).at("tool_call_id")=="coding-read"&&Json::parse(Json::parse(history[2].json).at("content").get<std::string>()).at("content")==marker+"\n"&&Json::parse(history[3].json).at("content")==file.actual_output_json,"Canonical coding history must retain exact ordered native results");
+        }else{check(run.state==RunState::completed&&history.size()==(scope_recovery?9:5)&&store.root_budget(id).get().model_calls_reserved==(scope_recovery?4:2),"Coding runner must commit its tool turns and exact final model once");
+            const auto attached_result_index=scope_recovery?6:2;
+            check(Json::parse(history[attached_result_index].json).at("tool_call_id")=="coding-read"&&Json::parse(Json::parse(history[attached_result_index].json).at("content").get<std::string>()).at("content")==marker+"\n"&&Json::parse(history[attached_result_index+1].json).at("content")==file.actual_output_json,"Canonical coding history must retain exact ordered native results");
             check(Json::parse(history.back().json).at("content")=="Coding worker complete.","Coding final assistant must come from its actual model response");
             if(denied)check(!std::filesystem::exists(target)&&store.operations(id).get().empty()&&!file.success,"Inherited denial cannot be replaced by selected allow rules");
             else check(bytes(target)==marker+"\n"&&file.success&&file.operation_ids.size()==1&&store.operations(id).get().size()==1,"Approved coding creation must persist one actual effect");
-            check(std::count_if(events.begin(),events.end(),[](const auto& event){return event.kind=="conversation.tool_turn";})==1&&std::count_if(events.begin(),events.end(),[](const auto& event){return event.kind=="tool.started";})==2,"Coding runner must publish its actual mixed activity and canonical turn once");
+            check(std::count_if(events.begin(),events.end(),[](const auto& event){return event.kind=="conversation.tool_turn";})==(scope_recovery?3:1)&&std::count_if(events.begin(),events.end(),[](const auto& event){return event.kind=="tool.started";})==(scope_recovery?4:2),"Coding runner must publish its actual activity and canonical turns once");
+            if(scope_recovery){
+                const auto check_read=[&](const std::string& call_id,std::size_t index,bool success){
+                    const auto returned=std::find_if(events.begin(),events.end(),[&](const auto& event){
+                        return event.kind=="worker.read.returned"&&Json::parse(event.json).at("call_id")==call_id;
+                    });
+                    check(returned!=events.end(),"An actual native read must be returned");
+                    const auto receipt=Json::parse(returned->json);
+                    const auto saved=store.agent_worker_read_claim(id,receipt.at("attempt_id").get<std::string>(),call_id).get();
+                    const auto message=Json::parse(history[index].json);
+                    check((!success||saved.dispatched)&&saved.success==success&&message.at("tool_call_id")==call_id&&message.at("content")==saved.actual_output_json,
+                          "Canonical history must retain the exact native read result and receipt");
+                    check(receipt.at("output_binding")==saved.output_binding,"Native receipt binding must match its durable event");
+                    return Json::parse(saved.actual_output_json);
+                };
+                const auto failed=check_read("coding-attached-miss",2,false);
+                const auto recovered=check_read("coding-primary-recovery",4,true);
+                check(failed.size()==1&&failed.at("error").at("code")=="file_error","The original attached error must remain verbatim without projected feedback");
+                check(recovered.at("content")=="Primary-only recovery bytes\n"&&recovered.at("folder_id")==WorkspaceTools(directory.string()).identity(),
+                      "An explicit follow-up with no folder selector must read from the captured primary folder");
+                check(std::count_if(events.begin(),events.end(),[](const auto& event){
+                    return event.kind=="agent.repository_scope"&&Json::parse(event.json).value("attached_folder_feedback",false);
+                })==1,"Only the model window following the failed attached read must report scoped feedback");
+            }
         }
         if(attached)check(!std::filesystem::exists(directory/"created.txt")&&bytes(directory/"input.txt")=="Primary decoy bytes\n","Attached coding must not touch the primary decoy");
         if(fault)fault->execute("DROP TRIGGER fixture_coding_result_abort");

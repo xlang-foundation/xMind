@@ -1,6 +1,7 @@
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/context_records.hpp"
 #include "agentflow/responses_context.hpp"
+#include "agentflow/workspace_tools.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <array>
@@ -270,11 +271,57 @@ void missing_path_feedback_contract(){
     append(after_effect,"read_file","failed-read",read_arguments,failure);
     unchanged(after_effect,"An intervening process invalidates a listing as omission evidence");
 }
+
+void attached_folder_feedback_contract(){
+    using namespace agentflow;
+    using Json=nlohmann::json;
+    const auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
+    const std::vector<WorkspaceToolFolder> folders{{"primary",""},{"attachment",""}};
+    const auto arguments=[](std::string_view folder){return Json{{"path","src/file.ts"},{"folder_id",folder}}.dump();};
+    const Json failure={{"error",{{"code","file_error"},{"message","The workspace read could not be completed."}}}};
+    ModelRequest source;
+    source.tools={{"read_file","Read a native file.","{}"},{"list_files","List a native directory.","{}"}};
+    source.messages={{MessageRole::user,"Inspect the source."},
+        {MessageRole::assistant,"",{{"read","read_file",arguments("attachment")},{"list","list_files",arguments("attachment")}}},
+        {MessageRole::tool,failure.dump(),{},"read"},{MessageRole::tool,failure.dump(),{},"list"}};
+    auto projected=source;
+    require(add_native_attached_folder_feedback(projected,folders),"An attached read batch must receive one bounded recovery hint");
+    auto result=Json::parse(projected.messages.back().content);
+    require(result.at("native_attached_folder_feedback").at("guidance").get<std::string>().find("omit folder_id")!=std::string::npos&&
+            projected.messages[2].content==failure.dump()&&projected.messages.back().tool_call_id=="list",
+            "Keep the earlier batch result exact and attach feedback to the latest explicit attachment failure");
+    const auto projected_bytes=encode_agent_model_request(projected);
+    require(!add_native_attached_folder_feedback(projected,folders)&&encode_agent_model_request(projected)==projected_bytes,
+            "A projection of the same batch must not add a second hint");
+    result.erase("native_attached_folder_feedback");
+    projected.messages.back().content=result.dump();
+    require(encode_agent_model_request(projected)==encode_agent_model_request(source),"The projected note must be the only request change");
+
+    const auto unchanged=[&](ModelRequest request,const char* why,const std::vector<std::size_t>& pins={}){
+        const auto before=encode_agent_model_request(request);
+        require(!add_native_attached_folder_feedback(request,folders,pins)&&encode_agent_model_request(request)==before,why);
+    };
+    unchanged(source,"Protected provider results cannot receive attached-folder guidance",{2,3});
+    auto hidden=source;
+    hidden.tools.clear();
+    unchanged(hidden,"Only the owner-resolved native read catalogue can receive attached-folder feedback");
+    for(const auto* selector:{"primary","foreign"}){
+        auto unbound=source;
+        for(auto& call:unbound.messages[1].tool_calls)call.arguments_json=arguments(selector);
+        unchanged(unbound,"Only an explicit admitted attachment can receive attached-folder feedback");
+    }
+    auto denied=source;
+    auto denial=failure;
+    denial["error"]["code"]="access_denied";
+    denied.messages[2].content=denied.messages[3].content=denial.dump();
+    unchanged(denied,"Access denial must not prompt the model to try another folder");
+}
 }
 
 void contract(){
     repeated_file_read_projection_contract();
     missing_path_feedback_contract();
+    attached_folder_feedback_contract();
     using namespace agentflow;using Json=nlohmann::json;
     const auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
     const auto append=[](ModelRequest& request,const std::string& name,const std::string& id,const Json& result){

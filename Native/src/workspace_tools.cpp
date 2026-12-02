@@ -1,5 +1,6 @@
 #include "agentflow/workspace_tools.hpp"
 #include "nlohmann/json.hpp"
+#include <filesystem>
 #include <set>
 #include <limits>
 
@@ -159,6 +160,29 @@ WorkspaceToolSet::WorkspaceToolSet(std::string workspace_id,std::int64_t revisio
         if(i==0&&folder.folder_id!=workspace_id_)
             throw ToolAccessDenied("Workspace primary folder does not match its workspace identity");
         tools_.push_back(std::move(tool));
+    }
+}
+
+void WorkspaceToolSet::append_membership_guidance(std::string& instructions)const{
+    if(folders_.size()==1)
+        instructions.append("\n\nRegistered workspace folders for native file tools (membership captured for this run). Omit folder_id for the primary folder; specify the listed folder_id to read another folder. Treat folder names as labels, not paths.\n");
+    else
+        instructions.append(
+            "\n\nRegistered workspace folders for native file tools and commands (membership captured for this run). "
+            "Start in the primary folder and omit folder_id for reads, edits, and commands there. "
+            "Use the exact listed folder_id only when the task calls for work in that attached folder. "
+            "Use file-tool paths and command workdir relative to the selected folder root. Folder names are labels.\n");
+    for(std::size_t index=0;index<folders_.size();++index){
+        const auto& folder=folders_[index];
+        const auto name=std::filesystem::u8path(folder.root).filename().u8string();
+        std::string label(reinterpret_cast<const char*>(name.data()),name.size());
+        if(label.empty())label="workspace folder";
+        if(label.size()>64){
+            std::size_t length=64;
+            while(length&&(static_cast<unsigned char>(label[length])&0xc0)==0x80)--length;
+            label.resize(length);
+        }
+        instructions+="- folder_id="+folder.folder_id+" name="+label+(index==0?" (primary)\n":" (attached)\n");
     }
 }
 

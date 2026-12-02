@@ -1,0 +1,204 @@
+{
+  "date": "2026-12-01",
+  "parent": "dc7adad55a8be62a719c0c1e960a6dc763f31ab5",
+  "scope": "Shared native guidance for primary workspace routing and model-only attachment read-error recovery",
+  "motivation": {
+    "receipt": "doc/evidence/cantorserve-live-vue-missing-path-pair-20261201.json",
+    "liveModel": "qwen3.5-2b-code-32k",
+    "toolCallsExplicitlySelectingWrongAttachedFolder": 29,
+    "approvedOperations": 0
+  },
+  "sourceSha256": {
+    "Native/CMakeLists.txt": "2025ea6a8531dcfa536ef4a4cbe54b46c0e2d5ec08f42574e74bce5e1b9ab38e",
+    "Native/include/agentflow/agent_model_values.hpp": "2b8916a06df8d3ef513f5bf632dc7607093ded39ae6dfb0b1e1d4e54e638641a",
+    "Native/include/agentflow/workspace_tools.hpp": "09f76ac897b25d3831b2ff105a45bc6473664b250dbcb2659fc459b69133d932",
+    "Native/src/agent_model_values.cpp": "a723c3103185062c01e0a32804878ec95f814ffb159eafc2626cd033e46c66d0",
+    "Native/src/agent_runner.cpp": "d1fa5732c23570e7e21e33a273e09afbd25ccc243cd81a8b0e32815639855da3",
+    "Native/src/agent_worker_read_context.cpp": "68ab48e8fe3474d5a4b71f5a94d2dd8348dda7f888d94e31719f964b8aea7623",
+    "Native/src/agent_worker_read_executor.cpp": "5a56edd947746d775b8859bb8473b832684528d9d4cb68e261a87d1f5106a45d",
+    "Native/src/workspace_tools.cpp": "738920273351cf90bb7504f31321aeeeebb1c3d71e247bbae30d84870ba86cc4",
+    "Native/tests/agent_worker_coding_fixture.hpp": "6ade53b4c32733c3bbea7079d38f2badccd0eec9c33178c81067f52a3fef67a1",
+    "Native/tests/agent_worker_model_rpc_contract.cpp": "2838a8fed2f9cbe7c0658ae84ad6581eabf30ce6c0078efdb4e39f8172c9a4e0",
+    "Native/tests/agent_worker_model_rpc_peer.mjs": "889a7cdc46d9157668ad4ebacb587ddcf3e18e394de3dc4a2bf7b0f21247576d",
+    "Native/tests/model_listing_history_fixture.cpp": "19892465bc5664810443458adab0363d1bc9e81499450979274fa433feb181e1"
+  },
+  "behavior": {
+    "sharedGuidanceOwners": [
+      "thread",
+      "process-code"
+    ],
+    "primaryDefault": "Omit folder_id for primary reads, edits and commands.",
+    "intentionalAttachment": "Use the exact admitted attachment ID when the task calls for that folder.",
+    "projection": "Add at most one bounded hint to the latest native read/list tool group when a generic file error came from an explicit admitted attached folder.",
+    "maxExtraEscapedBytes": 256,
+    "autoReads": 0,
+    "storedErrorExact": true,
+    "dispatchAndPermissionChanges": false
+  },
+  "previousBuild": {
+    "binarySha256": "1f55efaae2dacb0b15c37dd3d061372f1998436059a96d4193dcb43e2314df03",
+    "fixtureSha256": "d665958e2d3d50927c82cca88a91c66b8937d4781d59d6113c3e072a1d16e0bf",
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T00:16:38.7062599Z"
+    },
+    "outcome": "Controlled coding_attached REST case reached the real native worker and the previous system wording failed the new assertion.",
+    "inputs": {
+      "unchanged": true,
+      "filesBefore": 36931,
+      "filesAfter": 36931,
+      "differences": []
+    },
+    "raw": {
+      "path": ".agentflow/cantor-primary-workspace-red-verified-1796170538933-red-rest.log",
+      "sha256": "36b06a711eeb95eb83bd93be9b6ba5fcc190caf3e2ab5b81a298cf79d25685df"
+    },
+    "initialRelayPreflight": {
+      "reason": "The existing wrapper did not yet allowlist the exact model RPC fixture image. It was pinned explicitly for the verified retry.",
+      "raw": {
+        "path": ".agentflow/cantor-primary-workspace-red-1796170493471-red-rest.log",
+        "sha256": "64788775e533f5bb4dbe18cf6c75ef37ab0abbf9ed7d98050937e250b90e10e0"
+      }
+    }
+  },
+  "candidate": {
+    "binarySha256": "577024083bc6768635c308dfc4587a17ce1297e7b1c6f945297ec1a8646375c7",
+    "fixtureSha256": "4d5ad09ec67aabc8ad44db34a5f4ef9799b0447bb8c6550bcd2e420a8565dc58",
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T00:31:56.9551624Z"
+    },
+    "sdkRevision": "9c55df9409d4219805746a8392519de9c4335b65",
+    "sourceAndBuildInputsExact": {
+      "unchanged": true,
+      "filesBefore": 36933,
+      "filesAfter": 36933,
+      "differences": []
+    },
+    "beforeAfterTestInputsExact": {
+      "unchanged": true,
+      "filesBefore": 36933,
+      "filesAfter": 36933,
+      "differences": []
+    },
+    "frozenSnapshotBefore": {
+      "path": ".agentflow/cantor-primary-workspace-green-1796170493471-before.json.gz",
+      "sha256": "a89d44784901384abd8119492d5e2552090f4a249b9deb7ae9eee7f561e7b1a5"
+    },
+    "frozenSnapshotAfter": {
+      "path": ".agentflow/cantor-primary-workspace-green-1796170493471-after.json.gz",
+      "sha256": "a89d44784901384abd8119492d5e2552090f4a249b9deb7ae9eee7f561e7b1a5"
+    },
+    "inventory": {
+      "registeredTests": [
+        "native_agent_worker_model_deadline_contract",
+        "native_agent_worker_model_rpc_contract",
+        "native_agent_worker_attached_scope_contract",
+        "native_agent_worker_coding_server_contract"
+      ],
+      "existingTestCommandsAndPropertiesExact": true,
+      "generatedChange": {
+        "path": ".agentflow/cantor-primary-workspace-green-1796170493471-generated-inventory-comparison.json",
+        "sha256": "af5a89def9104c2578f96f45455ac49949269817e01843d546240e505d570048"
+      }
+    },
+    "checks": {
+      "deadline": {
+        "status": "passed",
+        "log": {
+          "path": ".agentflow/cantor-primary-workspace-green-1796170493471-ctest.log",
+          "sha256": "205a82d6cdf375a69c4e964405e74aabbd36c5ad68692544ce7eebf2fb4a1ddd"
+        }
+      },
+      "modelValuesAndClock": {
+        "status": "passed",
+        "mode": "clock",
+        "log": {
+          "path": ".agentflow/cantor-primary-workspace-green-1796170493471-executor.log",
+          "sha256": "eef88d762f80727934c9f57cc82d8e85ad065dbab1720d6b6e231e46b05deeed"
+        }
+      },
+      "ordinaryCodingREST": {
+        "status": "passed",
+        "log": {
+          "path": ".agentflow/cantor-primary-workspace-green-1796170493471-green-rest.log",
+          "sha256": "aba26c09d4d1784dca84f051ec85ca6d7fafb96ef40b3cc9ec3e32423af8b2ef"
+        }
+      },
+      "focusedAttachmentREST": {
+        "status": "passed",
+        "model": "controlled REST peer",
+        "requests": 4,
+        "nativeToolCalls": 4,
+        "hintedRequests": 1,
+        "approvedAttachmentEffects": 1,
+        "primaryDecoyExact": true,
+        "rawReadClaimsAndHistoryExact": true,
+        "workerRetired": true,
+        "log": {
+          "path": ".agentflow/cantor-primary-workspace-green-1796170493471-attached-rest.log",
+          "sha256": "180b16b8c7e65f4fa212b3ed57667bdd0373f4e1de0d5d5197be8c4d3aba1a27"
+        }
+      }
+    },
+    "windowless": {
+      "build": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 192,
+        "parentConsoleAllocated": false,
+        "receipt": {
+          "path": ".agentflow/cantor-primary-workspace-green-1796170493471-build-processes.json",
+          "sha256": "d32aa68fc10da3dd6ef62d845e459e7af95d4932b76c7a1bc651beb259c645a3"
+        }
+      },
+      "nativeDeadline": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 8,
+        "parentConsoleAllocated": false,
+        "receipt": {
+          "path": ".agentflow/cantor-primary-workspace-green-1796170493471-ctest-processes.json",
+          "sha256": "55c2d715e343d31540ff6064c2e5cdc48a8a82488796a557a51f5f0170bf10fa"
+        }
+      },
+      "nativeValuesAndClock": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 3,
+        "parentConsoleAllocated": false,
+        "receipt": {
+          "path": ".agentflow/cantor-primary-workspace-green-1796170493471-executor-processes.json",
+          "sha256": "53b7f6d685c612f682671e1ee2385145932edae1030821853fa2297590eabcba"
+        }
+      },
+      "ordinaryREST": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 45,
+        "parentConsoleAllocated": false,
+        "receipt": {
+          "path": ".agentflow/cantor-primary-workspace-green-1796170493471-green-rest-processes.json",
+          "sha256": "abefbe0515fbd3e296fc3c848992307bac603be15ee2f28f319c757f98223706"
+        }
+      },
+      "attachedREST": {
+        "exit": 0,
+        "visibleOwnedWindowPids": [],
+        "descendants": 8,
+        "parentConsoleAllocated": false,
+        "receipt": {
+          "path": ".agentflow/cantor-primary-workspace-green-1796170493471-attached-rest-processes.json",
+          "sha256": "63dc6e42079b034b151292ef2478fdca6660d13c6dc21e7fa1fbf00532935652"
+        }
+      }
+    }
+  },
+  "qualification": {
+    "fullNativeSuite": false,
+    "realProviderBenchmarkInThisReceipt": false,
+    "existingRequestOrProcessTimeoutChanges": false
+  }
+}

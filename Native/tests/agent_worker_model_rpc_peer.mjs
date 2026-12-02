@@ -9,7 +9,9 @@ import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const peerRoot=mkdtempSync(join(tmpdir(),'xmind-worker-mcp-'));let peerCalls=0,a2aCalls=0,refreshCalls=0,refreshSubscriptions=0,refreshClosed=0,catalogueChanged=false;const refreshListeners=new Set();
-const [executable,modules,stdlib]=process.argv.slice(2);
+const [executable,modules,stdlib,...options]=process.argv.slice(2);
+const attachedOnly=options.length===1&&options[0]==='--attached-only';
+assert(!options.length||attachedOnly,'The only supported fixture option is --attached-only');
 // Preserve the first intermittent native fault, including ordinary CTest runs.
 // An explicit diagnostic directory still takes precedence; exits/budgets stay unchanged.
 const dumpDirectory=process.env.XMIND_WORKER_FIXTURE_DUMP_DIR||join(dirname(executable),'..','Testing','Temporary','worker-crash-dumps');
@@ -17,6 +19,7 @@ mkdirSync(dumpDirectory,{recursive:true});
 
 const parentCancelling=new Set();
 const expected={parent_delegation_counted:6,parent_delegation_counted_count:6,parent_delegation_unrecorded:5,parent_delegation_child_failure:5,parent_delegation_cancel:3,parent_delegation_denied:2,parent_delegation_budget:1,parent_delegation:6,worker_context_compact_failure:2,worker_context_compact_failure_count:3,worker_context_compact_failure_compact:1,worker_context_compact_cancel:2,worker_context_compact_cancel_count:3,worker_context_compact_cancel_compact:1,coding_context_overflow:4,coding_context_overflow_count:5,coding_context_overflow_compact:1,coding_context_overflow_repeat:4,coding_context_overflow_repeat_count:5,coding_context_overflow_repeat_compact:1,worker_context_count_failure:0,worker_context_count_failure_count:1,worker_context_count_cancel:0,worker_context_count_cancel_count:1,worker_context_inference_failure:1,worker_context_inference_failure_count:1,worker_context_inference_cancel:1,worker_context_inference_cancel_count:1,coding_context:2,coding_context_count:2,coding_context_compact:3,coding_context_compact_count:4,coding_context_compact_compact:1,coding_skills:5,coding_skills_denied:3,coding_skills_rollback:2,coding_skills_manual:1,coding_callable:2,coding_callable_array:2,coding_callable_denied:2,coding_callable_policy:2,coding_callable_cancel:1,coding_callable_unrecorded:1,coding_callable_alias:2,coding_callable_worker:2,coding_callable_default:2,coding_language:2,coding_language_denied:2,coding_language_attached:2,coding_remote_factory_refresh:3,coding_remote_refresh:3,coding_a2a_factory:2,coding_remote_factory:2,coding_remote:2,coding_async_unrecorded:2,coding_async:3,coding_service:5,coding_command:2,process_create:1,process_denied:1,process_cancel:1,process_delivery:1,process_unrecorded:1,coding_create:2,coding_denied:2,coding_cancel:1,coding_unrecorded:1,coding_attached:2,file_create:1,file_denied:1,file_cancel:1,file_delivery:1,file_unrecorded:1,product_factory_thread:1,product_factory_profile:4,product_factory_attached:2,product_factory_read:2,product_factory_denied:2,product_factory:1,product_service:1,product_supervised_cancel:1,product_supervised:1,product_no_tools:1,normal:1,cancel:1,crash:1,delivery:1,overflow:1,other_error:1,completion:1,completion_delivery:1,completion_rollback:1,completion_hold:1,runner:1,runner_error:1,runner_cancel:1,read:2,read_delivery:1,read_denied:1,read_cancel:1,read_turn_delivery:1,read_turn_rollback:1,read_context:3,runner_read:3,runner_read_cancel:2,native_runner_read:3,native_runner_read_cancel:2,product_read:3,product_read_cancel:2,product_read_error:1,product_profile_read:3,product_profile_read_cancel:2};
+if(attachedOnly)expected.coding_attached=4;
 const counts=Object.fromEntries(Object.keys(expected).map(mode=>[mode,0]));
 let failure;const aborted=new Set();
 const capturedToolCatalogues=new Map();
@@ -268,13 +271,16 @@ const server=createServer((request,response)=>{
    response.writeHead(200,{'content-type':'text/event-stream'});chunk(response,mode,phase===1?{role:'assistant',tool_calls:tools.map(([id,name,args],index)=>({index,id,type:'function',function:{name,arguments:JSON.stringify(args)}}))}:{role:'assistant',content:'Production command complete.'},phase===1?'tool_calls':'stop',usage);response.end('data: [DONE]\n\n');return;
   }
   if(mode.startsWith('coding_')){
-   const phase=counts[mode];assert.equal(body.messages.length,phase===1?2:5);assert.equal(body.messages[0].role,'system');assert.match(body.messages[0].content,/CODING_ROOT_GUIDANCE/);assert.match(body.messages[0].content,/Native coding worker selected instructions/);assert.equal(body.max_completion_tokens,64);
+    const phase=counts[mode],attached=mode==='coding_attached',recovering=attached&&attachedOnly;
+    const finalPhase=recovering?4:2;
+    assert.equal(body.messages.length,recovering?[2,4,6,9][phase-1]:phase===1?2:5);
+    assert.equal(body.messages[0].role,'system');assert.match(body.messages[0].content,/CODING_ROOT_GUIDANCE/);assert.match(body.messages[0].content,/Native coding worker selected instructions/);assert.equal(body.max_completion_tokens,64);
    assert.deepEqual(processFeedbackCallIds(body.messages),[]);
    const marker=body.messages[1].content.match(/CODING_MARKER_\d+$/)?.[0];assert.ok(marker);
    const functions=Object.fromEntries(body.tools.map(tool=>[tool.function.name,tool.function]));
    assert.deepEqual(Object.keys(functions).sort(),['apply_patch','create_file','read_file']);
    sameToolCatalogue(mode,body.tools);
-   const attached=mode==='coding_attached',patch=functions.apply_patch;
+    const patch=functions.apply_patch;
    const scoped=keys=>attached?[...keys,'folder_id'].sort():keys.sort();
    assert.deepEqual(Object.keys(functions.read_file.parameters.properties).sort(),scoped(['path','offset','limit']));
    assert.deepEqual(functions.read_file.parameters.required,['path']);
@@ -283,8 +289,11 @@ const server=createServer((request,response)=>{
    for(const tool of Object.values(functions))assert.equal(tool.parameters.additionalProperties,false);
    const system=body.messages[0].content;
    const folder=attached?system.match(/- folder_id=(\S+) name=.* \(attached\)/)?.[1]:undefined;
+    const primary=attached?system.match(/- folder_id=(\S+) name=.* \(primary\)/)?.[1]:undefined;
    if(attached){
-    assert.ok(folder);
+     assert.ok(primary&&folder&&primary!==folder,'The wire roster must retain both admitted folder IDs');
+     assert.match(system,/Start in the primary folder and omit folder_id for reads, edits, and commands there\./);
+     assert.match(system,/Use the exact listed folder_id only when the task calls for work in that attached folder\./);
     assert.equal(patch.parameters.properties.folder_id.type,'string');
     assert.deepEqual(patch.parameters.properties.patches.items.required,['folder_id','patch_text']);
    }else{
@@ -297,18 +306,44 @@ const server=createServer((request,response)=>{
     assert.match(system,/Use "\." to select the root for directory operations\./);
     assert.doesNotMatch(system,/Registered workspace folders for native file tools|The patches array is for different registered folders|^- folder_id=/m);
    }
-   if(phase===2){
-    assert.equal(body.messages[3].tool_call_id,'coding-read');
-    const readResult=JSON.parse(body.messages[3].content);
+    const results=body.messages.filter(message=>message.role==='tool');
+    const missingPath='primary-only.txt';
+    if(recovering){
+     const readIds=['coding-attached-miss','coding-primary-recovery','coding-read','coding-file'];
+     assert.deepEqual(results.map(message=>message.tool_call_id),readIds.slice(0,[0,1,2,4][phase-1]));
+     const original={error:{code:'file_error',message:'The workspace read could not be completed. Check that the requested path exists and has the expected type and supported contents.'}};
+     if(phase===2){
+      const {native_attached_folder_feedback:feedback,...originalError}=JSON.parse(results[0].content);
+      assert.deepEqual(originalError,original);
+      assert.match(feedback?.guidance??'',/\bomit folder_id\b/i);
+      assert.match(feedback.guidance,/\bprimary workspace\b/i);
+     }
+     if(phase>=3){
+      assert.equal(results[0].content,JSON.stringify(original),'Later requests must preserve the raw attached read error');
+      assert.deepEqual(JSON.parse(results[1].content),{path:missingPath,content:'Primary-only recovery bytes\n',
+       workspace_id:primary,folder_id:primary,workspace_revision:17});
+     }
+    }
+    if(phase===finalPhase){
+     const [readMessage,writeMessage]=results.slice(-2);
+     assert.equal(readMessage.tool_call_id,'coding-read');
+     const readResult=JSON.parse(readMessage.content);
     assert.equal(readResult.content,marker+'\n');assert.equal(readResult.path,'input.txt');
     assert.match(readResult.workspace_id,/^windows-local-file-v1:/);
+     if(attached)assert.equal(readResult.workspace_id,primary);
     assert.equal(readResult.folder_id,attached?folder:readResult.workspace_id);
     assert.equal(readResult.workspace_revision,attached?17:1);
-    assert.equal(body.messages[4].tool_call_id,'coding-file');const result=JSON.parse(body.messages[4].content);
+     assert.equal(writeMessage.tool_call_id,'coding-file');const result=JSON.parse(writeMessage.content);
     if(mode==='coding_denied')assert.equal(result.error.code,'agent_permission_denied');else assert.ok(result.operation_id||result.state||result.path);
    }
    const read={path:'input.txt',...(folder?{folder_id:folder}:{})},write={path:'created.txt',content:marker+'\n',...(folder?{folder_id:folder}:{})};
-   response.writeHead(200,{'content-type':'text/event-stream'});chunk(response,mode,phase===1?{role:'assistant',tool_calls:[{index:0,id:'coding-read',type:'function',function:{name:'read_file',arguments:JSON.stringify(read)}},{index:1,id:'coding-file',type:'function',function:{name:'create_file',arguments:JSON.stringify(write)}}]}:{role:'assistant',content:'Coding worker complete.'},phase===1?'tool_calls':'stop',usage);response.end('data: [DONE]\n\n');return;
+    let calls=[['coding-read','read_file',read],['coding-file','create_file',write]];
+    if(recovering&&phase===1)calls=[['coding-attached-miss','read_file',{path:missingPath,folder_id:folder}]];
+    if(recovering&&phase===2)calls=[['coding-primary-recovery','read_file',{path:missingPath}]];
+    response.writeHead(200,{'content-type':'text/event-stream'});
+    if(phase===finalPhase)chunk(response,mode,{role:'assistant',content:'Coding worker complete.'},'stop',usage);
+    else chunk(response,mode,{role:'assistant',tool_calls:calls.map(([id,name,args],index)=>({index,id,type:'function',function:{name,arguments:JSON.stringify(args)}}))},'tool_calls',usage);
+    response.end('data: [DONE]\n\n');return;
   }
   if(mode.startsWith('process_')){
    assert.equal(body.messages.length,1);assert.equal(body.messages[0].role,'user');assert.ok(body.messages[0].content.startsWith('Native child process RPC '+mode+'. '));const marker=body.messages[0].content.match(/PROCESS_RPC_MARKER_\d+$/);assert.ok(marker);
@@ -374,13 +409,23 @@ const server=createServer((request,response)=>{
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 try{
  const result={stdout:""};
- for(const phase of ["transport","production"]){
+  for(const phase of attachedOnly?["attached"]:["transport","production"]){
   const pending=promisify(execFile)(executable,[modules,stdlib,`http://127.0.0.1:${server.address().port}`,phase],{env:{...process.env,XMIND_WORKER_FIXTURE_DUMP_DIR:dumpDirectory,XMIND_WORKER_LSP_NODE:process.execPath,XMIND_WORKER_LSP_PEER:fileURLToPath(new URL("./language_server_diagnostics_peer.mjs",import.meta.url))},windowsHide:true,timeout:60000,maxBuffer:2*1024*1024});
   const part=await retainFixtureTiming(pending,{phase,directory:process.env.XMIND_WORKER_FIXTURE_TIMING_DIR}).catch(error=>{if(error.stdout)process.stdout.write(error.stdout);if(error.stderr)process.stderr.write(error.stderr);if(failure)throw failure;throw error;});
   result.stdout+=part.stdout;
  }
- if(failure)throw failure;assert.deepEqual(counts,expected);assert.ok(aborted.has('parent-child-left')&&aborted.has('parent-child-right'));assert.ok(aborted.has("worker_context_count_cancel")&&aborted.has("worker_context_inference_cancel")&&aborted.has("worker_context_compact_cancel"));assert.ok(aborted.has('cancel')&&aborted.has('crash')&&aborted.has('runner_cancel')&&aborted.has('product_supervised_cancel')&&aborted.has('product_factory_profile_cancel'));
+  if(failure)throw failure;
+  if(attachedOnly){
+   assert.deepEqual(Object.entries(counts).filter(([,count])=>count),[['coding_attached',4]]);
+   process.stdout.write(result.stdout);
+   console.log('Attached coding recovery used four requests, retained raw failure history, and explicitly selected both workspace folders.');
+  }else{
+  assert.deepEqual(counts,expected);assert.ok(aborted.has('parent-child-left')&&aborted.has('parent-child-right'));assert.ok(aborted.has("worker_context_count_cancel")&&aborted.has("worker_context_inference_cancel")&&aborted.has("worker_context_compact_cancel"));assert.ok(aborted.has('cancel')&&aborted.has('crash')&&aborted.has('runner_cancel')&&aborted.has('product_supervised_cancel')&&aborted.has('product_factory_profile_cancel'));
  process.stdout.write(result.stdout);process.stdout.write('Independent peer observed exactly two hundred nineteen requests: six counted parent/child inference requests and six token counts, five unrecorded-parent-result requests, five mixed-outcome parent/child requests, three cancelled parent/child requests, three rejected-delegation parent requests, six parent/child IPC orchestration requests, four completed read windows, six counts and two failed/cancelled compactions, two single-rebuild context cases with eight inference attempts, ten counts and two compactions, four failed/cancelled token counts and two failed/cancelled inference requests, five counted context inference windows plus six native token counts and one compaction, eleven actual skill worker windows, sixteen actual callable worker windows, six actual worker language windows, three HTTP subscription refresh windows, three changed-catalogue windows, two configured A2A factory windows, two configured HTTP MCP factory windows and two production remote coding windows, two failed join-receipt windows, three asynchronous join windows, five cross-root production service windows, two unified xmind coding command windows, five actual child process RPC windows, eight production coding-worker windows, five actual child file RPC windows, eleven production factory windows and one explicit thread window, one AgentService-owned supervised window, one production-supervised streaming cancellation window, one production-supervised completion window, one actual product no-tools window, five profiled worker windows, one held completed child, six product entry windows, five native worker assembly windows, two read AgentRunner approval-cancellation windows, one actual AgentRunner cancellation and one provider failure, three actual read AgentRunner windows, three direct context windows, read twice for canonical continuation, every other captured mode once; no changed/rejected/revoked request reached HTTP.\n');
-}finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+  }
+ }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 
-assert.equal(peerCalls,1);assert.equal(readFileSync(join(peerRoot,'actual.txt'),'utf8'),'actual production remote effect');assert.equal(a2aCalls,1);assert.equal(readFileSync(join(peerRoot,'a2a-actual.txt'),'utf8'),'actual production remote effect');assert.equal(refreshCalls,1);assert.equal(refreshSubscriptions,2);assert.equal(refreshClosed,2);assert.equal(readFileSync(join(peerRoot,'refresh-actual.txt'),'utf8'),'actual production remote effect');rmSync(peerRoot,{recursive:true});
+ if(!attachedOnly){
+  assert.equal(peerCalls,1);assert.equal(readFileSync(join(peerRoot,'actual.txt'),'utf8'),'actual production remote effect');assert.equal(a2aCalls,1);assert.equal(readFileSync(join(peerRoot,'a2a-actual.txt'),'utf8'),'actual production remote effect');assert.equal(refreshCalls,1);assert.equal(refreshSubscriptions,2);assert.equal(refreshClosed,2);assert.equal(readFileSync(join(peerRoot,'refresh-actual.txt'),'utf8'),'actual production remote effect');
+ }
+ rmSync(peerRoot,{recursive:true});

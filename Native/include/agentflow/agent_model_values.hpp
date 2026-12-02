@@ -3,6 +3,7 @@
 #include <string_view>
 namespace agentflow {
 struct Message;
+struct WorkspaceToolFolder;
 // One shared history projection for the native loop and backend-owned windows.
 ModelMessage model_message_from_history(const Message&);
 struct RepeatedFileReadProjection {
@@ -25,6 +26,9 @@ RecoveredLiteralEditProjection reference_recovered_literal_edits(ModelRequest&,c
 // Called only for backend-owned native read_file and list_files results.
 bool add_native_missing_path_feedback(ModelRequest&,std::string_view workspace_id,std::int64_t workspace_revision,
                                       const std::vector<std::size_t>& protected_indices={});
+// The owner supplies the admitted folder roster, with the primary folder first.
+bool add_native_attached_folder_feedback(ModelRequest&,const std::vector<WorkspaceToolFolder>&,
+                                         const std::vector<std::size_t>& protected_indices={});
 // Called only when the backend owns the native run_process binding.
 bool add_native_process_failure_feedback(ModelRequest&,const std::vector<std::size_t>& protected_indices={});
 std::string execution_budget_advisory(std::int64_t remaining_ms,std::size_t inspections);

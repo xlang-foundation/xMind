@@ -197,14 +197,10 @@ public:
         if(policy.single_primary_file_tools)
             policy.instructions+="\n\nThis run has one workspace folder. Use paths and working directories relative to its root. Use \".\" to select the root for directory operations.\n";
         else
-            policy.instructions+="\n\nRegistered workspace folders for native file tools (membership captured for this run). Omit folder_id for the primary folder; specify the listed folder_id to read another folder. Treat folder names as labels, not paths.\n";
+            members.append_membership_guidance(policy.instructions);
         for(std::size_t index=0;index<membership.folders.size();++index){const auto& folder=membership.folders[index];auto& files=members.folder_tools(index);
             contexts.push_back(std::make_unique<RepositoryInstructionContext>(files,files.repository_instructions(".",cancel)));
             folders.push_back({{"folder_id",folder.folder_id},{"root",folder.root}});
-            if(policy.single_primary_file_tools)continue;
-            auto name=std::filesystem::u8path(folder.root).filename().u8string();std::string label(reinterpret_cast<const char*>(name.data()),name.size());if(label.empty())label="workspace folder";
-            if(label.size()>64){std::size_t length=64;while(length&&(static_cast<unsigned char>(label[length])&0xc0)==0x80)--length;label.resize(length);}
-            policy.instructions+="- folder_id="+folder.folder_id+" name="+label+(index==0?" (primary)\n":" (attached)\n");
         }
         if(!settings_.instruction_policy.instructions.empty())policy.instruction_suffix="\n\nBackend-configured agent instructions (native permissions and execution evidence remain authoritative):\n"+settings_.instruction_policy.instructions;
         for(const auto& definition:members.definitions())if(std::any_of(selected_tools.begin(),selected_tools.end(),[&](const auto& selected){return selected.name==definition.name;}))policy.tools.push_back(definition);

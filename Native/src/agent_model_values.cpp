@@ -1,6 +1,7 @@
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/records.hpp"
 #include "agentflow/context_records.hpp"
+#include "agentflow/workspace_tools.hpp"
 #include "process_command_denial.hpp"
 #include "edit_literal_mismatch.hpp"
 #include "nlohmann/json.hpp"
@@ -598,6 +599,53 @@ bool add_native_missing_path_feedback(ModelRequest& request,std::string_view wor
         auto projected=failure.dump();
         if(encoded_text_bytes(projected)>encoded_text_bytes(messages.back().content)+256)return false;
         request.messages.back().content=std::move(projected);
+        return true;
+    }
+    return false;
+}
+bool add_native_attached_folder_feedback(ModelRequest& request,const std::vector<WorkspaceToolFolder>& folders,
+                                         const std::vector<std::size_t>& protected_indices){
+    if(request.canonical_window||folders.size()<2)return false;
+    const auto end=request.messages.size();
+    auto first=end;
+    while(first&&request.messages[first-1].role==MessageRole::tool)--first;
+    if(!first||first==end)return false;
+
+    const auto assistant_index=first-1;
+    const auto& assistant=request.messages[assistant_index];
+    const auto is_protected=[&](std::size_t index){
+        return std::find(protected_indices.begin(),protected_indices.end(),index)!=protected_indices.end();
+    };
+    if(assistant.role!=MessageRole::assistant||!assistant.refusal.empty()||!assistant.tool_call_id.empty()||
+       assistant.provider_items_json!="[]"||is_protected(assistant_index)||assistant.tool_calls.size()!=end-first||
+       std::none_of(request.messages.begin(),request.messages.begin()+assistant_index,[](const auto& message){return message.role==MessageRole::user;}))
+        return false;
+
+    for(auto index=end;index>first;){
+        auto& message=request.messages[--index];
+        if(is_protected(index)||message.tool_call_id.empty()||!message.refusal.empty()||
+           !message.tool_calls.empty()||message.provider_items_json!="[]")continue;
+        const auto call=std::find_if(assistant.tool_calls.begin(),assistant.tool_calls.end(),[&](const auto& candidate){
+            return candidate.id==message.tool_call_id;
+        });
+        // Only the owner-resolved native read catalogue can justify this note.
+        if(call==assistant.tool_calls.end()||(call->name!="read_file"&&call->name!="list_files")||
+           std::none_of(request.tools.begin(),request.tools.end(),[&](const auto& tool){return tool.name==call->name;}))continue;
+        const auto arguments=Json::parse(call->arguments_json,nullptr,false);
+        if(!arguments.is_object()||!arguments.contains("folder_id")||!arguments["folder_id"].is_string())continue;
+        const auto& folder_id=arguments["folder_id"].get_ref<const std::string&>();
+        if(std::none_of(folders.begin()+1,folders.end(),[&](const auto& folder){return folder.folder_id==folder_id;}))continue;
+        auto result=Json::parse(message.content,nullptr,false);
+        if(result.is_object()&&result.contains("native_attached_folder_feedback"))return false;
+        if(!result.is_object()||result.size()!=1||!result.contains("error"))continue;
+        const auto& error=result["error"];
+        if(!error.is_object()||error.size()!=2||!error.contains("code")||error["code"]!="file_error"||
+           !error.contains("message")||!error["message"].is_string())continue;
+        result["native_attached_folder_feedback"]={{"guidance",
+            "This call used an attached folder. For work in the primary workspace, omit folder_id on the next call. For work in the attachment, verify the path there."}};
+        auto projected=result.dump();
+        if(encoded_text_bytes(projected)>encoded_text_bytes(message.content)+256)continue;
+        message.content=std::move(projected);
         return true;
     }
     return false;
