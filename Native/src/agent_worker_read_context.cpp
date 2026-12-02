@@ -161,6 +161,8 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
     if(candidate.repeated_reads.feedback_observations)scope["file_read_feedback_observations"]=candidate.repeated_reads.feedback_observations;
     if(candidate.repeated_reads.earlier_pages_bounded)scope["earlier_read_pages_bounded"]=candidate.repeated_reads.earlier_pages_bounded;
     if(candidate.repeated_reads.empty_read_references)scope["empty_read_references"]=candidate.repeated_reads.empty_read_references;
+    if(candidate.repeated_reads.continued_read_pairs_omitted)
+        scope["continued_read_pairs_omitted"]=candidate.repeated_reads.continued_read_pairs_omitted;
     if(candidate.repeated_reads.omitted_directory_listings)
         scope["repeated_directory_listings_omitted"]=candidate.repeated_reads.omitted_directory_listings;
     if(candidate.recovered_literal_edits)scope["recovered_literal_edit_failures"]={

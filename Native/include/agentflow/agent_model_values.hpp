@@ -14,6 +14,7 @@ struct RepeatedFileReadProjection {
     std::size_t omitted_directory_listings=0;
     std::size_t earlier_pages_bounded=0;
     std::size_t empty_read_references=0;
+    std::size_t continued_read_pairs_omitted=0;
     bool paging_progress_ready=false;
 };
 struct NativeModelReadPage {

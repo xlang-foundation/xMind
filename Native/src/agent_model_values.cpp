@@ -28,10 +28,10 @@ bool reference_history_groups(ModelRequest& request,const std::vector<bool>& omi
                               const std::string& note,std::vector<std::size_t>* protected_indices){
     const auto original_size=request.messages.size();
     std::size_t insertion=0;while(insertion<original_size&&(request.messages[insertion].role==MessageRole::system||request.messages[insertion].role==MessageRole::developer))++insertion;
-    const bool append_note=original_size&&request.messages.front().role==MessageRole::system&&request.messages.front().content.size()+note.size()+2<=65536&&(!protected_indices||std::find(protected_indices->begin(),protected_indices->end(),0)==protected_indices->end());
+    const bool append_note=!note.empty()&&original_size&&request.messages.front().role==MessageRole::system&&request.messages.front().content.size()+note.size()+2<=65536&&(!protected_indices||std::find(protected_indices->begin(),protected_indices->end(),0)==protected_indices->end());
     std::vector<ModelMessage> projected;std::vector<std::size_t> remap(original_size,original_size);
     for(std::size_t index=0;index<original_size;++index){
-        if(!append_note&&index==insertion)projected.push_back({MessageRole::system,note});
+        if(!note.empty()&&!append_note&&index==insertion)projected.push_back({MessageRole::system,note});
         if(!omitted[index]){remap[index]=projected.size();projected.push_back(request.messages[index]);if(append_note&&index==0)projected.back().content+="\n\n"+note;}
     }
     std::vector<std::size_t> retained_indices;
@@ -515,11 +515,23 @@ EarlierReadProjection compact_earlier_native_read(ModelMessage& message,const Re
     return kind;
 }
 
-std::vector<std::pair<std::size_t,std::string>> continued_read_references(const ModelRequest& request,
+struct ContinuedReadReference {
+    std::size_t source, successor;
+    const NativeModelReadPage* page;
+};
+
+Json continued_read_reference(const NativeModelReadPage& page){
+    Json reference={{"model_read_page_reference",true},{"path",page.path},{"folder_id",page.folder_id},
+        {"first_line",page.offset},{"last_line",page.next_offset-1},{"continued_at",page.next_offset}};
+    if(!page.truncated_lines.empty())reference["truncated_lines"]=page.truncated_lines;
+    return reference;
+}
+
+std::vector<ContinuedReadReference> continued_read_references(const ModelRequest& request,
         const std::vector<ReadObservation>& reads,const std::vector<ActiveInspection>& active,
         const std::vector<NativeModelReadContinuation>& continuations,const ReadCallCounts& counts,
         bool* paging_progress_ready){
-    std::vector<std::pair<std::size_t,std::string>> references;
+    std::vector<ContinuedReadReference> references;
     const auto find_read=[&](const std::string& call_id,const std::string& binding){
         if(!has_unique_read_pair(counts,call_id))return reads.end();
         return std::find_if(reads.begin(),reads.end(),[&](const auto& read){
@@ -555,12 +567,65 @@ std::vector<std::pair<std::size_t,std::string>> continued_read_references(const 
                 break;
             }
         }
-        Json reference={{"model_read_page_reference",true},{"path",page.path},{"folder_id",page.folder_id},
-            {"first_line",page.offset},{"last_line",page.next_offset-1},{"continued_at",page.next_offset}};
-        if(!page.truncated_lines.empty())reference["truncated_lines"]=page.truncated_lines;
-        references.emplace_back(source->index,reference.dump());
+        references.push_back({source->index,successor->index,&page});
     }
     return references;
+}
+
+std::size_t collapse_continued_read_pairs(ModelRequest& request,std::vector<ContinuedReadReference>& references,
+        std::vector<std::size_t>* protected_indices){
+    if(references.size()<2)return 0;
+    std::sort(references.begin(),references.end(),[](const auto& left,const auto& right){
+        return left.source<right.source;
+    });
+    const auto standalone=[&](std::size_t index){
+        return index&&plain_tool_pair(request.messages[index-1],request.messages[index],"read_file");
+    };
+    const auto adjacent=[&](const auto& read){
+        return read.successor==read.source+2&&standalone(read.source)&&standalone(read.successor);
+    };
+    const auto joins=[&](const auto& left,const auto& right){
+        return left.successor==right.source&&left.page->next_offset==right.page->offset&&
+            left.page->path==right.page->path&&left.page->folder_id==right.page->folder_id;
+    };
+
+    std::vector<bool> omitted(request.messages.size(),false);
+    std::size_t pairs=0;
+    for(std::size_t first=0;first<references.size();){
+        auto end=first+1;
+        if(adjacent(references[first]))while(end<references.size()&&
+            joins(references[end-1],references[end])&&adjacent(references[end]))++end;
+        if(end-first>=2){
+            const auto& anchor=references[end-1];
+            auto summary=continued_read_reference(*anchor.page);
+            summary["earlier_consumed_first_line"]=references[first].page->offset;
+            std::vector<std::size_t> earlier_truncated_lines;
+            std::size_t previous_bytes=encoded_text_bytes(request.messages[anchor.source].content);
+            for(auto index=first;index+1<end;++index){
+                const auto& read=references[index];
+                const auto& lines=read.page->truncated_lines;
+                earlier_truncated_lines.insert(earlier_truncated_lines.end(),lines.begin(),lines.end());
+                previous_bytes+=encoded_text_bytes(request.messages[read.source].content);
+            }
+            if(!earlier_truncated_lines.empty())summary["earlier_consumed_truncated_lines"]=std::move(earlier_truncated_lines);
+            auto projected=summary.dump();
+            // The grouped result must be smaller even before counting the
+            // removed assistant and tool message envelopes.
+            if(encoded_text_bytes(projected)<previous_bytes){
+                for(auto index=first;index+1<end;++index){
+                    const auto source=references[index].source;
+                    omitted[source-1]=omitted[source]=true;
+                }
+                request.messages[anchor.source].content=std::move(projected);
+                pairs+=end-first-1;
+            }
+        }
+        first=end;
+    }
+    // All matched pairs have exact admitted bindings and lie inside the
+    // active user turn. Stored messages and the final page remain untouched.
+    if(pairs)reference_history_groups(request,omitted,{},protected_indices);
+    return pairs;
 }
 
 bool bound_parallel_small_reads(ModelRequest& request,const std::vector<ReadObservation>& reads,
@@ -909,7 +974,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     auto consumed=continuations&&!continuations->empty()?
         continued_read_references(request,reads,active,*continuations,tracked_calls,
             small_chat->check_paging_progress&&repeated_reads?&repeated_reads->paging_progress_ready:nullptr):
-        std::vector<std::pair<std::size_t,std::string>>{};
+        std::vector<ContinuedReadReference>{};
     const bool bounded_parallel=small_chat&&bound_parallel_small_reads(request,reads,active,*small_chat);
     changed|=bounded_parallel;
     std::size_t previous_remaining=8*1024,current_remaining=32*1024;
@@ -1058,8 +1123,9 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     }
     // Charge the ordinary history allowances first. Retiring a page must not
     // let unrelated earlier excerpts grow into the space it freed.
-    for(auto& [index,reference]:consumed){
-        auto& content=request.messages[index].content;
+    for(const auto& read:consumed){
+        auto reference=continued_read_reference(*read.page).dump();
+        auto& content=request.messages[read.source].content;
         if(encoded_text_bytes(reference)<encoded_text_bytes(content)){
             content=std::move(reference);
             changed=true;
@@ -1074,7 +1140,9 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             if(outcome==EarlierReadProjection::empty_reference)++repeated_reads->empty_read_references;
         }
     }
-    return changed;
+    const auto continued_pairs=collapse_continued_read_pairs(request,consumed,protected_indices);
+    if(repeated_reads)repeated_reads->continued_read_pairs_omitted=continued_pairs;
+    return changed||continued_pairs;
 }
 RecoveredLiteralEditProjection reference_recovered_literal_edits(ModelRequest& request,const std::string& recovery_read_call_id,
                                                                     std::vector<std::size_t>* protected_indices){

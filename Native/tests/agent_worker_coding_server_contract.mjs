@@ -180,6 +180,10 @@ const consumedPageCases=new Map([
 const pagingProgressMarker='You have followed multiple pages of one file.';
 const pagingProgressFinal='The requested consecutive pages have been inspected.';
 const pagingProgressSource=parallelSources[1];
+const pagingStarterPrompt='Read the short starter before the separate consecutive-page request.';
+const pagingStarterFinal='The complete starter was inspected.';
+const pagingStarterCall={id:'paging-progress-starter',name:'read_file',args:{path:parallelSources[0].path}};
+const pagingStarterCase={wire:[]};
 const pagingProgressCases=new Map([
  ['Inspect consecutive parts of the same source at its advertised page offsets.',{wire:[],calls:[],barrier:false}],
  ['Continue at the exact source cursors across a rejected edit call.',{wire:[],calls:[],barrier:true}]
@@ -423,8 +427,9 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const switchFollowup=compactUserPrompts.at(-1)===supersededSwitchFollowup;
   const supersededSwitchCase=supersededSwitchCases.get(switchFollowup?supersededSwitchMixedPrompt:compactUserPrompts.at(-1));
   const consumedPageCase=consumedPageCases.get(compactUserPrompts.at(-1));
+  const pagingStarter=compactUserPrompts.at(-1)===pagingStarterPrompt;
   const pagingProgressCase=pagingProgressCases.get(compactUserPrompts.at(-1));
-  assert.equal(body.model,parallelCase||supersededSwitchCase||consumedPageCase||pagingProgressCase?smallWindowModel:
+  assert.equal(body.model,parallelCase||supersededSwitchCase||consumedPageCase||pagingStarter||pagingProgressCase?smallWindowModel:
    (windowCase?.model??firstPageCase?.model??terminalCase?.model??'coding-server-fixture'));
   if(compactUserPrompts.at(-1)===followupLimitSeed){
    assert.deepEqual(compactUserPrompts,[followupLimitSeed]);
@@ -638,6 +643,24 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    }
    return;
   }
+  if(pagingStarter){
+   const {id,name,args}=pagingStarterCall;
+   const phase=pagingStarterCase.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=2);
+   const results=body.messages.filter(({role})=>role==='tool');
+   assert.deepEqual(results.map(({tool_call_id})=>tool_call_id),phase===1?[]:[id]);
+   if(phase===1){
+    send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+   }else{
+    const result=JSON.parse(results[0].content);
+    assert.equal(result.path,args.path);
+    assert.equal(result.content,pagingStarterCase.expectedContent);
+    assert(!Object.hasOwn(result,'model_read_page'));
+    pagingStarterCase.result=results[0];
+    send(response,'paging-starter-final',body.model,{role:'assistant',content:pagingStarterFinal},'stop');
+   }
+   return;
+  }
   if(pagingProgressCase){
    const {calls,barrier}=pagingProgressCase;
    const phase=pagingProgressCase.wire.push(createHash('sha256').update(wire).digest('hex'));
@@ -649,14 +672,25 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    assert.equal(body.messages[0].content.split(pagingProgressMarker).length-1,phase===4&&!barrier?1:0);
    assert(!body.messages.slice(1).some(message=>message.content?.includes(pagingProgressMarker)));
    const results=body.messages.filter(message=>message.role==='tool');
-   assert.deepEqual(results.map(message=>message.tool_call_id),calls.map(({id})=>id));
+   const resultByCall=new Map(results.map(result=>[result.tool_call_id,result]));
+   const collapse=!barrier&&phase>=4;
+   const visibleCalls=collapse?calls.slice(-2):calls;
+   const expectedCalls=barrier?visibleCalls:[pagingStarterCall,...visibleCalls];
+   assert.deepEqual(results.map(message=>message.tool_call_id),expectedCalls.map(({id})=>id),
+    'The paging chain retains only its newest consumed reference and live page after the second exact advance');
    assert.deepEqual(body.messages.flatMap(message=>message.tool_calls??[]).map(item=>[item.id,item.function.name,item.function.arguments]),
-    calls.map(({id,name,args})=>[id,name,JSON.stringify(args)]));
+    expectedCalls.map(({id,name,args})=>[id,name,JSON.stringify(args)]));
+   if(!barrier){
+    assert.equal(compactUserPrompts.length,2);
+    assert.equal(compactUserPrompts[0],pagingStarterPrompt);
+    assert.deepEqual(resultByCall.get(pagingStarterCall.id),pagingStarterCase.result);
+   }
    const {path,lines}=pagingProgressSource;
    const args={path};
-   if(results.length){
-    const lastRead=calls.findLastIndex(({name})=>name==='read_file');
-    const latest=JSON.parse(results[lastRead].content),expectedOffset=calls[lastRead].args.offset??1;
+   if(calls.length){
+    const liveRead=calls.findLast(({name})=>name==='read_file');
+    const liveResult=resultByCall.get(liveRead.id);
+    const latest=JSON.parse(liveResult.content),expectedOffset=liveRead.args.offset??1;
     assert.equal(latest.model_read_page,true);
     assert.equal(latest.path,path);
     assert.equal(latest.offset,expectedOffset);
@@ -665,16 +699,51 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
     assert.equal(latest.next_offset,expectedOffset+latest.lines_read);
     args.offset=latest.next_offset;
     args.limit=48;
-    if(barrier&&phase===3)pagingProgressCase.pageBeforeBarrier=results[lastRead].content;
+    if(!barrier&&phase===3){
+     const [first]=calls;
+     const firstAssistant=body.messages.find(message=>message.tool_calls?.some(call=>call.id===first.id));
+     const firstResult=resultByCall.get(first.id);
+     const firstReference=JSON.parse(firstResult.content);
+     assert.equal(firstReference.model_read_page_reference,true);
+     assert.equal(firstReference.path,path);
+     assert.equal(firstReference.first_line,1);
+     assert.equal(firstReference.last_line,latest.offset-1);
+     assert.equal(firstReference.continued_at,latest.offset);
+     assert.equal(typeof firstReference.folder_id,'string');
+     assert(firstReference.folder_id.length>0);
+     pagingProgressCase.firstPair=[firstAssistant,firstResult];
+     pagingProgressCase.firstReference=firstReference;
+    }
+    if(collapse){
+     const anchor=calls.at(-2),anchorResult=resultByCall.get(anchor.id);
+     const reference=JSON.parse(anchorResult.content),first=pagingProgressCase.firstReference;
+     assert.deepEqual(reference,{model_read_page_reference:true,path,folder_id:first.folder_id,
+      first_line:anchor.args.offset,last_line:latest.offset-1,continued_at:latest.offset,
+      earlier_consumed_first_line:first.first_line});
+     if(phase===4){
+      // Restore the old pair and remove the new range field, keeping the rest of the request exact.
+      const legacyBody=structuredClone(body);
+      const oldAnchor=legacyBody.messages.find(message=>message.tool_call_id===anchor.id);
+      const {earlier_consumed_first_line,...legacyReference}=reference;
+      oldAnchor.content=JSON.stringify(legacyReference);
+      const anchorIndex=legacyBody.messages.findIndex(message=>message.tool_calls?.some(call=>call.id===anchor.id));
+      assert(anchorIndex>=0);
+      legacyBody.messages.splice(anchorIndex,0,...pagingProgressCase.firstPair);
+      assert(Buffer.byteLength(JSON.stringify(legacyBody))>Buffer.byteLength(JSON.stringify(body)),
+       'The full REST request must shrink at the second verified cursor advance');
+     }
+    }
+    if(barrier&&phase===3)pagingProgressCase.pageBeforeBarrier=liveResult.content;
     if(barrier&&phase===4){
      assert.equal(results.at(-1).content,missingEditRaw);
-     assert.equal(results[lastRead].content,pagingProgressCase.pageBeforeBarrier);
+     assert.equal(liveResult.content,pagingProgressCase.pageBeforeBarrier);
     }
     if(barrier&&phase===5){
      for(const [previous,next] of [[0,1],[1,3]]){
       const reference=JSON.parse(results[previous].content);
       assert.equal(reference.model_read_page_reference,true,'Both exact cursor advances must still be linked');
       assert.equal(reference.continued_at,calls[next].args.offset);
+      assert(!Object.hasOwn(reference,'earlier_consumed_first_line'));
      }
     }
    }
@@ -2704,6 +2773,24 @@ try{
   for(const [prompt,{wire,calls,barrier}] of pagingProgressCases){
    const session=await managedClient.createSession(prompt);
    const permissions=await managedClient.sessionPermissions(session.id);
+   if(!barrier){
+    pagingStarterCase.expectedContent=await readFile(join(workspace,pagingStarterCall.args.path),'utf8');
+    const starterEvents=await completeReadOnlyRun(managedClient,session,pagingStarterPrompt,smallWindowModel);
+    assert.equal(pagingStarterCase.wire.length,2);
+    assert.deepEqual(starterEvents.filter(({kind})=>kind==='worker.model.dispatching').map(({data})=>data.request_binding),
+     pagingStarterCase.wire);
+    assert.deepEqual(starterEvents.filter(({kind})=>kind==='worker.read.returned').map(({data})=>
+     [data.call_id,data.success,data.output_binding]),[[pagingStarterCall.id,true,digest(pagingStarterCase.result.content)]]);
+   }
+   const prior=await managedClient.history(session.id);
+   if(!barrier){
+    assert.deepEqual(prior.map(({role})=>role),['user','assistant','tool','assistant']);
+    assert.equal(prior[0].data.content,pagingStarterPrompt);
+    assert.deepEqual(prior[1].data.tool_calls.map(({id,name,arguments:args})=>[id,name,args]),
+     [[pagingStarterCall.id,pagingStarterCall.name,JSON.stringify(pagingStarterCall.args)]]);
+    assert.deepEqual([prior[2].data.tool_call_id,prior[2].data.content],[pagingStarterCall.id,pagingStarterCase.result.content]);
+    assert.equal(prior[3].data.content,pagingStarterFinal);
+   }
    const events=await completeReadOnlyRun(managedClient,session,prompt,smallWindowModel);
    assert.equal(wire.length,5);
    assert.equal(calls.length,4);
@@ -2712,12 +2799,16 @@ try{
    assert.deepEqual(dispatches.map(event=>event.data.request_binding),wire);
    const scopes=events.filter(event=>event.kind==='agent.repository_scope');
    assert.deepEqual(scopes.map(({data})=>data.paging_progress_advisory),[undefined,undefined,undefined,barrier?undefined:true,undefined]);
+   assert.deepEqual(scopes.map(({data})=>data.continued_read_pairs_omitted),
+    [undefined,undefined,undefined,barrier?undefined:1,barrier?undefined:2]);
    assert.equal(scopes[3].data.attempt_id,dispatches[3].data.attempt_id);
    if(barrier)assert.deepEqual(scopes[3].data.contexts,scopes[2].data.contexts);
    assert.deepEqual(events.filter(event=>event.kind==='worker.read.dispatching').map(event=>event.data.call_id),
     calls.filter(({name})=>name==='read_file').map(({id})=>id));
    assert(!events.some(event=>event.kind.endsWith('.effect_claimed')));
-   const history=await managedClient.history(session.id);
+   const saved=await managedClient.history(session.id);
+   assert.deepEqual(saved.slice(0,prior.length),prior);
+   const history=saved.slice(prior.length);
    assert.deepEqual(history.map(message=>message.role),['user',...calls.flatMap(()=>['assistant','tool']),'assistant']);
    assert.equal(history[0].data.content,prompt);
    assert.equal(history.at(-1).data.content,pagingProgressFinal);
@@ -2734,6 +2825,7 @@ try{
     const raw=JSON.parse(tool.content);
     assert.equal(raw.path,args.path);
     assert(!Object.hasOwn(raw,'model_read_page')&&!Object.hasOwn(raw,'model_read_page_reference'));
+    assert(!Object.hasOwn(raw,'earlier_consumed_first_line')&&!Object.hasOwn(raw,'earlier_consumed_truncated_lines'));
     if(index===0)assert.equal(raw.content,pagingProgressSource.lines.join(''));
     else{
      assert.equal(raw.offset,args.offset);
@@ -2746,8 +2838,9 @@ try{
    assert.deepEqual(returns('worker.read.returned'),readReturns);
    assert.deepEqual(returns('worker.file.returned'),fileReturns);
    assert.equal(await readFile(join(workspace,pagingProgressSource.path),'utf8'),pagingProgressSource.lines.join(''));
+   if(!barrier)assert.equal(await readFile(join(workspace,pagingStarterCall.args.path),'utf8'),pagingStarterCase.expectedContent);
   }
-  console.log('Small-window Chat REST delivered one advisory on uninterrupted paging and none across an intervening rejected edit.');
+  console.log('Small-window Chat REST collapsed verified consecutive reads, kept the latest page and prior starter exact, and preserved interrupted and saved history.');
 
 
   await writeFile(join(workspace,followupLimitStarter),followupLimitStarterSource);
