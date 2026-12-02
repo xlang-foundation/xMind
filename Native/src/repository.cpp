@@ -3744,7 +3744,7 @@ AgentWorkerModelClaimRecord Repository::claim_agent_worker_model(const AgentWork
 }
 
 AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const AgentWorkerModelClaimSpec& spec,
-    AgentWorkerModelFailure failure,std::optional<TransportTimeoutDetails> timeout){
+    AgentWorkerModelFailure failure,std::optional<TransportTimeoutDetails> timeout,std::optional<ProviderInputLimitDetails> input_limit){
     const char* timeout_source=nullptr;
     const char* timeout_phase=nullptr;
     if(timeout){
@@ -3785,7 +3785,14 @@ AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const Agent
     if(record.state=="responded")throw Conflict("Acknowledged worker response cannot become uncertain");if(record.state=="uncertain"){tx.commit();return record;}record.state="uncertain";changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_claim_json(record).dump(),std::string(worker_claim_category),worker_claim_key(spec.root_run_id,spec.attempt_id)}));auto detail=Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id}};if(!code.empty())detail["failure_code"]=code;impl_->event(spec.owner_run_id,"worker.model.uncertain",detail.dump());
     // The backend observed this fixed provider fact. Keep it separate from
     // the interruption state and its stricter counted-context rebuild proof.
-    if(failure==AgentWorkerModelFailure::provider_input_limit)impl_->event(spec.owner_run_id,"worker.model.provider_error",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"status",400},{"code","context_length_exceeded"}}.dump());
+    if(failure==AgentWorkerModelFailure::provider_input_limit){
+        auto receipt=Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"status",400},{"code","context_length_exceeded"}};
+        if(input_limit&&input_limit->valid()){
+            receipt["input_tokens"]=input_limit->input_tokens;
+            receipt["max_input_tokens"]=input_limit->max_input_tokens;
+        }
+        impl_->event(spec.owner_run_id,"worker.model.provider_error",receipt.dump());
+    }
     if(failure==AgentWorkerModelFailure::provider_unsupported_capability)
         impl_->event(spec.owner_run_id,"worker.model.provider_error",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"status",501},{"code","unsupported_capability"}}.dump());
     if(failure==AgentWorkerModelFailure::provider_request_timeout){

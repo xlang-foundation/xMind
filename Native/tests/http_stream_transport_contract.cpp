@@ -106,6 +106,7 @@ int main(int argc,char** argv) {
         rejects<ProviderHttpError>([&]{post_json(post_request("redirect"),&secret,1024);});
         {bool rejected=false;try{post_json(post_request("diagnostic"),&secret,1024);}catch(const ProviderHttpError& error){
             rejected=true;require(error.status==400&&error.type=="invalid_request_error"&&error.code=="context_length_exceeded"&&error.param=="input","JSON POST must preserve allowlisted context-limit diagnostics");
+            require(!error.input_limit,"Unrelated diagnostic text cannot supply input token counts");
             require(std::string(error.what()).find("private-json-post")==std::string::npos,"JSON POST diagnostics must not expose response messages");
          }require(rejected,"JSON POST diagnostic must remain an HTTP failure");}
         {std::stop_source cancellation;std::jthread canceller([&]{std::this_thread::sleep_for(150ms);cancellation.request_stop();});
@@ -150,6 +151,27 @@ int main(int argc,char** argv) {
                 } else require(error.type.empty()&&error.code.empty()&&error.param.empty(),"Incomplete diagnostics must be omitted");
             }
             require(rejected,"HTTP failure must remain an error");
+        }
+        for(const std::string variant:{"exact","zero","equal","zero-limit","overflow","signed","leading-zero","suffix","other-code","other-status"}){
+            bool rejected=false;
+            try {
+                post_event_stream(request("/input-limit/"+variant),&secret,
+                    [](std::string_view){throw std::runtime_error("Input-limit body reached consumer");});
+            }catch(const ProviderHttpError& error){
+                rejected=true;
+                const int status=variant=="other-status"?429:400;
+                require(error.status==status&&std::string(error.what())=="Provider returned HTTP "+std::to_string(status),
+                    "Input-limit diagnostics must preserve status without copying messages");
+                require(error.code==(variant=="other-code"?"unsupported_parameter":"context_length_exceeded"),
+                    "Input counts must not alter the provider code");
+                if(variant=="exact"||variant=="zero"){
+                    require(error.input_limit&&error.input_limit->input_tokens==(variant=="zero"?0u:8733u)&&
+                        error.input_limit->max_input_tokens==3072u,"Exact rejected bounds must survive as integers");
+                }else{
+                    require(!error.input_limit,"Only exact qualified context-limit messages can supply counts");
+                }
+            }
+            require(rejected,"An input-limit diagnostic must remain an HTTP error");
         }
         {
             std::stop_source cancellation;

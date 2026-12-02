@@ -6,6 +6,7 @@
 #include <winhttp.h>
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <condition_variable>
 #include <cstdint>
 #include <cwctype>
@@ -17,6 +18,28 @@
 namespace agentflow {
 namespace {
 using Clock=std::chrono::steady_clock;
+std::optional<ProviderInputLimitDetails> input_limit_details(std::string_view message){
+    constexpr std::string_view prefix="The rendered chat input has ";
+    constexpr std::string_view separator=" tokens; this model profile allows at most ";
+    constexpr std::string_view suffix=" input tokens";
+    constexpr auto fixed_size=prefix.size()+separator.size()+suffix.size();
+    if(message.size()<fixed_size+2||message.size()>fixed_size+20||
+       !message.starts_with(prefix)||!message.ends_with(suffix))return {};
+    message.remove_prefix(prefix.size());
+    message.remove_suffix(suffix.size());
+    const auto split=message.find(separator);
+    if(split==std::string_view::npos)return {};
+    const auto count=[](std::string_view decimal,std::uint32_t& value){
+        if(decimal.empty()||(decimal.size()>1&&decimal.front()=='0'))return false;
+        const auto* end=decimal.data()+decimal.size();
+        const auto result=std::from_chars(decimal.data(),end,value);
+        return result.ec==std::errc{}&&result.ptr==end;
+    };
+    ProviderInputLimitDetails details{};
+    if(!count(message.substr(0,split),details.input_tokens)||
+       !count(message.substr(split+separator.size()),details.max_input_tokens)||!details.valid())return {};
+    return details;
+}
 struct Handle {
     HINTERNET value;
     explicit Handle(HINTERNET input):value(input) {if(!value) throw TransportError("Cannot create native HTTP handle");}
@@ -274,7 +297,7 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
         // retain their bodies as provider diagnostics.
         if(formMode)throw failure;
         // Error bodies can contain credentials or user content. Retain only
-        // exact, known protocol identifiers; never retain messages or raw JSON.
+        // exact protocol identifiers and validated counts; never retain messages or raw JSON.
         if(status>=400) try {
             std::array<wchar_t,256> mime{};DWORD mimeSize=static_cast<DWORD>(sizeof(mime));
             const bool hasMime=WinHttpQueryHeaders(request.value,WINHTTP_QUERY_CONTENT_TYPE,WINHTTP_HEADER_NAME_BY_INDEX,mime.data(),&mimeSize,WINHTTP_NO_HEADER_INDEX)!=FALSE;
@@ -317,6 +340,9 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
                     };
                     failure.type=allowed("type",{"invalid_request_error","authentication_error","permission_error","rate_limit_error","server_error","insufficient_quota"});
                     failure.code=allowed("code",{"unsupported_parameter","unsupported_value","invalid_value","missing_required_parameter","model_not_found","invalid_api_key","insufficient_quota","context_length_exceeded","rate_limit_exceeded"});
+                    if(status==400&&input.protocol==ProviderHttpProtocol::generic&&failure.code=="context_length_exceeded")
+                        if(const auto message=error.find("message");message!=error.end()&&message->is_string())
+                            failure.input_limit=input_limit_details(message->get_ref<const std::string&>());
                     if(status==501&&failure.code.empty())failure.code=allowed("code",{"unsupported_capability"});
                     if(failure.code.empty())failure.code=allowed("status",{"NOT_FOUND","PERMISSION_DENIED","INVALID_ARGUMENT","UNAUTHENTICATED","RESOURCE_EXHAUSTED","FAILED_PRECONDITION","UNAVAILABLE","DEADLINE_EXCEEDED"});
                     failure.param=allowed("param",{"model","messages","tools","tool_choice","n","stream","stream_options","stream_options.include_usage","max_completion_tokens","max_tokens","temperature","top_p","reasoning_effort","response_format","input","instructions","max_output_tokens"});

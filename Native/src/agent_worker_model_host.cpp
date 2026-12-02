@@ -80,6 +80,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         validate_model_recovery_read(request,response);
     }catch(...){const auto failure=std::current_exception();AgentWorkerModelFailure code=AgentWorkerModelFailure::dispatch_error;
         std::optional<TransportTimeoutDetails> timeout;
+        std::optional<ProviderInputLimitDetails> input_limit_details;
         try{std::rethrow_exception(failure);}
         catch(const TransportCancelled&){code=std::chrono::steady_clock::now()>=deadline_?AgentWorkerModelFailure::deadline:AgentWorkerModelFailure::cancelled;}
         catch(const AgentWorkerAuthorityCancelled&){code=AgentWorkerModelFailure::cancelled;}
@@ -103,11 +104,12 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                 try{if(policy_.reject_context(attempt,request,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count(),linked.get_token()))code=AgentWorkerModelFailure::context_overflow;}
                 catch(...){throw AgentWorkerModelOutcomeUnrecorded("Context rejection proof could not be recorded");}
             }
+            if(code==AgentWorkerModelFailure::provider_input_limit)input_limit_details=error.input_limit;
         }
         catch(const ModelProtocolError&){code=AgentWorkerModelFailure::provider_failure;}
         catch(const TransportError&){code=AgentWorkerModelFailure::provider_failure;}
         catch(...){}
-        try{store_.interrupt_agent_worker_model(claim,code,timeout).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Worker model dispatch outcome could not be recorded");}std::rethrow_exception(failure);}
+        try{store_.interrupt_agent_worker_model(claim,code,timeout,input_limit_details).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Worker model dispatch outcome could not be recorded");}std::rethrow_exception(failure);}
     const auto actual=encode_agent_model_completion(response);std::string assistant;
     try{assistant=format_agent_model_assistant(response,provider_.model,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count(),first_token,policy_.assistant_provider_context_json);}
     catch(...){const auto failure=std::current_exception();try{store_.record_agent_worker_model_response(claim,actual).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}std::rethrow_exception(failure);}

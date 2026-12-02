@@ -24,11 +24,18 @@ struct TransportTimeout : TransportError {
     TransportTimeoutDetails details;
     TransportTimeout(const char* message,TransportTimeoutDetails facts):TransportError(message),details(facts){}
 };
+struct ProviderInputLimitDetails {
+    std::uint32_t input_tokens=0,max_input_tokens=0;
+    bool valid() const noexcept {
+        return max_input_tokens>0&&(input_tokens==0||input_tokens>max_input_tokens);
+    }
+};
 struct ProviderHttpError : TransportError {
     int status;
     int json_rpc_code=0;
     bool a2a_version_not_supported=false,a2a_supports_legacy_03=false;
     std::string type,code,param;
+    std::optional<ProviderInputLimitDetails> input_limit;
     explicit ProviderHttpError(int code):TransportError("Provider returned HTTP "+std::to_string(code)),status(code) {}
 };
 // Backend-selected credential placement; callers cannot supply arbitrary headers.

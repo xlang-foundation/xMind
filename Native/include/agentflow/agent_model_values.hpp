@@ -10,9 +10,11 @@ struct RepeatedFileReadProjection {
     std::size_t omitted_pairs=0;
     std::size_t feedback_observations=0;
     std::size_t omitted_directory_listings=0;
+    std::size_t earlier_pages_bounded=0;
+    std::size_t empty_read_references=0;
 };
 struct NativeModelReadPage {
-    std::string call_id, path, folder_id, source_binding, delivered_binding;
+    std::string call_id, path, folder_id, source_binding, projected_result;
     std::size_t offset, next_offset;
     std::vector<std::size_t> truncated_lines;
 };
@@ -26,6 +28,7 @@ struct SmallChatHistoryScope {
     std::string_view native_read_primary_folder;
     bool native_process_offered=false;
     const std::vector<NativeModelReadContinuation>* continuations=nullptr;
+    const std::vector<NativeModelReadPage>* earlier_pages=nullptr;
     std::vector<NativeModelReadPage>* offered_pages=nullptr;
 };
 // Project inspection and process observations for the model without changing

@@ -139,6 +139,7 @@ const oversizedFirstLine='雪😀\\ '.repeat(180);
 const oversizedPageSource=oversizedFirstLine+'\r\n// next line 雪\r\n';
 const oversizedPagePrompt='Read the first page of the source with one oversized first line.';
 const oversizedPageCall=['page-read-oversized-line','read_file',{path:oversizedPagePath}];
+const readScopeFields=['workspace_id','folder_id','workspace_revision'];
 const firstPageCases=new Map([
  [firstPageOrdinaryPrompt,{model:'coding-server-fixture',calls:[firstPageCall],wire:[]}],
  [firstPageSmallPrompt,{model:smallWindowModel,calls:[firstPageCall],wire:[]}],
@@ -162,7 +163,7 @@ let parallelStarterResult,parallelEditResult;
 const consumedPageFinal='The requested source pages have been inspected.';
 const consumedPageCases=new Map([
  ['Read both native sources and continue at both advertised page offsets.',{sources:parallelSources.slice(1),matched:true,wire:[]}],
- ['Read one native source and inspect a different offset from the advertised one.',{sources:parallelSources.slice(1,2),matched:false,wire:[]}]
+ ['Read both native sources, then inspect offsets different from the advertised offsets.',{sources:parallelSources.slice(1),matched:false,wire:[]}]
 ]);
 
 const missingPathPrompt='Use the directory contents to recover from an unavailable file and report the observed readme.';
@@ -329,6 +330,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
      const source=sources[index],page=JSON.parse(message.content);
      assert.equal(page.model_read_page,true);
      assert(!Object.hasOwn(page,'model_read_page_reference'));
+     for(const field of readScopeFields)assert(!Object.hasOwn(page,field));
      assert.equal(page.path,source.path);
      assert.equal(page.offset,1);
      assert(Number.isSafeInteger(page.lines_read)&&page.lines_read>0);
@@ -353,8 +355,19 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
       assert.equal(earlier.last_line,page.offset+page.lines_read-1);
       assert.equal(earlier.continued_at,page.next_offset);
       for(const field of ['content','has_more','next_offset','model_read_page'])assert(!Object.hasOwn(earlier,field));
-      assert(Buffer.byteLength(JSON.stringify(results[index].content))<Buffer.byteLength(JSON.stringify(advertised)));
-     }else assert(!Object.hasOwn(earlier,'model_read_page_reference'));
+     }else if(index===0){
+      assert.deepEqual(earlier,{path:page.path,model_read_reference:true});
+     }else{
+      assert.deepEqual(Object.keys(earlier).filter(key=>key!=='truncated_lines').sort(),
+       ['content','historical_excerpt','offset','path','truncated']);
+      assert.equal(earlier.historical_excerpt,true);
+      assert.equal(earlier.truncated,true);
+      assert.equal(earlier.path,page.path);
+      assert.equal(earlier.offset,page.offset);
+      assert(earlier.content.length>0&&page.content.startsWith(earlier.content));
+      assert.equal(Buffer.from(earlier.content).toString('utf8'),earlier.content);
+     }
+     assert(Buffer.byteLength(JSON.stringify(results[index].content))<Buffer.byteLength(JSON.stringify(advertised)));
     }
     consumedPageCase.latest=results.slice(sources.length).map((message,index)=>{
      const {path,offset,limit}=consumedPageCase.continuations[index].args;
@@ -452,7 +465,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
      assert.equal(page.has_more,true);
      assert.equal(page.truncated,true);
      assert.equal(page.content,source.lines.slice(0,page.lines_read).join(''));
-     for(const field of ['workspace_id','folder_id','workspace_revision'])assert.equal(page[field],starter[field]);
+     for(const field of readScopeFields)assert(!Object.hasOwn(page,field));
     }
     const resultBytes=results.reduce((total,message)=>total+Buffer.byteLength(JSON.stringify(message.content))-2,0);
     assert(resultBytes<=1536,`Parallel tool results consumed ${resultBytes} escaped bytes`);
@@ -476,6 +489,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    if(phase===2){
     const first=JSON.parse(results[0].content);
     assert.equal(first.path,calls[0][2].path);
+    if(small)for(const field of readScopeFields)assert(!Object.hasOwn(first,field));
     if(oversized){
      assert.equal(first.model_read_page,true);
      assert.equal(first.offset,1);
@@ -497,8 +511,6 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
      assert.equal(first.truncated,true);
      assert.equal(first.next_offset,first.lines_read+1);
      assert(first.next_offset+3<=firstPageLines.length);
-     const source=JSON.parse(firstPageCases.get(firstPageOrdinaryPrompt).original);
-     for(const field of ['workspace_id','folder_id','workspace_revision'])assert.equal(first[field],source[field]);
      assert(!Object.hasOwn(first,'original_observation_sha256'));
      assert(Buffer.byteLength(JSON.stringify(results[0].content))-2<=768);
      firstPageCase.nextOffset=first.next_offset;
@@ -2154,7 +2166,10 @@ try{
    const events=await completeReadOnlyRun(managedClient,session,prompt,smallWindowModel);
    assert.equal(scenario.wire.length,3);
    assert.deepEqual(events.filter(event=>event.kind==='worker.model.dispatching').map(event=>event.data.request_binding),scenario.wire);
-   if(scenario.matched)assert(events.some(event=>event.kind==='agent.read_history_excerpted'&&event.data.projection_binding===scenario.wire[2]));
+   assert(events.some(event=>event.kind==='agent.read_history_excerpted'&&event.data.projection_binding===scenario.wire[2]));
+   const scopes=events.filter(event=>event.kind==='agent.repository_scope');
+   assert.deepEqual(scopes.map(({data})=>[data.earlier_read_pages_bounded,data.empty_read_references]),
+    [[undefined,undefined],[undefined,undefined],scenario.matched?[undefined,undefined]:[1,1]]);
    const batches=[scenario.starts,scenario.continuations];
    const readIds=batches.flat().map(({id})=>id);
    assert.deepEqual(events.filter(event=>event.kind==='worker.read.dispatching').map(event=>event.data.call_id),readIds);
@@ -2174,13 +2189,15 @@ try{
     assert.equal(raw.path,path);
     assert.equal(raw.content,lines.join(''));
     assert(!Object.hasOwn(raw,'model_read_page')&&!Object.hasOwn(raw,'model_read_page_reference'));
+     const successor=JSON.parse(scenario.latest[index]);
+     for(const field of readScopeFields)assert.equal(successor[field],raw[field]);
     assert.equal(await readFile(join(workspace,path),'utf8'),lines.join(''));
    }
    assert.deepEqual(originals.slice(scenario.sources.length).map(({content})=>content),scenario.latest);
    assert.deepEqual(events.filter(event=>event.kind==='worker.read.returned').map(({data})=>
     [data.call_id,data.success,data.output_binding]),originals.map(({tool_call_id,content})=>[tool_call_id,true,digest(content)]));
   }
-  console.log('Small-window Chat REST retained prior tool IDs, shortened only consumed parallel pages, and preserved raw native reads.');
+  console.log('Small-window Chat REST retained raw parallel reads, bounded earlier pages, and distinguished exact from wrong cursors.');
 
 }finally{
   await stopCodingServer();

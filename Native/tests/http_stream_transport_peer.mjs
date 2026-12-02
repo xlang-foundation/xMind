@@ -147,6 +147,17 @@ function handler(request,response) {
   request.on('end',()=>{
     assert.deepEqual(JSON.parse(body),{fixture:'transport'});
     if(request.url==='/error') {response.writeHead(429,{'Content-Type':'application/json'});response.end(JSON.stringify({error:'do-not-log'}));return;}
+    if(request.url.startsWith('/input-limit/')){
+      const variant=request.url.slice('/input-limit/'.length);
+      const [count,maximum]=({exact:['8733','3072'],zero:['0','3072'],equal:['3072','3072'],
+        'zero-limit':['1','0'],overflow:['4294967296','3072'],signed:['-1','3072'],
+        'leading-zero':['08733','3072']})[variant]??['8733','3072'];
+      const message=`The rendered chat input has ${count} tokens; this model profile allows at most ${maximum} input tokens`;
+      const code=variant==='other-code'?'unsupported_parameter':'context_length_exceeded';
+      response.writeHead(variant==='other-status'?429:400,{'Content-Type':'application/json'});
+      response.end(JSON.stringify({error:{code,type:code,param:null,message:variant==='suffix'?message+' private diagnostic':message}}));
+      return;
+    }
     if(request.url.startsWith('/diagnostic')) {
       response.writeHead(400,{'Content-Type':'application/json'});
       if(request.url==='/diagnostic-stall'){response.flushHeaders();return;}

@@ -68,6 +68,7 @@ private:
     std::unique_ptr<AgentWorkerReadHost> native_;
     std::string admitted_attempt_;
     std::vector<NativeModelReadPage> admitted_read_pages_;
+    std::vector<NativeModelReadPage> delivered_read_pages_;
     std::vector<NativeModelReadContinuation> continued_read_pages_;
     std::string recovered_literal_read_call_id_;
     std::string prepared_budget_advisory_;

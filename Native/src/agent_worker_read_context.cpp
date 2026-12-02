@@ -28,7 +28,7 @@ bool read_page_was_delivered(const ModelRequest& request,const NativeModelReadPa
         }
         if(current->role==MessageRole::tool&&current->tool_call_id==page.call_id){
             ++results;
-            matched=current->provider_items_json=="[]"&&context_digest(current->content)==page.delivered_binding;
+            matched=current->provider_items_json=="[]"&&current->content==page.projected_result;
         }
     }
     return calls==1&&results==1&&matched;
@@ -86,7 +86,7 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
             std::string_view(owner_.workspace_members->folders().front().folder_id):std::string_view(lease_.workspace_id);
         const SmallChatHistoryScope scope{lease_.workspace_id,lease_.workspace_revision,
             native_read_offered?primary_folder:std::string_view{},policy_.native_process_failure_feedback,
-            &continued_read_pages_,&result.offered_read_pages};
+            &continued_read_pages_,&delivered_read_pages_,&result.offered_read_pages};
         const auto input_limit=policy_.history_provider->max_input_tokens();
         const bool small_chat=native_&&!policy_.context&&policy_.history_provider->wire==ProviderWire::chat_completions&&
             input_limit&&*input_limit<=4096;
@@ -137,6 +137,8 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
     Json scope{{"snapshot","worker_before_model_dispatch"},{"attempt_id",attempt},{"contexts",std::move(metadata)}};
     if(candidate.repeated_reads.omitted_pairs)scope["repeated_file_reads_omitted"]=candidate.repeated_reads.omitted_pairs;
     if(candidate.repeated_reads.feedback_observations)scope["file_read_feedback_observations"]=candidate.repeated_reads.feedback_observations;
+    if(candidate.repeated_reads.earlier_pages_bounded)scope["earlier_read_pages_bounded"]=candidate.repeated_reads.earlier_pages_bounded;
+    if(candidate.repeated_reads.empty_read_references)scope["empty_read_references"]=candidate.repeated_reads.empty_read_references;
     if(candidate.repeated_reads.omitted_directory_listings)
         scope["repeated_directory_listings_omitted"]=candidate.repeated_reads.omitted_directory_listings;
     if(candidate.recovered_literal_edits)scope["recovered_literal_edit_failures"]={
@@ -150,6 +152,12 @@ void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest
     std::erase_if(pages,[&](const auto& page){return !read_page_was_delivered(full_window?*full_window:request,page);});
     store_.append_event(lease_.owner_run_id,"agent.repository_scope",scope.dump()).get();check(cancel);
     contexts_=std::move(candidate.contexts);admitted_attempt_=attempt;
+    for(const auto& page:pages){
+        if(delivered_read_pages_.size()>=64)break;
+        if(std::none_of(delivered_read_pages_.begin(),delivered_read_pages_.end(),
+            [&](const auto& previous){return previous.call_id==page.call_id;}))
+            delivered_read_pages_.push_back(page);
+    }
     admitted_read_pages_=std::move(pages);prepared_budget_advisory_.clear();
 }
 void AgentWorkerReadContext::remember_continued_read(const AgentWorkspaceInvocation& call,const AgentReadToolResult& result){
@@ -160,7 +168,7 @@ void AgentWorkerReadContext::remember_continued_read(const AgentWorkspaceInvocat
         !arguments.contains("offset")||!arguments["offset"].is_number_unsigned())return;
 
     const auto matches=[&](const NativeModelReadPage& page){
-        return page.call_id!=call.call_id&&page.folder_id==call.folder_id&&
+        return page.next_offset&&page.call_id!=call.call_id&&page.folder_id==call.folder_id&&
             arguments["path"]==page.path&&arguments["offset"]==page.next_offset;
     };
     const auto page=std::find_if(admitted_read_pages_.begin(),admitted_read_pages_.end(),matches);
