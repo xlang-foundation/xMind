@@ -3616,6 +3616,68 @@ std::optional<std::string> worker_attempt_generation(XlangSqlite& db,const std::
     if(rows.empty())return {};if(rows.size()!=1)throw DatabaseError("Model reservation has ambiguous funding provenance");const auto saved=Json::parse(text(rows[0][0]));
     if(!saved.contains("worker_generation"))return {};if(!saved.at("worker_generation").is_string()||saved.at("worker_generation").get_ref<const std::string&>().empty())throw DatabaseError("Invalid model funding generation");return saved.at("worker_generation").get<std::string>();
 }
+bool worker_chat_rejection_observed(XlangSqlite& db,const AgentWorkerModelClaimSpec& spec){
+    // Only the native model host writes these receipts. Read the exact claim's
+    // observation ledger so a nearby failure or usage event cannot prove this one.
+    const auto events=db.execute(
+        "SELECT e.kind,CASE WHEN e.kind IN ('model.http_response','model.http_first_body') THEN e.payload END "
+        "FROM information i JOIN events e ON e.seq=json_extract(i.payload,'$.event_sequence') "
+        "WHERE i.category=? AND json_extract(i.payload,'$.spec')=? AND e.run_id=? ORDER BY e.seq LIMIT 3",
+        {std::string(worker_event_category),worker_claim_spec_json(spec).dump(),spec.owner_run_id}).rows;
+    if(events.empty()||events.size()>2)return false;
+    bool headers=false,body=false;
+    for(const auto& row:events){
+        const auto& kind=text(row[0]);
+        if(kind!="model.http_response"&&kind!="model.http_first_body")return false;
+        const auto receipt=Json::parse(text(row[1]));
+        if(kind=="model.http_first_body"&&headers&&!body&&receipt==Json::object()){
+            body=true;
+            continue;
+        }
+        if(kind!="model.http_response"||headers||!receipt.is_object()||receipt.size()!=2||
+           !receipt.contains("status")||!receipt["status"].is_number_integer()||receipt["status"]!=400||
+           !receipt.contains("request_id")||!receipt["request_id"].is_string())return false;
+        auto id=std::string_view(receipt["request_id"].get_ref<const std::string&>());
+        const bool prefixed=id.starts_with("req_");
+        if(prefixed)id.remove_prefix(4);
+        constexpr std::string_view hex="0123456789abcdefABCDEF";
+        if(id.size()==32){
+            if(id.find_first_not_of(hex)!=std::string_view::npos)return false;
+        }else{
+            if(prefixed||id.size()!=36)return false;
+            for(std::size_t i=0;i<id.size();++i){
+                const bool hyphen=i==8||i==13||i==18||i==23;
+                if(hyphen?id[i]!='-':hex.find(id[i])==std::string_view::npos)return false;
+            }
+        }
+        headers=true;
+    }
+    return headers;
+}
+bool worker_can_reject_chat_input(Repository& repository,XlangSqlite& db,const AgentWorkerModelClaimSpec& spec,
+    const std::optional<ProviderInputLimitDetails>& limit){
+    if(!limit||!limit->valid()||limit->input_tokens==0||limit->max_input_tokens>4096||spec.owner_run_id!=spec.root_run_id)return false;
+    const auto lease=read_worker_lease(db,spec.generation);
+    if(lease.spec.root_run_id!=spec.root_run_id||lease.spec.owner_run_id!=spec.owner_run_id||lease.state!="active")return false;
+    WorkerScopeSnapshot captured;
+    try{worker_current_scope(repository,db,lease.spec,false,&captured);}
+    catch(const Conflict&){return false;}
+    const auto& budget=captured.budget;
+    const bool planning=budget.spec.policy_id=="native.dynamic-plan";
+    if((!planning&&budget.spec.policy_id!="native.direct-agent")||budget.model_calls_reserved>=budget.spec.max_model_calls)return false;
+    // Ordinary reads in a fresh planning segment still use root inference funding.
+    // A captured plan or planning call keeps its existing continuation contract.
+    if(planning&&(repository.dynamic_plan_for_owner(spec.owner_run_id)||
+       !db.execute("SELECT 1 FROM dynamic_plan_calls WHERE root_run_id=? LIMIT 1",{spec.root_run_id}).rows.empty()))return false;
+    const auto provider=Json::parse(lease.spec.provider_identity_json);
+    if(provider.at("wire")!="chat-completions"||provider.contains("chat_dialect"))return false;
+    if(worker_attempt_generation(db,spec.root_run_id,spec.owner_run_id,spec.attempt_id)!=spec.generation)return false;
+    if(!db.execute("SELECT seq FROM events WHERE run_id=? AND kind='worker.model.rejected' AND json_extract(payload,'$.failure_code')='provider_input_limit' LIMIT 1",{spec.root_run_id}).rows.empty())return false;
+    const auto call=db.execute("SELECT 1 FROM agent_model_call_reservations WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? "
+        "AND state='started' AND role='parent' AND purpose='inference' AND inference_step_id IS NULL AND actual_assistant_json IS NULL",
+        {spec.root_run_id,spec.attempt_id,spec.owner_run_id}).rows;
+    return call.size()==1&&worker_chat_rejection_observed(db,spec);
+}
 std::string worker_assistant_receipt(Repository& repository,XlangSqlite& db,const AgentWorkerLeaseSpec& lease,const std::string& attempt,bool final,bool planning_root){
     worker_current_scope(repository,db,lease);if(planning_root&&(!final||lease.root_run_id!=lease.owner_run_id||repository.root_budget(lease.root_run_id).spec.policy_id!="native.dynamic-plan"||!repository.dynamic_capabilities(lease.root_run_id).catalogue_finalized))throw Conflict("Worker final planning completion lost its captured root");if(!planning_root&&!worker_agent_owner(repository,lease)&&(final||(!worker_planning_root_owner(repository,lease)&&!worker_planning_attempt(repository,db,lease,attempt))))throw Conflict("Worker completion requires its exact agent admission");
     const auto claim=read_worker_claim(db,lease.root_run_id,attempt);
@@ -3677,7 +3739,12 @@ Event Repository::record_agent_worker_model_event(const AgentWorkerModelClaimSpe
 }
 Event Repository::agent_worker_model_event(const AgentWorkerLeaseSpec& lease,const std::string& attempt,std::int64_t ordinal,const std::string& kind,const std::string& json){
     const auto key=worker_event_key(lease.root_run_id,attempt,ordinal);if(kind.size()>64||json.size()>2*1024*1024)throw std::invalid_argument("Invalid worker model event acknowledgement");auto& db=impl_->database;Transaction tx(db);worker_current_scope(*this,db,lease);
-    const auto claim=read_worker_claim(db,lease.root_run_id,attempt);if(claim.spec.owner_run_id!=lease.owner_run_id||claim.spec.generation!=lease.generation||(claim.state!="dispatching"&&claim.state!="responded"))throw Conflict("Worker cannot acknowledge a foreign or uncertain stream");
+    const auto claim=read_worker_claim(db,lease.root_run_id,attempt);
+    // A rejected dispatch can settle before its immutable transport facts reach the worker.
+    const bool rejected_transport=claim.state=="rejected"&&(kind=="model.http_response"||kind=="model.http_first_body");
+    if(claim.spec.owner_run_id!=lease.owner_run_id||claim.spec.generation!=lease.generation||
+       (claim.state!="dispatching"&&claim.state!="responded"&&!rejected_transport))
+        throw Conflict("Worker cannot acknowledge a foreign or uncertain stream");
     const auto receipts=db.execute("SELECT payload FROM information WHERE category=? AND id=?",{std::string(worker_event_category),key}).rows;if(receipts.size()!=1)throw NotFound("Captured worker model event not found");const auto receipt=Json::parse(text(receipts[0][0]));const auto sequence=receipt.at("event_sequence").get<std::int64_t>();
     if(receipt!=Json{{"version",1},{"spec",worker_claim_spec_json(claim.spec)},{"ordinal",ordinal},{"event_sequence",sequence}})throw DatabaseError("Stored model event binding differs");const auto rows=db.execute("SELECT run_id,kind,payload FROM events WHERE seq=?",{sequence}).rows;
     if(rows.size()!=1||text(rows[0][0])!=lease.owner_run_id||text(rows[0][1])!=kind||text(rows[0][2])!=json)throw Conflict("Worker event differs from actual backend observation");Event result{sequence,lease.owner_run_id,kind,json};tx.commit();return result;
@@ -3769,6 +3836,7 @@ AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const Agent
         case AgentWorkerModelFailure::provider_request_timeout:code="deadline";break;
         case AgentWorkerModelFailure::provider_failure:
         case AgentWorkerModelFailure::provider_input_limit:
+        case AgentWorkerModelFailure::recoverable_chat_input_limit:
         case AgentWorkerModelFailure::provider_unsupported_capability:code="provider_failure";break;
         case AgentWorkerModelFailure::dispatch_error:code="dispatch_error";break;
         case AgentWorkerModelFailure::context_overflow:code="context_overflow";break;
@@ -3782,17 +3850,33 @@ AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const Agent
         if(proof.size()!=1)throw Conflict("Context rejection lacks its typed no-output proof");
         record.state="rejected";changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_claim_json(record).dump(),std::string(worker_claim_category),worker_claim_key(spec.root_run_id,spec.attempt_id)}));impl_->event(spec.owner_run_id,"worker.model.rejected",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"failure_code",code}}.dump());tx.commit();return record;
     }
-    if(record.state=="responded")throw Conflict("Acknowledged worker response cannot become uncertain");if(record.state=="uncertain"){tx.commit();return record;}record.state="uncertain";changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_claim_json(record).dump(),std::string(worker_claim_category),worker_claim_key(spec.root_run_id,spec.attempt_id)}));auto detail=Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id}};if(!code.empty())detail["failure_code"]=code;impl_->event(spec.owner_run_id,"worker.model.uncertain",detail.dump());
-    // The backend observed this fixed provider fact. Keep it separate from
-    // the interruption state and its stricter counted-context rebuild proof.
-    if(failure==AgentWorkerModelFailure::provider_input_limit){
+    const auto input_limit_receipt=[&]{
         auto receipt=Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"status",400},{"code","context_length_exceeded"}};
         if(input_limit&&input_limit->valid()){
             receipt["input_tokens"]=input_limit->input_tokens;
             receipt["max_input_tokens"]=input_limit->max_input_tokens;
         }
         impl_->event(spec.owner_run_id,"worker.model.provider_error",receipt.dump());
+    };
+    if(failure==AgentWorkerModelFailure::recoverable_chat_input_limit){
+        if(record.state=="dispatching"&&worker_can_reject_chat_input(*this,db,spec,input_limit)){
+            changed_one(db.execute("UPDATE agent_model_call_reservations SET state='finished' WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? AND state='started'",
+                {spec.root_run_id,spec.attempt_id,spec.owner_run_id}));
+            impl_->event(spec.owner_run_id,"budget.model_call.finished",Json{{"root_run_id",spec.root_run_id},{"attempt_id",spec.attempt_id},{"role",call_role(ModelCallRole::parent)},{"was_started",true}}.dump());
+            record.state="rejected";
+            changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",
+                {worker_claim_json(record).dump(),std::string(worker_claim_category),worker_claim_key(spec.root_run_id,spec.attempt_id)}));
+            input_limit_receipt();
+            impl_->event(spec.owner_run_id,"worker.model.rejected",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"failure_code","provider_input_limit"}}.dump());
+            tx.commit();
+            return record;
+        }
+        failure=AgentWorkerModelFailure::provider_input_limit;
     }
+    if(record.state=="responded")throw Conflict("Acknowledged worker response cannot become uncertain");if(record.state=="uncertain"){tx.commit();return record;}record.state="uncertain";changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_claim_json(record).dump(),std::string(worker_claim_category),worker_claim_key(spec.root_run_id,spec.attempt_id)}));auto detail=Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id}};if(!code.empty())detail["failure_code"]=code;impl_->event(spec.owner_run_id,"worker.model.uncertain",detail.dump());
+    // The backend observed this fixed provider fact. Keep it separate from
+    // the interruption state and its stricter counted-context rebuild proof.
+    if(failure==AgentWorkerModelFailure::provider_input_limit)input_limit_receipt();
     if(failure==AgentWorkerModelFailure::provider_unsupported_capability)
         impl_->event(spec.owner_run_id,"worker.model.provider_error",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"status",501},{"code","unsupported_capability"}}.dump());
     if(failure==AgentWorkerModelFailure::provider_request_timeout){

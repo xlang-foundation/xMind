@@ -61,6 +61,34 @@ void root(PersistenceService& store,const std::string& id,bool membership=true){
 AgentWorkerLeaseSpec lease(const std::string& run,const std::string& generation){return {generation,run,run,"worker-fixture-workspace",7,12345,"134000000000000000","synthetic-file-id-not-a-live-process",provider};}
 AgentWorkerModelClaimSpec claim(const AgentWorkerLeaseSpec& owner,const std::string& attempt){return {owner.generation,owner.root_run_id,owner.owner_run_id,attempt,context_digest("synthetic-exact-request")};}
 void start(PersistenceService& store,const std::string& root,const std::string& attempt,bool dispatch=true){store.reserve_model_call(root,root,attempt,ModelCallRole::parent).get();if(dispatch)store.start_model_call(root,root,attempt).get();}
+void rejected_chat_transport_receipts(PersistenceService& store){
+    const std::string id="chat-rejected-receipts",attempt="chat-rejected-request";
+    const auto deadline=std::chrono::steady_clock::now()+10s;
+    root(store,id);
+    const auto owner=store.admit_agent_worker(lease(id,"chat-rejected-generation")).get().spec;
+    store.reserve_agent_worker_model(owner,attempt,deadline).get();
+    store.start_agent_worker_model(owner,attempt,deadline).get();
+    const auto model=claim(owner,attempt);
+    store.claim_agent_worker_model(model).get();
+    const auto headers=Json{{"status",400},{"request_id",std::string(32,'7')}}.dump();
+    const auto header=store.record_agent_worker_model_event(model,"model.http_response",headers).get();
+    const auto body=store.record_agent_worker_model_event(model,"model.http_first_body","{}").get();
+    const auto rejected=store.interrupt_agent_worker_model(
+        model,AgentWorkerModelFailure::recoverable_chat_input_limit,{},ProviderInputLimitDetails{4012,3072}).get();
+    require(rejected.state=="rejected"&&store.root_budget(id).get().model_calls_reserved==1,
+        "Known Chat rejection must close its own charged attempt");
+    const auto event_count=store.events(id).get().size();
+    require(store.agent_worker_model_event(owner,attempt,0,"model.http_response",headers).get().sequence==header.sequence&&
+            store.agent_worker_model_event(owner,attempt,1,"model.http_first_body","{}").get().sequence==body.sequence,
+        "Known rejection must expose its exact original transport facts even when observed late");
+    rejects<Conflict>([&]{store.agent_worker_model_event(owner,attempt,0,"model.http_response","{}").get();});
+    rejects<Conflict>([&]{store.agent_worker_model_event(owner,attempt,0,"model.text",headers).get();});
+    rejects<Conflict>([&]{store.record_agent_worker_model_response(model,"{}").get();});
+    require(store.events(id).get().size()==event_count&&store.run_history(id).get().size()==1,
+        "Late observations must preserve the original event and assistant history");
+    store.retire_agent_worker(owner.generation,"worker_exit").get();
+}
+
 class CountingModel final:public AgentModelGateway {
 public:
     ModelCompletion complete(const ChatProviderConfig&,const ModelRequest&,ChatCompletionStream::Sink,std::stop_token)override{++calls;throw TransportError("Synthetic dispatched transport failure");}
@@ -831,7 +859,7 @@ void completion_receipts(PersistenceService& store){
 void ledger(const std::string& path,const std::vector<std::string>& imports){
     const auto original=lease("worker-root","generation-one");AgentWorkerModelClaimSpec pending,acknowledged;std::string actual;std::size_t recovered_events=0;
     {
-        PersistenceService store(path,imports);const auto phase=[](const char* name,auto action){const auto start=std::chrono::steady_clock::now();std::cout<<"Ledger phase begin "<<name<<std::endl;action();std::cout<<"Ledger phase end "<<name<<" elapsed_ms="<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count()<<std::endl;};phase("planning-admission",[&]{planning_admission(store,path,imports);});phase("paused-child-drain",[&]{const auto paused_path=path+"-paused-child.sqlite";PersistenceService paused_store(paused_path,imports);planning_admission(paused_store,paused_path,imports,true);paused_store.close();});phase("main-process-planning",[&]{main_process_planning(store,path);});phase("main-planning-delegation",[&]{main_planning_delegation(store,path);});phase("planned-read-permissions",[&]{main_planned_read_permissions(store,path);});phase("restricted-catalogues",[&]{restricted_planning_catalogues(store,path);});queued_start(store);delegated_workers(store);graph_worker_admission(store);funding(store);file_claims(store,path,imports);process_claims(store,path,imports);remote_claims(store,path,imports);callable_claims(store,path,imports);process_controls(store);completion_receipts(store);tool_turns(store);workspace_turns(store,path,imports);read_claims(store);late_read_cancellation(store,std::filesystem::path(path).parent_path());root(store,"worker-root");root(store,"foreign-root");root(store,"no-snapshot",false);
+        PersistenceService store(path,imports);const auto phase=[](const char* name,auto action){const auto start=std::chrono::steady_clock::now();std::cout<<"Ledger phase begin "<<name<<std::endl;action();std::cout<<"Ledger phase end "<<name<<" elapsed_ms="<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count()<<std::endl;};phase("rejected-chat-transport",[&]{rejected_chat_transport_receipts(store);});phase("planning-admission",[&]{planning_admission(store,path,imports);});phase("paused-child-drain",[&]{const auto paused_path=path+"-paused-child.sqlite";PersistenceService paused_store(paused_path,imports);planning_admission(paused_store,paused_path,imports,true);paused_store.close();});phase("main-process-planning",[&]{main_process_planning(store,path);});phase("main-planning-delegation",[&]{main_planning_delegation(store,path);});phase("planned-read-permissions",[&]{main_planned_read_permissions(store,path);});phase("restricted-catalogues",[&]{restricted_planning_catalogues(store,path);});queued_start(store);delegated_workers(store);graph_worker_admission(store);funding(store);file_claims(store,path,imports);process_claims(store,path,imports);remote_claims(store,path,imports);callable_claims(store,path,imports);process_controls(store);completion_receipts(store);tool_turns(store);workspace_turns(store,path,imports);read_claims(store);late_read_cancellation(store,std::filesystem::path(path).parent_path());root(store,"worker-root");root(store,"foreign-root");root(store,"no-snapshot",false);
         rejects<Conflict>([&]{store.admit_agent_worker(lease("no-snapshot","missing-snapshot")).get();});
         for(unsigned changed=0;changed<3;++changed){auto invalid=original;invalid.generation="invalid-"+std::to_string(changed);if(changed==0)invalid.workspace_id="foreign-workspace";if(changed==1)++invalid.workspace_revision;if(changed==2)invalid.provider_identity_json=R"({"wire":"chat-completions","model_id":"foreign-model"})";rejects<Conflict>([&]{store.admit_agent_worker(invalid).get();});}
         require(store.admit_agent_worker(original).get().state=="active","Actual private lease must be admitted once");rejects<Conflict>([&]{store.admit_agent_worker(original).get();});rejects<Conflict>([&]{store.admit_agent_worker(lease("worker-root","parallel-generation")).get();});

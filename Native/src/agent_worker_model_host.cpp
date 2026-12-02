@@ -30,6 +30,8 @@ AgentWorkerModelHost::AgentWorkerModelHost(PersistenceService& store,AgentWorker
     :store_(store),lease_(std::move(lease)),provider_(std::move(provider)),tools_(std::move(tools)),policy_(std::move(policy)),gateway_(std::move(gateway)),deadline_(deadline),owner_cancel_(owner_cancel){
     if(!gateway_)throw std::invalid_argument("Worker model host requires its captured backend gateway");const auto identity=Json::parse(lease_.provider_identity_json);
     if(bool(policy_.request_context)!=bool(policy_.admit_context))throw std::invalid_argument("Worker request context requires paired backend preview and admission");
+    if(policy_.try_chat_input_recovery&&(!policy_.request_context||!policy_.rebuild_context||policy_.reject_context))
+        throw std::invalid_argument("Chat input recovery requires its own backend request context");
     if(identity.at("model_id")!=provider_.model||identity.at("wire")!=wire_name(provider_.wire))throw Conflict("Worker provider differs from captured admission");
     if(!policy_.assistant_provider_context_json.empty()&&Json::parse(policy_.assistant_provider_context_json)!=identity)throw Conflict("Worker assistant context differs from captured admission");
     const auto saved=store_.agent_worker_lease(lease_.generation).get();if(saved.state!="active"||saved.spec!=lease_)throw Conflict("Worker model host has no exact captured lease");
@@ -49,7 +51,14 @@ ModelRequest AgentWorkerModelHost::prepare_request(std::stop_token cancel){
 ModelRequest AgentWorkerModelHost::rebuild_request(const std::string& attempt,const ModelRequest& request,std::stop_token cancel){
     std::unique_lock lock(invocation_,std::try_to_lock);if(!lock.owns_lock())throw Conflict("Worker context owner is busy");std::stop_source linked;std::stop_callback owner(owner_cancel_,[&]{linked.request_stop();});std::stop_callback caller(cancel,[&]{linked.request_stop();});
     if(linked.stop_requested())throw TransportCancelled("Worker context rebuild cancelled");if(std::chrono::steady_clock::now()>=deadline_)throw TransportTimeout("Worker context rebuild deadline elapsed");
-    if(!policy_.rebuild_context)throw Conflict("Worker context rebuild is unavailable");(void)store_.read_agent_worker_journal(lease_,{AgentWorkerJournalReadKind::run,lease_.owner_run_id}).get();return policy_.rebuild_context(attempt,request,linked.get_token());
+    if(!policy_.rebuild_context)throw Conflict("Worker context rebuild is unavailable");
+    (void)store_.read_agent_worker_journal(lease_,{AgentWorkerJournalReadKind::run,lease_.owner_run_id}).get();
+    if(policy_.try_chat_input_recovery){
+        const auto prior=store_.agent_worker_model_claim(lease_.root_run_id,attempt).get();
+        if(prior.spec.generation!=lease_.generation||prior.spec.owner_run_id!=lease_.owner_run_id||prior.state!="rejected")
+            throw Conflict("Chat recovery requires its exact rejected dispatch");
+    }
+    return policy_.rebuild_context(attempt,request,linked.get_token());
 }
 ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const ModelRequest& request,ChatCompletionStream::Sink sink,std::stop_token cancel){
     std::lock_guard lock(invocation_);std::stop_source linked;std::stop_callback owner(owner_cancel_,[&]{linked.request_stop();});std::stop_callback caller(cancel,[&]{linked.request_stop();});
@@ -65,6 +74,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     const auto bytes=request_bytes(selected,request);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(bytes)};check();store_.claim_agent_worker_model(claim).get();
     ModelCompletion response;const auto started=std::chrono::steady_clock::now();std::optional<std::int64_t> first_token;
     std::optional<bool> independent_request_deadline;
+    bool provider_rejected_request=false,model_output_seen=false;
     try{
         check();
         if(policy_.admit_context)policy_.admit_context(attempt,request,linked.get_token());
@@ -76,7 +86,17 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         // A generic gateway timeout needs a strictly earlier request deadline.
         // A typed WinHTTP operation timeout can also arrive under a root-clipped cap.
         independent_request_deadline=selected.deadline<remaining;
-        response=gateway_->complete(selected,request,[&](const ModelEvent& event){check();if(!first_token&&(event.kind=="model.text"||event.kind=="model.refusal"||event.kind=="model.tool_delta"||event.kind=="model.reasoning"))first_token=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();store_.record_agent_worker_model_event(claim,event.kind,event.json).get();sink(event);},linked.get_token());
+        response=gateway_->complete(selected,request,[&](const ModelEvent& event){
+            check();
+            const bool content=event.kind=="model.text"||event.kind=="model.refusal"||event.kind=="model.tool_delta"||event.kind=="model.reasoning";
+            if(content&&!first_token)first_token=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
+            model_output_seen|=content||event.kind=="model.finish"||event.kind=="model.usage"||event.kind=="model.done";
+            if(event.kind=="model.http_response"){
+                const auto receipt=Json::parse(event.json,nullptr,false);
+                provider_rejected_request=receipt.is_object()&&receipt.contains("status")&&receipt["status"]==400;
+            }
+            store_.record_agent_worker_model_event(claim,event.kind,event.json).get();sink(event);
+        },linked.get_token());
         validate_model_recovery_read(request,response);
     }catch(...){const auto failure=std::current_exception();AgentWorkerModelFailure code=AgentWorkerModelFailure::dispatch_error;
         std::optional<TransportTimeoutDetails> timeout;
@@ -104,12 +124,30 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                 try{if(policy_.reject_context(attempt,request,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count(),linked.get_token()))code=AgentWorkerModelFailure::context_overflow;}
                 catch(...){throw AgentWorkerModelOutcomeUnrecorded("Context rejection proof could not be recorded");}
             }
-            if(code==AgentWorkerModelFailure::provider_input_limit)input_limit_details=error.input_limit;
+            if(code==AgentWorkerModelFailure::provider_input_limit){
+                input_limit_details=error.input_limit;
+                if(provider_rejected_request&&!model_output_seen&&!linked.stop_requested()&&policy_.try_chat_input_recovery&&
+                   input_limit_details&&input_limit_details->valid()&&input_limit_details->max_input_tokens<=4096){
+                    try{
+                        const auto retry=policy_.try_chat_input_recovery(attempt,request,*input_limit_details,linked.get_token());
+                        if(retry&&!linked.stop_requested()&&std::chrono::steady_clock::now()<deadline_&&
+                           request_bytes(selected,*retry).size()<bytes.size())
+                            code=AgentWorkerModelFailure::recoverable_chat_input_limit;
+                    }catch(const std::exception&){
+                        // Projection is optional; preserve the definitive provider error.
+                    }
+                }
+            }
         }
         catch(const ModelProtocolError&){code=AgentWorkerModelFailure::provider_failure;}
         catch(const TransportError&){code=AgentWorkerModelFailure::provider_failure;}
         catch(...){}
-        try{store_.interrupt_agent_worker_model(claim,code,timeout,input_limit_details).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Worker model dispatch outcome could not be recorded");}std::rethrow_exception(failure);}
+        bool rejected=false;
+        try{rejected=store_.interrupt_agent_worker_model(claim,code,timeout,input_limit_details).get().state=="rejected";}
+        catch(...){throw AgentWorkerModelOutcomeUnrecorded("Worker model dispatch outcome could not be recorded");}
+        if(code==AgentWorkerModelFailure::recoverable_chat_input_limit&&rejected)throw AgentWorkerChatInputRetry();
+        std::rethrow_exception(failure);
+    }
     const auto actual=encode_agent_model_completion(response);std::string assistant;
     try{assistant=format_agent_model_assistant(response,provider_.model,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count(),first_token,policy_.assistant_provider_context_json);}
     catch(...){const auto failure=std::current_exception();try{store_.record_agent_worker_model_response(claim,actual).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}std::rethrow_exception(failure);}

@@ -190,7 +190,8 @@ AgentWorkerCodingContext::AgentWorkerCodingContext(PersistenceService& store,Age
 ModelRequest AgentWorkerCodingContext::prepare(std::stop_token cancel){
     return prepare_request(cancel,nullptr);
 }
-ModelRequest AgentWorkerCodingContext::prepare_request(std::stop_token cancel,ModelRequest* read_window){
+ModelRequest AgentWorkerCodingContext::prepare_request(std::stop_token cancel,ModelRequest* read_window,
+        std::optional<std::uint32_t> proposed_chat_limit){
     {std::unique_lock lock(reads_.mutex_,std::try_to_lock);if(!lock.owns_lock())throw Conflict("Coding workspace is busy");reads_.check(cancel);
     if(remote_catalogue_invalidated_){
         if(!refresh_catalogue_)throw Conflict("Invalidated worker remote catalogue has no native discovery owner");
@@ -198,7 +199,7 @@ ModelRequest AgentWorkerCodingContext::prepare_request(std::stop_token cancel,Mo
         for(auto& tool:definitions){if(!is_agent_remote_tool(tool.name)||next.size()>=64||std::any_of(next.begin(),next.end(),[&](const auto& existing){return existing.name==tool.name;}))throw Conflict("Invalid refreshed worker remote catalogue");next.push_back(std::move(tool));}
         tools_=std::move(next);remote_catalogue_invalidated_=false;
     }}
-    auto request=reads_.prepare(cancel);
+    auto request=reads_.prepare(cancel,proposed_chat_limit);
     if(read_window)*read_window=request;
     request.tools=tools_;
     const auto& compact_process=reads_.policy_.compact_process_tool;
@@ -218,6 +219,57 @@ ModelRequest AgentWorkerCodingContext::prepare_request(std::stop_token cancel,Mo
     if(!reads_.policy_.context&&!request.canonical_window)project_literal_edit_recovery(request);
     for(const auto& note:joined_process_notes_)request.messages.push_back({MessageRole::system,note});
     return request;
+}
+bool AgentWorkerCodingContext::has_native_history_read()const{
+    return reads_.native_&&reads_.policy_.history_owner&&
+        std::any_of(reads_.policy_.tools.begin(),reads_.policy_.tools.end(),
+            [](const auto& tool){return tool.name=="read_file";});
+}
+std::optional<ModelRequest> AgentWorkerCodingContext::try_chat_input_recovery(const std::string& attempt,
+        const ModelRequest& rejected,const ProviderInputLimitDetails& limit,std::stop_token cancel){
+    if(!limit.valid()||limit.max_input_tokens>4096||rejected.canonical_window||rejected.recovery_read)return {};
+    {
+        std::lock_guard lock(reads_.mutex_);
+        reads_.check(cancel);
+        if(reads_.admitted_attempt_!=attempt||chat_input_recovery_||reads_.recovered_chat_input_limit_)return {};
+    }
+    auto candidate=prepare_request(cancel,nullptr,limit.max_input_tokens);
+    const auto same_tool=[](const ModelToolDefinition& left,const ModelToolDefinition& right){
+        return left.name==right.name&&left.description==right.description&&left.input_schema_json==right.input_schema_json;
+    };
+    const auto tool_content_bytes=[](const ModelRequest& request){
+        std::size_t bytes=0;
+        for(const auto& message:request.messages)if(message.role==MessageRole::tool)bytes+=message.content.size();
+        return bytes;
+    };
+    // Require a smaller tool observation window as well as the host's exact
+    // wire-size check. A changing budget advisory cannot justify another call.
+    if(candidate.recovery_read||candidate.canonical_window||
+       !std::equal(candidate.tools.begin(),candidate.tools.end(),rejected.tools.begin(),rejected.tools.end(),same_tool)||
+       tool_content_bytes(candidate)>=tool_content_bytes(rejected))return {};
+    std::lock_guard lock(reads_.mutex_);
+    reads_.check(cancel);
+    if(reads_.admitted_attempt_!=attempt||chat_input_recovery_||reads_.recovered_chat_input_limit_)return {};
+    chat_input_recovery_=ChatInputRecovery{attempt,context_digest(encode_agent_model_request(rejected)),
+        limit.max_input_tokens,candidate};
+    return candidate;
+}
+ModelRequest AgentWorkerCodingContext::rebuild_chat_input(const std::string& attempt,const ModelRequest& rejected,
+        std::stop_token cancel){
+    std::lock_guard lock(reads_.mutex_);
+    reads_.check(cancel);
+    if(!chat_input_recovery_||reads_.admitted_attempt_!=attempt||chat_input_recovery_->rejected_attempt!=attempt||
+       chat_input_recovery_->rejected_request_binding!=context_digest(encode_agent_model_request(rejected)))
+        throw Conflict("Coding input rebuild differs from its pending rejected request");
+    const auto& lease=reads_.lease();
+    const auto claim=reads_.store_.agent_worker_model_claim(lease.root_run_id,attempt).get();
+    if(claim.spec.generation!=lease.generation||claim.spec.owner_run_id!=lease.owner_run_id||claim.state!="rejected")
+        throw Conflict("Coding input rebuild lacks its exact backend rejection receipt");
+    reads_.check(cancel);
+    reads_.recovered_chat_input_limit_=chat_input_recovery_->input_limit;
+    auto candidate=std::move(chat_input_recovery_->request);
+    chat_input_recovery_.reset();
+    return candidate;
 }
 void AgentWorkerCodingContext::admit(const std::string& attempt,const ModelRequest& request,std::stop_token cancel){
     ModelRequest read_request;

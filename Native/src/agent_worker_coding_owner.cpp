@@ -3,6 +3,7 @@
 #include "agentflow/agent_worker_coding_context.hpp"
 #include "agentflow/agent_worker_context_window.hpp"
 #include "agentflow/agent_worker_planning_owner.hpp"
+#include "agentflow/persistence_service.hpp"
 #include <algorithm>
 
 namespace agentflow {
@@ -40,6 +41,22 @@ struct AgentWorkerCodingOwner::Impl {
             hooks.start=[this](const std::string& attempt,std::stop_token stop){return context_window->start(attempt,stop);};
             hooks.finish=[this](const std::string& attempt,std::stop_token stop){return context_window->finish(attempt,stop);};
             if(policy.planning)hooks.reserve_planning_continuation=[this](const std::string& call,const std::string& attempt,std::stop_token stop){return context_window->reserve_planning_continuation(call,attempt,stop);};
+        }else if(policy.observed_line_edits&&lease.owner_run_id==lease.root_run_id&&
+                 provider.wire==ProviderWire::chat_completions&&provider.chat_dialect==ChatDialect::openai&&
+                 !provider.max_input_tokens()&&policy.history_provider&&
+                 policy.history_provider->model==provider.model&&policy.history_provider->endpoint==provider.endpoint&&
+                 policy.history_provider->wire==provider.wire&&policy.history_provider->chat_dialect==provider.chat_dialect&&
+                 !policy.history_provider->max_input_tokens()&&context.has_native_history_read()){
+            const auto budget_policy=store.root_budget(lease.root_run_id).get().spec.policy_id;
+            if(budget_policy=="native.direct-agent"||(budget_policy=="native.dynamic-plan"&&policy.planning)){
+                model_policy.try_chat_input_recovery=[this](const std::string& attempt,const ModelRequest& request,
+                        const ProviderInputLimitDetails& limit,std::stop_token stop){
+                    return context.try_chat_input_recovery(attempt,request,limit,stop);
+                };
+                model_policy.rebuild_context=[this](const std::string& attempt,const ModelRequest& request,std::stop_token stop){
+                    return context.rebuild_chat_input(attempt,request,stop);
+                };
+            }
         }
         if(policy.planning&&!context_window)hooks.reserve_planning_continuation=[&store,lease,deadline,cancel,budget=policy.planning->budget](const std::string& call,const std::string& attempt,std::stop_token stop){if(!attempt.empty()&&store.dynamic_plan_call(call).get().continuation_attempt_id!=attempt)throw Conflict("Worker changed the backend-selected continuation attempt");return budget->reserve_continuation(call,stop,[&](const std::string& id,const std::string& selected,std::stop_token token){return store.reserve_agent_worker_planning_continuation(lease,id,selected,deadline,cancel,token).get();});};
         if(policy.planning)hooks.complete=[&store,lease,budget=policy.planning->budget,deadline,cancel](const std::string& attempt,std::stop_token stop){budget->check(stop);if(lease.owner_run_id!=lease.root_run_id)return store.complete_agent_worker_run(lease,attempt,deadline,cancel,stop).get();return store.complete_agent_worker_dynamic_run(lease,attempt,budget->segment_id(),budget->active_elapsed_ms(),deadline,cancel,stop).get();};

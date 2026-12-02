@@ -4,6 +4,7 @@
 #include "provider_transport_diagnostic.hpp"
 #include "agentflow/agent_terminal_handoff.hpp"
 #include "agentflow/agent_model_values.hpp"
+#include "agentflow/agent_worker_model_host.hpp"
 #include "agentflow/agent_file_tool_host.hpp"
 #include "agentflow/agent_process_tool_host.hpp"
 #include "agentflow/agent_read_tool_host.hpp"
@@ -817,6 +818,7 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
         std::vector<std::string> joined_process_notes;
         std::unique_ptr<ContextManager> context_manager;
         if(settings_.context)context_manager=std::make_unique<ContextManager>(journal_,context_journal_,*model_gateway_,provider,*settings_.context,message);
+        bool chat_input_recovered=false;
         for(std::size_t turn=0;turn<settings_.max_turns;++turn) {
             cancelled(token);
             if(!leaf&&budget&&delegation_&&!delegation_->healthy())throw DelegationOutcomeUnrecorded("Native delegation owner is faulted");
@@ -897,6 +899,17 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
                 cancelled(token);journal_.append_event(id,event.kind,event.json).get();
                 if(event.kind=="model.text"||event.kind=="model.refusal"||event.kind=="model.tool_delta"||event.kind=="model.reasoning")durable_output=true;
             },token);
+            }catch(const AgentWorkerChatInputRetry&){
+                const auto policy=read_workspace_?read_workspace_->execution_policy_id():std::string{};
+                if((policy!="native.direct-agent"&&policy!="native.dynamic-plan")||chat_input_recovered||
+                   durable_output||!budget||!reservation)throw Conflict("Chat recovery differs from its owned model attempt");
+                // The owner already closed the rejected reservation without recording an assistant.
+                attempt_finished=true;
+                auto retry=read_workspace_->rebuild_request(reservation->attempt_id,request,token);
+                reservation=budget->reserve(id,ModelCallRole::parent,token);
+                request=std::move(retry);
+                chat_input_recovered=true;
+                continue;
             }catch(const ProviderHttpError& error){
                 if(read_workspace_&&(read_workspace_->execution_policy_id()=="native.context"||read_workspace_->execution_policy_id()=="native.delegation")&&!rebuild_used&&!durable_output&&error.status==400&&error.code=="context_length_exceeded"){
                     if(!budget||!reservation)throw Conflict("Worker context rebuild has no funded native attempt");

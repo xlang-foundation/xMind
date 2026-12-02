@@ -276,6 +276,14 @@ await mkdir(join(workspace,compactWorkdir));
 await writeFile(compactSourcePath,compactBefore);
 await writeFile(compactTestPath,unittestFiles['arithmetic_test.py']);
 
+const inputLimitReadId='input-limit-native-read',inputLimitArgs={path:firstPagePath};
+const inputLimitFinal='Finished inspecting the source after the smaller model request.';
+const inputLimitCases=new Map([
+ ['Inspect the wide source and recover from its exact input-limit rejection.',{recover:true,wire:[],http:[]}],
+ ['Inspect the wide source and report the unrecognized input-limit response.',{recover:false,wire:[],http:[]}],
+ ['Inspect the wide source and report a second exact input-limit rejection.',{recover:true,repeat:true,wire:[],http:[]}]
+]);
+
 const capabilityCases=new Map([
  ['Reject a required capability before assigning a request ID.',{status:501,code:'unsupported_capability',classified:true}],
  ['Report an unclassified HTTP 501.',{status:501,code:'unrecognized_provider_code',requestId:'1'.repeat(32)}],
@@ -319,6 +327,56 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const pagingProgressCase=pagingProgressCases.get(compactUserPrompts.at(-1));
   assert.equal(body.model,parallelCase||supersededSwitchCase||consumedPageCase||pagingProgressCase?smallWindowModel:
    (windowCase?.model??firstPageCase?.model??terminalCase?.model??'coding-server-fixture'));
+  const inputLimitCase=inputLimitCases.get(compactUserPrompts.at(-1));
+  if(inputLimitCase){
+   const phase=inputLimitCase.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=(inputLimitCase.recover?3:2),'The rejected model request may be recovered at most once');
+   const requestId=(inputLimitCase.repeat?'c':inputLimitCase.recover?'a':'b').repeat(31)+phase;
+   const status=phase===2||(phase===3&&inputLimitCase.repeat)?400:200;
+   inputLimitCase.http.push([status,requestId]);
+   response.setHeader('x-request-id',requestId);
+   const rejectInput=()=>{
+    const message=inputLimitCase.recover?
+     'The rendered chat input has 4012 tokens; this model profile allows at most 3072 input tokens':
+     "The rendered chat input has 4012 tokens, exceeding the model's 3072-token input limit.";
+    response.writeHead(400,{'content-type':'application/json'});
+    response.end(JSON.stringify({error:{type:'context_length_exceeded',code:'context_length_exceeded',message,param:null}}));
+   };
+   const results=body.messages.filter(message=>message.role==='tool');
+   const assistantCalls=body.messages.flatMap(message=>message.tool_calls??[]);
+   assert.deepEqual(results.map(message=>message.tool_call_id),phase===1?[]:[inputLimitReadId]);
+   assert.deepEqual(assistantCalls.map(item=>[item.id,item.function.name,item.function.arguments]),
+    phase===1?[]:[[inputLimitReadId,'read_file',JSON.stringify(inputLimitArgs)]]);
+   if(phase===1){
+    send(response,inputLimitReadId,body.model,{role:'assistant',tool_calls:[call(0,inputLimitReadId,'read_file',inputLimitArgs)]},'tool_calls');
+   }else if(phase===2){
+    const original=JSON.parse(results[0].content);
+    assert.equal(original.path,firstPagePath);
+    assert.equal(original.content,firstPageSource,'The unconfigured model first receives the complete native read');
+    assert(!Object.hasOwn(original,'model_read_page')&&!Object.hasOwn(original,'next_offset'));
+    assert(Buffer.byteLength(original.content)>4096);
+    inputLimitCase.raw=results[0].content;
+    inputLimitCase.rejectedBytes=wire.length;
+    inputLimitCase.controls={tools:body.tools,tool_choice:body.tool_choice};
+    rejectInput();
+   }else{
+    assert(wire.length<inputLimitCase.rejectedBytes,'The new dispatch must have a strictly shorter REST body');
+    assert.deepEqual({tools:body.tools,tool_choice:body.tool_choice},inputLimitCase.controls);
+    const page=JSON.parse(results[0].content);
+    assert.equal(page.path,firstPagePath);
+    assert.equal(page.model_read_page,true);
+    assert.equal(page.offset,1);
+    assert(Number.isSafeInteger(page.lines_read)&&page.lines_read>0&&page.lines_read<firstPageLines.length);
+    assert.equal(page.content,firstPageLines.slice(0,page.lines_read).join(''));
+    assert.equal(page.next_offset,1+page.lines_read);
+    assert.equal(page.has_more,true);
+    assert.equal(page.truncated,true);
+    assert(Buffer.byteLength(JSON.stringify(results[0].content))-2<=768);
+    if(inputLimitCase.repeat)rejectInput();
+    else send(response,'input-limit-final',body.model,{role:'assistant',content:inputLimitFinal},'stop');
+   }
+   return;
+  }
   if(pagingProgressCase){
    const {calls,barrier}=pagingProgressCase;
    const phase=pagingProgressCase.wire.push(createHash('sha256').update(wire).digest('hex'));
@@ -1266,7 +1324,7 @@ const stopCodingServer=async()=>{
   child.kill();
  });
 };
-const completeReadOnlyRun=async (client,session,prompt,model='coding-server-fixture')=>{
+const completeReadOnlyRun=async (client,session,prompt,model='coding-server-fixture',expectedState='completed')=>{
  const run=await client.run(session.id,prompt,model);
  let state;
  const deadline=Date.now()+15000;
@@ -1277,7 +1335,14 @@ const completeReadOnlyRun=async (client,session,prompt,model='coding-server-fixt
   await delay(20);
  }
  if(failure)throw failure;
- assert.equal(state?.state,'completed',JSON.stringify(state));
+ if(inputLimitCases.has(prompt)&&state?.state!==expectedState){
+  const observed=(await client.events(run.id,0)).filter(({kind})=>
+   kind.startsWith('worker.model.')||kind.startsWith('model.')||kind.startsWith('run.'));
+  assert.equal(state?.state,expectedState,JSON.stringify(observed.slice(-19).map(({kind,data})=>({
+   kind,reason:data.reason,status:data.status,code:data.code,failureCode:data.failure_code,attempt:data.attempt_id
+  }))));
+ }
+ assert.equal(state?.state,expectedState,JSON.stringify(state));
  assert.deepEqual(await client.operations(run.id,session.id),[]);
  assert.deepEqual((await client.sessionPermissions(session.id)).requests,[]);
  return client.events(run.id,0);
@@ -2313,6 +2378,62 @@ try{
    assert.equal(await readFile(join(workspace,pagingProgressSource.path),'utf8'),pagingProgressSource.lines.join(''));
   }
   console.log('Small-window Chat REST delivered one advisory on uninterrupted paging and none across an intervening rejected edit.');
+
+
+  for(const [prompt,scenario] of inputLimitCases){
+   const session=await managedClient.createSession('Exact native Chat input-limit recovery');
+   const completed=scenario.recover&&!scenario.repeat;
+   const events=await completeReadOnlyRun(managedClient,session,prompt,'coding-server-fixture',completed?'completed':'failed');
+   const select=kind=>events.filter(event=>event.kind===kind);
+   assert.equal(select('budget.segment.opened').length,1);
+   assert.deepEqual(select('worker.planning.entered'),[]);
+   const dispatches=select('worker.model.dispatching');
+   const attempts=dispatches.map(({data})=>data.attempt_id);
+   assert.equal(attempts.length,scenario.recover?3:2);
+   assert.equal(new Set(attempts).size,attempts.length);
+   assert.deepEqual(dispatches.map(({data})=>data.request_binding),scenario.wire);
+   for(const kind of ['reserved','started']){
+    assert.deepEqual(select('budget.model_call.'+kind).map(({data})=>data.attempt_id),attempts);
+   }
+   const finished=select('budget.model_call.finished');
+   const terminalAttempts=completed?[]:[attempts.at(-1)];
+   assert.deepEqual(finished.map(({data})=>data.attempt_id),completed?attempts:attempts.slice(0,-1));
+   assert(finished.every(({data})=>data.was_started&&data.role==='parent'));
+   assert.deepEqual(select('budget.model_call.interrupted').map(({data})=>data.attempt_id),terminalAttempts);
+   assert.deepEqual(select('model.http_response').map(({data})=>[data.status,data.request_id]),scenario.http);
+   assert.deepEqual(select('worker.model.responded').map(({data})=>data.attempt_id),
+    completed?[attempts[0],attempts[2]]:[attempts[0]]);
+   const providerErrors=select('worker.model.provider_error');
+   assert.deepEqual(providerErrors.map(({data})=>data),(scenario.repeat?[1,2]:[1]).map(index=>({
+    generation:dispatches[index].data.generation,attempt_id:attempts[index],status:400,code:'context_length_exceeded',
+    ...(scenario.recover?{input_tokens:4012,max_input_tokens:3072}:{})
+   })));
+   const rejected=select('worker.model.rejected');
+   if(scenario.recover){
+    assert.deepEqual(rejected.map(({data})=>[data.attempt_id,data.failure_code]),[[attempts[1],'provider_input_limit']]);
+    const charged=finished[1],newFunding=select('budget.model_call.reserved')[2];
+    assert(providerErrors[0].seq<rejected[0].seq&&Math.max(rejected[0].seq,charged.seq)<newFunding.seq&&newFunding.seq<dispatches[2].seq);
+   }else{
+    assert.deepEqual(rejected,[]);
+   }
+   assert.deepEqual(select('worker.model.uncertain').map(({data})=>data.attempt_id),terminalAttempts);
+   assert.deepEqual(select('tool.started').map(({data})=>[data.name,data.call_id,data.arguments]),
+    [['read_file',inputLimitReadId,inputLimitArgs]]);
+   assert.deepEqual(select('worker.read.dispatching').map(({data})=>data.call_id),[inputLimitReadId]);
+   assert.deepEqual(select('worker.read.returned').map(({data})=>[data.call_id,data.success,data.output_binding]),
+    [[inputLimitReadId,true,createHash('sha256').update(scenario.raw).digest('hex')]]);
+   assert.equal(select('worker.tool_turn.committed').length,1);
+   assert(!events.some(event=>event.kind.startsWith('operation.')||event.kind.endsWith('.effect_claimed')));
+   const history=await managedClient.history(session.id);
+   assert.deepEqual(history.map(({role})=>role),completed?['user','assistant','tool','assistant']:['user','assistant','tool']);
+   assert.equal(history[0].data.content,prompt);
+   assert.deepEqual(history[1].data.tool_calls.map(({id,name,arguments:args})=>[id,name,args]),
+    [[inputLimitReadId,'read_file',JSON.stringify(inputLimitArgs)]]);
+   assert.deepEqual([history[2].data.tool_call_id,history[2].data.content],[inputLimitReadId,scenario.raw]);
+   if(completed)assert.equal(history[3].data.content,inputLimitFinal);
+   assert.equal(await readFile(join(workspace,firstPagePath),'utf8'),firstPageSource);
+  }
+  console.log('Native Chat REST recovered an exact input-limit rejection with a new charge and one raw native read. Malformed and repeated limit responses settled without another retry.');
 
 }finally{
   await stopCodingServer();

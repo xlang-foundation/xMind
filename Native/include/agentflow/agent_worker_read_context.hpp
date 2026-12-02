@@ -56,7 +56,8 @@ public:
 private:
     friend class AgentWorkerCodingContext;
     struct Preview;
-    Preview preview(std::stop_token);
+    Preview preview(std::stop_token,std::optional<std::uint32_t> proposed_chat_limit={});
+    ModelRequest prepare(std::stop_token,std::optional<std::uint32_t> proposed_chat_limit);
     void check(std::stop_token);
     void remember_continued_read(const AgentWorkspaceInvocation&,const AgentReadToolResult&);
     PersistenceService& store_;
@@ -72,6 +73,7 @@ private:
     std::vector<NativeModelReadContinuation> continued_read_pages_;
     std::string recovered_literal_read_call_id_;
     std::string prepared_budget_advisory_;
+    std::optional<std::uint32_t> recovered_chat_input_limit_;
     std::size_t inspection_calls_completed_=0;
     bool paging_progress_advised_=false;
     std::mutex mutex_;

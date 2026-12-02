@@ -73,7 +73,7 @@ void AgentWorkerReadContext::check(std::stop_token cancel){
     const auto run=std::get<Run>(store_.read_agent_worker_journal(lease_,{AgentWorkerJournalReadKind::run,lease_.owner_run_id}).get());if(run.state!=RunState::running)throw Conflict("Worker read context requires its running owner");
     if(lease_.root_run_id!=lease_.owner_run_id)(void)store_.read_agent_worker_journal(lease_,{AgentWorkerJournalReadKind::child_admission,lease_.owner_run_id}).get();
 }
-AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token cancel){
+AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token cancel,std::optional<std::uint32_t> proposed_chat_limit){
     check(cancel);Preview result;auto instructions=policy_.instructions;
     const auto selected=contexts_.empty()?SkillSelections{}:store_.initialize_run_skills(lease_.owner_run_id,lease_.workspace_id).get();
     for(std::size_t index=0;index<contexts_.size();++index){auto copy=std::make_unique<RepositoryInstructionContext>(*contexts_[index]);if(!index)copy->skills().restore(selected,cancel);if(index)instructions+="\n\nRepository guidance for registered workspace folder "+owner_.workspace_members->folders().at(index).folder_id+" (paths relative to this folder):\n";instructions+=copy->prepare(cancel);result.contexts.push_back(std::move(copy));}
@@ -94,7 +94,8 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
             native_read_offered?primary_folder:std::string_view{},policy_.native_process_failure_feedback,
             &continued_read_pages_,&delivered_read_pages_,&result.offered_read_pages,
             policy_.observed_line_edits&&!paging_progress_advised_};
-        const auto input_limit=policy_.history_provider->max_input_tokens();
+        auto input_limit=policy_.history_provider->max_input_tokens();
+        if(!input_limit)input_limit=proposed_chat_limit?proposed_chat_limit:recovered_chat_input_limit_;
         const bool small_chat=native_&&!policy_.context&&policy_.history_provider->wire==ProviderWire::chat_completions&&
             input_limit&&*input_limit<=4096;
         const bool bounded=bound_historical_file_reads(result.request,&projected,&result.repeated_reads,
@@ -129,9 +130,12 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
     check(cancel);return result;
 }
 ModelRequest AgentWorkerReadContext::prepare(std::stop_token cancel){
+    return prepare(cancel,{});
+}
+ModelRequest AgentWorkerReadContext::prepare(std::stop_token cancel,std::optional<std::uint32_t> proposed_chat_limit){
     std::unique_lock lock(mutex_,std::try_to_lock);if(!lock.owns_lock())throw Conflict("Worker read context is busy");
     if(policy_.show_execution_budget&&prepared_budget_advisory_.empty())prepared_budget_advisory_=execution_budget_advisory(std::chrono::duration_cast<std::chrono::milliseconds>(owner_.deadline-std::chrono::steady_clock::now()).count(),inspection_calls_completed_);
-    return preview(cancel).request;
+    return preview(cancel,proposed_chat_limit).request;
 }
 void AgentWorkerReadContext::admit(const std::string& attempt,const ModelRequest& request,std::stop_token cancel,const ModelRequest* full_window){
     std::unique_lock lock(mutex_,std::try_to_lock);if(!lock.owns_lock())throw Conflict("Worker read context is busy");store_.validate_agent_worker_model_window(lease_,owner_.deadline,owner_cancel_,cancel).get();auto candidate=preview(cancel);
