@@ -1,0 +1,212 @@
+{
+  "date": "2026-12-01",
+  "source": "31e8f828ad014fbf1e35e96cfef3ebd3c9d1688d",
+  "workspace": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+  "entry": "Native interactive console with coding.compact-edit revision 1",
+  "session": "6baca9d2cb8c1aa032695a749dd16ea8",
+  "provider": {
+    "profile": "cantorserve",
+    "alias": "Qwen3.8-27B-INT4-GPU-4K",
+    "nodeConstraint": null,
+    "wire": "Chat Completions",
+    "inputLimit": 3072
+  },
+  "turn": {
+    "runId": "a985df3282fc3ad7c0a77e0d89c05976",
+    "prompt": "Implement the existing Bottle Song exercise. Read bottle-song/.docs/instructions.md and edit only bottle-song/bottle_song.py. Preserve the original tests and all other files. Summarize what you implemented.",
+    "exit": 1,
+    "reason": "deadline",
+    "activeElapsedMs": 120246,
+    "http": [
+      {
+        "sequence": 2758,
+        "status": 200,
+        "id": "702ed284e28643e38f5c0c321a011edf"
+      }
+    ],
+    "firstBody": 1,
+    "streamsCompleted": 0,
+    "usage": [],
+    "tools": [],
+    "advisory": [],
+    "timeouts": [
+      {
+        "sequence": 2761,
+        "attempt_id": "046b3240b104d1c946dcd9b0f4601973",
+        "generation": "a0a63fecc03c376b98bf67914c6bdc34",
+        "phase": "response_body",
+        "source": "deadline"
+      }
+    ]
+  },
+  "followup": {
+    "prompt": "Run the complete original Bottle Song unittest suite from the bottle-song exercise directory using the configured xlang3 profile. If a test fails, repair only bottle-song/bottle_song.py. Preserve the original tests and report the actual exit status and test counts.",
+    "submitted": false,
+    "reason": "A validated CantorServe callback-delivery change was staged and waiting for a quiet API restart. No additional Qwen 27B inference was started during that wait."
+  },
+  "support": {
+    "chat": "Check Cantor nodes with model",
+    "correlatedEarlierRequest": "b643e4cf5e4d4a53954d30bbba3f54b0",
+    "earlierRequestQueuedSecondsApprox": 187,
+    "earlierNativeSeconds": 144.39,
+    "earlierCallbackSeconds": 55.31,
+    "stageAtCapture": "239 focused checks passed and the API-only release was waiting for other traffic to finish. These timings refer to the earlier request, not the fresh trial."
+  },
+  "grade": {
+    "baseline": {
+      "tests": 7,
+      "passed": 0,
+      "errors": 0,
+      "failures": 7,
+      "skipped": 0,
+      "exit": 1,
+      "process": {
+        "exit": 1,
+        "visibleOwnedWindowPids": [],
+        "descendants": 0,
+        "parentConsoleAllocated": false
+      },
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T03:33:06.4240774Z"
+      },
+      "log": {
+        "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-baseline-python-grade-bottle-song.log",
+        "sha256": "5eed275ea11da08123db20aceb2512c2db1a0ea83ec4e63751a0412659c137cc"
+      }
+    },
+    "afterFirst": {
+      "tests": 7,
+      "passed": 0,
+      "errors": 0,
+      "failures": 7,
+      "skipped": 0,
+      "exit": 1,
+      "process": {
+        "exit": 1,
+        "visibleOwnedWindowPids": [],
+        "descendants": 0,
+        "parentConsoleAllocated": false
+      },
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-02T03:35:55.0004894Z"
+      },
+      "log": {
+        "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-after-first-python-grade-bottle-song.log",
+        "sha256": "f72d32321768f03e58c749bfe8df03385e3d31033655166031e8665e26196ddb"
+      }
+    }
+  },
+  "scope": {
+    "controlledNative": {
+      "path": "doc/evidence/cantorserve-paging-progress-advisory-20261201.json",
+      "sha256": "0aad51901d39946beb58de5132cfbefc4a2e9d93ac01be1114acd2a0437e2b9d"
+    },
+    "previousActual": {
+      "path": "doc/evidence/cantorserve-live-bottle-song-read-envelope-20261201.json",
+      "sha256": "6bbfa139f02e15e866d70c1c5857cf5ab263ce7f44be8c2fa4002daa2eea3797"
+    },
+    "standaloneCppFallback": {
+      "path": "doc/evidence/cantorserve-live-all-your-base-fallback-20261201.json",
+      "sha256": "5f73dbe3a472ca898361142e9e101ea1e4d95aefda8cce6859235e3ea2ccb544"
+    },
+    "newAdvisoryExercisedLive": false
+  },
+  "preservation": {
+    "files": 126,
+    "changesAfterFirst": [],
+    "restoredFilesExact": true,
+    "earlierHistoryExact": true,
+    "historyExactAfterRestore": true,
+    "settledRootsReplayed": 0,
+    "oldConsoleViewRestored": "85cfa977829e46a2b1030a319b9affff",
+    "originalConfigRestored": true,
+    "originalConfigSha256": "8357d992446ebe4401cacbe4a3b9aa4486988fd37871545fd8742e7473900d4b",
+    "providerMetadataExact": true,
+    "before": {
+      "sessions": 11,
+      "messages": 207,
+      "roots": 29,
+      "events": 2747,
+      "operations": 24
+    },
+    "after": {
+      "sessions": 12,
+      "messages": 208,
+      "roots": 30,
+      "events": 2765,
+      "operations": 24
+    }
+  },
+  "runtime": {
+    "managedManifest": "18d74934bf011cf5423e5ce9b800a658c7f7339b36f33b82e35c4a57a2825e10",
+    "runtimeFiles": 1710,
+    "restoredOwner": 294376,
+    "restoredBirth": "134406574204011961",
+    "installedExtensionChanged": false,
+    "otherOwnersPreserved": true,
+    "windowSamples": [
+      692,
+      899,
+      152
+    ],
+    "visibleOwnedWindowPids": []
+  },
+  "artifacts": [
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-saved-console-chat-stdout.ndjson",
+      "sha256": "d25e95e13ffa018b0d8c3f12f9e209f383116a19ffd49be240c550f9a5b48c90"
+    },
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-python-records-before.json.gz",
+      "sha256": "5abcb4374f6e1058b2d9fc5f287a07d20df73ebe98ffd792f85e996f745c442d"
+    },
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-python-records-bounded.json.gz",
+      "sha256": "5abcb4374f6e1058b2d9fc5f287a07d20df73ebe98ffd792f85e996f745c442d"
+    },
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-python-records-trial.json.gz",
+      "sha256": "a136df01463b7015be1f3c46aaa7c7329e4a047a4f607ea9de14a4c7e4123607"
+    },
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-python-records-final.json.gz",
+      "sha256": "a136df01463b7015be1f3c46aaa7c7329e4a047a4f607ea9de14a4c7e4123607"
+    },
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-python-files-before.json",
+      "sha256": "14dcd20c7ad9ae04d578fb348c57ea38a3e3ea6e36428c947fc6d650a7afdad5"
+    },
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-python-files-after-first.json",
+      "sha256": "14dcd20c7ad9ae04d578fb348c57ea38a3e3ea6e36428c947fc6d650a7afdad5"
+    },
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-python-files-restored.json",
+      "sha256": "14dcd20c7ad9ae04d578fb348c57ea38a3e3ea6e36428c947fc6d650a7afdad5"
+    },
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-bounded-v7-provider-config-verified-result.json",
+      "sha256": "950ecb791f7fab238d1ec3bf3c653496431cec3599d1268e51c4110e552d1057"
+    },
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-restored-v7-provider-config-verified-result.json",
+      "sha256": "97b1a2c3eeafa537ce41eb00111bd899bd238967b447337fa5c10d265933103d"
+    },
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-observed-windows.json",
+      "sha256": "d988e5bdcd12deaf43bed6d3f6f0e23d6dc01a606349f1d12bf46c2a0238f40e"
+    },
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-extended-observation-observed-windows.json",
+      "sha256": "4756e9086ee6ce6f96549c161b73986626f64d57db9b2154c60d4fff44eba887"
+    },
+    {
+      "path": ".agentflow/cantor-bottle-song-paging-advisory-1796182010287-followup-observation-observed-windows.json",
+      "sha256": "744f3d4490bea11519d631656cc3ddef8bdd064d1f5de8443292eb8131a9c55d"
+    }
+  ]
+}
