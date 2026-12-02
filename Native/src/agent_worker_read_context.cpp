@@ -60,8 +60,8 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
             [](const auto& tool){return tool.name=="read_file";});
         const auto primary_folder=owner_.workspace_members?
             std::string_view(owner_.workspace_members->folders().front().folder_id):std::string_view(lease_.workspace_id);
-        const SmallChatInspectionScope scope{lease_.workspace_id,lease_.workspace_revision,
-            native_read_offered?primary_folder:std::string_view{}};
+        const SmallChatHistoryScope scope{lease_.workspace_id,lease_.workspace_revision,
+            native_read_offered?primary_folder:std::string_view{},policy_.native_process_failure_feedback};
         const auto input_limit=policy_.history_provider->max_input_tokens();
         const bool small_chat=native_&&!policy_.context&&policy_.history_provider->wire==ProviderWire::chat_completions&&
             input_limit&&*input_limit<=4096;

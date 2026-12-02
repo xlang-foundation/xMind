@@ -371,7 +371,7 @@ std::optional<ModelReadPage> native_small_read_page(const Json& result,const Mod
 enum class ActiveInspection { ordinary, earlier, latest };
 struct ReadObservation {std::size_t index;Json value;const ModelToolCall* call;};
 std::vector<ActiveInspection> active_inspections(const ModelRequest& request,std::size_t latest_user,
-        const SmallChatInspectionScope& scope,const std::vector<std::size_t>* protected_indices){
+        const SmallChatHistoryScope& scope,const std::vector<std::size_t>* protected_indices){
     const auto& messages=request.messages;
     std::vector<ActiveInspection> result(messages.size(),ActiveInspection::ordinary);
     if(messages.empty()||messages[latest_user].role!=MessageRole::user)return result;
@@ -476,6 +476,50 @@ bool utf8_process_capture(const Json& stream){
     return stream.contains("encoding")&&stream["encoding"]=="utf-8"&&stream.contains("data")&&stream["data"].is_string()&&
         !stream.contains("historical_excerpt");
 }
+struct CompactProcessReceipt {
+    std::string json;
+    std::size_t escaped_stream_bytes;
+};
+
+std::optional<CompactProcessReceipt> small_chat_process_receipt(const Json& value,std::size_t stream_allowance){
+    constexpr std::size_t max_wire_bytes=768;
+    // Do not remove unknown receipt fields. The only removed identity and
+    // artifact fields are independently checked against the exact retained data.
+    if(value.size()!=13||value["exit_code"]!=0||
+       !value.contains("elapsed_ms")||!value["elapsed_ms"].is_number_unsigned()||
+       !value.contains("pid")||!value["pid"].is_number_unsigned()||
+       !value.contains("independently_verified")||!value["independently_verified"].is_boolean()||
+       !value.contains("truncated")||value["truncated"]!=false)return {};
+    const auto& stdout_capture=value["stdout"];
+    const auto& stderr_capture=value["stderr"];
+    const auto complete_capture=[](const Json& capture){
+        if(capture.size()!=4||!utf8_process_capture(capture)||
+           !capture.contains("byte_count")||!capture["byte_count"].is_number_unsigned()||
+           !capture.contains("retained_bytes")||!capture["retained_bytes"].is_number_unsigned())return false;
+        const auto bytes=capture["data"].get_ref<const std::string&>().size();
+        return capture["byte_count"]==bytes&&capture["retained_bytes"]==bytes;
+    };
+    if(!complete_capture(stdout_capture)||!complete_capture(stderr_capture))return {};
+    const auto& artifact=value["output_artifact"];
+    if(artifact.size()!=4||!artifact.contains("state")||artifact["state"]!="complete"||
+       !artifact.contains("stdout_bytes")||artifact["stdout_bytes"]!=stdout_capture["byte_count"]||
+       !artifact.contains("stderr_bytes")||artifact["stderr_bytes"]!=stderr_capture["byte_count"])return {};
+
+    const auto stream_bytes=wire_json_text_bytes(stdout_capture["data"].get_ref<const std::string&>())+
+        wire_json_text_bytes(stderr_capture["data"].get_ref<const std::string&>());
+    if(stream_bytes>stream_allowance)return {};
+    const auto compact_stream=[](const Json& stream){
+        return Json{{"data",stream["data"]},{"byte_count",stream["byte_count"]}};
+    };
+    Json receipt={{"model_process_receipt",true},{"operation_id",value["operation_id"]},
+        {"profile_id",value["profile_id"]},{"exit_code",value["exit_code"]},{"termination",value["termination"]},
+        {"process_tree_retired",value["process_tree_retired"]},{"independently_verified",value["independently_verified"]},
+        {"truncated",value["truncated"]},{"stdout",compact_stream(stdout_capture)},{"stderr",compact_stream(stderr_capture)}};
+    auto encoded=receipt.dump();
+    if(encoded_text_bytes(encoded)>max_wire_bytes)return {};
+    return CompactProcessReceipt{std::move(encoded),stream_bytes};
+}
+
 struct ProcessStreamBound {bool clipped;std::size_t retained,original;};
 ProcessStreamBound bound_process_stream(Json& stream,std::size_t allowance,bool compact){
     if(!stream.is_object()||!stream.contains("data")||!stream["data"].is_string())return {false,0,0};
@@ -524,7 +568,7 @@ ModelMessage model_message_from_history(const Message& stored) {
 }
 bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>* protected_indices,
                                   RepeatedFileReadProjection* repeated_reads,bool compact_history,
-                                  const SmallChatInspectionScope* small_chat){
+                                  const SmallChatHistoryScope* small_chat){
     if(repeated_reads)*repeated_reads={};
     if(request.canonical_window)return false;
     std::size_t latest_user=0;for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
@@ -554,7 +598,8 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     struct Listing {std::size_t index;Json value;const char* field;};
     std::vector<Listing> listings;
     std::vector<ReadObservation> reads;
-    std::vector<std::pair<std::size_t,Json>> processes;
+    struct ProcessObservation {std::size_t index;Json value;bool compact_native_receipt;};
+    std::vector<ProcessObservation> processes;
     for(std::size_t index=0;index<request.messages.size();++index){
         const auto& message=request.messages[index];
         if(message.role==MessageRole::assistant)for(const auto& call:message.tool_calls)pending[call.id]={&call,index};
@@ -575,7 +620,11 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
                !message.refusal.empty()||!message.tool_calls.empty()||!assistant.refusal.empty()||assistant.provider_items_json!="[]"||
                !matches_native_foreground_process(Json::parse(call->arguments_json,nullptr,false),value)||
                !utf8_process_capture(value["stdout"])||!utf8_process_capture(value["stderr"])))continue;
-            processes.emplace_back(index,std::move(value));
+            const bool compact_native_receipt=small_chat&&small_chat->native_process_offered&&index>latest_user&&
+                name=="run_process"&&assistant_index+1==index&&!protected_message(index)&&!protected_message(assistant_index)&&
+                plain_tool_pair(assistant,message,"run_process")==call&&
+                matches_native_foreground_process(Json::parse(call->arguments_json,nullptr,false),value);
+            processes.push_back({index,std::move(value),compact_native_receipt});
             continue;
         }
         if(!value.is_object()||value.contains("error")||!value.contains("path")||!value["path"].is_string()||!value.contains("content")||!value["content"].is_string())continue;
@@ -669,8 +718,23 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     std::size_t prior_process_remaining=compact_history?128:4096;
     std::size_t current_process_remaining=compact_history?512:16*1024;
     const std::size_t per_process=compact_history?256:8192;
+    std::size_t complete_native_stream_bytes=512;
     for(auto entry=processes.rbegin();entry!=processes.rend();++entry){
-        auto& message=request.messages[entry->first];auto& value=entry->second;auto& remaining=entry->first<latest_user?prior_process_remaining:current_process_remaining;
+        auto& message=request.messages[entry->index];
+        auto& value=entry->value;
+        auto& remaining=entry->index<latest_user?prior_process_remaining:current_process_remaining;
+        if(entry->compact_native_receipt){
+            // Try a complete receipt before truncating output to the ordinary
+            // stream allowance. Preserve exact output if the whole result fits.
+            if(auto receipt=small_chat_process_receipt(value,std::min(remaining,complete_native_stream_bytes));
+               receipt&&encoded_text_bytes(receipt->json)<encoded_text_bytes(message.content)){
+                remaining-=receipt->escaped_stream_bytes;
+                complete_native_stream_bytes-=receipt->escaped_stream_bytes;
+                message.content=std::move(receipt->json);
+                changed=true;
+                continue;
+            }
+        }
         const auto initial_allowance=std::min(remaining,per_process);
         auto allowance=initial_allowance;std::size_t original_cost=0;bool excerpted=false;
         // Keep short compiler errors before allocating the rest to stdout.

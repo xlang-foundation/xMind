@@ -210,6 +210,19 @@ const powerShellRejection={error:{
 const powerShellFinal='The PowerShell fixture printed its marker.';
 let powerShellRequests=0,beforePowerShellRetry,rejectedPowerShellResult,correctedPowerShellResult;
 
+const terminalStdout='fixture stdout '.repeat(20).trimEnd();
+const terminalStderr='fixture stderr';
+const terminalScript=`[Console]::Out.Write('${terminalStdout}'); [Console]::Error.Write('${terminalStderr}')`;
+const terminalArgs={profile:powerShellProfile,arguments:[terminalScript],workdir:unittestWorkdir};
+const terminalCallId='terminal-readonly-process';
+const terminalFinal='Observed the completed foreground command.';
+const terminalOrdinaryPrompt='Run the read-only foreground command with the ordinary model.';
+const terminalSmallPrompt='Run the same read-only foreground command with the small-window model.';
+const terminalCases=new Map([
+ [terminalOrdinaryPrompt,{model:'coding-server-fixture',wire:[]}],
+ [terminalSmallPrompt,{model:smallWindowModel,wire:[]}]
+]);
+
 const compactAgentId='fixture.compact',compactTools=['edit_file','read_file','run_process'];
 const compactWorkdir='compact-exercise',compactFile=compactWorkdir+'/arithmetic.py';
 const compactSourcePath=join(workspace,compactFile),compactTestPath=join(workspace,compactWorkdir,'arithmetic_test.py');
@@ -281,7 +294,26 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const windowCase=windowCases.get(compactUserPrompts.at(-1));
   const firstPageCase=firstPageCases.get(compactUserPrompts.at(-1));
   const parallelCase=compactUserPrompts.at(-1)===parallelPrompt;
-  assert.equal(body.model,parallelCase?smallWindowModel:(windowCase?.model??firstPageCase?.model??'coding-server-fixture'));
+  const terminalCase=terminalCases.get(compactUserPrompts.at(-1));
+  assert.equal(body.model,parallelCase?smallWindowModel:(windowCase?.model??firstPageCase?.model??terminalCase?.model??'coding-server-fixture'));
+  if(terminalCase){
+   const phase=terminalCase.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=2);
+   const results=body.messages.filter(message=>message.role==='tool');
+   if(phase===1){
+    assert.deepEqual(results,[]);
+    send(response,terminalCallId,body.model,{role:'assistant',tool_calls:[call(0,terminalCallId,'run_process',terminalArgs)]},'tool_calls');
+   }else{
+    assert.deepEqual(results.map(message=>message.tool_call_id),[terminalCallId]);
+    terminalCase.wireResult=results[0].content;
+    const outcome=JSON.parse(terminalCase.wireResult);
+    assert.equal(outcome.model_process_receipt,body.model===smallWindowModel?true:undefined);
+    assert.equal(outcome.stdout.data,terminalStdout);
+    assert.equal(outcome.stderr.data,terminalStderr);
+    send(response,'terminal-readonly-final',body.model,{role:'assistant',content:terminalFinal},'stop');
+   }
+   return;
+  }
   if(parallelCase){
    const phase=parallelWire.push(createHash('sha256').update(wire).digest('hex'));
    assert(phase<=3);
@@ -1902,6 +1934,69 @@ try{
   assert.equal(await readFile(join(workspace,parallelSources[0].path),'utf8'),parallelEdit[2].new_text);
   for(const {path,lines} of parallelSources.slice(1))assert.equal(await readFile(join(workspace,path),'utf8'),lines.join(''));
   console.log('Small-window Chat REST delivered both parallel pages, kept the exact starter editable, and preserved every native read.');
+
+  for(const [prompt,contract] of terminalCases){
+   const session=await managedClient.createSession(prompt);
+   const turn=await completeApprovedTurn(session,prompt,'run_process',plan=>{
+    assert.equal(contract.wire.length,1);
+    assert.equal(plan.profile_id,powerShellProfile);
+    assert.equal(plan.workdir,unittestWorkdir);
+    assert.deepEqual(plan.arguments,[...powerShellPrefix,terminalScript]);
+    assert.equal(plan.background,false);
+    assert.equal(plan.persistent,false);
+   },contract.model);
+   assert.equal(contract.wire.length,2);
+   assert.deepEqual(turn.events.filter(event=>event.kind==='worker.model.dispatching').map(event=>event.data.request_binding),contract.wire);
+   assert.deepEqual(turn.events.filter(event=>event.kind==='worker.process.effect_claimed').map(({data})=>
+    [data.call_id,data.operation_id]),[[terminalCallId,turn.operation.id]]);
+   const raw=turn.operation.result_json,outcome=JSON.parse(raw);
+   assert.deepEqual(turn.events.filter(event=>event.kind==='worker.process.returned').map(({data})=>
+    [data.call_id,data.success,data.output_binding]),[[terminalCallId,true,digest(raw)]]);
+   assert.equal(outcome.operation_id,turn.operation.id);
+   assert.equal(outcome.job_id,outcome.operation_id);
+   assert.equal(outcome.profile_id,powerShellProfile);
+   assert.equal(outcome.exit_code,0);
+   assert.equal(outcome.termination,'exited');
+   assert.equal(outcome.truncated,false);
+   assert.equal(outcome.process_tree_retired,true);
+   assert.equal(outcome.independently_verified,false);
+   assert(Number.isSafeInteger(outcome.pid)&&outcome.pid>0);
+   assert(Number.isSafeInteger(outcome.elapsed_ms)&&outcome.elapsed_ms>=0);
+   assert.deepEqual(outcome.output_artifact,{operation_id:outcome.operation_id,state:'complete',
+    stdout_bytes:Buffer.byteLength(terminalStdout),stderr_bytes:Buffer.byteLength(terminalStderr)});
+   for(const [channel,data] of [['stdout',terminalStdout],['stderr',terminalStderr]]){
+    const size=Buffer.byteLength(data);
+    assert.deepEqual(outcome[channel],{encoding:'utf-8',data,byte_count:size,retained_bytes:size});
+    const artifact=await managedClient.processOutput(outcome.operation_id,channel);
+    assert.equal(artifact.complete,true);
+    assert.equal(Buffer.from(artifact.data,'hex').toString('utf8'),data);
+   }
+   const history=await managedClient.history(session.id);
+   assert.deepEqual(history.map(message=>message.role),['user','assistant','tool','assistant']);
+   assert.deepEqual(history[1].data.tool_calls.map(item=>[item.id,item.name,item.arguments]),
+    [[terminalCallId,'run_process',JSON.stringify(terminalArgs)]]);
+   assert.equal(history[2].data.tool_call_id,terminalCallId);
+   assert.equal(history[2].data.content,raw);
+   assert.equal(history[3].data.content,terminalFinal);
+   const wireExcerpt=turn.events.filter(event=>event.kind==='agent.read_history_excerpted');
+   if(contract.model===smallWindowModel){
+    const {job_id,pid,elapsed_ms,output_artifact,stdout,stderr,...retained}=outcome;
+    assert.deepEqual(JSON.parse(contract.wireResult),{...retained,model_process_receipt:true,
+     stdout:{byte_count:stdout.byte_count,data:stdout.data},stderr:{byte_count:stderr.byte_count,data:stderr.data}});
+    const escapedStreamBytes=[stdout,stderr].reduce((total,{data})=>
+     total+Buffer.byteLength(JSON.stringify(JSON.stringify(data).slice(1,-1)))-2,0);
+    assert(escapedStreamBytes>256,'The complete streams must exceed the former compact per-process allowance');
+    const escapedBytes=Buffer.byteLength(JSON.stringify(contract.wireResult))-2;
+    assert(escapedBytes<=768&&escapedBytes<Buffer.byteLength(JSON.stringify(raw))-2);
+    assert.deepEqual(wireExcerpt.map(event=>event.data.projection_binding),[contract.wire[1]]);
+   }else{
+    assert.equal(contract.wireResult,raw);
+    assert.deepEqual(wireExcerpt,[]);
+   }
+  }
+  assert.deepEqual((await readdir(unittestPath)).sort(),Object.keys(unittestFiles).sort());
+  for(const [name,contents] of Object.entries(unittestFiles))assert.equal(await readFile(join(unittestPath,name),'utf8'),contents);
+  console.log('Trusted small-window Chat REST retained exact process status and output in a shorter model receipt while durable artifacts stayed complete.');
 
 }finally{
   await stopCodingServer();
