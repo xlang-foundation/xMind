@@ -10,6 +10,7 @@
 #include <deque>
 #include <map>
 #include <set>
+#include <string_view>
 
 namespace agentflow {
 // Backend-only composition. File operations share the guidance window actually
@@ -61,6 +62,8 @@ private:
     ObservedContent observations_in(const ModelRequest&)const;
     void bind_observed_edits(const std::string& attempt,const ModelRequest& request);
     std::optional<std::string> observed_edit_content(const AgentFileToolInvocation&)const;
+    void remember_edit_anchor_source(const AgentFileToolInvocation&,const AgentFileToolResult&,
+                                     const ObservedFile&,std::string_view old_text);
     void remember_literal_edit_recovery(const AgentFileToolInvocation&,const AgentFileToolResult&);
     void project_literal_edit_recovery(ModelRequest&);
 

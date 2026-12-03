@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "recordedUtc": "2026-12-03T00:32:13.082Z",
+  "parent": "fe2bf50d983b3f7eb2e2c01de717b94ff426ca04",
+  "previousLive": "doc/evidence/cantorserve-live-parallel-reread-python-vue-20261202.json",
+  "observedFailure": {
+    "call": "call_081ad6b3a153446cbcc6d36355195cc2",
+    "error": "edit_literal_mismatch",
+    "target": "packages/reactivity/src/ref.ts",
+    "literalBytes": 1142,
+    "literalSha256": "7f5055740fd592c47ae5fe489a157909a314b062c2f95a89591016f8cd92d3e6",
+    "exactMatchInNamedTarget": false,
+    "exactMatchInReadSibling": "packages/reactivity/src/toValueOr.ts"
+  },
+  "candidate": "7a8c3b17cb6f9625ec367ff14cda7646fcf5d138efc7c1b565eb6153675cc7c5",
+  "fileHashes": {
+    "Native/include/agentflow/agent_worker_coding_context.hpp": "6004d0ac5157331891fde0b0c8eee01a0f46a5cd42373c4bc9f4b54366e8dfb8",
+    "Native/src/agent_worker_coding_context.cpp": "c416ea0435725f8c1270260fff3aac5dc72e6db9926dd7e9a90128ab4f987b9f",
+    "Native/tests/agent_worker_coding_server_contract.mjs": "a0222c24bbecd196cd259bdc44a06faab88ab87d6c15fd44f123ae4b1c8a7b61"
+  },
+  "parentRegression": {
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-03T00:27:54.0043709Z"
+    },
+    "freeze": {
+      "unchanged": true,
+      "filesBefore": 36985,
+      "filesAfter": 36985,
+      "differences": []
+    },
+    "processes": {
+      "red-rest": {
+        "exit": 1,
+        "noVisibleWindows": true,
+        "observedChildren": 62
+      }
+    },
+    "log": {
+      "path": ".agentflow/cantor-edit-source-1796257595028-parent-red-rest.log",
+      "sha256": "fc28515e2179102dc0aef180b5bd9ebf058153e6edc61a9d8a607fad0dd5b0d0"
+    }
+  },
+  "candidateRegression": {
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-03T00:29:57.4946920Z"
+    },
+    "freeze": {
+      "unchanged": true,
+      "filesBefore": 36985,
+      "filesAfter": 36985,
+      "differences": []
+    },
+    "processes": {
+      "build": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 26
+      },
+      "green-rest": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 120
+      }
+    },
+    "log": {
+      "path": ".agentflow/cantor-edit-source-1796257595028-candidate-green-rest.log",
+      "sha256": "d7497d20e8d7a9e08a916d6cb7dcc7233e10969c3297928bd7fbad6eee9d6867"
+    }
+  },
+  "followupRegression": {
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-03T00:32:12.8383599Z"
+    },
+    "freeze": {
+      "unchanged": true,
+      "filesBefore": 36985,
+      "filesAfter": 36985,
+      "differences": []
+    },
+    "processes": {
+      "green-rest": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 134
+      }
+    },
+    "log": {
+      "path": ".agentflow/cantor-edit-source-1796257595028-turns-candidate-green-rest.log",
+      "sha256": "d7497d20e8d7a9e08a916d6cb7dcc7233e10969c3297928bd7fbad6eee9d6867"
+    }
+  },
+  "cases": {
+    "sameFolderSingleCompleteRead": "The projected error identifies the sibling and the explicit edit destination. Exact original mismatch stays in canonical history. Only the corrected target edit reached approval.",
+    "ambiguousSource": "No source hint for two complete reads containing the same anchor.",
+    "explicitPage": "No source hint from a paginated read.",
+    "newUserTurn": "A second prompt in the same session starts with the same mismatched anchor. No sibling hint appears until evidence is available in the active turn. The fresh target edit ran once after approval, with prior history exact."
+  },
+  "scope": "Native coding backend, xlang3 persistence and authenticated REST client with a controlled provider. File effects and approvals are real. The original Vue incident came from CantorServe."
+}

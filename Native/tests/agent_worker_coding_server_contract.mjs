@@ -32,6 +32,18 @@ const mismatch={error:{code:'edit_literal_mismatch',message:'The supplied old_te
 await writeFile(headerPath,beforeHeader);
 
 const missingEditPath='missing-edit-path.h',missingEditFile=join(workspace,missingEditPath);
+const sourceHintTarget='hint-target.ts',sourceHintSibling='hint-helper.ts',sourceHintCopy='hint-copy.ts';
+const sourceHintBytes=Array.from({length:25},(_,index)=>'export const value'+index+' = "copied from the helper";').join('\n')+'\n';
+const sourceHintAnchor=sourceHintBytes.trimEnd();
+const sourceHintBefore='export const requestedValue = 0;\nexport const retainedValue = 4;\n';
+const sourceHintAfter=sourceHintBefore.replace('requestedValue = 0','requestedValue = 7');
+const sourceFollowupPrompt='Update the same target in a new turn using only current source evidence.';
+const sourceHintCases=new Map([
+ ['Change the value in the target file after inspecting its helper.',{mode:'complete',attempts:0}],
+ ['Change the value after reading two helpers with identical bytes.',{mode:'ambiguous',attempts:0}],
+ ['Change the target after inspecting just a page of the helper.',{mode:'page',attempts:0}]
+]);
+
 const missingEditPrompt='Set the count in missing-edit-path.h to seven using a reviewed native edit.';
 const missingEditArgs={old_text:exactEdit.old_text,new_text:exactEdit.new_text};
 const missingEditCalls=[
@@ -1579,6 +1591,59 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   response.end(JSON.stringify({error:{message:privateMarker,type:capability.code,param:null,code:capability.code}}));
   return;
  }
+ if(compactUserPrompts.at(-1)===sourceFollowupPrompt){
+  const current=body.messages.slice(body.messages.findLastIndex(message=>message.role==='user')+1);
+  const results=current.filter(message=>message.role==='tool');
+  const reply=(id,name,args)=>send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+  if(!results.length){
+   reply('followup-wrong','edit_file',{path:sourceHintTarget,old_text:sourceHintAnchor,new_text:'unrelated'});
+  }else if(results.length===1){
+   assert.deepEqual(JSON.parse(results[0].content),mismatch,
+    'The previous user turn cannot establish the source of an edit anchor in this turn');
+   reply('followup-read','read_file',{path:sourceHintTarget});
+  }else if(results.length===2){
+   assert.equal(JSON.parse(results[1].content).content,sourceHintAfter);
+   reply('followup-correct','edit_file',{path:sourceHintTarget,old_text:'requestedValue = 7',new_text:'requestedValue = 8'});
+  }else{
+   assert.equal(results.length,3);
+   assert.equal(JSON.parse(results[2].content).path,sourceHintTarget);
+   send(response,'source-followup-final',body.model,{role:'assistant',content:'Updated the target again.'},'stop');
+  }
+  return;
+ }
+ const sourceHintCase=sourceHintCases.get(compactUserPrompts.at(-1));
+ if(sourceHintCase){
+  const phase=++sourceHintCase.attempts;
+  assert(phase<=4);
+  const results=body.messages.filter(message=>message.role==='tool');
+  const toolReply=(calls)=>send(response,'source-hint-'+phase,body.model,{role:'assistant',
+   tool_calls:calls.map(([id,name,args],index)=>call(index,id,name,args))},'tool_calls');
+  if(phase===1){
+   const reads=[['source-target','read_file',{path:sourceHintTarget,offset:1,limit:1}],
+    ['source-helper','read_file',sourceHintCase.mode==='page'?{path:sourceHintSibling,offset:1,limit:25}:{path:sourceHintSibling}]];
+   if(sourceHintCase.mode==='ambiguous')reads.push(['source-copy','read_file',{path:sourceHintCopy}]);
+   toolReply(reads);
+  }else if(phase===2){
+   assert.equal(JSON.parse(results[0].content).content,sourceHintBefore.split('\n')[0]+'\n');
+   assert.equal(JSON.parse(results[1].content).content,sourceHintBytes);
+   toolReply([['source-wrong','edit_file',{path:sourceHintTarget,old_text:sourceHintAnchor,new_text:'unrelated'}]]);
+  }else if(phase===3){
+   const {native_edit_feedback:hint,...raw}=JSON.parse(results.at(-1).content);
+   assert.deepEqual(raw,mismatch);
+   if(sourceHintCase.mode==='complete'){
+    assert.equal(hint?.old_text_read_from,sourceHintSibling,'A literal copied from a delivered sibling must identify its source');
+    assert.equal(hint.requested_path,sourceHintTarget);
+    assert.deepEqual(Object.keys(hint).sort(),['guidance','old_text_read_from','requested_path']);
+   }else assert.equal(hint,undefined);
+   toolReply([['source-correct','edit_file',{path:sourceHintTarget,old_text:'requestedValue = 0',new_text:'requestedValue = 7'}]]);
+  }else{
+   assert.deepEqual(JSON.parse(results.at(-2).content),mismatch,'Historical failure must remain canonical after the correction');
+   assert.equal(JSON.parse(results.at(-1).content).path,sourceHintTarget);
+   send(response,'source-hint-final',body.model,{role:'assistant',content:'Updated the requested target.'},'stop');
+  }
+  return;
+ }
+
  if(compactUserPrompts.at(-1)===missingEditPrompt){
   const phase=++missingEditRequests;
   assert(phase<=4,'An omitted edit path must need exactly one explicit correction');
@@ -3004,6 +3069,41 @@ try{
   assert.equal(powerShellHistory[4].data.content,correctedPowerShellResult);
   assert.equal(powerShellHistory[5].data.content,powerShellFinal);
   console.log('Process-code REST rejected the duplicate PowerShell switch before approval and preserved the result of one approved correction.');
+
+  await writeFile(join(workspace,sourceHintSibling),sourceHintBytes);
+  await writeFile(join(workspace,sourceHintCopy),sourceHintBytes);
+  for(const [prompt,scenario] of sourceHintCases){
+   await writeFile(join(workspace,sourceHintTarget),sourceHintBefore);
+   const session=await managedClient.createSession('Cross-file edit source '+scenario.mode);
+   const turn=await completeApprovedTurn(session,prompt,'replace_file',async plan=>{
+    assert.equal(scenario.attempts,3);
+    assert.equal(plan.path,sourceHintTarget);
+    assert.equal(plan.before_content,sourceHintBefore);
+    assert.equal(plan.after_content,sourceHintAfter);
+   });
+   assert.equal(scenario.attempts,4);
+   const history=await managedClient.history(session.id);
+   const rejected=history.find(row=>row.role==='tool'&&row.data.tool_call_id==='source-wrong');
+   assert.deepEqual(JSON.parse(rejected.data.content),mismatch);
+   assert.deepEqual(turn.events.filter(e=>e.kind==='worker.file.effect_claimed').map(e=>e.data.call_id),['source-correct']);
+   assert.equal(await readFile(join(workspace,sourceHintTarget),'utf8'),sourceHintAfter);
+   assert.equal(await readFile(join(workspace,sourceHintSibling),'utf8'),sourceHintBytes);
+   assert.equal(await readFile(join(workspace,sourceHintCopy),'utf8'),sourceHintBytes);
+   if(scenario.mode==='complete'){
+    const finalText=sourceHintAfter.replace('requestedValue = 7','requestedValue = 8');
+    const followup=await completeApprovedTurn(session,sourceFollowupPrompt,'replace_file',async plan=>{
+     assert.equal(plan.path,sourceHintTarget);
+     assert.equal(plan.before_content,sourceHintAfter);
+     assert.equal(plan.after_content,finalText);
+    });
+    assert.deepEqual(followup.events.filter(e=>e.kind==='worker.file.effect_claimed').map(e=>e.data.call_id),['followup-correct']);
+    const saved=await managedClient.history(session.id);
+    assert.deepEqual(saved.slice(0,history.length),history);
+    assert.deepEqual(saved.filter(row=>row.role==='user').map(row=>row.data.content),[prompt,sourceFollowupPrompt]);
+    assert.equal(await readFile(join(workspace,sourceHintTarget),'utf8'),finalText);
+   }
+  }
+  console.log('Cross-file edit feedback identified the delivered sibling, suppressed ambiguous and paginated sources, and preserved native mismatches and one approved target edit per scenario.');
 
   await writeFile(missingEditFile,beforeHeader);
   const missingEditSession=await managedClient.createSession('Explicit path after an omitted edit target');

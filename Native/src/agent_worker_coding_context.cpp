@@ -375,6 +375,25 @@ std::optional<std::string> AgentWorkerCodingContext::observed_edit_content(const
     if(found==delivered_edit_content_.end())return {};
     return found->second;
 }
+// Report only bytes from a complete read delivered to this model attempt.
+// The recovery's file/content binding is rechecked in the next request.
+void AgentWorkerCodingContext::remember_edit_anchor_source(const AgentFileToolInvocation& call,
+        const AgentFileToolResult& result,const ObservedFile& target,std::string_view old_text){
+    if(call.attempt_id!=observed_edit_attempt_||old_text.size()>max_recovery_anchor_bytes||
+       old_text.find_first_not_of(" \t\r\n")==std::string_view::npos)return;
+    const ObservedContent::value_type* source=nullptr;
+    for(const auto& item:delivered_edit_content_){
+        if(item.first.first!=target.first||item.second.find(old_text)==std::string::npos)continue;
+        if(source||WorkspaceTools::same_relative_path(item.first.second,target.second))return;
+        source=&item;
+    }
+    if(!source)return;
+    auto feedback=Json{{"old_text_read_from",source->first.second},{"requested_path",target.second},
+        {"guidance","The old_text matches a previous read of a different file. Check the requested destination and use a short unique anchor copied from that destination."}}.dump();
+    if(feedback.size()+sizeof(",\"native_edit_feedback\":")>max_recovery_addition_bytes)return;
+    literal_edit_recovery_=LiteralEditRecovery{call.attempt_id,call.call_id,call.arguments_json,result.output_json,
+        source->first,source->second,std::move(feedback),{}};
+}
 void AgentWorkerCodingContext::remember_literal_edit_recovery(const AgentFileToolInvocation& call,const AgentFileToolResult& result){
     literal_edit_recovery_.reset();
     const auto previous=std::move(unobserved_literal_miss_);
@@ -403,6 +422,8 @@ void AgentWorkerCodingContext::remember_literal_edit_recovery(const AgentFileToo
         return;
     const auto& path=args.at("path").get_ref<const std::string&>();
     const ObservedFile file{call.folder_id,path};
+    // A verified same-file range or an already required reread takes priority.
+    remember_edit_anchor_source(call,result,file,args["old_text"].get_ref<const std::string&>());
     auto observed=observed_edit_content(call);
     if(!observed){
         if(!literal_read_recovery_attempt_.empty())return;
