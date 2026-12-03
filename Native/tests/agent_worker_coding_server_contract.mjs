@@ -496,6 +496,16 @@ const parallelOutlineRetryEdits=[
   observed_lines:{start:2,end:2},new_text:'    return '+JSON.stringify(parallelOutlineRetryValues)+'\n'}]
 ];
 const parallelOutlineRetry={wire:[],originalReads:[]};
+const rereadPrompt='Reread the instruction and test sources together before completing this starter.';
+const parallelReread={wire:[],originalReads:[]};
+const changedRereadPrompt='Inspect the latest instruction and test sources after refreshing both files.';
+const changedReread={wire:[],originalReads:[]};
+const shortenedTest=parallelOutlineRetryLines.slice(0,30).join('\n')+'\n';
+const changedInstructions=followupLimitInstructionSource+'New instruction after the earlier page.\n';
+const rereadCalls=[
+ ['reread-test','read_file',{path:parallelOutlineRetryTest,offset:1,limit:parallelOutlineRetryLines.length}],
+ ['reread-instructions','read_file',{path:parallelOutlineRetryDocs,offset:1,limit:followupLimitLines.length}]
+];
 
 const paletteRecoverySeed='Confirm you are ready for the next scoped coding task.';
 const paletteRecoverySeedFinal='Ready for the next coding task.';
@@ -626,16 +636,21 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    return;
   }
 
-  if(compactUserPrompts.at(-1)===parallelOutlineRetryPrompt){
-   const phase=parallelOutlineRetry.wire.push(createHash('sha256').update(wire).digest('hex'));
-   assert(phase<=4,'A typed provider limit permits one retry in this turn');
-   assert.deepEqual(compactUserPrompts,[parallelOutlineRetryPrompt]);
+  if([parallelOutlineRetryPrompt,rereadPrompt,changedRereadPrompt].includes(compactUserPrompts.at(-1))){
+   const modified=compactUserPrompts.at(-1)===changedRereadPrompt;
+   const reread=modified||compactUserPrompts.at(-1)===rereadPrompt;
+   const scenario=modified?changedReread:reread?parallelReread:parallelOutlineRetry;
+   const phase=scenario.wire.push(createHash('sha256').update(wire).digest('hex'));
+   assert(phase<=(reread?5:4),'A typed provider limit permits one retry in this turn');
+   assert.deepEqual(compactUserPrompts,[modified?changedRereadPrompt:reread?rereadPrompt:parallelOutlineRetryPrompt]);
    const controls={tools:body.tools,tool_choice:body.tool_choice};
-   if(phase===1)parallelOutlineRetry.controls=controls;
-   else assert.deepEqual(controls,parallelOutlineRetry.controls);
+   if(phase===1)scenario.controls=controls;
+   else assert.deepEqual(controls,scenario.controls);
    assert.deepEqual(body.tools.map(({function:tool})=>tool.name).sort(),[...compactTools].sort());
    const reads=parallelOutlineRetryReads.map(([id,args])=>[id,'read_file',args]);
-   const expectedCalls=phase===1?[]:phase===4?[...reads,...parallelOutlineRetryEdits]:reads;
+   const expectedCalls=phase===1?[]:phase<=3?reads:!reread?[...reads,...parallelOutlineRetryEdits]:
+    phase===4?[...(modified?reads:reads.slice(1)),...rereadCalls]:[...reads,...rereadCalls,parallelOutlineRetryEdits[1]];
+
    const results=body.messages.filter(({role})=>role==='tool');
    assert.deepEqual(results.map(({tool_call_id})=>tool_call_id),expectedCalls.map(([id])=>id));
    assert.deepEqual(body.messages.flatMap(message=>message.tool_calls??[]).map(({id,function:tool})=>
@@ -644,21 +659,21 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
     send(response,'parallel-outline-reads',body.model,{role:'assistant',tool_calls:
      reads.map(([id,name,args],index)=>call(index,id,name,args))},'tool_calls');
    }else if(phase===2){
-    parallelOutlineRetry.rejectedBytes=wire.length;
+    scenario.rejectedBytes=wire.length;
     for(const [index,[,args,source]] of parallelOutlineRetryReads.entries()){
      const raw=results[index].content,receipt=JSON.parse(raw);
      assert.equal(receipt.path,args.path);
      assert.equal(receipt.content,source);
      assert.deepEqual(Object.keys(receipt).sort(),['content','folder_id','path','workspace_id','workspace_revision']);
-     parallelOutlineRetry.originalReads.push(raw);
+     scenario.originalReads.push(raw);
     }
     response.writeHead(400,{'content-type':'application/json','x-request-id':'4'.repeat(32)});
     response.end(JSON.stringify({error:{type:'context_length_exceeded',code:'context_length_exceeded',
      message:'The rendered chat input has 4421 tokens; this model profile allows at most 3072 input tokens',param:null}}));
    }else if(phase===3){
-    assert(wire.length<parallelOutlineRetry.rejectedBytes);
+    assert(wire.length<scenario.rejectedBytes);
     const [docs,starter,test]=results.map(({content})=>content);
-    assert.equal(starter,parallelOutlineRetry.originalReads[1],'The editable starter result remains exact');
+    assert.equal(starter,scenario.originalReads[1],'The editable starter result remains exact');
     const outline=JSON.parse(test);
     assert.equal(outline.model_test_outline,true,'A typed retry must outline the implicit Python test in the closed parallel read group');
     assert.equal(outline.path,parallelOutlineRetryTest);
@@ -681,14 +696,46 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
     assert(testBytes>Math.floor((parallelReadWireBudget-starterBytes)/2),
      'The representative example must require borrowing from the old equal share');
     assert(testBytes<=readPageWireBudget&&docsBytes+starterBytes+testBytes<=parallelReadWireBudget);
+    if(reread){
+     if(modified){
+      await writeFile(join(workspace,parallelOutlineRetryTest),shortenedTest);
+      await writeFile(join(workspace,parallelOutlineRetryDocs),changedInstructions);
+     }
+     scenario.admittedOutline=test;
+     scenario.admittedPage=page.content;
+     send(response,'reread-sources',body.model,{role:'assistant',tool_calls:
+      rereadCalls.map(([id,name,args],index)=>call(index,id,name,args))},'tool_calls');
+     return;
+    }
     send(response,'parallel-outline-edits',body.model,{role:'assistant',tool_calls:
      parallelOutlineRetryEdits.map(([id,name,args],index)=>call(index,id,name,args))},'tool_calls');
+   }else if(reread){
+    if(modified){
+     assert.equal(phase,4);
+     assert.notEqual(results[2].content,scenario.admittedOutline,'A shortened test file cannot validate the former outline');
+     assert.equal(JSON.parse(results[0].content).path,parallelOutlineRetryDocs);
+     send(response,'reread-changed-final',body.model,{role:'assistant',content:parallelOutlineRetryFinal},'stop');
+    }else if(phase===4){
+     const [starter,outline,testPage,docsPage]=results.map(row=>row.content);
+     assert.equal(starter,scenario.originalReads[1]);
+     assert.equal(outline,scenario.admittedOutline,'An admitted test outline must survive a later parallel read');
+     const pages=[testPage,docsPage].map(JSON.parse);
+     assert(pages.every(page=>page.model_read_page===true&&page.offset===1&&page.has_more));
+     assert.equal(pages[0].path,parallelOutlineRetryTest);
+     assert.equal(pages[1].path,parallelOutlineRetryDocs);
+     assert(pages[1].content.startsWith(scenario.admittedPage));
+     const [id,name,args]=parallelOutlineRetryEdits[1];
+     send(response,'reread-approved-edit',body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
+    }else{
+     assert.equal(JSON.parse(results.at(-1).content).path,parallelOutlineRetryStarter);
+     send(response,'reread-final',body.model,{role:'assistant',content:parallelOutlineRetryFinal},'stop');
+    }
    }else{
     const rejected=JSON.parse(results[3].content);
     assert.deepEqual(rejected,readRequired,'The outline cannot authorize an observed-line edit');
     const edited=JSON.parse(results[4].content);
     assert.equal(edited.path,parallelOutlineRetryStarter);
-    parallelOutlineRetry.editResults=results.slice(3).map(({content})=>content);
+    scenario.editResults=results.slice(3).map(({content})=>content);
     send(response,'parallel-outline-final',body.model,{role:'assistant',content:parallelOutlineRetryFinal},'stop');
    }
    return;
@@ -3214,6 +3261,57 @@ try{
   for(const [,args,source] of parallelOutlineRetryReads)assert.equal(await readFile(join(workspace,args.path),'utf8'),
    args.path===parallelOutlineRetryStarter?expectedParallelEdit:source);
   console.log('Typed Chat recovery outlined the exact parallel Python test and approved only the complete starter edit.');
+
+  const rereadSession=await managedClient.createSession('Explicit parallel reread after a context rejection');
+  const previousAgent=await managedClient.sessionAgent(rereadSession.id,catalogue);
+  await managedClient.replaceSessionAgent(rereadSession.id,compactAgent,previousAgent,catalogue);
+  await writeFile(join(workspace,parallelOutlineRetryStarter),parallelOutlineRetryReads[1][2]);
+  const rereadTurn=await completeApprovedTurn(rereadSession,rereadPrompt,'replace_file',async plan=>{
+   assert.equal(parallelReread.wire.length,4);
+   assert.equal(plan.path,parallelOutlineRetryStarter);
+   assert.equal(plan.before_content,parallelOutlineRetryReads[1][2]);
+   assert.equal(plan.after_content,expectedParallelEdit);
+  });
+  assert.deepEqual(rereadTurn.events.filter(event=>event.kind==='worker.model.dispatching')
+   .map(event=>event.data.request_binding),parallelReread.wire);
+  assert.equal(parallelReread.wire.length,5);
+  const rereadHistory=await managedClient.history(rereadSession.id);
+  const stored=rereadHistory.filter(row=>row.role==='tool').map(row=>row.data);
+  assert.deepEqual(stored.map(row=>row.tool_call_id),[
+   ...parallelOutlineRetryReads.map(([id])=>id),...rereadCalls.map(([id])=>id),parallelOutlineRetryEdits[1][0]]);
+  assert.deepEqual(stored.slice(0,3).map(row=>row.content),parallelReread.originalReads);
+  for(const [index,source] of [parallelOutlineRetryReads[2][2],followupLimitInstructionSource].entries()){
+   const receipt=JSON.parse(stored[index+3].content);
+   assert.equal(receipt.content,source);
+   assert.equal(receipt.offset,1);
+   assert.equal(receipt.has_more,false);
+  }
+  assert.equal(rereadHistory.at(-1).data.content,parallelOutlineRetryFinal);
+  assert.equal(await readFile(join(workspace,parallelOutlineRetryStarter),'utf8'),expectedParallelEdit);
+  console.log('Parallel rereads retained the admitted test outline and exact starter, omitted the superseded instructions page, and preserved all five original read receipts.');
+
+  const changedSession=await managedClient.createSession('Externally changed sources across parallel reads');
+  await managedClient.replaceSessionAgent(changedSession.id,compactAgent,
+   await managedClient.sessionAgent(changedSession.id,catalogue),catalogue);
+  await writeFile(join(workspace,parallelOutlineRetryStarter),parallelOutlineRetryReads[1][2]);
+  const changedRun=await managedClient.run(changedSession.id,changedRereadPrompt,'coding-server-fixture');
+  let changedState;
+  for(const deadline=Date.now()+15000;Date.now()<deadline;){
+   if(failure)throw failure;
+   changedState=(await managedClient.status(changedRun.id)).state;
+   if(!['queued','running'].includes(changedState))break;
+   await delay(20);
+  }
+  if(failure)throw failure;
+  assert.equal(changedState,'completed');
+  assert.equal(changedReread.wire.length,4);
+  assert.deepEqual(await managedClient.operations(changedRun.id,changedSession.id),[]);
+  const changedRows=(await managedClient.history(changedSession.id)).filter(row=>row.role==='tool');
+  assert.deepEqual(changedRows.slice(0,3).map(row=>row.data.content),changedReread.originalReads);
+  assert.equal(JSON.parse(changedRows[3].data.content).content,shortenedTest);
+  assert.equal(JSON.parse(changedRows[4].data.content).has_more,true);
+  console.log('A shortened test source and partial instructions reread retained the older call and did not reuse the stale outline.');
+
 
   for(const [prompt,contract] of terminalCases){
    const args=contract.bounded?terminalLongArgs:terminalArgs;

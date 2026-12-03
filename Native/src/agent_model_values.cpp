@@ -612,7 +612,7 @@ std::optional<std::string> native_test_outline(const Json& value,const ModelTool
 
 enum class ActiveInspection { ordinary, earlier, latest };
 struct ReadObservation {
-    std::size_t index;
+    std::size_t index,assistant;
     Json value;
     const ModelToolCall* call;
     const NativeModelReadPage* earlier_page;
@@ -697,6 +697,11 @@ ReadCallCounts count_tracked_read_calls(const ModelRequest& request,std::size_t 
         counts.try_emplace(continuation.call_id);
     }
     if(counts.empty())return counts;
+    // A later parallel read must also have an unambiguous call/result identity.
+    auto tail=request.messages.size();
+    while(tail>latest_user+1&&request.messages[tail-1].role==MessageRole::tool)--tail;
+    if(tail>latest_user+1&&tail<request.messages.size())
+        for(const auto& call:request.messages[tail-1].tool_calls)counts.try_emplace(call.id);
     for(auto index=latest_user+1;index<request.messages.size();++index){
         const auto& message=request.messages[index];
         if(message.role==MessageRole::assistant)for(const auto& call:message.tool_calls){
@@ -733,7 +738,10 @@ bool retains_matching_test_outline(const ModelRequest& request,const ReadObserva
     auto page=focused.value.find("offset");
     if(page==focused.value.end()||!page->is_number_unsigned()||*page==0)return false;
     const auto arguments=Json::parse(focused.call->arguments_json,nullptr,false);
-    if(!arguments.is_object()||(!arguments.contains("offset")&&!arguments.contains("limit")))return false;
+    if(!arguments.is_object()||!arguments.contains("path")||arguments["path"]!=focused.value["path"]||
+       (arguments.contains("folder_id")&&arguments["folder_id"]!=focused.value["folder_id"])||
+       (arguments.contains("offset")&&arguments["offset"]!=*page)||
+       (!arguments.contains("offset")&&!arguments.contains("limit")))return false;
     if(const auto clipped=focused.value.find("truncated_lines");clipped!=focused.value.end()&&
        (!clipped->is_array()||!clipped->empty()))return false;
 
@@ -752,7 +760,37 @@ bool retains_matching_test_outline(const ModelRequest& request,const ReadObserva
         remaining.remove_prefix(newline+1);
     }
     const auto& content=focused.value["content"].get_ref<const std::string&>();
-    return !content.empty()&&remaining.starts_with(content);
+    if(content.empty())return false;
+    // A native EOF also verifies the suffix length. A shortened file may
+    // otherwise look like an unchanged prefix and resurrect removed tests.
+    if(focused.value.contains("has_more")&&focused.value["has_more"]==false)return remaining==content;
+    return remaining.starts_with(content);
+}
+
+// Drop a content-free sibling only when the immediately following native read
+// group covers the same complete source and presents its previously admitted page.
+bool supersedes_parallel_page(const ModelRequest& request,const ReadObservation& original,
+        const ReadObservation& focused){
+    const auto args=Json::parse(focused.call->arguments_json,nullptr,false);
+    const auto& value=focused.value;
+    if(!args.is_object()||!args.contains("path")||args["path"]!=value["path"]||
+       (!args.contains("offset")&&!args.contains("limit"))||(args.contains("offset")&&args["offset"]!=1)||
+       (args.contains("folder_id")&&args["folder_id"]!=value["folder_id"]))return false;
+    const auto& group=request.messages[original.assistant].tool_calls;
+    if(group.size()<2||original.assistant+group.size()+1!=focused.assistant||
+       request.messages[focused.assistant].tool_calls.size()<2||
+       !complete_scoped_file_read(original.call->arguments_json,original.value.dump())||
+       Json::parse(original.call->arguments_json)["path"]!=original.value["path"]||
+       !value.contains("offset")||value["offset"]!=1||!value.contains("has_more")||value["has_more"]!=false||
+       !value.contains("truncated")||value["truncated"]!=false||
+       !value.contains("truncated_lines")||value["truncated_lines"]!=Json::array()||
+       original.value["content"]!=focused.value["content"])return false;
+    const auto page=Json::parse(request.messages[focused.index].content,nullptr,false);
+    const auto previous=Json::parse(original.earlier_page->projected_result,nullptr,false);
+    return page.is_object()&&page.value("model_read_page",false)&&page.value("offset",std::size_t{})==1&&
+        page.contains("content")&&page["content"].is_string()&&previous.is_object()&&
+        previous.contains("content")&&previous["content"].is_string()&&
+        page["content"].get_ref<const std::string&>().starts_with(previous["content"].get_ref<const std::string&>());
 }
 
 enum class EarlierReadProjection { unchanged, bounded_page, empty_reference };
@@ -1275,10 +1313,9 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         if(!value.is_object()||value.contains("error")||!value.contains("path")||!value["path"].is_string()||!value.contains("content")||!value["content"].is_string())continue;
         const bool earlier=small_chat&&active[index]==ActiveInspection::earlier;
         const auto* earlier_page=earlier?earlier_admitted_read(small_chat->earlier_pages,tracked_calls,message):nullptr;
-        const auto* earlier_outline=earlier&&assistant_index+1==index&&
-            plain_tool_pair(request.messages[assistant_index],message,"read_file")==call?
+        const auto* earlier_outline=earlier?
             earlier_admitted_read(small_chat->earlier_test_outlines,tracked_calls,message):nullptr;
-        reads.push_back({index,std::move(value),call,earlier_page,earlier_outline});
+        reads.push_back({index,assistant_index,std::move(value),call,earlier_page,earlier_outline});
     }
     // Keep an active multi-file working set independently of older turns.
     // Exact originals stay in the repository; only the model view is bounded.
@@ -1455,25 +1492,48 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             changed=true;
         }
     }
-    const auto* focused=small_chat&&!reads.empty()&&reads.back().index&&
-        reads.back().index+1==request.messages.size()&&active.back()==ActiveInspection::latest&&
-        plain_tool_pair(request.messages[reads.back().index-1],request.messages.back(),"read_file")==reads.back().call?
-        &reads.back():nullptr;
+    const bool latest_at_tail=small_chat&&!active.empty()&&active.back()==ActiveInspection::latest;
+    std::set<std::size_t> superseded;
     if(small_chat&&!small_chat->native_read_primary_folder.empty())for(const auto& read:reads){
         if(active[read.index]!=ActiveInspection::earlier)continue;
         auto& message=request.messages[read.index];
         const auto outcome=compact_earlier_native_read(message,read,small_chat->native_read_primary_folder);
-        if(focused&&retains_matching_test_outline(request,read,*focused)&&
-           encoded_text_bytes(read.earlier_outline->projected_result)<encoded_text_bytes(message.content)){
-            message.content=read.earlier_outline->projected_result;changed=true;
-            if(repeated_reads)++repeated_reads->earlier_test_outlines_retained;
-            continue;
-        }
         changed|=outcome!=EarlierReadProjection::unchanged;
+        if(latest_at_tail&&(read.earlier_outline||read.earlier_page)){
+            for(auto focused=reads.rbegin();focused!=reads.rend()&&active[focused->index]==ActiveInspection::latest;++focused){
+                if(!has_unique_read_pair(tracked_calls,focused->call->id)||
+                   read.value["path"]!=focused->value["path"]||read.value["folder_id"]!=focused->value["folder_id"])continue;
+                if(read.earlier_outline&&retains_matching_test_outline(request,read,*focused)&&
+                   encoded_text_bytes(read.earlier_outline->projected_result)<encoded_text_bytes(message.content)){
+                    message.content=read.earlier_outline->projected_result;changed=true;
+                    if(repeated_reads)++repeated_reads->earlier_test_outlines_retained;
+                    break;
+                }
+                if(consumed.empty()&&outcome==EarlierReadProjection::empty_reference&&read.earlier_page&&
+                   supersedes_parallel_page(request,read,*focused)){
+                    superseded.insert(read.index);
+                    break;
+                }
+            }
+        }
         if(repeated_reads){
             if(outcome==EarlierReadProjection::bounded_page)++repeated_reads->earlier_pages_bounded;
-            if(outcome==EarlierReadProjection::empty_reference)++repeated_reads->empty_read_references;
+            if(outcome==EarlierReadProjection::empty_reference&&!superseded.contains(read.index))++repeated_reads->empty_read_references;
         }
+    }
+    if(!superseded.empty()){
+        std::vector<bool> omitted(request.messages.size(),false);
+        std::map<std::size_t,std::set<std::string>> remove_calls;
+        for(const auto& read:reads)if(superseded.contains(read.index)){
+            omitted[read.index]=true;
+            remove_calls[read.assistant].insert(read.call->id);
+        }
+        for(const auto& [index,ids]:remove_calls){
+            auto& calls=request.messages[index].tool_calls;
+            std::erase_if(calls,[&](const auto& call){return ids.contains(call.id);});
+            omitted[index]=calls.empty();
+        }
+        return reference_history_groups(request,omitted,{},protected_indices);
     }
     const auto continued_pairs=collapse_continued_read_pairs(request,consumed,protected_indices);
     if(repeated_reads)repeated_reads->continued_read_pairs_omitted=continued_pairs;

@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "recordedUtc": "2026-12-03T00:07:35.199Z",
+  "parent": "c62bf7bf81e773f9351244cc55c4d671e710c469",
+  "reportedBy": "doc/evidence/cantorserve-live-parallel-outline-bottle-song-vue-20261202.json",
+  "model": "Qwen3.8-27B-INT4-GPU-4K",
+  "liveTrigger": {
+    "root": "da13bc4e8947661705953d29b18b2203",
+    "originalReadBindings": [
+      "440ccfbae1031124db674304fbe21d32b3cdd7aefed6afca3d4171108b62556c",
+      "23d903f8a8dbce63ac0608474be98aa6fce1e64b3b3b01f06b141bc5a3289f63",
+      "bdb0ee6c31d043c895faacb3e4663c372090ad7754ead70c326ab846e5b1e1d2",
+      "736b896212cd896b22f554dd28ffa84e2032c8264c478c58fa568780a1f7f876",
+      "dbed89975af868e3d21150b87ee7811244b154ea8aba16fc810a8d700e37253b"
+    ],
+    "rereadLines": [
+      57,
+      134
+    ],
+    "providerCap": 3072
+  },
+  "nativeBinary": "0d514cde390d1e9f0e0884bbca62d44bc30ec6341ef48a1f9e6d12a449ea0c75",
+  "changedInputHashes": {
+    "Native/src/agent_model_values.cpp": "66da82f5bed4814a05b357d80a0b12e8f82532b6c37a4653abfb32532a35a6d0",
+    "Native/tests/agent_worker_coding_server_contract.mjs": "eb6732693c85d2dba8208c1bb433570764ae1674890383cc6d6fcb027d2f1f7e"
+  },
+  "controlledRest": {
+    "original": {
+      "prefix": ".agentflow/cantor-parallel-reread-1796256073972-parent",
+      "terminal": {
+        "exitCode": 1,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-03T00:03:15.4588498Z"
+      },
+      "freeze": {
+        "unchanged": true,
+        "filesBefore": 36983,
+        "filesAfter": 36983,
+        "differences": []
+      },
+      "windowChecks": {
+        "red-rest": {
+          "exit": 1,
+          "noVisibleWindows": true,
+          "observedChildren": 85
+        }
+      },
+      "log": {
+        "path": ".agentflow/cantor-parallel-reread-1796256073972-parent-red-rest.log",
+        "sha256": "4befe58101dabeb704c40cbbc473a69754eb7335bf2d63b24056edd687d35f5a"
+      }
+    },
+    "firstCandidate": {
+      "prefix": ".agentflow/cantor-parallel-reread-1796256073972-candidate",
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-03T00:04:43.3123675Z"
+      },
+      "freeze": {
+        "unchanged": true,
+        "filesBefore": 36983,
+        "filesAfter": 36983,
+        "differences": []
+      },
+      "windowChecks": {
+        "build": {
+          "exit": 0,
+          "noVisibleWindows": true,
+          "observedChildren": 33
+        },
+        "green-rest": {
+          "exit": 0,
+          "noVisibleWindows": true,
+          "observedChildren": 113
+        }
+      },
+      "log": {
+        "path": ".agentflow/cantor-parallel-reread-1796256073972-candidate-green-rest.log",
+        "sha256": "7c5d98c97e1c0ce55d7cf48eebecd619a88b5b7d4ea65256b4374b87aa701a9a"
+      }
+    },
+    "shortenedSourceRegression": {
+      "prefix": ".agentflow/cantor-parallel-reread-1796256073972-changed-parent",
+      "terminal": {
+        "exitCode": 1,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-03T00:06:07.3429601Z"
+      },
+      "freeze": {
+        "unchanged": true,
+        "filesBefore": 36983,
+        "filesAfter": 36983,
+        "differences": []
+      },
+      "windowChecks": {
+        "red-rest": {
+          "exit": 1,
+          "noVisibleWindows": true,
+          "observedChildren": 80
+        }
+      },
+      "log": {
+        "path": ".agentflow/cantor-parallel-reread-1796256073972-changed-parent-red-rest.log",
+        "sha256": "81645030da15500d9e655540d8b38356206f97e35c62fd924f16400ff82af4b4"
+      }
+    },
+    "final": {
+      "prefix": ".agentflow/cantor-parallel-reread-1796256073972-changed-candidate",
+      "terminal": {
+        "exitCode": 0,
+        "consoleAllocated": false,
+        "completedUtc": "2026-12-03T00:07:30.8941170Z"
+      },
+      "freeze": {
+        "unchanged": true,
+        "filesBefore": 36983,
+        "filesAfter": 36983,
+        "differences": []
+      },
+      "windowChecks": {
+        "build": {
+          "exit": 0,
+          "noVisibleWindows": true,
+          "observedChildren": 25
+        },
+        "green-rest": {
+          "exit": 0,
+          "noVisibleWindows": true,
+          "observedChildren": 121
+        }
+      },
+      "log": {
+        "path": ".agentflow/cantor-parallel-reread-1796256073972-changed-candidate-green-rest.log",
+        "sha256": "d63f308a57007f96334938107afa033c26442ffda33ace0c1f1687928e323342"
+      }
+    },
+    "projectProjection": {
+      "groupEscapedBytes": 1536,
+      "storedReads": 5,
+      "approvedStarterEdits": 1,
+      "providerLimitTokens": 3072
+    },
+    "shortenedSource": {
+      "originalLines": 150,
+      "newLines": 30,
+      "staleOutlineReused": false,
+      "operations": 0
+    },
+    "scope": "Actual native coding server and worker, controlled REST provider, original and paginated read receipts, file effects, pinning and provider continuation checks. No live model in this fixture."
+  }
+}
