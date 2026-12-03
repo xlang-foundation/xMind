@@ -1,0 +1,481 @@
+{
+  "schemaVersion": 1,
+  "recordedUtc": "2026-12-03T00:41:54.046Z",
+  "nativeCheckpoint": "2c6d715ef8f331a6a903a48baedaa695d58d8c90",
+  "nativeQualification": "doc/evidence/cantorserve-edit-anchor-source-20261202.json",
+  "stage": {
+    "revision": "2c6d715ef8f331a6a903a48baedaa695d58d8c90",
+    "binary": "7a8c3b17cb6f9625ec367ff14cda7646fcf5d138efc7c1b565eb6153675cc7c5",
+    "manifest": "a354b129b144fb444a4163b3138098274123274b9c842fde86802c8d9ab2fce9",
+    "count": 1710,
+    "previous": "210247b44ecba2ab75530a03dde01fc0ca1a62b0def85902340e40ec3df10eb8"
+  },
+  "provider": {
+    "transport": "CantorServe REST chat-completions",
+    "profile": "cantorserve",
+    "nodeConstraint": null,
+    "serialized": true,
+    "entry": "Native interactive console with the saved benchmark profiles",
+    "method": "Each fresh session ran the original grader before the first repair, between repairs, and after the second repair. The second repair retained first-turn history."
+  },
+  "python": {
+    "project": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+    "model": "Qwen3.8-27B-INT4-GPU-4K",
+    "prompts": [
+      "Implement the existing Bottle Song exercise. Read bottle-song/.docs/instructions.md and edit only bottle-song/bottle_song.py. Preserve the original tests and all other files. Summarize what you implemented.",
+      "Run the complete original Bottle Song unittest suite from the bottle-song exercise directory using the configured xlang3 profile. If a test fails, repair only bottle-song/bottle_song.py. Preserve the original tests and report the actual exit status and test counts."
+    ],
+    "gradeCommand": "/validate xlang3 {\"workdir\":\"bottle-song\",\"arguments\":[\"-m\",\"unittest\",\"discover\",\"-s\",\".\",\"-p\",\"*_test.py\",\"-v\"]}",
+    "records": [
+      {
+        "root": "0ab8635a1beaa21414006879f961fa18",
+        "session": "33c32603aeae2754fb88499055cd8f30",
+        "graph": true,
+        "state": "run.failed",
+        "reason": "graph_child_failed",
+        "requests": [],
+        "http": [],
+        "timeouts": [],
+        "usage": [],
+        "tools": [
+          "run_process"
+        ],
+        "process": [
+          {
+            "operation": "6e32a872891ebbba1a1aaa17df87ebde",
+            "exit": 1,
+            "retired": true,
+            "elapsedMs": 422,
+            "stdoutEnd": [],
+            "unittest": [
+              "Ran 7 tests in 0.019s",
+              "FAILED (failures=7)"
+            ]
+          }
+        ],
+        "lease": []
+      },
+      {
+        "root": "42f98fff64620523016851490bcb2dad",
+        "session": "33c32603aeae2754fb88499055cd8f30",
+        "graph": false,
+        "model": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile": "cantorserve",
+        "wire": "chat-completions",
+        "state": "run.failed",
+        "reason": "deadline",
+        "requests": [
+          {
+            "attempt": "9495d1378c325031cfb9ec8ea028f6a3",
+            "bodySha256": "ec17ea2513d7057ccdd80f2cf4b9b486f4c4bb23fe5af54ca1621f140ef6f1a8"
+          }
+        ],
+        "http": [],
+        "timeouts": [
+          {
+            "attempt_id": "9495d1378c325031cfb9ec8ea028f6a3",
+            "generation": "894a02e98379abab93cb8855c6c4290e",
+            "phase": "response_headers",
+            "source": "native_operation"
+          }
+        ],
+        "usage": [],
+        "tools": [],
+        "process": [],
+        "lease": [
+          {
+            "generation": "894a02e98379abab93cb8855c6c4290e",
+            "reason": "dispatch_error",
+            "uncertain_model_dispatches": 0
+          }
+        ]
+      },
+      {
+        "root": "9a6e0acc1db6192b60b41d1e1ecb70c5",
+        "session": "33c32603aeae2754fb88499055cd8f30",
+        "graph": true,
+        "state": "run.failed",
+        "reason": "graph_child_failed",
+        "requests": [],
+        "http": [],
+        "timeouts": [],
+        "usage": [],
+        "tools": [
+          "run_process"
+        ],
+        "process": [
+          {
+            "operation": "1fa03e48aec88c1945cd58498a382a81",
+            "exit": 1,
+            "retired": true,
+            "elapsedMs": 432,
+            "stdoutEnd": [],
+            "unittest": [
+              "Ran 7 tests in 0.020s",
+              "FAILED (failures=7)"
+            ]
+          }
+        ],
+        "lease": []
+      },
+      {
+        "root": "6f05185abaa24129ccd5eb81921e1f8c",
+        "session": "33c32603aeae2754fb88499055cd8f30",
+        "graph": false,
+        "model": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile": "cantorserve",
+        "wire": "chat-completions",
+        "state": "run.failed",
+        "reason": "deadline",
+        "requests": [
+          {
+            "attempt": "d7c0a0fac64ffbdaf1428939cc6a110c",
+            "bodySha256": "6200e8e58c6ad14d70992ca51788dfcdaaf337e5b111547a139782649d3bf378"
+          }
+        ],
+        "http": [],
+        "timeouts": [
+          {
+            "attempt_id": "d7c0a0fac64ffbdaf1428939cc6a110c",
+            "generation": "64862e3a1b0389213392950638358f93",
+            "phase": "response_headers",
+            "source": "native_operation"
+          }
+        ],
+        "usage": [],
+        "tools": [],
+        "process": [],
+        "lease": [
+          {
+            "generation": "64862e3a1b0389213392950638358f93",
+            "reason": "dispatch_error",
+            "uncertain_model_dispatches": 0
+          }
+        ]
+      },
+      {
+        "root": "af528b5dc71053e30bdccd4ebf335045",
+        "session": "33c32603aeae2754fb88499055cd8f30",
+        "graph": true,
+        "state": "run.failed",
+        "reason": "graph_child_failed",
+        "requests": [],
+        "http": [],
+        "timeouts": [],
+        "usage": [],
+        "tools": [
+          "run_process"
+        ],
+        "process": [
+          {
+            "operation": "bc7afe5b747c633ef5bc9e4a7294eb2e",
+            "exit": 1,
+            "retired": true,
+            "elapsedMs": 446,
+            "stdoutEnd": [],
+            "unittest": [
+              "Ran 7 tests in 0.022s",
+              "FAILED (failures=7)"
+            ]
+          }
+        ],
+        "lease": []
+      }
+    ],
+    "sourceFiles": 126,
+    "excluded": [
+      ".git"
+    ],
+    "changedFiles": [],
+    "preserved": [
+      {
+        "kind": "eventsByRoot",
+        "prior": 59,
+        "now": 64,
+        "exact": true
+      },
+      {
+        "kind": "operationsByRoot",
+        "prior": 59,
+        "now": 64,
+        "exact": true
+      },
+      {
+        "kind": "histories",
+        "prior": 22,
+        "now": 23,
+        "exact": true
+      },
+      {
+        "kind": "runsBySession",
+        "prior": 22,
+        "now": 23,
+        "exact": true
+      }
+    ],
+    "archive": {
+      "path": ".agentflow/cantor-edit-source-1796257595028-live-python-python-records-final.json.gz",
+      "sha256": "b1c2fcd562ee24b13bcfc05eb0d6c4a19d5e929ca0517f21586547e070915ed5"
+    },
+    "trace": {
+      "path": ".agentflow/cantor-edit-source-1796257595028-live-python-saved-console-chat-stdout.ndjson",
+      "sha256": "e61b18bb15f0eb3e63e9f3f25fa9519d5c69dee630551c61e46badb1cda9d430"
+    },
+    "observer": {
+      "samples": 231,
+      "ownedProcesses": 9,
+      "visibleWindows": [],
+      "receipt": {
+        "path": ".agentflow/cantor-edit-source-1796257595028-live-python-observation-observed-windows.json",
+        "sha256": "073c572c7e7c053444ec8ef238a28d9cce7ea3e63c0746a1000458b36408b71f"
+      }
+    },
+    "grade": "All seven original unittest cases failed on each of three validations. Neither repair reached a tool call.",
+    "submissionUtc": [
+      "2026-12-03T00:33:18.162Z",
+      "2026-12-03T00:35:25.077Z"
+    ]
+  },
+  "vue": {
+    "project": "D:/CantorAI2026/TestProj/xmind-public-vue-core-20261125",
+    "model": "qwen3.5-2b-code-32k-shawn",
+    "prompts": [
+      "Implement and export a lazy toValueOrElse helper in Vue reactivity. Change only packages/reactivity/src/ref.ts and packages/reactivity/src/index.ts. Resolve the value, ref or getter once and call the fallback once only when that value is null or undefined. Preserve false, zero and an empty string, and preserve the existing toValueOr. Summarize the public change.",
+      "Add the original follow-up regression tests for toValueOrElse in packages/reactivity/__tests__/toValueOrElse.spec.ts. Verify that the getter runs once, null and undefined call the fallback once, and false, zero and an empty string pass through with no fallback. Finish the two requested source files if needed. Preserve existing tests and toValueOr."
+    ],
+    "gradeCommand": "/validate node {\"workdir\":\".\",\"arguments\":[\"node_modules/vitest/vitest.mjs\",\"run\",\"--project\",\"unit\",\"packages/reactivity\"]}",
+    "records": [
+      {
+        "root": "9752a90250dd39018c8d1f1df77aabeb",
+        "session": "e7c3616da3adef146fa6f1d6664614e1",
+        "graph": true,
+        "state": "run.completed",
+        "requests": [],
+        "http": [],
+        "timeouts": [],
+        "usage": [],
+        "tools": [
+          "run_process"
+        ],
+        "process": [
+          {
+            "operation": "7a6ecd7a5aadb29f43930c45a5affa99",
+            "exit": 0,
+            "retired": true,
+            "elapsedMs": 1482,
+            "stdoutEnd": [
+              " Test Files  17 passed | 1 skipped (18)",
+              "      Tests  465 passed | 4 skipped (469)"
+            ],
+            "unittest": []
+          }
+        ],
+        "lease": []
+      },
+      {
+        "root": "76f7e39ba4d9d693c5302c2a1d7eb7cd",
+        "session": "e7c3616da3adef146fa6f1d6664614e1",
+        "graph": false,
+        "model": "qwen3.5-2b-code-32k-shawn",
+        "profile": "cantorserve",
+        "wire": "chat-completions",
+        "state": "run.failed",
+        "reason": "deadline",
+        "requests": [
+          {
+            "attempt": "f8f952290987fbc7f6ec54cc1e710bc4",
+            "bodySha256": "f6540402e3dae05cc58e5a337085e394114d91cd4055ffac4617891cb3082da1"
+          }
+        ],
+        "http": [
+          {
+            "request_id": "a6b173f8a9cf4e79ac822aab5e770a42",
+            "status": 200
+          }
+        ],
+        "timeouts": [
+          {
+            "attempt_id": "f8f952290987fbc7f6ec54cc1e710bc4",
+            "generation": "0a5e20f1f91eca263535e577d24261af",
+            "phase": "response_body",
+            "source": "deadline"
+          }
+        ],
+        "usage": [],
+        "tools": [],
+        "process": [],
+        "lease": [
+          {
+            "generation": "0a5e20f1f91eca263535e577d24261af",
+            "reason": "dispatch_error",
+            "uncertain_model_dispatches": 0
+          }
+        ]
+      },
+      {
+        "root": "6a6a1293828e25cc9f98b0474e6d5d04",
+        "session": "e7c3616da3adef146fa6f1d6664614e1",
+        "graph": true,
+        "state": "run.completed",
+        "requests": [],
+        "http": [],
+        "timeouts": [],
+        "usage": [],
+        "tools": [
+          "run_process"
+        ],
+        "process": [
+          {
+            "operation": "f7d933fb3a5f6e7a5313de2e44826d39",
+            "exit": 0,
+            "retired": true,
+            "elapsedMs": 1246,
+            "stdoutEnd": [
+              " Test Files  17 passed | 1 skipped (18)",
+              "      Tests  465 passed | 4 skipped (469)"
+            ],
+            "unittest": []
+          }
+        ],
+        "lease": []
+      },
+      {
+        "root": "8419ad4c7654967054d43c149312cd77",
+        "session": "e7c3616da3adef146fa6f1d6664614e1",
+        "graph": false,
+        "model": "qwen3.5-2b-code-32k-shawn",
+        "profile": "cantorserve",
+        "wire": "chat-completions",
+        "state": "run.failed",
+        "reason": "deadline",
+        "requests": [
+          {
+            "attempt": "0bdf1a01f1ba38aea1e5808401565a87",
+            "bodySha256": "5081f5ff37f0216f72393ccfea95cec6f20d0878274d359d3f52068e07392a93"
+          }
+        ],
+        "http": [
+          {
+            "request_id": "016f6e1395904ef3b8faee36dbb1477d",
+            "status": 200
+          }
+        ],
+        "timeouts": [
+          {
+            "attempt_id": "0bdf1a01f1ba38aea1e5808401565a87",
+            "generation": "73c001a651d21c92bdff2f6a0f5e13fc",
+            "phase": "response_body",
+            "source": "deadline"
+          }
+        ],
+        "usage": [],
+        "tools": [],
+        "process": [],
+        "lease": [
+          {
+            "generation": "73c001a651d21c92bdff2f6a0f5e13fc",
+            "reason": "dispatch_error",
+            "uncertain_model_dispatches": 0
+          }
+        ]
+      },
+      {
+        "root": "bc4a18e98f554c48d3ac79b318a5c487",
+        "session": "e7c3616da3adef146fa6f1d6664614e1",
+        "graph": true,
+        "state": "run.completed",
+        "requests": [],
+        "http": [],
+        "timeouts": [],
+        "usage": [],
+        "tools": [
+          "run_process"
+        ],
+        "process": [
+          {
+            "operation": "3c6fd5e9c8152cf970bb44df9a6d287d",
+            "exit": 0,
+            "retired": true,
+            "elapsedMs": 1263,
+            "stdoutEnd": [
+              " Test Files  17 passed | 1 skipped (18)",
+              "      Tests  465 passed | 4 skipped (469)"
+            ],
+            "unittest": []
+          }
+        ],
+        "lease": []
+      }
+    ],
+    "sourceFiles": 957,
+    "excluded": [
+      ".git",
+      "node_modules"
+    ],
+    "changedFiles": [],
+    "preserved": [
+      {
+        "kind": "eventsByRoot",
+        "prior": 97,
+        "now": 102,
+        "exact": true
+      },
+      {
+        "kind": "operationsByRoot",
+        "prior": 97,
+        "now": 102,
+        "exact": true
+      },
+      {
+        "kind": "histories",
+        "prior": 45,
+        "now": 46,
+        "exact": true
+      },
+      {
+        "kind": "runsBySession",
+        "prior": 45,
+        "now": 46,
+        "exact": true
+      }
+    ],
+    "archive": {
+      "path": ".agentflow/cantor-edit-source-1796257595028-live-vue-vue-records-final.json.gz",
+      "sha256": "b8bb13911c9c4356730a0a73d5a3ed37ad48a61c93d769b7a0b4402b7f7b07cf"
+    },
+    "trace": {
+      "path": ".agentflow/cantor-edit-source-1796257595028-live-vue-saved-console-chat-stdout.ndjson",
+      "sha256": "d363636aadb19d61ea42685aa6119a84452f97698f596a493003b3741634c979"
+    },
+    "observer": {
+      "samples": 487,
+      "ownedProcesses": 13,
+      "visibleWindows": [],
+      "receipt": {
+        "path": ".agentflow/cantor-edit-source-1796257595028-live-vue-observation-observed-windows.json",
+        "sha256": "3e16f40cd7ba7441c835d59ec0a3fb70270856d5d6d7d7fcdcc924fe1eedcd6c"
+      }
+    },
+    "grade": "All three validations returned 465 passed and 4 skipped. The requested helper and new regressions were absent. Each model turn received HTTP 200 and first body bytes before timing out while reading the response."
+  },
+  "cpp": {
+    "project": "D:/CantorAI2026/TestProj/xmind-public-polyglot-cpp-20261201",
+    "operation": "0cdcfa3632605c24925b41a6469b099e",
+    "state": "uncertain",
+    "exactPriorRecord": true,
+    "newModelTurns": 0,
+    "receipt": {
+      "path": ".agentflow/cantor-edit-source-1796257595028-cpp-quarantine-read.log",
+      "sha256": "65f8b4f19e42156efbefcf706ec9ca65a817865fef2dafb68fca554d23458255"
+    },
+    "sourceFiles": 200,
+    "changedFiles": []
+  },
+  "routing": {
+    "serverInvestigation": "Check Cantor nodes with model",
+    "serverChat": "01a211b0-f3d3-7372-9576-61619c80db3f",
+    "reportedFinding": "The server investigator matched both reservations and reported automatic selection of the RTX 4090 eGPU. The 27B load command was issued at 00:33:38 UTC. Both reservations ended before inference while the worker warmed.",
+    "pending": "Correlation of ingress disconnect timing and worker readiness."
+  },
+  "scope": "The native regression fixture exercises edit-source attribution and approval. None of these four live model turns produced an edit. This benchmark has no direct competitor measurements."
+}
