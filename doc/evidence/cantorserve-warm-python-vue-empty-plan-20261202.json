@@ -1,0 +1,861 @@
+{
+  "schemaVersion": 1,
+  "recordedUtc": "2026-12-03T01:02:26.613Z",
+  "parent": "fa7c7583d28d0e3cb44afba96875fac098a3baed",
+  "liveRuntime": {
+    "revision": "2c6d715ef8f331a6a903a48baedaa695d58d8c90",
+    "binary": "7a8c3b17cb6f9625ec367ff14cda7646fcf5d138efc7c1b565eb6153675cc7c5",
+    "manifest": "a354b129b144fb444a4163b3138098274123274b9c842fde86802c8d9ab2fce9",
+    "count": 1710,
+    "previous": "210247b44ecba2ab75530a03dde01fc0ca1a62b0def85902340e40ec3df10eb8"
+  },
+  "benchmark": {
+    "transport": "CantorServe REST Chat Completions through native interactive console",
+    "nodeConstraint": null,
+    "modelSelection": "Prior primary 27B requests matched cold admission waits. On availability of the fallback, Vue used its advertised 2B alias while the Python session waited for ready 27B. Both client models could be active concurrently. The original grading commands ran serially.",
+    "protocol": "One fresh conversation per project with two repair prompts. Three independent grader runs per project. No manual source changes.",
+    "priorBaseline": "doc/evidence/cantorserve-live-edit-anchor-source-python-vue-20261202.json"
+  },
+  "routing": {
+    "alias": "Qwen3.8-27B-INT4-GPU-4K",
+    "automaticNode": "SHAWN3080TI RTX 4090 eGPU",
+    "providerReadyUtc": "2026-12-03T00:46:52.326Z",
+    "coldSeconds": 768.1115727999713,
+    "loadAttempts": 1,
+    "free": 1,
+    "readinessReceipt": {
+      "path": "D:/CantorAI/out/undeployed-models-20261126/automatic-overflow-20261202-latency4070-wait-27b-published.stdout.log",
+      "sha256": "836e9851b4767639599206713c0e9f8c922744c8c36a78cada7b0649e73754f1"
+    },
+    "priorColdReservations": "The service investigator matched alias and time. Both gateway connections closed before inference at 64.70 s and 63.99 s. Native receive timeout 60 s and total model deadline 120 s."
+  },
+  "python": {
+    "project": "D:/CantorAI2026/TestProj/xmind-polyglot-python-20261029",
+    "model": "Qwen3.8-27B-INT4-GPU-4K",
+    "prompts": [
+      "Implement the existing Bottle Song exercise. Read bottle-song/.docs/instructions.md and edit only bottle-song/bottle_song.py. Preserve the original tests and all other files. Summarize what you implemented.",
+      "Run the complete original Bottle Song unittest suite from the bottle-song exercise directory using the configured xlang3 profile. If a test fails, repair only bottle-song/bottle_song.py. Preserve the original tests and report the actual exit status and test counts."
+    ],
+    "gradeCommand": "/validate xlang3 {\"workdir\":\"bottle-song\",\"arguments\":[\"-m\",\"unittest\",\"discover\",\"-s\",\".\",\"-p\",\"*_test.py\",\"-v\"]}",
+    "records": [
+      {
+        "root": "0ae792bb9ec6c65cc2a823119b1582f0",
+        "session": "0511da8aaa180af93aa5a163c8eb22a1",
+        "graph": true,
+        "state": "run.failed",
+        "reason": "graph_child_failed",
+        "requests": [],
+        "http": [],
+        "timeouts": [],
+        "usage": [],
+        "tools": [
+          "run_process"
+        ],
+        "process": [
+          {
+            "operation": "3825a309ecddba9924f85fd1a09b6dc4",
+            "exit": 1,
+            "retired": true,
+            "elapsedMs": 448,
+            "stdoutEnd": [],
+            "unittest": [
+              "Ran 7 tests in 0.023s",
+              "FAILED (failures=7)"
+            ]
+          }
+        ],
+        "lease": []
+      },
+      {
+        "root": "000a628c971ab476c8149953e836b4aa",
+        "session": "0511da8aaa180af93aa5a163c8eb22a1",
+        "graph": false,
+        "model": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile": "cantorserve",
+        "wire": "chat-completions",
+        "state": "run.failed",
+        "reason": "provider_failure",
+        "requests": [
+          {
+            "attempt": "b011433e45a3b6971bb70e50271645fd",
+            "bodySha256": "1479babffb7dd661b001b4a5ebed3d8111f93bafc86423f80a08f0198991aab6"
+          },
+          {
+            "attempt": "72a9dbf41d2e6443fa9fec9dbab07c00",
+            "bodySha256": "dbea4c33c8068262ad7c170e408c2bfe9f9ccdc8612ede5a2238a6f607d2b576"
+          },
+          {
+            "attempt": "71f07d0490515541e1c24faa2567ef84",
+            "bodySha256": "e59f20e1386ee4b446c288869c0a38b5da1def41d6fedaa5d8ae70f597ecde99"
+          },
+          {
+            "attempt": "498bad97fc6e28d1cbec385f7e31ca9c",
+            "bodySha256": "dd30eb155b0024bba59d603f39a25b51a39c7f7f93268c0a937bd48957dba16d"
+          }
+        ],
+        "http": [
+          {
+            "request_id": "dd7a6ddc321044f893620a1afb427ffc",
+            "status": 200
+          },
+          {
+            "request_id": "1b78a2374673426497e262d97aaf59f0",
+            "status": 400
+          },
+          {
+            "request_id": "5d2d5184b9484ff8b1220dce0b8c4913",
+            "status": 200
+          },
+          {
+            "request_id": "bbc6b2a8fe294a0d8a43e9038a87e9dd",
+            "status": 400
+          }
+        ],
+        "timeouts": [],
+        "usage": [
+          {
+            "completion_tokens": 95,
+            "prompt_tokens": 2040,
+            "total_tokens": 2135
+          },
+          {
+            "completion_tokens": 117,
+            "prompt_tokens": 2626,
+            "total_tokens": 2743
+          }
+        ],
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file"
+        ],
+        "process": [],
+        "lease": [
+          {
+            "generation": "dd680cc2820750707b7e1e14bd8d5f4a",
+            "reason": "dispatch_error",
+            "uncertain_model_dispatches": 0
+          }
+        ]
+      },
+      {
+        "root": "860ae3339e03fa509abcc15f62721935",
+        "session": "0511da8aaa180af93aa5a163c8eb22a1",
+        "graph": true,
+        "state": "run.failed",
+        "reason": "graph_child_failed",
+        "requests": [],
+        "http": [],
+        "timeouts": [],
+        "usage": [],
+        "tools": [
+          "run_process"
+        ],
+        "process": [
+          {
+            "operation": "6460a03cb2a04b304adf4fe3c61312c1",
+            "exit": 1,
+            "retired": true,
+            "elapsedMs": 412,
+            "stdoutEnd": [],
+            "unittest": [
+              "Ran 7 tests in 0.019s",
+              "FAILED (failures=7)"
+            ]
+          }
+        ],
+        "lease": []
+      },
+      {
+        "root": "3c97b84e7f10281d21cc5a982901897e",
+        "session": "0511da8aaa180af93aa5a163c8eb22a1",
+        "graph": false,
+        "model": "Qwen3.8-27B-INT4-GPU-4K",
+        "profile": "cantorserve",
+        "wire": "chat-completions",
+        "state": "run.failed",
+        "reason": "provider_failure",
+        "requests": [
+          {
+            "attempt": "a82fae6abf6b7fc868b6df166726c5d5",
+            "bodySha256": "74ed63702aefea2d557a9131b443ffb9a80276b3b9a0295a0da15a2e26ab6719"
+          },
+          {
+            "attempt": "3c39a21c3c26d5c934e851a413e792b9",
+            "bodySha256": "a876c0859a00c9531ac079e633cd96e325ebd69f8ac684b04660d56e97e350f5"
+          },
+          {
+            "attempt": "c2000c0621f1893ba2a1d22a3471867e",
+            "bodySha256": "dffb1a08c350b1a945074eb4c76b80c27cdbe0bc444b26f9a23d30c446b2fc26"
+          }
+        ],
+        "http": [
+          {
+            "request_id": "7551a22a27be47e394a741de0b53ed0c",
+            "status": 200
+          },
+          {
+            "request_id": "d03a319a63b94df2b5e4f4a735d41c40",
+            "status": 400
+          },
+          {
+            "request_id": "f3e1fb515e804e6495bf2096c14319ea",
+            "status": 400
+          }
+        ],
+        "timeouts": [],
+        "usage": [
+          {
+            "completion_tokens": 95,
+            "prompt_tokens": 2652,
+            "total_tokens": 2747
+          }
+        ],
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file"
+        ],
+        "process": [],
+        "lease": [
+          {
+            "generation": "2bdb3b75d108be59ec9ac45d57eea4c5",
+            "reason": "dispatch_error",
+            "uncertain_model_dispatches": 0
+          }
+        ]
+      },
+      {
+        "root": "e606abaf5717356ca29d3e467fbfdf72",
+        "session": "0511da8aaa180af93aa5a163c8eb22a1",
+        "graph": true,
+        "state": "run.failed",
+        "reason": "graph_child_failed",
+        "requests": [],
+        "http": [],
+        "timeouts": [],
+        "usage": [],
+        "tools": [
+          "run_process"
+        ],
+        "process": [
+          {
+            "operation": "3cda78d46437aec6b4f9897a7bdebd12",
+            "exit": 1,
+            "retired": true,
+            "elapsedMs": 411,
+            "stdoutEnd": [],
+            "unittest": [
+              "Ran 7 tests in 0.019s",
+              "FAILED (failures=7)"
+            ]
+          }
+        ],
+        "lease": []
+      }
+    ],
+    "sourceFiles": 126,
+    "excluded": [
+      ".git"
+    ],
+    "changedFiles": [],
+    "preserved": [
+      {
+        "kind": "eventsByRoot",
+        "prior": 64,
+        "now": 69,
+        "exact": true
+      },
+      {
+        "kind": "operationsByRoot",
+        "prior": 64,
+        "now": 69,
+        "exact": true
+      },
+      {
+        "kind": "histories",
+        "prior": 23,
+        "now": 24,
+        "exact": true
+      },
+      {
+        "kind": "runsBySession",
+        "prior": 23,
+        "now": 24,
+        "exact": true
+      }
+    ],
+    "archive": {
+      "path": ".agentflow/cantor-warm-grade-1796258566261-python-python-records-final.json.gz",
+      "sha256": "0d7919b848738766ab52944c6e49327fbe049ddf73844ba69d4085a4273e48ca"
+    },
+    "trace": {
+      "path": ".agentflow/cantor-warm-grade-1796258566261-python-saved-console-chat-stdout.ndjson",
+      "sha256": "82ccb1ecf58e815c22d5906a3b514b9f8e4f197c6d1e54d7529849569d011304"
+    },
+    "observer": {
+      "samples": 772,
+      "ownedProcesses": 9,
+      "visibleWindows": [],
+      "receipt": {
+        "path": ".agentflow/cantor-warm-grade-1796258566261-python-observation-observed-windows.json",
+        "sha256": "ffc24afd62eef3e03a53a06f8c4e5ba9b7f92d24d85992734395c111294aa591"
+      }
+    },
+    "agent": "coding.compact-edit",
+    "inputLimitRejections": [
+      {
+        "root": "000a628c971ab476c8149953e836b4aa",
+        "attempt_id": "72a9dbf41d2e6443fa9fec9dbab07c00",
+        "code": "context_length_exceeded",
+        "generation": "dd680cc2820750707b7e1e14bd8d5f4a",
+        "input_tokens": 4421,
+        "max_input_tokens": 3072,
+        "status": 400
+      },
+      {
+        "root": "000a628c971ab476c8149953e836b4aa",
+        "attempt_id": "498bad97fc6e28d1cbec385f7e31ca9c",
+        "code": "context_length_exceeded",
+        "generation": "dd680cc2820750707b7e1e14bd8d5f4a",
+        "input_tokens": 3111,
+        "max_input_tokens": 3072,
+        "status": 400
+      },
+      {
+        "root": "3c97b84e7f10281d21cc5a982901897e",
+        "attempt_id": "3c39a21c3c26d5c934e851a413e792b9",
+        "code": "context_length_exceeded",
+        "generation": "2bdb3b75d108be59ec9ac45d57eea4c5",
+        "input_tokens": 5033,
+        "max_input_tokens": 3072,
+        "status": 400
+      },
+      {
+        "root": "3c97b84e7f10281d21cc5a982901897e",
+        "attempt_id": "c2000c0621f1893ba2a1d22a3471867e",
+        "code": "context_length_exceeded",
+        "generation": "2bdb3b75d108be59ec9ac45d57eea4c5",
+        "input_tokens": 3238,
+        "max_input_tokens": 3072,
+        "status": 400
+      }
+    ],
+    "grade": "All 7 original Bottle Song tests failed on each of the three validation runs. Both repair turns read the exercise. Both final model attempts exceeded the provider input limit."
+  },
+  "vue": {
+    "project": "D:/CantorAI2026/TestProj/xmind-public-vue-core-20261125",
+    "model": "qwen3.5-2b-code-32k",
+    "prompts": [
+      "Implement and export a lazy toValueOrElse helper in Vue reactivity. Change only packages/reactivity/src/ref.ts and packages/reactivity/src/index.ts. Resolve the value, ref or getter once and call the fallback once only when that value is null or undefined. Preserve false, zero and an empty string, and preserve the existing toValueOr. Summarize the public change.",
+      "Add the original follow-up regression tests for toValueOrElse in packages/reactivity/__tests__/toValueOrElse.spec.ts. Verify that the getter runs once, null and undefined call the fallback once, and false, zero and an empty string pass through with no fallback. Finish the two requested source files if needed. Preserve existing tests and toValueOr."
+    ],
+    "gradeCommand": "/validate node {\"workdir\":\".\",\"arguments\":[\"node_modules/vitest/vitest.mjs\",\"run\",\"--project\",\"unit\",\"packages/reactivity\"]}",
+    "records": [
+      {
+        "root": "ef87df212a19003b77f3a3dc017517d3",
+        "session": "e822f2ee2487c7f270ecc60e7759a38a",
+        "graph": true,
+        "state": "run.completed",
+        "requests": [],
+        "http": [],
+        "timeouts": [],
+        "usage": [],
+        "tools": [
+          "run_process"
+        ],
+        "process": [
+          {
+            "operation": "ba86fe5344d157143be0acea9cb8243e",
+            "exit": 0,
+            "retired": true,
+            "elapsedMs": 1426,
+            "stdoutEnd": [
+              " Test Files  17 passed | 1 skipped (18)",
+              "      Tests  465 passed | 4 skipped (469)"
+            ],
+            "unittest": []
+          }
+        ],
+        "lease": []
+      },
+      {
+        "root": "785f01c690a9f90742109c5cf475090b",
+        "session": "e822f2ee2487c7f270ecc60e7759a38a",
+        "graph": false,
+        "model": "qwen3.5-2b-code-32k",
+        "profile": "cantorserve",
+        "wire": "chat-completions",
+        "state": "run.failed",
+        "reason": "deadline",
+        "requests": [
+          {
+            "attempt": "53c7ae4d88672e3625ee57aaf221d90a",
+            "bodySha256": "163c54e5948e0d594e97693f5597d7e500607d8e5b7fe5c57332502abde97299"
+          },
+          {
+            "attempt": "ffb1fe677d0a6991509f3e256ca0e730",
+            "bodySha256": "86b9f055292234dea955254849bfd2169e542f7f18e30e60ecd354e13b869e4e"
+          },
+          {
+            "attempt": "3c003c4d08020b6907ba31f0fafba7c0",
+            "bodySha256": "345dad294736a3e80972409c3807212f42313d19c42e993ef8afaf54020baed0"
+          },
+          {
+            "attempt": "8865eff577f93dd1f5002eeb8f3ccdf7",
+            "bodySha256": "6efb53116e54cb589cd9faafc10d787f105c5b90c414356b7f7274c38c2eb5dc"
+          },
+          {
+            "attempt": "0b94d93443258aee5f6cc7dd8bcb9664",
+            "bodySha256": "a7c276a98b6c2e8d179061999575b5f815775774f0d70e9d9b6d12f4c36b122f"
+          },
+          {
+            "attempt": "8d9b7d86aa17e832077177b164e132ce",
+            "bodySha256": "23244f9e185e7748a51cf3d630ed2087d40aa0d84fa43d183140aeb6e29ee5f3"
+          },
+          {
+            "attempt": "180c25cf7936a899b7c340b3a245e41d",
+            "bodySha256": "965293d3dcd29207838f583dcc14f8cb67704263ae30d970816a02ab411601d8"
+          },
+          {
+            "attempt": "d416a02e4f7b3610f14775c677156a97",
+            "bodySha256": "775d2998e57967e09b6df66fbc93bfbf411ed8ee4b77b46aa8acfc82deff4dd2"
+          },
+          {
+            "attempt": "8c7fbec5c3b9c12b64d011bfe3cc7a8b",
+            "bodySha256": "78f9ff64522192818c43997f278dc60ed181a2b0ceb9e6ce42d262cd2b7989a3"
+          },
+          {
+            "attempt": "ff4c2227c21c0147a171bcd255df9246",
+            "bodySha256": "a7a3038f7edc3e21fb37c1c978202dc9f9753992397f6ac96d00bff9f7e10fda"
+          },
+          {
+            "attempt": "88c515a02053c9be3e6dc0282c410dec",
+            "bodySha256": "d9554dc4aaec1e94eab57189c2ff1d8865ad3ae3738050a4cdd2621d634f6fd2"
+          }
+        ],
+        "http": [
+          {
+            "request_id": "6f5b63b8fbb1492a8257eacec6345d09",
+            "status": 200
+          },
+          {
+            "request_id": "fa0eeb1db795412092c04d2b1fa3e5fd",
+            "status": 200
+          },
+          {
+            "request_id": "68ae9d54e7d1404dbb00118775279c92",
+            "status": 200
+          },
+          {
+            "request_id": "e84bcd1874a043c6a0344267dd7ab12e",
+            "status": 200
+          },
+          {
+            "request_id": "a19d267005ab4ac1ba885601bd850c5c",
+            "status": 200
+          },
+          {
+            "request_id": "02a002964b35466098a62f98d0387291",
+            "status": 200
+          },
+          {
+            "request_id": "c0e8fa17e8164e05924c49a4e603c25f",
+            "status": 200
+          },
+          {
+            "request_id": "441925fce04b4ea1b77e7725c7393594",
+            "status": 200
+          },
+          {
+            "request_id": "a4d67a2d3d75423490a073a216aa35fc",
+            "status": 200
+          },
+          {
+            "request_id": "4d16b7ac3c624b7d914c5166b644c627",
+            "status": 200
+          },
+          {
+            "request_id": "de4b4916587741dd99c61a9f1e959c27",
+            "status": 200
+          }
+        ],
+        "timeouts": [],
+        "usage": [
+          {
+            "completion_tokens": 194,
+            "prompt_tokens": 7993,
+            "total_tokens": 8187
+          },
+          {
+            "completion_tokens": 99,
+            "prompt_tokens": 10654,
+            "total_tokens": 10753
+          },
+          {
+            "completion_tokens": 1110,
+            "prompt_tokens": 11286,
+            "total_tokens": 12396
+          },
+          {
+            "completion_tokens": 15,
+            "prompt_tokens": 12448,
+            "total_tokens": 12463
+          },
+          {
+            "completion_tokens": 15,
+            "prompt_tokens": 12491,
+            "total_tokens": 12506
+          },
+          {
+            "completion_tokens": 15,
+            "prompt_tokens": 12534,
+            "total_tokens": 12549
+          },
+          {
+            "completion_tokens": 15,
+            "prompt_tokens": 12577,
+            "total_tokens": 12592
+          },
+          {
+            "completion_tokens": 15,
+            "prompt_tokens": 12620,
+            "total_tokens": 12635
+          },
+          {
+            "completion_tokens": 15,
+            "prompt_tokens": 12663,
+            "total_tokens": 12678
+          },
+          {
+            "completion_tokens": 15,
+            "prompt_tokens": 12705,
+            "total_tokens": 12720
+          }
+        ],
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "edit_file",
+          "inspect_plan",
+          "inspect_plan",
+          "inspect_plan",
+          "inspect_plan",
+          "inspect_plan",
+          "inspect_plan",
+          "inspect_plan"
+        ],
+        "process": [],
+        "lease": [
+          {
+            "generation": "46ca9fb521a54de4f5699c54b8c060bc",
+            "reason": "dispatch_error",
+            "uncertain_model_dispatches": 0
+          }
+        ]
+      },
+      {
+        "root": "02924b59ea0471d9081e0d3aa9820500",
+        "session": "e822f2ee2487c7f270ecc60e7759a38a",
+        "graph": true,
+        "state": "run.completed",
+        "requests": [],
+        "http": [],
+        "timeouts": [],
+        "usage": [],
+        "tools": [
+          "run_process"
+        ],
+        "process": [
+          {
+            "operation": "17f287e25ff6510c3a0f4f4040c2e27d",
+            "exit": 0,
+            "retired": true,
+            "elapsedMs": 1319,
+            "stdoutEnd": [
+              " Test Files  17 passed | 1 skipped (18)",
+              "      Tests  465 passed | 4 skipped (469)"
+            ],
+            "unittest": []
+          }
+        ],
+        "lease": []
+      },
+      {
+        "root": "0249e558040b10b30329edd292e3bc77",
+        "session": "e822f2ee2487c7f270ecc60e7759a38a",
+        "graph": false,
+        "model": "qwen3.5-2b-code-32k",
+        "profile": "cantorserve",
+        "wire": "chat-completions",
+        "state": "run.failed",
+        "reason": "deadline",
+        "requests": [
+          {
+            "attempt": "316e8053d30cb86eacb632caa7039b46",
+            "bodySha256": "53912c5fff1c652356c2f4b40dbc7fad0920c4f14fe65990feb586b29a75274c"
+          },
+          {
+            "attempt": "fc9d7a944864c95d800006e2d3209849",
+            "bodySha256": "0d4959e8bf17cbe37189d4d6ad2bcf9feb1a1034552f25aadd402d5dc164e404"
+          },
+          {
+            "attempt": "b6dff541c9868ed0dca1b01ac98dc6bc",
+            "bodySha256": "b022a13ea619b61403b1632907cce970b27607718b7ecc252b93fef92e6fb952"
+          }
+        ],
+        "http": [
+          {
+            "request_id": "6baaaf492ed3480db2f75d6ac3275502",
+            "status": 200
+          },
+          {
+            "request_id": "4b835b58900c49d8b0a720e8d4128c39",
+            "status": 200
+          },
+          {
+            "request_id": "7f08073cb7434b0081afb2ba84ede17a",
+            "status": 200
+          }
+        ],
+        "timeouts": [
+          {
+            "attempt_id": "b6dff541c9868ed0dca1b01ac98dc6bc",
+            "generation": "7a85f3d77250647576b7f68f3527684e",
+            "phase": "response_body",
+            "source": "deadline"
+          }
+        ],
+        "usage": [
+          {
+            "completion_tokens": 97,
+            "prompt_tokens": 13553,
+            "total_tokens": 13650
+          },
+          {
+            "completion_tokens": 102,
+            "prompt_tokens": 13950,
+            "total_tokens": 14052
+          }
+        ],
+        "tools": [
+          "list_files",
+          "read_file"
+        ],
+        "process": [],
+        "lease": [
+          {
+            "generation": "7a85f3d77250647576b7f68f3527684e",
+            "reason": "dispatch_error",
+            "uncertain_model_dispatches": 0
+          }
+        ]
+      },
+      {
+        "root": "8979e742170f001353f2057d71b63aee",
+        "session": "e822f2ee2487c7f270ecc60e7759a38a",
+        "graph": true,
+        "state": "run.completed",
+        "requests": [],
+        "http": [],
+        "timeouts": [],
+        "usage": [],
+        "tools": [
+          "run_process"
+        ],
+        "process": [
+          {
+            "operation": "4695a3de66a08b5b4a43d1211bf6cb27",
+            "exit": 0,
+            "retired": true,
+            "elapsedMs": 1354,
+            "stdoutEnd": [
+              " Test Files  17 passed | 1 skipped (18)",
+              "      Tests  465 passed | 4 skipped (469)"
+            ],
+            "unittest": []
+          }
+        ],
+        "lease": []
+      }
+    ],
+    "sourceFiles": 957,
+    "excluded": [
+      ".git",
+      "node_modules"
+    ],
+    "changedFiles": [],
+    "preserved": [
+      {
+        "kind": "eventsByRoot",
+        "prior": 102,
+        "now": 107,
+        "exact": true
+      },
+      {
+        "kind": "operationsByRoot",
+        "prior": 102,
+        "now": 107,
+        "exact": true
+      },
+      {
+        "kind": "histories",
+        "prior": 46,
+        "now": 47,
+        "exact": true
+      },
+      {
+        "kind": "runsBySession",
+        "prior": 46,
+        "now": 47,
+        "exact": true
+      }
+    ],
+    "archive": {
+      "path": ".agentflow/cantor-warm-grade-1796258566261-vue-vue-records-final.json.gz",
+      "sha256": "81427bf7a3e53f419f8521b31d7840106f0e4429b31d37841dacd071fd9039e2"
+    },
+    "trace": {
+      "path": ".agentflow/cantor-warm-grade-1796258566261-vue-saved-console-chat-stdout.ndjson",
+      "sha256": "6888dba18cf8126076e7693f319f63bbd5f2b83c44e959f87bf97b15ae8f6840"
+    },
+    "observer": {
+      "samples": 1093,
+      "ownedProcesses": 13,
+      "visibleWindows": [],
+      "receipt": {
+        "path": ".agentflow/cantor-warm-grade-1796258566261-vue-observation-observed-windows.json",
+        "sha256": "10fdd57868eb64ed10daf2166861288cd935e21f37b6b6bf592d0e02c08f5756"
+      }
+    },
+    "agent": "Saved default agent. The attempted compact-edit selection was unavailable in this workspace. The default retained the requested edit tools.",
+    "grade": "All three original reactivity runs passed 465 and skipped 4. Neither repair implemented the requested helper or its tests.",
+    "outOfScopeDecision": "The controller declined the proposed replacement of packages/reactivity/src/toValueOr.ts, which was outside the requested file set.",
+    "emptyPlanCalls": [
+      {
+        "root": "785f01c690a9f90742109c5cf475090b",
+        "call": "call_e5ce1b00b1b74ec68fbf4ec6c7787f29",
+        "result": {
+          "plan": null,
+          "source": "native_dynamic_plan"
+        }
+      },
+      {
+        "root": "785f01c690a9f90742109c5cf475090b",
+        "call": "call_28c15f169d8c4e2085761526c72faffa",
+        "result": {
+          "plan": null,
+          "source": "native_dynamic_plan"
+        }
+      },
+      {
+        "root": "785f01c690a9f90742109c5cf475090b",
+        "call": "call_2e89acabd0334ce4844c0b378b026f9e",
+        "result": {
+          "plan": null,
+          "source": "native_dynamic_plan"
+        }
+      },
+      {
+        "root": "785f01c690a9f90742109c5cf475090b",
+        "call": "call_97ec3a16541d4e529321ee059792d41a",
+        "result": {
+          "plan": null,
+          "source": "native_dynamic_plan"
+        }
+      },
+      {
+        "root": "785f01c690a9f90742109c5cf475090b",
+        "call": "call_868466ae80be4a32bc4cf08662f624e9",
+        "result": {
+          "plan": null,
+          "source": "native_dynamic_plan"
+        }
+      },
+      {
+        "root": "785f01c690a9f90742109c5cf475090b",
+        "call": "call_dc19a9a26b23428cb9573759577a4df9",
+        "result": {
+          "plan": null,
+          "source": "native_dynamic_plan"
+        }
+      },
+      {
+        "root": "785f01c690a9f90742109c5cf475090b",
+        "call": "call_be82be1e81264cae9450e0f482f38e38",
+        "result": {
+          "plan": null,
+          "source": "native_dynamic_plan"
+        }
+      }
+    ]
+  },
+  "cpp": {
+    "project": "D:/CantorAI2026/TestProj/xmind-public-polyglot-cpp-20261201",
+    "operation": "0cdcfa3632605c24925b41a6469b099e",
+    "state": "uncertain",
+    "exactPriorRecord": true,
+    "newModelTurns": 0,
+    "receipt": {
+      "path": ".agentflow/cantor-warm-grade-1796258566261-cpp-quarantine-read.log",
+      "sha256": "65f8b4f19e42156efbefcf706ec9ca65a817865fef2dafb68fca554d23458255"
+    },
+    "sourceFiles": 200,
+    "changedFiles": []
+  },
+  "correction": {
+    "behavior": "For generic native root coding requests, after a sole inspect_plan call delivers the empty native report, the owner checks again for a plan. With no plan, it omits inspect_plan on the immediately following request. A fresh turn, another action or plan creation restores the normal inspection capability. If the provider still returns the omitted call, the response fails before planning dispatch. No persisted report or permission changes.",
+    "fileHashes": {
+      "Native/src/agent_worker_model_host.cpp": "b1822278e56c5ff46955ea6a3c30d1af961072ebede40754e5d4d8f23bc8a83d",
+      "Native/tests/agent_worker_coding_server_contract.mjs": "59db890dcca667ffead3e6d32b45b104230c2ec26fa210d9a3879f713dfdfb2e"
+    },
+    "parentBinary": "7a8c3b17cb6f9625ec367ff14cda7646fcf5d138efc7c1b565eb6153675cc7c5",
+    "candidateBinary": "6e5baaeca6f1f5cd23d6cee1c5d2cfae187af83edb4667801e53b69325120227",
+    "parentResult": "The published binary offered inspect_plan after a successful empty inspection. The peer expected absence and failed.",
+    "candidateResult": "Registered native coding-server REST integration fixture passed, including a model attempting to reuse the omitted lookup, subsequent native plan creation and revision, and exact two-turn conversation history.",
+    "qualification": "Controlled REST peer. The preceding live runs used the parent binary.",
+    "observed": {
+      "build": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 24
+      },
+      "green-rest": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 134
+      }
+    },
+    "unchangedInputs": 36987,
+    "receipts": [
+      {
+        "path": ".agentflow/cantor-plan-lookup-1796259301198-parent-red-rest.log",
+        "sha256": "5510dc6173c6606bf51850ad083c621273748d2e01a7d955b6238589a0a70c96"
+      },
+      {
+        "path": ".agentflow/cantor-plan-lookup-1796259301198-parent-red-input-comparison.json",
+        "sha256": "bc49aedc95f0c041958e33c6ebd70de1bf8e9264b877870435d96887bf84fe2b"
+      },
+      {
+        "path": ".agentflow/cantor-plan-lookup-1796259301198-candidate-green-rest.log",
+        "sha256": "d7497d20e8d7a9e08a916d6cb7dcc7233e10969c3297928bd7fbad6eee9d6867"
+      },
+      {
+        "path": ".agentflow/cantor-plan-lookup-1796259301198-candidate-input-comparison.json",
+        "sha256": "bc49aedc95f0c041958e33c6ebd70de1bf8e9264b877870435d96887bf84fe2b"
+      },
+      {
+        "path": ".agentflow/cantor-plan-lookup-1796259301198-candidate-build-input-comparison.json",
+        "sha256": "bc49aedc95f0c041958e33c6ebd70de1bf8e9264b877870435d96887bf84fe2b"
+      },
+      {
+        "path": ".agentflow/cantor-plan-lookup-1796259301198-candidate-build.log",
+        "sha256": "ae82ed774bf7b13878256fc52d22eb378245f726fc1d4f30124abf9113de315a"
+      }
+    ]
+  },
+  "comparison": "This checkpoint does not contain matched competitor runs."
+}

@@ -2033,16 +2033,27 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   send(response,unittestCall+'-final',body.model,{role:'assistant',content:unittestFinal},'stop');
   return;
  }
+ if(latestUser==='Inspect the empty plan twice using the native planning tool.'){
+  const count=body.messages.filter(message=>message.role==='tool').length;
+  assert(count<=1,'A repeated hidden lookup must end before another request');
+  assert.equal(body.tools.some(tool=>tool.function.name==='inspect_plan'),count===0);
+  if(count===1)assert.deepEqual(JSON.parse(body.messages.filter(message=>message.role==='tool').at(-1).content),{source:'native_dynamic_plan',plan:null});
+  const id=count?'unoffered-plan-inspection':'offered-plan-inspection';
+  send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,'inspect_plan',{})]},'tool_calls');
+  return;
+ }
  if(latestUser===planCataloguePrompt||latestUser===planCatalogueFollowup){
   const followup=latestUser===planCatalogueFollowup;
   const phase=followup?++planCatalogueFollowupRequests:++planCatalogueRequests;
-  assert(phase<=(followup?1:4),'The plan and its revision each need exactly one continuation');
+  assert(phase<=(followup?1:5),'The plan and its revision each need exactly one continuation');
   const revision=body.tools.find(tool=>tool.function.name==='revise_plan');
   const toolsWithoutRevision=body.tools.filter(tool=>tool.function.name!=='revise_plan');
-  assert.deepEqual(toolsWithoutRevision.map(tool=>tool.function.name).sort(),codingCatalogueWithoutRevision);
+  const answeredEmptyPlan=!followup&&phase===3;
+  const expectedNames=codingCatalogueWithoutRevision.filter(name=>!answeredEmptyPlan||name!=='inspect_plan');
+  assert.deepEqual(toolsWithoutRevision.map(tool=>tool.function.name).sort(),expectedNames,'An answered empty plan needs no repeat inspection');
   if(phase===1&&!followup)noPlanBody=body;
-  assert.deepEqual(toolsWithoutRevision,noPlanBody.tools,'Every other native tool definition remains exact');
-  if(followup||phase<=2)assert.equal(revision,undefined,'Revision cannot be offered before the current run owns a plan');
+  assert.deepEqual(toolsWithoutRevision,noPlanBody.tools.filter(tool=>!answeredEmptyPlan||tool.function.name!=='inspect_plan'),'Every other native tool definition remains exact');
+  if(followup||phase<=3)assert.equal(revision,undefined,'Revision cannot be offered before the current run owns a plan');
   const results=body.messages.filter(message=>message.role==='tool');
   if(followup){
    assert.deepEqual(userMessages,[planCataloguePrompt,planCatalogueFollowup]);
@@ -2062,6 +2073,12 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   if(phase===2){
    assert.equal(results.at(-1).tool_call_id,planCatalogueReadId);
    assert.equal(JSON.parse(results.at(-1).content).content,marker);
+   send(response,'inspect-empty-plan',body.model,{role:'assistant',tool_calls:[call(0,'inspect-empty-plan','inspect_plan',{})]},'tool_calls');
+   return;
+  }
+  if(phase===3){
+   assert.equal(results.at(-1).tool_call_id,'inspect-empty-plan');
+   assert.deepEqual(JSON.parse(results.at(-1).content),{source:'native_dynamic_plan',plan:null});
    send(response,planCatalogueCreateId,body.model,{role:'assistant',tool_calls:[call(0,planCatalogueCreateId,'plan_tasks',planCatalogueCreateArgs)]},'tool_calls');
    return;
   }
@@ -2090,7 +2107,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const first=observed.nodes.find(node=>node.id==='first-read');
   assert.equal(first.child_state,'completed');
   assert.equal(JSON.parse(first.outcome_json).data.content,marker);
-  if(phase===3){
+  if(phase===4){
    assert.equal(results.at(-1).tool_call_id,planCatalogueCreateId);
    assert.equal(observed.revision,1);
    const sameBodyWithRevision={...noPlanBody,tools:[...noPlanBody.tools,revision]};
@@ -2623,20 +2640,28 @@ try{
  assert.equal(unittestHistory.at(-1).data.content,unittestFinal);
  console.log('Process-code REST advertised the xlang3 unittest recipe before execution, then ran both original tests with one controller approval.');
 
+ const repeatedPlanSession=await client.createSession('Unadvertised duplicate plan inspection');
+ const repeatedPlanEvents=await completeReadOnlyRun(client,repeatedPlanSession,'Inspect the empty plan twice using the native planning tool.','coding-server-fixture','failed');
+ assert.deepEqual(repeatedPlanEvents.filter(event=>event.kind==='tool.started').map(event=>event.data.call_id),['offered-plan-inspection']);
+ assert.equal(repeatedPlanEvents.filter(event=>event.kind==='worker.model.dispatching').length,2);
+ assert(!repeatedPlanEvents.some(event=>event.kind==='plan.call.accepted'||event.kind.startsWith('operation.')));
+
  const planCatalogueSession=await client.createSession('Scoped native plan catalogue');
  const planEvents=await completeReadOnlyRun(client,planCatalogueSession,planCataloguePrompt);
- assert.equal(planCatalogueRequests,4);
+ assert.equal(planCatalogueRequests,5);
  assert.deepEqual(planEvents.filter(event=>event.kind==='plan.call.accepted').map(({data})=>[data.provider_tool_call_id,data.revision]),
   [[planCatalogueCreateId,1],[planCatalogueReviseId,2]]);
  const nativePlanHistory=await client.history(planCatalogueSession.id);
- assert.deepEqual(nativePlanHistory.map(message=>message.role),['user','assistant','tool','assistant','tool','assistant','tool','assistant']);
+ assert.deepEqual(nativePlanHistory.map(message=>message.role),['user','assistant','tool','assistant','tool','assistant','tool','assistant','tool','assistant']);
  assert.equal(nativePlanHistory[0].data.content,planCataloguePrompt);
- assert.equal(nativePlanHistory[5].data.tool_calls.length,1);
- const [savedRevision]=nativePlanHistory[5].data.tool_calls;
+ assert.equal(nativePlanHistory[4].data.tool_call_id,'inspect-empty-plan');
+ assert.deepEqual(JSON.parse(nativePlanHistory[4].data.content),{source:'native_dynamic_plan',plan:null});
+ assert.equal(nativePlanHistory[7].data.tool_calls.length,1);
+ const [savedRevision]=nativePlanHistory[7].data.tool_calls;
  assert.deepEqual([savedRevision.id,savedRevision.name,savedRevision.arguments],[planCatalogueReviseId,'revise_plan',JSON.stringify(planCatalogueReviseArgs)]);
- assert.equal(nativePlanHistory[6].data.tool_call_id,planCatalogueReviseId);
- assert.equal(nativePlanHistory[6].data.content,planCatalogueRevisionResult);
- assert.equal(nativePlanHistory[7].data.content,planCatalogueFinal);
+ assert.equal(nativePlanHistory[8].data.tool_call_id,planCatalogueReviseId);
+ assert.equal(nativePlanHistory[8].data.content,planCatalogueRevisionResult);
+ assert.equal(nativePlanHistory[9].data.content,planCatalogueFinal);
 
   const continuationEvents=await completeReadOnlyRun(client,planCatalogueSession,planCatalogueFollowup);
  assert.equal(planCatalogueFollowupRequests,1);

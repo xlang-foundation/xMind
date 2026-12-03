@@ -6,11 +6,34 @@
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <exception>
+#include <iterator>
 
 namespace agentflow {
 namespace {
 using Json=nlohmann::json;
 std::string wire_name(ProviderWire wire){switch(wire){case ProviderWire::chat_completions:return "chat-completions";case ProviderWire::responses:return "responses";case ProviderWire::anthropic_messages:return "anthropic-messages";case ProviderWire::gemini_generate_content:return "gemini-generate-content";}throw std::invalid_argument("Unsupported worker model wire");}
+// Keep the first inspection available. After an empty answer, the owner must
+// still confirm that no plan exists before we omit the same lookup.
+std::optional<ModelRequest> after_empty_plan_inspection(const ChatProviderConfig& provider,const ModelRequest& request){
+    if(!provider.omit_plan_revision)return {};
+    const auto result=std::find_if(request.messages.rbegin(),request.messages.rend(),
+        [](const auto& message){return message.role!=MessageRole::system;});
+    if(result==request.messages.rend()||result->role!=MessageRole::tool||result->content.size()>128||
+       result->provider_items_json!="[]"||!result->refusal.empty())return {};
+    const auto assistant=std::next(result);
+    if(assistant==request.messages.rend()||assistant->role!=MessageRole::assistant||assistant->tool_calls.size()!=1||
+       assistant->provider_items_json!="[]"||!assistant->refusal.empty())return {};
+    const auto& call=assistant->tool_calls.front();
+    if(call.name!="inspect_plan"||call.id!=result->tool_call_id||
+       Json::parse(call.arguments_json,nullptr,false)!=Json::object())return {};
+    if(Json::parse(result->content,nullptr,false)!=Json{{"source","native_dynamic_plan"},{"plan",nullptr}})return {};
+    const auto tool=std::find_if(request.tools.begin(),request.tools.end(),
+        [](const auto& definition){return definition.name=="inspect_plan";});
+    if(tool==request.tools.end())return {};
+    auto projected=request;
+    projected.tools.erase(projected.tools.begin()+std::distance(request.tools.begin(),tool));
+    return projected;
+}
 std::string request_bytes(const ChatProviderConfig& config,const ModelRequest& input){
     const auto request=project_provider_history(config,input);
     if(config.chat_dialect!=ChatDialect::openai&&((config.chat_dialect!=ChatDialect::deepseek&&config.chat_dialect!=ChatDialect::mistral)||config.wire!=ProviderWire::chat_completions))throw std::invalid_argument("Invalid worker model dialect");
@@ -71,7 +94,9 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     auto selected=provider_;
     selected.omit_plan_revision=policy_.project_plan_revision&&!request.recovery_read&&
         !store_.dynamic_plan_for_owner(lease_.owner_run_id).get();
-    const auto bytes=request_bytes(selected,request);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(bytes)};check();store_.claim_agent_worker_model(claim).get();
+    const auto projected=after_empty_plan_inspection(selected,request);
+    const ModelRequest& offered=projected?*projected:request;
+    const auto bytes=request_bytes(selected,offered);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(bytes)};check();store_.claim_agent_worker_model(claim).get();
     ModelCompletion response;const auto started=std::chrono::steady_clock::now();std::optional<std::int64_t> first_token;
     std::optional<bool> independent_request_deadline;
     bool provider_rejected_request=false,model_output_seen=false;
@@ -86,7 +111,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         // A generic gateway timeout needs a strictly earlier request deadline.
         // A typed WinHTTP operation timeout can also arrive under a root-clipped cap.
         independent_request_deadline=selected.deadline<remaining;
-        response=gateway_->complete(selected,request,[&](const ModelEvent& event){
+        response=gateway_->complete(selected,offered,[&](const ModelEvent& event){
             check();
             const bool content=event.kind=="model.text"||event.kind=="model.refusal"||event.kind=="model.tool_delta"||event.kind=="model.reasoning";
             if(content&&!first_token)first_token=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
@@ -97,6 +122,9 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             }
             store_.record_agent_worker_model_event(claim,event.kind,event.json).get();sink(event);
         },linked.get_token());
+        if(projected&&std::any_of(response.tool_calls.begin(),response.tool_calls.end(),
+            [](const auto& call){return call.name=="inspect_plan";}))
+            throw ModelProtocolError("Model repeated an unavailable empty plan inspection");
         validate_model_recovery_read(request,response);
         if(policy_.validate_completion)policy_.validate_completion(request,response);
     }catch(...){const auto failure=std::current_exception();AgentWorkerModelFailure code=AgentWorkerModelFailure::dispatch_error;
@@ -131,9 +159,11 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                    input_limit_details&&input_limit_details->valid()&&input_limit_details->max_input_tokens<=4096){
                     try{
                         const auto retry=policy_.try_chat_input_recovery(attempt,request,*input_limit_details,linked.get_token());
-                        if(retry&&!linked.stop_requested()&&std::chrono::steady_clock::now()<deadline_&&
-                           request_bytes(selected,*retry).size()<bytes.size())
-                            code=AgentWorkerModelFailure::recoverable_chat_input_limit;
+                        if(retry&&!linked.stop_requested()&&std::chrono::steady_clock::now()<deadline_){
+                            const auto retry_projection=after_empty_plan_inspection(selected,*retry);
+                            if(request_bytes(selected,retry_projection?*retry_projection:*retry).size()<bytes.size())
+                                code=AgentWorkerModelFailure::recoverable_chat_input_limit;
+                        }
                     }catch(const std::exception&){
                         // Projection is optional; preserve the definitive provider error.
                     }
