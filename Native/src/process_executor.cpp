@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -266,14 +267,37 @@ ModelToolDefinition ProcessExecutor::definition() const {
     return {"run_process",std::move(description),
         schema};
 }
+// The model needs each ID/filename binding, but profiles often share their
+// timeout and approval policy. Keep those shared values once on the wire.
+static void append_compact_profile_limits(std::string& description,const std::vector<ProcessProfile>& profiles){
+    std::map<std::pair<std::int64_t,bool>,Json> groups;
+    std::vector<std::string> powershell_profiles;
+    for(const auto& profile:profiles){
+        const auto filename=utf8(std::filesystem::u8path(profile.executable).filename());
+        groups[{profile.max_timeout.count(),profile.auto_approve}][profile.id]=filename;
+        if(powershell_command_profile(filename,profile.prefix_arguments))
+            powershell_profiles.push_back(profile.id);
+    }
+    description+=" Profile IDs map to executables below. Session and agent permissions apply.";
+    for(const auto& [policy,executables]:groups){
+        const auto& [max_ms,auto_approve]=policy;
+        description+="\nMax "+std::to_string(max_ms)+" ms, "+
+            (auto_approve?"preauthorized ":"approval required ")+executables.dump();
+    }
+    if(!powershell_profiles.empty())
+        description+="\nFor "+Json(powershell_profiles).dump()+", pass one PowerShell script as arguments[0]. The backend supplies -Command. Omit both -Command and -c.";
+    if(std::any_of(profiles.begin(),profiles.end(),[](const auto& profile){return profile.id=="cmd";}))
+        description+="\nFor cmd, pass one Windows command as arguments[0].";
+    description+='\n';
+}
 ModelToolDefinition ProcessExecutor::compact_coding_definition() const {
     auto tool=definition();
     auto schema=Json::parse(tool.input_schema_json);
     for(auto& [name,property]:schema.at("properties").items())
         if(name!="folder_id")property.erase("description");
     tool.input_schema_json=schema.dump();
-    tool.description="Run an approved foreground command through a registered profile. Omit background and persistent. Pass argument strings after the fixed prefix, without the executable name. Command paths are relative to workdir, which defaults to the selected folder root. Respect the profile timeout. Never detach commands or launch CPython.";
-    append_process_profile_limits(tool.description,profiles_);
+    tool.description="Run in foreground. Omit background and persistent. Supply arguments after the fixed prefix. Paths are relative to workdir (default folder root). Never include the executable, detach, or launch CPython.";
+    append_compact_profile_limits(tool.description,profiles_);
     append_cmake_profile_guidance(tool.description,profiles_,true);
     if(std::any_of(profiles_.begin(),profiles_.end(),[](const auto& profile){return profile.id=="xlang3";}))
         tool.description+=" Use xlang3 for Python-compatible commands; xMind adds -B. For unittest, use the tests' directory as workdir and pass ['-m','unittest','discover','-s','.','-p','*_test.py','-v'], adjusting the filename pattern as needed. Use pytest only when the project calls for it and it is available.";

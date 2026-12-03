@@ -1,0 +1,87 @@
+{
+  "recordedUtc": "2026-12-03T01:07:28.768Z",
+  "parent": "3582a5203a54a1ce7618bd14c2d11e960da7d053",
+  "liveTrigger": "doc/evidence/cantorserve-warm-python-vue-empty-plan-20261202.json",
+  "observed": {
+    "model": "Qwen3.8-27B-INT4-GPU-4K",
+    "maxInputTokens": 3072,
+    "finalInputTokens": [
+      3111,
+      3238
+    ],
+    "profileCount": 6,
+    "profileMaxima": [
+      120000
+    ],
+    "profileApproval": [
+      false
+    ]
+  },
+  "change": "Compact native coding tool descriptions group profile IDs and executable basenames by maximum timeout and approval. PowerShell prefix handling, literal arguments, workdir, xlang3 unittest guidance, the ordinary catalogue, and runtime authority remain intact.",
+  "fixture": {
+    "name": "native agent_worker_coding_server_contract",
+    "peer": "Controlled authenticated REST gateway through the real coding worker in a two-user-turn conversation. Three registered profiles include two sharing both limits and a shorter preauthorized profile.",
+    "parent": {
+      "requestBytes": 5747,
+      "toolBytes": 3054,
+      "assertion": "Published binary repeated limits and failed the grouped-profile assertion."
+    },
+    "candidate": {
+      "requestBytes": 5551,
+      "toolBytes": 2858,
+      "qualified": "Approved edit, subsequent xlang3 validation, original history and the full coding-server REST contract passed."
+    },
+    "savedBytes": 196
+  },
+  "sha256": {
+    "binary": "0461e7550eeea994da66cc929dd3ed7521ed5f056eb8d91292ad055409401f9b",
+    "source": "3bcde3b9a212f47b62cd0229081f4ebc3627b4f04cb89382df1c1b64ff22f181",
+    "test": "c54a9dcff72c3880dbe5223530325e383566bbe92aa6cbc8262891e50aff3aa3"
+  },
+  "inputComparisons": [
+    {
+      "unchanged": true,
+      "filesBefore": 36988,
+      "filesAfter": 36988,
+      "differences": []
+    },
+    {
+      "unchanged": true,
+      "filesBefore": 36988,
+      "filesAfter": 36988,
+      "differences": []
+    },
+    {
+      "unchanged": true,
+      "filesBefore": 36988,
+      "filesAfter": 36988,
+      "differences": []
+    }
+  ],
+  "processObservations": {
+    "build": {
+      "exit": 0,
+      "noVisibleWindows": true,
+      "observedChildren": 30
+    },
+    "green-rest": {
+      "exit": 0,
+      "noVisibleWindows": true,
+      "observedChildren": 101
+    }
+  },
+  "receipts": [
+    {
+      "path": ".agentflow/cantor-profile-limits-1796259893299-parent-red-rest.log",
+      "sha256": "eabb1308b774102845e5ee12f5d8c856d1d0ede10a64a6037f50753591e19ed5"
+    },
+    {
+      "path": ".agentflow/cantor-profile-limits-1796259893299-candidate-build.log",
+      "sha256": "b6aa6274ca10376f3f51be9e0ab501d3e41088821b2dfa39453f3f362c2e63a0"
+    },
+    {
+      "path": ".agentflow/cantor-profile-limits-1796259893299-candidate-green-rest.log",
+      "sha256": "df0b31f73e4579b97cfca5030ae82345c1c3103002f4c2e5c384fda206f481b8"
+    }
+  ]
+}

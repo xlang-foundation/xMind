@@ -1528,7 +1528,14 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   assert.equal(process.parameters.properties.workdir.type,'string');
   assert(process.parameters.properties.profile.enum.includes('xlang3'));
   assert(process.description.includes("['-m','unittest','discover','-s','.','-p','*_test.py','-v']"));
-  assert.match(process.description,/10000/);
+  const limits=process.description.split('\n').filter(line=>line.startsWith('Max '));
+  assert.deepEqual(limits,[
+   'Max 4000 ms, preauthorized '+JSON.stringify({'fixture-short':'xlang3.exe'}),
+   'Max 10000 ms, approval required '+JSON.stringify({[powerShellProfile]:'powershell.exe',xlang3:'xlang3.exe'})
+  ],'Group profiles only when both timeout and approval match');
+  assert.equal((process.description.match(/10000/g)??[]).length,1);
+  assert.match(process.description,/fixture-powershell.*arguments\[0\].*-Command.*-c/);
+  assert(!process.description.includes(modules),'The profile summary must only include executable basenames');
   assert.match(process.description,/relative to workdir/i);
   assert.doesNotMatch(process.description,/\b(?:git|pip|watcher)\b|persistent service|background service/i);
 
@@ -2709,7 +2716,8 @@ try{
  const managedProcessConfig=join(root,'managed-processes.json');
  await writeFile(managedProcessConfig,JSON.stringify({profiles:[
   {id:'xlang3',executable:join(modules,'..','xlang3.exe'),prefix_arguments:[],max_timeout_ms:10000},
-  {id:powerShellProfile,executable:powerShellExecutable,prefix_arguments:powerShellPrefix,max_timeout_ms:10000}
+  {id:powerShellProfile,executable:powerShellExecutable,prefix_arguments:powerShellPrefix,max_timeout_ms:10000},
+  {id:'fixture-short',executable:join(modules,'..','xlang3.exe'),prefix_arguments:[],max_timeout_ms:4000,auto_approve:true}
  ]}));
  const managedClient=await startCodingServer('managed.sqlite',['--provider-config',providerConfig],managedEnv,managedProcessConfig);
  const managedSession=await managedClient.createSession('Saved provider history receipts');
