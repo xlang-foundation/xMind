@@ -751,7 +751,33 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                 else if(decision=="/allow "+operationId || decision=="/deny "+operationId){route="/v1/operations/"+operationId+"/decision";body={{"decision",decision.starts_with("/allow ")?"allow":"deny"}};}
                 else {std::cerr<<"No decision sent. Use an exact displayed operation ID.\n";break;}
                 const auto response=client.Post(route,headers,body.dump(),"application/json");
-                if(!response)throw std::runtime_error("Cannot reach xMind Server for approval");
+                if(!response){
+                    if(decision=="/cancel")throw std::runtime_error("Cannot confirm cancellation of run "+run);
+                    // The POST may already have committed. Observe the reviewed operation once,
+                    // retaining the current event cursor and never repeating the decision.
+                    std::cerr<<"Decision reply unavailable for "<<operationId<<". Checking its recorded state.\n";
+                    const auto resume=std::string(graph?"/graph-watch ":"/watch ")+run;
+                    try{
+                        const auto recorded=read("/v1/operations/"+operationId);
+                        for(const auto field:{"id","run_id","workspace_id","tool","arguments_json","resources","expires_unix_ms"}){
+                            if(!recorded.is_object()||!recorded.contains(field)||!operation.contains(field)||
+                               recorded.at(field)!=operation.at(field))
+                                throw std::runtime_error("Recorded operation differs from the reviewed proposal");
+                        }
+                        const auto state=recorded.at("state").get<std::string>();
+                        if(state=="awaiting_approval")
+                            throw std::runtime_error("Operation still awaits approval");
+                        if(state!="ready"&&state!="executing"&&state!="succeeded"&&state!="failed"&&
+                           state!="denied"&&state!="expired"&&state!="cancelled"&&state!="uncertain")
+                            throw std::runtime_error("Unknown recorded operation state");
+                        if(human)std::cerr<<"Recorded operation state is "<<state<<".\n";
+                        else std::cout<<Json{{"type","operation_decision_readback"},{"operation",recorded}}.dump()<<'\n'<<std::flush;
+                    }catch(const std::exception& error){
+                        throw std::runtime_error(std::string(error.what())+". Reattach with "+resume+" to inspect before deciding again.");
+                    }
+                    interacted=true;
+                    break;
+                }
                 if(response->status<200 || response->status>=300)std::cerr<<"Backend rejected the decision (HTTP "<<response->status<<"). Refreshing recorded state.\n";
                 else if(human)std::cerr<<(decision.starts_with("/allow ")?"Approval recorded.\n":"Operation denied.\n");
                 else std::cout<<Json{{"type",decision=="/cancel"?"run_cancel_result":"operation_decision_result"},{"result",Json::parse(response->body)}}.dump()<<'\n'<<std::flush;

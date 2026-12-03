@@ -8,6 +8,18 @@ import {createServer} from 'node:http';import {setTimeout as delay} from 'node:t
 const require=createRequire(import.meta.url),{BackendClient}=require('../../extensions/vscode/client.js');
 const [executable,modules,stdlib]=process.argv.slice(2),root=await mkdtemp(join(tmpdir(),'xmind-coding-server-')),workspace=join(root,'workspace');
 const auth=randomBytes(32).toString('hex'),key='synthetic-coding-server-not-live',marker='server-code-'+randomBytes(16).toString('hex')+'\n';
+async function runConsoleInput(args,input){
+ const client=spawn(executable,args,{env:{...process.env,XMIND_AUTH_TOKEN:auth},windowsHide:true});
+ let stdout='',stderr='';
+ client.stdout.setEncoding('utf8').on('data',chunk=>stdout+=chunk);
+ client.stderr.setEncoding('utf8').on('data',chunk=>stderr+=chunk);
+ const result=new Promise((resolve,reject)=>{
+  client.once('error',reject);
+  client.once('close',code=>resolve({code,stdout,stderr}));
+ });
+ client.stdin.end(input);
+ return result;
+}
 await mkdir(workspace);await writeFile(join(workspace,'input.txt'),marker);await writeFile(join(workspace,'AGENTS.md'),'CODING_SERVER_GUIDANCE\n');
 const privateMarker='PRIVATE_DEPENDENCY_'+randomBytes(16).toString('hex');await mkdir(join(workspace,'node_modules'));await writeFile(join(workspace,'node_modules','AGENTS.md'),privateMarker);await writeFile(join(workspace,'node_modules','private.txt'),privateMarker);
 const header='anchor.h',headerPath=join(workspace,header);
@@ -2733,6 +2745,92 @@ try{
   assert.deepEqual(await managedClient.runs(unrelatedValidationSession.id),[]);
   assert.deepEqual(await managedClient.history(unrelatedValidationSession.id),[]);
   assert.equal(validationProviderRequests,validationPeerBaseline);
+
+  // The proxy forwards to the real owner. Drop the response only after the
+  // owner records the decision, or before forwarding to exercise pending state.
+  const recoverySession=await managedClient.createSession('Console decision readback');
+  const recoveryMarker=join(workspace,'readback-count.txt');
+  const recoveryCommand={...command,arguments:["[IO.File]::AppendAllText('readback-count.txt','1')"]};
+  for(const mode of ['allow','deny','pending','wrong-binding']){
+   const admission=await postValidation(validationRoute(recoverySession),recoveryCommand);
+   assert.equal(admission.status,202,JSON.stringify(admission.data));
+   const rootId=admission.data.id;
+   let remaining,proposal;
+   for(const deadline=Date.now()+15000;Date.now()<deadline;){
+    remaining=(await managedClient.sessionPermissions(recoverySession.id)).requests;
+    if(remaining.length){[proposal]=remaining;break;}
+    await delay(20);
+   }
+   assert.equal(remaining?.length,1);
+   const route='/v1/operations/'+proposal.id,decision=mode==='allow'?'allow':'deny';
+   let decisionPosts=0,readbacks=0,upstreamDecision;
+   const proxy=createServer(async(req,res)=>{
+    try{
+     const chunks=[];for await(const chunk of req)chunks.push(chunk);
+     const isDecision=req.url===route+'/decision'&&req.method==='POST';
+     if(isDecision){
+      ++decisionPosts;
+      assert.deepEqual(JSON.parse(Buffer.concat(chunks)),{decision});
+      if(mode==='pending'){res.destroy();return;}
+     }
+     const upstream=await fetch(managedClient.baseUrl+req.url,{method:req.method,
+      headers:{Authorization:req.headers.authorization,'Content-Type':'application/json'},
+      body:req.method==='POST'?Buffer.concat(chunks):undefined});
+     let body=await upstream.text();
+     if(isDecision){upstreamDecision=upstream.status;res.destroy();return;}
+     if(req.method==='GET'&&req.url===route){
+      ++readbacks;
+      if(mode==='wrong-binding')body=JSON.stringify({...JSON.parse(body),arguments_json:'{}'});
+     }
+     res.writeHead(upstream.status,{'Content-Type':'application/json'});res.end(body);
+    }catch(error){failure=error;res.destroy();}
+   });
+   await new Promise(resolve=>proxy.listen(0,'127.0.0.1',resolve));
+   try{
+    const args=['--port',String(proxy.address().port),'--workspace',workspace,'chat',recoverySession.id];
+    const input='/graph-watch '+rootId+'\n/'+decision+' '+proposal.id+'\n';
+    const consoleResult=await runConsoleInput(args,input);
+    if(failure)throw failure;
+    const rows=consoleResult.stdout.trim().split(/\r?\n/).filter(Boolean).map(row=>JSON.parse(row));
+    assert.equal(decisionPosts,1);
+    assert.equal(upstreamDecision,mode==='pending'?undefined:200);
+    assert.equal(readbacks,1,'Lost CLI decision reply must trigger exactly one read-only operation lookup: '+consoleResult.stderr);
+    assert.equal(rows.filter(row=>row.type==='operation_review').length,1);
+    assert(!rows.some(row=>row.type==='operation_decision_result'));
+    const observed=rows.filter(row=>row.type==='operation_decision_readback');
+    if(mode==='pending'||mode==='wrong-binding'){
+     assert.equal(consoleResult.code,1);
+     assert.equal(observed.length,0);
+     assert(consoleResult.stderr.includes('/graph-watch '+rootId));
+     assert(consoleResult.stderr.includes(mode==='pending'?'still awaits approval':'differs from the reviewed proposal'));
+    }else{
+     assert.equal(observed.length,1);
+     assert.equal(observed[0].operation.id,proposal.id);
+     assert.equal(observed[0].operation.run_id,proposal.run_id);
+     assert.equal(observed[0].operation.arguments_json,proposal.arguments_json);
+     assert.equal(consoleResult.code,mode==='allow'?0:1,consoleResult.stderr);
+     assert(rows.some(row=>row.run_id===rootId&&row.kind==='run.'+(mode==='allow'?'completed':'failed')),
+      'The original watch must emit the terminal root event');
+    }
+    if(mode==='pending'){
+     const stillPending=(await managedClient.sessionPermissions(recoverySession.id)).requests;
+     assert.deepEqual(stillPending.map(({id})=>id),[proposal.id]);
+     await managedClient.replySessionPermission(recoverySession.id,proposal.id,'deny');
+    }
+    let rootState;
+    for(const deadline=Date.now()+15000;Date.now()<deadline;){
+     rootState=(await managedClient.status(rootId)).state;
+     if(!['queued','running','paused'].includes(rootState))break;
+     await delay(20);
+    }
+    assert.equal(rootState,mode==='allow'?'completed':'failed');
+    const finalOperations=await managedClient.operations(proposal.run_id,recoverySession.id);
+    assert.deepEqual(finalOperations.map(({id,state})=>[id,state]),[[proposal.id,mode==='allow'?'succeeded':'denied']]);
+    assert.equal(await readFile(recoveryMarker,'utf8'),'1');
+   }finally{proxy.closeAllConnections();await new Promise(resolve=>proxy.close(resolve));}
+  }
+  assert.equal(validationProviderRequests,validationPeerBaseline);
+  console.log('Console recovered dropped allow and deny replies, detached on pending or changed binding, and ran the approved process once.');
 
   const repairAdmission=await postValidation(repairRoute(validationSession),validationRepairInput);
   assert.equal(repairAdmission.status,202,JSON.stringify(repairAdmission.data));

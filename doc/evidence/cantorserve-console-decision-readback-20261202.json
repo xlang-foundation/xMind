@@ -1,0 +1,239 @@
+{
+  "schemaVersion": 1,
+  "recordedUtc": "2026-12-03T00:00:04.602Z",
+  "parent": "2c83d66a348d75ff24011e3ad547969731cc0f73",
+  "scope": "Native interactive console decision recovery exercised through loopback REST, SQLite and the real process executor. Controlled transport faults. No new live provider inference in this checkpoint.",
+  "liveBenchmark": {
+    "evidence": "doc/evidence/cantorserve-live-parallel-outline-bottle-song-vue-20261202.json",
+    "validation": {
+      "run": "c52b0dede5b84b71e49241a6cbcbb422",
+      "session": "78259fbc09b08000ce7d4da7636a905e",
+      "state": "failed",
+      "operation": "861b78b97ef9150d6be58eca02e2eb54",
+      "elapsedMs": 562,
+      "exit": 1,
+      "termination": "exited",
+      "treeRetired": true,
+      "readbackArtifact": {
+        "path": ".agentflow/cantor-parallel-test-context-1796228583427-live-python-validation-readback-operation.log",
+        "sha256": "c31cbab7be4ad2b5a3e1e2e2e7ee1475f0fe39053a060e0c63cb435df823751a"
+      },
+      "consoleApprovalResponse": "unavailable",
+      "duplicateApproval": false
+    },
+    "provider": "cantorserve",
+    "model": "Qwen3.8-27B-INT4-GPU-4K",
+    "nodeConstraint": null
+  },
+  "implementation": {
+    "nativeSource": "3bd9fc426a90ddfd263d18a520d1d3af9d9a0102b4acde3729eb97072dea4fc6",
+    "fixture": "3942b41f0f837819600a93b23f28980a8da53186422840aad1bcf862a096466c",
+    "previousBinary": "ffa1e12d61379d4e9987826e48155cee5451c854503e8fddfff1ea6021e205a2",
+    "candidateBinary": "7b040ce762c67dec8b4478c3ea1493c9b96c92ce33b1b84f72e48f4f2a253313",
+    "readbackBinding": [
+      "id",
+      "run_id",
+      "workspace_id",
+      "tool",
+      "arguments_json",
+      "resources",
+      "expires_unix_ms"
+    ],
+    "request": "One authenticated GET of the reviewed operation after a missing decision POST response. Existing event cursor continues for recognized advanced states. Pending, unverifiable or mismatched results detach with an explicit run attachment command."
+  },
+  "previous": {
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T23:58:52.1143466Z"
+    },
+    "processes": {
+      "red-rest": {
+        "exit": 1,
+        "noVisibleWindows": true,
+        "observedChildren": 53
+      }
+    },
+    "frozen": {
+      "unchanged": true,
+      "filesBefore": 36982,
+      "filesAfter": 36982,
+      "differences": []
+    },
+    "log": {
+      "path": ".agentflow/cantor-approval-readback-1796255362418-settled-parent-red-rest.log",
+      "sha256": "b1af8c49bca6ae52b075995b4bcb2e699f63d563e5e652dac6f43eda93dbdcdb"
+    },
+    "failure": "Forwarded allow received HTTP 200 at the upstream owner. Previous CLI made zero readbacks."
+  },
+  "firstCandidate": {
+    "terminal": {
+      "exitCode": 1,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T23:58:22.1769296Z"
+    },
+    "processes": {
+      "attached-only": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 8
+      },
+      "attached-rest": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 182
+      },
+      "build": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 147
+      },
+      "ctest": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 5
+      },
+      "executor": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 3
+      },
+      "green-rest": {
+        "exit": 1,
+        "noVisibleWindows": true,
+        "observedChildren": 50
+      },
+      "ledger": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 122
+      },
+      "native-process": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 19
+      },
+      "provider": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 6
+      }
+    },
+    "frozen": {
+      "unchanged": true,
+      "filesBefore": 36982,
+      "filesAfter": 36982,
+      "differences": []
+    },
+    "failure": "After the pending case, fixture cleanup sent deny and started the next graph before the prior root settled. The next admission returned 409. Retained original failure. The corrected fixture asserts terminal graph and operation state before starting the next case.",
+    "log": {
+      "path": ".agentflow/cantor-approval-readback-1796255362418-candidate-green-rest.log",
+      "sha256": "ab9e522609663fa16032cd58e7a0ce7868035be2cc616a2e9b620e1fef2a8bb7"
+    }
+  },
+  "finalFixture": {
+    "terminal": {
+      "exitCode": 0,
+      "consoleAllocated": false,
+      "completedUtc": "2026-12-02T23:59:53.1825483Z"
+    },
+    "processes": {
+      "green-rest": {
+        "exit": 0,
+        "noVisibleWindows": true,
+        "observedChildren": 117
+      }
+    },
+    "frozen": {
+      "unchanged": true,
+      "filesBefore": 36982,
+      "filesAfter": 36982,
+      "differences": []
+    },
+    "log": {
+      "path": ".agentflow/cantor-approval-readback-1796255362418-settled-candidate-green-rest.log",
+      "sha256": "b3c6041445bc89c420188d081790313b12b3db5cfc42fbe088cd025ae9122ddc"
+    },
+    "cases": [
+      {
+        "root": "093571163f00cb0bd00b1b56b90fdbc4",
+        "operation": "e44dfeacf3fbdbeececec2680c4c1d8e",
+        "decision": "/deny",
+        "readback": null,
+        "terminalEvent": null,
+        "unknown": "binding_mismatch",
+        "exit": 1,
+        "decisionPosts": 1,
+        "operationLookups": 1,
+        "stdout": {
+          "path": ".agentflow/cantor-approval-readback-1796255362418-settled-candidate-relay-121728-child-10.json.out",
+          "sha256": "8ff39c0e3048b0e8e46161a7c71fa87966ff38a78e8525fe2635469fd0ad930f"
+        },
+        "stderr": {
+          "path": ".agentflow/cantor-approval-readback-1796255362418-settled-candidate-relay-121728-child-10.json.err",
+          "sha256": "03a5721b096da09ca8a9ea6a880e2c77806595332ad44518dbe753eb25abcf6f"
+        }
+      },
+      {
+        "root": "254b6de81903df2754b451ed45f2940d",
+        "operation": "f6a694ecf53e29ed315ff63b5eae0655",
+        "decision": "/allow",
+        "readback": "executing",
+        "terminalEvent": "run.completed",
+        "unknown": null,
+        "exit": 0,
+        "decisionPosts": 1,
+        "operationLookups": 1,
+        "stdout": {
+          "path": ".agentflow/cantor-approval-readback-1796255362418-settled-candidate-relay-121728-child-7.json.out",
+          "sha256": "48639cae364f25f5a4ba151ea87f4339d1e823d30b23d06a87efaa7048a88628"
+        },
+        "stderr": {
+          "path": ".agentflow/cantor-approval-readback-1796255362418-settled-candidate-relay-121728-child-7.json.err",
+          "sha256": "6939d0d3660f4b9b9655b138e5d7b9c051485dd0added4339bc7bb2a0c1bb305"
+        }
+      },
+      {
+        "root": "67258d7148a2eb108eeaffdfea8f4b09",
+        "operation": "e8cf57c3e95ef11404de9125254d1b81",
+        "decision": "/deny",
+        "readback": "denied",
+        "terminalEvent": "run.failed",
+        "unknown": null,
+        "exit": 1,
+        "decisionPosts": 1,
+        "operationLookups": 1,
+        "stdout": {
+          "path": ".agentflow/cantor-approval-readback-1796255362418-settled-candidate-relay-121728-child-8.json.out",
+          "sha256": "6a044635de8c261e667a67ca29c4bef38b138ecf85d09c6652e83bdf09f9030c"
+        },
+        "stderr": {
+          "path": ".agentflow/cantor-approval-readback-1796255362418-settled-candidate-relay-121728-child-8.json.err",
+          "sha256": "1f1c4604a07fe2df5ebca2b26677df1ad6f8d77ebb1b83984c091b0068c19cf8"
+        }
+      },
+      {
+        "root": "bd98737dcbe19bcfdfb3169dec2b8792",
+        "operation": "29d66d68e95aee0339e8ae0ca17a7b2c",
+        "decision": "/deny",
+        "readback": null,
+        "terminalEvent": null,
+        "unknown": "awaiting_approval",
+        "exit": 1,
+        "decisionPosts": 1,
+        "operationLookups": 1,
+        "stdout": {
+          "path": ".agentflow/cantor-approval-readback-1796255362418-settled-candidate-relay-121728-child-9.json.out",
+          "sha256": "ddcf6cfed3c36d16edb4d947cf98729a7dfcfddc29e45f24528a7b843d940a32"
+        },
+        "stderr": {
+          "path": ".agentflow/cantor-approval-readback-1796255362418-settled-candidate-relay-121728-child-9.json.err",
+          "sha256": "f03a27f2007af96e9888cfe339c3c1caf89debcf9b24433856db83477a618ac2"
+        }
+      }
+    ],
+    "processMarkerContent": "1",
+    "validationModelDispatches": 0
+  },
+  "installation": "Built in the existing incremental tree. Installed release and live managed profiles were not upgraded."
+}
