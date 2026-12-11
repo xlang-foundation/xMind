@@ -1,0 +1,85 @@
+#include "posix_provider_setup.hpp"
+#include "agentflow/provider_catalogue.hpp"
+#include "agentflow/provider_profiles.hpp"
+#include <algorithm>
+
+namespace agentflow {
+namespace {
+ProviderProfileRoute provider_route(const std::string& base_url) {
+    if (!base_url.starts_with("https://") || base_url.size() > 8000 || base_url.ends_with('/') ||
+        base_url.find_first_of("@?#\\") != std::string::npos ||
+        std::ranges::any_of(base_url, [](unsigned char byte) { return byte <= 32 || byte == 127; }))
+        throw std::invalid_argument("Set a trusted HTTPS provider API base URL without a trailing slash");
+    return {"openai.compatible", "openai-compatible", base_url + "/chat/completions",
+            "server", "provider:profile:openai.compatible"};
+}
+
+void check_route(std::string_view route, const ProviderProfileRoute& policy) {
+    if (route != policy.id) throw std::invalid_argument("Provider route is not allowed by backend policy");
+}
+
+class PosixProviderSetup final : public ProviderProfileSetup {
+    const ProviderProfileRoute route_;
+    const ProviderCataloguePolicy catalogue_;
+    ProviderProfiles profiles_;
+
+    ProviderProfileRuntimeMetadata public_metadata(const ProviderProfileSnapshot& state) const {
+        ProviderProfileRuntimeMetadata result{state.revision, state.active, {}};
+        for (const auto& profile : state.profiles)
+            result.profiles.push_back({profile.id, profile.route_id, route_.provider, profile.model, profile.revision});
+        return result;
+    }
+public:
+    PosixProviderSetup(PersistenceService& store, const std::string& base_url)
+        : route_(provider_route(base_url)), catalogue_{base_url + "/models"}, profiles_(store, {route_}) {}
+
+    ProviderProfileRuntimeMetadata configuration() const override {
+        return public_metadata(profiles_.snapshot());
+    }
+
+    std::vector<ProviderProfileRouteMetadata> profile_routes() const override {
+        return {{route_.id, route_.provider, route_.wire, true}};
+    }
+
+    std::vector<std::string> discover_models(std::string id, std::string route, SecretBytes key,
+        std::int64_t expected_revision, std::stop_token cancel) override {
+        check_route(route, route_);
+        if (id.empty() || id.size() > 256 || id.starts_with("sk-") ||
+            id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:/-") != std::string::npos)
+            throw std::invalid_argument("Invalid provider profile identity");
+        if (profiles_.snapshot().revision != expected_revision)
+            throw Conflict("Provider profile discovery revision changed");
+        if (key.view().empty()) {
+            try {
+                key = profiles_.credential(id);
+            } catch (const NotFound&) {
+                throw std::invalid_argument("New provider profile discovery requires a key");
+            }
+        }
+        auto models = discover_provider_models(catalogue_, key, cancel);
+        if (profiles_.snapshot().revision != expected_revision)
+            throw Conflict("Provider profile changed during model discovery");
+        return models;
+    }
+
+    ProviderProfileRuntimeMetadata save_profile(std::string id, std::string route, std::string model,
+        SecretBytes key, std::int64_t expected_revision, bool activate) override {
+        check_route(route, route_);
+        return public_metadata(profiles_.save(std::move(id), std::move(route), std::move(model),
+            std::move(key), expected_revision, activate));
+    }
+
+    ProviderProfileRuntimeMetadata select_profile(std::string id, std::int64_t expected_revision) override {
+        return public_metadata(profiles_.select(std::move(id), expected_revision));
+    }
+
+    ProviderProfileRuntimeMetadata import_yaml_configuration(const std::filesystem::path&, std::int64_t) override {
+        throw RunUnavailable("Provider configuration file import is unavailable on this platform");
+    }
+};
+}
+
+std::unique_ptr<ProviderProfileSetup> open_posix_provider_setup(PersistenceService& store, const std::string& base_url) {
+    return std::make_unique<PosixProviderSetup>(store, base_url);
+}
+}
