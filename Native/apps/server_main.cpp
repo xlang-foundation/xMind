@@ -124,7 +124,7 @@ int run_server(int argc,char** argv) {
         std::map<std::string,std::string> options;
         for(int i=1;i<argc;i+=2) {
             const std::string key=argv[i];
-            if(i+1>=argc || (key!="--db" && key!="--modules" && key!="--stdlib" && key!="--port" && key!="--model" && key!="--model-endpoint" && key!="--model-wire" && key!="--model-tools" && key!="--models" && key!="--model-stream-usage" && key!="--workspace" && key!="--workspace-registry" && key!="--inspection-workspace" && key!="--workspace-edits" && key!="--credential-id" && key!="--workers" && key!="--queue-limit" && key!="--mcp-config" && key!="--process-config" && key!="--language-server-config" && key!="--instructions-config" && key!="--graphs-config" && key!="--provider-config" && key!="--python-tools-config" && key!="--runtime-manifest-sha256" && key!="--owner-receipt" && key!="--legacy-owner-ticket" && key!="--profile-state" && key!="--agent-execution" && key!="--web-assets" && key!="--web-packages" && key!="--web-module-dir" && key!="--web-provider-base" && key!="--web-port") || !options.emplace(key,argv[i+1]).second)
+            if(i+1>=argc || (key!="--db" && key!="--modules" && key!="--stdlib" && key!="--port" && key!="--model" && key!="--model-endpoint" && key!="--model-wire" && key!="--model-tools" && key!="--models" && key!="--model-stream-usage" && key!="--workspace" && key!="--workspace-registry" && key!="--inspection-workspace" && key!="--workspace-edits" && key!="--credential-id" && key!="--workers" && key!="--queue-limit" && key!="--mcp-config" && key!="--process-config" && key!="--language-server-config" && key!="--instructions-config" && key!="--graphs-config" && key!="--provider-config" && key!="--python-tools-config" && key!="--runtime-manifest-sha256" && key!="--owner-receipt" && key!="--legacy-owner-ticket" && key!="--profile-state" && key!="--agent-execution" && key!="--web-assets" && key!="--web-packages" && key!="--web-module-dir" && key!="--web-provider-base" && key!="--web-validation-config" && key!="--web-port") || !options.emplace(key,argv[i+1]).second)
                 throw std::invalid_argument("Usage: xmind_server --db FILE --modules DIR --stdlib DIR [--port PORT] [--provider-config FILE | --model ID --model-endpoint URL] [--python-tools-config FILE] [--language-server-config FILE] [--model-wire chat-completions|responses] [--model-tools supported|unsupported|unknown] [--model-stream-usage supported|unsupported|unknown] [--models ID1,ID2] [--workspace DIR | --inspection-workspace DIR] [--workspace-edits approved] [--credential-id ID] [--workers 1..16] [--queue-limit 1..4096] [--instructions-config FILE] [--graphs-config FILE] [--agent-execution thread|process-read|process-code]");
         }
         for(const auto* key:{"--db","--modules","--stdlib"}) if(!options.contains(key)) throw std::invalid_argument("Missing server configuration");
@@ -470,15 +470,19 @@ int run_server(int argc,char** argv) {
         }
 #endif
 #if defined(XMIND_POSIX_WEB) && defined(__APPLE__)
+        if(options.contains("--web-validation-config")&&!options.contains("--web-provider-base"))
+            throw std::invalid_argument("Validation profiles require the local web provider");
         if(options.contains("--web-provider-base")){
             if(!options.contains("--web-assets"))throw std::invalid_argument("Provider enrollment requires the local web host");
             posix_provider_setup=agentflow::open_posix_provider_setup(persistence,options.at("--web-provider-base"));
             provider_profiles=posix_provider_setup.get();
             executor=agentflow::open_posix_agent(persistence,*posix_provider_setup,options.at("--workspace"),
-                executor->execution_workspace(),options.contains("--workspace-edits"));
+                executor->execution_workspace(),options.contains("--workspace-edits"),
+                options.contains("--web-validation-config")?options.at("--web-validation-config"):std::string{});
         }
 #else
-        if(options.contains("--web-provider-base"))throw std::invalid_argument("Use the platform's native provider configuration");
+        if(options.contains("--web-provider-base")||options.contains("--web-validation-config"))
+            throw std::invalid_argument("Use the platform's native provider configuration");
 #endif
         agentflow::HttpServer server(persistence,auth,executor.get()
 #if defined(_WIN32)

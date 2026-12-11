@@ -1,9 +1,11 @@
 #include "posix_agent.hpp"
 #include "posix_provider_setup.hpp"
+#include "posix_validation.hpp"
 #include "../src/posix_workspace_files.hpp"
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/edit_executor.hpp"
 #include "agentflow/persistence_service.hpp"
+#include "agentflow/process_executor.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <array>
@@ -95,6 +97,7 @@ class PosixAgent final : public RunExecutor {
     PosixWorkspaceFiles files_;
     const ExecutionWorkspaceMetadata workspace_;
     const bool approved_edits_;
+    std::unique_ptr<PosixValidation> validation_;
     std::mutex admission_;
     std::string current_;
     std::atomic_bool active_{false}, fault_{false};
@@ -103,6 +106,15 @@ class PosixAgent final : public RunExecutor {
     Json tool(const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
               std::stop_token cancel) {
         try {
+            const auto expiry = std::chrono::duration_cast<std::chrono::milliseconds>(
+                (std::chrono::system_clock::now() + (deadline - Clock::now())).time_since_epoch()).count();
+            if (call.name == "run_validation" && validation_) {
+                if (call.arguments_json.size() > 4096) throw std::invalid_argument("Validation arguments exceed limits");
+                const auto args = Json::parse(call.arguments_json);
+                if (!args.is_object() || args.size() != 1) throw std::invalid_argument("Choose one validation profile");
+                return Json::parse(validation_->execute(store_, run, operation_id(),
+                    args.at("profile_id").get<std::string>(), expiry, cancel));
+            }
             const auto args = args_for(call);
             const auto path = args.at("path").get<std::string>();
             if (call.name == "list_files") {
@@ -120,14 +132,14 @@ class PosixAgent final : public RunExecutor {
                 args.at("new_text").get<std::string>(), args.value("expected_occurrences", 1), cancel);
             if (plan.before.content.size() > edit_file_full_replacement_limit &&
                 args.at("old_text") == plan.before.content) throw std::invalid_argument("Use a focused replacement");
-            const auto expiry = std::chrono::duration_cast<std::chrono::milliseconds>(
-                (std::chrono::system_clock::now() + (deadline - Clock::now())).time_since_epoch()).count();
             const auto operation = operation_id();
             const auto actual = files_.execute_edit(store_, operation, run, plan, expiry, cancel);
             return {{"operation_id",operation},{"path",actual.path},{"file_id",actual.file_id},
                 {"content_sha256",actual.content_sha256},{"size",actual.content.size()}};
         } catch (const PermissionDenied&) {
-            return {{"error",{{"code","permission_denied"},{"message","The user denied this edit. No file was changed."}}}};
+            return {{"error",{{"code","permission_denied"},{"message","The user denied this operation. It was not executed."}}}};
+        } catch (const ProcessBeforeDispatchError&) {
+            return {{"error",{{"code","validation_unavailable"},{"message","The approved validation command did not start."}}}};
         } catch (const ToolContentConflict&) {
             return {{"error",{{"code","content_conflict"},{"message","Read the actual current file before proposing a focused replacement."}}}};
         } catch (const ToolAccessDenied&) {
@@ -158,6 +170,7 @@ class PosixAgent final : public RunExecutor {
                 ModelRequest request;
                 request.tools = tools();
                 if (!approved_edits_) std::erase_if(request.tools, [](const auto& tool) { return tool.name == "edit_file"; });
+                if (validation_) request.tools.push_back(validation_->definition());
                 request.messages.push_back({MessageRole::system,
                     "You are xMind's workspace coding agent. Read source before proposing small exact edits. "
                     "Preserve existing tests unless the user explicitly requests additions. File changes require approval. "
@@ -202,6 +215,11 @@ class PosixAgent final : public RunExecutor {
         } catch (const EditOutcomeUnrecorded&) {
             fault_ = true;
             return;
+        } catch (const ProcessOutcomeUnrecorded&) {
+            fault_ = true;
+            return;
+        } catch (const ProcessEffectUncertain&) {
+            failure = "process_effect_uncertain";
         } catch (const ToolMutationUncertain&) {
             failure = "file_effect_uncertain";
         } catch (const ProviderHttpError& error) {
@@ -258,9 +276,10 @@ class PosixAgent final : public RunExecutor {
     }
 public:
     PosixAgent(PersistenceService& store, PosixProviderSetup& profiles, const std::string& root,
-               const ExecutionWorkspaceMetadata& workspace, bool approved_edits)
+               const ExecutionWorkspaceMetadata& workspace, bool approved_edits, std::string validation_config)
         : store_(store), profiles_(profiles), files_(root), workspace_(workspace), approved_edits_(approved_edits) {
         if (files_.identity() != workspace_.workspace_id) throw Conflict("Workspace changed before execution setup");
+        if (!validation_config.empty()) validation_ = std::make_unique<PosixValidation>(std::move(validation_config), workspace_);
     }
     Run submit(std::string id, std::string session, std::string prompt) override {
         return submit_model(std::move(id), std::move(session), std::move(prompt), {});
@@ -308,7 +327,7 @@ public:
 }
 
 std::unique_ptr<RunExecutor> open_posix_agent(PersistenceService& store, PosixProviderSetup& provider,
-    const std::string& root, const ExecutionWorkspaceMetadata& workspace, bool approved_edits) {
-    return std::make_unique<PosixAgent>(store, provider, root, workspace, approved_edits);
+    const std::string& root, const ExecutionWorkspaceMetadata& workspace, bool approved_edits, std::string validation_config) {
+    return std::make_unique<PosixAgent>(store, provider, root, workspace, approved_edits, std::move(validation_config));
 }
 }
