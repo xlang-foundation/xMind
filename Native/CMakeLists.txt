@@ -33,6 +33,11 @@ add_library(agentflow_secrets STATIC src/secret_protection.cpp src/local_auth.cp
 target_include_directories(agentflow_secrets PUBLIC include)
 if(WIN32)
   target_link_libraries(agentflow_secrets PRIVATE Crypt32)
+elseif(APPLE)
+  find_library(XMIND_SECURITY_FRAMEWORK Security REQUIRED)
+  find_library(XMIND_CORE_FOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+  target_sources(agentflow_secrets PRIVATE src/macos_secret_protection.cpp)
+  target_link_libraries(agentflow_secrets PRIVATE "${XMIND_SECURITY_FRAMEWORK}" "${XMIND_CORE_FOUNDATION_FRAMEWORK}")
 endif()
 set(agentflow_xlang3_default_runtime "${AGENTFLOW_XLANG3_SOURCE}/build/Release")
 if(WIN32 AND EXISTS "${AGENTFLOW_XLANG3_SOURCE}/build-pytest-pathaware/Release/xlang3_runtime.dll" AND

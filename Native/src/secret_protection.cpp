@@ -21,6 +21,7 @@ void SecretBytes::clear() noexcept {
     for(std::size_t i=0;i<bytes_.size();++i) bytes[i]=0;
     bytes_.clear();
 }
+#if !defined(__APPLE__)
 #if defined(_WIN32)
 namespace {
 constexpr std::size_t max_secret_size=1024*1024;
@@ -70,4 +71,5 @@ SecretBytes reveal_secret(const ProtectedSecret& secret,const std::string& conte
     throw std::runtime_error("A secret-protection provider is required for this OS");
 #endif
 }
+#endif
 }
