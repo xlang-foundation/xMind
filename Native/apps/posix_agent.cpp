@@ -81,8 +81,27 @@ Json read_page(const WorkspaceSnapshot& snapshot, int offset, int limit) {
         end = next;
     }
     if (end == begin && begin < content.size()) throw ToolFileError("Source line exceeds the model read budget");
-    return {{"path", snapshot.path}, {"content", content.substr(begin, end - begin)}, {"offset", offset},
-        {"lines_read", lines}, {"next_offset", end == content.size() ? Json(nullptr) : Json(offset + lines)}};
+    Json page{{"path", snapshot.path}, {"content",content.substr(begin,end-begin)},
+        {"offset",static_cast<std::size_t>(offset)},{"lines_read",static_cast<std::size_t>(lines)},
+        {"has_more",end!=content.size()},{"truncated_lines",Json::array()}};
+    if (end != content.size()) page["next_offset"] = static_cast<std::size_t>(offset + lines);
+    return page;
+}
+
+Json validation_observation(const std::string& receipt) {
+    auto view = Json::parse(receipt);
+    for (const auto* name : {"stdout", "stderr"}) {
+        auto& channel = view.at(name);
+        const auto& data = channel.at("data").get_ref<const std::string&>();
+        constexpr std::size_t limit = 768;
+        if (data.size() <= limit) continue;
+        std::size_t offset = data.size() - limit;
+        if (channel.at("encoding") == "hex") offset += offset % 2;
+        else while ((static_cast<unsigned char>(data[offset]) & 0xc0) == 0x80) ++offset;
+        channel = {{"encoding",channel.at("encoding")},{"tail",data.substr(offset)},
+            {"byte_count",channel.at("byte_count")},{"excerpt",true}};
+    }
+    return view;
 }
 
 std::string public_provider(const PosixProviderRun& profile) {
@@ -112,7 +131,7 @@ class PosixAgent final : public RunExecutor {
                 if (call.arguments_json.size() > 4096) throw std::invalid_argument("Validation arguments exceed limits");
                 const auto args = Json::parse(call.arguments_json);
                 if (!args.is_object() || args.size() != 1) throw std::invalid_argument("Choose one validation profile");
-                return Json::parse(validation_->execute(store_, run, operation_id(),
+                return validation_observation(validation_->execute(store_, run, operation_id(),
                     args.at("profile_id").get<std::string>(), expiry, cancel));
             }
             const auto args = args_for(call);
@@ -123,10 +142,15 @@ class PosixAgent final : public RunExecutor {
                 const auto count = std::min<std::size_t>(listing.entries.size(), 64);
                 for (std::size_t i = 0; i < count; ++i)
                     entries.push_back({{"name", listing.entries[i].name}, {"kind", listing.entries[i].kind}});
-                return {{"path",path},{"entries",std::move(entries)},{"truncated",listing.truncated || count != listing.entries.size()}};
+                return {{"path",path},{"entries",std::move(entries)},{"truncated",listing.truncated || count != listing.entries.size()},
+                    {"workspace_id",workspace_.workspace_id},{"folder_id",workspace_.workspace_id},{"workspace_revision",1}};
             }
-            if (call.name == "read_file")
-                return read_page(files_.snapshot_file(path, cancel), args.value("offset", 1), args.value("limit", 120));
+            if (call.name == "read_file") {
+                auto page = read_page(files_.snapshot_file(path, cancel), args.value("offset", 1), args.value("limit", 120));
+                page["workspace_id"] = page["folder_id"] = workspace_.workspace_id;
+                page["workspace_revision"] = 1;
+                return page;
+            }
             if (call.name != "edit_file" || !approved_edits_) throw std::invalid_argument("Tool is not offered");
             const auto plan = files_.plan_replacement(path, args.at("old_text").get<std::string>(),
                 args.at("new_text").get<std::string>(), args.value("expected_occurrences", 1), cancel);
@@ -163,6 +187,8 @@ class PosixAgent final : public RunExecutor {
             state = RunState::running;
             const auto deadline = Clock::now() + run_timeout;
             const auto context = public_provider(captured);
+            auto input_limit = captured.provider.max_input_tokens();
+            bool recovered_input_limit = false;
             for (int turn = 0; turn < max_calls; ++turn) {
                 if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
                 const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
@@ -176,7 +202,10 @@ class PosixAgent final : public RunExecutor {
                     "Preserve existing tests unless the user explicitly requests additions. File changes require approval. "
                     "Never claim tests ran unless an actual test result is available."});
                 for (const auto& message : store_.run_history(id).get()) request.messages.push_back(model_message_from_history(message));
-                bound_historical_file_reads(request);
+                SmallChatHistoryScope scope{workspace_.workspace_id,1,workspace_.workspace_id};
+                scope.recovering_provider_input_limit = recovered_input_limit;
+                const bool small_context = input_limit && *input_limit <= 4096;
+                bound_historical_file_reads(request, nullptr, nullptr, small_context, small_context ? &scope : nullptr);
                 auto provider = captured.provider;
                 provider.deadline = std::min(provider.deadline, remaining);
                 const auto attempt = operation_id();
@@ -187,10 +216,20 @@ class PosixAgent final : public RunExecutor {
                 ModelCompletion completion;
                 try {
                     completion = complete_model(provider, request, &captured.key, [&](const ModelEvent& event) {
-                        if (!first_token && event.kind == "model.delta")
+                        if (!first_token && (event.kind == "model.text" || event.kind == "model.refusal" ||
+                            event.kind == "model.tool_delta" || event.kind == "model.reasoning"))
                             first_token = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
                         (void)store_.append_event(id, event.kind, event.json).get();
                     }, cancel);
+                } catch (const ProviderHttpError& error) {
+                    (void)store_.finish_model_call(id, id, attempt).get();
+                    if (recovered_input_limit || first_token || cancel.stop_requested() || error.status != 400 ||
+                        !error.input_limit || error.input_limit->max_input_tokens > 4096) throw;
+                    recovered_input_limit = true;
+                    input_limit = error.input_limit->max_input_tokens;
+                    (void)store_.append_event(id,"agent.provider_context_retry",Json{
+                        {"max_input_tokens",*input_limit},{"rejected_attempt",attempt}}.dump()).get();
+                    continue;
                 } catch (...) {
                     (void)store_.finish_model_call(id, id, attempt).get();
                     throw;

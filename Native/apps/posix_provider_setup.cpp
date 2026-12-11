@@ -50,6 +50,8 @@ public:
         if (profiles_.snapshot().revision != state.revision) throw Conflict("Provider profile changed before run admission");
         ChatProviderConfig provider{route_.endpoint, active->model};
         provider.tools = Capability::supported;
+        if (catalogue_.endpoint == "https://serve.cantorai.com/v1/models" && active->model == "Qwen3.8-27B-INT4-GPU-4K")
+            provider.model_input_limits.emplace(active->model, 4096);
         return {std::move(provider), std::move(key),
             {active->id, route_.id, route_.provider, active->model, active->revision}};
     }
