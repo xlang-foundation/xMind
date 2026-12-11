@@ -139,8 +139,13 @@ bool run_posix_web(HttpServer& server, PersistenceService& persistence, const Ru
                 return;
             }
             auto rows = Json::array();
-            for (const auto& session : persistence.sessions().get())
-                rows.push_back({{"id", session.id}, {"title", session.title}, {"active", false}, {"archived", false}});
+            for (const auto& session : persistence.sessions().get()) {
+                const auto runs = persistence.runs(session.id).get();
+                const auto active = std::ranges::any_of(runs, [](const Run& run) {
+                    return run.state == RunState::queued || run.state == RunState::running || run.state == RunState::paused;
+                });
+                rows.push_back({{"id", session.id}, {"title", session.title}, {"active", active}, {"archived", false}});
+            }
             reply(response, 200, {{"workspace_id", metadata.workspace_id}, {"sessions", std::move(rows)}});
         } else {
             request.headers.erase("Authorization");

@@ -18,7 +18,7 @@ void check_route(std::string_view route, const ProviderProfileRoute& policy) {
     if (route != policy.id) throw std::invalid_argument("Provider route is not allowed by backend policy");
 }
 
-class PosixProviderSetup final : public ProviderProfileSetup {
+class StoredPosixProviderSetup final : public PosixProviderSetup {
     const ProviderProfileRoute route_;
     const ProviderCataloguePolicy catalogue_;
     ProviderProfiles profiles_;
@@ -30,11 +30,28 @@ class PosixProviderSetup final : public ProviderProfileSetup {
         return result;
     }
 public:
-    PosixProviderSetup(PersistenceService& store, const std::string& base_url)
+    StoredPosixProviderSetup(PersistenceService& store, const std::string& base_url)
         : route_(provider_route(base_url)), catalogue_{base_url + "/models"}, profiles_(store, {route_}) {}
 
     ProviderProfileRuntimeMetadata configuration() const override {
         return public_metadata(profiles_.snapshot());
+    }
+
+    PosixProviderRun capture_run(const std::string& model,
+        const std::optional<ProviderProfileAdmission>& binding) const override {
+        const auto state = profiles_.snapshot();
+        if (binding && (binding->id != state.active || binding->revision != state.revision))
+            throw Conflict("Provider profile changed before run admission");
+        const auto active = std::ranges::find(state.profiles, state.active, &SavedProviderProfile::id);
+        if (active == state.profiles.end() || active->model.empty())
+            throw RunUnavailable("Configure a provider and choose a model before starting a run");
+        if (!model.empty() && model != active->model) throw Conflict("Select the model in the saved provider profile first");
+        auto key = profiles_.credential(active->id);
+        if (profiles_.snapshot().revision != state.revision) throw Conflict("Provider profile changed before run admission");
+        ChatProviderConfig provider{route_.endpoint, active->model};
+        provider.tools = Capability::supported;
+        return {std::move(provider), std::move(key),
+            {active->id, route_.id, route_.provider, active->model, active->revision}};
     }
 
     std::vector<ProviderProfileRouteMetadata> profile_routes() const override {
@@ -79,7 +96,7 @@ public:
 };
 }
 
-std::unique_ptr<ProviderProfileSetup> open_posix_provider_setup(PersistenceService& store, const std::string& base_url) {
-    return std::make_unique<PosixProviderSetup>(store, base_url);
+std::unique_ptr<PosixProviderSetup> open_posix_provider_setup(PersistenceService& store, const std::string& base_url) {
+    return std::make_unique<StoredPosixProviderSetup>(store, base_url);
 }
 }

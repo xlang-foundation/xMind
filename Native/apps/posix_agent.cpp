@@ -1,0 +1,314 @@
+#include "posix_agent.hpp"
+#include "posix_provider_setup.hpp"
+#include "../src/posix_workspace_files.hpp"
+#include "agentflow/agent_model_values.hpp"
+#include "agentflow/edit_executor.hpp"
+#include "agentflow/persistence_service.hpp"
+#include "nlohmann/json.hpp"
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <thread>
+#include <unistd.h>
+
+namespace agentflow {
+namespace {
+using Json = nlohmann::json;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+constexpr auto run_timeout = 600s;
+constexpr int max_calls = 16;
+
+std::string operation_id() {
+    std::array<unsigned char, 16> bytes{};
+    ::arc4random_buf(bytes.data(), bytes.size());
+    std::string id;
+    for (const auto byte : bytes) {
+        constexpr char digits[] = "0123456789abcdef";
+        id += digits[byte >> 4];
+        id += digits[byte & 15];
+    }
+    return id;
+}
+
+const std::vector<ModelToolDefinition>& tools() {
+    static const std::vector<ModelToolDefinition> result{
+        {"list_files", "List one workspace directory. Use . for the root.",
+            R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false})"},
+        {"read_file", "Read bounded UTF-8 source lines. Start at line 1 and use next_offset for another page.",
+            R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["path"],"additionalProperties":false})"},
+        {"edit_file", "Propose one exact literal replacement in an existing workspace file. The user must approve before writing. Use focused old_text copied from read_file.",
+            R"({"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string","minLength":1},"new_text":{"type":"string"},"expected_occurrences":{"type":"integer","minimum":1,"maximum":1024}},"required":["path","old_text","new_text"],"additionalProperties":false})"}
+    };
+    return result;
+}
+
+Json args_for(const ModelToolCall& call) {
+    if (call.arguments_json.size() > 64 * 1024) throw std::invalid_argument("Tool arguments exceed limits");
+    auto args = Json::parse(call.arguments_json);
+    if (!args.is_object() || !args.contains("path") || !args.at("path").is_string())
+        throw std::invalid_argument("Tool requires a workspace path");
+    for (const auto& [key, value] : args.items()) {
+        if (key == "path") continue;
+        if (call.name == "read_file" && (key == "limit" || key == "offset") && value.is_number_integer()) continue;
+        if (call.name == "edit_file" && ((key == "old_text" || key == "new_text") && value.is_string())) continue;
+        if (call.name == "edit_file" && key == "expected_occurrences" && value.is_number_integer()) continue;
+        throw std::invalid_argument("Unexpected tool field");
+    }
+    return args;
+}
+
+Json read_page(const WorkspaceSnapshot& snapshot, int offset, int limit) {
+    if (offset < 1 || limit < 1 || limit > 200) throw std::invalid_argument("Invalid read page");
+    const auto& content = snapshot.content;
+    std::size_t begin = 0;
+    for (int line = 1; line < offset; ++line) {
+        const auto newline = content.find('\n', begin);
+        if (newline == std::string::npos) throw std::invalid_argument("Read offset exceeds the file");
+        begin = newline + 1;
+    }
+    constexpr std::size_t max_page = 4608;
+    auto end = begin;
+    int lines = 0;
+    for (; lines < limit && end < content.size(); ++lines) {
+        const auto newline = content.find('\n', end);
+        const auto next = newline == std::string::npos ? content.size() : newline + 1;
+        if (next - begin > max_page) break;
+        end = next;
+    }
+    if (end == begin && begin < content.size()) throw ToolFileError("Source line exceeds the model read budget");
+    return {{"path", snapshot.path}, {"content", content.substr(begin, end - begin)}, {"offset", offset},
+        {"lines_read", lines}, {"next_offset", end == content.size() ? Json(nullptr) : Json(offset + lines)}};
+}
+
+std::string public_provider(const PosixProviderRun& profile) {
+    return Json{{"profile_id",profile.profile.id},{"profile_revision",profile.profile.revision},
+        {"route_id",profile.profile.route_id},{"provider",profile.profile.provider},{"wire","chat-completions"},
+        {"model_id",profile.provider.model}}.dump();
+}
+
+class PosixAgent final : public RunExecutor {
+    PersistenceService& store_;
+    PosixProviderSetup& profiles_;
+    PosixWorkspaceFiles files_;
+    const ExecutionWorkspaceMetadata workspace_;
+    const bool approved_edits_;
+    std::mutex admission_;
+    std::string current_;
+    std::atomic_bool active_{false}, fault_{false};
+    std::jthread worker_;
+
+    Json tool(const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
+              std::stop_token cancel) {
+        try {
+            const auto args = args_for(call);
+            const auto path = args.at("path").get<std::string>();
+            if (call.name == "list_files") {
+                const auto listing = files_.browse_files(path, cancel);
+                auto entries = Json::array();
+                const auto count = std::min<std::size_t>(listing.entries.size(), 64);
+                for (std::size_t i = 0; i < count; ++i)
+                    entries.push_back({{"name", listing.entries[i].name}, {"kind", listing.entries[i].kind}});
+                return {{"path",path},{"entries",std::move(entries)},{"truncated",listing.truncated || count != listing.entries.size()}};
+            }
+            if (call.name == "read_file")
+                return read_page(files_.snapshot_file(path, cancel), args.value("offset", 1), args.value("limit", 120));
+            if (call.name != "edit_file" || !approved_edits_) throw std::invalid_argument("Tool is not offered");
+            const auto plan = files_.plan_replacement(path, args.at("old_text").get<std::string>(),
+                args.at("new_text").get<std::string>(), args.value("expected_occurrences", 1), cancel);
+            if (plan.before.content.size() > edit_file_full_replacement_limit &&
+                args.at("old_text") == plan.before.content) throw std::invalid_argument("Use a focused replacement");
+            const auto expiry = std::chrono::duration_cast<std::chrono::milliseconds>(
+                (std::chrono::system_clock::now() + (deadline - Clock::now())).time_since_epoch()).count();
+            const auto operation = operation_id();
+            const auto actual = files_.execute_edit(store_, operation, run, plan, expiry, cancel);
+            return {{"operation_id",operation},{"path",actual.path},{"file_id",actual.file_id},
+                {"content_sha256",actual.content_sha256},{"size",actual.content.size()}};
+        } catch (const PermissionDenied&) {
+            return {{"error",{{"code","permission_denied"},{"message","The user denied this edit. No file was changed."}}}};
+        } catch (const ToolContentConflict&) {
+            return {{"error",{{"code","content_conflict"},{"message","Read the actual current file before proposing a focused replacement."}}}};
+        } catch (const ToolAccessDenied&) {
+            return {{"error",{{"code","workspace_access_denied"},{"message","Use a relative project path."}}}};
+        } catch (const ToolFileError&) {
+            return {{"error",{{"code","file_unavailable"},{"message","Check the path, file type and size."}}}};
+        } catch (const Json::exception&) {
+            return {{"error",{{"code","invalid_arguments"},{"message","Supply the exact fields in the tool schema."}}}};
+        } catch (const std::invalid_argument&) {
+            return {{"error",{{"code","invalid_arguments"},{"message","Supply the exact fields in the tool schema."}}}};
+        }
+    }
+
+    void execute(const std::string& id, PosixProviderRun captured, std::stop_token cancel) noexcept {
+        struct Clear { std::atomic_bool& active; ~Clear(){active=false;} } clear{active_};
+        auto state = RunState::queued;
+        std::string failure = "agent_execution_failed";
+        try {
+            if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
+            (void)store_.transition(id, state, RunState::running).get();
+            state = RunState::running;
+            const auto deadline = Clock::now() + run_timeout;
+            const auto context = public_provider(captured);
+            for (int turn = 0; turn < max_calls; ++turn) {
+                if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
+                const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+                if (remaining.count() < 1) throw RootBudgetExhausted("Run deadline reached");
+                ModelRequest request;
+                request.tools = tools();
+                if (!approved_edits_) std::erase_if(request.tools, [](const auto& tool) { return tool.name == "edit_file"; });
+                request.messages.push_back({MessageRole::system,
+                    "You are xMind's workspace coding agent. Read source before proposing small exact edits. "
+                    "Preserve existing tests unless the user explicitly requests additions. File changes require approval. "
+                    "Never claim tests ran unless an actual test result is available."});
+                for (const auto& message : store_.run_history(id).get()) request.messages.push_back(model_message_from_history(message));
+                bound_historical_file_reads(request);
+                auto provider = captured.provider;
+                provider.deadline = std::min(provider.deadline, remaining);
+                const auto attempt = operation_id();
+                (void)store_.reserve_model_call(id, id, attempt, ModelCallRole::parent).get();
+                (void)store_.start_model_call(id, id, attempt).get();
+                const auto started = Clock::now();
+                std::optional<std::int64_t> first_token;
+                ModelCompletion completion;
+                try {
+                    completion = complete_model(provider, request, &captured.key, [&](const ModelEvent& event) {
+                        if (!first_token && event.kind == "model.delta")
+                            first_token = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
+                        (void)store_.append_event(id, event.kind, event.json).get();
+                    }, cancel);
+                } catch (...) {
+                    (void)store_.finish_model_call(id, id, attempt).get();
+                    throw;
+                }
+                const auto response = format_agent_model_assistant(completion, provider.model,
+                    std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count(),
+                    first_token, context);
+                (void)store_.finish_model_call(id, id, attempt, response).get();
+                if (completion.tool_calls.empty()) {
+                    (void)store_.complete_run(id, response).get();
+                    return;
+                }
+                std::vector<std::string> results;
+                for (const auto& call : completion.tool_calls) {
+                    if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
+                    if (Clock::now() >= deadline) throw RootBudgetExhausted("Run deadline reached");
+                    results.push_back(Json{{"tool_call_id",call.id},{"content",tool(call,id,deadline,cancel).dump()}}.dump());
+                }
+                store_.record_tool_turn(id, response, std::move(results)).get();
+            }
+            failure = "model_call_limit";
+        } catch (const EditOutcomeUnrecorded&) {
+            fault_ = true;
+            return;
+        } catch (const ToolMutationUncertain&) {
+            failure = "file_effect_uncertain";
+        } catch (const ProviderHttpError& error) {
+            failure = "provider_http_" + std::to_string(error.status);
+        } catch (const TransportTimeout&) {
+            failure = "provider_timeout";
+        } catch (const RootBudgetExhausted&) {
+            failure = "execution_budget";
+        } catch (const PermissionExpired&) {
+            failure = "permission_expired";
+        } catch (...) {
+            if (cancel.stop_requested()) failure = "cancelled";
+        }
+        try {
+            (void)store_.transition(id, state, cancel.stop_requested() ? RunState::cancelled : RunState::failed,
+                Json{{"reason",failure}}.dump()).get();
+        } catch (...) {
+            fault_ = true;
+        }
+    }
+
+    Run admit(std::string id, std::string session, std::string prompt, std::string model,
+              std::optional<WorkspaceAdmission> workspace, std::optional<ProviderProfileAdmission> binding,
+              const std::vector<PromptFileAttachment>& files, std::string inbox = {}) {
+        if (workspace) {
+            validate_workspace_admission(*workspace, workspace_);
+            if (workspace->revision > 1) throw Conflict("Workspace membership changed before admission");
+        }
+        if (!files.empty()) throw RunUnavailable("Prompt attachments are unavailable for this execution owner");
+        if (prompt.empty() || prompt.size() > 1024 * 1024) throw std::invalid_argument("Prompt exceeds limits");
+        std::lock_guard guard(admission_);
+        if (fault_) throw RunUnavailable("Restart xMind to recover the execution journal");
+        if (active_) throw RunBusy("The workspace already has an active coding run");
+        auto captured = profiles_.capture_run(model, binding);
+        const auto context = public_provider(captured);
+        auto input = Json{{"content",std::move(prompt)},{"provider_context",Json::parse(context)}};
+        auto run = store_.start_prompt_run(id, std::move(session), input.dump(),
+            RootBudgetSpec{"native.direct-agent",1,workspace_.workspace_id,context,0,0,max_calls,
+                std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()}, {}, std::move(inbox)).get();
+        current_ = id;
+        active_ = true;
+        try {
+            worker_ = std::jthread([this,id = std::move(id),captured = std::move(captured)](std::stop_token token) mutable {
+                execute(id, std::move(captured), token);
+            });
+        } catch (...) {
+            active_ = false;
+            try { (void)store_.transition(run.id, RunState::queued, RunState::failed,
+                R"({"reason":"could_not_start_run_owner"})").get(); }
+            catch (...) { fault_ = true; }
+            throw;
+        }
+        return run;
+    }
+public:
+    PosixAgent(PersistenceService& store, PosixProviderSetup& profiles, const std::string& root,
+               const ExecutionWorkspaceMetadata& workspace, bool approved_edits)
+        : store_(store), profiles_(profiles), files_(root), workspace_(workspace), approved_edits_(approved_edits) {
+        if (files_.identity() != workspace_.workspace_id) throw Conflict("Workspace changed before execution setup");
+    }
+    Run submit(std::string id, std::string session, std::string prompt) override {
+        return submit_model(std::move(id), std::move(session), std::move(prompt), {});
+    }
+    Run submit_model(std::string id, std::string session, std::string prompt, std::string model) override {
+        return admit(std::move(id),std::move(session),std::move(prompt),std::move(model),{},{},{});
+    }
+    Run submit_profile(std::string id, std::string session, std::string prompt, std::string model,
+        ProviderProfileAdmission binding) override {
+        return admit(std::move(id),std::move(session),std::move(prompt),std::move(model),{},std::move(binding),{});
+    }
+    Run submit_workspace(std::string id, std::string session, std::string prompt, std::string model,
+        WorkspaceAdmission workspace, std::optional<ProviderProfileAdmission> binding) override {
+        return admit(std::move(id),std::move(session),std::move(prompt),std::move(model),std::move(workspace),std::move(binding),{});
+    }
+    Run submit_queued(std::string id, std::string session, std::string prompt, std::string model, std::string inbox,
+        std::optional<WorkspaceAdmission> workspace, std::optional<ProviderProfileAdmission> binding,
+        std::vector<PromptFileAttachment> files) override {
+        return admit(std::move(id),std::move(session),std::move(prompt),std::move(model),std::move(workspace),
+            std::move(binding),files,std::move(inbox));
+    }
+    void cancel(const std::string& id) override {
+        std::lock_guard guard(admission_);
+        if (!active_ || id != current_) throw Conflict("Run has no active local execution owner");
+        worker_.request_stop();
+    }
+    std::vector<std::string> models() const override {
+        const auto info = profiles_.configuration();
+        const auto active = std::ranges::find(info.profiles, info.active, &ProviderProfileMetadata::id);
+        return active == info.profiles.end() || active->model.empty() ? std::vector<std::string>{} : std::vector<std::string>{active->model};
+    }
+    bool healthy() const override { return !fault_; }
+    bool available() const override { return healthy() && !models().empty(); }
+    bool supports_profile_admission() const override { return true; }
+    bool supports_file_edit_proposals() const override { return approved_edits_; }
+    bool supports_workspace_browsing() const override { return true; }
+    bool idle() const override { return !active_; }
+    ExecutionWorkspaceMetadata execution_workspace() const override { return workspace_; }
+    WorkspaceMembershipSnapshot workspace_membership_snapshot() const override {
+        return {workspace_.workspace_id, 1, {{workspace_.workspace_id,workspace_.root}}};
+    }
+    WorkspaceListing browse_workspace_files(const std::string& path) const override { return files_.browse_files(path); }
+    WorkspaceFile browse_workspace_file(const std::string& path) const override { return files_.browse_file(path); }
+};
+}
+
+std::unique_ptr<RunExecutor> open_posix_agent(PersistenceService& store, PosixProviderSetup& provider,
+    const std::string& root, const ExecutionWorkspaceMetadata& workspace, bool approved_edits) {
+    return std::make_unique<PosixAgent>(store, provider, root, workspace, approved_edits);
+}
+}

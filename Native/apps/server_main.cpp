@@ -4,6 +4,7 @@
 #include "posix_web.hpp"
 #if defined(__APPLE__)
 #include "posix_provider_setup.hpp"
+#include "posix_agent.hpp"
 #endif
 #define XMIND_POSIX_WEB 1
 #endif
@@ -270,6 +271,9 @@ int run_server(int argc,char** argv) {
             agentflow::GraphCatalogStore(persistence).apply(source);
         }
 #endif
+#if defined(XMIND_POSIX_WEB) && defined(__APPLE__)
+        std::unique_ptr<agentflow::PosixProviderSetup> posix_provider_setup;
+#endif
         std::unique_ptr<agentflow::RunExecutor> executor;
         agentflow::ProviderSetup* provider_setup=nullptr;
         agentflow::ProviderProfileSetup* provider_profiles=nullptr;
@@ -455,17 +459,23 @@ int run_server(int argc,char** argv) {
         if(options.contains("--web-assets")){
             if(!options.contains("--workspace")||!options.contains("--web-module-dir"))
                 throw std::invalid_argument("Embedded browser requires --workspace and --web-module-dir");
+#if defined(__APPLE__)
+            if(options.contains("--workspace-edits")&&!options.contains("--web-provider-base"))
+                throw std::invalid_argument("Approved agent edits require an enrolled web provider");
+#else
             if(options.contains("--workspace-edits"))
                 throw std::invalid_argument("Approved agent edits are unavailable on this platform");
+#endif
             executor=agentflow::open_web_workspace(options.at("--workspace"));
         }
 #endif
 #if defined(XMIND_POSIX_WEB) && defined(__APPLE__)
-        std::unique_ptr<agentflow::ProviderProfileSetup> posix_provider_setup;
         if(options.contains("--web-provider-base")){
             if(!options.contains("--web-assets"))throw std::invalid_argument("Provider enrollment requires the local web host");
             posix_provider_setup=agentflow::open_posix_provider_setup(persistence,options.at("--web-provider-base"));
             provider_profiles=posix_provider_setup.get();
+            executor=agentflow::open_posix_agent(persistence,*posix_provider_setup,options.at("--workspace"),
+                executor->execution_workspace(),options.contains("--workspace-edits"));
         }
 #else
         if(options.contains("--web-provider-base"))throw std::invalid_argument("Use the platform's native provider configuration");
