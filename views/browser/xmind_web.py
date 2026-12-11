@@ -104,7 +104,7 @@ def valid_query(path, method, query, has_query):
         return key not in query or bool(re.fullmatch(r'0|[1-9][0-9]*' if zero else r'[1-9][0-9]*', query[key])) and int(query[key]) <= maximum
 
     def vcs_folder():
-        return 'folder_id' not in query or bool(re.fullmatch(r'windows-local-file-v1:[A-Za-z0-9:._-]{1,200}', query['folder_id']))
+        return 'folder_id' not in query or bool(re.fullmatch(r'(?:windows|posix)-local-file-v1:[A-Za-z0-9:._-]{1,200}', query['folder_id']))
 
     if path in ('/v1/vcs/status', '/v1/vcs/info', '/v1/vcs/branches', '/v1/vcs/base'):
         return shape({'folder_id'}) and vcs_folder()
@@ -126,7 +126,7 @@ def valid_query(path, method, query, has_query):
         keys = {'path'} | ({'folder_id'} if folder else set()) | ({'query', 'type', 'limit', 'hidden', 'respect_ignore'} if find else set())
         if not shape(keys) or not text('path', 32768):
             return False
-        if folder and ('folder_id' not in query or not re.fullmatch(r'windows-local-file-v1:[A-Za-z0-9:._-]{1,200}', query['folder_id'])):
+        if folder and ('folder_id' not in query or not re.fullmatch(r'(?:windows|posix)-local-file-v1:[A-Za-z0-9:._-]{1,200}', query['folder_id'])):
             return False
         if not find:
             return not path.endswith('/file') or 'path' in query
@@ -287,7 +287,7 @@ class BrowserApp:
                 suffix = path[len('/ui/workspaces'):]
                 if suffix == '/sessions':
                     query = request.query_params
-                    if request.method != 'GET' or set(query) != {'workspace_id'} or len(query.getlist('workspace_id')) != 1 or not re.fullmatch(r'windows-local-file-v1:[A-Za-z0-9:._-]{1,200}', query['workspace_id']):
+                    if request.method != 'GET' or set(query) != {'workspace_id'} or len(query.getlist('workspace_id')) != 1 or not re.fullmatch(r'(?:windows|posix)-local-file-v1:[A-Za-z0-9:._-]{1,200}', query['workspace_id']):
                         raise ValueError('Choose one registered workspace')
                     status, value = await self.json_call('GET', '/v1/workspaces/sessions?workspace_id=' + query['workspace_id'], credential=credential)
                     return self.reply(status, value)
@@ -306,7 +306,7 @@ class BrowserApp:
                     for key, field in value.items():
                         if type(field) is not str or not field or len(field) > 32760:
                             raise ValueError('Invalid workspace request field')
-                        if key == 'workspace_id' and not re.fullmatch(r'windows-local-file-v1:[A-Za-z0-9:._-]{1,200}', field):
+                        if key == 'workspace_id' and not re.fullmatch(r'(?:windows|posix)-local-file-v1:[A-Za-z0-9:._-]{1,200}', field):
                             raise ValueError('Invalid workspace identity')
                         if key in ('name', 'expected_name') and (not field.strip() or len(field.encode()) > 1024 or any(ord(char) < 32 or ord(char) == 127 for char in field)):
                             raise ValueError('Invalid workspace name')

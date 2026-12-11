@@ -55,8 +55,10 @@ class EmbeddedWeb {
         X::Value result;if(!method.Call(arguments,result))throw std::runtime_error("Embedded FastAPI call failed");return result;
     }
 public:
-    EmbeddedWeb(const std::string& package,const std::string& pure_packages,int preferred_port=0){
-        configure_python_host(runtime_,package,{package+"/xmind.exe","web"},pure_packages);
+    EmbeddedWeb(const std::string& package,const std::string& pure_packages,int preferred_port=0)
+        :EmbeddedWeb({pure_packages,package+"/modules",package+"/stdlib"},{package+"/xmind.exe","web"},preferred_port){}
+    EmbeddedWeb(const std::vector<std::string>& roots,const std::vector<std::string>& arguments,int preferred_port){
+        configure_python_imports(runtime_,roots,arguments);
         host_=runtime_.RegisterPackage("_xmind_browser",*this);
         module_=std::make_unique<X::Module>(runtime_,"xmind_web");
         port_=static_cast<int>(call((*module_)["prepare"],{X::Value(runtime_,preferred_port)}).ToInt64());

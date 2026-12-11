@@ -1,5 +1,9 @@
 #include "agentflow/http_server.hpp"
 #include "agentflow/program_entries.hpp"
+#if defined(XMIND_UNIFIED_EXECUTABLE) && (defined(__APPLE__) || defined(__linux__))
+#include "posix_web.hpp"
+#define XMIND_POSIX_WEB 1
+#endif
 #if defined(_WIN32)
 #include "agentflow/xmind_ipc_api.hpp"
 #include "agentflow/owner_process.hpp"
@@ -116,7 +120,7 @@ int run_server(int argc,char** argv) {
         std::map<std::string,std::string> options;
         for(int i=1;i<argc;i+=2) {
             const std::string key=argv[i];
-            if(i+1>=argc || (key!="--db" && key!="--modules" && key!="--stdlib" && key!="--port" && key!="--model" && key!="--model-endpoint" && key!="--model-wire" && key!="--model-tools" && key!="--models" && key!="--model-stream-usage" && key!="--workspace" && key!="--workspace-registry" && key!="--inspection-workspace" && key!="--workspace-edits" && key!="--credential-id" && key!="--workers" && key!="--queue-limit" && key!="--mcp-config" && key!="--process-config" && key!="--language-server-config" && key!="--instructions-config" && key!="--graphs-config" && key!="--provider-config" && key!="--python-tools-config" && key!="--runtime-manifest-sha256" && key!="--owner-receipt" && key!="--legacy-owner-ticket" && key!="--profile-state" && key!="--agent-execution" && key!="--web-assets" && key!="--web-packages" && key!="--web-port") || !options.emplace(key,argv[i+1]).second)
+            if(i+1>=argc || (key!="--db" && key!="--modules" && key!="--stdlib" && key!="--port" && key!="--model" && key!="--model-endpoint" && key!="--model-wire" && key!="--model-tools" && key!="--models" && key!="--model-stream-usage" && key!="--workspace" && key!="--workspace-registry" && key!="--inspection-workspace" && key!="--workspace-edits" && key!="--credential-id" && key!="--workers" && key!="--queue-limit" && key!="--mcp-config" && key!="--process-config" && key!="--language-server-config" && key!="--instructions-config" && key!="--graphs-config" && key!="--provider-config" && key!="--python-tools-config" && key!="--runtime-manifest-sha256" && key!="--owner-receipt" && key!="--legacy-owner-ticket" && key!="--profile-state" && key!="--agent-execution" && key!="--web-assets" && key!="--web-packages" && key!="--web-module-dir" && key!="--web-port") || !options.emplace(key,argv[i+1]).second)
                 throw std::invalid_argument("Usage: xmind_server --db FILE --modules DIR --stdlib DIR [--port PORT] [--provider-config FILE | --model ID --model-endpoint URL] [--python-tools-config FILE] [--language-server-config FILE] [--model-wire chat-completions|responses] [--model-tools supported|unsupported|unknown] [--model-stream-usage supported|unsupported|unknown] [--models ID1,ID2] [--workspace DIR | --inspection-workspace DIR] [--workspace-edits approved] [--credential-id ID] [--workers 1..16] [--queue-limit 1..4096] [--instructions-config FILE] [--graphs-config FILE] [--agent-execution thread|process-read|process-code]");
         }
         for(const auto* key:{"--db","--modules","--stdlib"}) if(!options.contains(key)) throw std::invalid_argument("Missing server configuration");
@@ -444,6 +448,15 @@ int run_server(int argc,char** argv) {
         agentflow::XMindIpcServer ipc_api(persistence,executor.get(),auth,owner_control.get());
         std::cout<<"xMind API listening on "<<ipc_api.endpoint()<<std::endl;
 #endif
+#if defined(XMIND_POSIX_WEB)
+        if(options.contains("--web-assets")){
+            if(!options.contains("--workspace")||!options.contains("--web-module-dir"))
+                throw std::invalid_argument("Embedded browser requires --workspace and --web-module-dir");
+            if(options.contains("--workspace-edits"))
+                throw std::invalid_argument("Approved agent edits are unavailable on this platform");
+            executor=agentflow::open_web_workspace(options.at("--workspace"));
+        }
+#endif
         agentflow::HttpServer server(persistence,auth,executor.get()
 #if defined(_WIN32)
             ,recovery.get(),std::move(mcp_metadata),std::move(process_metadata)
@@ -486,6 +499,10 @@ int run_server(int argc,char** argv) {
             }catch(...){server.stop();api_listener.join();throw;}
             server.stop();api_listener.join();
         }else
+#endif
+#if defined(XMIND_POSIX_WEB)
+        if(options.contains("--web-assets"))ok=agentflow::run_posix_web(server,persistence,*executor,bound,auth,options);
+        else
 #endif
         ok=server.listen();
 #if defined(_WIN32)
