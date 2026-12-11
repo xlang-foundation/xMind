@@ -1,0 +1,268 @@
+#include "posix_workspace_files.hpp"
+#include "agentflow/context_records.hpp"
+#include "nlohmann/json.hpp"
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <dirent.h>
+#include <fcntl.h>
+#include <filesystem>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utility>
+
+namespace agentflow {
+namespace {
+constexpr std::size_t file_limit = 1024 * 1024;
+constexpr std::size_t preview_limit = 256 * 1024;
+
+void check_cancel(std::stop_token cancel) {
+    if (cancel.stop_requested()) throw ToolCancelled("Workspace observation or edit cancelled");
+}
+
+class FileHandle {
+    int descriptor_;
+public:
+    explicit FileHandle(int descriptor) : descriptor_(descriptor) {
+        if (descriptor_ < 0) throw ToolFileError("Cannot open the workspace path");
+    }
+    FileHandle(const FileHandle&) = delete;
+    FileHandle& operator=(const FileHandle&) = delete;
+    FileHandle(FileHandle&& other) noexcept : descriptor_(std::exchange(other.descriptor_, -1)) {}
+    FileHandle& operator=(FileHandle&& other) noexcept {
+        std::swap(descriptor_, other.descriptor_);
+        return *this;
+    }
+    ~FileHandle() { if (descriptor_ >= 0) ::close(descriptor_); }
+    int get() const { return descriptor_; }
+};
+
+bool visible_component(const std::string& component) {
+    if (component.empty() || component.front() == '.' || component.find('\\') != std::string::npos ||
+        component.find('\0') != std::string::npos) return false;
+    auto name = component;
+    for (auto& byte : name) if (byte >= 'A' && byte <= 'Z') byte += 'a' - 'A';
+    return name != "node_modules" && name != "venv" && name != "site-packages" && name != "__pycache__";
+}
+
+void validate_path(const std::filesystem::path& path) {
+    if (path.empty() || path.native().size() > 4096 || path.is_absolute() ||
+        std::ranges::any_of(path, [](const auto& part) { return !visible_component(part.native()); }))
+        throw ToolAccessDenied("Workspace paths must be visible, relative paths");
+}
+
+struct stat attributes(const FileHandle& file) {
+    struct stat status{};
+    if (::fstat(file.get(), &status) != 0) throw ToolFileError("Cannot inspect the workspace path");
+    return status;
+}
+
+std::string file_identity(const struct stat& status) {
+    return "posix-local-file-v1:" + std::to_string(status.st_dev) + ":" + std::to_string(status.st_ino);
+}
+
+bool valid_text(const std::string& text) {
+    if (text.find('\0') != std::string::npos) return false;
+    try {
+        (void)nlohmann::json(text).dump();
+        return true;
+    } catch (const nlohmann::json::type_error&) {
+        return false;
+    }
+}
+
+bool same_file_version(const struct stat& before, const struct stat& after) {
+#if defined(__APPLE__)
+    const auto prior_write = before.st_mtimespec, current_write = after.st_mtimespec;
+    const auto prior_change = before.st_ctimespec, current_change = after.st_ctimespec;
+#else
+    const auto prior_write = before.st_mtim, current_write = after.st_mtim;
+    const auto prior_change = before.st_ctim, current_change = after.st_ctim;
+#endif
+    return before.st_size == after.st_size && before.st_nlink == after.st_nlink &&
+           prior_write.tv_sec == current_write.tv_sec && prior_write.tv_nsec == current_write.tv_nsec &&
+           prior_change.tv_sec == current_change.tv_sec && prior_change.tv_nsec == current_change.tv_nsec;
+}
+
+std::string read_text(const FileHandle& file, std::size_t limit, std::stop_token cancel) {
+    const auto status = attributes(file);
+    if (!S_ISREG(status.st_mode) || status.st_nlink != 1)
+        throw ToolAccessDenied("Workspace reads require a regular file with one link");
+    if (status.st_size < 0 || static_cast<std::uint64_t>(status.st_size) > limit)
+        throw ToolFileError("Workspace text exceeds its byte limit");
+    std::string text;
+    std::array<char, 8192> buffer{};
+    for (;;) {
+        check_cancel(cancel);
+        const auto size = ::pread(file.get(), buffer.data(), buffer.size(), static_cast<off_t>(text.size()));
+        if (size < 0 && errno == EINTR) continue;
+        if (size < 0) throw ToolFileError("Cannot read the workspace file");
+        if (size == 0) break;
+        if (static_cast<std::size_t>(size) > limit - text.size())
+            throw ToolFileError("Workspace text exceeds its byte limit");
+        text.append(buffer.data(), static_cast<std::size_t>(size));
+    }
+    if (!same_file_version(status, attributes(file)) || text.size() != static_cast<std::size_t>(status.st_size))
+        throw ToolContentConflict("Workspace file changed during observation");
+    if (!valid_text(text)) throw ToolFileError("Workspace file must be UTF-8 text without NUL");
+    return text;
+}
+}
+
+struct PosixWorkspaceFiles::Impl {
+    const std::string root;
+    const FileHandle directory;
+    const std::string id;
+    const dev_t device;
+
+    explicit Impl(const std::string& path)
+        : root(std::filesystem::canonical(path).string()),
+          directory(::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)),
+          id(file_identity(attributes(directory))), device(attributes(directory).st_dev) {}
+
+    FileHandle open(const std::filesystem::path& path, int flags) const {
+        const FileHandle named(::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+        if (file_identity(attributes(named)) != id)
+            throw ToolContentConflict("The workspace root moved or changed");
+        FileHandle current(::openat(directory.get(), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+        if (path == "." && (flags & O_DIRECTORY)) return current;
+        validate_path(path);
+        for (auto part = path.begin(); part != path.end(); ++part) {
+            const int mode = std::next(part) == path.end() ? flags : O_RDONLY | O_DIRECTORY;
+            current = FileHandle(::openat(current.get(), part->c_str(), mode | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+            if (attributes(current).st_dev != device) throw ToolAccessDenied("Mounted paths are outside workspace authority");
+        }
+        return current;
+    }
+
+    WorkspaceSnapshot snapshot(const std::string& path, const FileHandle& file, std::stop_token cancel) const {
+        const auto content = read_text(file, file_limit, cancel);
+        const auto expected = file_identity(attributes(file));
+        if (file_identity(attributes(open(path, O_RDONLY))) != expected)
+            throw ToolContentConflict("Workspace file moved during observation");
+        return {path, content, id, expected, context_digest(content)};
+    }
+};
+
+PosixWorkspaceFiles::PosixWorkspaceFiles(const std::string& root) : impl_(std::make_unique<Impl>(root)) {}
+PosixWorkspaceFiles::~PosixWorkspaceFiles() = default;
+const std::string& PosixWorkspaceFiles::identity() const { return impl_->id; }
+const std::string& PosixWorkspaceFiles::root_path() const { return impl_->root; }
+
+WorkspaceListing PosixWorkspaceFiles::browse_files(const std::string& path, std::stop_token cancel) const {
+    const auto handle = impl_->open(path, O_RDONLY | O_DIRECTORY);
+    const int descriptor = ::fcntl(handle.get(), F_DUPFD_CLOEXEC, 3);
+    if (descriptor < 0) throw ToolFileError("Cannot inspect the workspace directory");
+    auto* stream = ::fdopendir(descriptor);
+    if (!stream) { ::close(descriptor); throw ToolFileError("Cannot inspect the workspace directory"); }
+    const std::unique_ptr<DIR, int(*)(DIR*)> directory(stream, ::closedir);
+    WorkspaceListing result;
+    for (;;) {
+        check_cancel(cancel);
+        errno = 0;
+        const auto* entry = ::readdir(directory.get());
+        if (!entry) {
+            if (errno) throw ToolFileError("Cannot enumerate the workspace directory");
+            break;
+        }
+        const std::string name = entry->d_name;
+        if (!visible_component(name)) continue;
+        struct stat status{};
+        if (::fstatat(handle.get(), name.c_str(), &status, AT_SYMLINK_NOFOLLOW) != 0 ||
+            status.st_dev != impl_->device) continue;
+        if (!S_ISDIR(status.st_mode) && !(S_ISREG(status.st_mode) && status.st_nlink == 1)) continue;
+        if (result.entries.size() == 1000) { result.truncated = true; break; }
+        result.entries.push_back({name, S_ISDIR(status.st_mode) ? "directory" : "file"});
+    }
+    std::ranges::sort(result.entries, {}, &WorkspaceEntry::name);
+    return result;
+}
+
+WorkspaceFile PosixWorkspaceFiles::browse_file(const std::string& path, std::stop_token cancel) const {
+    return {path, read_text(impl_->open(path, O_RDONLY), preview_limit, cancel)};
+}
+
+WorkspaceSnapshot PosixWorkspaceFiles::snapshot_file(const std::string& path, std::stop_token cancel) const {
+    return impl_->snapshot(path, impl_->open(path, O_RDONLY), cancel);
+}
+
+WorkspaceEditPlan PosixWorkspaceFiles::plan_replacement(const std::string& path, const std::string& old_text,
+    const std::string& new_text, std::size_t expected, std::stop_token cancel) const {
+    if (old_text.empty() || old_text.size() > file_limit || new_text.size() > file_limit ||
+        !valid_text(old_text) || !valid_text(new_text) || expected < 1 || expected > 1024)
+        throw std::invalid_argument("Invalid edit replacement or occurrence count");
+    if (old_text == new_text) throw ToolContentConflict("Replacement makes no change");
+    const auto parent_path = std::filesystem::path(path).parent_path();
+    const auto parent = impl_->open(parent_path.empty() ? "." : parent_path, O_RDONLY | O_DIRECTORY);
+    auto before = snapshot_file(path, cancel);
+    std::string after;
+    std::size_t previous = 0, count = 0;
+    for (auto match = before.content.find(old_text); match != std::string::npos;
+        match = before.content.find(old_text, previous)) {
+        check_cancel(cancel);
+        if (++count > expected) throw ToolEditLiteralMismatch("Replacement occurrence count differs");
+        if (match - previous + new_text.size() > file_limit - after.size())
+            throw ToolFileError("Planned edit exceeds the text limit");
+        after.append(before.content, previous, match - previous);
+        after += new_text;
+        previous = match + old_text.size();
+    }
+    if (count != expected) throw ToolEditLiteralMismatch("Replacement occurrence count differs");
+    if (before.content.size() - previous > file_limit - after.size())
+        throw ToolFileError("Planned edit exceeds the text limit");
+    after.append(before.content, previous, std::string::npos);
+    auto hash = context_digest(after);
+    return {std::move(before), std::move(after), std::move(hash), count, file_identity(attributes(parent))};
+}
+
+WorkspaceSnapshot PosixWorkspaceFiles::apply_plan(const WorkspaceEditPlan& plan, std::stop_token cancel) const {
+    check_cancel(cancel);
+    if (plan.before.workspace_id != identity()) throw ToolAccessDenied("Edit belongs to another workspace");
+    if (plan.before.content.size() > file_limit || plan.after_content.size() > file_limit ||
+        plan.before.content == plan.after_content || !valid_text(plan.after_content) ||
+        context_digest(plan.before.content) != plan.before.content_sha256 ||
+        context_digest(plan.after_content) != plan.after_sha256)
+        throw ToolContentConflict("Edit plan contents or hashes differ");
+    const auto parent_path = std::filesystem::path(plan.before.path).parent_path();
+    const auto file = impl_->open(plan.before.path, O_RDWR);
+    if (::flock(file.get(), LOCK_EX | LOCK_NB) != 0) throw ToolContentConflict("Edit target is busy");
+    const auto revalidate = [&] {
+        const auto parent = impl_->open(parent_path.empty() ? "." : parent_path, O_RDONLY | O_DIRECTORY);
+        const auto target = attributes(impl_->open(plan.before.path, O_RDONLY));
+        if (file_identity(attributes(parent)) != plan.parent_id || file_identity(target) != plan.before.file_id ||
+            target.st_nlink != 1 || !S_ISREG(target.st_mode))
+            throw ToolContentConflict("Edit target or parent identity changed");
+    };
+    revalidate();
+    const auto current = impl_->snapshot(plan.before.path, file, cancel);
+    if (current.file_id != plan.before.file_id || current.content != plan.before.content)
+        throw ToolContentConflict("Edit target contents changed");
+    bool attempted = false;
+    try {
+        std::size_t offset = 0;
+        while (offset < plan.after_content.size()) {
+            check_cancel(cancel);
+            revalidate();
+            attempted = true;
+            const auto size = ::pwrite(file.get(), plan.after_content.data() + offset,
+                plan.after_content.size() - offset, static_cast<off_t>(offset));
+            if (size < 0 && errno == EINTR) continue;
+            if (size <= 0) throw ToolFileError("Cannot write the edit target");
+            offset += static_cast<std::size_t>(size);
+        }
+        check_cancel(cancel);
+        revalidate();
+        attempted = true;
+        if (::ftruncate(file.get(), static_cast<off_t>(plan.after_content.size())) != 0 || ::fsync(file.get()) != 0)
+            throw ToolFileError("Cannot finalize the edit target");
+        auto actual = impl_->snapshot(plan.before.path, file, {});
+        if (actual.file_id != plan.before.file_id || actual.content_sha256 != plan.after_sha256 ||
+            actual.content != plan.after_content) throw ToolFileError("Edit readback differs from the approved plan");
+        return actual;
+    } catch (...) {
+        if (attempted) throw ToolMutationUncertain("Edit may have changed the file; reconciliation is required");
+        throw;
+    }
+}
+}

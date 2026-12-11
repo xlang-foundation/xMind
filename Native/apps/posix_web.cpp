@@ -1,14 +1,11 @@
 #include "posix_web.hpp"
+#include "../src/posix_workspace_files.hpp"
 #include "embedded_web.hpp"
 #include "agentflow/http_server.hpp"
 #include "agentflow/persistence_service.hpp"
 #include <array>
-#include <cerrno>
 #include <cstdlib>
-#include <dirent.h>
-#include <fcntl.h>
 #include <filesystem>
-#include <sys/stat.h>
 #if defined(__linux__)
 #include <sys/random.h>
 #endif
@@ -17,23 +14,6 @@
 namespace agentflow {
 namespace {
 using Json = nlohmann::json;
-
-class FileHandle {
-    int descriptor_;
-public:
-    explicit FileHandle(int descriptor) : descriptor_(descriptor) {
-        if (descriptor_ < 0) throw RunUnavailable("Cannot open the workspace path");
-    }
-    FileHandle(const FileHandle&) = delete;
-    FileHandle& operator=(const FileHandle&) = delete;
-    FileHandle(FileHandle&& other) noexcept : descriptor_(std::exchange(other.descriptor_, -1)) {}
-    FileHandle& operator=(FileHandle&& other) noexcept {
-        std::swap(descriptor_, other.descriptor_);
-        return *this;
-    }
-    ~FileHandle() { if (descriptor_ >= 0) ::close(descriptor_); }
-    int get() const { return descriptor_; }
-};
 
 std::string random_token() {
     std::array<unsigned char, 32> bytes{};
@@ -52,91 +32,21 @@ std::string random_token() {
     return token;
 }
 
-bool visible_component(const std::string& component) {
-    return !component.empty() && component.front() != '.' && component != "node_modules" &&
-           component != "venv" && component != "site-packages" && component != "__pycache__" &&
-           component.find('\\') == std::string::npos && component.find('\0') == std::string::npos;
-}
-
-// Each path component is resolved relative to an already-open directory.
-// Symlinks cannot redirect reads outside the workspace, including during rename.
 class PosixWebWorkspace final : public RunExecutor {
-    std::string root_;
-    FileHandle directory_;
-    std::string identity_;
+    PosixWorkspaceFiles files_;
     std::string authority_ = random_token().substr(0, 32);
-
-    FileHandle open(const std::string& relative, bool directory) const {
-        FileHandle current(::openat(directory_.get(), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-        if (relative == "." && directory) return current;
-        const auto path = std::filesystem::path(relative);
-        if (path.is_absolute()) throw std::invalid_argument("Workspace paths must be relative");
-        for (auto part = path.begin(); part != path.end(); ++part) {
-            if (!visible_component(part->string())) throw std::invalid_argument("Workspace path is unavailable");
-            const auto directory_flag = directory || std::next(part) != path.end() ? O_DIRECTORY : 0;
-            current = FileHandle(::openat(current.get(), part->c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | directory_flag));
-        }
-        return current;
-    }
 public:
-    explicit PosixWebWorkspace(const std::string& root)
-        : root_(std::filesystem::canonical(root).string()),
-          directory_(::open(root_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)) {
-        struct stat status{};
-        if (::fstat(directory_.get(), &status) != 0) throw std::runtime_error("Cannot identify the workspace");
-        identity_ = "posix-local-file-v1:" + std::to_string(status.st_dev) + ":" + std::to_string(status.st_ino);
-    }
+    explicit PosixWebWorkspace(const std::string& root) : files_(root) {}
     Run submit(std::string, std::string, std::string) override { throw RunUnavailable("No agent provider is configured"); }
     void cancel(const std::string&) override { throw RunUnavailable("No agent provider is configured"); }
     bool healthy() const override { return true; }
     bool available() const override { return false; }
-    ExecutionWorkspaceMetadata execution_workspace() const override { return {true, root_, identity_, authority_}; }
+    ExecutionWorkspaceMetadata execution_workspace() const override {
+        return {true, files_.root_path(), files_.identity(), authority_};
+    }
     bool supports_workspace_browsing() const override { return true; }
-    WorkspaceListing browse_workspace_files(const std::string& path) const override {
-        auto handle = open(path, true);
-        const int descriptor = ::dup(handle.get());
-        if (descriptor < 0) throw RunUnavailable("Cannot inspect the workspace directory");
-        auto* stream = ::fdopendir(descriptor);
-        if (!stream) { ::close(descriptor); throw RunUnavailable("Cannot inspect the workspace directory"); }
-        const std::unique_ptr<DIR, int(*)(DIR*)> directory(stream, ::closedir);
-        WorkspaceListing result;
-        for (;;) {
-            errno = 0;
-            const auto* entry = ::readdir(directory.get());
-            if (!entry) {
-                if (errno) throw RunUnavailable("Cannot enumerate the workspace directory");
-                break;
-            }
-            const std::string name = entry->d_name;
-            if (!visible_component(name)) continue;
-            struct stat status{};
-            if (::fstatat(handle.get(), name.c_str(), &status, AT_SYMLINK_NOFOLLOW) != 0) continue;
-            if (!S_ISDIR(status.st_mode) && !S_ISREG(status.st_mode)) continue;
-            if (result.entries.size() == 1000) { result.truncated = true; break; }
-            result.entries.push_back({name, S_ISDIR(status.st_mode) ? "directory" : "file"});
-        }
-        std::ranges::sort(result.entries, {}, &WorkspaceEntry::name);
-        return result;
-    }
-    WorkspaceFile browse_workspace_file(const std::string& path) const override {
-        const auto handle = open(path, false);
-        struct stat status{};
-        if (::fstat(handle.get(), &status) != 0 || !S_ISREG(status.st_mode))
-            throw RunUnavailable("Workspace preview requires a regular file");
-        std::string content;
-        std::array<char, 4096> buffer{};
-        for (;;) {
-            const auto size = ::read(handle.get(), buffer.data(), buffer.size());
-            if (size < 0 && errno == EINTR) continue;
-            if (size < 0) throw RunUnavailable("Cannot read the workspace file");
-            if (size == 0) break;
-            if (content.size() + static_cast<std::size_t>(size) > 256 * 1024 ||
-                std::string_view(buffer.data(), static_cast<std::size_t>(size)).find('\0') != std::string_view::npos)
-                throw RunUnavailable("Workspace preview is limited to text files up to 256 KiB");
-            content.append(buffer.data(), static_cast<std::size_t>(size));
-        }
-        return {path, std::move(content)};
-    }
+    WorkspaceListing browse_workspace_files(const std::string& path) const override { return files_.browse_files(path); }
+    WorkspaceFile browse_workspace_file(const std::string& path) const override { return files_.browse_file(path); }
 };
 
 void reply(httplib::Response& response, int status, const Json& body) {
