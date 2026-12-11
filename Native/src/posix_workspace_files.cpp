@@ -1,4 +1,5 @@
 #include "posix_workspace_files.hpp"
+#include "approved_workspace_edit.hpp"
 #include "agentflow/context_records.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
@@ -214,6 +215,14 @@ WorkspaceEditPlan PosixWorkspaceFiles::plan_replacement(const std::string& path,
     after.append(before.content, previous, std::string::npos);
     auto hash = context_digest(after);
     return {std::move(before), std::move(after), std::move(hash), count, file_identity(attributes(parent))};
+}
+
+WorkspaceSnapshot PosixWorkspaceFiles::execute_edit(PersistenceService& store, const std::string& operation_id,
+    const std::string& run_id, const WorkspaceEditPlan& plan, std::int64_t expires_unix_ms,
+    std::stop_token cancel, InstructionPrecondition guidance) const {
+    return execute_approved_workspace_edit(store, operation_id, run_id, identity(), identity(), identity(), 1,
+        plan, expires_unix_ms, cancel, std::move(guidance),
+        [this](const WorkspaceEditPlan& approved, std::stop_token token) { return apply_plan(approved, token); });
 }
 
 WorkspaceSnapshot PosixWorkspaceFiles::apply_plan(const WorkspaceEditPlan& plan, std::stop_token cancel) const {

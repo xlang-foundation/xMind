@@ -1,8 +1,10 @@
 #pragma once
 #include "agentflow/workspace_tools.hpp"
+#include "agentflow/instruction_precondition.hpp"
 #include <memory>
 
 namespace agentflow {
+class PersistenceService;
 // POSIX file effects shared by the workspace browser and native tool owners.
 // apply_plan requires the caller's durable edit claim, like WorkspaceTools.
 class PosixWorkspaceFiles {
@@ -16,8 +18,11 @@ public:
     WorkspaceSnapshot snapshot_file(const std::string& path, std::stop_token cancel = {}) const;
     WorkspaceEditPlan plan_replacement(const std::string& path, const std::string& old_text,
         const std::string& new_text, std::size_t expected = 1, std::stop_token cancel = {}) const;
-    WorkspaceSnapshot apply_plan(const WorkspaceEditPlan& plan, std::stop_token cancel = {}) const;
+    WorkspaceSnapshot execute_edit(PersistenceService& store, const std::string& operation_id,
+        const std::string& run_id, const WorkspaceEditPlan& plan, std::int64_t expires_unix_ms,
+        std::stop_token cancel = {}, InstructionPrecondition guidance = {}) const;
 private:
+    WorkspaceSnapshot apply_plan(const WorkspaceEditPlan& plan, std::stop_token cancel) const;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
