@@ -15,9 +15,9 @@
 #include <string_view>
 #include <vector>
 #include <set>
+#if defined(_WIN32)
 #include "xlang3/cpp/runtime.h"
 #include "python_host.hpp"
-#if defined(_WIN32)
 #define NOMINMAX
 #include <windows.h>
 #endif
@@ -116,7 +116,9 @@ int dispatch(int argc,char** argv){
     if(argc==2&&(std::string_view(argv[1])=="--help"||std::string_view(argv[1])=="help")){help();return 0;}
     if(argc>1){
         const std::string_view mode=argv[1];
+#if defined(_WIN32)
         if(mode=="client-auth")return agentflow::run_client_auth(argc-1,argv+1);
+#endif
         int (*entry)(int,char**)=nullptr;
         if(mode=="serve")entry=run_server;
         else if(mode=="schema-worker")entry=run_schema_worker;
@@ -164,6 +166,7 @@ int dispatch(int argc,char** argv){
         if(named_port||first+1!=argc)throw std::invalid_argument("profile-info requires a managed local profile and no command arguments");
         const auto connected=profile();std::cout<<nlohmann::json{{"origin","http://127.0.0.1:"+std::to_string(connected.port)},{"workspace",connected.workspace},{"profile_directory",connected.directory},{"process_id",connected.process_id},{"started",connected.started},{"workspace_edits",connected.approved_edits?"approved":"read_only"},{"agent_execution",connected.agent_execution}}.dump()<<'\n';return 0;
     }
+#if defined(_WIN32)
     if(first<argc&&std::string_view(argv[first])=="workspaces"){
         if(named_port||first+1!=argc)throw std::invalid_argument("workspaces requires local profile storage and no command arguments");
         auto workspaces=nlohmann::json::array();
@@ -171,6 +174,7 @@ int dispatch(int argc,char** argv){
             workspaces.push_back({{"workspace_id",value.workspace_id},{"root",value.root},{"name",value.name}});
         std::cout<<nlohmann::json{{"workspaces",std::move(workspaces)}}.dump()<<'\n';return 0;
     }
+#endif
     if(first<argc&&std::string_view(argv[first])=="workspace"){
         if(named_port)throw std::invalid_argument("Workspace registry commands require a managed local profile");
         if(first+1>=argc)throw std::invalid_argument("workspace requires init, info, or add-folder");

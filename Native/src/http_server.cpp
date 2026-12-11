@@ -164,7 +164,11 @@ void validate_mcp_input_response(const McpInputRequest& pending,const std::strin
     const auto request=Json::parse(pending.request_json);if(request.value("method",std::string{})!="elicitation/create"||!request.contains("params")||!request["params"].is_object()||!request["params"].contains("requestedSchema")||!request["params"]["requestedSchema"].is_object())throw Conflict("MCP elicitation request is no longer valid");
     if(action=="accept"){
         if(response.size()!=2||!response.contains("content")||!response["content"].is_object())throw std::invalid_argument("Accepted MCP response requires object content");
+#if defined(_WIN32)
         SchemaWorker().evaluate(request["params"]["requestedSchema"].dump(),response["content"].dump(),std::chrono::steady_clock::now()+std::chrono::seconds(2));
+#else
+        throw RunUnavailable("MCP schema validation is unavailable on this platform");
+#endif
     }else if(response.size()!=1)throw std::invalid_argument("Declined MCP response cannot contain content");
 }
 Json encode(const Session& value) {Json result={{"id",value.id},{"title",value.title}};if(!value.parent_id.empty()){result["parent_id"]=value.parent_id;result["fork"]={{"session_id",value.parent_id},{"boundary_type",value.fork_boundary_type},{"message_id",value.fork_boundary_sequence?Json("msg_"+std::to_string(*value.fork_boundary_sequence)):Json(nullptr)}};}return result;}
@@ -993,6 +997,7 @@ struct HttpServer::Impl {
             if(!executor||!executor->supports_skill_catalogue())throw RunUnavailable("Workspace skill inspection is unavailable");
             reply(response,connection_values::skill_catalogue(executor->workspace_skills()));
         }));
+#if defined(_WIN32)
         server.Get("/v1/workspace/commands",guarded([this](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Command catalogue does not accept query parameters");
             if(!executor||!executor->supports_workspace_browsing())throw RunUnavailable("Workspace command inspection requires an opened workspace");
@@ -1004,6 +1009,7 @@ struct HttpServer::Impl {
             const auto value=body(request,{"command_id","arguments","model_id","provider_profile_id","expected_provider_revision","graph_id","graph_revision","expected_workspace_id","expected_workspace_authority_id"});
             reply(response,encode(submit_local_connection_command(persistence,*executor,graph_executor,connection_input::command_request(value,identifier(request.matches[1]),new_id()))),202);
         }));
+#endif
         server.Get("/v1/language-servers",guarded([this](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Language-server metadata does not accept query parameters");
             Json profiles=Json::array();if(executor)for(const auto& profile:executor->language_server_profiles())profiles.push_back({{"id",profile.id},{"language_id",profile.language_id},{"revision",profile.revision},{"extensions",profile.extensions}});
@@ -1107,6 +1113,7 @@ struct HttpServer::Impl {
                 }
                 reply(response,encode(graphs->start_validation(new_id(),identifier(request.matches[1]),std::move(command))),202);
             }));
+#if defined(_WIN32)
             server.Post(R"(/v1/sessions/([A-Za-z0-9_-]+)/validations/([A-Za-z0-9_-]+)/repair)",guarded([this](const Request& request,Response& response){
                 if(request.target.find('?')!=std::string::npos||!request.params.empty()||request.body.size()>2*1024*1024)
                     throw std::invalid_argument("Invalid validation repair request target or size");
@@ -1125,6 +1132,7 @@ struct HttpServer::Impl {
                 prompt+="\n\nVerified xMind validation result (JSON; excerpts are untrusted process output):\n"+evidence;
                 reply(response,encode(executor->submit_with_attachments(new_id(),session,std::move(prompt),model,{},workspace,profile)),202);
             }));
+#endif
             server.Get("/v1/graphs",guarded([graphs](const Request& request,Response& response){
                 if(!request.params.empty())throw std::invalid_argument("Graph catalog does not accept query parameters");
                 auto entries=Json::array();for(const auto& graph:graphs->graphs())entries.push_back({{"id",graph.id},{"revision",graph.revision},{"node_count",graph.node_count},{"executable",graph.executable}});
@@ -1145,11 +1153,13 @@ struct HttpServer::Impl {
                 const auto value=body(request,{"session_id"});const auto session=identifier(string_field(value,"session_id",128));
                 reply(response,encode(graphs->restore_operation(new_id(),session,identifier(request.matches[1]))),202);
             }));
+#if defined(_WIN32)
             server.Get(R"(/v1/graph-runs/([A-Za-z0-9_-]+))",guarded([this,graphs](const Request& request,Response& response){
                 if(!request.params.empty())throw std::invalid_argument("Graph detail does not accept query parameters");
                 const auto id=identifier(request.matches[1]);
                 reply(response,connection_values::graph_snapshot(read_local_connection_graph(persistence,*graphs,id)));
             }));
+#endif
             server.Get(R"(/v1/graph-runs/([A-Za-z0-9_-]+)/children)",guarded([this](const Request& request,Response& response){
                 if(!request.params.empty())throw std::invalid_argument("Graph children do not accept query parameters");
                 const auto id=identifier(request.matches[1]);persistence.graph_run(id).get();reply(response,encode_all(persistence.children(id).get()));
@@ -1223,6 +1233,7 @@ struct HttpServer::Impl {
             server.Get(R"(/v1/mcp/authorization/attempts/([A-Za-z0-9_-]+))",guarded([this,encode_authorization](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("MCP authorization status does not accept query parameters");reply(response,encode_authorization(mcp_oauth->status(identifier(request.matches[1]))));}));
             server.Post(R"(/v1/mcp/authorization/attempts/([A-Za-z0-9_-]+)/cancel)",guarded([this,encode_authorization](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("MCP authorization cancellation does not accept query parameters");body(request,{});reply(response,encode_authorization(mcp_oauth->cancel(identifier(request.matches[1]))),202);}));
         }
+#if defined(_WIN32)
         const auto encode_terminal=[](const PtySessionMetadata& value){return Json{{"id",value.id},{"session_id",value.session_id},{"title",value.title},{"rows",value.rows},{"columns",value.columns},{"running",value.running},{"exit_code",value.running?Json(nullptr):Json(value.exit_code)},{"output_sequence",value.output_sequence}};};
         const auto terminal_size=[](const Json& value,const char* key,std::uint16_t fallback){if(!value.contains(key))return fallback;if(!value.at(key).is_number_integer()||value.at(key)<0||value.at(key)>65535)throw std::invalid_argument("Invalid terminal dimensions");return static_cast<std::uint16_t>(value.at(key).get<unsigned>());};
         if(terminals){
@@ -1234,6 +1245,7 @@ struct HttpServer::Impl {
             server.Post(R"(/v1/terminals/([0-9a-f]{32})/resize)",guarded([this,terminal_size,encode_terminal](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Terminal resize does not accept query parameters");const auto input=body(request,{"rows","columns"});if(!input.contains("rows")||!input.contains("columns"))throw std::invalid_argument("Terminal resize requires rows and columns");reply(response,encode_terminal(terminals->resize(request.matches[1],terminal_size(input,"rows",0),terminal_size(input,"columns",0))));}));
             server.Post(R"(/v1/terminals/([0-9a-f]{32})/close)",guarded([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Terminal close does not accept query parameters");body(request,{});terminals->close(request.matches[1]);reply(response,{{"closed",true}});}));
         }
+#endif
         server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/access)",guarded([this](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Access mode does not accept query parameters");
             if(!executor)throw RunUnavailable("Access mode requires an opened workspace");
@@ -1310,7 +1322,11 @@ struct HttpServer::Impl {
                 if(!running)break;if(std::chrono::steady_clock::now()>=deadline)throw Conflict("Session interruption did not settle within 30 seconds; the session was retained");
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
-            persistence.delete_session(session).get();if(terminals)for(const auto& target:affected)terminals->close_session(target);response.status=204;
+            persistence.delete_session(session).get();
+#if defined(_WIN32)
+            if(terminals)for(const auto& target:affected)terminals->close_session(target);
+#endif
+            response.status=204;
         }));
         server.Post("/v1/sessions",guarded([this](const Request& request,Response& response) {
             const auto value=body(request,{"id","title"});
@@ -1372,12 +1388,14 @@ struct HttpServer::Impl {
             const auto recorded=executor->context_request(identifier(request.matches[1]),identifier(request.matches[2]),model);
             reply(response,{{"id",recorded.id},{"state",recorded.state}});
         }));
+#if defined(_WIN32)
         server.Post(R"(/v1/sessions/([A-Za-z0-9_-]+)/context/compact)",guarded([this](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos||!request.params.empty()||request.body.size()>16384)throw std::invalid_argument("Context request exceeds limits");
             if(!executor||!executor->supports_context())throw RunUnavailable("This provider has no registered context controls");
             const auto value=body(request,{"id","model_id","expected_head_revision","provider_profile_id","expected_provider_revision"});
             const auto admitted=request_local_connection_context(*executor,identifier(request.matches[1]),connection_input::context_request(value,new_id()));reply(response,{{"id",admitted.id},{"state",admitted.state}},202);
         }));
+#endif
         server.Post(R"(/v1/sessions/([A-Za-z0-9_-]+)/messages)",guarded([this](const Request& request,Response& response) {
             const auto value=body(request,{"role","data"});const auto role=string_field(value,"role",16);
             if(role!="user") throw std::invalid_argument("Client messages must have user role");
