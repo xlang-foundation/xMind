@@ -255,6 +255,7 @@ class PosixAgent final : public RunExecutor {
             auto input_limit = captured.provider.max_input_tokens();
             bool recovered_input_limit = false;
             std::optional<SourceObservation> requested_page;
+            std::optional<SourceObservation> declaration_page;
             for (int turn = 0; turn < max_calls; ++turn) {
                 if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
                 const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
@@ -281,13 +282,34 @@ class PosixAgent final : public RunExecutor {
                             throw ToolFileError("Requested source unavailable");
                         }
                         requested_page.emplace(SourceObservation{read,page.dump()});
-                    } else if(auto search=requested_search(latest.content)){
-                        const ModelToolCall call{operation_id(),"search_files",
-                            Json{{"path",search->path},{"query",search->query}}.dump()};
-                        const auto result=tool(call,id,deadline,cancel);
-                        requested_page.emplace(SourceObservation{call,result.dump()});
+                    } else {
+                        auto search=requested_search(latest.content);
+                        const bool definition=!search;
+                        if(definition)search=definition_followup(request);
+                        if(search){
+                            const ModelToolCall call{operation_id(),"search_files",
+                                Json{{"path",search->path},{"query",search->query}}.dump()};
+                            const auto result=tool(call,id,deadline,cancel);
+                            requested_page.emplace(SourceObservation{call,result.dump()});
+                            if(definition && result.contains("matches") && !result.value("truncated",true)){
+                                const Json* candidate=nullptr;
+                                for(const auto& hit:result.at("matches")){
+                                    if(hit.value("text_truncated",true) ||
+                                       !declaration_hint(hit.at("text").get_ref<const std::string&>(),search->query))continue;
+                                    if(candidate){candidate=nullptr;break;}
+                                    candidate=&hit;
+                                }
+                                if(candidate){
+                                    const ModelToolCall read{operation_id(),"read_file",
+                                        Json{{"path",candidate->at("path")},{"offset",candidate->at("line")},{"limit",6}}.dump()};
+                                    declaration_page.emplace(SourceObservation{read,tool(read,id,deadline,cancel).dump()});
+                                }
+                            }
+                        }
                     }
                 }
+                // Each projection inserts immediately after the user message.
+                if(declaration_page)declaration_page->project(request);
                 if(requested_page)requested_page->project(request);
                 SmallChatHistoryScope scope{workspace_.workspace_id,1,workspace_.workspace_id};
                 scope.recovering_provider_input_limit = recovered_input_limit;

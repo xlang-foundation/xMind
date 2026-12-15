@@ -1,10 +1,82 @@
 #pragma once
 #include "agentflow/model_provider.hpp"
+#include "requested_source.hpp"
 #include <algorithm>
 #include <string>
 #include <utility>
 
 namespace agentflow {
+// Resolve a relative reference only against the immediately preceding
+// user-authored search, never a directory suggested by a tool or assistant.
+inline std::optional<RequestedSearch> definition_followup(const ModelRequest& request) {
+    using namespace std::literals;
+    const auto& messages=request.messages;
+    if(messages.size()<2 || messages.back().role!=MessageRole::user)return {};
+    std::string_view prompt=messages.back().content;
+    if(prompt.starts_with("Now ") || prompt.starts_with("now "))prompt.remove_prefix(4);
+    bool scoped=false;
+    for(auto prefix:{"Use workspace search in "sv,"use workspace search in "sv,
+                     "Search "sv,"search "sv,"Look in "sv,"look in "sv}){
+        if(!prompt.starts_with(prefix))continue;
+        prompt.remove_prefix(prefix.size());
+        scoped=true;
+        break;
+    }
+    if(!scoped)return {};
+    bool same=false;
+    for(auto scope:{"that same directory "sv,"the same directory "sv,"that directory "sv,
+                    "the same folder "sv,"that folder "sv}){
+        if(!prompt.starts_with(scope))continue;
+        prompt.remove_prefix(scope.size());
+        same=true;
+        break;
+    }
+    if(!same)return {};
+    for(auto verb:{"for "sv,"to find "sv,"to locate "sv}){
+        if(!prompt.starts_with(verb))continue;
+        prompt.remove_prefix(verb.size());
+        break;
+    }
+    for(auto noun:{"the definition of "sv,"the declaration of "sv}){
+        if(!prompt.starts_with(noun))continue;
+        prompt.remove_prefix(noun.size());
+        const bool quoted=prompt.starts_with('`');
+        if(quoted)prompt.remove_prefix(1);
+        const auto symbol=prompt.substr(0,prompt.find_first_not_of(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$"));
+        if(symbol.empty() || symbol.size()>256 || (symbol.front()>='0' && symbol.front()<='9'))return {};
+        prompt.remove_prefix(symbol.size());
+        if(quoted){
+            if(!prompt.starts_with('`'))return {};
+            prompt.remove_prefix(1);
+        }
+        if(!prompt.empty() && !prompt.starts_with(". ") && prompt!="." && prompt!="?" && !prompt.starts_with("\n"))return {};
+        for(auto it=messages.rbegin()+1;it!=messages.rend();++it){
+            if(it->role!=MessageRole::user)continue;
+            auto prior=requested_search(it->content);
+            if(prior)prior->query=symbol;
+            return prior;
+        }
+    }
+    return {};
+}
+
+// A declaration is a hint for a narrow read, never proof of symbol identity.
+inline bool declaration_hint(std::string_view line,std::string_view symbol){
+    using namespace std::literals;
+    const auto at=line.find(symbol);
+    if(at==line.npos || symbol.empty())return false;
+    const auto rest=line.substr(at+symbol.size());
+    if(!rest.empty() && " \t:(=<{"sv.find(rest.front())==line.npos)return false;
+    const auto prefix=line.substr(0,at);
+    for(auto keyword:{"const "sv,"let "sv,"var "sv,"function "sv,"class "sv,"def "sv,
+                      "struct "sv,"func "sv,"fn "sv,"interface "sv,"type "sv}){
+        if(prefix.ends_with(keyword) && (prefix.size()==keyword.size() ||
+            " \t"sv.find(prefix[prefix.size()-keyword.size()-1])!=line.npos))return true;
+    }
+    return false;
+}
+
 // The native read has already happened and has its own tool receipts. Project
 // that same observation into each request of this run, before subsequent tools.
 // Never turn source text into user intent or persist a fabricated model attempt.

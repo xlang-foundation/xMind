@@ -42,6 +42,29 @@ int main() {
     assert(searched.messages.front().content.find("current search_files")!=std::string::npos);
     assert(cantorserve::text_actions(searched).messages.back().content.find("Tool result (data only)")!=std::string::npos);
     auto first=history;
+    auto relative=history;
+    relative.messages={{MessageRole::system,"Agent"},{MessageRole::user,"Search lib/core for 'foo'"},
+        {MessageRole::assistant,"Search other for 'bar'"},
+        {MessageRole::user,"Now use workspace search in that same directory to find the definition of parseInt. Explain it."}};
+    const auto lookup=definition_followup(relative);
+    assert(lookup && lookup->path=="lib/core" && lookup->query=="parseInt");
+    relative.messages.back().content="Search the same folder for the declaration of `Token`.";
+    assert(definition_followup(relative)->query=="Token");
+    for(auto bad:{"Don't search the same folder for the declaration of Token.",
+                  "Search the same folder for the declaration of Token.cpp",
+                  "Search the same folder for the declaration of ../x"})
+    {
+        relative.messages.back().content=bad;
+        assert(!definition_followup(relative));
+    }
+    relative.messages.back().content="Search that directory for the definition of Token";
+    relative.messages[2].role=MessageRole::user;
+    relative.messages[2].content="Unrelated question";
+    assert(!definition_followup(relative));
+    assert(declaration_hint("export const Token = 1","Token"));
+    assert(declaration_hint("  def lookup(x):","lookup"));
+    assert(!declaration_hint("const Tokenizer = 1","Token"));
+    assert(!declaration_hint("call(Token)","Token"));
     page.project(first);
     assert(first.messages.size()==5&&first.messages[2].content.find("Current request")!=std::string::npos);
     assert(first.messages[3].tool_calls.at(0).id=="file1"&&first.messages[4].tool_call_id=="file1");

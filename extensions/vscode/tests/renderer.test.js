@@ -1004,6 +1004,24 @@ test('history paging control requests an older page and updates after transcript
   scroll.scrollTop=50;r.send({type:'transcript',history:[1,2,3,4].map(seq=>({id:`msg_${seq}`,role:'user',data:{content:`Message ${seq}`}})),historyHasMore:false,preserveOlder:true,preserveLive:true});assert.equal(button.hidden,true);assert.equal(button.disabled,false);assert.equal(scroll.scrollTop,250,'The same visible transcript item stays at the same viewport position');assert.deepEqual([...doc.querySelectorAll('#history .message-body')].map(item=>item.textContent.trim()),['Message 1','Message 2','Message 3','Message 4']);
  }finally{r.dom.window.close();}
 });
+test('streaming and restored Markdown preserve generic types and inert HTML source',()=>{
+  const r=renderer({batchFrames:true}),doc=r.dom.window.document;
+  try{
+    const source='const identity = <T extends unknown>(x: T): T => x';
+    const content='**Example** '+source+' and Array<Item> <img src=x onerror=bad()>';
+    for(const text of [content.slice(0,30),content.slice(30)])r.send({type:'event',event:{kind:'model.text',data:{text}}});
+    r.paint();
+    function check(selector){
+      const body=doc.querySelector(selector+' .message-body');
+      assert.equal(body.querySelector('strong').textContent,'Example');
+      assert.ok(body.textContent.includes(source+' and Array<Item> <img src=x onerror=bad()>'));
+      assert.equal(body.querySelector('img,t,item'),null);
+    }
+    check('#live');
+    r.send({type:'history',history:[{role:'assistant',data:{content}}]});
+    check('#history');
+  }finally{r.dom.window.close();}
+});
 test('unknown historical usage stays unavailable and malicious Markdown is sanitized',()=>{
   const r=renderer();r.send({type:'history',history:[{role:'assistant',data:{content:'<script>fixtureAttack()</script><img src="https://fixture.invalid" onerror="fixtureAttack()"><iframe src="https://fixture.invalid"></iframe>[fixture](javascript:fixtureAttack())'}}]});
   const card=r.dom.window.document.querySelector('.message');assert.equal(card.querySelectorAll('script,iframe,[onerror]').length,0);assert.equal(card.querySelectorAll('a[href^="javascript:"]').length,0);

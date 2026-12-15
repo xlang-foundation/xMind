@@ -2,7 +2,7 @@
 
 ## Workspace search on macOS — 2026-12-15
 
-[Edge and CLI search checks](evidence/20261215-native-source-search.md) verified an explicit Vue source search against independent results. A conversational follow-up returned two empty responses before any tool ran.
+[Edge and CLI search checks](evidence/20261215-native-source-search.md) verified both a Vue search and a scoped definition follow-up after earlier empty replies. The first turn still needed a retry. Reloading the saved response verified the renderer preserves TypeScript generics.
 
 ## Application failure diagnostics on macOS — 2026-12-15
 

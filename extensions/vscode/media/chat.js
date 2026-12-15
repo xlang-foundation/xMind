@@ -223,7 +223,11 @@ byId('skills-refresh').onclick=()=>{skillPending=true;skillControls();api.postMe
 byId('skills-clear').onclick=()=>{if(!skillSnapshot?.selection?.editable||sessionBusy||activeRun||skillPending)return;skillPending=true;skillControls();const state=skillSnapshot.selection;api.postMessage({type:'skills-change',session:state.session_id,revision:state.revision,ids:[]});};
 function markdown(el,text){
   try{
-    el.innerHTML=DOMPurify.sanitize(marked.parse(text||'',{gfm:true,breaks:false}),{FORBID_TAGS:['style','iframe','form','input','button'],FORBID_ATTR:['style'],ALLOW_DATA_ATTR:false});
+    // Marked treats generic parameters such as <T extends unknown> as HTML.
+    // Show raw tags as source and still sanitize all generated Markdown.
+    const renderer=new marked.Renderer();
+    renderer.html=({text})=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+    el.innerHTML=DOMPurify.sanitize(marked.parse(text||'',{gfm:true,breaks:false,renderer}),{FORBID_TAGS:['style','iframe','form','input','button'],FORBID_ATTR:['style'],ALLOW_DATA_ATTR:false});
   }catch{
     // Missing webview resources or a parser failure must never hide a turn.
     el.textContent=text||'';

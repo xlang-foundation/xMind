@@ -19,6 +19,17 @@ the same tool, limits and activity records as model-selected searches.
 The result accompanies later model requests within the turn, including
 retries, so retrying an empty answer need not repeat the search.
 
+Immediately after such a search, a request like “Search the same folder
+for the definition of `parseInput`.” can reuse its directory. The agent takes
+the new identifier from the current message and resolves the directory
+only from the preceding user message. An unrelated intervening request,
+including a server command, breaks the reference. The agent searches again.
+For a single recognizable declaration in a non-truncated result, it reads
+up to six lines from that location. Both actions produce normal Activity
+receipts. This heuristic recognizes some common declaration keywords and
+ASCII identifiers. Overloads, skipped files and other languages can require
+further inspection. It does not resolve symbols like a language server.
+
 Search returns workspace-relative paths, bounded UTF-8 excerpts and coverage
 counts. The Activity row reports matching lines, scanned files, skipped entries
 and whether results are partial. Tool activity receipts omit the query and

@@ -60,3 +60,28 @@ The Vue fingerprint was `e9eec70172f286b83c2604a04818bd0f26138dd74bcb59193c3ab9a
  git diff
  shasum -a 256 .gitignore) | shasum -a 256
 ```
+
+## Repeating both turns after adding scoped definition lookup
+
+Repeat the same native build and CTest commands. Both tests passed three times on the ARM64 Mac, including negative checks for unrelated messages, path syntax and identifier prefixes. Clang also accepted the staged agent in syntax-only mode with the local headers. The runtime still included existing working tree changes.
+
+| Input or binary | SHA-256 |
+| --- | --- |
+| source-search-build4 inputs | 3182428550b46a486e254736692b8fbb5cbe111db19a45eeba5f5a8615b84e5e |
+| source-search-test4 inputs and binaries | 09597cc2e6fe1be53276191d80f5643508a9b44c6dcbee276fa8908ed1481412 |
+| xmind | a44f5b44b9396a0dcfead47fa80c48b1cea13dff751623786b4996c37bd6e109 |
+
+Edge stopped the local site in 240684122bef49cd9d2f82f67cedffae. All 18 sessions were idle during the update. Approved restart 767ffa5f44a84fbba323dae9fb006557 restored the page and the 1,593 records. The served stars.json matched the file on disk.
+
+Send both prompts above in order without an intervening command. In a separate process follow each run via `xmind watch RUN_ID --after 0 --jsonl --stop-on-input --diagnostics` against the same authenticated backend.
+
+- dfca16f353be4842af473984a43932d8 searched once at 29655–29656. After the empty response at 29663, the retry reused the search. Edge showed the same six correct line numbers. Both requests together used 10,061 input, 183 output and 0 cached tokens in 165.1 seconds. CLI watch exited 0 at 29723.
+- 2429975165194472ad63857091941fdc searched at 29726–29727 and read reactive.ts at 29728–29729. The expanded Activity section showed 15 matches in 13 files in 8 ms and the file read in 0 ms. A separate `rg -nF 'toReactive' packages/reactivity/src` found the same 15 lines. One request took 87.8 seconds with 4,949 input, 137 output and 0 cached tokens. CLI watch exited 0 at 29824. No commands or edits occurred during either source question. The benchmark fingerprint stayed unchanged.
+
+## Verifying rendered source
+
+The answer correctly identified reactive.ts line 434 and explained that primitives pass through unchanged. Edge initially omitted `<T extends unknown>` from the signature. Concatenating the model.text events showed the complete signature. The shared renderer now displays raw HTML as literal source and still sanitizes Markdown output.
+
+After installing the updated chat.js, repeat the UI command above. All 256 tests passed, including streaming and saved generic syntax, inert HTML and Markdown formatting. The source-search-ui2 inventory was `439abe6f5ae018e2efd2abbc45ef4076838df5fe7c9a27c44b2ae01a2f5e65c6`. The served chat.js SHA-256 was `2b201f25ef2c79299928f7c03602aaafec9b4d3f628662da3e2119554fb8d198`.
+
+Stop the managed site (73a701a09c714240a16187dca9492e6a), refresh the idle backend and reload Edge. The saved response showed `export const toReactive = <T extends unknown>(value: T): T =>` without a new inference. Approved restart c124b114baa8415eaade3515ce783e8a restored the site. Edge showed 1,593 records and stars.json matched disk. A live VS Code window, Linux and Windows remain unverified for this change. The observed retry and long response times remain reliability concerns.
