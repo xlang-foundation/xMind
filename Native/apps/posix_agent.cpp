@@ -5,6 +5,7 @@
 #include "posix_provider_setup.hpp"
 #include "posix_validation.hpp"
 #include "../src/posix_workspace_files.hpp"
+#include "agentflow/skill_context.hpp"
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/edit_executor.hpp"
 #include "agentflow/persistence_service.hpp"
@@ -695,6 +696,10 @@ public:
         return std::ranges::none_of(workers_,[](const Worker& worker){return worker.active.load();});
     }
     ExecutionWorkspaceMetadata execution_workspace() const override { return workspace_; }
+    bool supports_skill_catalogue() const override { return true; }
+    WorkspaceSkillCatalogue workspace_skills() const override {
+        return {execution_workspace(), SkillContext(files_).catalogue_json()};
+    }
     WorkspaceMembershipSnapshot workspace_membership_snapshot() const override {
         return {workspace_.workspace_id, 1, {{workspace_.workspace_id,workspace_.root}}};
     }

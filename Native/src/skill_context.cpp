@@ -1,4 +1,7 @@
 #include "agentflow/skill_context.hpp"
+#ifndef _WIN32
+#include "posix_workspace_files.hpp"
+#endif
 #include "agentflow/mcp_wire.hpp"
 #include "nlohmann/json.hpp"
 #include "yaml-cpp/parser.h"

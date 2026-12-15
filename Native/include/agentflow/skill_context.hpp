@@ -6,6 +6,12 @@
 #include <set>
 #include <utility>
 namespace agentflow {
+#ifdef _WIN32
+using SkillWorkspace=WorkspaceTools;
+#else
+class PosixWorkspaceFiles;
+using SkillWorkspace=const PosixWorkspaceFiles;
+#endif
 struct LocalSkill {
     std::string id;
     std::optional<std::string> description;
@@ -20,7 +26,7 @@ struct LocalSkill {
 // the already-authorized workspace's .agents/skills directory is discovered.
 class SkillContext {
 public:
-    explicit SkillContext(WorkspaceTools& workspace):workspace_(workspace){}
+    explicit SkillContext(SkillWorkspace& workspace):workspace_(workspace){}
     static std::vector<ModelToolDefinition> definitions();
     static LocalSkill parse(WorkspaceSnapshot source,const std::string& skill_id);
     std::string prepare(std::stop_token cancel={});
@@ -36,7 +42,7 @@ private:
     static std::pair<std::string,std::map<std::string,LocalSkill>> render(
         const std::map<std::string,LocalSkill>& catalogue,const std::set<std::string>& selected,const std::set<std::string>& manual={});
     std::map<std::string,LocalSkill> discover(std::stop_token cancel) const;
-    WorkspaceTools& workspace_;
+    SkillWorkspace& workspace_;
     std::set<std::string> requested_;
     std::set<std::string> manual_;
     std::map<std::string,LocalSkill> delivered_;

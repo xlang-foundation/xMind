@@ -167,6 +167,17 @@ test('session skill client posts only exact revision, ids and workspace authorit
  const result=await client.replaceSessionSkills('session',['manual'],skillState());assert.equal(result.revision,1);assert.deepEqual(JSON.parse(requests[0].options.body),{ids:['manual'],expected_revision:0,expected_workspace_id:skillWorkspace,expected_workspace_authority_id:skillAuthority});assert.equal(requests[0].options.method,'POST');assert.equal(requests[0].url,'http://127.0.0.1:8765/v1/sessions/session/skills');
  await assert.rejects(client.replaceSessionSkills('session',['manual','manual'],skillState()),/distinct/);await assert.rejects(client.replaceSessionSkills('session',[],skillState(['manual'],1,false)),/idle/);assert.equal(requests.length,1);assert.throws(()=>validateSessionSkills({...skillState(),manual_ids:['foreign']},'session'),/provenance/);
 });
+test('catalogue-only runtimes never request session skills or authorize attachment',async()=>{
+ const posted=[],scope={session:'session',generation:1,enabled:true,readOnly:true};
+ const posix={...skillCatalogue,workspace_id:"posix-local-file-v1:16777232:83812"};
+ const controller=new SkillViewController({skills:async()=>posix},m=>posted.push(m),()=>({...scope}));
+ await controller.read();
+ assert.equal(posted[0].readOnly,true);assert.equal(posted[0].selection,undefined);
+ assert.deepEqual(posted[0].catalogue,posix);
+ controller.client.skills=async()=>({...posix,workspace_id:"posix-local-file-v1:1:../2"});
+ await assert.rejects(controller.read(),/catalogue/);
+ await assert.rejects(controller.change({session:'session',ids:['manual'],revision:0}),/Refresh/);
+});
 test('skill controller publishes acknowledged manual attachment and removal without model prompts',async()=>{
  let state=skillState();const commands=[],posted=[];const client={skills:async()=>skillCatalogue,sessionSkills:async()=>state,replaceSessionSkills:async(session,ids,previous)=>{commands.push({session,ids,previous});state=skillState(ids,previous.revision+1);return state;}};
  const controller=new SkillViewController(client,m=>posted.push(m),()=>({session:'session',generation:1,enabled:true}));await controller.read();await controller.change({session:'session',revision:0,ids:['manual']});await controller.change({session:'session',revision:1,ids:[]});assert.deepEqual(commands.map(c=>c.ids),[['manual'],[]]);assert.equal(posted.at(-1).selection.revision,2);assert.deepEqual(posted.at(-1).selection.ids,[]);assert.ok(posted.every(m=>m.type==='skills'));

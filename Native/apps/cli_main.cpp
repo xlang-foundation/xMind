@@ -2314,7 +2314,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             Json features=Json::object();
             for(auto key:{"session_access_modes","agent_execution","agent_planning","agent_delegation",
                           "session_inbox_dispatch","session_model_selection","file_edit_proposals",
-                          "dev_servers","mcp_elicitation","context_controls","skill_controls"})
+                          "dev_servers","mcp_elicitation","context_controls","skill_controls","skill_catalogue"})
                 if(health.contains(key)&&health.at(key).is_boolean())features[key]=health.at(key);
             Json streams=Json::array();
             if(health.value("watch_jsonl",false)){
@@ -2378,7 +2378,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                         throw std::runtime_error("Invalid workspace catalogue");
                     return data.at(field);
                 };
-                const bool skills=health.value("skill_controls",false);
+                const bool skills=health.value("skill_catalogue",health.value("skill_controls",false));
                 Json ids=Json::array();
                 if(skills){
                     const auto guides=catalogue("/v1/workspace/skills","skills");

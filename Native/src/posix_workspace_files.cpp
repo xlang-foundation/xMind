@@ -139,6 +139,34 @@ struct PosixWorkspaceFiles::Impl {
         return current;
     }
 
+    // Hidden folders remain inaccessible to ordinary workspace tools.
+    std::optional<FileHandle> skill_path(const std::string& path, bool folder, std::stop_token cancel) const {
+        constexpr std::string_view prefix = ".agents/skills";
+        if (path.size() > 4096 || (path != prefix && !path.starts_with(".agents/skills/")))
+            throw ToolAccessDenied("Invalid workspace skill path");
+        auto current = open(".", O_RDONLY | O_DIRECTORY);
+        const std::filesystem::path relative(path);
+        for (auto part = relative.begin(); part != relative.end(); ++part) {
+            check_cancel(cancel);
+            if (part != relative.begin() && !visible_component(part->native()))
+                throw ToolAccessDenied("Invalid skill path component");
+            const bool directory = folder || std::next(part) != relative.end();
+            struct stat observed{};
+            if (::fstatat(current.get(), part->c_str(), &observed, AT_SYMLINK_NOFOLLOW) != 0) {
+                if (errno == ENOENT && folder && path == prefix) return std::nullopt;
+                throw ToolFileError("Cannot inspect the skill path");
+            }
+            if (observed.st_dev != device || (directory ? !S_ISDIR(observed.st_mode) :
+                !S_ISREG(observed.st_mode) || observed.st_nlink != 1))
+                throw ToolAccessDenied("Unsafe skill source");
+            current = FileHandle(::openat(current.get(), part->c_str(), O_RDONLY | O_CLOEXEC |
+                O_NOFOLLOW | O_NONBLOCK | (directory ? O_DIRECTORY : 0)));
+            if (file_identity(attributes(current)) != file_identity(observed))
+                throw ToolContentConflict("Skill path changed during discovery");
+        }
+        return current;
+    }
+
     WorkspaceSnapshot snapshot(const std::string& path, const FileHandle& file, std::stop_token cancel) const {
         const auto content = read_text(file, file_limit, cancel);
         const auto expected = file_identity(attributes(file));
@@ -154,7 +182,37 @@ const std::string& PosixWorkspaceFiles::identity() const { return impl_->id; }
 const std::string& PosixWorkspaceFiles::root_path() const { return impl_->root; }
 
 WorkspaceListing PosixWorkspaceFiles::browse_files(const std::string& path, std::stop_token cancel) const {
-    const auto handle = impl_->open(path, O_RDONLY | O_DIRECTORY);
+    return enumerate(path, cancel, false);
+}
+
+std::optional<std::string> PosixWorkspaceFiles::instruction_directory_identity(
+    const std::string& path, std::stop_token cancel) const {
+    const auto directory = impl_->skill_path(path, true, cancel);
+    if (!directory) return std::nullopt;
+    return file_identity(attributes(*directory));
+}
+
+std::optional<WorkspaceSnapshot> PosixWorkspaceFiles::instruction_file(
+    const std::string& path, std::stop_token cancel) const {
+    const auto file = impl_->skill_path(path, false, cancel);
+    const auto expected = attributes(*file);
+    const auto content = read_text(*file, 16384, cancel);
+    const auto verified = attributes(*impl_->skill_path(path, false, cancel));
+    if (file_identity(expected) != file_identity(verified) || !same_file_version(expected, verified))
+        throw ToolContentConflict("Skill source changed during observation");
+    return WorkspaceSnapshot{path, content, identity(), file_identity(expected), context_digest(content)};
+}
+
+WorkspaceListing PosixWorkspaceFiles::list_files(const std::string& path, std::stop_token cancel) const {
+    return enumerate(path, cancel, true);
+}
+
+WorkspaceListing PosixWorkspaceFiles::enumerate(const std::string& path, std::stop_token cancel, bool skills) const {
+    auto selected = skills ? impl_->skill_path(path, true, cancel) :
+        std::optional<FileHandle>(impl_->open(path, O_RDONLY | O_DIRECTORY));
+    if (!selected) throw ToolContentConflict("Skill directory disappeared during discovery");
+    const auto& handle = *selected;
+    const auto before = attributes(handle);
     const int descriptor = ::fcntl(handle.get(), F_DUPFD_CLOEXEC, 3);
     if (descriptor < 0) throw ToolFileError("Cannot inspect the workspace directory");
     auto* stream = ::fdopendir(descriptor);
@@ -173,11 +231,16 @@ WorkspaceListing PosixWorkspaceFiles::browse_files(const std::string& path, std:
         if (!visible_component(name)) continue;
         struct stat status{};
         if (::fstatat(handle.get(), name.c_str(), &status, AT_SYMLINK_NOFOLLOW) != 0 ||
-            status.st_dev != impl_->device) continue;
-        if (!S_ISDIR(status.st_mode) && !(S_ISREG(status.st_mode) && status.st_nlink == 1)) continue;
+            status.st_dev != impl_->device ||
+            (!S_ISDIR(status.st_mode) && !(S_ISREG(status.st_mode) && status.st_nlink == 1))) {
+            if (skills) throw ToolAccessDenied("Unsafe or unavailable skill entry");
+            continue;
+        }
         if (result.entries.size() == 1000) { result.truncated = true; break; }
         result.entries.push_back({name, S_ISDIR(status.st_mode) ? "directory" : "file"});
     }
+    if (skills && !same_file_version(before, attributes(handle)))
+        throw ToolContentConflict("Skill directory changed during discovery");
     std::ranges::sort(result.entries, {}, &WorkspaceEntry::name);
     return result;
 }

@@ -1,5 +1,6 @@
 #include "posix_web.hpp"
 #include "../src/posix_workspace_files.hpp"
+#include "agentflow/skill_context.hpp"
 #include "embedded_web.hpp"
 #include "agentflow/http_server.hpp"
 #include "agentflow/persistence_service.hpp"
@@ -50,6 +51,10 @@ public:
         return {files_.identity(), 1, {{files_.identity(), files_.root_path()}}};
     }
     bool supports_workspace_browsing() const override { return true; }
+    bool supports_skill_catalogue() const override { return true; }
+    WorkspaceSkillCatalogue workspace_skills() const override {
+        return {execution_workspace(), SkillContext(files_).catalogue_json()};
+    }
     WorkspaceListing browse_workspace_files(const std::string& path) const override { return files_.browse_files(path); }
     WorkspaceFile browse_workspace_file(const std::string& path) const override { return files_.browse_file(path); }
 };

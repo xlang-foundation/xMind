@@ -1619,6 +1619,19 @@ test('the composer changes before delayed history or session metadata arrives',(
  }finally{r.dom.window.close();}
 });
 
+test('read-only skill review hides attachments and keeps shortcuts local',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt');
+ try{
+  r.send({type:'skills',readOnly:true,catalogue:{skills:[{id:'manual',name:'Review',model_invocable:true}]}});
+  assert.equal(d.querySelector('#skill-list button').hidden,true);
+  assert.match(d.getElementById('skills-status').textContent,/cannot attach/);
+  p.focus();p.value='/skills manual';p.dispatchEvent(new w.Event('input'));
+  assert.match(d.getElementById('command-suggestions').textContent,/Read only/);
+  d.getElementById('send').click();assert.equal(p.value,'');
+  assert.ok(d.getElementById('skills-view').open);
+  assert.ok(!r.posted.some(m=>['send','skills-change'].includes(m.type)));
+ }finally{r.dom.window.close();}
+});
 test('skill shortcuts only inspect the current catalogue and never attach or send',()=>{
  const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),list=d.getElementById('command-suggestions');
  const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};

@@ -90,8 +90,8 @@ class BrowserController {
   }
   async readSkills(){
     if(this.disposed)return;const version=this.generation;
-    if(this.health?.skill_controls!==true){if(this.skillController)this.skillController.invalidate();return;}
-    this.skillController??=new SkillViewController(this.client,m=>{if(!this.disposed)this.post(m);},()=>({session:this.session,generation:this.generation,enabled:!this.disposed&&this.health?.skill_controls===true}));
+    if(this.health?.skill_controls!==true&&this.health?.skill_catalogue!==true){if(this.skillController)this.skillController.invalidate();return;}
+    this.skillController??=new SkillViewController(this.client,m=>{if(!this.disposed)this.post(m);},()=>({session:this.session,generation:this.generation,readOnly:this.health?.skill_controls!==true,enabled:!this.disposed&&(this.health?.skill_controls===true||this.health?.skill_catalogue===true)}));
     try{await this.skillController.read();}catch(error){if(this.current(version))this.post({type:'skills-error',text:error.message});}
   }
   async readAgentSelection(){
@@ -475,7 +475,7 @@ class BrowserController {
       catch(error){if(this.current(version))this.post({type:'permission-grants-error',text:error.message});}return;
     }
     if(message.type==='ready')return;
-    if(message.type==='skills-refresh'){if(!this.session){const session=await this.client.createSession('Workspace skills');if(this.current(version))await this.select(session.id);}await this.readSkills();return;}
+    if(message.type==='skills-refresh'){if(!this.session&&this.health?.skill_controls===true){const session=await this.client.createSession('Workspace skills');if(this.current(version))await this.select(session.id);}await this.readSkills();return;}
     if(message.type==='skills-change'){try{if(this.health?.skill_controls!==true||this.busy()||!this.skillController)throw new Error('Wait for the selected conversation to become idle.');await this.skillController.change(message);}catch(error){if(this.current(version))this.post({type:'skills-error',text:error.message});}return;}
     if(message.type==='agent-select'){try{if(this.health?.agent_selection!==true||this.busy()||!this.agentController)throw new Error('Wait for this conversation to become idle before changing its agent.');await this.agentController.change(message);}catch(error){if(this.current(version))this.post({type:'agent-selection-error',text:error.message});}return;}
     if(message.type==='saveProviderKey'){let key=message.key;delete message.key;try{await this.discover(key||undefined,message.profile,message.route);}finally{key=undefined;}return;}

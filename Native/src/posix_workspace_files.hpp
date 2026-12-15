@@ -27,6 +27,11 @@ public:
         const std::string& run_id, const WorkspaceEditPlan& plan, std::int64_t expires_unix_ms,
         std::stop_token cancel = {}, InstructionPrecondition guidance = {}) const;
 private:
+    friend class SkillContext;
+    std::optional<std::string> instruction_directory_identity(const std::string&, std::stop_token) const;
+    std::optional<WorkspaceSnapshot> instruction_file(const std::string&, std::stop_token) const;
+    WorkspaceListing list_files(const std::string&, std::stop_token) const;
+    WorkspaceListing enumerate(const std::string&, std::stop_token, bool skills) const;
     WorkspaceSnapshot apply_plan(const WorkspaceEditPlan& plan, std::stop_token cancel) const;
     struct Impl;
     std::unique_ptr<Impl> impl_;

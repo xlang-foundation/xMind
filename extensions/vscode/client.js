@@ -1173,7 +1173,7 @@ function validateSessionSkills(value,session){
   skillIds(value.ids);skillIds(value.manual_ids);if(value.manual_ids.some(id=>!value.ids.includes(id)))throw new Error('Invalid backend skill attachment provenance.');return value;
 }
 function validateSkillCatalogue(value){
-  if(!value||typeof value.workspace_id!=='string'||!/^windows-local-file-v1:[A-Za-z0-9:._-]{1,200}$/.test(value.workspace_id)||typeof value.authority_id!=='string'||!/^[a-f0-9]{32}$/.test(value.authority_id)||!Array.isArray(value.skills)||value.skills.length>64||new Set(value.skills.map(s=>s?.id)).size!==value.skills.length)throw new Error('Invalid backend skill catalogue.');
+  if(!value||typeof value.workspace_id!=='string'||!/^(?:windows-local-file-v1:[A-Za-z0-9:._-]{1,200}|posix-local-file-v1:[0-9]{1,20}:[0-9]{1,20})$/.test(value.workspace_id)||typeof value.authority_id!=='string'||!/^[a-f0-9]{32}$/.test(value.authority_id)||!Array.isArray(value.skills)||value.skills.length>64||new Set(value.skills.map(s=>s?.id)).size!==value.skills.length)throw new Error('Invalid backend skill catalogue.');
   for(const skill of value.skills){skillIds([skill?.id]);if(typeof skill.name!=='string'||new TextEncoder().encode(skill.name).length>1024||typeof skill.path!=='string'||!skill.path.startsWith('.agents/skills/')||typeof skill.model_invocable!=='boolean'||Object.keys(skill).some(key=>!['id','name','path','model_invocable','description','autoinvoke'].includes(key))||Object.hasOwn(skill,'description')&&typeof skill.description!=='string'||Object.hasOwn(skill,'autoinvoke')&&typeof skill.autoinvoke!=='boolean')throw new Error('Invalid backend skill catalogue entry.');}return value;
 }
 function agentIdentity(id){if(typeof id!=='string'||!id||id.length>64||!/^[A-Za-z0-9_.-]+$/.test(id))throw new Error('Invalid named agent identity.');return id;}
@@ -1223,16 +1223,16 @@ class AgentSelectionController {
 class SkillViewController {
   constructor(client,post,scope){this.client=client;this.post=post;this.scope=scope;this.serial=0;}
   invalidate(){this.serial++;this.record=undefined;this.post({type:'skills-clear'});}
-  current(scope,serial){const now=this.scope();return serial===this.serial&&now.enabled&&now.session===scope.session&&now.generation===scope.generation;}
+  current(scope,serial){const now=this.scope();return serial===this.serial&&now.enabled&&now.readOnly===scope.readOnly&&now.session===scope.session&&now.generation===scope.generation;}
   async read(){
     const scope=this.scope(),serial=++this.serial;if(!scope.enabled){this.record=undefined;this.post({type:'skills-clear'});return;}
-    this.record=undefined;const selection=scope.session?await this.client.sessionSkills(scope.session):undefined;if(!this.current(scope,serial))return;
+    this.record=undefined;const selection=scope.session&&!scope.readOnly?await this.client.sessionSkills(scope.session):undefined;if(!this.current(scope,serial))return;
     let catalogue,catalogueError;try{catalogue=validateSkillCatalogue(await this.client.skills());}catch(error){if(!selection||error.status!==409)throw error;catalogue={workspace_id:selection.workspace_id,authority_id:selection.authority_id,skills:[]};catalogueError=error.message;}if(!this.current(scope,serial))return;
     if(selection&&(selection.workspace_id!==catalogue.workspace_id||selection.authority_id!==catalogue.authority_id))throw new Error('Workspace changed while reading skills. Refresh before editing.');
-    this.record={scope,catalogue,selection,catalogueError};this.post({type:'skills',catalogue,selection,catalogueError});return this.record;
+    this.record={scope,catalogue,selection,catalogueError};this.post({type:'skills',catalogue,selection,catalogueError,...(scope.readOnly?{readOnly:true}:{})});return this.record;
   }
   async change(message){
-    const observed=this.record,scope=this.scope();if(!observed||!observed.selection||!scope.enabled||scope.session!==observed.scope.session||scope.generation!==observed.scope.generation||message.session!==scope.session||message.revision!==observed.selection.revision)throw new Error('Refresh the selected conversation skills before editing.');
+    const observed=this.record,scope=this.scope();if(scope.readOnly||!observed||!observed.selection||!scope.enabled||scope.session!==observed.scope.session||scope.generation!==observed.scope.generation||message.session!==scope.session||message.revision!==observed.selection.revision)throw new Error('Refresh the selected conversation skills before editing.');
     skillIds(message.ids);if(message.ids.some(id=>!observed.catalogue.skills.some(skill=>skill.id===id)))throw new Error('Choose skills from the current catalogue.');
     const serial=++this.serial;const selection=await this.client.replaceSessionSkills(scope.session,message.ids,observed.selection);if(!this.current(scope,serial))return;
     if(selection.workspace_id!==observed.catalogue.workspace_id||selection.authority_id!==observed.catalogue.authority_id||selection.revision!==observed.selection.revision+1||selection.ids.length!==message.ids.length||message.ids.some(id=>!selection.ids.includes(id))||selection.manual_ids.length!==message.ids.length||message.ids.some(id=>!selection.manual_ids.includes(id)))throw new Error('Backend skill acknowledgement changed scope or selection.');

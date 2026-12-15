@@ -118,8 +118,8 @@ async function activate(context) {
   };
   async function readSkills(){
     if(!panel||!client)return;const target=client,version=generation;
-    if(health?.skill_controls!==true){if(skillController)skillController.invalidate();return;}
-    if(!skillController||skillController.client!==target)skillController=new SkillViewController(target,post,()=>({session:sessionId,generation,enabled:!!panel&&client===target&&health?.skill_controls===true}));
+    if(health?.skill_controls!==true&&health?.skill_catalogue!==true){if(skillController)skillController.invalidate();return;}
+    if(!skillController||skillController.client!==target)skillController=new SkillViewController(target,post,()=>({session:sessionId,generation,readOnly:health?.skill_controls!==true,enabled:!!panel&&client===target&&(health?.skill_controls===true||health?.skill_catalogue===true)}));
     try{await skillController.read();}catch(error){if(client===target&&version===generation)post({type:'skills-error',text:error.message});}
   }
   async function readAgentSelection(){
@@ -775,7 +775,7 @@ async function activate(context) {
             post({type:'permission-grants',snapshot:{...snapshot,session_id:selected}});
           }catch(error){if(panel===view)post({type:'permission-grants-error',text:error.message});}
         } else if(message.type==='skills-refresh'){
-          if(!sessionId){const session=await client.createSession('Workspace skills');if(panel!==view)return;await selectSession(session.id);await refresh();}else await readSkills();
+          if(!sessionId&&health?.skill_controls===true){const session=await client.createSession('Workspace skills');if(panel!==view)return;await selectSession(session.id);await refresh();}else await readSkills();
         } else if(message.type==='skills-change'){
           try{if(health?.skill_controls!==true||busySession()||!skillController)throw new Error('Wait for the selected conversation to become idle.');await skillController.change(message);}catch(error){post({type:'skills-error',text:error.message});}
         } else if(message.type==='agent-select'){

@@ -1,6 +1,7 @@
 #include "../apps/posix_validation.hpp"
 #include "../apps/foreground_guard.hpp"
 #include "../src/posix_workspace_files.hpp"
+#include "agentflow/skill_context.hpp"
 #include "agentflow/persistence_service.hpp"
 #include "agentflow/run_executor.hpp"
 #include "agentflow/permission_waiter.hpp"
@@ -62,6 +63,41 @@ void search_contract(const std::string& root) {
     try{files.search_files("x",".",20,stop.get_token());throw std::runtime_error("cancel ignored");}catch(const ToolCancelled&){}
     fs::create_symlink(dir/"visible.ts",dir/".ignore");
     try{files.search_files("x");throw std::runtime_error("linked ignore accepted");}catch(const ToolFileError&){}
+
+    SkillContext skills(files);
+    const auto catalogue=[&]{return Json::parse(skills.catalogue_json()).at("skills");};
+    require(catalogue().empty(),"missing skill directory");
+    try{skills.catalogue_json(stop.get_token());throw std::runtime_error("skill cancellation ignored");}catch(const ToolCancelled&){}
+    const auto denied=[&]{
+        try{catalogue();throw std::runtime_error("unsafe skill accepted");}catch(const ToolAccessDenied&){}
+    };
+    fs::create_directory_symlink(dir,dir/".agents");denied();fs::remove(dir/".agents");
+    const auto base=dir/".agents/skills";
+    fs::create_directories(base/"team/build");
+    const auto doc=".agents/skills/team/build/SKILL.md";
+    const std::string valid="---\r\nname: Build\r\ndescription: Compile safely\r\n---\r\nPrivate guide text";
+    write(doc,valid);
+    write(".agents/skills/manual.md","---\ndisable-model-invocation: true\n---\nManual only");
+    const auto guides=catalogue();
+    require(guides.size()==2&&guides[0]["id"]=="build"&&guides[1]["model_invocable"]==false&&
+        guides.dump().find("Private guide text")==std::string::npos,"skill metadata projection");
+    try{files.snapshot_file(doc);throw std::runtime_error("ordinary read exposed hidden guide");}catch(const ToolAccessDenied&){}
+    try{skills.activate(R"({"id":"manual"})");throw std::runtime_error("manual guide auto-loaded");}catch(const ToolAccessDenied&){}
+    skills.activate(R"({"id":"build"})");
+    require(skills.prepare().find("Private guide text")!=std::string::npos,"explicit skill preparation");
+    const auto proposal=skills.precondition();
+    write(doc,valid+" changed");
+    try{proposal.verify({});throw std::runtime_error("changed guidance accepted");}catch(const ToolGuidanceChanged&){}
+    fs::create_directory_symlink(dir,base/"linked");denied();fs::remove(base/"linked");
+    fs::create_hard_link(dir/doc,base/"alias.md");denied();fs::remove(base/"alias.md");
+    fs::remove(dir/doc);fs::create_symlink(dir/"visible.ts",dir/doc);denied();fs::remove(dir/doc);
+    for(const std::string& invalid:{std::string(16385,'x'),std::string("---\nname: a\nname: b\n---\nBody"),
+        std::string("---\nname: &guide test\ndescription: *guide\n---\nBody")}){
+        write(doc,invalid);
+        try{catalogue();throw std::runtime_error("invalid guide accepted");}catch(const ToolFileError&){}
+    }
+    write(doc,valid);write(".agents/skills/build.md",valid);
+    try{catalogue();throw std::runtime_error("duplicate guide accepted");}catch(const ToolFileError&){}
 }
 int listener(int port){
     int fd=::socket(AF_INET,SOCK_STREAM,0);

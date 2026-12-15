@@ -177,8 +177,12 @@ async function checkHeadlessRestart(folder){
       for(const id of ['help','activity','metrics','files','changes','mcp']){
         assert.deepEqual(byId.get(id),{id,action:'open_view',available:true,arguments:[]});
       }
-      assert.equal(byId.get('skills').available,false);
-      assert.deepEqual(byId.get('skills').arguments[0].enum,[]);
+      assert.equal(scoped.features.skill_catalogue,true);
+      assert.equal(scoped.features.skill_controls,false);
+      assert.equal(byId.get('skills').available,true);
+      const catalogue=cli('--workspace',root,'skills');
+      assert.equal(catalogue.workspace_id,metadata.workspace_id);
+      assert.deepEqual(byId.get('skills').arguments[0].enum,catalogue.skills.map(skill=>skill.id));
       assert.equal(byId.get('server').available,!!scoped.features.dev_servers);
       assert.equal(byId.get('server').action,'prepare_draft');
       for(const secret of [root,metadata.authority_id,token,session.title])assert.ok(!JSON.stringify(menu).includes(secret));

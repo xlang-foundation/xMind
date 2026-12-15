@@ -209,10 +209,10 @@ byId('agent').onchange=()=>{const state=agentSnapshot?.selection;if(!state?.edit
 function clearSkills(){skillSnapshot=undefined;skillPending=false;skillRows.clear();byId('skill-list').replaceChildren();byId('skills-view').hidden=true;}
 function renderSkills(message){
   skillSnapshot=message;skillPending=false;byId('skills-view').hidden=false;const selected=message.selection?.ids||[];
-  byId('skills-summary').textContent='Skills'+(selected.length?' · '+selected.length+' attached':'');byId('skills-status').textContent=message.catalogueError?message.catalogueError+' Clear attachments or refresh after repairing the guides.':message.selection?'Guidance for this conversation. Tools still require their usual permissions.':'Choose skills to start a conversation, or use New conversation.';
+  byId('skills-summary').textContent='Skills'+(selected.length?' · '+selected.length+' attached':'');byId('skills-status').textContent=message.readOnly?(message.catalogue.skills.length?'Read only. This runtime can list guides but cannot attach them.':'No workspace guides found in .agents/skills. This runtime supports review only.'):message.catalogueError?message.catalogueError+' Clear attachments or refresh after repairing the guides.':message.selection?'Guidance for this conversation. Tools still require their usual permissions.':'Choose skills to start a conversation, or use New conversation.';
   const list=byId('skill-list'),present=new Set();let index=0;
   for(const skill of message.catalogue.skills){present.add(skill.id);let row=skillRows.get(skill.id);if(!row){const element=node('div',undefined,'skill-row'),text=node('div'),name=node('strong'),description=node('div',undefined,'hint'),policy=node('div',undefined,'hint'),button=node('button');text.append(name,description,policy);element.append(text,button);row={element,name,description,policy,button};skillRows.set(skill.id,row);button.onclick=()=>{if(button.disabled||!skillSnapshot?.selection)return;const state=skillSnapshot.selection,ids=state.ids.includes(skill.id)?state.ids.filter(id=>id!==skill.id):[...state.ids,skill.id];skillPending=true;skillControls();api.postMessage({type:'skills-change',session:state.session_id,revision:state.revision,ids});};}
-    row.name.textContent=skill.name;row.description.textContent=skill.description||skill.path;row.policy.textContent=skill.model_invocable?(skill.autoinvoke===false?'Explicit use only':'Model may load this guide'):'User attachment only';row.button.textContent=selected.includes(skill.id)?'Remove':'Attach';row.button.setAttribute('aria-label',(selected.includes(skill.id)?'Remove ':'Attach ')+skill.name);if(list.children[index]!==row.element)list.insertBefore(row.element,list.children[index]||null);index++;
+    row.name.textContent=skill.name;row.description.textContent=skill.description||skill.path;row.button.hidden=!!message.readOnly;row.policy.textContent=message.readOnly?'Read only':skill.model_invocable?(skill.autoinvoke===false?'Explicit use only':'Model may load this guide'):'User attachment only';row.button.textContent=selected.includes(skill.id)?'Remove':'Attach';row.button.setAttribute('aria-label',(selected.includes(skill.id)?'Remove ':'Attach ')+skill.name);if(list.children[index]!==row.element)list.insertBefore(row.element,list.children[index]||null);index++;
   }
   for(const [id,row] of skillRows)if(!present.has(id)){row.element.remove();skillRows.delete(id);}
   const missing=selected.filter(id=>!present.has(id));byId('skills-status').textContent+=missing.length?' Missing guide: '+missing.join(', ')+'. Clear attachments to recover.':'';
@@ -1294,7 +1294,7 @@ const commandMenu=(()=>{
     body.append(node('h4','Local shortcuts · no model request'));
     for(const [value,description] of panelCommands)if(panelTarget(value))add(value,'',description);
     add('/mcp','','Inspect MCP settings. Listing resources requires a separate action.');
-    if(guideAvailable())add('/skills','[guide ID]','Review available guides. Attach or remove a guide separately.');
+    if(guideAvailable())add('/skills','[guide ID]',skillSnapshot.readOnly?'Review available guides. Attachments are unavailable.':'Review available guides. Attach or remove a guide separately.');
     body.append(node('p','Type / to search. Use ↑ or ↓ to choose, Tab or Enter to fill, and Escape to close.'));
     if(activeRun||sessionBusy)body.append(node('p','Wait for the current turn to finish before submitting server or workspace commands.'));
     if(m.servers===true){
@@ -1375,7 +1375,7 @@ const commandMenu=(()=>{
           if(!/^[\p{L}\p{N}_.-]+$/u.test(skill.id))continue;
           const name=skill.name.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').slice(0,120);
           const attached=skillSnapshot.selection?.ids.includes(skill.id);
-          offer('/skills '+skill.id,'',name+(attached?' · Attached':' · Review before attaching'),'Skill');
+          offer('/skills '+skill.id,'',name+(skillSnapshot.readOnly?' · Read only':attached?' · Attached':' · Review before attaching'),'Skill');
         }
       }
       for(const [value,description] of workspaceEntries(options.commands))offer(value,'[arguments]',description,'Workspace');

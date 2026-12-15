@@ -377,7 +377,8 @@ target_link_libraries(xmind PRIVATE agentflow_secrets agentflow_console_transpor
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(xmind PRIVATE apps/posix_web.cpp src/posix_workspace_files.cpp src/approved_workspace_edit.cpp
       src/path_ignore.cpp src/path_glob.cpp)
-  target_link_libraries(xmind PRIVATE agentflow_xlang3 agentflow_policy)
+  target_sources(xmind PRIVATE src/skill_context.cpp)
+  target_link_libraries(xmind PRIVATE agentflow_xlang3 agentflow_policy yaml-cpp::yaml-cpp)
 endif()
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(xmind PRIVATE apps/posix_agent.cpp apps/posix_provider_setup.cpp apps/posix_validation.cpp src/provider_profiles.cpp src/provider_catalogue.cpp)
@@ -483,7 +484,8 @@ if(BUILD_TESTING)
     add_executable(xmind_posix_commands_contract tests/posix_commands_contract.cpp apps/posix_validation.cpp
       src/posix_workspace_files.cpp src/approved_workspace_edit.cpp src/path_ignore.cpp src/path_glob.cpp)
     target_include_directories(xmind_posix_commands_contract PRIVATE include third_party)
-    target_link_libraries(xmind_posix_commands_contract PRIVATE agentflow_core agentflow_policy agentflow_xlang3 CURL::libcurl)
+    target_sources(xmind_posix_commands_contract PRIVATE src/skill_context.cpp)
+    target_link_libraries(xmind_posix_commands_contract PRIVATE agentflow_core agentflow_policy agentflow_xlang3 CURL::libcurl yaml-cpp::yaml-cpp agentflow_mcp_wire)
     add_test(NAME native_posix_commands_contract COMMAND xmind_posix_commands_contract
       "${CMAKE_CURRENT_BINARY_DIR}" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_posix_commands_contract PROPERTIES TIMEOUT 60)
