@@ -2,7 +2,7 @@
 
 ## Interrupted event streams on Apple Silicon — 2026-12-15
 
-[The installed VS Code sidebar](evidence/20261215-stream-recovery.md) recovered an Edge turn after four dropped stream reads. It restored Send and matched Edge and CLI usage without resubmission. Browser recovery passed a controller test. A live interruption in Edge and silent stream stalls still need verification.
+[The installed VS Code sidebar](evidence/20261215-stream-recovery.md) recovered an Edge turn after four dropped stream reads. It restored Send and matched Edge and CLI usage without resubmission. The subsequent [Edge silence test](evidence/20261215-edge-silent-stream.md) covered two real turns with stalled connections. The deployed Mac client also completed a normal 51.56-second response. The full integrated suite passed 894 tests. A silent stream in an installed editor still needs verification.
 
 ## Approved commands on Apple Silicon — 2026-12-15
 

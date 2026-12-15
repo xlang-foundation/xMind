@@ -984,3 +984,60 @@ test('only exhausted transport retries allow snapshot recovery for this binding'
   assert.equal(h.subscription.snapshotFallback,false);
  }finally{h.subscription.dispose();}
 });
+
+test('silent event body times out at the delivered cursor even if transport cleanup hangs',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ let cancelled=0;
+ const source=streamFrame('observation',{run:streamRoot(),scope:'run',after:0})+
+  streamFrame('committed',streamEvent(7),7)+'event: committed\ndata: {"seq":8';
+ const client=new BackendClient('http://localhost:8765',()=>token,async()=>new Response(new ReadableStream({
+  start(controller){controller.enqueue(new TextEncoder().encode(source));},
+  cancel(){cancelled++;return new Promise(()=>{});}
+ }),{headers:{'Content-Type':'text/event-stream'}}));
+ const delivered=[],pending=client.eventStream('root',{session_id:'session',onEvent:event=>delivered.push(event.seq)});
+ const result=pending.catch(error=>error);
+ await subscriptionTick();assert.deepEqual(delivered,[7]);
+ t.mock.timers.tick(4999);await subscriptionTick();assert.equal(cancelled,0);
+ t.mock.timers.tick(1);await subscriptionTick();assert.equal(cancelled,1);
+ const error=await result;assert.equal(error.name,'TimeoutError');assert.equal(error.eventCursor,7);
+ assert.equal(error.eventTransportUnavailable,true);assert.deepEqual(delivered,[7]);
+});
+
+test('a silent event handshake aborts the read request and leaves the subscription live',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ let connection;
+ const client=new BackendClient('http://localhost:8765',()=>token,async(url,options)=>{
+  connection=options.signal;return new Promise((_,reject)=>connection.addEventListener('abort',()=>reject(connection.reason)));
+ });
+ const owner=new AbortController();
+ const outcome=client.eventStream('root',{session_id:'session',signal:owner.signal,after:9,onEvent(){}}).catch(error=>error);
+ await subscriptionTick();t.mock.timers.tick(5000);await subscriptionTick();
+ assert.equal(connection.aborted,true);assert.equal(owner.signal.aborted,false);
+ const error=await outcome;assert.equal(error.name,'TimeoutError');assert.equal(error.eventTransportUnavailable,true);
+});
+
+test('healthy event heartbeats and delayed UI delivery do not consume the idle window',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ let send,release;
+ const client=new BackendClient('http://localhost:8765',()=>token,async()=>new Response(new ReadableStream({
+  start(controller){send=text=>controller.enqueue(new TextEncoder().encode(text));}
+ }),{headers:{'Content-Type':'text/event-stream'}}));
+ const pending=client.eventStream('root',{session_id:'session',onEvent:()=>new Promise(resolve=>{release=resolve;})});
+ await subscriptionTick();send(streamFrame('observation',{run:streamRoot(),scope:'run',after:0}));
+ for(let i=0;i<4;i++){await subscriptionTick();t.mock.timers.tick(4000);send(': keepalive\n\n');}
+ send(streamFrame('committed',streamEvent(4),4));await subscriptionTick();
+ t.mock.timers.tick(9000);release();await subscriptionTick();
+ send(streamFrame('end',{reason:'terminal',after:4}));
+ assert.equal((await pending).cursor,4);
+});
+
+test('a stalled authentication error keeps the HTTP status and stops observation',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const client=new BackendClient('http://localhost:8765',()=>token,async()=>new Response(new ReadableStream(),{status:401}));
+ const h=subscriptionHarness(client.eventStream.bind(client));
+ try{
+  h.subscription.watch(h.binding);await subscriptionTick();
+  t.mock.timers.tick(5000);await subscriptionTick();
+  assert.equal(h.errors[0].status,401);assert.equal(h.tasks.length,0);assert.equal(h.subscription.snapshotFallback,false);
+ }finally{h.subscription.dispose();}
+});

@@ -865,17 +865,38 @@ class BackendClient {
     signal?.throwIfAborted();
     let capture;let route=scope==='graph'?`/v1/graph-runs/${id}/events/stream`:`/v1/runs/${id}/${scope==='tree'?'tree-events':'events'}/stream`;
     if(scope==="run"?this.#connectionRunStreamSupported:this.#connectionTreeStreamSupported){capture=await this.#captureConnection();if(this.#connectionClosed||this.baseUrl!==capture.origin)throw new Error("The captured tree stream connection changed.");route="/v1/connection-bindings/"+capture.id+"/sessions/"+session_id+"/runs/"+id+"/"+(scope==="graph"?"graph-events":scope==="tree"?"tree-events":"events")+"/stream";}
-    let response;try{response=await this.openEventStream(route+'?after='+after,signal);}catch(error){if(error?.name==='TypeError'||error?.name==='TimeoutError')error.eventTransportUnavailable=true;throw error;}
-    if(!response.ok){const value=await BackendClient.responseJson(response);const error=new Error(typeof value?.detail==='string'?value.detail:'Native event observation unavailable');error.status=response.status;throw error;}
-    const known=new Set([id]);
-    return readCommittedEventStream(response,{root:id,session:session_id,scope,after,binding:capture?.identity,signal,onEvent,onObservation,authorizeEvent:async event=>{
-      if(known.has(event.run_id))return true;
-      if(scope==='graph'){const root=await this.graph(id);if(root.run.id!==id)throw new Error('Graph stream root changed');const tree=await observeGraphTree(this,root,session_id);signal?.throwIfAborted();for(const child of tree.children)known.add(child.id);return known.has(event.run_id);}
-      const children=await this.ownedChildren(id);signal?.throwIfAborted();
-      if(!Array.isArray(children)||children.length>4096)throw new Error('Invalid owned stream children');
-      const seen=new Set();for(const record of children){const child=scope==='graph'?record:record.run;validateRunDTO(child);if(child.id===id||seen.has(child.id)||child.parent_id!==id||child.session_id!==session_id||child.graph_root)throw new Error('Owned stream child identity changed');seen.add(child.id);known.add(child.id);}
-      return known.has(event.run_id);
-    }});
+    const transport=new AbortController();
+    const retire=()=>transport.abort(signal.reason);
+    signal?.throwIfAborted();
+    signal?.addEventListener('abort',retire,{once:true});
+    try{
+      let response;
+      try{
+        response=await eventRead(this.openEventStream(route+'?after='+after,transport.signal));
+      }catch(error){
+        if(error?.name==='TypeError'||error?.name==='TimeoutError')error.eventTransportUnavailable=true;
+        throw error;
+      }
+      if(!response.ok){
+        // A stalled error body must not hide a known authentication failure.
+        const value=await eventRead(BackendClient.responseJson(response)).catch(()=>({}));
+        const error=new Error(typeof value?.detail==='string'?value.detail:'Native event observation unavailable');
+        error.status=response.status;
+        throw error;
+      }
+      const known=new Set([id]);
+      return await readCommittedEventStream(response,{root:id,session:session_id,scope,after,binding:capture?.identity,signal,onEvent,onObservation,authorizeEvent:async event=>{
+        if(known.has(event.run_id))return true;
+        if(scope==='graph'){const root=await this.graph(id);if(root.run.id!==id)throw new Error('Graph stream root changed');const tree=await observeGraphTree(this,root,session_id);signal?.throwIfAborted();for(const child of tree.children)known.add(child.id);return known.has(event.run_id);}
+        const children=await this.ownedChildren(id);signal?.throwIfAborted();
+        if(!Array.isArray(children)||children.length>4096)throw new Error('Invalid owned stream children');
+        const seen=new Set();for(const record of children){const child=scope==='graph'?record:record.run;validateRunDTO(child);if(child.id===id||seen.has(child.id)||child.parent_id!==id||child.session_id!==session_id||child.graph_root)throw new Error('Owned stream child identity changed');seen.add(child.id);known.add(child.id);}
+        return known.has(event.run_id);
+      }});
+    }finally{
+      signal?.removeEventListener('abort',retire);
+      transport.abort();
+    }
   }
   ownedChildren(id) { return this.request(`/v1/runs/${encodeURIComponent(id)}/children`); }
   async #capturedChildHistory(parent,child,session){
@@ -1216,8 +1237,25 @@ class SkillViewController {
     this.record={scope,catalogue:observed.catalogue,selection,catalogueError:observed.catalogueError};this.post({type:'skills',catalogue:observed.catalogue,selection,catalogueError:observed.catalogueError});return this.record;
   }
 }
+// Native streams send a keepalive every second. Time only pending network
+// reads, never consumer callbacks or the model's time to first token.
+async function eventRead(pending){
+  let timer;
+  try{
+    return await Promise.race([pending,new Promise((_,reject)=>{
+      timer=globalThis.setTimeout(()=>{
+        const error=new Error('No response or heartbeat from the local event stream for five seconds');
+        error.name='TimeoutError';
+        reject(error);
+      },5000);
+    })]);
+  }finally{globalThis.clearTimeout(timer);}
+}
 async function readCommittedEventStream(response,{root,session,scope,after,binding,signal,onEvent,onObservation,authorizeEvent}){
-  if(response.headers?.get('content-type')!=='text/event-stream'||!response.body?.getReader){try{await response.body?.cancel();}catch{}throw new Error('Invalid native event stream response');}
+  if(response.headers?.get('content-type')!=='text/event-stream'||!response.body?.getReader){
+    try{void response.body?.cancel().catch(()=>{});}catch{}
+    throw new Error('Invalid native event stream response');
+  }
   const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let pending='',cursor=after,observation,total=0;
   const detach=()=>{reader.cancel().catch(()=>{});};signal?.addEventListener('abort',detach,{once:true});
   const frame=async text=>{
@@ -1250,7 +1288,7 @@ async function readCommittedEventStream(response,{root,session,scope,after,bindi
   };
   try{
     while(true){
-      signal?.throwIfAborted();let chunk;try{chunk=await reader.read();}catch(error){if(error?.name==='TypeError'||error?.name==='TimeoutError')error.eventTransportUnavailable=true;throw error;}signal?.throwIfAborted();
+      signal?.throwIfAborted();let chunk;try{chunk=await eventRead(reader.read());}catch(error){if(error?.name==='TypeError'||error?.name==='TimeoutError')error.eventTransportUnavailable=true;throw error;}signal?.throwIfAborted();
       // EOF can split a frame or even a UTF-8 character. Neither is a committed
       // event: discard the unfinished bytes and resume the read-only stream at
       // the last accepted cursor. Complete malformed frames/invalid UTF-8 still
@@ -1262,7 +1300,12 @@ async function readCommittedEventStream(response,{root,session,scope,after,bindi
       if(pending.length>16*1024*1024+1024)throw new Error('Event stream frame exceeds its limit');
     }
   }catch(error){if(error&&typeof error==='object')error.eventCursor=cursor;throw error;}
-  finally{signal?.removeEventListener('abort',detach);try{await reader.cancel();}catch{}reader.releaseLock();}
+  finally{
+    signal?.removeEventListener('abort',detach);
+    // A broken transport may never acknowledge cancellation.
+    void reader.cancel().catch(()=>{});
+    reader.releaseLock();
+  }
 }
 class EventStreamSubscription {
   constructor({current,onEvent,onObservation,onEnd,onError,schedule=(callback,delay)=>globalThis.setTimeout(callback,delay),unschedule=timer=>globalThis.clearTimeout(timer)}){
