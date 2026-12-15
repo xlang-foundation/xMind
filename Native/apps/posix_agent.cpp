@@ -303,7 +303,7 @@ class PosixAgent final : public RunExecutor {
                 // workspace tool before the model can answer from stale history.
                 auto& latest=request.messages.back();
                 if(turn==0 && latest.role==MessageRole::user){
-                    if(auto path=requested_source(latest.content)){
+                    if(auto path=requested_turn_source(request)){
                         const ModelToolCall read{operation_id(),"read_file",Json{{"path",*path}}.dump()};
                         const auto page=tool(read,id,deadline,cancel);
                         if(page.contains("error")){
@@ -337,7 +337,7 @@ class PosixAgent final : public RunExecutor {
                         }
                     }
                 }
-                if(turn==0 && requested_page)
+                if(turn==0 && latest.role==MessageRole::user)
                     inspection_only=source_inspection_only(latest.content);
                 if(inspection_only)restrict_source_inspection(request);
                 // Each projection inserts immediately after the user message.

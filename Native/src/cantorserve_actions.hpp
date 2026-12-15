@@ -153,16 +153,17 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     bool after_write=false;
     std::string literal_page;
     const bool can_edit=std::ranges::any_of(source.tools,[](const auto& t){return t.name=="edit_file";});
+    const bool can_read=std::ranges::any_of(source.tools,[](const auto& t){return t.name=="read_file";});
     if(!project_mode && !source.recovery_read && latest!=wire.messages.rend() &&
        wire.messages.back().role==MessageRole::tool && latest->content.size()<=4096){
         const auto& id=wire.messages.back().tool_call_id;
         for(auto it=latest.base();it!=wire.messages.end();++it)
             for(const auto& call:it->tool_calls)
                 if(call.id==id){
-                    // The EDIT grammar copies literal bytes. Present only the
+                    // Edits and quotations need literal bytes. Present only the
                     // current matching page without JSON escaping its source.
                     // Preserve page boundaries, workspace metadata and history.
-                    if(can_edit && call.name=="read_file" && source.unfinished_file.empty()){
+                    if(can_read && call.name=="read_file" && source.unfinished_file.empty()){
                         auto page=Json::parse(wire.messages.back().content,nullptr,false);
                         const auto args=Json::parse(call.arguments_json,nullptr,false);
                         if(page.contains("content") && page["content"].is_string() && !page.contains("error") &&
@@ -225,6 +226,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             m = {MessageRole::assistant, actions};
         }
     }
+    if(!literal_page.empty() && !can_edit)
+        wire.messages.front().content+=" Explain the observed behavior in prose. When quoting source, copy the exact lines from the current literal file data. Preserve format strings, escapes and dollar signs. Do not reconstruct commands from memory.";
     if(!read_task.empty() && source.unfinished_file.empty())
         wire.messages.back().content+="\nCurrent user task: "+read_task;
     if(!work_task.empty() && source.unfinished_file.empty())

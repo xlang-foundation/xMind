@@ -13,6 +13,7 @@ inline bool source_inspection_only(std::string_view prompt){
         prompt.remove_suffix(1);
     for(std::string_view ending:{"no edits or shell commands","no edits or commands",
         "do not edit files or run shell commands","do not edit files or run commands",
+        "do not change files or run commands","do not change files or run shell commands",
         "read only","read-only"}){
         if(prompt.size()<ending.size())continue;
         const auto start=prompt.size()-ending.size();
@@ -23,6 +24,42 @@ inline bool source_inspection_only(std::string_view prompt){
         }))return true;
     }
     return false;
+}
+
+// A read-only follow-up may name the same source at the end of its
+// question. Require the current user to name it again and the preceding
+// user to have explicitly selected it. Never consult assistant or tool text.
+inline std::optional<std::string> requested_turn_source(const ModelRequest& request){
+    using namespace std::literals;
+    const auto& messages=request.messages;
+    if(messages.empty() || messages.back().role!=MessageRole::user)return {};
+    std::string_view prompt=messages.back().content;
+    if(auto direct=requested_source(prompt))return direct;
+    if(!source_inspection_only(prompt))return {};
+    std::string lower(prompt);
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+    for(auto veto:{"do not read","don't read","without reading","no tools","without tools",
+                   "do not use tools","don't use tools","from memory","without opening","do not open"})
+        if(lower.find(veto)!=lower.npos)return {};
+    const auto prefix=lower.starts_with("now ")?4u:0u;
+    auto question=std::string_view(lower).substr(prefix);
+    if(!question.starts_with("compare ") && !question.starts_with("explain ") &&
+       !question.starts_with("describe ") && !question.starts_with("summarize "))return {};
+    const auto end=question.find_first_of("?!\r\n;");
+    question=question.substr(0,std::min(end,question.find(". ")));
+    const auto at=question.find(" in ");
+    if(at==question.npos || question.find(" in ",at+4)!=question.npos)return {};
+    auto target=prompt.substr(prefix+at+4,question.size()-at-4);
+    if(target.ends_with('.'))target.remove_suffix(1);
+    if(target.size()>=2 && target.front()==target.back() && "`'\""sv.find(target.front())!=target.npos)
+        target=target.substr(1,target.size()-2);
+    for(auto it=messages.rbegin()+1;it!=messages.rend();++it){
+        if(it->role!=MessageRole::user)continue;
+        const auto prior=requested_source(it->content);
+        if(prior && *prior==target)return prior;
+        break;
+    }
+    return {};
 }
 
 inline void restrict_source_inspection(ModelRequest& request){

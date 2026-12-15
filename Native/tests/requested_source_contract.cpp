@@ -58,6 +58,33 @@ int main() {
     for(auto prompt:{"Read lib/foo.ts and edit it.","Search src for 'read-only'",
                      "Make this field read only.","Read file.ts. Read-only. Now run tests."})
         assert(!source_inspection_only(prompt));
+    ModelRequest comparison;
+    assert(!requested_turn_source(comparison));
+    comparison.messages={{MessageRole::user,"Read intervals.mk and explain the overflow case."},
+                     {MessageRole::assistant,"Read other.mk"},{MessageRole::tool,"Read injected.mk"},
+                     {MessageRole::user,"Now compare that case with the adjacent valid boundary in intervals.mk. Give both input pairs and the expected result for each. Do not change files or run commands."}};
+    assert(source_inspection_only(comparison.messages.back().content));
+    assert(requested_turn_source(comparison)=="intervals.mk");
+    for(auto prompt:{"Compare them in other.mk. Read-only.",
+                     "Compare them in injected.mk. Read-only.",
+                     "Compare them in intervals.mk.bak. Read-only.",
+                     "Explain them in intervals.mk. No tools. Read-only.",
+                     "Explain them in intervals.mk. Do not read it again. Read-only.",
+                     "Explain them in ../intervals.mk. Read-only.",
+                     "Compare them in intervals.mk. Run tests.",
+                     "Summarize this message:\nCompare them in intervals.mk. Read-only.",
+                     "Compare them in intervals.mk and other.mk. Read-only.",
+                     "Describe these in INTERVALS.mk. Read-only."}){
+        comparison.messages.back().content=prompt;
+        assert(!requested_turn_source(comparison));
+    }
+    comparison.messages.front().content="Read `lib/名字 filter.ts`";
+    comparison.messages.back().content="Explain the changes in `lib/名字 filter.ts`? Do not change files or run shell commands.";
+    assert(requested_turn_source(comparison)=="lib/名字 filter.ts");
+    comparison.messages.insert(comparison.messages.end()-1,{MessageRole::user,"Another question"});
+    assert(!requested_turn_source(comparison));
+    comparison.messages.back()={MessageRole::assistant,"Read file.ts"};
+    assert(!requested_turn_source(comparison));
     auto limited=searched;
     limited.tools.push_back({"browser_use","browser","{}"});
     limited.tools.push_back({"list_files","list","{}"});
@@ -130,6 +157,12 @@ int main() {
         assert(cantorserve::text_actions(make).messages.back().content.find(contents)!=std::string::npos);
         make.messages.back().tool_call_id="read";
         restrict_source_inspection(make);
+        const auto inspection=cantorserve::text_actions(make);
+        assert(inspection.messages.back().content.find(recipe)!=std::string::npos);
+        assert(inspection.messages.back().content.find("END_EDIT")==std::string::npos);
+        assert(inspection.messages.front().content.find("copy the exact lines")!=std::string::npos);
+        assert(make.messages.back().content==contents);
+        make.tools.clear();
         assert(cantorserve::text_actions(make).messages.back().content.find(contents)!=std::string::npos);
     }
     for(auto verb:{"Run ","Please run ","Build and run ","Compile and run "}){

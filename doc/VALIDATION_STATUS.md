@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Read-only comparisons on Apple Silicon — 2026-12-15
+
+[The Edge comparison](evidence/20261215-source-comparisons.md) completed the previously failing follow-up with one fresh read before inference. Three turns used one request each. The explicit source quotation matched the two Makefile lines exactly. Explanatory snippets still mixed Makefile and shell syntax.
+
 ## Application admission under load on Apple Silicon — 2026-12-15
 
 [The full-worker test](evidence/20261215-application-capacity.md) returned CLI exit 8 twice without an extra session. Changed input conflicted. An explicit retry after cancelling a waiting run created one session and one model request. Edge continued the same session. The first comparison failed with incomplete output and a subsequent explicit read succeeded.
