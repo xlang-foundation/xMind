@@ -227,6 +227,16 @@
   const now=make('div',undefined,'activity-now'),nowDot=make('span',undefined,'activity-dot'),nowText=make('span','Ready');now.id='activity-now';now.setAttribute('role','status');now.setAttribute('aria-live','polite');nowDot.setAttribute('aria-hidden','true');now.append(nowDot,nowText);
   const runningList=make('div'),finished=make('details',undefined,'activity-finished'),finishedLabel=make('summary','Finished'),finishedList=make('div'),activityEmpty=make('p','Tool calls and file operations will appear here as xMind works.','inspector-empty');
   runningList.id='activity-running';finished.id='activity-finished';finished.append(finishedLabel,finishedList);finished.hidden=true;liveActivity.append(now,runningList,finished,activityEmpty);activity.prepend(liveActivity);
+  // Display only fixed descriptions. Model drafts and provider errors can contain private input.
+  const recoveryNote=make('p',undefined,'activity-recovery');
+  recoveryNote.hidden=true;now.after(recoveryNote);
+  const recoveryReasons=new Map([
+    ['agent.incomplete_action_retry','Incomplete reply skipped. xMind retried without executing that reply.'],
+    ['agent.provider_context_retry','The provider rejected the input length. xMind retried with less context.'],
+    ['agent.file_continuation','The model reached its output limit. xMind requested the rest of the file.'],
+    ['agent.browser_evidence_required','xMind requested a browser check before reporting success.']
+  ]);
+  const clearRecovery=()=>{recoveryNote.hidden=true;recoveryNote.textContent='';};
   const activityRows=new Map(),seenEvents=new Set();let activityRun,activityPhase='Ready',activityStage='',activityCounter=0,activityApprovals=0,outputFrame;
   const operationStates=new Map();let pendingMcpOperations=new Set();
   const syncOperationRows=()=>{for(const row of activityRows.values()){
@@ -247,7 +257,7 @@
     byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=activityRows.size>0;finished.hidden=finishedList.children.length===0;finishedLabel.textContent='Finished · '+finishedList.children.length;
     syncOperationRows();
   };
-  const clearActivity=()=>{activityRows.clear();seenEvents.clear();operationStates.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
+  const clearActivity=()=>{clearRecovery();activityRows.clear();seenEvents.clear();operationStates.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
   const toolLabel=name=>({'read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
   const resourceLabel=args=>{const command=typeof args.profile==='string'?[args.profile,...(Array.isArray(args.arguments)?args.arguments.slice(0,8).filter(value=>typeof value==='string').map(value=>value.slice(0,500)):[])].join(' · '):undefined,value=args.path||args.file_path||args.resource||args.uri||args.url||args.query||args.command||args.executable||command||args.working_directory||args.workdir;return typeof value==='string'?value.slice(0,300):'';};
@@ -262,6 +272,9 @@
   const handleActivityEvent=(event,child)=>{
     if(!event||typeof event.kind!=='string')return;
     const kind=event.kind,data=event.data||{},scope=child||event.run_id||activityRun||'root';
+    if(!child&&recoveryReasons.has(kind)&&(!activityRun||!event.run_id||event.run_id===activityRun)){
+      recoveryNote.textContent=recoveryReasons.get(kind);recoveryNote.hidden=false;return;
+    }
     if(!kind.startsWith('tool.')&&kind!=='process.output'){
       if(['run.queued','run.running','run.paused','run.completed','run.failed','run.cancelled'].includes(kind)){const phase=kind.slice(4);if(!child){activityPhase=phase;activityStage='';}if(['completed','failed','cancelled'].includes(phase))for(const row of activityRows.values())if(row.scope===scope&&row.state==='running')renderActivityRow(row,'interrupted');syncActivity();}
       else if(!child&&(kind==='model.text'||kind==='model.reasoning'||kind==='model.tool_delta')){const stage=kind==='model.tool_delta'?'Preparing tools…':kind==='model.text'?'Writing response…':'Thinking…';if(activityStage!==stage){activityStage=stage;syncActivity();}}

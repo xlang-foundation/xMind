@@ -161,3 +161,23 @@ test('MCP rows resolve native opaque aliases and animate only while calling',()=
   send({type:'event',event:{run_id:'root',seq:2,kind:'tool.completed',data:{call_id:'mcp-call',name:alias,data:{content:[]}}}});send({type:'operations',operations:[{...op,state:'executed'}]});assert.equal(row.dataset.phase,'completed');assert.equal(row.querySelector('.activity-tool-state').textContent,'Called');assert.equal(row.querySelector('strong').textContent,'web_search · search-service');assert.equal(row.open,false);
  }finally{win.close();}
 });
+
+test('recovery notice explains a skipped action and stays scoped to the selected run',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const select=id=>send({type:'runs',selected:id,runs:[{id,state:'running'}]});
+  const emit=(seq,kind,run_id='app_one',type='event')=>send({type,event:{seq,run_id,kind,data:{text:'PRIVATE'}}});
+  const note=doc.querySelector('.activity-recovery');
+  select('app_one');emit(1,'agent.incomplete_action_retry','other');emit(2,'agent.provider_context_retry','app_one','owned-event');
+  assert.equal(note.hidden,true);
+  emit(3,'agent.incomplete_action_retry');emit(4,'budget.model_call.started');
+  assert.equal(note.hidden,false);assert.match(note.textContent,/Incomplete reply skipped/);
+  emit(5,'agent.provider_context_retry');assert.match(note.textContent,/less context/);
+  emit(6,'agent.file_continuation');assert.match(note.textContent,/rest of the file/);
+  emit(7,'agent.browser_evidence_required');assert.match(note.textContent,/browser check/);
+  assert.doesNotMatch(note.textContent,/PRIVATE/);
+  select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
+ }finally{win.close();}
+});
