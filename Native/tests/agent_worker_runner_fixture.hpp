@@ -75,7 +75,7 @@ public:
     std::future<Operation> claim_operation(std::string id,OperationSpec actual)override{return native->claim_operation(std::move(id),std::move(actual));}
     std::future<Operation> cancel_operation(std::string id,OperationSpec actual)override{return native->cancel_operation(std::move(id),std::move(actual));}
     std::future<Operation> expire_operation(std::string id)override{return native->expire_operation(std::move(id));}
-    std::future<Run> start_prompt_run(std::string id,std::string session_id,std::string prompt_json,std::optional<RootBudgetSpec> budget={},std::optional<DynamicPlanCapabilities> dynamic={},std::string inbox_id={})override{return native->start_prompt_run(std::move(id),std::move(session_id),std::move(prompt_json),std::move(budget),std::move(dynamic),std::move(inbox_id));}
+    std::future<Run> start_prompt_run(std::string id,std::string session_id,std::string prompt_json,std::optional<RootBudgetSpec> budget={},std::optional<DynamicPlanCapabilities> dynamic={},std::string inbox_id={},std::int64_t inbox_workspace_revision=0)override{return native->start_prompt_run(std::move(id),std::move(session_id),std::move(prompt_json),std::move(budget),std::move(dynamic),std::move(inbox_id),inbox_workspace_revision);}
     FixtureWorkerRpcPeer& peer;AgentWorkerJournalClient client;std::shared_ptr<AgentWorkerOrdinaryJournal> native;std::string current_attempt,canonical,model_diagnostic;std::int64_t ordinal=0;
 };
 class ChildModel final:public AgentModelGateway {

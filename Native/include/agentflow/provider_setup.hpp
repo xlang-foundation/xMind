@@ -27,6 +27,8 @@ public:
         std::optional<WorkspaceAdmission> workspace={},std::optional<ProviderProfileAdmission> profile={},std::vector<PromptFileAttachment> files={}) override;
     Run submit_message(std::string id,std::string context,std::string message,std::string content,std::string identity) override;
     Run continue_a2a_task(std::string task,std::string message,std::string context,std::string identity,std::string content,std::string payload,std::string input_json,std::string human_request_id = {}) override;
+    ExecutionWorkspaceMetadata execution_workspace()const override;
+    WorkspaceMembershipSnapshot workspace_membership_snapshot()const override;
     std::vector<std::string> models() const override;
     void initialize_vcs(std::string_view provider,std::string folder_id={})override;
     std::vector<WorkspaceVcsFileStatus> vcs_status(std::string folder_id={})const override;

@@ -452,7 +452,7 @@ class PosixAgent final : public RunExecutor {
         auto input = Json{{"content",std::move(prompt)},{"provider_context",Json::parse(context)}};
         auto run = store_.start_prompt_run(id, std::move(session), input.dump(),
             RootBudgetSpec{"native.direct-agent",1,workspace_.workspace_id,context,0,0,max_calls,
-                std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()}, {}, std::move(inbox)).get();
+                std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()}, {}, std::move(inbox),workspace_membership_snapshot().revision).get();
         slot->active = true;
         try {
             slot->thread = std::jthread([this,slot,id = std::move(id),captured = std::move(captured)](std::stop_token token) mutable {

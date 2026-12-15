@@ -1,0 +1,138 @@
+#include "agentflow/session_inbox.hpp"
+#include "agentflow/persistence_service.hpp"
+#include "nlohmann/json.hpp"
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <iostream>
+#include <random>
+#include <thread>
+
+using namespace agentflow;
+using namespace std::chrono_literals;
+using Json=nlohmann::json;
+namespace {
+void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
+template<class F> void conflict(F action){
+    try{action();}catch(const Conflict&){return;}
+    throw std::runtime_error("Expected a workspace or queue conflict");
+}
+template<class F> void until(F test){
+    const auto deadline=std::chrono::steady_clock::now()+5s;
+    while(!test()){
+        check(std::chrono::steady_clock::now()<deadline,"No observed dispatch attempt");
+        std::this_thread::sleep_for(10ms);
+    }
+}
+RootBudgetSpec budget(std::string workspace){
+    return {"native.direct-agent",1,std::move(workspace),R"({"wire":"chat-completions","model_id":"fixture"})",0,0,8,600000};
+}
+struct Owner final:RunExecutor{
+    PersistenceService& store;
+    std::string root,authority;
+    std::int64_t revision;
+    mutable std::atomic<int> observations=0;
+    std::atomic<int> submissions=0;
+    Owner(PersistenceService& store,std::string root,std::int64_t revision,char generation):
+        store(store),root(std::move(root)),authority(32,generation),revision(revision){}
+    bool healthy()const override{return true;}
+    void cancel(const std::string&)override{}
+    Run submit(std::string,std::string,std::string)override{throw std::runtime_error("Unexpected direct submit");}
+    ExecutionWorkspaceMetadata execution_workspace()const override{return {true,"fixture",root,authority};}
+    WorkspaceMembershipSnapshot workspace_membership_snapshot()const override{
+        ++observations;
+        return {root,revision,{{root,"fixture"}}};
+    }
+    Run submit_queued(std::string id,std::string session,std::string prompt,std::string,std::string inbox,
+        std::optional<WorkspaceAdmission> target,std::optional<ProviderProfileAdmission>,std::vector<PromptFileAttachment>)override{
+        ++submissions;
+        if(!target||target->revision!=revision)throw Conflict("Wrong membership");
+        validate_workspace_admission(*target,execution_workspace());
+        return store.start_prompt_run(id,session,Json{{"content",prompt}}.dump(),budget(root),{},inbox,revision).get();
+    }
+};
+}
+int main(int argc,char** argv){
+    if(argc!=3)return 2;
+    const auto path="queue-contract-"+std::to_string(std::random_device{}())+".sqlite";
+    struct Cleanup{
+        std::string path;
+        ~Cleanup(){for(auto suffix:{"","-wal","-shm","-journal",".backend-lock"}){std::error_code ec;std::filesystem::remove(path+suffix,ec);}}
+    } cleanup{path};
+    try{
+        const std::vector<std::string> paths{argv[1],argv[2]};
+        const std::string original="posix-local-file-v1:3:4",other="posix-local-file-v1:3:5";
+        {
+            PersistenceService store(path,paths);
+            Owner owner(store,original,4,'a');
+            SessionInboxService inbox(store,&owner);
+            store.create_session("one","Queued session").get();
+            store.start_prompt_run("active","one",R"({"content":"Current work"})").get();
+            const auto item=inbox.enqueue("one",{"saved","Edit the project"});
+            check(item.workspace_id==original && item.workspace_revision==4,"Plain prompt lacks stable binding");
+            conflict([&]{inbox.enqueue("one",{"stale","Wrong folder",{},WorkspaceAdmission{other,owner.authority,4}});});
+            conflict([&]{inbox.enqueue("one",{"stale","Wrong revision",{},WorkspaceAdmission{original,owner.authority,3}});});
+            store.transition("active",RunState::queued,RunState::cancelled).get();
+        }
+        for(const bool change_root:{true,false}){
+            PersistenceService store(path,paths);
+            Owner owner(store,change_root?other:original,change_root?4:5,'b');
+            SessionInboxService inbox(store,&owner);
+            inbox.start();
+            until([&]{return owner.observations.load()>0;});
+            inbox.close();
+            check(owner.submissions==0,"Stale queued prompt reached the execution owner");
+            SessionInboxService inspect(store,&owner);
+            const auto items=inspect.list("one");
+            check(items.size()==1&&items.front().hold_reason=="workspace_changed","Missing visible hold reason");
+            conflict([&]{inspect.enqueue("one",{"saved","Edit the project"});});
+            conflict([&]{store.start_prompt_run("manual","one",R"({"content":"Edit the project"})",budget(owner.root),{},"saved",owner.revision).get();});
+            check(store.runs("one").get().size()==1 && store.history("one").get().size()==1,"Rejected claim changed history");
+        }
+        {
+            PersistenceService store(path,paths);
+            Owner owner(store,original,4,'c');
+            SessionInboxService inbox(store,&owner);
+            inbox.start();
+            until([&]{return inbox.list("one").front().state=="claimed";});
+            inbox.close();
+            check(owner.submissions==1 && store.runs("one").get().size()==2,"Original workspace did not resume exactly once");
+            store.create_session("legacy","Before workspace binding").get();
+            store.enqueue_session_input("unbound","legacy","Old draft").get();
+            SessionInboxService inspect(store,&owner);
+            inspect.enqueue("legacy",{"next","Next draft"});
+            const auto items=inspect.list("legacy");
+            check(items.size()==2 && items[0].hold_reason=="workspace_unverified" && items[1].hold_reason=="earlier_prompt","Old input was silently rebound or reordered");
+            conflict([&]{store.start_prompt_run("bad","legacy",R"({"content":"Old draft"})",budget(original),{},"unbound",4).get();});
+            conflict([&]{store.start_prompt_run("skip","legacy",R"({"content":"Next draft"})",budget(original),{},"next",4).get();});
+            inspect.cancel("legacy","unbound");
+            check(inspect.list("legacy").front().hold_reason.empty(),"Cancelled prompt still blocks the next item");
+            inspect.cancel("legacy","next");
+            store.create_session("long","Long conversation").get();
+            for(int i=0;i<129;++i){
+                const auto id="item"+std::to_string(i),run="run"+std::to_string(i);
+                store.enqueue_session_input(id,"long","Prompt").get();
+                store.start_prompt_run(run,"long",R"({"content":"Prompt"})",{},{},id).get();
+                store.transition(run,RunState::queued,RunState::cancelled).get();
+            }
+            inspect.enqueue("long",{"zzz","First"});
+            inspect.enqueue("long",{"aaa","Second"});
+            const auto page=inspect.list("long");
+            check(page.size()==128&&page[126].id=="zzz"&&page[127].id=="aaa","Long session lost or reordered pending prompts");
+            conflict([&]{store.start_prompt_run("later","long",R"({"content":"Second"})",budget(original),{},"aaa",4).get();});
+            inspect.cancel("long","zzz");
+            store.start_prompt_run("after-cancel","long",R"({"content":"Second"})",budget(original),{},"aaa",4).get();
+            check(inspect.list("long").back().run_id=="after-cancel","Cancellation did not release the next prompt");
+            store.create_session("bytes","UTF-8 queue limit").get();
+            std::string message;
+            for(int i=0;i<349525;++i)message+="\xe9\x9b\xaa";
+            for(int i=0;i<3;++i)inspect.enqueue("bytes",{"wide"+std::to_string(i),message});
+            bool full=false;
+            try{inspect.enqueue("bytes",{"too-wide",message});}catch(const RunBusy&){full=true;}
+            check(full && inspect.list("bytes").size()==3,"Queued content exceeded four MiB in UTF-8");
+            inspect.cancel("bytes","wide0");
+            check(inspect.enqueue("bytes",{"smaller",message}).state=="queued","Cancelled bytes still billed");
+        }
+        std::cout<<"Workspace change, membership change, same-root recovery, manual claim, legacy and long queue passed\n";
+    }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+}

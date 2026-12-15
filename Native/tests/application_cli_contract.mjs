@@ -138,17 +138,47 @@ async function checkHeadlessRestart(folder){
       assert.equal(membership.folders[0].root,root);
       assert.match(metadata.authority_id,/^[a-f0-9]{32}$/);
       assert.notEqual(metadata.authority_id,authority);
+      const previousAuthority=authority;
       authority=metadata.authority_id;
       const cli=(...args)=>JSON.parse(spawnSync(program,['--port',String(port),...args],{env,encoding:'utf8',timeout:5000}).stdout);
       assert.equal(cli('capabilities','--json').features.agent_execution,false);
-      assert.equal(cli('sessions','--json')[0].title,'Terminal caller 雪');
+      const session=cli('sessions','--json')[0];
+      assert.equal(session.title,'Terminal caller 雪');
+      const inbox='http://127.0.0.1:'+port+'/v1/sessions/'+session.id+'/inbox';
+      const request=(method,body,path='')=>fetch(inbox+path,{
+        method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+        body:JSON.stringify(body),signal:AbortSignal.timeout(5000)
+      });
+      const prompt={id:'queued_restart',content:'Check the build 雪'};
+      if(!attempt){
+        assert.equal((await request('POST',prompt)).status,202);
+      }else{
+        const stale={id:'stale',content:'Should never run',expected_workspace_id:metadata.workspace_id,
+          expected_workspace_authority_id:previousAuthority,expected_workspace_revision:membership.revision};
+        assert.equal((await request('POST',stale)).status,409);
+        assert.equal((await request('POST',prompt)).status,202);
+      }
+      const {items}=await (await request('GET')).json();
+      assert.equal(items.length,1);
+      assert.equal(items[0].id,prompt.id);
+      assert.equal(items[0].content,prompt.content);
+      assert.equal(items[0].workspace_id,metadata.workspace_id);
+      assert.equal(items[0].workspace_revision,membership.revision);
+      assert.equal(items[0].state,'queued');
+      assert.equal(items[0].hold_reason,undefined);
+      if(attempt){
+        assert.equal((await request('DELETE',undefined,'/'+prompt.id)).status,204);
+        assert.equal((await request('POST',prompt)).status,409,'a late retry must not revive cancelled input');
+        assert.deepEqual((await (await request('GET')).json()).items,[]);
+        assert.deepEqual(cli('runs',session.id),[]);
+      }
       assert.doesNotMatch(text,/Browser listening/);
     }finally{
       if(child.exitCode===null&&child.signalCode===null)child.kill();
       await done;
     }
   }
-  console.log('Headless workspace identity, authority rotation and persisted session passed');
+  console.log('Headless restart, authority rotation, queue deduplication and cancellation passed');
 }
 
 // Control the exact race between receipt and observation on a loopback peer.

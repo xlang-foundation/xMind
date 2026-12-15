@@ -298,6 +298,8 @@ Run AgentRunner::start(std::string id,std::string session_id,std::string prompt,
     if(read_workspace_)throw RunUnavailable("Read workspace port executes only backend-admitted runs");
     if(prompt.empty() || prompt.size()>1024*1024) throw std::invalid_argument("Prompt must contain 1-1048576 UTF-8 bytes");
     auto input=Json{{"content",std::move(prompt)}};const auto context=provider_context_json(settings_,model_id);if(!context.empty())input["provider_context"]=Json::parse(context);
+    if(!inbox_id.empty() && workspace_ && !expected_workspace_revision)
+        expected_workspace_revision=workspace_membership_snapshot().revision;
     if(attachments.empty() && expected_workspace_revision>0 &&
         workspace_membership_snapshot().revision!=expected_workspace_revision)
         throw Conflict("Workspace membership changed before agent admission");
@@ -327,7 +329,7 @@ Run AgentRunner::start(std::string id,std::string session_id,std::string prompt,
     }
     if(selected_agent){const auto& agent=*selected_agent;validate_agent_placement(agent);if(agent.id.empty()||agent.id.size()>64||agent.id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")!=std::string::npos||agent.revision<1||agent.revision>9007199254740991LL||agent.instructions.empty()||agent.instructions.size()>32768||agent.instructions.find('\0')!=std::string::npos||agent.model_id.size()>256||agent.model_id.find('\0')!=std::string::npos)throw std::invalid_argument("Invalid selected agent snapshot");validate_agent_tool_allowlist(agent.tools);input["agent_profile"]={{"id",agent.id},{"revision",agent.revision},{"model_id",agent.model_id}};if(!agent.placement.empty())input["agent_profile"]["placement"]=agent.placement;if(agent.tools)input["agent_profile"]["tools"]=*agent.tools;}
     auto serialized=input.dump();if(serialized.size()>2*1024*1024)throw std::invalid_argument("Prompt and file attachments exceed the 2 MiB persisted input limit");
-    return journal_.start_prompt_run(std::move(id),std::move(session_id),std::move(serialized),execution_budget(model_id),execution_capabilities(model_id,selected_agent?selected_agent->instructions:std::string{},selected_agent?selected_agent->tools:std::optional<std::vector<std::string>>{},selected_agent?selected_agent->permissions:std::vector<AgentPermissionRule>{}),inbox_id).get();
+    return journal_.start_prompt_run(std::move(id),std::move(session_id),std::move(serialized),execution_budget(model_id),execution_capabilities(model_id,selected_agent?selected_agent->instructions:std::string{},selected_agent?selected_agent->tools:std::optional<std::vector<std::string>>{},selected_agent?selected_agent->permissions:std::vector<AgentPermissionRule>{}),inbox_id,expected_workspace_revision).get();
 }
 ContextBinding AgentRunner::context_binding(const std::string& model_id,const std::string& selected_instructions,const std::optional<std::vector<std::string>>& selected_tools,const std::vector<AgentPermissionRule>& selected_permissions)const{
     if(!settings_.context)throw RunUnavailable("This provider has no registered context strategy");

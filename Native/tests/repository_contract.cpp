@@ -72,8 +72,9 @@ int main(int argc,char** argv) {
         {
             BackendLease owner(migration_path);Repository legacy(migration_path,roots);
             legacy.create_session("migrated","v19 inbox");
-            legacy.enqueue_session_input("migrated-queued","migrated","Pending before migration");
             legacy.enqueue_session_input("migrated-claimed","migrated","Claimed before migration");
+            legacy.enqueue_session_input("migrated-queued","migrated","Pending before migration");
+            rejects<Conflict>([&]{legacy.start_prompt_run("skip","migrated",R"({"content":"Pending before migration"})",{},{},"migrated-queued");});
             legacy.start_prompt_run("migrated-run","migrated",R"({"content":"Claimed before migration"})",{},{},"migrated-claimed");
         }
         {

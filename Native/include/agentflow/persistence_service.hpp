@@ -116,7 +116,7 @@ public:
     std::future<std::vector<Event>> event_batch(std::string id,std::int64_t after,std::size_t count);
     std::future<RootRunPage> list_root_runs(std::string context,std::string state,std::optional<std::int64_t> since,std::size_t count,
         std::int64_t watermark=0,std::optional<std::int64_t> cursor_ms={},std::int64_t cursor_sequence=0);
-    std::future<Run> start_prompt_run(std::string id,std::string session_id,std::string prompt_json,std::optional<RootBudgetSpec> budget={},std::optional<DynamicPlanCapabilities> dynamic={},std::string inbox_id={});
+    std::future<Run> start_prompt_run(std::string id,std::string session_id,std::string prompt_json,std::optional<RootBudgetSpec> budget={},std::optional<DynamicPlanCapabilities> dynamic={},std::string inbox_id={},std::int64_t inbox_workspace_revision=0);
     std::future<DynamicPlanCapabilities> dynamic_capabilities(std::string root);
     std::future<DynamicPlanCapabilities> finalize_dynamic_capabilities(std::string root,std::string backend_identity,std::string catalogue_json,std::vector<DynamicPresetCapability> presets);
     std::future<DynamicPlanRecord> dynamic_plan(std::string plan);

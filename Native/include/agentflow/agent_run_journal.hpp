@@ -57,7 +57,7 @@ public:
     virtual std::future<Operation> claim_operation(std::string id,OperationSpec actual)=0;
     virtual std::future<Operation> cancel_operation(std::string id,OperationSpec actual)=0;
     virtual std::future<Operation> expire_operation(std::string id)=0;
-    virtual std::future<Run> start_prompt_run(std::string id,std::string session_id,std::string prompt_json,std::optional<RootBudgetSpec> budget={},std::optional<DynamicPlanCapabilities> dynamic={},std::string inbox_id={})=0;
+    virtual std::future<Run> start_prompt_run(std::string id,std::string session_id,std::string prompt_json,std::optional<RootBudgetSpec> budget={},std::optional<DynamicPlanCapabilities> dynamic={},std::string inbox_id={},std::int64_t inbox_workspace_revision=0)=0;
     virtual std::future<Run> transition(std::string id,RunState expected,RunState next,std::string json="{}")=0;
 };
 

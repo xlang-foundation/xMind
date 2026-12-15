@@ -117,7 +117,7 @@ public:
     std::future<Operation> claim_operation([[maybe_unused]] std::string id,[[maybe_unused]] OperationSpec actual)override{throw std::logic_error("Ordinary worker journal capability is not admitted: claim_operation");}
     std::future<Operation> cancel_operation([[maybe_unused]] std::string id,[[maybe_unused]] OperationSpec actual)override{throw std::logic_error("Ordinary worker journal capability is not admitted: cancel_operation");}
     std::future<Operation> expire_operation([[maybe_unused]] std::string id)override{throw std::logic_error("Ordinary worker journal capability is not admitted: expire_operation");}
-    std::future<Run> start_prompt_run([[maybe_unused]] std::string id,[[maybe_unused]] std::string session_id,[[maybe_unused]] std::string prompt_json,[[maybe_unused]] std::optional<RootBudgetSpec> budget={},[[maybe_unused]] std::optional<DynamicPlanCapabilities> dynamic={},[[maybe_unused]] std::string inbox_id={})override{throw std::logic_error("Ordinary worker journal capability is not admitted: start_prompt_run");}
+    std::future<Run> start_prompt_run([[maybe_unused]] std::string id,[[maybe_unused]] std::string session_id,[[maybe_unused]] std::string prompt_json,[[maybe_unused]] std::optional<RootBudgetSpec> budget={},[[maybe_unused]] std::optional<DynamicPlanCapabilities> dynamic={},[[maybe_unused]] std::string inbox_id={},[[maybe_unused]] std::int64_t inbox_workspace_revision=0)override{throw std::logic_error("Ordinary worker journal capability is not admitted: start_prompt_run");}
 
 private:
     void root(const std::string& id)const{if(id!=scope_.root_id)throw Conflict("Worker journal root differs from captured budget");}

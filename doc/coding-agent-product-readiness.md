@@ -112,6 +112,8 @@ The [application CLI test](../Native/tests/application_cli_contract.mjs) checks 
 
 A caller that queues a turn must retain the original submission ID and workspace identity across reconnects. Show held prompts with a reason and a cancellation action. A new workspace must never inherit a queued edit. If the first prompt is held, preserve the order of subsequent prompts until the user resolves it. Keep a cancelled prompt out of model history.
 
+**Queue support for host applications.** [Interactive chat](../Native/apps/cli_main.cpp) already saves follow-up input through the inbox. A parent app should not have to emulate a terminal. Advertise enqueue, list and cancel separately from immediate execution. A CLI-only caller must be able to distinguish a queued submission ID from a run ID, observe the transition between them and recover after losing the receipt. If queue support is absent, keep the draft and report that limitation. Test a delayed retry after cancellation and a retry after switching workspaces. Neither can start a run. The [Mac restart check](evidence/20261215-queue-workspace.md) covers the backend inbox through HTTP. CLI-only queue acceptance remains open.
+
 ### Subprocess contract
 
 The examples below define the proposed v1 surface. A calling app passes a literal argument vector, writes UTF-8 to stdin and reads stdout and stderr concurrently. It must never need a shell, PTY, GUI, database path or provider key in argv.

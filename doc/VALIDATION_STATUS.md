@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Queued prompts on Apple Silicon — 2026-12-15
+
+The [workspace and restart checks](evidence/20261215-queue-workspace.md) passed for ordered claims, changed workspaces, duplicate submissions and cancellation. The restart check used a CLI-created session and the HTTP inbox.
+
 ## Provider defaults and credential restart on Apple Silicon — 2026-12-15
 
 [The provider check](evidence/20261215-default-provider.md) verified a fresh CantorServe route, an explicit endpoint override and a saved CLI selection after restart. The Mac key-file regression now rejects changes to either half of the key for new records. The staged UI passed 621 extension and 215 browser controller tests.

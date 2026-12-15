@@ -1636,6 +1636,17 @@ if(BUILD_TESTING)
   add_test(NAME xlang_repository_contract COMMAND agentflow_repository_contract
     "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
   set_tests_properties(xlang_repository_contract PROPERTIES TIMEOUT 60)
+  add_executable(xmind_session_inbox_contract tests/session_inbox_contract.cpp)
+  target_include_directories(xmind_session_inbox_contract PRIVATE third_party)
+  target_link_libraries(xmind_session_inbox_contract PRIVATE agentflow_inbox)
+  if(WIN32)
+    target_link_libraries(xmind_session_inbox_contract PRIVATE agentflow_view_sessions)
+    add_custom_command(TARGET xmind_session_inbox_contract POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+      "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:xmind_session_inbox_contract>")
+  endif()
+  add_test(NAME native_session_inbox_contract COMMAND xmind_session_inbox_contract
+    "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+  set_tests_properties(native_session_inbox_contract PROPERTIES TIMEOUT 60)
   add_executable(agentflow_persistence_service_contract tests/persistence_service_contract.cpp)
   target_link_libraries(agentflow_persistence_service_contract PRIVATE agentflow_core)
   if(WIN32)

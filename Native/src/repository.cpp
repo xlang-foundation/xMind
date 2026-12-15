@@ -1782,14 +1782,22 @@ std::optional<std::string> Repository::incoming_message_payload(const std::strin
     run(id);if(!message.empty()){const auto continuation=impl_->database.execute("SELECT payload FROM a2a_continuation_messages WHERE run_id=? AND message_id=?",{id,message}).rows;if(!continuation.empty())return text(continuation[0][0]);const auto incoming=impl_->database.execute("SELECT identity FROM incoming_messages WHERE run_id=? AND message_id=?",{id,message}).rows;if(!incoming.empty())return text(incoming[0][0]);return {};}
     const auto rows=impl_->database.execute("SELECT identity FROM incoming_messages WHERE run_id=?",{id}).rows;if(rows.empty())return {};return text(rows[0][0]);
 }
-Run Repository::start_prompt_run(const std::string& id,const std::string& session_id,const std::string& prompt_json,std::optional<RootBudgetSpec> budget,std::optional<DynamicPlanCapabilities> dynamic,const std::string& inbox_id) {
+Run Repository::start_prompt_run(const std::string& id,const std::string& session_id,const std::string& prompt_json,std::optional<RootBudgetSpec> budget,std::optional<DynamicPlanCapabilities> dynamic,const std::string& inbox_id,std::int64_t inbox_workspace_revision) {
     identifier(id);const auto provider=prompt_context(prompt_json);auto& db=impl_->database;Transaction transaction(db);session(session_id);refresh_admission(db);
     if(!db.execute("SELECT id FROM context_idle_owners WHERE session_id=? AND state='active'",{session_id}).rows.empty())throw Conflict("Session has an exclusive maintenance owner");
     if(!db.execute("SELECT id FROM runs WHERE id=?",{id}).rows.empty()) throw Conflict("Run already exists");
     if(!db.execute("SELECT id FROM runs WHERE session_id=? AND parent_run_id IS NULL AND state IN ('queued','running','paused')",{session_id}).rows.empty()) throw Conflict("Session already has an active root run");
     if(!inbox_id.empty()){
-        identifier(inbox_id);const auto queued=db.execute("SELECT content,files_json FROM session_inbox WHERE id=? AND session_id=? AND state='queued' AND run_id IS NULL",{inbox_id,session_id}).rows;
-        if(queued.size()!=1)throw Conflict("Queued session input is no longer available");
+        identifier(inbox_id);const auto queued=db.execute("SELECT content,files_json,workspace_id,workspace_revision FROM session_inbox WHERE id=? AND session_id=? AND state='queued' AND run_id IS NULL AND rowid=(SELECT rowid FROM session_inbox WHERE session_id=? AND state='queued' ORDER BY rowid LIMIT 1)",{inbox_id,session_id,session_id}).rows;
+        if(queued.size()!=1)throw Conflict("Queued session input is not the next available prompt");
+        // The transaction that claims an inbox item must also check its target.
+        // Manual /runs claims cannot bypass the dispatcher's workspace checks.
+        const auto saved_workspace=text(queued[0][2]);
+        const auto saved_revision=integer(queued[0][3]);
+        const auto actual=budget && budget->workspace_identity!="workspace:none"?budget->workspace_identity:std::string{};
+        if(actual!=saved_workspace || saved_revision!=inbox_workspace_revision ||
+           (!saved_workspace.empty() && saved_revision<1))
+            throw Conflict("Queued prompt belongs to a different workspace or membership revision");
         Json prompt;try{prompt=Json::parse(prompt_json);}catch(...){throw std::invalid_argument("Invalid queued session prompt");}
         const auto saved_files=Json::parse(text(queued[0][1]));const auto prompt_files=prompt.value("files",Json::array());
         if(!saved_files.is_array()||!prompt_files.is_array()||saved_files.size()!=prompt_files.size())throw Conflict("Queued session attachments differ from the admitted prompt");
@@ -3030,7 +3038,7 @@ void Repository::append_message(const std::string& id,const std::string& role,co
 SessionInboxItem Repository::enqueue_session_input(const std::string& id,const std::string& session_id,const std::string& content,const std::string& files_json,const std::string& workspace_id,std::int64_t workspace_revision) {
     identifier(id);bounded_identity(session_id,128);if(content.empty()||content.size()>1024*1024||content.find('\0')!=std::string::npos)throw std::invalid_argument("Queued session input must contain 1-1048576 UTF-8 bytes");
     Json files;try{files=Json::parse(files_json);}catch(...){throw std::invalid_argument("Queued attachment metadata is invalid");}
-    if(!files.is_array()||files.size()>32||files_json.size()>262144||workspace_id.size()>256||workspace_id.find('\0')!=std::string::npos||workspace_revision<0||workspace_revision>9007199254740991LL||(!files.empty()&&(workspace_id.empty()||workspace_revision<1)))throw std::invalid_argument("Queued attachments require valid workspace admission metadata");
+    if(!files.is_array()||files.size()>32||files_json.size()>262144||workspace_id.size()>256||workspace_id.find('\0')!=std::string::npos||workspace_revision<0||workspace_revision>9007199254740991LL||(workspace_id.empty()!=(workspace_revision==0))||(!files.empty()&&workspace_id.empty()))throw std::invalid_argument("Queued attachments require valid workspace admission metadata");
     for(const auto& file:files)if(!file.is_object()||!file.contains("path")||!file["path"].is_string()||file["path"].get<std::string>().empty()||!file.contains("folder_id")||!file["folder_id"].is_string())throw std::invalid_argument("Queued attachment metadata is invalid");
     auto& db=impl_->database;Transaction transaction(db);session(session_id);
     if(!db.execute("SELECT id FROM context_idle_owners WHERE session_id=? AND state='active'",{session_id}).rows.empty())throw Conflict("Session has an exclusive maintenance owner");
@@ -3040,13 +3048,20 @@ SessionInboxItem Repository::enqueue_session_input(const std::string& id,const s
         if(text(existing[0][2])=="cancelled")throw Conflict("Cancelled session input identity cannot be reused");
         SessionInboxItem item{id,session_id,content,text(existing[0][2]),{},integer(existing[0][3]),files_json,workspace_id,workspace_revision};if(!std::holds_alternative<std::nullptr_t>(existing[0][4]))item.run_id=text(existing[0][4]);transaction.commit();return item;
     }
-    const auto pending=db.execute("SELECT count(*),coalesce(sum(length(content)+length(files_json)),0) FROM session_inbox WHERE session_id=? AND state='queued'",{session_id}).rows;
+    // SQLite counts characters in TEXT, while the admission limit uses UTF-8 bytes.
+    const auto pending=db.execute("SELECT count(*),coalesce(sum(length(CAST(content AS BLOB))+length(CAST(files_json AS BLOB))),0) FROM session_inbox WHERE session_id=? AND state='queued'",{session_id}).rows;
     if(integer(pending[0][0])>=32||integer(pending[0][1])+static_cast<std::int64_t>(content.size()+files_json.size())>4*1024*1024)throw RunBusy("Session input queue is full");
     const auto created=now_ms();changed_one(db.execute("INSERT INTO session_inbox(id,session_id,content,state,created_ms,files_json,workspace_id,workspace_revision) VALUES(?,?,?,'queued',?,?,?,?)",{id,session_id,content,created,files_json,workspace_id,workspace_revision}));transaction.commit();return {id,session_id,content,"queued",{},created,files_json,workspace_id,workspace_revision};
 }
 std::vector<SessionInboxItem> Repository::session_inbox(const std::string& session_id) {
     bounded_identity(session_id,128);session(session_id);std::vector<SessionInboxItem> items;
-    for(const auto& row:impl_->database.execute("SELECT id,content,state,created_ms,run_id,files_json,workspace_id,workspace_revision FROM session_inbox WHERE session_id=? AND state!='cancelled' ORDER BY created_ms,id LIMIT 128",{session_id}).rows){SessionInboxItem item{text(row[0]),session_id,text(row[1]),text(row[2]),{},integer(row[3]),text(row[5]),text(row[6]),integer(row[7])};if(!std::holds_alternative<std::nullptr_t>(row[4]))item.run_id=text(row[4]);items.push_back(std::move(item));}
+    // Reserve room for every pending item (at most 32). A long conversation
+    // otherwise hides its queue forever behind the first 128 claimed rows.
+    for(const auto& row:impl_->database.execute(
+        "SELECT id,content,state,created_ms,run_id,files_json,workspace_id,workspace_revision FROM "
+        "(SELECT rowid AS ordinal,id,content,state,created_ms,run_id,files_json,workspace_id,workspace_revision "
+        "FROM session_inbox WHERE session_id=? AND state!='cancelled' "
+        "ORDER BY (state='queued') DESC,rowid DESC LIMIT 128) ORDER BY ordinal",{session_id}).rows){SessionInboxItem item{text(row[0]),session_id,text(row[1]),text(row[2]),{},integer(row[3]),text(row[5]),text(row[6]),integer(row[7])};if(!std::holds_alternative<std::nullptr_t>(row[4]))item.run_id=text(row[4]);items.push_back(std::move(item));}
     return items;
 }
 void Repository::cancel_session_input(const std::string& session_id,const std::string& input_id) {

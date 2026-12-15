@@ -43,6 +43,21 @@ struct SessionInboxService::Impl {
         {std::lock_guard lock(queued_sessions_mutex);auto& entry=queued_sessions[session];++entry.generation;entry.retry_at=std::chrono::steady_clock::now()+delay;}
         queued_sessions_changed.notify_one();
     }
+    std::optional<WorkspaceAdmission> current_workspace()const{
+        if(!executor)return {};
+        const auto metadata=executor->execution_workspace();
+        if(!metadata.configured)return {};
+        const auto membership=executor->workspace_membership_snapshot();
+        if(membership.workspace_id!=metadata.workspace_id || membership.revision<1)
+            throw Conflict("Cannot verify the queued prompt workspace");
+        WorkspaceAdmission target{metadata.workspace_id,metadata.authority_id,membership.revision};
+        validate_workspace_admission(target,metadata);
+        return target;
+    }
+    static bool matches(const SessionInboxItem& item,const std::optional<WorkspaceAdmission>& target){
+        if(!target)return item.workspace_id.empty() && item.workspace_revision==0;
+        return item.workspace_id==target->workspace_id && item.workspace_revision==target->revision;
+    }
     bool session_has_active_root(const std::string& session){
         const auto active=[](RunState state){return state==RunState::queued||state==RunState::running||state==RunState::paused;};
         const auto runs=persistence.runs(session).get();return std::any_of(runs.begin(),runs.end(),[&](const auto& run){return run.parent_id.empty()&&active(run.state);});
@@ -72,11 +87,13 @@ struct SessionInboxService::Impl {
             }else if(provider_setup){
                 const auto state=provider_setup->configuration();if(!state.configured)throw RunUnavailable("Configure a provider before queued input can run");model=state.model;
             }
-            std::vector<PromptFileAttachment> files;std::optional<WorkspaceAdmission> workspace;
+            // Persist stable membership, then acquire the current generation's
+            // authority only after matching that membership on recovery.
+            const auto workspace=current_workspace();
+            if(!matches(*next,workspace))throw Conflict("Queued prompt workspace changed");
+            std::vector<PromptFileAttachment> files;
             if(!next->files_json.empty()&&next->files_json!="[]"){
-                const auto metadata=executor->execution_workspace();const auto membership=executor->workspace_membership_snapshot();
-                if(!metadata.configured||metadata.workspace_id!=next->workspace_id||membership.workspace_id!=next->workspace_id||membership.revision!=next->workspace_revision)throw Conflict("Queued attachments belong to a workspace membership that has changed");
-                workspace=WorkspaceAdmission{metadata.workspace_id,metadata.authority_id,next->workspace_revision};
+                if(!workspace)throw Conflict("Queued files require a workspace");
                 files=prompt_input::prompt_file_attachments(Json{{"files",Json::parse(next->files_json)}});
             }
             executor->submit_queued(new_id(),session,next->content,model,next->id,workspace,profile,std::move(files));
@@ -111,12 +128,35 @@ SessionInboxService::SessionInboxService(PersistenceService& store,RunExecutor* 
 SessionInboxService::~SessionInboxService(){close();}
 void SessionInboxService::start(){impl_->start();}
 void SessionInboxService::close(){impl_->close();}
-std::vector<SessionInboxItem> SessionInboxService::list(const std::string& session)const{auto life=impl_->enter();return impl_->persistence.session_inbox(session).get();}
+std::vector<SessionInboxItem> SessionInboxService::list(const std::string& session)const{
+    auto life=impl_->enter();
+    auto items=impl_->persistence.session_inbox(session).get();
+    if(std::ranges::none_of(items,[](const auto& item){return item.state=="queued";}))return items;
+    std::optional<WorkspaceAdmission> target;
+    bool verified=false,held=false;
+    try{target=impl_->current_workspace();verified=true;}catch(const std::exception&){}
+    for(auto& item:items){
+        if(item.state!="queued")continue;
+        if(!verified || (!item.workspace_revision && target))item.hold_reason="workspace_unverified";
+        else if(!Impl::matches(item,target))item.hold_reason="workspace_changed";
+        else if(held)item.hold_reason="earlier_prompt";
+        held=held || !item.hold_reason.empty();
+    }
+    return items;
+}
 SessionInboxItem SessionInboxService::enqueue(const std::string& session,SessionInboxRequest request){
     auto life=impl_->enter();auto admission=impl_->admit();auto files_json=Json::array();auto validation=Json::array();for(const auto& file:request.files)validation.push_back({{"path",file.path},{"folder_id",file.folder_id},{"name",file.name},{"description",file.description},{"mention",file.mention}});request.files=prompt_input::prompt_file_attachments(Json{{"files",validation}});
-    if(request.workspace){if(!impl_->executor)throw RunUnavailable("Queued workspace admission requires an opened root");validate_workspace_admission(*request.workspace,impl_->executor->execution_workspace());}
-    std::string workspace_id;std::int64_t revision=0;
-    if(!request.files.empty()){if(!request.workspace||request.workspace->revision<1)throw std::invalid_argument("Queued file attachments require observed workspace membership admission");const auto membership=impl_->executor->workspace_membership_snapshot();if(membership.workspace_id!=request.workspace->workspace_id||membership.revision!=request.workspace->revision)throw Conflict("Workspace membership changed while queuing file attachments");workspace_id=membership.workspace_id;revision=membership.revision;}
+    if(!request.files.empty()&&(!request.workspace||request.workspace->revision<1))
+        throw std::invalid_argument("Queued file attachments require observed workspace membership admission");
+    const auto target=impl_->current_workspace();
+    if(request.workspace){
+        if(!target)throw RunUnavailable("Queued workspace admission requires an opened root");
+        validate_workspace_admission(*request.workspace,{true,{},target->workspace_id,target->authority_id});
+        if(request.workspace->revision && request.workspace->revision!=target->revision)
+            throw Conflict("Workspace membership changed while queuing the prompt");
+    }
+    const auto workspace_id=target?target->workspace_id:std::string{};
+    const auto revision=target?target->revision:0;
     for(const auto& file:request.files)files_json.push_back({{"path",file.path},{"folder_id",file.folder_id},{"name",file.name}});
     const auto saved=impl_->persistence.enqueue_session_input(request.id,session,request.content,files_json.dump(),workspace_id,revision).get();
     try{impl_->enqueue_session_for_dispatch(session,impl_->session_has_active_root(session)?std::chrono::milliseconds::zero():std::chrono::seconds(1));}catch(...){}return saved;
