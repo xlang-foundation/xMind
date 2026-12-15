@@ -744,9 +744,14 @@ For a confirmed capacity rejection the host saves
 `{code: 8, busy: true, admitted: false}`. Calling `resume` returns that
 saved result offline. A user retry can call
 `await store.retryBusy(connection, request_id)` in the original caller
-scope. The store consumes the retry permission before launching the CLI.
-Only a new confirmed rejection enables another retry. After an interruption
-use read-only recovery. Keep a single host store for each request.
+scope. Read-only capability discovery leaves the saved rejection intact.
+If discovery fails or the observer detaches during discovery, the user can
+still retry. Immediately before launching `exec`, the store atomically claims
+the rejection observed when the retry began. Two windows sharing the host
+database can discover capabilities concurrently. Only one can use that
+receipt, even if a newer rejection arrives while the other is waiting.
+After a claim, use read-only recovery unless a new rejection is confirmed.
+Keep a single host store for each request.
 
 See the [forced exit and replay check](evidence/20261215-host-store.md).
 

@@ -48,7 +48,7 @@ async function invoke(program,port,token,args,input,consume,signal){
   }
 }
 
-export async function followTurn({program,port,token,validate,commit,workspace,input,checkpoint,recover,signal,stopOnInput=false,diagnostics=false}){
+export async function followTurn({program,port,token,validate,commit,workspace,input,checkpoint,recover,signal,stopOnInput=false,diagnostics=false,beforeExec}){
   if(!isAbsolute(program)||!Number.isInteger(port)||port<1||port>65535||
      !token||typeof validate!=='function'||typeof commit!=='function'||typeof stopOnInput!=='boolean'||typeof diagnostics!=='boolean')
     throw Error('Invalid application connection');
@@ -83,6 +83,12 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
     ['exec','--workspace',workspace,'--stdin','--jsonl','--protocol','1'];
   if(diagnostics)args.push('--diagnostics');
   let cursor={request_id,session_id,run_id,seq},terminal;
+  // Discovery is read-only. Let a durable host claim the exact submission
+  // only at the boundary where execution becomes possible.
+  if(!resume&&beforeExec){
+    signal?.throwIfAborted();
+    if(beforeExec()!==true)throw Error('Submission claim failed');
+  }
   const code=await call(args,body,async record=>{
     if(terminal||validate(record)!==true||record.request_id!==request_id||
        (cursor.run_id&&record.run_id!==cursor.run_id)||

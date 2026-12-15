@@ -521,11 +521,15 @@ if(process.platform!=='win32'){
  const input={request_id,session_id,prompt,workspace_revision:1};
  const recoveredRun='app_'+createHash('sha256').update('xmind.exec.v1/'+request_id).digest('hex');
  const recoveryPath='/v1/runs/'+recoveredRun+'/event-page?after=0';
- let scenario,calls=[],writes=0;
+ let scenario,calls=[],writes=0,holdDiscovery;
  const backend=createServer(async(req,res)=>{
   calls.push(req.method+' '+req.url);
   assert.ok(req.headers.authorization==='Bearer '+token);
   const send=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
+  if(req.url==='/v1/health'&&holdDiscovery){
+   const hold=holdDiscovery;holdDiscovery=undefined;
+   await new Promise(resolve=>hold(resolve));
+  }
   if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,application_inbox:scenario.startsWith('queue'),
    watch_diagnostics:['diagnostic','hostApproval','hostRestart'].includes(scenario),exec_jsonl:scenario!=='readonly'});
   if(req.url==='/v1/info')return send({version:'test'});
@@ -764,17 +768,45 @@ if(process.platform!=='win32'){
        await assert.rejects(host().retryBusy({...connection,diagnostics:true},request_id),/Diagnostics mode/);
        assert.deepEqual(await host().resume({},request_id),rejected);
        await assert.rejects(host('other').retryBusy(connection,request_id),/Unknown request/);
+       scenario='readonly';
+       await assert.rejects(host().retryBusy(connection,request_id),/protocol unavailable/);
+       assert.deepEqual(host().state(request_id),rejected);
+       await assert.rejects(host().retryBusy({...connection,signal:AbortSignal.abort()},request_id),{name:'AbortError'});
+       assert.deepEqual(host().state(request_id),rejected);
        assert.equal(writes,1);
-       assert.deepEqual(await host().retryBusy(connection,request_id),rejected);
+       scenario='busy';
+       const holdRetry=async signal=>{
+        const held=new Promise(resolve=>{holdDiscovery=resolve;});
+        const pending=host().retryBusy({...connection,signal},request_id);
+        const release=await Promise.race([held,pending.then(()=>assert.fail('Expected discovery'))]);
+        return {pending,release};
+       };
+       const detachRetry=new AbortController();
+       const interrupted=await holdRetry(AbortSignal.any([detachRetry.signal,AbortSignal.timeout(10000)]));
+       try{
+        detachRetry.abort();
+        await assert.rejects(interrupted.pending,{name:'AbortError'});
+        assert.deepEqual(host().state(request_id),rejected);
+        assert.equal(writes,1);
+       }finally{interrupted.release();}
+       // Window A is still discovering when window B retries and receives
+       // a second rejection. A must never consume that newer receipt.
+       const {pending:stale,release}=await holdRetry(AbortSignal.timeout(10000));
+       try{
+        assert.deepEqual(await host().retryBusy(connection,request_id),rejected);
+       }finally{release();}
+       await assert.rejects(stale,/No confirmed/);
+       assert.equal(writes,2);
+       assert.deepEqual(host().state(request_id),rejected);
        scenario='lost';
-       const attempt=host().retryBusy(connection,request_id);
-       await assert.rejects(host().retryBusy(connection,request_id),/No confirmed/);
-       assert.deepEqual(await attempt,{code:7,unconfirmed:true});
+       const attempts=await Promise.allSettled([host().retryBusy(connection,request_id),host().retryBusy(connection,request_id)]);
+       assert.deepEqual(attempts.filter(a=>a.status==='fulfilled').map(a=>a.value),[{code:7,unconfirmed:true}]);
+       assert.match(attempts.find(a=>a.status==='rejected').reason.message,/No confirmed/);
        await assert.rejects(host().retryBusy(connection,request_id),/No confirmed/);
        scenario='readonly';
        assert.equal((await host().resume(connection,request_id)).terminal,'run.completed');
        assert.equal(writes,3);
-       console.log('Confirmed capacity rejection, scoped retry, concurrent claim and lost reply passed');
+       console.log('Capacity retry survived discovery detach, rejected stale and concurrent claims and recovered a lost reply');
       }finally{busyDb.close();}
       scenario='lost';calls=[];writes=0;
       assert.deepEqual(await open().start(connection,input),{code:7,unconfirmed:true});

@@ -44,10 +44,14 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
     WHERE request_id=? AND seq>? AND seq<=? ORDER BY seq LIMIT ?`);
   const append = db.prepare('INSERT INTO host_events_v1 VALUES (?, ?, ?)');
   const previous = db.prepare('SELECT event FROM host_events_v1 WHERE request_id=? AND seq=?');
-  const markBusy = db.prepare(`INSERT OR IGNORE INTO host_busy_v1
-    SELECT ? WHERE NOT EXISTS (SELECT 1 FROM host_events_v1 WHERE request_id=?)`);
-  const busy = db.prepare('SELECT 1 FROM host_busy_v1 WHERE request_id=?');
-  const claim = db.prepare(`DELETE FROM host_busy_v1 WHERE request_id=?
+  // SQLite can reuse the last deleted rowid. Assign a fresh receipt so a
+  // delayed window cannot claim a later rejection of the same request.
+  // Keep lastInsertRowid exactly representable for DatabaseSync.run().
+  const markBusy = db.prepare(`INSERT INTO host_busy_v1(rowid, request_id)
+    SELECT (random() & 0x1fffffffffffff), ?
+    WHERE NOT EXISTS (SELECT 1 FROM host_events_v1 WHERE request_id=?)`);
+  const busy = db.prepare('SELECT rowid AS receipt FROM host_busy_v1 WHERE request_id=?');
+  const claim = db.prepare(`DELETE FROM host_busy_v1 WHERE request_id=? AND rowid=?
     AND NOT EXISTS (SELECT 1 FROM host_events_v1 WHERE request_id=?)`);
 
   function reserve(input, {diagnostics = false} = {}) {
@@ -151,11 +155,11 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
     return diagnostics;
   }
 
-  function follow({program, port, token, signal, stopOnInput = true, diagnostics, onCommit}, source) {
+  function follow({program, port, token, signal, stopOnInput = true, diagnostics, onCommit}, source, beforeExec) {
     const id = (source.input ?? source.recover ?? source.checkpoint).request_id;
     diagnostics = savedDiagnostics(id, diagnostics);
     return followTurn({program, port, token, signal, stopOnInput, diagnostics, workspace, validate,
-      ...source, commit: async (event, cursor) => {
+      ...source, beforeExec, commit: async (event, cursor) => {
         commit(id, event);
         // Each observer may notify independently. Never hold a write lock
         // while rendering, and let a failed observer detach after persistence.
@@ -167,8 +171,8 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
     if (onCommit !== undefined && typeof onCommit !== 'function') throw Error('Invalid commit observer');
   }
 
-  async function submit(connection, input) {
-    const result = await follow(connection, {input});
+  async function submit(connection, input, beforeExec) {
+    const result = await follow(connection, {input}, beforeExec);
     if (result.busy) {
       autocommit();
       markBusy.run(input.request_id, input.request_id);
@@ -192,9 +196,15 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
       const input = JSON.parse(row.envelope);
       // A local mode mismatch cannot have dispatched anything.
       savedDiagnostics(id, connection.diagnostics);
-      if (input.request_id !== id || claim.run(id,id).changes !== 1)
+      const rejection = busy.get(id);
+      if (input.request_id !== id || !rejection)
         throw Error('No confirmed capacity rejection');
-      return submit(connection, input);
+      return submit(connection, input, () => {
+        autocommit();
+        if (claim.run(id,rejection.receipt,id).changes !== 1)
+          throw Error('No confirmed capacity rejection');
+        return true;
+      });
     },
     async resume(connection, id) {
       checkObserver(connection);
