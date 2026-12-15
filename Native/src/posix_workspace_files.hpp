@@ -3,6 +3,7 @@
 #include "agentflow/instruction_precondition.hpp"
 #include <memory>
 #include <map>
+#include <filesystem>
 
 namespace agentflow {
 class PersistenceService;
@@ -10,26 +11,47 @@ class PersistenceService;
 // A read in the same response as an edit cannot supersede the version used
 // to generate that edit. Advance only when the next response is available.
 class PosixEditVersions {
-    std::map<std::string, WorkspaceFingerprint> known_, pending_;
+    using Versions = std::map<std::filesystem::path, WorkspaceFingerprint>;
+    Versions known_, pending_;
     static WorkspaceFingerprint stamp(const WorkspaceSnapshot& s) {
         return {s.path,s.workspace_id,s.file_id,s.content_sha256,s.content.size()};
     }
+    static bool same_file(const WorkspaceFingerprint& a, const WorkspaceFingerprint& b) {
+        return a.workspace_id == b.workspace_id && a.file_id == b.file_id;
+    }
+    static void remember(Versions& versions, const WorkspaceFingerprint& value) {
+        // Preserve every spelling for detecting replacement at a known path.
+        for (auto& [path, prior] : versions) {
+            if (same_file(prior, value)) {
+                prior.content_sha256 = value.content_sha256;
+                prior.size = value.size;
+            }
+        }
+        versions.insert_or_assign(value.path, value);
+    }
 public:
-    void read(const WorkspaceSnapshot& s) {pending_.insert_or_assign(s.path,stamp(s));}
+    void read(const WorkspaceSnapshot& s) { remember(pending_, stamp(s)); }
     void written(const WorkspaceSnapshot& s) {
-        pending_.erase(s.path);
-        known_.insert_or_assign(s.path,stamp(s));
+        const auto value = stamp(s);
+        std::erase_if(pending_, [&](const auto& item) {
+            return item.first == s.path || same_file(item.second, value);
+        });
+        remember(known_, value);
     }
     void advance() {
-        for(auto& [path,value]:pending_)known_.insert_or_assign(path,std::move(value));
+        for (const auto& [path, value] : pending_) remember(known_, value);
         pending_.clear();
     }
-    const WorkspaceFingerprint* expected(const std::string& path) const {
-        for(const auto* versions:{&known_,&pending_}){
-            const auto it=versions->find(path);
-            if(it!=versions->end())return &it->second;
+    void verify(const WorkspaceSnapshot& current) const {
+        const auto value = stamp(current);
+        for (const auto* versions : {&known_, &pending_}) {
+            for (const auto& [path, prior] : *versions) {
+                const bool same = same_file(prior, value);
+                if (!same && path != current.path) continue;
+                if (!same || prior.content_sha256 != value.content_sha256 || prior.size != value.size)
+                    throw ToolEditObservationStale("Edit target differs from the observed file");
+            }
         }
-        return nullptr;
     }
 };
 // POSIX file effects shared by the workspace browser and native tool owners.
@@ -50,7 +72,7 @@ public:
         std::int64_t expires_unix_ms, std::stop_token cancel = {}, InstructionPrecondition guidance = {}) const;
     WorkspaceEditPlan plan_replacement(const std::string& path, const std::string& old_text,
         const std::string& new_text, std::size_t expected = 1, std::stop_token cancel = {},
-        const WorkspaceFingerprint* observed = nullptr) const;
+        const PosixEditVersions* versions = nullptr) const;
     WorkspaceSnapshot execute_edit(PersistenceService& store, const std::string& operation_id,
         const std::string& run_id, const WorkspaceEditPlan& plan, std::int64_t expires_unix_ms,
         std::stop_token cancel = {}, InstructionPrecondition guidance = {}) const;

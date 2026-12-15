@@ -213,7 +213,7 @@ class PosixAgent final : public RunExecutor {
             }
             if (call.name != "edit_file" || !approved_edits_) throw std::invalid_argument("Tool is not offered");
             const auto plan = files_.plan_replacement(path, args.at("old_text").get<std::string>(),
-                args.at("new_text").get<std::string>(), args.value("expected_occurrences", 1), cancel,versions.expected(path));
+                args.at("new_text").get<std::string>(), args.value("expected_occurrences", 1), cancel,&versions);
             if (plan.before.content.size() > edit_file_full_replacement_limit &&
                 args.at("old_text") == plan.before.content) throw std::invalid_argument("Use a focused replacement");
             const auto actual = [&]{

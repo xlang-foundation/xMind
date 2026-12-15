@@ -385,10 +385,28 @@ int main(int argc,char** argv){
         write("sample\ntwo\n");
         versions.read(files.snapshot_file(filename));
         const auto propose=[&]{
-            return files.plan_replacement(filename,"sample","new",1,{},versions.expected(filename));
+            return files.plan_replacement(filename,"sample","new",1,{},&versions);
         };
         try{(void)propose();throw std::runtime_error("same-batch read masked stale source");}
         catch(const ToolEditObservationStale&){}
+        const auto alias = "C" + filename.substr(1);
+        std::error_code alias_error;
+        const bool folded = std::filesystem::equivalent(root+"/"+filename, root+"/"+alias, alias_error);
+        if (folded) {
+            try { (void)files.plan_replacement(alias,"sample","new",1,{},&versions);
+                  throw std::runtime_error("case alias masked stale source"); }
+            catch (const ToolEditObservationStale&) {}
+        }
+        auto other = files.snapshot_file(filename);
+        other.path = alias;
+        try { versions.verify(other); throw std::runtime_error("identity alias masked stale source"); }
+        catch (const ToolEditObservationStale&) {}
+        other.file_id += "-distinct";
+        versions.verify(other); // Separate case-sensitive sibling.
+        other.path = filename;
+        try { versions.verify(other); throw std::runtime_error("replacement accepted"); }
+        catch (const ToolEditObservationStale&) {}
+        if (folded) versions.read(files.snapshot_file(alias));
         versions.advance();
         const auto plan=propose();
         require(plan.after_content=="new\ntwo\n","fresh read did not allow new proposal");
@@ -413,8 +431,9 @@ int main(int argc,char** argv){
             files.snapshot_file(filename).content=="sample\nuser\n","user text or rejection receipt lost");
         versions.read(files.snapshot_file(filename));versions.advance();
         versions.written(approve("fresh-edit",propose(),false));
-        require(files.plan_replacement(filename,"new","updated",1,{},versions.expected(filename)).after_content=="updated\nuser\n",
+        require(files.plan_replacement(filename,"new","updated",1,{},&versions).after_content=="updated\nuser\n",
                 "successful edit did not advance version");
+        if (folded) versions.verify(files.snapshot_file(alias));
         const auto reason=watch_protocol::project("run.failed",Json{{"reason","file_version_conflict"},{"private","text"}},true);
         require(reason.at("payload")==Json{{"state","failed"},{"reason","file_version_conflict"}},"CLI conflict projection");
         std::cout<<"File version checks protected concurrent changes before and during review\n";

@@ -6,12 +6,15 @@ import {randomUUID} from 'node:crypto';
 import {openSync,readFileSync,writeSync,closeSync,statSync,fstatSync,unlinkSync} from 'node:fs';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
-const [program,api,workspace,session_id,ajv]=process.argv.slice(2);
+const [program,api,workspace,session_id,ajv,mode]=process.argv.slice(2);
 const require=createRequire(import.meta.url),Ajv=require(ajv);
 const validate=new Ajv({strict:false}).compile(require('../doc/watch-v1.schema.json'));
 const request_id=randomUUID().replaceAll('-','');
 const name='race_'+request_id.slice(0,10)+'.cpp',target=join(workspace,name);
-const prompt='Read '+name+' and change the return value of sample_count from 3 to 4 using a focused edit. Leave the comment alone. No commands.';
+assert.ok(mode===undefined||mode==='--case-alias');
+const alias='R'+name.slice(1);
+const instruction=mode ? ' In edit_file use the same filename with only the first letter capitalized (uppercase R). Use the first read.' : '';
+const prompt='Read '+name+' and change the return value of sample_count from 3 to 4 using a focused edit. Leave the comment alone. No commands.'+instruction;
 const before='// revision one\nint sample_count() { return 3; }\n';
 const concurrent=before.replace('one','two');
 const fd=openSync(target,'wx+',0o600);
@@ -24,6 +27,11 @@ function verify(text){
 let changed=false;
 const rows=[];
 try{
+ if(mode){
+  const alternate=statSync(join(workspace,alias),{bigint:true});
+  assert.ok(alternate.dev===original.dev&&alternate.ino===original.ino,'Requires case-insensitive storage');
+  console.log('Check recorded edit path for',alias);
+ }
  assert.equal(writeSync(fd,before),Buffer.byteLength(before));
  console.log('fixture',name,request_id);
  const result=await followTurn({program,port:Number(api),workspace,token:process.env.XMIND_AUTH_TOKEN,

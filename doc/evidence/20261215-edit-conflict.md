@@ -66,3 +66,45 @@ syntax checking with warnings. The local binary SHA-256 was
 The local service and Cinema preview were restarted and checked. The
 renderer message was tested in the DOM fixture. The screen lock prevented
 a visual check of this failure in Edge or the installed editor.
+
+## Alternate spellings of an observed file
+
+POSIX edit planning checks the relative filesystem path and also looks for
+the same workspace and file identity under other names. This catches an
+in-place change through a case alias on a case-insensitive Mac. Distinct
+files whose names differ only in case remain independent. Replacing a file
+at an observed path invalidates that path. A replacement with a different
+identity reached through a previously unseen spelling can still escape this
+check. The approval-time check still applies.
+
+The native contract exercises a real alternate spelling when the volume
+supports it, plus synthetic same-identity and distinct-identity cases on
+every POSIX host. On this Mac, seven native contracts and the application
+CLI suite with schema validation passed in refactor-406.log. The staged
+agent passed syntax checking with warnings. The integrated binary SHA-256
+was `f8183ac83a78a36d86ee10b00276d09e80317367a7372d5962dccd73b813bc2e`.
+
+For a live case test append `--case-alias` to the command above on a
+case-insensitive volume. Verify the two tool.started paths separately in
+the backend journal. The CLI omits filenames from these receipts, so a
+conflict alone cannot prove the model used a different spelling.
+
+The first live alias run
+`app_253c6d5108ca2fbf6e798d52ef4af54c7618ff34806d8c9e09616137b6cb9522`
+read `race_21aca2e137.cpp` at 42109 and attempted to edit
+`Race_21aca2e137.cpp` at 42157. The backend stopped with
+`file_version_conflict` at 42160. The test failed its one-request assertion.
+The original prompt included “Do not read again”, which suppressed the
+initial automatic read. The model requested that read itself, then proposed
+the edit in a second request. A separate check confirmed both request
+records, no operation events and the exact concurrent contents before
+removing the fixture. The revised prompt keeps the one-request assertion.
+
+The revised run
+`app_58e0e67ba9ccd8d4bec66318ca8b1ea84cdbde553f45c794c4474ed4fccab70e`
+passed with one CantorServe request. The journal showed a read of
+`race_4d4b3fc4a8.cpp` at 42163 and an edit of `Race_4d4b3fc4a8.cpp`
+at 42214. The run stopped at 42217 with `file_version_conflict`. The CLI
+client verified the concurrent bytes, zero approval events and no duplicate
+actions before removing the fixture. Both runs used the parent application
+CLI in the existing benchmark session. The Mac screen was locked.
