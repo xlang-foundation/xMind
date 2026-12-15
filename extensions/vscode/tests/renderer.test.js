@@ -288,9 +288,14 @@ test('a saved provider without a selected model keeps the prompt and guides sele
   assert.equal(r.posted.length,before);assert.equal(prompt.value,'Build the current project');assert.match(doc.getElementById('status').textContent,/Choose a model/);assert.equal(doc.activeElement,doc.getElementById('model'));
   r.send({type:'model-list',models:[{id:'fixture-claude-model'}],model:'fixture-claude-model'});
   assert.equal(send.disabled,false);send.click();assert.equal(r.posted.at(-1).type,'send');assert.equal(r.posted.at(-1).prompt,prompt.value);
+  r.send({type:'submission-result',ticket:r.posted.at(-1).ticket,accepted:false});
   r.send({type:'model-list',models:[]});assert.equal(send.disabled,true);
   r.send({type:'graphs',graphs:[{id:'fixture.tool-only',node_count:1,executable:true}],selected:'fixture.tool-only'});assert.equal(send.disabled,false);
   r.send({type:'graphs',graphs:[]});r.send({type:'sessions',sessions:[{id:'fixture-session',title:'Current',active:true}],selected:'fixture-session'});r.send({type:'status',text:'running'});assert.equal(send.disabled,false);assert.equal(send.textContent,'Queue ↑');
+  assert.equal(send.getAttribute('aria-label'),'Queue ↑');
+  r.send({type:'status',text:'completed'});
+  assert.equal(send.textContent,'Send ↑');
+  assert.equal(send.getAttribute('aria-label'),send.textContent);
  }finally{r.dom.window.close();}
 });
 
@@ -489,7 +494,10 @@ test('conversation rename keeps expected title and draft through conflicts, and 
   const title=doc.getElementById('conversation-title');assert.equal(title.value,'<script>fixture title</script>');title.value='Renamed fixture';r.send({type:'sessions',sessions:[{id:'first',title:'Changed elsewhere'},{id:'second',title:'Other'}],selected:'first'});
   doc.getElementById('rename-form').dispatchEvent(new r.dom.window.Event('submit',{cancelable:true}));assert.deepEqual(JSON.parse(JSON.stringify(r.posted.at(-1))),{type:'rename-session',id:'first',title:'Renamed fixture',expected_title:'<script>fixture title</script>'});
   r.send({type:'rename-result',id:'first',success:false,text:'Title changed'});assert.equal(dialog.open,true);assert.equal(title.value,'Renamed fixture');assert.equal(doc.getElementById('rename-save').disabled,false);
-  const sessions=doc.getElementById('sessions');sessions.value='second';sessions.dispatchEvent(new r.dom.window.Event('change'));assert.equal(dialog.open,false);assert.equal(title.value,'');r.send({type:'rename-result',id:'first',success:true});assert.equal(doc.getElementById('prompt').value,'Keep composer draft');
+  const sessions=doc.getElementById('sessions');sessions.value='second';sessions.dispatchEvent(new r.dom.window.Event('change'));assert.equal(dialog.open,false);assert.equal(title.value,'');r.send({type:'rename-result',id:'first',success:true});
+  assert.equal(doc.getElementById('prompt').value,'','The first draft stays out of the second conversation');
+  sessions.value='first';sessions.dispatchEvent(new r.dom.window.Event('change'));
+  assert.equal(doc.getElementById('prompt').value,'Keep composer draft');
   const sent=r.posted.length;doc.getElementById('rename').click();doc.getElementById('rename-cancel').click();assert.equal(r.posted.length,sent);r.send({type:'capabilities',execution:false,models:[]});assert.equal(doc.getElementById('rename').hidden,true);r.dom.window.close();
 });
 test('saved transcript exposes a bounded fork-before control only when the backend supports it',()=>{
@@ -1404,5 +1412,136 @@ test('polling preserves focused cancellation and run menu entries across unchang
   cancel.click();assert.equal(r.posted.at(-1).id,'two');
   inbox([]);assert.equal(doc.querySelector('.inbox-cancel'),null);
   r.send({...runs,selected:'old'});assert.equal(picker.value,'old');
+ }finally{r.dom.window.close();}
+});
+test('a missing queue acknowledgement stays visible beside the draft across status polls',()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
+ try{
+  r.send({type:'sessions',sessions:[{id:'s',title:'Session',active:true}],selected:'s'});
+  r.send({type:'runs',selected:'a',runs:[{id:'a',state:'running'}],busy:true});
+  prompt.value='Follow up';doc.getElementById('send').click();
+  const ticket=r.posted.at(-1).ticket;
+  r.send({type:'submission-result',ticket,accepted:false});
+  r.send({type:'status',text:'running'});
+  const note=doc.getElementById('submission-notice');
+  assert.ok(note&&!note.hidden);assert.match(note.textContent,/queue/i);
+  assert.equal(prompt.value,'Follow up');
+  doc.getElementById('send').click();
+  const retry=r.posted.at(-1).ticket;
+  r.send({type:'submission-result',ticket:retry,accepted:true});
+  assert.equal(note.hidden,true);assert.equal(prompt.value,'');
+ }finally{r.dom.window.close();}
+});
+
+
+for(const accepted of [false,true])test('drafts isolate late submission receipts across conversations, accepted='+accepted,()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
+ const select=(id,workspace_id='w')=>r.send({type:'sessions',selected:id,workspace_id,sessions:['a','b'].map(id=>({id,title:id}))});
+ const type=text=>{prompt.value=text;prompt.dispatchEvent(new r.dom.window.Event('input'));};
+ try{
+  r.send({type:'capabilities',execution:true,models:[]});select('a');
+  type('Original');r.send({type:'prompt-files',files:[{path:'a.cpp',folder_id:'root'}]});
+  doc.getElementById('send').click();
+  const sent=r.posted.at(-1);assert.equal(sent.expectedSession,'a');
+  select('b');assert.equal(prompt.value,'');assert.equal(doc.getElementById('prompt-files').hidden,true);
+  type('Only B');r.send({type:'submission-result',ticket:sent.ticket,accepted});
+  assert.equal(prompt.value,'Only B');assert.equal(doc.getElementById('submission-notice').hidden,true);
+  select('a');assert.equal(prompt.value,accepted?'':'Original');
+  assert.equal(doc.getElementById('prompt-files').hidden,accepted);
+  assert.equal(doc.getElementById('submission-notice').hidden,accepted);
+  select('b');assert.equal(prompt.value,'Only B');
+  select('b','other');assert.equal(prompt.value,'');
+  select('b');assert.equal(prompt.value,'Only B');
+  r.send({type:'workspace-clear'});select('b');assert.equal(prompt.value,'');
+ }finally{r.dom.window.close();}
+});
+
+test('the composer changes before delayed history or session metadata arrives',()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),picker=doc.getElementById('sessions');
+ try{
+  const sessions=['first','second'].map(id=>({id,title:id}));
+  r.send({type:'sessions',workspace_id:'root',sessions,selected:'first'});
+  prompt.value='First draft';
+  picker.value='second';picker.dispatchEvent(new r.dom.window.Event('change'));
+  assert.equal(prompt.value,'');
+  prompt.value='Typed during restore';
+  r.send({type:'sessions',workspace_id:'root',sessions,selected:'second'});
+  assert.equal(prompt.value,'Typed during restore');
+  picker.value='first';picker.dispatchEvent(new r.dom.window.Event('change'));
+  assert.equal(prompt.value,'First draft');
+ }finally{r.dom.window.close();}
+});
+
+test('slash menu filters, inserts without sending and ignores a stale response or IME Enter',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),list=d.getElementById('command-suggestions');
+ const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};
+ const press=(key,extra={})=>p.dispatchEvent(new w.KeyboardEvent('keydown',{key,cancelable:true,...extra}));
+ try{
+  p.focus();type('/');const ticket=r.posted.at(-1).ticket;assert.equal(r.posted.at(-1).type,'discover-commands');
+  press('Enter');assert.equal(p.value,'/');
+  r.send({type:'command-options',ticket,servers:true,commands:[{id:'server'},{id:'review/security',description:'<img onerror=bad>'},{id:'review/security'},{id:'bad space'}]});
+  assert.equal(list.querySelectorAll('[role=option]').length,2);assert.equal(list.querySelector('img'),null);
+  type('/ser');press('Enter');assert.equal(p.value,'/server ');assert.equal(list.querySelectorAll('[role=option]').length,4);
+  press('ArrowDown');press('Tab');assert.equal(p.value,'/server status ');assert.equal(list.hidden,true);
+  press('Enter',{isComposing:true});assert.equal(r.posted.some(m=>m.type==='send'),false);
+  type('/');const next=r.posted.at(-1).ticket;press('Escape');r.send({type:'command-options',ticket:next,servers:true});assert.equal(list.hidden,true);
+  type('/rev');r.send({type:'command-options',ticket:r.posted.at(-1).ticket,commands:[{id:'review/security'}]});
+  list.querySelector('[role=option]').click();assert.equal(p.value,'/review/security ');assert.equal(list.hidden,true);
+  assert.equal(r.posted.some(m=>m.type==='send'),false);
+  type('/server ');r.send({type:'command-options',ticket:r.posted.at(-1).ticket,servers:true,checks:true});
+  assert.equal(list.querySelectorAll('[role=option]').length,6);
+  r.send({type:'workspace-clear'});assert.equal(list.hidden,true);
+ }finally{w.close();}
+});
+
+test('Send waits for its own acknowledgement and preserves subsequent typing and attachments',()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
+ const type=text=>{prompt.value=text;prompt.dispatchEvent(new r.dom.window.Event('input'));};
+ const sends=()=>r.posted.filter(m=>m.type==='send');
+ try{
+  r.send({type:'capabilities',execution:true,models:[]});
+  const a={folder_id:'root',path:'one.cpp'},b={folder_id:'root',path:'two.cpp'};
+  r.send({type:'prompt-files',files:[a]});type('First');button.click();button.click();
+  prompt.dispatchEvent(new r.dom.window.KeyboardEvent('keydown',{key:'Enter'}));
+  assert.equal(sends().length,1);const ticket=sends()[0].ticket;assert.ok(ticket);
+  r.send({type:'error',text:'Other operation failed'});
+  r.send({type:'submission-result',ticket:'stale',accepted:true});
+  assert.equal(button.disabled,true);assert.equal(prompt.value,'First');
+  type('Next');r.send({type:'prompt-files',files:[a,b]});
+  r.send({type:'user',text:'Earlier queued task'});r.send({type:'queued-input'});
+  r.send({type:'submission-result',ticket,accepted:true});
+  assert.equal(prompt.value,'Next');assert.equal(doc.getElementById('prompt-files').textContent,'two.cpp×');
+ }finally{r.dom.window.close();}
+});
+
+test('Rejected submissions keep the draft and a later accepted retry clears it exactly once',()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
+ try{
+  r.send({type:'capabilities',execution:true,models:[]});prompt.value='Run tests';button.click();
+  const first=r.posted.at(-1).ticket;r.send({type:'submission-result',ticket:first,accepted:false});
+  assert.equal(button.disabled,false);assert.equal(prompt.value,'Run tests');button.click();
+  const second=r.posted.at(-1).ticket;assert.notEqual(first,second);
+  r.send({type:'submission-result',ticket:first,accepted:true});assert.equal(prompt.value,'Run tests');
+  r.send({type:'submission-result',ticket:second,accepted:true});assert.equal(prompt.value,'');
+ }finally{r.dom.window.close();}
+});
+
+test('Stop is immediate, bound to the selected run, and cannot be retargeted by a stale event',()=>{
+ const r=renderer(),doc=r.dom.window.document,button=doc.getElementById('cancel');
+ const runs=(id,state)=>r.send({type:'runs',selected:id,busy:state==='running',runs:[{id,state}]});
+ try{
+  runs('one','running');button.click();button.click();
+  assert.deepEqual(structuredClone(r.posted.filter(m=>m.type==='cancel')),[{type:'cancel',run_id:'one'}]);
+  r.send({type:'status',text:'running'});r.send({type:'event',event:{kind:'model.text',data:{text:'unrelated'}}});
+  assert.equal(button.disabled,true);assert.equal(button.textContent,'Cancelling…');
+  assert.equal(doc.getElementById('turn-progress-text').textContent,'Cancelling…');
+  assert.equal(doc.getElementById('operation-activity').inert,true);
+  runs('two','running');assert.equal(button.disabled,false);button.click();
+  r.send({type:'cancel-error',run_id:'one'});assert.equal(button.disabled,true);
+  r.send({type:'cancel-error',run_id:'two'});assert.equal(button.disabled,false);
+  assert.match(doc.getElementById('status').textContent,/not confirmed/);
+  assert.equal(doc.getElementById('operation-activity').inert,false);
+  button.click();runs('two','cancelled');assert.equal(button.hidden,true);
+  assert.equal(doc.getElementById('status').textContent,'cancelled');
  }finally{r.dom.window.close();}
 });

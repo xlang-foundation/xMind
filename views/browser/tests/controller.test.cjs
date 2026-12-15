@@ -120,7 +120,7 @@ test('first browser send observes reusable permission details without reloading 
  const posted=[],calls=[],operation={id:'permission-first',run_id:'first-run',workspace_id:'workspace',tool:'read_file',state:'awaiting_approval',expires_unix_ms:Date.now()+60000,agent_permission_request:{grantable:true,action:'read_file',resource:'note.txt'}};
  let pending=[];const client={createSession:async()=>{calls.push('create');return {id:'first-session'};},sessionPermissions:async session=>{assert.equal(session,'first-session');calls.push('permissions');return {session_id:session,requests:pending};},run:async()=>{calls.push('run');pending=[operation];return {id:'first-run',session_id:'first-session',state:'running',parent_id:'',graph_root:false};},sessions:async()=>[{id:'first-session'}]};
  const view=new BrowserController(client,message=>posted.push(message),{subscriptionFactory:()=>({watch(){},stop(){}})});view.health={agent_execution:true};
- try{await view.handle({type:'send',prompt:'Read note.txt'});assert.equal(view.runId,'first-run');assert.deepEqual(calls,['create','permissions','run']);assert.ok(view.permissionTimer);
+ try{await view.handle({type:'send',ticket:'first',prompt:'Read note.txt'});assert.deepEqual(posted.filter(m=>m.type==='submission-result'),[{type:'submission-result',ticket:'first',accepted:true}]);assert.equal(view.runId,'first-run');assert.deepEqual(calls,['create','permissions','run']);assert.ok(view.permissionTimer);
   await new Promise(resolve=>setTimeout(resolve,2700));assert.deepEqual(view.operations.get(operation.id).agent_permission_request,operation.agent_permission_request);assert.equal(calls.filter(value=>value==='run').length,1);assert.ok(posted.some(message=>message.type==='operations'&&message.operations.some(item=>item.id===operation.id&&item.agent_permission_request?.grantable===true)));
  }finally{view.dispose();}
 });
@@ -662,6 +662,136 @@ test('browser request preserves empty-error status and never repeats an unconfir
  await assert.rejects(client.request('/v1/sessions/active'),error=>error.status===503&&!/Unexpected end/.test(error.message));errorMode=false;await assert.rejects(client.request('/v1/runs',{session_id:'session',prompt:'synthetic'}),error=>error.code==='invalid_backend_json'&&/Refresh saved status/.test(error.message));assert.equal(calls.length,2);assert.deepEqual(calls.map(c=>c.method),['GET','POST']);
 });
 
+test('server controls use native admission only on an enabled backend',async()=>{
+ for(const enabled of [false,true]){
+  const calls=[],run={id:'server-run',session_id:'session',state:'completed',parent_id:'',node_id:'',graph_root:false};
+  const client={
+   commands:async()=>({commands:[{id:'server',description:'Workspace command'}]}),
+   run:async(...args)=>{calls.push(['native',...args]);return run;},
+   runCommand:async(...args)=>{calls.push(['workspace',...args]);return run;},
+   sessions:async()=>[{id:'session',title:'Test'}]
+  };
+  const view=new BrowserController(client,()=>{});
+  view.health={agent_execution:true,dev_servers:enabled};view.session='session';view.model='model';
+  try{
+   await view.handle({type:'send',prompt:'/server status 5173'});
+   assert.deepEqual(calls,enabled?[['native','session','/server status 5173','model',undefined]]:
+     [['workspace','session','server','status 5173','model',undefined,undefined]]);
+  }finally{view.dispose();}
+ }
+});
+
+test('slash discovery is read-only and scopes commands to backend capabilities',async()=>{
+ const posted=[];let reads=0;
+ const view=new BrowserController({commands:async()=>{reads++;return {commands:[{id:'review/security'}]};}},m=>posted.push(m));
+ try{
+  view.health={dev_servers:true,workspace_commands:false};
+  await view.command({type:'discover-commands',ticket:1});
+  assert.equal(reads,0);assert.equal(posted.at(-1).servers,true);assert.equal(posted.at(-1).checks,false);
+  view.health.workspace_commands=true;view.graphId='graph';
+  await view.command({type:'discover-commands',ticket:2});assert.equal(reads,1);
+  assert.equal(posted.at(-1).servers,false);assert.deepEqual(posted.at(-1).commands,[{id:'review/security'}]);
+  assert.ok(posted.every(m=>m.type==='command-options'));
+ }finally{view.dispose();}
+});
+
+test('a rejected Send releases its own ticket without executing a request',async()=>{
+ const posted=[],view=new BrowserController({},m=>posted.push(m));
+ try{
+  view.health={agent_execution:false};
+  await view.handle({type:'send',prompt:'Run tests',ticket:'reject'});
+  assert.deepEqual(posted.filter(m=>m.type==='submission-result'),[{type:'submission-result',ticket:'reject',accepted:false}]);
+  assert.ok(posted.some(m=>m.type==='error'&&/Configure a model/.test(m.text)));
+ }finally{view.stop();}
+});
+
+test('browser Send reconciles an interrupted admission through status using the same session credentials',async()=>{
+ const calls=[],records=new Map();let run;
+ const client=new BrowserSessionClient('http://127.0.0.1:60405',{requestSignal:()=>undefined,fetchImpl:async(url,options)=>{
+  calls.push([options.method,new URL(url).pathname,options.credentials]);
+  if(options.method==='POST'){
+   const {id,session_id}=JSON.parse(options.body);
+   run={id,session_id,parent_id:'',node_id:'',graph_root:false,state:'running'};
+   throw new TypeError('Connection lost');
+  }
+  return new Response(JSON.stringify(run));
+ }});
+ client.bindTurnStore('workspace',{get:key=>records.get(key),update:(key,value)=>value?records.set(key,value):records.delete(key)});
+ const view=new BrowserController(client,()=>{});view.session='saved';
+ try{
+  const result=await view.admit(undefined,'Build',undefined,view.generation,undefined,[],undefined,true);
+  assert.deepEqual(result,run);assert.equal(records.size,0);
+  assert.deepEqual(calls,[['POST','/v1/runs','same-origin'],['GET','/v1/runs/'+run.id,'same-origin']]);
+ }finally{view.stop();}
+});
+
+test('Stop bypasses the view queue and cannot follow a selection change or race another Stop',async()=>{
+ let release;const gate=new Promise(resolve=>{release=resolve;}),calls=[],posted=[];
+ const view=new BrowserController({cancel:async id=>{calls.push(id);await gate;}},m=>posted.push(m));
+ view.runId='target';view.queue=gate;view.poll=async()=>calls.push('poll');
+ try{
+  const request=view.handle({type:'cancel',run_id:'target'});
+  assert.deepEqual(calls,['target']);
+  await view.handle({type:'cancel',run_id:'target'});
+  view.runId='different';await view.handle({type:'cancel',run_id:'target'});
+  await view.handle({type:'cancel'});release();await request;
+  assert.deepEqual(calls,['target']);assert.equal(posted[0].type,'cancelling');
+  assert.ok(posted.some(m=>m.type==='cancel-error'&&m.run_id==='target'));
+ }finally{release();view.dispose();}
+});
+test('a dropped stop response triggers a read and no automatic replay',async()=>{
+ const posted=[],calls=[];
+ const view=new BrowserController({cancel:async id=>{calls.push(id);throw Error('offline');}},m=>posted.push(m));
+ view.runId='target';view.poll=async()=>calls.push('poll');
+ try{
+  await view.handle({type:'cancel',run_id:'target'});
+  assert.deepEqual(calls,['target','poll']);
+  assert.deepEqual(posted.at(-1),{type:'cancel-error',run_id:'target'});
+ }finally{view.dispose();}
+});
+
+test('fallback dispatcher leaves held work and later prompts untouched',async()=>{
+ const calls=[],posted=[],items=['workspace_changed',undefined].map((hold_reason,i)=>({id:'q'+i,state:'queued',session_id:'session',hold_reason,content:'Saved'}));
+ const view=new BrowserController({run:async(...args)=>calls.push(args),sessionInbox:async()=>({items})},m=>posted.push(m));
+ view.session='session';view.health={agent_execution:true};
+ try{await view.drainInbox();assert.equal(calls.length,0);assert.equal(posted.find(m=>m.type==='inbox').items[0].hold_reason,'workspace_changed');}
+ finally{view.dispose();}
+});
+
+test('after a lost queue reply and reload, idle Send recovers the claim without creating a direct run',async()=>{
+ const requests=[],posted=[],records=new Map(),scope='posix-local-file-v1:1:3';
+ let item,visible=false;
+ function connect(port){
+  const client=new BrowserSessionClient('http://127.0.0.1:'+port,{requestSignal:()=>undefined,fetchImpl:async(url,options)=>{
+   requests.push([options.method,new URL(url).pathname,options.credentials]);
+   if(options.method==='POST'){
+    const value=JSON.parse(options.body);
+    item={id:value.id,session_id:'saved',content:value.content,workspace_id:value.expected_workspace_id,workspace_revision:1,created_ms:1,state:'claimed',run_id:'claimed'};
+    throw new TypeError('Reply lost');
+   }
+   return new Response(JSON.stringify({items:visible?[item]:[]}));
+  }});
+  client.bindTurnStore(scope,{authority:'b'.repeat(32),get:key=>records.get(key)??null,update:(key,value)=>value?records.set(key,value):records.delete(key)});
+  const view=new BrowserController(client,m=>posted.push(m));view.session='saved';view.health={agent_execution:true,session_inbox_dispatch:true};view.readContext=async()=>{};return view;
+ }
+ const first=connect(60405),prompt='Review the active workspace';
+ try{
+  first.runs=[{id:'active',state:'running'}];first.runId='active';
+  await first.handle({type:'send',ticket:'one',prompt});
+  assert.equal(records.size,1);assert.equal(posted.find(m=>m.ticket==='one').accepted,false);
+ }finally{first.dispose();}
+ visible=true;const retry=connect(60406);
+ try{
+  retry.runId='claimed';retry.runs=[{id:'claimed',state:'completed'}];
+  await retry.handle({type:'send',ticket:'two',prompt});
+  assert.equal(posted.find(m=>m.ticket==='two').accepted,true);
+  assert.equal(posted.find(m=>m.type==='queued-input').item.run_id,'claimed');
+  assert.equal(records.size,0);
+  assert.deepEqual(requests.filter(([method])=>method==='POST'),[['POST','/v1/sessions/saved/inbox','same-origin']]);
+  assert.ok(requests.every(([,path])=>path==='/v1/sessions/saved/inbox'));
+ }finally{retry.dispose();}
+});
+
 test('reload keeps observed activity time without retaining payloads or sharing workspace cursors',()=>{
  const {activityReceipts}=require('../browser.js');
  const records=new Map(),storage={getItem:key=>records.get(key),setItem:(key,value)=>records.set(key,value)};
@@ -681,4 +811,32 @@ test('reload keeps observed activity time without retaining payloads or sharing 
  assert.doesNotMatch(JSON.stringify([...records]),/SECRET|model.text/);
  const denied=()=>{throw Error('disabled');};
  assert.equal(activityReceipts({getItem:denied,setItem:denied},'work',()=>time).stamp(message(1)).lastObservedMs,time);
+});
+
+test('a delayed Send cannot follow a conversation switch or a refreshed selection',async()=>{
+ for(const change of ['session','generation','rendered']){
+  const posted=[],calls=[],view=new BrowserController({},m=>posted.push(m));
+  view.session='original';view.health={agent_execution:true};view.nameFirstPrompt=async()=>{};
+  view.admit=async()=>{calls.push(view.session);throw Error('Unexpected admission');};
+  try{
+   const request=view.handle({type:'send',ticket:'draft',prompt:'Build here',expectedSession:change==='rendered'?'older':'original'});
+   if(change==='session')view.session='other';
+   if(change==='generation')view.stop();
+   await request;
+   assert.deepEqual(calls,[],change);
+   assert.deepEqual(posted.filter(m=>m.type==='submission-result'),[{type:'submission-result',ticket:'draft',accepted:false}]);
+  }finally{view.dispose();}
+ }
+});
+
+test('a committed browser Send keeps its receipt when navigation overtakes the reply',async()=>{
+ const posted=[],calls=[],view=new BrowserController({},m=>posted.push(m));
+ view.session='original';view.health={agent_execution:true};view.nameFirstPrompt=async()=>{};
+ view.admit=async()=>{calls.push(view.session);view.stop();return {id:'accepted',session_id:'original',state:'running'};};
+ try{
+  await view.handle({type:'send',ticket:'draft',prompt:'Build here',expectedSession:'original'});
+  assert.deepEqual(calls,['original']);
+  assert.deepEqual(posted.filter(m=>m.type==='submission-result'),[{type:'submission-result',ticket:'draft',accepted:true}]);
+  assert.ok(!posted.some(m=>m.type==='user'||m.type==='runs'));
+ }finally{view.dispose();}
 });

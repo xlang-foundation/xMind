@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Send ownership and application replay on macOS — 2026-12-15
+
+[Edge, VS Code and Node CLI replay](evidence/20261215-send-ownership.md) matched on one CantorServe turn. Switching conversations isolated drafts. Lost admission recovery remains a separate release check.
+
 ## Editor queue and timers on macOS — 2026-12-15
 
 [Live Edge and VS Code checks](evidence/20261215-editor-queue.md) cover a queued follow-up, cancellation from both clients, direct Send and delayed timer attachment. The working tree passed 603 focused tests.

@@ -72,7 +72,7 @@ Typing `/` at the start of the composer opens a searchable list immediately, wit
 
 Ship one `xmind` executable on PATH for macOS, Linux and Windows. Support both interactive developers and applications launching a subprocess with pipes. Both paths use the same authenticated backend, workspace identity, session journal, model, tools, approvals and usage records as the UI. Never start a parallel agent loop or open SQLite from the client.
 
-**Current integration.** The [native console](native-interactive-cli.md) already distinguishes a terminal from piped output and emits JSON events, session IDs, operation reviews and turn results. [VS Code](../extensions/vscode/workspace-backend.js) launches `xmind view` to discover or start the backend and uses the backend client. The [browser](../views/browser/browser.js) uses HTTP and event streams. Keep these working. The following public interface is a release target, not a claim that the current binary implements each flag.
+**Current integration.** The [native console](native-interactive-cli.md) already distinguishes a terminal from piped output and emits JSON events, session IDs, operation reviews and turn results. Check the installed binary's capabilities before relying on any proposed flag below.
 
 ### Interactive use
 
@@ -86,7 +86,15 @@ Use the [versioned Node example](native-interactive-cli.md#node-application-exam
 as a reference for command discovery, transactional checkpoints and read-only
 reconnects. The host owns durable storage and explicit approval decisions.
 
-An upper-layer application can launch xMind with pipes. The [VS Code launcher](../extensions/vscode/workspace-backend.js) starts a managed Windows backend or attaches to an existing local backend. Its [client](../extensions/vscode/client.js) uses backend requests for turns. Keep that path working independently of the CLI.
+Treat the CLI as a supported application interface. A host app must be able to submit, monitor and resume work without importing editor code or reading xMind's database. Keep the existing clients working independently.
+
+| Caller | How it connects | How it sends a prompt |
+| --- | --- | --- |
+| [VS Code](../extensions/vscode/workspace-backend.js) | Managed Windows x64 launches `xmind view`. On macOS and Linux the extension attaches to a configured local backend. | The [extension client](../extensions/vscode/client.js) calls the backend directly. |
+| [Browser](../views/browser/browser.js) | Opens the local web UI and establishes a browser session. | HTTP requests submit work and event streams report progress. |
+| [Parent app](native-interactive-cli.md#node-application-example) | Launches the CLI as a subprocess and checks capabilities against the selected backend. | Uses `exec` over stdin and reads JSONL when advertised. Uses `watch` to reconnect when supported. |
+
+**Host recovery test.** Persist the workspace, session and request ID before writing to stdin. Disconnect once before the admission receipt and once after it. On restart, reconcile the first case by the original request ID and the second by run ID and cursor. If the host cannot establish whether the request was accepted, show an unconfirmed state and offer a status check. Never silently switch to HTTP, start a second run or grant broader access. Verify exactly one admission and one intended edit across both clients for each case. Record CLI and backend versions, negotiated commands and redacted receipts separately from UI results.
 
 Test both integration paths against the same workspace. Start a turn from a parent application through the CLI, observe it in the editor and Edge, then continue the session from the editor. Use the CLI to read the result after restarting the parent. Require the same session ID, run IDs, effective permissions, final state and per-request usage in each client. Reconnecting must never resubmit the prompt or repeat a tool action.
 

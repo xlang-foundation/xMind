@@ -18,11 +18,11 @@ async function fixture(options={}){
 }
 async function until(predicate){for(let i=0;i<100;i++){if(predicate())return;await new Promise(resolve=>setImmediate(resolve));}throw new Error('Browser connection fixture deadline');}
 
-test('owner-session recovery restores the selected workspace and keeps the draft without sending',async()=>{
+for(const detail of ['Browser view session is no longer active','Open this browser view from local xMind','A browser session is required','Valid browser session required'])test('reconnects and keeps the draft without sending on 401 – '+detail,async()=>{
  let armed=false,lost=0;const writes=[];
  const f=await fixture({withChat:true,savedWorkspace:'windows-local-file-v1:other',resetWorkspaceOnReconnect:true,fetchReply:(url,init)=>{
   if(init.method==='POST'&&url.pathname.startsWith('/v1/sessions'))writes.push(url.pathname);
-  if(armed&&url.pathname==='/v1/sessions'&&!lost++){return {ok:false,status:401,json:async()=>({detail:'Browser view session is no longer active'})};}
+  if(armed&&url.pathname==='/v1/sessions'&&!lost++){return {ok:false,status:401,json:async()=>({detail})};}
  }});
  try{
   await until(()=>f.element('workspace-control').dataset.switching==='false');f.element('prompt').value='go';armed=true;
@@ -309,4 +309,61 @@ test('workspace preference storage failure preserves the native selected workspa
 });
 test('saved workspace restore rejection is visible and does not load a different workspace history',async()=>{
  const f=await fixture({canAdd:true,savedWorkspace:'windows-local-file-v1:other',selectFailure:true,connectionError:true});try{assert.match(f.element('connection-error').textContent,/saved workspace.*temporarily unavailable/i);assert.equal(f.requests.filter(route=>route==='/v1/sessions').length,0);assert.equal(f.window.localStorage.getItem('xmind.view.workspace'),'windows-local-file-v1:other');}finally{f.close();}
+});
+
+test('Send with an expired cookie restores the draft and never replays the rejected run',async()=>{
+ let attempts=0;
+ const f=await fixture({withChat:true,fetchReply:(url,init)=>{
+  if(url.pathname==="/v1/models")return {ok:true,status:200,json:async()=>({models:["test"]})};
+  if(url.pathname==='/v1/health')return {ok:true,status:200,json:async()=>({agent_execution:true})};
+  if(url.pathname==='/v1/runs'&&init.method==='POST'){
+   attempts++;
+   return {ok:false,status:401,json:async()=>({detail:'Open this browser view from local xMind'})};
+  }
+ }});
+ try{
+  await until(()=>!f.element('send').disabled&&f.element('workspace-control').dataset.switching==='false');
+  f.element('prompt').value='start the server';
+  f.element('send').click();
+  await until(()=>f.posted.some(m=>m.type==='status'&&m.text?.startsWith('Connection restored.')));
+  assert.equal(attempts,1);
+  assert.equal(f.sessionAuthorizations.length,2);
+  assert.equal(f.element('prompt').value,'start the server');
+  assert.equal(f.element('send').disabled,false);
+ }finally{f.close();}
+});
+
+test('reauthentication into a different conversation cannot transplant an unsent draft',async()=>{
+ let armed=false,changed=false;
+ const f=await fixture({withChat:true,fetchReply:url=>{
+  if(url.pathname!=='/v1/sessions')return;
+  if(armed&&!changed){changed=true;return {ok:false,status:401,json:async()=>({detail:'Open this browser view from local xMind'})};}
+  return {ok:true,status:200,json:async()=>[{id:changed?'replacement':'existing',title:'Project'}]};
+ }});
+ try{
+  await until(()=>f.element('sessions').value==='existing'&&f.element('workspace-control').dataset.switching==='false');
+  f.element('prompt').value='Private draft for the first session';armed=true;
+  f.window.xMindView.postMessage({type:'refresh'});
+  await until(()=>f.element('sessions').value==='replacement'&&f.posted.some(m=>m.type==='status'&&m.text?.startsWith('Connection restored.')));
+  assert.equal(f.element('prompt').value,'');
+  assert.ok(!f.requests.includes('/v1/runs'));
+ }finally{f.close();}
+});
+
+test('browser draft returns only to its own workspace even when session IDs match',async()=>{
+ const f=await fixture({withChat:true});
+ try{
+  const picker=f.element('workspace-picker'),prompt=f.element('prompt');
+  await until(()=>f.element('workspace-control').dataset.switching==='false');
+  const first=picker.value;
+  async function switchTo(id){
+   picker.value=id;picker.dispatchEvent(new f.window.Event('change'));
+   await until(()=>f.posted.findLast(m=>m.type==='sessions')?.workspace_id===id&&f.element('workspace-control').dataset.switching==='false');
+  }
+  prompt.value='First workspace question';
+  await switchTo('windows-local-file-v1:other');assert.equal(prompt.value,'');
+  prompt.value='Second workspace question';
+  await switchTo(first);assert.equal(prompt.value,'First workspace question');
+  assert.ok(!f.requests.includes('/v1/runs'));
+ }finally{f.close();}
 });

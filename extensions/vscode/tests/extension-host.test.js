@@ -48,7 +48,7 @@ function harness(options={}) {
     if(inboxRoute){
       const session=inboxRoute[1],id=inboxRoute[2];
       if(requestOptions.method==='GET'){if(options.inboxReadError)throw options.inboxReadError;return {ok:true,json:async()=>({items:inboxItems.filter(item=>item.session_id===session)})};}
-      if(requestOptions.method==='POST'){const body=JSON.parse(requestOptions.body),item={id:body.id||'inbox-fixture',session_id:session,content:body.content,state:'queued',created_ms:Date.now(),...(Array.isArray(body.files)&&body.files.length?{files:body.files,workspace_id:body.expected_workspace_id,workspace_revision:body.expected_workspace_revision}:{})};inboxItems.push(item);return {ok:true,status:202,json:async()=>item};}
+      if(requestOptions.method==='POST'){const body=JSON.parse(requestOptions.body),item={id:body.id||'inbox-fixture',session_id:session,content:body.content,state:'queued',created_ms:Date.now(),workspace_id:body.expected_workspace_id,workspace_revision:body.expected_workspace_revision??1,...(body.files?{files:body.files}:{})};inboxItems.push(item);if(options.dropQueueResponse)throw new TypeError("Dropped after saving");return {ok:true,status:202,json:async()=>item};}
       if(requestOptions.method==='DELETE'){const index=inboxItems.findIndex(item=>item.id===id&&item.session_id===session&&item.state==='queued');if(index>=0)inboxItems.splice(index,1);return {ok:true,status:204,json:async()=>({})};}
     }
     const commandRoute=target.pathname.match(/^\/v1\/sessions\/([A-Za-z0-9_-]+)\/commands$/);
@@ -115,6 +115,11 @@ function harness(options={}) {
       const id=target.pathname.split('/')[3],run=options.runs.find(item=>item.id===id);assert.ok(run,'Host must request only selected-session runs');
       data=target.pathname.endsWith('/operations')?(options.operationsByRun?.[id]||[]):target.pathname.endsWith('/events')?(target.search==='?after=0'?[{seq:1,kind:'run.'+run.state,data:{}}]:[]):run;
     }
+    else if(target.pathname==='/v1/runs/finished/cancel'){
+      assert.equal(requestOptions.method,'POST');
+      if(options.cancelGate)await options.cancelGate;
+      data={id:'finished',cancellation_requested:true};
+    }
     else if(target.pathname==='/v1/runs/finished') data={id:'finished',state:options.running?'running':'completed'};
     else if(options.graphChildren?.some(child=>target.pathname==='/v1/runs/'+child.id+'/operations'))data=operations;
     else if(target.pathname==='/v1/runs/finished/operations') data=operations;
@@ -179,7 +184,7 @@ function harness(options={}) {
     signature(){return JSON.stringify(vscode.workspace.workspaceFolders.map(folder=>folder.uri.toString()));}
     requestBackendUpgrade(){backendUpgradeRequests.push(this.epoch);}
     stateFields(){return options.stateScope;}
-    async connect(){connectCalls.push(this.epoch);const root=vscode.workspace.workspaceFolders[0].uri.fsPath,epoch=this.epoch;if(options.startupProgress)this.progress?.({elapsedMs:options.startupProgress,root,processId:1234});await options.beforeConnect?.(root);if(epoch!==this.epoch)throw new Error('Workspace changed while preparing its backend');let owner=backendOwners.find(value=>value.metadata.root===root);if(!owner){owner={origin:'http://127.0.0.1:'+(8765+backendOwners.length),metadata:{configured:true,root,workspace_id:'windows-local-file-v1:1:'+backendOwners.length,authority_id:'b'.repeat(32)}};backendOwners.push(owner);await context.secrets.store('xmind.auth:'+owner.origin,token);}this.active={...owner,canonical:root,roots:vscode.workspace.workspaceFolders.map(value=>({name:value.name,fsPath:value.uri.fsPath})),epoch:this.epoch,backendChangePending:options.backendChangePending===true};return this.active;}
+    async connect(){connectCalls.push(this.epoch);const root=vscode.workspace.workspaceFolders[0].uri.fsPath,epoch=this.epoch;if(options.startupProgress)this.progress?.({elapsedMs:options.startupProgress,root,processId:1234});await options.beforeConnect?.(root);if(epoch!==this.epoch)throw new Error('Workspace changed while preparing its backend');let owner=backendOwners.find(value=>value.metadata.root===root);if(!owner){owner={origin:'http://127.0.0.1:'+(8765+backendOwners.length),metadata:{configured:true,root,workspace_id:(root.startsWith('/')?'posix':'windows')+'-local-file-v1:1:'+backendOwners.length,authority_id:'b'.repeat(32)}};backendOwners.push(owner);await context.secrets.store('xmind.auth:'+owner.origin,token);}this.active={...owner,canonical:root,roots:vscode.workspace.workspaceFolders.map(value=>({name:value.name,fsPath:value.uri.fsPath})),epoch:this.epoch,backendChangePending:options.backendChangePending===true};return this.active;}
     async attach(){return this.connect();}
     async prepare(){if(!this.active)throw new Error('Workspace disconnected');return {origin:this.active.origin,epoch:this.epoch,fields:{expected_workspace_id:this.active.metadata.workspace_id,expected_workspace_authority_id:this.active.metadata.authority_id}};}
     assert(ticket){if(!this.active||ticket.epoch!==this.epoch||ticket.origin!==this.active.origin)throw new Error('Workspace changed');}
@@ -409,12 +414,13 @@ test('sidebar selection retires its feed, delayed events and queued metadata ref
 });
 
 test('VS Code leaves queued-prompt dispatch to the backend and can cancel pending entries',async()=>{
- const activeRun={id:'active',session_id:'saved',state:'running',graph_root:false,parent_id:'',node_id:''},activeOptions={health:{agent_execution:true,session_inbox_dispatch:true},running:true,runs:[activeRun],inboxItems:[]},active=harness(activeOptions);
+ const activeRun={id:'active',session_id:'saved',state:'running',graph_root:false,parent_id:'',node_id:''},activeOptions={health:{agent_execution:true,session_inbox_dispatch:true},running:true,runs:[activeRun],inboxItems:[],dropQueueResponse:true},active=harness(activeOptions);
  await active.commands.get('agentflow.open')();const activeView=active.views[0];
  try{
   activeView.receive({type:'ready'});await until(()=>active.streams.length===1&&activeView.posted.some(message=>message.type==='inbox'));
-  activeView.receive({type:'send',prompt:'Queue from the VS Code sidebar'});
+  activeView.receive({type:'send',ticket:'queue',prompt:'Queue from the VS Code sidebar'});
   await until(()=>activeOptions.inboxItems.length===1&&activeView.posted.some(message=>message.type==='queued-input'));
+  assert.deepEqual(structuredClone(activeView.posted.filter(m=>m.type==='submission-result')),[{type:'submission-result',ticket:'queue',accepted:true}]);
   const queued=activeOptions.inboxItems[0];assert.equal(queued.session_id,'saved');assert.equal(queued.content,'Queue from the VS Code sidebar');assert.equal(queued.state,'queued');assert.ok(!active.requests.includes('/v1/runs'));
   activeView.receive({type:'cancel-inbox',id:queued.id});await until(()=>activeOptions.inboxItems.length===0&&activeView.posted.some(message=>message.type==='queued-input-cancelled'));
  }finally{activeView.close();}
@@ -460,7 +466,8 @@ test('sidebar follows successive queued claims across automatic selection epochs
 });
 
 test('VS Code queues workspace file references with the prompt and membership revision',async()=>{
- const activeRun={id:'active-files',session_id:'saved',state:'running',graph_root:false,parent_id:'',node_id:''};const options={health:{agent_execution:true,session_inbox_dispatch:true},running:true,runs:[activeRun],inboxItems:[],selectedFiles:[{scheme:'file',fsPath:'D:\\TestProj\\src\\main.cpp'}]};const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
+ const root=path.resolve('TestProj');
+ const activeRun={id:'active-files',session_id:'saved',state:'running',graph_root:false,parent_id:'',node_id:''};const options={health:{agent_execution:true,session_inbox_dispatch:true},running:true,runs:[activeRun],inboxItems:[],workspaceFolders:[{name:'TestProj',uri:{fsPath:root,toString:()=>require('node:url').pathToFileURL(root).href}}],selectedFiles:[{scheme:'file',fsPath:path.join(root,'src','main.cpp')}]};const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
  try{view.receive({type:'ready'});await until(()=>h.streams.length===1&&view.posted.some(message=>message.type==='inbox'));view.receive({type:'attach-files'});await until(()=>view.posted.some(message=>message.type==='prompt-files'&&message.files?.some(file=>file.path==='src/main.cpp')));view.receive({type:'send',prompt:'Queue a source review'});await until(()=>options.inboxItems.length===1&&view.posted.some(message=>message.type==='queued-input'));const item=options.inboxItems[0];assert.deepEqual(item.files,[{path:'src/main.cpp',folder_id:h.backendOwners[0].metadata.workspace_id,name:'main.cpp'}]);assert.equal(item.workspace_id,h.backendOwners[0].metadata.workspace_id);assert.equal(item.workspace_revision,1);assert.ok(h.requests.includes('/v1/workspace'));assert.ok(h.requests.includes('/v1/workspace/membership'));assert.ok(!h.requests.includes('/v1/runs'));assert.deepEqual(h.errors,[]);
  }finally{view.close();}
 });
@@ -1165,6 +1172,29 @@ test('sidebar nested human input binds the validated child and both checkpoint r
 
 test('sidebar conversation selection stays usable when saved-provider admission is explicitly unavailable',async()=>{let catalogReads=0;const h=harness({runs:[],health:{agent_execution:true,provider_profile_admission:false,graph_provider_profile_admission:false},profileRegistry:()=>{catalogReads++;throw new Error('Unavailable saved-provider catalogue');}});await h.commands.get('agentflow.open')();const view=h.views[0];try{view.receive({type:'ready'});await until(()=>view.posted.some(message=>message.type==='status'&&message.text==='Ready'));assert(view.posted.some(message=>message.type==='history'));assert(catalogReads<=1,'Selection must not repeat an unavailable saved-provider catalogue request');assert(!view.posted.some(message=>message.type==='error'&&message.text.includes('Unavailable saved-provider catalogue')));}finally{view.close();}});
 
+test('VS Code command suggestions read the catalogue without admission',async()=>{
+ const h=harness();await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='capabilities'));
+  view.receive({type:'discover-commands',ticket:17});
+  await until(()=>view.posted.some(m=>m.type==='command-options'&&m.ticket===17&&m.commands?.[0].id==='review/security'));
+  assert.equal(h.commandRequests.length,0);assert.ok(!h.requests.includes('/v1/runs'));
+ }finally{view.close();}
+});
+
+test('VS Code Stop ignores stale and duplicate requests while a cancellation is pending',async()=>{
+ let release;const cancelGate=new Promise(resolve=>{release=resolve;});
+ const h=harness({running:true,cancelGate});await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>h.streams.length===1);
+  view.receive({type:'cancel',run_id:'old'});await until(()=>view.posted.some(m=>m.type==='cancel-error'&&m.run_id==='old'));
+  view.receive({type:'cancel',run_id:'finished'});view.receive({type:'cancel',run_id:'finished'});
+  await until(()=>h.requests.includes('/v1/runs/finished/cancel'));release();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(h.requests.filter(path=>path.endsWith('/cancel')),['/v1/runs/finished/cancel']);
+ }finally{release();view.close();}
+});
+
 test('selecting an active external run binds the clock before its first replayed event',async()=>{
   const active={id:'external',session_id:'saved',state:'running',parent_id:'',node_id:'',graph_root:false};
   const h=harness({runs:[active,{...active,id:'old',state:'completed'}]});
@@ -1196,9 +1226,49 @@ test('Queue targets the busy conversation while an older completed run is select
   const latest=()=>view.posted.findLast(m=>m.type==='runs');
   assert.equal(latest().selected,'old');assert.equal(latest().busy,true);
   view.receive({type:'send',prompt:'Inspect the filter',ticket:'queue-one'});
-  await until(()=>view.posted.some(m=>m.type==='queued-input'));
+  await until(()=>view.posted.some(m=>m.type==='submission-result'&&m.ticket==='queue-one'));
   assert.equal(options.inboxItems.length,1);
   assert.equal(options.inboxItems[0].session_id,'saved');
+  assert.equal(options.inboxItems[0].workspace_id,h.backendOwners[0].metadata.workspace_id);
+  assert.equal(view.posted.findLast(m=>m.type==='submission-result').accepted,true);
   assert.equal(latest().selected,'old');assert.ok(!h.requests.includes('/v1/runs'));
+ }finally{view.close();}
+});
+
+for(const phase of ['before','after','stale'])test('sidebar Send preserves ownership during navigation '+phase+' admission',async()=>{
+ const admissions=[];
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const h=harness({health:{agent_execution:true},runs:[],onAdmission:async body=>{
+   admissions.push(body);await gate;
+   return {ok:true,status:202,json:async()=>({id:body.id,session_id:body.session_id,state:'queued',graph_root:false,parent_id:'',node_id:''})};
+ }});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='Ready'));
+  const session=view.posted.findLast(m=>m.type==='sessions').selected;
+  view.receive({type:'send',prompt:'Check this project',ticket:'draft',expectedSession:phase==='stale'?'wrong':session});
+  if(phase==='after')await until(()=>admissions.length===1);
+  if(phase!=='stale')view.receive({type:'refresh'});
+  release();await until(()=>view.posted.some(m=>m.type==='submission-result'));
+  assert.equal(admissions.length,phase==='after'?1:0);
+  assert.equal(view.posted.find(m=>m.type==='submission-result').accepted,phase==='after');
+  assert.ok(!view.posted.some(m=>m.type==='user'));
+ }finally{release();view.close();}
+});
+
+test('webview reload repopulates unchanged sessions before enabling another Send',async()=>{
+ const h=harness({health:{agent_execution:true},runs:[]});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  for(let i=0;i<2;i++){
+   const start=view.posted.length;
+   view.receive({type:'ready'});
+   await until(()=>view.posted.slice(start).some(m=>m.type==='status'&&m.text==='Ready'));
+   const cycle=view.posted.slice(start);
+   assert.equal(cycle.find(m=>m.type==='sessions')?.selected,'saved');
+   assert.ok(cycle.findIndex(m=>m.type==='sessions')<cycle.findIndex(m=>m.type==='history'));
+  }
+  assert.ok(!h.requests.includes('/v1/runs'));
  }finally{view.close();}
 });

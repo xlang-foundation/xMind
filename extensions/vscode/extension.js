@@ -176,11 +176,12 @@ async function activate(context) {
       }catch(error){if(target===client&&session===sessionId&&observationVersion===generation&&panel)post({type:'error',text:error.message});}
     },250);
   }
-  async function queuePrompt(prompt,files=[],workspaceRevision){
+  async function queuePrompt(prompt,files=[],workspaceRevision,acknowledge,recovered){
     const target=client,session=sessionId,version=generation;if(!target||!session)throw new Error('Select a conversation before queuing a prompt.');
-    const id='inbox_'+crypto.randomBytes(16).toString('hex'),item=await target.enqueueSessionInput(session,prompt,id,files,workspaceRevision);
-    if(target!==client||session!==sessionId||version!==generation||!panel)return;
+    const id=recovered?.id??'inbox_'+crypto.randomBytes(16).toString('hex'),item=recovered??await target.enqueueSessionInput(session,prompt,id,files,workspaceRevision);
     if(!item||item.id!==id||item.session_id!==session||item.content!==prompt||!['queued','claimed'].includes(item.state))throw new Error('Native inbox acknowledgement changed.');
+    acknowledge(true);
+    if(target!==client||session!==sessionId||version!==generation||!panel)return;
     inboxSelection.remember(item,session,version);
     await refreshInbox(target,session,version);if(target!==client||session!==sessionId||version!==generation||!panel)return;
     post({type:'queued-input',item});if(!busySession())await drainInbox();
@@ -188,7 +189,7 @@ async function activate(context) {
   async function cancelQueuedPrompt(id){
     const target=client,session=sessionId,version=generation;if(!target||!session||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new Error('Select a queued prompt in this conversation.');
     const items=await refreshInbox(target,session,version);if(!items.some(item=>item.id===id&&item.state==='queued'))throw new Error('This prompt is no longer queued.');
-    await target.cancelSessionInput(session,id);if(target!==client||session!==sessionId||version!==generation||!panel)return;
+    await target.cancelSessionInput(session,id,items.find(item=>item.id===id));if(target!==client||session!==sessionId||version!==generation||!panel)return;
     await refreshInbox(target,session,version);post({type:'queued-input-cancelled',id});
   }
   async function drainInbox(){
@@ -196,7 +197,7 @@ async function activate(context) {
     inboxDispatching=true;const target=client,session=sessionId,version=generation;
     try{
       const items=await refreshInbox(target,session,version);if(target!==client||session!==sessionId||version!==generation||busySession())return;
-      const item=items.find(value=>value.state==='queued');if(!item)return;
+      const item=items.find(value=>value.state==='queued');if(!item||item.hold_reason)return;
       const binding=health.provider_profile_admission===true?await profileController.admission():undefined;
       if(target!==client||session!==sessionId||version!==generation||busySession())return;
       const run=await target.run(session,item.content,selectedModel,binding,item.id,item.files||[],item.workspace_revision);if(target!==client||session!==sessionId||version!==generation||busySession())return;
@@ -563,6 +564,10 @@ async function activate(context) {
     const connectionCurrent=()=>workspaceBackend.epoch===connectionEpoch&&workspaceBackend.active?.origin===origin;
     mcpController?.dispose();mcpController=undefined;contextController?.dispose();contextController=undefined;profileController?.dispose();Promise.resolve(client?.closeConnection?.()).catch(()=>{});client = new BackendClient(origin, () => externalMode?backendAuth.get(origin):context.secrets.get(secretKey(origin)));historyPager=new SessionHistoryPager(client);
     client.bindWorkspace(workspaceBackend);
+    client.bindTurnStore(connection.metadata.workspace_id||connection.metadata.root,{
+      get:key=>context.workspaceState.get(key),update:(key,value)=>context.workspaceState.update(key,value),
+      current:connectionCurrent
+    });
     await languageServerEditor.connect(client);
     if(!connectionCurrent())throw new Error('Workspace changed while connecting language servers.');
     // Provider setup reports in Settings; a selected run owns the run status.
@@ -588,8 +593,34 @@ async function activate(context) {
     const readMcp=()=>{if(mcpRestored)return mcpController.read();mcpRestored=true;const saved=context.workspaceState.get('xmind.mcp.login');return mcpController.read(savedConnection(saved)?saved.attempts:[]);};
     disposeSubscription?.dispose();receiveSubscription?.dispose();
     disposeSubscription=panel.onDidDispose(() => { if (panel === view) { clearTimeout(sessionRefreshTimer);sessionRefreshTimer=undefined;sessionCatalogueSignature=undefined;contextReadyView=undefined;pendingEditorContexts=[];mcpController?.dispose();profileController?.dispose();stop(); reviewed.clear(); providerSelection=undefined; panel = undefined; sidebarView = undefined; } }, null, context.subscriptions);
+    let stopping;
+    async function cancelSelected(id){
+      const version=generation,owner=client;
+      if(!id||id!==runId||!owner){post({type:'cancel-error',run_id:id});return;}
+      if(stopping===id)return;
+      stopping=id;
+      const current=()=>panel===view&&workspaceBackend.epoch===workspaceEpoch&&client===owner&&generation===version&&id===runId;
+      try{await owner.cancel(id);}
+      catch{if(current())post({type:'cancel-error',run_id:id});}
+      finally{if(stopping===id)stopping=undefined;}
+      if(current())await poll();
+    }
     receiveSubscription=panel.webview.onDidReceiveMessage(message => {
       if(panel!==view||workspaceBackend.epoch!==workspaceEpoch)return;
+      if(message?.type==='cancel'){void cancelSelected(message.run_id);return;}
+      if(message?.type==='discover-commands'){
+        const owner=client,epoch=generation;
+        const publish=fields=>{
+          if(panel===view&&client===owner&&epoch===generation&&workspaceBackend.epoch===workspaceEpoch)
+            post({type:'command-options',ticket:message.ticket,servers:health?.dev_servers===true&&!selectedGraph,
+              checks:health?.server_browser_checks===true,...fields});
+        };
+        const pending=!!owner&&health?.workspace_commands!==false;
+        publish({pending});
+        if(pending)void Promise.resolve().then(()=>owner.commands()).then(
+          value=>publish({commands:value.commands}),()=>publish({unavailable:true}));
+        return;
+      }
       if(panel===view&&['model','select-provider'].includes(message?.type))contextController?.invalidate();
       // Selection intent invalidates an in-flight approval immediately, before
       // its queued selection handler can run behind that network request.
@@ -598,10 +629,22 @@ async function activate(context) {
       }
       // Serialize view commands so overlapping selections/submissions cannot
       // overwrite the observed session or display one session's response in another.
-      messages = messages.then(async () => { try {
+      const sendOwner=message?.type==='send'?{session:sessionId,generation}:undefined;
+      messages = messages.then(async () => {
+        let ticket=message?.type==='send'?message.ticket:undefined;
+        const acknowledge=accepted=>{
+          if(typeof ticket!=='string'||panel!==view||workspaceBackend.epoch!==workspaceEpoch)return;
+          post({type:'submission-result',ticket,accepted});ticket=undefined;
+        };
+        try {
         if (panel !== view||workspaceBackend.epoch!==workspaceEpoch) return;
         if (!message || typeof message.type !== 'string') return;
+        if(sendOwner&&(sendOwner.generation!==generation||sendOwner.session!==sessionId||
+           (message.expectedSession!==undefined&&message.expectedSession!==(sessionId??null))))
+          throw new Error('Conversation changed before Send. Review your draft in the intended conversation.');
         if (message.type === 'ready') {
+          // A reloaded webview has no options, even if the host catalogue is unchanged.
+          sessionCatalogueSignature=undefined;
           post({type:'workspace',root:connection.metadata.root,roots:connection.roots,managed:!previewOrigin&&machineSetting(vscode,'backendMode')!=='external',backendChangePending:connection.backendChangePending===true});
           contextReadyView=view;const pending=pendingEditorContexts;pendingEditorContexts=[];
           for(const item of pending)if(item.view===view&&item.client===client&&item.generation===generation&&item.epoch===workspaceBackend.epoch)post(item.message);
@@ -839,24 +882,28 @@ async function activate(context) {
           }
           const merged=[...promptFiles,...attached];
           if(merged.length>32)throw new Error('A prompt can include up to 32 workspace files.');
-          promptFiles=merged;promptWorkspaceRevision=selection.revision;post({type:'prompt-files',files:promptFiles});
+          promptFiles=merged;promptWorkspaceRevision=selection.revision;post({type:'prompt-files',files:promptFiles,revision:promptWorkspaceRevision});
         } else if(message.type==='prompt-files-change'){
+          if(Number.isSafeInteger(message.revision)&&message.revision>0)promptWorkspaceRevision=message.revision;
           promptFiles=Array.isArray(message.files)?message.files:[];if(!promptFiles.length)promptWorkspaceRevision=0;
         } else if (message.type === 'send' && typeof message.prompt === 'string' && message.prompt.trim()) {
           const files=promptFiles;if(files.length>32)throw new Error('A prompt can include up to 32 workspace files.');
-          if(sessionId&&busySession()){
+          const receiptClient=client,receiptVersion=generation;
+          const recovered=await receiptClient?.recoverQueuedInput?.(sessionId,message.prompt,files);
+          if(panel!==view||client!==receiptClient||generation!==receiptVersion)return;
+          if(sessionId&&(recovered||busySession())){
             if(message.prompt.startsWith('/'))throw new Error('Workspace commands cannot be queued yet. Wait for the active run to finish, then send the command.');
             // Native dispatch targets the session regardless of inspection. Older
             // backends rely on the editor observing the active run to dispatch.
             const selected=sessionRuns.find(run=>run.id===runId);
-            if(health?.session_inbox_dispatch!==true&&selected&&!['queued','running','paused'].includes(selected.state))throw new Error('Select the active run before queuing another prompt.');
-            await queuePrompt(message.prompt,files,promptWorkspaceRevision||undefined);if(files.length){promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});}return;
+            if(!recovered&&health?.session_inbox_dispatch!==true&&selected&&!['queued','running','paused'].includes(selected.state))throw new Error('Select the active run before queuing another prompt.');
+            await queuePrompt(message.prompt,files,promptWorkspaceRevision||undefined,acknowledge,recovered);if(files.length){promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});}return;
           }
           const graph=selectedGraph?graphCatalogue.find(g=>g.id===selectedGraph&&g.executable):undefined;
           if(selectedGraph&&!graph)throw new Error('Graph is not executable on this backend.');
           if (!graph&&!health.agent_execution) throw new Error('Configure a model on xMind Server before submitting an agent run.');
           const commandGeneration=generation,submissionClient=client;
-          const slashCommand=message.prompt.startsWith('/')?parseWorkspaceCommand(message.prompt,await client.commands()):undefined;
+          const slashCommand=message.prompt.startsWith('/')&&(graph||health.dev_servers!==true||!/^\/server(?: |$)/.test(message.prompt))?parseWorkspaceCommand(message.prompt,await client.commands()):undefined;
           if(panel!==view||generation!==commandGeneration||client!==submissionClient||configuredOrigin()!==client.baseUrl)return;
           const admissionVersion=generation;
           const binding=(graph?health.graph_provider_profile_admission:health.provider_profile_admission)===true?await profileController.admission():undefined;
@@ -871,7 +918,7 @@ async function activate(context) {
           if (panel !== view) return;
           const admissionClient=client,runVersion=generation;let run;
           if(files.length&&slashCommand)throw new Error('Workspace commands do not accept file attachments.');
-          try{run=slashCommand?await admissionClient.runCommand(sessionId,slashCommand.id,slashCommand.arguments,selectedModel,binding,graph):graph?await admissionClient.graphRun(sessionId,graph.id,graph.revision,message.prompt,selectedModel,binding,files,promptWorkspaceRevision||undefined):await admissionClient.run(sessionId,message.prompt,selectedModel,binding,undefined,files,promptWorkspaceRevision||undefined);}
+          try{run=slashCommand?await admissionClient.runCommand(sessionId,slashCommand.id,slashCommand.arguments,selectedModel,binding,graph):graph?await admissionClient.graphRun(sessionId,graph.id,graph.revision,message.prompt,selectedModel,binding,files,promptWorkspaceRevision||undefined):await admissionClient.run(sessionId,message.prompt,selectedModel,binding,undefined,files,promptWorkspaceRevision||undefined,!!message.ticket);}
           catch(error){
             if(panel!==view||generation!==runVersion||client!==admissionClient)return;
             const changed=await profileController.reconcileAdmission(binding,error).catch(()=>false);
@@ -886,17 +933,18 @@ async function activate(context) {
             }
             throw error;
           }
-          if (panel !== view||generation!==runVersion||client!==admissionClient) return; // Accepted execution survives view/folder changes.
+          // A successful receipt belongs to the original ticket even if the view moved on.
+          acknowledge(true);
+          if (panel !== view||generation!==runVersion||client!==admissionClient) return;
           stop();clearGraph();runId = run.id; cursor = 0;
-          sessionRuns=[...sessionRuns,run];presentRuns();
+          sessionRuns=[...sessionRuns.filter(item=>item.id!==run.id),run];presentRuns();
           await context.workspaceState.update(runStateKey,{...connectionState(),session_id:sessionId,id:run.id});
           if(panel!==view||client!==admissionClient) return;
           reviewed.clear(); post({ type: 'operations', operations: [] });
           post({ type: 'user', text: message.prompt,files });promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:promptFiles});
           watch();
           await poll();
-        } else if (message.type === 'cancel' && runId) {
-          await client.cancel(runId); await poll();
+
         } else if (message.type === 'copy' && typeof message.text === 'string' && message.text.length <= 1048576) {
           await vscode.env.clipboard.writeText(message.text);
         } else if (message.type === 'openLink' && typeof message.url === 'string') {
@@ -1015,7 +1063,7 @@ async function activate(context) {
           await poll();
         }
       } catch (error) { if (panel === view&&workspaceBackend.epoch===workspaceEpoch) post(message?.type==='process-output'?{type:'process-output-error',id:message.id,channel:message.channel,text:error.message}:{type:'error',text:error.message}); }
-        finally{if(panel===view&&workspaceBackend.epoch===workspaceEpoch)await readContext().catch(error=>{if(workspaceBackend.epoch===workspaceEpoch)post({type:'error',text:error.message});});} });
+        finally{acknowledge(false);if(panel===view&&workspaceBackend.epoch===workspaceEpoch)await readContext().catch(error=>{if(workspaceBackend.epoch===workspaceEpoch)post({type:'error',text:error.message});});} });
     }, null, context.subscriptions);
   }
   function open() {
