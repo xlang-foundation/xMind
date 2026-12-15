@@ -1029,8 +1029,8 @@ function revealSection(section){
   for(let parent=section;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
 }
 let pendingSend,checkReceipt,draftRevision=0;
-function runToCheck(){
-  return checkReceipt?.text===byId('prompt').value?checkReceipt.id:undefined;
+function receiptToCheck(){
+  return checkReceipt?.text===byId('prompt').value?checkReceipt:undefined;
 }
 const submissionNotice=node('div');
 submissionNotice.id='submission-notice';submissionNotice.hidden=true;
@@ -1097,11 +1097,19 @@ function finishSend(message){
       if(!active&&!draft.text&&!draft.files.length)drafts.delete(submitted.key);
     }else if(unchanged){
       const id=submitted.checkRun??message.checkRun;
-      if(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)){
-        draft.checkReceipt={text:submitted.prompt,id};
+      const queued=submitted.checkQueue??message.checkQueue;
+      if(message.queueCancelled){
+        draft.checkReceipt=undefined;
+        if(active)checkReceipt=undefined;
+      }else if(typeof queued==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(queued)){
+        draft.checkReceipt={text:submitted.prompt,checkQueue:queued};
+        if(active)checkReceipt=draft.checkReceipt;
+      }else if(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)){
+        draft.checkReceipt={text:submitted.prompt,checkRun:id};
         if(active)checkReceipt=draft.checkReceipt;
       }
       draft.notice=message.queueCancelled?'Queued prompt cancelled. Your draft is kept. Sending again starts a new request.'
+        :draft.checkReceipt?.checkQueue?'Queue unconfirmed. Use Check queue to look up the original prompt without sending another.'
         :draft.checkReceipt?'Send unconfirmed. Use Check run to find the original request without sending another.'
         :submitted.queue?'Queue unconfirmed. Check the queue and conversation before retrying.'
         :'Send unconfirmed. Check the conversation before retrying.';
@@ -1133,9 +1141,11 @@ const refreshSendControl=()=>{
   const review=reviewShortcut(byId('prompt').value);
   if(review)return show('Open →','Open '+review+' without a model request',false);
   if(target)return show('Open →','Open '+target.textContent+' without a model request',false);
+  if(pendingSend?.checkQueue)return show('Checking…','Looking up the original queued prompt',true);
   if(pendingSend?.checkRun)return show('Checking…','Looking up the original run',true);
   if(pendingSend)return show('Sending…','Waiting for xMind to accept this prompt',true);
-  if(runToCheck())return show('Check run','Check the original submission without sending or queuing another prompt',false);
+  if(receiptToCheck()?.checkQueue)return show('Check queue','Check the original queued prompt without sending another',false);
+  if(receiptToCheck()?.checkRun)return show('Check run','Check the original submission without sending or queuing another prompt',false);
   if(activeRun||sessionBusy)return show('Queue ↑','Queue this prompt after the active turn',!byId('sessions').value);
   show('Send ↑',!byId('workflow').value&&needsModelSelection()?'Choose a model in the sidebar footer':'Send · Enter',!canExecute());
 };
@@ -1216,13 +1226,13 @@ function send(){
     commandMenu.close();target.click();prompt.value='';resizePrompt();refreshSendControl();prompt.focus();return;
   }
   if(pendingSend||!prompt.value.trim())return;
-  const checkRun=runToCheck();
-  if(checkRun||(activeRun||sessionBusy?!!byId('sessions').value:canExecute())){
+  const {checkRun,checkQueue}=receiptToCheck()??{};
+  if(checkRun||checkQueue||(activeRun||sessionBusy?!!byId('sessions').value:canExecute())){
     const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
     submissionNotice.hidden=true;
-    pendingSend={ticket,checkRun,queue:activeRun||sessionBusy,key:draftKey,prompt:prompt.value,files:promptFiles.slice(),revision:draftRevision};
+    pendingSend={ticket,checkRun,checkQueue,queue:activeRun||sessionBusy,key:draftKey,prompt:prompt.value,files:promptFiles.slice(),revision:draftRevision};
     refreshSendControl();
-    try{api.postMessage({type:'send',ticket,expectedSession:renderedSession??null,prompt:prompt.value,files:pendingSend.files,...(checkRun?{checkRun}:{})});}
+    try{api.postMessage({type:'send',ticket,expectedSession:renderedSession??null,prompt:prompt.value,files:pendingSend.files,...(checkRun?{checkRun}:{}),...(checkQueue?{checkQueue}:{})});}
     catch{finishSend({ticket});byId('status').textContent='Could not contact xMind. Your draft is kept.';}
   }else if(!byId('workflow').value&&needsModelSelection()){byId('status').textContent='Choose a model in the sidebar footer before sending. Your prompt is kept.';byId(byId('model').disabled?'footer-provider':'model').focus();}}
 for(const type of ['new','refresh'])byId(type).onclick=()=>api.postMessage({type});

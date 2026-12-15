@@ -2024,3 +2024,27 @@ test('confirmed external cancellation keeps the draft with a distinct resubmissi
   assert.equal(prompt.value,'Follow up');assert.equal(r.posted.filter(m=>m.type==='send').length,1);
  }finally{r.dom.window.close();}
 });
+
+test('Check queue keeps its identity across sessions and idle, then releases the cancelled draft',()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
+ try{
+  const sessions=[{id:'s',title:'Session'},{id:'other',title:'Other'}],id='inbox_saved';
+  const select=selected=>r.send({type:'sessions',sessions,selected});
+  select('s');
+  r.send({type:'capabilities',execution:true,models:[{id:'fixture'}],model:'fixture'});
+  r.send({type:'runs',selected:'a',runs:[{id:'a',state:'running'}],busy:true});
+  prompt.value='Follow up';button.click();
+  r.send({type:'submission-result',ticket:r.posted.at(-1).ticket,accepted:false,checkQueue:id});
+  assert.equal(button.textContent,'Check queue');
+  select('other');assert.notEqual(button.textContent,'Check queue');
+  select('s');r.send({type:'runs',selected:'a',runs:[{id:'a',state:'completed'}],busy:false});
+  assert.equal(button.textContent,'Check queue');
+  button.click();const check=r.posted.at(-1);
+  assert.equal(check.checkQueue,id);assert.equal(button.textContent,'Checking…');assert.ok(button.disabled);
+  r.send({type:'submission-result',ticket:check.ticket,accepted:false});
+  assert.equal(button.textContent,'Check queue');
+  button.click();r.send({type:'submission-result',ticket:r.posted.at(-1).ticket,accepted:false,queueCancelled:true});
+  assert.equal(prompt.value,'Follow up');assert.match(button.textContent,/Send/);
+  assert.match(doc.getElementById('submission-notice').textContent,/cancelled.*new request/i);
+ }finally{r.dom.window.close();}
+});

@@ -426,9 +426,9 @@ class BrowserController {
     if(message?.type==='cancel')return this.cancelSelected(message.run_id);
     if(['new','select','select-run','refresh','model','select-provider'].includes(message?.type)){this.contextController?.invalidate();if(['new','select','select-run','refresh'].includes(message?.type)){this.stop();this.operations.clear();}}if(message?.type==='saveProviderKey'){const key=message.key;delete message.key;message={type:message.type,key,profile:message.profile,route:message.route};}this.queue=this.queue.then(async()=>{const presentationOnly=message?.type==='sidebar-session-action'&&(message.action!=='delete'||message.id!==this.session);
       let ticket=message?.type==='send'?message.ticket:undefined;
-      const acknowledge=(accepted,checkRun,queueCancelled)=>{
+      const acknowledge=(accepted,checkRun,queueCancelled,checkQueue)=>{
         if(typeof ticket!=='string')return;
-        this.post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{}),...(queueCancelled?{queueCancelled:true}:{})});ticket=undefined;
+        this.post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{}),...(queueCancelled?{queueCancelled:true}:{}),...(checkQueue?{checkQueue}:{})});ticket=undefined;
       };
       try{
         if(sendOwner&&(sendOwner.generation!==this.generation||sendOwner.session!==this.session||
@@ -437,6 +437,7 @@ class BrowserController {
         await this.command(message,acknowledge);
       }catch(error){
         if(error.code==='unconfirmed_run')acknowledge(false,error.admissionId);
+        if(error.code==='unconfirmed_queue')acknowledge(false,undefined,false,error.admissionId);
         if(error.code==='queue_cancelled')acknowledge(false,undefined,true);
         throw error;
       }finally{acknowledge(false);}
@@ -596,7 +597,7 @@ class BrowserController {
     if(message.type==='send'){if(typeof message.prompt!=='string'||!message.prompt.trim())return;const files=message.files===undefined?[]:message.files;if(!Array.isArray(files)||files.length>32||files.some(file=>!file||typeof file!=='object'||Array.isArray(file)||Object.keys(file).some(key=>!['path','folder_id','name'].includes(key))||typeof file.path!=='string'||!file.path||file.path.length>4096||file.path.startsWith('/')||/^[A-Za-z]:/.test(file.path)||file.path.includes('\\')||file.path.split('/').some(part=>!part||part==='.'||part==='..')||typeof file.folder_id!=='string'||!file.folder_id||file.folder_id.length>256||file.name!==undefined&&(typeof file.name!=='string'||file.name.length>255)))throw new Error('Choose valid files from the current workspace.');
       // A lost admission reply can leave the original turn running. Resolve
       // its receipt before deciding whether this message belongs in the queue.
-      const submitted=await this.client.recoverSubmittedTurn?.(this.session,message.prompt,files,undefined,message.checkRun);
+      const submitted=message.checkQueue!==undefined?undefined:await this.client.recoverSubmittedTurn?.(this.session,message.prompt,files,undefined,message.checkRun);
       if(message.checkRun!==undefined&&(!submitted||submitted.id!==message.checkRun))
         throw new Error('Unable to confirm the original run. Nothing was sent.');
       if(submitted){
@@ -605,7 +606,9 @@ class BrowserController {
         return;
       }
       if(!this.current(version))return;
-      const recovered=await this.client.recoverQueuedInput?.(this.session,message.prompt,files);
+      const recovered=await this.client.recoverQueuedInput?.(this.session,message.prompt,files,message.checkQueue);
+      if(message.checkQueue!==undefined&&(!recovered||recovered.id!==message.checkQueue))
+        throw new Error('Unable to confirm the original queued prompt. Nothing was sent.');
       if(!this.current(version))return;
       if(recovered||this.busy()){if(message.prompt.startsWith('/'))throw new Error('Workspace commands cannot be queued yet. Wait for the active run to finish, then send the command.');
       await this.queuePrompt(message.prompt,version,files,undefined,acknowledge,recovered);if(!message.ticket&&files.length)this.post({type:'prompt-files',files:[]});return;}const graph=this.graphs.find(g=>g.id===this.graphId&&g.executable);if(!graph&&!this.health.agent_execution)throw new Error('Configure a model in Settings');const slashCommand=message.prompt.startsWith('/')&&(graph||this.health.dev_servers!==true||!/^\/server(?: |$)/.test(message.prompt))?parseWorkspaceCommand(message.prompt,await this.client.commands()):undefined;if(files.length&&slashCommand)throw new Error('Workspace file attachments are not available for slash commands yet. Remove the attachments or send a regular prompt.');if(!this.current(version))return;let workspaceRevision;if(files.length){const membership=await this.client.workspaceMembership();if(!this.current(version))return;if(!membership||!Number.isSafeInteger(membership.revision)||membership.revision<0)throw new Error('The current workspace membership could not be verified.');workspaceRevision=membership.revision;}let binding;if((graph?this.health.graph_provider_profile_admission:this.health.provider_profile_admission)===true){this.profileController??=new ProfileController(this.client,message=>{if(message.type!=='status'||!this.runId)this.post(message);});const previous=this.profileController.state;await this.profileController.refresh();if(!this.current(version))return;const current=this.profileController.state;if(previous&&current&&(previous.revision!==current.revision||previous.active!==current.active)){await this.refreshCapabilities();if(!this.current(version))return;this.remember();}if(current?.active)binding=await this.profileController.admission();if(!this.current(version))return;}if(!this.session){const session=await this.client.createSession(promptSessionTitle(message.prompt));if(!this.current(version))return;this.session=session.id;this.remember();

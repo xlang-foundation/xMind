@@ -1488,3 +1488,17 @@ test('queue receipt behind editor refresh follows the local submission once',asy
   assert.ok(!h.requests.includes('/v1/runs'));
  }finally{release();view.close();}
 });
+
+test('Check queue fails closed in an idle editor after receipt removal',async()=>{
+ const old={id:'old',session_id:'saved',state:'completed',parent_id:'',node_id:'',graph_root:false};
+ const options={health:{agent_execution:true,active_session_map:true,session_inbox_dispatch:true},runs:[old],inboxItems:[]};
+ const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+  view.receive({type:'send',prompt:'Inspect the filter',ticket:'expired',checkQueue:'inbox_saved'});
+  await until(()=>view.posted.some(m=>m.type==='submission-result'&&m.ticket==='expired'));
+  assert.equal(view.posted.findLast(m=>m.type==='submission-result').accepted,false);
+  assert.equal(options.inboxItems.length,0);assert.ok(!h.requests.includes('/v1/runs'));
+  assert.ok(view.posted.some(m=>m.type==='error'&&/original queue receipt/.test(m.text)));
+ }finally{view.close();}
+});

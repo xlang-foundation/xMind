@@ -745,14 +745,16 @@ class BackendClient {
     // The same local workspace may acquire a new loopback port on restart.
     return 'xmind.pendingQueue.'+await this.#receiptHash([bound.scope,session,content]);
   }
-  async recoverQueuedInput(session,content,files=[]){
+  async recoverQueuedInput(session,content,files=[],checkQueue){
     if(!this.#turnStore||!session)return;
-    return this.#oncePerPrompt(session,content,()=>this.#queueReceipt(this.#turnStore,session,content,files));
+    return this.#oncePerPrompt(session,content,()=>this.#queueReceipt(this.#turnStore,session,content,files,undefined,checkQueue));
   }
-  async #queueReceipt(bound,session,content,files,value){
+  async #queueReceipt(bound,session,content,files,value,checkQueue){
     const {store,scope}=bound,origin=this.baseUrl;
     const key=await this.#queueKey(bound,session,content);
     const previous=(await store.get(key))??undefined;
+    if(checkQueue!==undefined&&executionIdentity(checkQueue)!==previous)
+      throw new Error('The original queue receipt is unavailable. Nothing was sent.');
     if(previous===undefined&&!value)return;
     const id=executionIdentity(previous??value?.id);
     const current=()=>this.#turnStore===bound&&this.baseUrl===origin&&!this.#connectionClosed&&(!store.current||store.current());
@@ -808,7 +810,7 @@ class BackendClient {
       const error=Error('This queued prompt was cancelled. Your draft is kept. Send again only to start a new request.');
       error.code='queue_cancelled';throw error;
     }
-    const error=new Error('Could not confirm queued prompt '+id+'. Your draft is kept. Send again to check without submitting twice.');
+    const error=new Error('Could not confirm queued prompt '+id+'. Your draft is kept. Use Check queue to look up the original request.');
     error.admissionId=id;error.code='unconfirmed_queue';throw error;
   }
   async cancelSessionInput(session_id,input_id,item) {

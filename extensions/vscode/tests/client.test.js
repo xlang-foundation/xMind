@@ -892,7 +892,10 @@ test('lost queue acknowledgement is recovered through a read after restart, even
   await assert.rejects(open().run('saved',prompt,undefined,undefined,undefined,[],undefined,true),/unconfirmed queue receipt/);
   mode='other';await assert.rejects(open().enqueueSessionInput('saved',prompt,'inbox_new'),uncertain);
   mode='files';await assert.rejects(open().recoverQueuedInput('saved',prompt),uncertain);
-  mode='ready';assert.deepEqual(await open().recoverQueuedInput('saved',prompt),item);
+  mode='ready';
+  await assert.rejects(open().recoverQueuedInput('saved',prompt,[],'other'),/original queue receipt/);
+  assert.deepEqual(await open().recoverQueuedInput('saved',prompt,[],'inbox_saved'),item);
+  await assert.rejects(open().recoverQueuedInput('saved',prompt,[],'inbox_saved'),/original queue receipt/);
   assert.equal(store.records.size,0);
   assert.deepEqual(calls,['POST /v1/sessions/saved/inbox',...Array(4).fill('GET /v1/sessions/saved/inbox')]);
  }finally{await new Promise(resolve=>server.close(resolve));}

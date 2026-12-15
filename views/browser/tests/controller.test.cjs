@@ -986,3 +986,28 @@ for(const navigate of [false,true])test('queue receipt behind browser refresh '+
   assert.deepEqual(posted.filter(m=>m.type==='queued-started').map(m=>m.run.id),navigate?[]:[next.id]);
  }finally{view.dispose();for(const stream of streams)stream.resolve({reason:'aborted',cursor:0});}
 });
+
+test('Check queue never admits a prompt when its receipt expires while idle or busy',async()=>{
+ const posted=[],calls=[],prompt='Check this file',id='inbox_saved';
+ const client={
+  recoverQueuedInput:async(session,text,files,check)=>{
+   calls.push(check);
+   if(!check)throw Object.assign(Error('lost queue reply'),{code:'unconfirmed_queue',admissionId:id});
+  },
+  recoverSubmittedTurn:async()=>{calls.push('turn');},
+  run:async()=>calls.push('run'),enqueueSessionInput:async()=>calls.push('enqueue')
+ };
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.health={agent_execution:true};view.readContext=async()=>{};
+ try{
+  await view.handle({type:'send',prompt,ticket:'lost'});
+  assert.equal(posted.find(m=>m.ticket==='lost').checkQueue,id);
+  for(const state of ['completed','running']){
+   view.runs=[{id:'old',session_id:'saved',state}];view.runId='old';
+   await view.handle({type:'send',prompt,ticket:state,checkQueue:id});
+   assert.equal(posted.find(m=>m.ticket===state).accepted,false);
+   assert.match(posted.at(-1).text,/original queued prompt/);
+  }
+  assert.deepEqual(calls,['turn',undefined,id,id]);
+ }finally{view.dispose();}
+});

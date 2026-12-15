@@ -698,9 +698,9 @@ async function activate(context) {
       messages = messages.then(async () => {
         let ticket=message?.type==='send'?message.ticket:undefined;
         let refreshFailed=false;
-        const acknowledge=(accepted,checkRun,queueCancelled)=>{
+        const acknowledge=(accepted,checkRun,queueCancelled,checkQueue)=>{
           if(typeof ticket!=='string'||panel!==view||workspaceBackend.epoch!==workspaceEpoch)return;
-          post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{}),...(queueCancelled?{queueCancelled:true}:{})});ticket=undefined;
+          post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{}),...(queueCancelled?{queueCancelled:true}:{}),...(checkQueue?{checkQueue}:{})});ticket=undefined;
         };
         try {
         if (panel !== view||workspaceBackend.epoch!==workspaceEpoch) return;
@@ -965,7 +965,7 @@ async function activate(context) {
         } else if (message.type === 'send' && typeof message.prompt === 'string' && message.prompt.trim()) {
           const files=promptFiles;if(files.length>32)throw new Error('A prompt can include up to 32 workspace files.');
           const receiptClient=client,receiptVersion=generation;
-          const submitted=await receiptClient?.recoverSubmittedTurn?.(sessionId,message.prompt,files,promptWorkspaceRevision||undefined,message.checkRun);
+          const submitted=message.checkQueue!==undefined?undefined:await receiptClient?.recoverSubmittedTurn?.(sessionId,message.prompt,files,promptWorkspaceRevision||undefined,message.checkRun);
           if(message.checkRun!==undefined&&(!submitted||submitted.id!==message.checkRun))
             throw new Error('Unable to confirm the original run. Nothing was sent.');
           if(submitted){
@@ -976,7 +976,9 @@ async function activate(context) {
             return;
           }
           if(panel!==view||client!==receiptClient||generation!==receiptVersion)return;
-          const recovered=await receiptClient?.recoverQueuedInput?.(sessionId,message.prompt,files);
+          const recovered=await receiptClient?.recoverQueuedInput?.(sessionId,message.prompt,files,message.checkQueue);
+          if(message.checkQueue!==undefined&&(!recovered||recovered.id!==message.checkQueue))
+            throw new Error('Unable to confirm the original queued prompt. Nothing was sent.');
           if(panel!==view||client!==receiptClient||generation!==receiptVersion)return;
           if(sessionId&&(recovered||busySession())){
             if(message.prompt.startsWith('/'))throw new Error('Workspace commands cannot be queued yet. Wait for the active run to finish, then send the command.');
@@ -1151,6 +1153,7 @@ async function activate(context) {
         }
       } catch (error) {
         if(error.code==='unconfirmed_run')acknowledge(false,error.admissionId);
+        if(error.code==='unconfirmed_queue')acknowledge(false,undefined,false,error.admissionId);
         if(error.code==='queue_cancelled')acknowledge(false,undefined,true);
         if(message?.type==='refresh'){
           refreshFailed=true;
