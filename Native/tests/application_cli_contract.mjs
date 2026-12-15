@@ -65,6 +65,9 @@ try{
   assert.equal(caps.status,'ok');
   assert.equal(caps.features.agent_execution,false);
   assert.equal(caps.features.watch_stop_on_input,true);
+  assert.equal(caps.features.watch_diagnostics,true);
+  invoke(['watch','selected','--after','0','--jsonl','--diagnostics','--diagnostics'],2);
+  invoke(['watch','no-such-run','--after','0','--jsonl','--stop-on-input','--diagnostics'],1);
   invoke(['watch','selected','--after','0','--jsonl','--unknown'],2);
   assert.deepEqual(caps.jsonl_commands,['watch']);
   for(const bad of ['-1','1.2','9007199254740992',''])invoke(['watch','selected','--after',bad,'--jsonl'],2);
@@ -138,6 +141,9 @@ const saved=[
  row(16,'conversation.assistant',{content:'雪\nsecond line',provider_context:{secret:token},elapsed_ms:150}),
  row(19,'run.completed',{raw:token})
 ];
+const binding={generation:'a'.repeat(32),attempt_id:'b'.repeat(32)};
+const limited={reason:'provider_http_error',status:429,provider_error_code:'rate_limit_exceeded',retry_at_ms:1900000000000};
+const stalled={reason:'provider_timeout',timeout_kind:'idle',idle_ms:30000,deadline_ms:90000,elapsed_ms:31000,received_output:false};
 let mode='disconnect',seen=[],detach;
 const observer=createServer((req,res)=>{
  assert.equal(req.method,'GET');
@@ -174,6 +180,20 @@ const observer=createServer((req,res)=>{
  if(mode==='backwards')page.events=[row(after,'model.text',{text:token})];
  if(mode==='missing')page.events=[];
  if(mode==='cancelled'||mode==='failed'){page.state=mode;page.events=[row(21,'run.'+mode)];}
+ if(mode.startsWith('diagnostic')){
+  assert.equal(req.headers['x-xmind-watch-diagnostics'],mode==='diagnosticDefault'?undefined:'1');
+  page.state='failed';
+  const failure=mode==='diagnosticUncertain'?{reason:'mcp_effect_uncertain',status:503,retry_at_ms:55}:
+   mode==='diagnosticTimeout'?{...stalled,...{status:429,retry_at_ms:55}}:
+   mode==='diagnosticUnknown'?{reason:token,status:503,retry_at_ms:5}:
+   mode==='diagnosticMalformed'?{...limited,provider_error_code:token,retry_at_ms:'60'}:limited;
+  page.events=[
+   row(12,'worker.model.provider_error',{...binding,status:503,code:'model_unavailable',retry_at_ms:1000,body:token}),
+   row(13,'worker.model.request_timeout',{...binding,source:'native_operation',phase:'response_body',raw:token}),
+   row(14,'worker.model.provider_error',{...binding,generation:token,status:503}),
+   row(15,'run.failed',{...failure,message:token,headers:token})
+  ].filter(e=>e.seq>after);
+ }
  if(mode==='malformed'){res.end('invalid '+token);return;}
  if(mode==='slow'){
   const n=after+1;
@@ -183,9 +203,9 @@ const observer=createServer((req,res)=>{
  res.end(JSON.stringify(page));
 });
 await new Promise(resolve=>observer.listen(0,'127.0.0.1',resolve));
-async function observe(scenario,after,exit){
+async function observe(scenario,after,exit,extra=[]){
  mode=scenario;seen=[];
- const child=spawn(program,['--port',String(observer.address().port),...watchArgs(after)],{
+ const child=spawn(program,['--port',String(observer.address().port),...watchArgs(after),...extra],{
   env:{...env,XMIND_CLI_OUTPUT:'human'},stdio:['ignore','pipe','pipe']});
  let out='',err='';
  if(scenario==='slow'){child.stdout.pause();setTimeout(()=>child.stdout.resume(),180);}
@@ -285,6 +305,18 @@ try{
  const race=await observe('race',0,0);assert.deepEqual(seen,[0,16]);assert.deepEqual(race.records.map(r=>r.seq),saved.map(r=>r.seq));
  assert.equal((await observe('cancelled',0,130)).records[0].kind,'run.cancelled');
  assert.equal((await observe('failed',0,1)).records[0].kind,'run.failed');
+ const basic=await observe('diagnosticDefault',11,1);
+ assert.deepEqual(basic.records.map(r=>r.kind),['progress','progress','progress','run.failed']);
+ assert.deepEqual(basic.records.at(-1).payload,{state:'failed'});
+ const details=await observe('diagnosticLimit',11,1,['--diagnostics']);
+ assert.deepEqual(details.records.map(r=>r.payload),[
+  {...binding,status:503,code:'model_unavailable',retry_at_ms:1000},
+  {...binding,source:'native_operation',phase:'response_body'},{},{state:'failed',...limited}
+ ]);
+ for(const [name,fields] of [['Limit',limited],['Timeout',stalled],['Uncertain',{reason:'mcp_effect_uncertain'}],['Unknown',{}],['Malformed',{reason:'provider_http_error',status:429}]]){
+  const replay=await observe('diagnostic'+name,14,1,['--stop-on-input','--diagnostics']);
+  assert.deepEqual(replay.records.map(r=>r.payload),[{state:'failed',...fields}]);
+ }
  assert.equal((await observe('slow',0,0)).records.length,65);assert.deepEqual(seen,[0,32,64]);
 }finally{await new Promise(resolve=>observer.close(resolve));}
 console.log('Read-only JSONL replay, disconnect, projection, terminal races and backpressure passed');
@@ -305,7 +337,7 @@ if(process.platform!=='win32'){
   calls.push(req.method+' '+req.url);
   assert.ok(req.headers.authorization==='Bearer '+token);
   const send=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
-  if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,exec_jsonl:scenario!=='readonly'});
+  if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,watch_diagnostics:scenario==='diagnostic',exec_jsonl:scenario!=='readonly'});
   if(req.url==='/v1/info')return send({version:'test'});
   if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,
    authority_id:scenario==='changedApproval'&&calls.includes('GET '+recoveryPath)?'b'.repeat(32):authority_id});
@@ -336,6 +368,11 @@ if(process.platform!=='win32'){
     after:9,after_terminal:false,state:'completed',events:[{run_id,seq:14,kind:'run.completed',payload:{}}]});
   }
   assert.equal(req.method,'GET');assert.equal(req.url,'/v1/runs/'+run_id+'/event-page?after=0');
+  if(scenario==='diagnostic'){
+   assert.equal(req.headers['x-xmind-watch-diagnostics'],'1');
+   return send({schema_version:1,run_id,session_id,request_id,after:0,after_terminal:false,state:'failed',
+    events:[{run_id,seq:9,kind:'run.failed',payload:{...limited,message:token}}]});
+  }
   const approval=scenario==='approval';
   send({schema_version:1,request_id:scenario==='foreign_stream'?'other':request_id,run_id,session_id,after:0,after_terminal:false,
    state:approval?'running':'completed',events:[{run_id,seq:9,kind:'run.queued',payload:{}},approval?
@@ -382,6 +419,16 @@ if(process.platform!=='win32'){
   await submit('accepted',0);
   {
    const connection={program:resolve(program),port:backend.address().port,token,validate:validate??fixtureRecord};
+   const diagnostics=[];
+   const monitor=()=>followTurn({...connection,workspace:root,input,diagnostics:true,commit:r=>diagnostics.push(r)});
+   scenario='unsupported';writes=0;
+   await assert.rejects(monitor(),/protocol unavailable/);
+   assert.equal(writes,0);
+   scenario='diagnostic';
+   const failure=await monitor();
+   assert.equal(failure.code,1);assert.equal(failure.terminal,'run.failed');
+   assert.deepEqual(diagnostics.map(r=>r.payload),[{state:'failed',...limited}]);
+   assert.equal(writes,1);
    const received=[];let checkpoint;
    const commit=async(record,next)=>{
     if(scenario==='interrupt'&&record.seq===14)throw Error('Application transaction interrupted');

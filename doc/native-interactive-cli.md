@@ -739,6 +739,39 @@ run. Graph children require separate observation.
 | conversation.assistant | Committed content, elapsed_ms, first_token_ms and usage when supplied |
 | progress | Empty object for private or unrecognized events |
 
+### Opt in to failure diagnostics
+
+First check that `capabilities --json` advertises
+`features.watch_diagnostics` and the desired JSONL command. Use the current
+[record schema](watch-v1.schema.json). Append `--diagnostics` last on each
+invocation. Both commands below are examples for different stages of one task.
+
+```sh
+xmind --port "$PORT" exec --workspace "$DIR" --stdin --jsonl --protocol 1 --diagnostics
+xmind --port "$PORT" --workspace "$DIR" watch "$RUN_ID" --after "$SEQ" --jsonl --stop-on-input --diagnostics
+```
+
+For the Node caller, set `diagnostics: true` on both submission and observation.
+For the durable store, include it in the connection object on start and resume.
+Keep the same setting for concurrent observers sharing a checkpoint store.
+Without it, failed runs still carry only the state and worker diagnostics appear
+as progress. The option does not change event sequences, exit codes or permissions.
+
+| Event | Additional information when available |
+| --- | --- |
+| run.failed | A recognized reason. HTTP failures may carry status, provider_error_code and retry_at_ms. Timeouts may carry timeout_kind, idle_ms, deadline_ms, elapsed_ms and received_output. |
+| worker.model.provider_error | The worker generation, attempt_id, HTTP status and optional code and retry_at_ms. |
+| worker.model.request_timeout | The worker generation, attempt_id and available source and phase. |
+
+Use the worker diagnostic only for its own attempt. A failed run alone cannot
+establish whether an earlier tool changed a file. Review recorded operations
+before deciding to retry. Treat `retry_at_ms` as a provider hint in Unix
+milliseconds. It grants no permission to replay work. Missing information
+is unknown. An HTTP 429 without a quota code cannot establish exhausted
+quota. The projection excludes raw provider error messages and headers.
+
+### Terminal results
+
 Keep the assistant event alongside the terminal state. The terminal event alone
 does not certify files or tests. A cursor already on the terminal event produces
 no duplicate lines. Exit 0 indicates completion, 130 cancellation and 1 failed

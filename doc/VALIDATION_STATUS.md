@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Application failure diagnostics on macOS — 2026-12-15
+
+[CLI failure replay](evidence/20261215-cli-diagnostics.md) verified optional diagnostics against five preserved failures and tested controlled HTTP errors and timeouts. Existing clients keep the original JSONL format.
+
 ## Provider limits and CLI recovery on macOS — 2026-12-15
 
 [Provider retry diagnostics](evidence/20261215-provider-retry.md) covers 429 and 503 responses, absolute retry times and the Mac runtime refresh. [Edge and CLI handoff](evidence/20261215-edge-node-cli.md) verifies real CantorServe usage and approved command execution. [Parent app recovery](evidence/20261215-host-store.md) verifies interrupted checkpoint writes against the completed turn. Cross-platform qualification remains open.

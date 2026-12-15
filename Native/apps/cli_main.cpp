@@ -600,10 +600,12 @@ std::string queued_input_id(){
 // blocks this observer, never the executing agent or another subscriber.
 int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& headers,
                 const std::string& run,std::int64_t cursor,std::string session={},std::string request_id={},
-                bool stop_on_input=false){
+                bool stop_on_input=false,bool diagnostics=false){
     namespace protocol=agentflow::watch_protocol;
     using Json=nlohmann::json;
     const bool submission=!request_id.empty();
+    auto page_headers=headers;
+    if(diagnostics)page_headers.emplace("X-XMind-Watch-Diagnostics","1");
     bool check_saved=stop_on_input&&cursor>0;
     const auto fail=[&](int code,const char* reason){
         std::cerr<<reason<<" (run "<<run<<", after "<<cursor<<")\n";
@@ -611,7 +613,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
     };
     try{
         for(;;){
-            const auto response=client.Get("/v1/runs/"+run+"/event-page?after="+std::to_string(cursor),headers);
+            const auto response=client.Get("/v1/runs/"+run+"/event-page?after="+std::to_string(cursor),page_headers);
             if(!response)return fail(5,"watch_transport_unavailable");
             if(response->status==401||response->status==403)return fail(3,"watch_access_denied");
             if(response->status==409)return fail(2,"cursor_unavailable");
@@ -645,7 +647,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
                 const bool terminal=kind.starts_with("run.")&&protocol::terminal(kind.substr(4));
                 if(terminal&&!finished){raced=true;break;}
                 if(terminal&&kind!="run."+state)return fail(5,"inconsistent_terminal_state");
-                auto record=protocol::project(kind,event.at("payload"));
+                auto record=protocol::project(kind,event.at("payload"),diagnostics);
                 record["schema_version"]=1;
                 record["request_id"]=request_id;
                 record["session_id"]=session;
@@ -779,7 +781,7 @@ nlohmann::json application_input(){
     return value;
 }
 
-int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers& headers,nlohmann::json value){
+int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers& headers,nlohmann::json value,bool diagnostics){
     using Json=nlohmann::json;
     const auto request_id=value.at("request_id").get<std::string>();
     bool attempted=false;
@@ -817,7 +819,7 @@ int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers&
            !agentflow::watch_protocol::identity(id)||!agentflow::watch_protocol::identity(session)||
            (value.contains("session_id")&&value.at("session_id")!=session))
             return fail(7,"invalid_admission_receipt");
-        return watch_jsonl(client,headers,id,0,session,request_id);
+        return watch_jsonl(client,headers,id,0,session,request_id,false,diagnostics);
     }catch(const agentflow::ConsoleScopeDenied&){return fail(3,"workspace_denied");}
     catch(const std::exception&){
         return attempted?fail(7,"admission_unconfirmed_retry_same_request"):fail(5,"workspace_unavailable");
@@ -1848,22 +1850,25 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         auto terminal_dimension=[](const std::string& value){const auto parsed=event_cursor(value);if(parsed<1||parsed>500)throw std::invalid_argument("Terminal dimension is outside its supported range");return parsed;};
         using Json=nlohmann::json;std::string path,chat_model,mcp_id,terminal_session,terminal_title="xMind CLI",connection_id,connection_name,connection_origin,transfer_file,deleted_session_id;Json body;bool post=false,watch=false,graph_watch=false,chat=false,terminal_attach_command=false,terminal_force_console=false,saved_provider_key=false,profile_operation=false,mcp_operation=false,a2a_operation=false,vcs_status=false,vcs_info=false,vcs_branches=false,vcs_base=false,vcs_diff=false,connection_operation=false,connection_save=false,connection_remove=false,session_export=false,session_delete=false;std::int64_t watch_cursor=0,connection_expected_revision=0;
         const bool application=command=="exec";
+        const bool diagnostics=((application&&argc==10)||(command=="watch"&&(argc==8||argc==9)))&&
+            std::string_view(argv[argc-1])=="--diagnostics";
+        const int stream_argc=argc-(diagnostics?1:0);
         if(application){
-            if(argc!=9||std::string_view(argv[3])!="--workspace"||!*argv[4]||std::string_view(argv[5])!="--stdin"||
+            if(stream_argc!=9||std::string_view(argv[3])!="--workspace"||!*argv[4]||std::string_view(argv[5])!="--stdin"||
                std::string_view(argv[6])!="--jsonl"||std::string_view(argv[7])!="--protocol"||std::string_view(argv[8])!="1"){
-                std::cerr<<"Usage: exec --workspace DIR --stdin --jsonl --protocol 1\n";return 2;
+                std::cerr<<"Usage: exec --workspace DIR --stdin --jsonl --protocol 1 [--diagnostics]\n";return 2;
             }
             try{body=application_input();}
             catch(const std::exception&){std::cerr<<"Invalid application input\n";return 2;}
         }
         const bool discovery=command=="capabilities";
         const bool stream_json=command=="watch" && (argc>5||(argc>=4&&std::string_view(argv[argc-1])=="--jsonl"));
-        const bool stop_on_input=stream_json&&argc==8&&std::string_view(argv[7])=="--stop-on-input";
+        const bool stop_on_input=stream_json&&stream_argc==8&&std::string_view(argv[7])=="--stop-on-input";
         if(stream_json){
-            if((argc!=7&&!stop_on_input)||std::string_view(argv[4])!="--after"||std::string_view(argv[6])!="--jsonl"||
+            if((stream_argc!=7&&!stop_on_input)||std::string_view(argv[4])!="--after"||std::string_view(argv[6])!="--jsonl"||
                !agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'||
                std::string_view(argv[5]).find_first_not_of("0123456789")!=std::string_view::npos){
-                std::cerr<<"Usage: watch RUN --after SEQ --jsonl [--stop-on-input]\n";return 2;
+                std::cerr<<"Usage: watch RUN --after SEQ --jsonl [--stop-on-input] [--diagnostics]\n";return 2;
             }
             try{watch_cursor=event_cursor(argv[5]);}
             catch(const std::invalid_argument&){std::cerr<<"Invalid event cursor\n";return 2;}
@@ -2070,8 +2075,8 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
         if(review||decision)return application_decision(client,headers,argv[3],argv[4],body);
-        if(application)return application_exec(client,headers,std::move(body));
-        if(stream_json)return watch_jsonl(client,headers,path,watch_cursor,{},{},stop_on_input);
+        if(application)return application_exec(client,headers,std::move(body),diagnostics);
+        if(stream_json)return watch_jsonl(client,headers,path,watch_cursor,{},{},stop_on_input,diagnostics);
         if(command=="cancel" && json_flag){
             // Pin all reads and the single mutation to the caller's literal ID.
             // HTTP 202 only acknowledges dispatch. A status read is authoritative.
@@ -2146,6 +2151,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             Json streams=Json::array();
             if(health.value("watch_jsonl",false)){
                 features["watch_stop_on_input"]=true;
+                if(health.value("watch_diagnostics",false))features["watch_diagnostics"]=true;
                 streams.push_back("watch");
                 if(health.value("exec_jsonl",false))streams.push_back("exec");
             }

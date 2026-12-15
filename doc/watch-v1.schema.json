@@ -159,6 +159,67 @@
           "properties": {
             "state": {
               "const": "failed"
+            },
+            "reason": {
+              "enum": [
+                "provider_http_error",
+                "provider_timeout",
+                "provider_failure",
+                "provider_transport_error",
+                "provider_protocol_error",
+                "provider_incomplete_action",
+                "model_protocol_error",
+                "execution_budget",
+                "deadline",
+                "agent_timeout",
+                "process_effect_uncertain",
+                "workspace_effect_uncertain",
+                "file_effect_uncertain",
+                "permission_expired",
+                "model_call_limit",
+                "mcp_effect_uncertain",
+                "mcp_transport_error",
+                "mcp_protocol_error",
+                "requested_source_unavailable",
+                "no_server_in_session",
+                "port_in_use",
+                "already_started_use_status",
+                "invalid_page_path",
+                "server_http_error",
+                "server_not_ready",
+                "server_exited",
+                "server_stop_unconfirmed",
+                "browser_check_failed",
+                "server_request_failed"
+              ]
+            },
+            "status": {
+              "$ref": "#/definitions/httpStatus"
+            },
+            "provider_error_code": {
+              "$ref": "#/definitions/providerCode"
+            },
+            "retry_at_ms": {
+              "$ref": "#/definitions/retryTime"
+            },
+            "timeout_kind": {
+              "enum": [
+                "idle",
+                "deadline",
+                "unknown"
+              ]
+            },
+            "elapsed_ms": {
+              "$ref": "#/definitions/number"
+            },
+            "idle_ms": {
+              "$ref": "#/definitions/number"
+            },
+            "deadline_ms": {
+              "$ref": "#/definitions/number"
+            },
+            "received_output": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -318,6 +379,75 @@
           "additionalProperties": false
         }
       }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "worker.model.provider_error"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "attempt_id": {
+              "$ref": "#/definitions/workerId"
+            },
+            "generation": {
+              "$ref": "#/definitions/workerId"
+            },
+            "status": {
+              "$ref": "#/definitions/httpStatus"
+            },
+            "code": {
+              "$ref": "#/definitions/providerCode"
+            },
+            "retry_at_ms": {
+              "$ref": "#/definitions/retryTime"
+            }
+          },
+          "required": [
+            "attempt_id",
+            "generation",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "worker.model.request_timeout"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "attempt_id": {
+              "$ref": "#/definitions/workerId"
+            },
+            "generation": {
+              "$ref": "#/definitions/workerId"
+            },
+            "source": {
+              "enum": [
+                "native_operation",
+                "deadline"
+              ]
+            },
+            "phase": {
+              "enum": [
+                "request_send",
+                "response_headers",
+                "response_body"
+              ]
+            }
+          },
+          "required": [
+            "attempt_id",
+            "generation"
+          ],
+          "additionalProperties": false
+        }
+      }
     }
   ],
   "definitions": {
@@ -466,6 +596,31 @@
       },
       "required": [],
       "additionalProperties": false
+    },
+    "httpStatus": {
+      "type": "integer",
+      "minimum": 400,
+      "maximum": 599
+    },
+    "retryTime": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 253402300799999
+    },
+    "providerCode": {
+      "enum": [
+        "insufficient_quota",
+        "rate_limit_exceeded",
+        "model_unavailable",
+        "unsupported_capability",
+        "context_length_exceeded",
+        "invalid_api_key",
+        "model_not_found"
+      ]
+    },
+    "workerId": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{32}$"
     }
   }
 }

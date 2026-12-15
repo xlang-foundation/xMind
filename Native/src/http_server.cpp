@@ -606,6 +606,7 @@ struct HttpServer::Impl {
             const auto models=executor?executor->models():std::vector<std::string>{};
             auto health=Json{{"status",executor && !executor->healthy()?"degraded":"ok"},{"api_version","v1"},{"core","C++"},{"storage","xlang3-sqlite"},{"session_access_modes",executor!=nullptr},{"session_rename",true},{"session_fork",true},{"active_session_map",true},{"session_inbox_dispatch",executor!=nullptr},{ "skill_controls",executor&&executor->supports_session_skills()},{"agent_selection",executor&&executor->supports_agent_selection()},{"session_model_selection",executor&&executor->supports_session_models()},{"file_edit_proposals",executor&&executor->supports_file_edit_proposals()},{"backend_owner_control",owner_control!=nullptr},{"agent_execution",owner_admission_open() && executor && executor->available()},{"model",models.empty()?"":models.front()},{"provider_profile_admission",executor&&executor->supports_profile_admission()},{"graph_provider_profile_admission",graphs&&graphs->supports_graph_profile_admission()},{"graph_tree_human_input",graphs&&graphs->supports_graph_tree_human_input()},{"owned_child_observation",true},{"agent_delegation",executor&&executor->supports_delegation()},{"agent_planning",executor&&executor->supports_dynamic_planning()},{"context_controls",executor&&executor->supports_context()},{"mcp_elicitation",true}};
             health["watch_jsonl"]=true;
+            health["watch_diagnostics"]=true;
             health["exec_jsonl"]=health.at("agent_execution");
             health["application_decisions"]=executor&&executor->execution_workspace().configured;
             if(provider_profiles&&!health.at("provider_profile_admission").get<bool>())health["provider_profile_setup"]=true;
@@ -1616,6 +1617,8 @@ struct HttpServer::Impl {
                     request_id=identifier(receipt.at("request_id").get<std::string>());
                 }catch(const NotFound&){/* An ordinary client may also use an app_ prefix. */}
             }
+            const bool diagnostics=request.get_header_value_count("X-XMind-Watch-Diagnostics")==1&&
+                request.get_header_value("X-XMind-Watch-Diagnostics")=="1";
             const auto rows=persistence.event_batch(id,after?after-1:0,watch_protocol::page_size+(after?1:0)).get();
             if(after&&(rows.empty()||rows.front().sequence!=after)){
                 reply(response,{{"code","cursor_unavailable"}},409);return;
@@ -1623,7 +1626,7 @@ struct HttpServer::Impl {
             auto events=Json::array();
             for(const auto& row:rows){
                 if(row.sequence==after)continue;
-                auto event=watch_protocol::project(row.kind,Json::parse(row.json));
+                auto event=watch_protocol::project(row.kind,Json::parse(row.json),diagnostics);
                 event["seq"]=row.sequence;
                 event["run_id"]=row.run_id;
                 events.push_back(std::move(event));

@@ -2,6 +2,7 @@
 #include "agentflow/public_usage.hpp"
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -19,7 +20,7 @@ inline bool terminal(std::string_view state){
 }
 // Project at the backend and again at the application boundary. Adding a new
 // internal event must never implicitly publish its payload to subprocesses.
-inline Json project(std::string kind,const Json& data){
+inline Json project(std::string kind,const Json& data,bool diagnostics=false){
     static constexpr std::string_view allowed[]={
         "run.queued","run.running","run.paused","run.completed","run.cancelled","run.failed",
         "budget.model_call.started","budget.model_call.finished","model.text","model.refusal","model.usage",
@@ -28,7 +29,8 @@ inline Json project(std::string kind,const Json& data){
         "operation.succeeded","operation.failed","operation.cancelled","operation.uncertain"
     };
     Json payload=Json::object();
-    if(std::ranges::find(allowed,kind)==std::end(allowed))kind="progress";
+    const bool worker=diagnostics&&(kind=="worker.model.provider_error"||kind=="worker.model.request_timeout");
+    if(!worker&&std::ranges::find(allowed,kind)==std::end(allowed))kind="progress";
     if(!data.is_object() && kind!="progress")throw std::runtime_error("Invalid event payload");
     const auto copy_id=[&](const char* key){
         if(data.contains(key)&&data.at(key).is_string()&&identity(data.at(key).get_ref<const std::string&>()))
@@ -51,6 +53,57 @@ inline Json project(std::string kind,const Json& data){
         copy_id("operation_id");copy_id("activity_id");copy_id("name");copy_id("tool");
     }
     if(kind.starts_with("run."))payload["state"]=kind.substr(4);
+    // Never pass through arbitrary reasons, HTTP headers or response text.
+    const auto count=[&](const char* key,std::int64_t max=max_cursor){
+        return data.contains(key)&&data.at(key).is_number_integer()&&data.at(key)>=0&&data.at(key)<=max;
+    };
+    const auto matches=[&](const char* key,std::initializer_list<std::string_view> options){
+        if(!data.contains(key)||!data.at(key).is_string())return false;
+        const auto& value=data.at(key).get_ref<const std::string&>();
+        return std::ranges::find(options,value)!=options.end();
+    };
+    if(worker){
+        for(const auto key:{"generation","attempt_id"}){
+            copy_id(key);
+            if(!payload.contains(key))return {{"kind","progress"},{"payload",Json::object()}};
+            const auto& id=payload.at(key).get_ref<const std::string&>();
+            if(id.size()!=32||id.find_first_not_of("0123456789abcdef")!=std::string::npos)
+                return {{"kind","progress"},{"payload",Json::object()}};
+        }
+        if(kind=="worker.model.request_timeout"){
+            if(matches("source",{"native_operation","deadline"}))payload["source"]=data.at("source");
+            if(matches("phase",{"request_send","response_headers","response_body"}))payload["phase"]=data.at("phase");
+        }
+    }
+    if(diagnostics&&kind=="run.failed"&&matches("reason",{
+        "provider_http_error","provider_timeout","provider_failure","provider_transport_error","provider_protocol_error",
+        "provider_incomplete_action","model_protocol_error","execution_budget","deadline","agent_timeout",
+        "process_effect_uncertain","workspace_effect_uncertain","file_effect_uncertain","permission_expired",
+        "model_call_limit","mcp_effect_uncertain","mcp_transport_error","mcp_protocol_error","requested_source_unavailable",
+        "no_server_in_session","port_in_use","already_started_use_status","invalid_page_path","server_http_error",
+        "server_not_ready","server_exited","server_stop_unconfirmed","browser_check_failed","server_request_failed"})){
+        payload["reason"]=data.at("reason");
+        if(payload.at("reason")=="provider_timeout"){
+            if(matches("timeout_kind",{"idle","deadline","unknown"}))payload["timeout_kind"]=data.at("timeout_kind");
+            for(const auto key:{"elapsed_ms","deadline_ms","idle_ms"})if(count(key))payload[key]=data.at(key);
+            if(data.contains("received_output")&&data.at("received_output").is_boolean())payload["received_output"]=data.at("received_output");
+        }
+    }
+    if(kind=="worker.model.provider_error"||(payload.contains("reason")&&payload.at("reason")=="provider_http_error")){
+        if(count("status",599)&&data.at("status")>=400){
+            const int status=data.at("status").get<int>();
+            payload["status"]=status;
+            const auto key=worker?"code":"provider_error_code";
+            if((status==429&&matches(key,{"insufficient_quota","rate_limit_exceeded"}))||
+               (status==503&&matches(key,{"model_unavailable"}))||
+               (status==501&&matches(key,{"unsupported_capability"}))||
+               (status==400&&matches(key,{"context_length_exceeded"}))||
+               (status==401&&matches(key,{"invalid_api_key"}))||
+               (status==404&&matches(key,{"model_not_found"})))payload[key]=data.at(key);
+            if((status==429||status==503)&&count("retry_at_ms",253402300799999LL))
+                payload["retry_at_ms"]=data.at("retry_at_ms");
+        }else if(worker)return {{"kind","progress"},{"payload",Json::object()}};
+    }
     return {{"kind",std::move(kind)},{"payload",std::move(payload)}};
 }
 }

@@ -25,8 +25,8 @@ namespace {
 void help(){
     std::cout<<"xMind Runtime, Coding Harness and AI Model Gateway\n"
         "Usage:\n"
-        "  xmind [connection options] watch RUN --after SEQ --jsonl [--stop-on-input]\n"
-        "  xmind [connection options] exec --workspace DIR --stdin --jsonl --protocol 1\n"
+        "  xmind [connection options] watch RUN --after SEQ --jsonl [--stop-on-input] [--diagnostics]\n"
+        "  xmind [connection options] exec --workspace DIR --stdin --jsonl --protocol 1 [--diagnostics]\n"
         "  xmind [connection options] review RUN OP --json\n"
         "  xmind [connection options] decide RUN OP --stdin --json\n"
         "  xmind [connection options] capabilities --json\n"
@@ -163,8 +163,9 @@ int dispatch(int argc,char** argv){
     }
     if(named_port&&(!options.profile_root.empty()||!options.provider_config.empty()||!options.graphs_config.empty()||!options.python_tools_config.empty()||!options.language_server_config.empty()||!options.process_config.empty()||!options.mcp_config.empty()||options.approved_edits||options.agent_execution||options.upgrade_backend))throw std::invalid_argument("Local profile launch options cannot change an explicitly selected backend");
     if(first<argc&&std::string_view(argv[first])=="exec"){
-        if(first+7!=argc||!workspace.empty()||std::string_view(argv[first+1])!="--workspace"||!*argv[first+2]){
-            std::cerr<<"Usage: exec --workspace DIR --stdin --jsonl --protocol 1\n";return 2;
+        const bool diagnostics=first+8==argc&&std::string_view(argv[argc-1])=="--diagnostics";
+        if((first+7!=argc&&!diagnostics)||!workspace.empty()||std::string_view(argv[first+1])!="--workspace"||!*argv[first+2]){
+            std::cerr<<"Usage: exec --workspace DIR --stdin --jsonl --protocol 1 [--diagnostics]\n";return 2;
         }
         workspace=argv[first+2];options.workspace=workspace;
     }

@@ -91,9 +91,9 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
     }
   }
 
-  function follow({program, port, token, signal, stopOnInput = true}, source) {
+  function follow({program, port, token, signal, stopOnInput = true, diagnostics = false}, source) {
     const id = (source.input ?? source.recover ?? source.checkpoint).request_id;
-    return followTurn({program, port, token, signal, stopOnInput, workspace, validate,
+    return followTurn({program, port, token, signal, stopOnInput, diagnostics, workspace, validate,
       ...source, commit: event => commit(id, event)});
   }
 
