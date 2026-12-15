@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Embedded browser tests on Apple Silicon — 2026-12-15
+
+[The native browser helper](evidence/20261215-mac-asgi-fixture.md) ran the 18 transport cases previously unavailable on this Mac. One run of all 25 extension and 11 browser test files passed 883 tests with no skips. Linux and Windows qualification remains open.
+
 ## Session metrics in installed VS Code on Apple Silicon — 2026-12-15
 
 [The installed sidebar](evidence/20261215-request-failure-metrics.md#installed-vs-code-sidebar) identified eight CLI conversations by ID. Both expanded views matched Edge for the saved failed request. The session totals matched the local backend. The focused test selection passed 844 tests. Native browser server fixtures remain unverified here.

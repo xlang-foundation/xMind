@@ -4,6 +4,32 @@
 // behavior. It is not evidence of C++ persistence or real model execution.
 const test=require('node:test'),assert=require('node:assert/strict');
 const {createServer}=require('node:http'),{resolve}=require('node:path');
+test('missing native host rejects readiness and can be closed twice',{timeout:5000},async()=>{
+ const {createNativeBrowserFixture}=await import('./native-host.mjs');
+ const previous=process.env.XMIND_BROWSER_TEST_HOST;
+ let view;
+ try{
+  process.env.XMIND_BROWSER_TEST_HOST=resolve(__dirname,'missing-asgi-host');
+  view=await createNativeBrowserFixture({backend:'http://127.0.0.1:1',assetRoot:__dirname});
+ }finally{
+  if(previous===undefined)delete process.env.XMIND_BROWSER_TEST_HOST;
+  else process.env.XMIND_BROWSER_TEST_HOST=previous;
+ }
+ try{await assert.rejects(view.listen(),{code:'ENOENT'});}
+ finally{await view.close();await view.close();}
+});
+test('closing during owner lookup prevents duplicate and late fixture launches',async()=>{
+ const {createNativeBrowserFixture}=await import('./native-host.mjs');
+ let release;
+ const view=await createNativeBrowserFixture({backend:'http://127.0.0.1:1',assetRoot:__dirname,
+  localAccessToken:()=>new Promise(done=>{release=done;})});
+ const pending=view.listen();
+ await assert.rejects(view.listen(),/already started/);
+ await view.close();
+ release('fixture');
+ await assert.rejects(pending,/closed before owner readiness/);
+ assert.equal(view.processId,undefined);
+});
 test('browser Git observation queries retain native parameters and reject invalid shapes',async()=>{
  const {createNativeBrowserFixture}=await import('./native-host.mjs');
  const master='git-query-fixture-owner'.padEnd(64,'x'),credential='a'.repeat(64)+'.'+'b'.repeat(64),observed=[];

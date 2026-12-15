@@ -71,10 +71,12 @@ public:
 int main(){
     try{
         std::string input;std::getline(std::cin,input);if(input.size()>65536)throw std::runtime_error("Fixture configuration exceeds limits");const auto config=nlohmann::json::parse(input);
+        std::vector<std::string> roots;
+        for(const auto* key:{"packages","web_source","modules","stdlib"})roots.push_back(config.at(key).get<std::string>());
         if(config.value("production_async",false)){
             const auto backend=config.at("backend").get<std::string>(),owner=config.at("owner").get<std::string>();
             if(!std::regex_match(backend,std::regex(R"(http://127\.0\.0\.1:[1-9][0-9]{0,4})")))throw std::runtime_error("Fixture peer must be loopback");
-            agentflow::EmbeddedWeb web(config.at("runtime"),config.at("packages"),config.value("port",0));
+            agentflow::EmbeddedWeb web(roots,{"xmind","web"},config.value("port",0));
             web.bind([backend](httplib::Request& input,httplib::Response& output){
                 httplib::Client client(backend);client.set_path_encode(false);client.set_connection_timeout(2,0);client.set_read_timeout(15,0);
                 auto request=input;request.path=input.target;request.headers.erase("Host");
@@ -83,9 +85,8 @@ int main(){
             std::cout<<nlohmann::json{{"origin","http://127.0.0.1:"+std::to_string(web.port())}}.dump()<<std::endl;
             web.serve(config.at("assets"));return 0;
         }
-        FixtureHost fixture(config);X::Runtime runtime;auto paths=runtime.List();
-        for(const auto* key:{"packages","web_source","modules","stdlib"}){const auto path=config.at(key).get<std::string>();runtime.AddImportRoot(path);paths.Append(X::Value(runtime,path));}
-        X::Module system(runtime,"sys");system.SetAttr("path",paths);system.SetAttr("dont_write_bytecode",X::Value(runtime,true));
+        FixtureHost fixture(config);X::Runtime runtime;
+        agentflow::configure_python_imports(runtime,roots,{"xmind","web"});
         const auto host=runtime.RegisterPackage("_xmind_browser_fixture",fixture);X::Module web(runtime,"xmind_web");
         X::Value port;if(!web["prepare"].Call(std::vector<X::Value>{X::Value(runtime,config.value("port",0))},port))throw std::runtime_error(runtime.LastError());
         const auto origin="http://127.0.0.1:"+std::to_string(port.ToInt64());
