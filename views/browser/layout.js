@@ -182,6 +182,14 @@
         if(catalogue?.error)sessions.append(make('p',catalogue.error,'empty-session-list'));
         for(const session of hiddenForSwitch?[]:catalogue?.options||[])if(session.dataset.sessionId&&workspaceArchived.has(session.value)===showWorkspaceArchived){
           const row=make('div',undefined,'session-row'),button=make('button',session.textContent,'conversation-link'),toolbar=make('div',undefined,'session-toolbar hover-toolbar'),current=option.value===active&&session.value===originalSessions.value;row.dataset.sessionId=session.value;row.dataset.workspaceId=option.value;row.classList.toggle('selected',current);button.type='button';button.disabled=switching;button.title=session.dataset.sessionTitle||session.textContent;button.classList.toggle('selected',current);if(current)button.setAttribute('aria-current','page');button.onclick=()=>{if(option.value!==active){window.xMindView.postMessage({type:'workspace-session-select',workspace_id:option.value,id:session.value});return;}originalSessions.value=session.value;originalSessions.dispatchEvent(new Event('change',{bubbles:true}));};
+          // Match the identifier shown to a parent application. Keep the
+          // original title for rename comparisons and persisted history.
+          if(button.title==='CLI session'){
+            const prefix=session.value.slice(0,8);
+            const collision=catalogue.options.some(other=>other.value!==session.value&&other.value.startsWith(prefix));
+            button.textContent+=' · '+(collision?session.value:prefix);
+            button.title+=' · '+session.value;
+          }
           toolbar.setAttribute('role','toolbar');toolbar.setAttribute('aria-label','Session actions for '+button.title);
           for(const [action,label]of [['rename','Rename'],[workspaceArchived.has(session.value)?'restore':'archive',workspaceArchived.has(session.value)?'Restore':'Archive'],['delete','Delete']]){
             const control=make('button',undefined,'session-inline-action'+(action==='delete'?' danger':''));control.type='button';control.dataset.sessionActionId=session.value;control.dataset.action=action;control.title=label;control.setAttribute('aria-label',label+' '+button.title);control.append(actionIcon(action));

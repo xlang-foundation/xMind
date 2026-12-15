@@ -607,6 +607,20 @@ See the [forced exit and replay check](evidence/20261215-host-store.md).
 
 ### Node application example
 
+For multiple windows, give each caller its own stable scope and each new turn a
+unique request ID. Save the returned session, run and event cursor per turn.
+Use the selected turn's identifiers for review and cancellation. The browser
+shows a short session ID beside the default CLI session title. Use the full
+identifier for commands. The POSIX agent has two workers and permits one
+active root per session. Applications must handle unconfirmed admission when
+both workers are occupied. Reconcile by request ID before taking further action.
+
+The [two-window exercise](evidence/20261215-two-application-windows.md)
+covers denial, cancellation and a separate Edge approval. Its
+[read-only checker](../Tools/check-application-windows.mjs) takes the executable,
+API port, workspace, Ajv module path and three request IDs in allow, deny,
+cancel order. It checks each history and resumes from each saved review.
+
 The [v1 caller](../Tools/application-client-v1.mjs) uses an absolute executable
 path, a numeric loopback API port and the local backend token. It discovers
 commands before each invocation. Pass a synchronous validator compiled from

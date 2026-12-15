@@ -61,6 +61,25 @@ test('inline session toolbar targets inactive rows and offers archive and restor
   item('Delete').click();assert.equal(doc.getElementById('session-action-dialog').open,true);assert.equal(calls.at(-1).action,'restore','Delete must wait for confirmation');doc.querySelector('#session-action-dialog form').dispatchEvent(new win.Event('submit',{cancelable:true}));assert.equal(calls.at(-1).id,'other');assert.equal(calls.at(-1).action,'delete');assert.equal(source.value,'current');
  }finally{win.close();}
 });
+test('concurrent CLI sessions show distinct identifiers without changing saved titles',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/'}),win=dom.window,doc=win.document;
+ try{
+  win.xMindView={postMessage(){}};
+  doc.getElementById('workspace-picker').append(new win.Option('Workspace','workspace'));
+  const source=doc.getElementById('sessions');
+  for(const id of ['12345678aa','12345678bb','abcdef0123']){
+   const option=new win.Option('● Running · CLI session',id);
+   option.dataset.sessionId=id;option.dataset.sessionTitle='CLI session';source.append(option);
+  }
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const buttons=[...doc.querySelectorAll('.conversation-link')];
+  assert.deepEqual(buttons.map(b=>b.textContent),['12345678aa','12345678bb','abcdef01'].map(id=>'● Running · CLI session · '+id));
+  assert.equal(buttons[2].title,'CLI session · abcdef0123');
+  buttons[1].click();
+  assert.equal(source.value,'12345678bb');
+  assert.equal(source.selectedOptions[0].dataset.sessionTitle,'CLI session');
+ }finally{win.close();}
+});
 test('header context follows native names and reuses workspace and session rename controls',async()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only'}),doc=dom.window.document;
  try{

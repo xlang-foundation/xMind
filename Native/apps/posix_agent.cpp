@@ -14,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <shared_mutex>
 #include <thread>
 #include <unistd.h>
 
@@ -124,10 +125,29 @@ class PosixAgent final : public RunExecutor {
     const ExecutionWorkspaceMetadata workspace_;
     const bool approved_edits_;
     std::unique_ptr<PosixValidation> validation_;
-    std::mutex admission_;
-    std::string current_;
-    std::atomic_bool active_{false}, fault_{false};
-    std::jthread worker_;
+    mutable std::mutex admission_;
+    std::atomic_bool fault_{false};
+    std::shared_timed_mutex effects_;
+    // The repository still admits only one active root per session.
+    // Keep workers last so they join before any shared services are destroyed.
+    struct Worker {
+        std::string run;
+        std::atomic_bool active{false};
+        std::jthread thread;
+    };
+    std::array<Worker,2> workers_;
+
+    template<class Lock>
+    static void acquire(Lock& lock, Clock::time_point deadline, std::stop_token cancel) {
+        while (!cancel.stop_requested() && Clock::now() < deadline) {
+            if (lock.try_lock_until(std::min(deadline,Clock::now()+50ms))) {
+                if (!cancel.stop_requested() && Clock::now() < deadline) return;
+                break;
+            }
+        }
+        if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
+        throw RootBudgetExhausted("Workspace tool wait timed out");
+    }
 
     Json dispatch_tool(const std::string& operation, const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
               std::stop_token cancel, const std::string& binding) {
@@ -221,7 +241,16 @@ class PosixAgent final : public RunExecutor {
         event["arguments"]=target;
         (void)store_.append_event(run,"tool.started",event.dump()).get();
         const auto start = Clock::now();
-        auto result = dispatch_tool(operation,call,run,deadline,cancel,binding);
+        // Reviewed file operations retain their target locks and snapshot checks.
+        // Processes and browser actions can affect arbitrary targets and share
+        // the local service registry, so they need exclusive access.
+        auto result = [&] {
+            std::shared_lock shared(effects_,std::defer_lock);
+            std::unique_lock exclusive(effects_,std::defer_lock);
+            if (file) acquire(shared,deadline,cancel);
+            else acquire(exclusive,deadline,cancel);
+            return dispatch_tool(operation,call,run,deadline,cancel,binding);
+        }();
         const bool command = call.name=="run_command" || call.name=="run_validation";
         const bool failed = result.contains("error") || (command &&
             (result.value("exit_code",-1)!=0 || result.value("termination","")!="exited"));
@@ -240,7 +269,6 @@ class PosixAgent final : public RunExecutor {
     }
 
     void execute(const std::string& id, PosixProviderRun captured, std::stop_token cancel) noexcept {
-        struct Clear { std::atomic_bool& active; ~Clear(){active=false;} } clear{active_};
         auto state = RunState::queued;
         std::string failure = "agent_execution_failed";
         std::optional<int> provider_status;
@@ -415,21 +443,24 @@ class PosixAgent final : public RunExecutor {
         if (prompt.empty() || prompt.size() > 1024 * 1024) throw std::invalid_argument("Prompt exceeds limits");
         std::lock_guard guard(admission_);
         if (fault_) throw RunUnavailable("Restart xMind to recover the execution journal");
-        if (active_) throw RunBusy("The workspace already has an active coding run");
+        const auto slot = std::ranges::find_if(workers_,[](const Worker& worker){return !worker.active.load();});
+        if (slot == workers_.end()) throw RunBusy("All local coding workers are busy");
+        if (slot->thread.joinable()) slot->thread.join();
+        slot->run = id;
         auto captured = profiles_.capture_run(model, binding);
         const auto context = public_provider(captured);
         auto input = Json{{"content",std::move(prompt)},{"provider_context",Json::parse(context)}};
         auto run = store_.start_prompt_run(id, std::move(session), input.dump(),
             RootBudgetSpec{"native.direct-agent",1,workspace_.workspace_id,context,0,0,max_calls,
                 std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()}, {}, std::move(inbox)).get();
-        current_ = id;
-        active_ = true;
+        slot->active = true;
         try {
-            worker_ = std::jthread([this,id = std::move(id),captured = std::move(captured)](std::stop_token token) mutable {
+            slot->thread = std::jthread([this,slot,id = std::move(id),captured = std::move(captured)](std::stop_token token) mutable {
+                struct Clear { std::atomic_bool& active; ~Clear(){active=false;} } clear{slot->active};
                 execute(id, std::move(captured), token);
             });
         } catch (...) {
-            active_ = false;
+            slot->active = false;
             try { (void)store_.transition(run.id, RunState::queued, RunState::failed,
                 R"({"reason":"could_not_start_run_owner"})").get(); }
             catch (...) { fault_ = true; }
@@ -438,6 +469,10 @@ class PosixAgent final : public RunExecutor {
         return run;
     }
 public:
+    ~PosixAgent() override {
+        for (auto& worker : workers_) worker.thread.request_stop();
+        for (auto& worker : workers_) if (worker.thread.joinable()) worker.thread.join();
+    }
     PosixAgent(PersistenceService& store, PosixProviderSetup& profiles, const std::string& root,
                const ExecutionWorkspaceMetadata& workspace, bool approved_edits, std::string validation_config)
         : store_(store), profiles_(profiles), files_(root), workspace_(workspace), approved_edits_(approved_edits) {
@@ -466,8 +501,13 @@ public:
     }
     void cancel(const std::string& id) override {
         std::lock_guard guard(admission_);
-        if (!active_ || id != current_) throw Conflict("Run has no active local execution owner");
-        worker_.request_stop();
+        for (auto& worker : workers_) {
+            if (worker.active && worker.run == id) {
+                worker.thread.request_stop();
+                return;
+            }
+        }
+        throw Conflict("Run has no active local execution owner");
     }
     std::vector<std::string> models() const override {
         const auto info = profiles_.configuration();
@@ -479,7 +519,10 @@ public:
     bool supports_profile_admission() const override { return true; }
     bool supports_file_edit_proposals() const override { return approved_edits_; }
     bool supports_workspace_browsing() const override { return true; }
-    bool idle() const override { return !active_; }
+    bool idle() const override {
+        std::lock_guard guard(admission_);
+        return std::ranges::none_of(workers_,[](const Worker& worker){return worker.active.load();});
+    }
     ExecutionWorkspaceMetadata execution_workspace() const override { return workspace_; }
     WorkspaceMembershipSnapshot workspace_membership_snapshot() const override {
         return {workspace_.workspace_id, 1, {{workspace_.workspace_id,workspace_.root}}};
