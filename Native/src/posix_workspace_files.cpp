@@ -217,6 +217,63 @@ WorkspaceEditPlan PosixWorkspaceFiles::plan_replacement(const std::string& path,
     return {std::move(before), std::move(after), std::move(hash), count, file_identity(attributes(parent))};
 }
 
+WorkspaceSnapshot PosixWorkspaceFiles::execute_creation(PersistenceService& store, const std::string& operation,
+    const std::string& run, const std::string& path, const std::string& content,
+    std::int64_t expiry, std::stop_token cancel) const {
+    using Json = nlohmann::json;
+    check_cancel(cancel);
+    validate_path(path);
+    if (content.size() > file_limit || !valid_text(content)) throw ToolFileError("Invalid file content");
+    const std::filesystem::path relative(path);
+    const auto parent_path = relative.has_parent_path() ? relative.parent_path() : std::filesystem::path(".");
+    const auto name = relative.filename().string();
+    const auto parent = impl_->open(parent_path,O_DIRECTORY|O_RDONLY);
+    const auto parent_id = file_identity(attributes(parent));
+    struct stat existing{};
+    if (::fstatat(parent.get(),name.c_str(),&existing,AT_SYMLINK_NOFOLLOW)==0)
+        throw ToolContentConflict("File already exists");
+    if (errno!=ENOENT) throw ToolFileError("Cannot inspect file");
+    const auto digest = context_digest(content);
+    OperationSpec spec{run,identity(),"create_file",Json{
+        {"workspace_id",identity()},{"folder_id",identity()},{"workspace_revision",1},
+        {"target_workspace_id",identity()},{"path",path},{"parent_id",parent_id},
+        {"before_exists",false},{"before_content",""},{"after_content",content},{"after_sha256",digest}}.dump()};
+    PermissionWaiter(store).acquire(operation,spec,expiry,cancel);
+    bool created=false;
+    WorkspaceSnapshot actual;
+    try {
+        check_cancel(cancel);
+        const auto current=impl_->open(parent_path,O_DIRECTORY|O_RDONLY);
+        if (file_identity(attributes(current))!=parent_id) throw ToolContentConflict("Parent changed");
+        const int fd=::openat(current.get(),name.c_str(),O_CREAT|O_EXCL|O_NOFOLLOW|O_RDWR|O_CLOEXEC,0600);
+        if (fd<0 && errno==EEXIST) throw ToolContentConflict("File already exists");
+        FileHandle file(fd);
+        created=true;
+        for (std::size_t pos=0;pos<content.size();) {
+            check_cancel(cancel);
+            const auto n=::write(fd,content.data()+pos,content.size()-pos);
+            if (n<0 && errno==EINTR) continue;
+            if (n<=0) throw ToolFileError("Write failed");
+            pos+=static_cast<std::size_t>(n);
+        }
+        if (::fsync(fd)!=0) throw ToolFileError("Sync failed");
+        actual=impl_->snapshot(path,file,cancel);
+        if (actual.content!=content) throw ToolContentConflict("Created file changed");
+    } catch (...) {
+        try {
+            store.finish_operation(operation,created?OperationState::uncertain:OperationState::failed,
+                created?R"({"reason":"file_creation_uncertain"})":R"({"reason":"creation_precondition_failed"})").get();
+        } catch (...) { throw EditOutcomeUnrecorded("Creation failure could not be recorded"); }
+        if (created) throw ToolMutationUncertain("Check the created file before retrying");
+        throw;
+    }
+    try {
+        store.finish_operation(operation,OperationState::succeeded,Json{{"path",path},{"workspace_id",identity()},
+            {"parent_id",parent_id},{"file_id",actual.file_id},{"after_sha256",digest},{"size",content.size()}}.dump()).get();
+    } catch (...) { throw EditOutcomeUnrecorded("Creation outcome could not be recorded"); }
+    return actual;
+}
+
 WorkspaceSnapshot PosixWorkspaceFiles::execute_edit(PersistenceService& store, const std::string& operation_id,
     const std::string& run_id, const WorkspaceEditPlan& plan, std::int64_t expires_unix_ms,
     std::stop_token cancel, InstructionPrecondition guidance) const {

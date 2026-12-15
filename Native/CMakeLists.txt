@@ -472,6 +472,18 @@ if(BUILD_TESTING)
       "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_application_cli_contract PROPERTIES TIMEOUT 60)
   endif()
+  if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(xmind_posix_commands_contract tests/posix_commands_contract.cpp apps/posix_validation.cpp
+      src/posix_workspace_files.cpp src/approved_workspace_edit.cpp)
+    target_include_directories(xmind_posix_commands_contract PRIVATE include third_party)
+    target_link_libraries(xmind_posix_commands_contract PRIVATE agentflow_core agentflow_policy agentflow_xlang3 CURL::libcurl)
+    add_test(NAME native_posix_commands_contract COMMAND xmind_posix_commands_contract
+      "${CMAKE_CURRENT_BINARY_DIR}" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+    set_tests_properties(native_posix_commands_contract PROPERTIES TIMEOUT 60)
+    add_test(NAME native_posix_owner_loss_contract COMMAND xmind_posix_commands_contract
+      "${CMAKE_CURRENT_BINARY_DIR}" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" --owner-loss)
+    set_tests_properties(native_posix_owner_loss_contract PROPERTIES TIMEOUT 30)
+  endif()
   if(TARGET agentflow_chat_provider)
     add_executable(agentflow_chat_provider_contract tests/chat_provider_contract.cpp)
     target_include_directories(agentflow_chat_provider_contract PRIVATE third_party)

@@ -1,0 +1,321 @@
+#include "../apps/posix_validation.hpp"
+#include "../apps/foreground_guard.hpp"
+#include "../src/posix_workspace_files.hpp"
+#include "agentflow/persistence_service.hpp"
+#include "agentflow/run_executor.hpp"
+#include "agentflow/permission_waiter.hpp"
+#include "nlohmann/json.hpp"
+#include <arpa/inet.h>
+#include <chrono>
+#include <cstdlib>
+#include <future>
+#include <iostream>
+#include <unistd.h>
+#include <csignal>
+#include <cerrno>
+#include "agentflow/process.hpp"
+#include <filesystem>
+#include <sys/wait.h>
+#include <poll.h>
+#include <array>
+#include <sstream>
+using namespace agentflow;
+using namespace std::chrono_literals;
+using Json=nlohmann::json;
+namespace {
+void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
+int listener(int port){
+    int fd=::socket(AF_INET,SOCK_STREAM,0);
+    sockaddr_in a{};
+    a.sin_family=AF_INET;
+    a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+    a.sin_port=htons(port);
+    int yes=1;
+    setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes));
+    require(::bind(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a))==0 && ::listen(fd,5)==0,"listen failed");
+    return fd;
+}
+}
+int main(int argc,char** argv){
+    if(argc==2&&std::string_view(argv[1])==foreground_guard_arg)return foreground_guard_main();
+    if(argc==2 && std::string(argv[1])=="owner-loss-tree"){
+        const auto child=fork();
+        if(child<0)return 1;
+        alarm(12);
+        if(child>0)std::cout<<getpid()<<' '<<child<<' '<<getpgrp()<<std::endl;
+        for(;;)pause();
+    }
+    if(argc==2 && std::string(argv[1])=="wait-tree"){
+        const auto child=fork();
+        if(child<0)return 1;
+        alarm(12);
+        if(child>0)std::cout<<child<<' '<<getpgrp()<<std::endl;
+        for(;;)pause();
+    }
+    if(argc==3 && std::string(argv[1])=="serve"){
+        const int fd=listener(std::stoi(argv[2]));
+        for(;;){
+            int peer=accept(fd,nullptr,nullptr);
+            if(peer<0)return 1;
+            char buffer[2048];
+            const auto bytes=read(peer,buffer,sizeof(buffer));
+            if(bytes>0 && std::string_view(buffer,bytes).starts_with("GET /missing ")){
+                constexpr char missing[]="HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                write(peer,missing,sizeof(missing)-1);
+            }else if(bytes>0){
+                constexpr char response[]="HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+                write(peer,response,sizeof(response)-1);
+            }
+            close(peer);
+        }
+    }
+    if(argc==2 && std::string(argv[1])=="verbose"){
+        std::cout<<std::string(2047,'x')<<"€"<<std::string(35000,'x')<<"last stdout line"<<std::flush;
+        std::cerr<<"src/main.cpp:42: expected identifier";
+        return 2;
+    }
+    if(argc==2 && std::string(argv[1])=="fail"){
+        if(!std::getenv("HOME") || std::getenv("XMIND_TEST_PRIVATE_VALUE")) return 9;
+        std::cerr<<"expected diagnostic";
+        return 7;
+    }
+    if(argc!=4&&argc!=5)return 2;
+    try{
+        const auto root=std::filesystem::canonical(argv[1]).string();
+        const auto exe=std::filesystem::canonical(argv[0]).string();
+        const bool crash=argc==5&&std::string_view(argv[4])=="--owner-loss";
+        const auto db=root+"/command-contract-"+std::to_string(getpid())+".sqlite";
+        struct Cleanup{
+            std::string db;
+            ~Cleanup(){for(auto ext:{"","-wal","-shm",".backend-lock"}){std::error_code ec;std::filesystem::remove(db+ext,ec);}}
+        } clean{db};
+        int report[2]{};
+        if(crash){
+            require(pipe(report)==0,"report pipe");
+            const auto owner=fork();
+            require(owner>=0,"owner fork");
+            if(owner>0){
+                close(report[1]);
+                pollfd source{report[0],POLLIN,0};
+                std::array<pid_t,3> ids{};
+                const bool launched=poll(&source,1,8000)>0&&read(report[0],ids.data(),sizeof(ids))==sizeof(ids);
+                close(report[0]);
+                kill(owner,SIGKILL);
+                int status=0;
+                require(waitpid(owner,&status,0)==owner&&WIFSIGNALED(status)&&WTERMSIG(status)==SIGKILL&&launched,"owner did not reach dispatch");
+                require(ids[0]>1&&ids[1]>1&&ids[2]>1,"invalid process identities");
+                for(const auto id:{ids[0],ids[1],-ids[2]}){
+                    for(int i=0;i<150&&kill(id,0)==0;++i)poll(nullptr,0,20);
+                    require(kill(id,0)<0&&errno==ESRCH,"foreground process survived owner loss");
+                }
+                PersistenceService recovered(db,{argv[2],argv[3]});
+                require(recovered.operation("owner-loss").get().state==OperationState::uncertain,"crash lost effect uncertainty");
+                require(recovered.run("first").get().state==RunState::failed,"crash did not fail the interrupted run");
+                std::cout<<"Foreground owner loss retired the command, descendant and group and preserved uncertainty\n";
+                return 0;
+            }
+            close(report[0]);
+        }
+        PersistenceService store(db,{argv[2],argv[3]});
+        PosixWorkspaceFiles files(root);
+        PosixValidation runner("",{true,files.root_path(),files.identity(),"0123456789abcdef0123456789abcdef"});
+        store.create_session("owner","contract").get();
+        store.create_session("other","contract").get();
+        auto begin=[&](std::string run,std::string session){
+            store.start_prompt_run(run,session,R"({"content":"development command"})").get();
+            store.transition(run,RunState::queued,RunState::running).get();
+        };
+        begin("first","owner");
+        const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
+            (std::chrono::system_clock::now()+60s).time_since_epoch()).count();
+        if(crash){
+            auto job=std::async(std::launch::async,[&]{return runner.command(store,"first","owner-loss",exe,{"owner-loss-tree"},expiry,{});});
+            bool approved=false;
+            while(job.wait_for(10ms)!=std::future_status::ready){
+                try{
+                    if(!approved){
+                        if(store.operation("owner-loss").get().state!=OperationState::awaiting_approval)continue;
+                        store.decide_operation("owner-loss",OperationDecision::allow,"local-owner").get();
+                        approved=true;
+                    }
+                    const auto bytes=store.read_process_output("owner-loss","stdout",0,128).get().bytes;
+                    if(!bytes.ends_with('\n'))continue;
+                    std::array<pid_t,3> ids{};
+                    std::istringstream input(bytes);
+                    require(bool(input>>ids[0]>>ids[1]>>ids[2]),"missing tree identity");
+                    require(write(report[1],ids.data(),sizeof(ids))==sizeof(ids),"cannot report tree");
+                    for(;;)pause();
+                }catch(const NotFound&){}
+            }
+            (void)job.get();
+            return 1;
+        }
+        const std::string filename="creation-contract-"+std::to_string(getpid())+".txt";
+        Cleanup cleanup_file{root+"/"+filename};
+        auto create=[&](std::string op,OperationDecision decision){
+            auto job=std::async(std::launch::async,[&]{return files.execute_creation(store,op,"first",filename,"sample\n",expiry);});
+            while(job.wait_for(10ms)!=std::future_status::ready){
+                try {
+                    const auto proposal=store.operation(op).get();
+                    require(proposal.spec.tool=="create_file" && proposal.state==OperationState::awaiting_approval,"wrong creation proposal");
+                    require(!std::filesystem::exists(root+"/"+filename),"created before approval");
+                    store.decide_operation(op,decision,"local-owner").get();
+                    break;
+                } catch(const NotFound&) {}
+            }
+            return job.get();
+        };
+        bool refused=false;
+        try{create("create-deny",OperationDecision::deny);}catch(const PermissionDenied&){refused=true;}
+        require(refused && !std::filesystem::exists(root+"/"+filename),"creation denial ignored");
+        require(create("create-allow",OperationDecision::allow).content=="sample\n","creation content mismatch");
+        bool conflict=false;
+        try{files.execute_creation(store,"overwrite","first",filename,"different",expiry);}catch(const ToolContentConflict&){conflict=true;}
+        require(conflict && files.snapshot_file(filename).content=="sample\n","overwrote existing file");
+        bool escaped=false;
+        try{files.execute_creation(store,"escape","first","../"+filename,"outside",expiry);}catch(const ToolAccessDenied&){escaped=true;}
+        require(escaped,"parent traversal accepted");
+        auto review=[&](std::string op,auto task,OperationDecision decision=OperationDecision::allow){
+            auto work=std::async(std::launch::async,task);
+            while(true){
+                try{
+                    auto proposal=store.operation(op).get();
+                    require(proposal.state==OperationState::awaiting_approval,"effect without approval");
+                    require(Json::parse(proposal.spec.arguments_json).at("executable")==exe,"wrong executable");
+                    store.decide_operation(op,decision,"local-owner").get();
+                    break;
+                }catch(const NotFound&){
+                    if(work.wait_for(10ms)==std::future_status::ready){work.get();throw std::runtime_error("no proposal");}
+                }
+            }
+            return Json::parse(work.get());
+        };
+        bool denied=false;
+        try{review("deny",[&]{return runner.command(store,"first","deny",exe,{"fail"},expiry,{});},OperationDecision::deny);}
+        catch(const PermissionDenied&){denied=true;}
+        require(denied,"denial not honored");
+        setenv("XMIND_TEST_PRIVATE_VALUE","not-for-child-processes",1);
+        const auto local="./"+std::filesystem::path(exe).filename().string();
+        auto failed=review("fail",[&]{return runner.command(store,"first","fail",local,{"fail"},expiry,{});});
+        require(failed["exit_code"]==7 && failed["stderr"]["data"]=="expected diagnostic","lost failure details");
+        const auto verbose=review("verbose",[&]{return runner.command(store,"first","verbose",exe,{"verbose"},expiry,{});});
+        require(verbose.at("truncated")==true && verbose.at("exit_code")==2,"expected truncated failure");
+        const auto diag=Json::parse(runner.observation(store,"first",verbose.dump()));
+        require(diag.at("stdout").at("tail").get<std::string>().ends_with("last stdout line"),"missing final stdout");
+        require(diag.at("stderr").value("tail",diag.at("stderr").value("data",""))=="src/main.cpp:42: expected identifier","missing compiler error");
+        Json request{{"operation_id","verbose"},{"channel","stdout"},{"offset",0}};
+        const auto first=Json::parse(runner.output(store,"first",request.dump()));
+        require(first.at("next_offset")==2047 && first.at("encoding")=="utf-8","page split a multibyte character");
+        request["offset"]=first["next_offset"];
+        const auto next=Json::parse(runner.output(store,"first",request.dump()));
+        require(next.at("data").get<std::string>().starts_with("€"),"multibyte character lost");
+        request.erase("offset");
+        require(Json::parse(runner.output(store,"first",request.dump()))["data"].get<std::string>().ends_with("last stdout line"),"tail lost");
+        int fd=listener(0);
+        sockaddr_in a{};socklen_t len=sizeof(a);
+        require(getsockname(fd,reinterpret_cast<sockaddr*>(&a),&len)==0,"port");
+        int port=ntohs(a.sin_port);
+        auto server=[&](std::string run,std::string action){
+            Json args{{"action",action},{"port",port}};
+            if(action=="start"){args["path"]="";args["executable"]=exe;args["arguments"]=Json::array({"serve",std::to_string(port)});}
+            return runner.server(store,run,action,args.dump(),expiry,{});
+        };
+        require(Json::parse(server("first","start"))["error"]["code"]=="port_in_use","took over occupied port");
+        close(fd);
+        auto started=review("start",[&]{return server("first","start");});
+        require(started["state"]=="ready" && started["http_status"]==200,"server not ready");
+        store.complete_run("first",R"({"content":"ready"})").get();
+        begin("second","other");
+        bool private_log=false;
+        try{(void)runner.output(store,"second",request.dump());}
+        catch(const ToolAccessDenied&){private_log=true;}
+        require(private_log,"another run retrieved private output");
+        require(server_failure("stop",Json::parse(server("second","stop")))=="no_server_in_session","wrong session stopped server");
+        require(server_failure("start",started).empty(),"healthy server marked failed");
+        require(server_failure("check",Json{{"passed",false}})=="browser_check_failed","failed browser check marked successful");
+        require(server_failure("check",Json{{"passed",true}}).empty(),"successful browser check marked failed");
+        require(server_failure("status",Json{{"state","stopped"}})=="server_exited","unexpected exit marked successful");
+        require(server_failure("stop",Json{{"state","stopped"}}).empty(),"intentional stop marked failed");
+        store.complete_run("second",R"({"content":"isolated"})").get();
+        begin("third","owner");
+        require(Json::parse(server("third","status"))["state"]=="ready","lost server across turns");
+        const auto path=Json{{"action","status"},{"port",port},{"path","/index.html"}};
+        require(Json::parse(runner.server(store,"third","check",path.dump(),expiry,{}))["url"]==
+            "http://127.0.0.1:"+std::to_string(port)+"/index.html","page URL missing");
+        auto missing=path;
+        missing["path"]="/missing";
+        const auto absent=Json::parse(runner.server(store,"third","missing",missing.dump(),expiry,{}));
+        require(server_failure("status",absent)=="server_http_error" && absent["http_status"]==404 && !absent.contains("url"),"failed HTTP check returned a link");
+        auto bad=path;
+        for(auto invalid:{"/../outside","/a/./b","/app?query","/app#hash","/app%20name","/a/.."}){
+            bad["path"]=invalid;
+            require(Json::parse(runner.server(store,"third","bad",bad.dump(),expiry,{})).contains("error"),"unsafe path accepted");
+        }
+        (void)runner.server(store,"third","restore",path.dump(),expiry,{});
+        bad["path"]="//remote.example";
+        require(Json::parse(runner.server(store,"third","bad",bad.dump(),expiry,{})).contains("error"),"external URL accepted");
+        require(review("restart",[&]{return server("third","restart");})["state"]=="ready","restart failed");
+        const auto stopped=server("third","stop");
+        require(Json::parse(stopped)["process_tree_retired"]==true,"stop failed");
+        require(Json::parse(runner.observation(store,"third",stopped)).contains("stdout"),"same-turn server output lost");
+        store.complete_run("third",R"({"content":"done"})").get();
+        begin("fourth","owner");
+        Json launch{{"action","start"},{"port",port},{"executable",exe},{"arguments",Json::array({"serve",std::to_string(port)})}};
+        require(review("new-server",[&]{return runner.server(store,"fourth","new-server",launch.dump(),expiry,{});})["state"]=="ready","second server failed");
+        store.complete_run("fourth",R"({"content":"ready"})").get();
+        begin("fifth","owner");
+        Json stop{{"action","stop"},{"port",port}};
+        auto receipt=runner.server(store,"fifth","stop-next",stop.dump(),expiry,{});
+        auto observed=Json::parse(runner.observation(store,"fifth",receipt));
+        require(observed.at("state")=="stopped" && !observed.contains("stdout") && !observed.contains("stderr"),"previous output crossed turn");
+        bool foreign=false;
+        try{(void)runner.observation(store,"second",receipt);}catch(const ToolAccessDenied&){foreign=true;}
+        require(foreign,"unrelated session obtained stop result");
+        store.complete_run("fifth",R"({"content":"done"})").get();
+        close(listener(port));
+        begin("sixth","owner");
+        for(bool dispatch:{false,true}){
+            const std::string op=dispatch?"cancel-tree":"cancel-pending";
+            std::stop_source stop;
+            auto work=std::async(std::launch::async,[&]{
+                return runner.command(store,"sixth",op,exe,{"wait-tree"},expiry,stop.get_token());
+            });
+            bool proposed=false,started=false;
+            const auto until=std::chrono::steady_clock::now()+4s;
+            while(std::chrono::steady_clock::now()<until && work.wait_for(10ms)!=std::future_status::ready){
+                try{
+                    if(!proposed){
+                        if(store.operation(op).get().state!=OperationState::awaiting_approval)break;
+                        proposed=true;
+                        if(!dispatch)break;
+                        store.decide_operation(op,OperationDecision::allow,"local-owner").get();
+                    }
+                    if(store.read_process_output(op,"stdout",0,64).get().total_bytes>0){started=true;break;}
+                }catch(const NotFound&){}
+            }
+            const auto request=std::chrono::steady_clock::now();
+            stop.request_stop();
+            bool cancelled=false;
+            try{(void)work.get();}
+            catch(const PermissionCancelled&){cancelled=!dispatch;}
+            catch(const ProcessEffectUncertain&){cancelled=dispatch;}
+            require(proposed && started==dispatch && cancelled,"cancel did not reach the expected operation phase");
+            require(std::chrono::steady_clock::now()-request<5s,"local cancellation took too long");
+            const auto record=store.operation(op).get();
+            if(!dispatch){
+                require(record.state==OperationState::cancelled,"cancel left an open permission request");
+                continue;
+            }
+            const auto result=Json::parse(record.result_json);
+            require(record.state==OperationState::uncertain && result.at("termination")=="cancelled" &&
+                result.at("process_tree_retired")==true,"interrupted process effects must remain unconfirmed");
+            std::istringstream report_ids(result.at("stdout").at("data").get<std::string>());
+            pid_t child=0,group=0;
+            require(bool(report_ids>>child>>group)&&child>1&&group>1,"cancel fixture identities missing");
+            const int root_pid=result.at("pid");
+            for(const auto pid:{root_pid,child,group,-group})require(::kill(pid,0)<0 && errno==ESRCH,"cancel left a live process");
+        }
+        store.transition("sixth",RunState::running,RunState::cancelled).get();
+        std::cout<<"Command decisions, paged diagnostics, run isolation, occupied port, HTTP readiness, session ownership, restart and cleanup passed\n";
+    }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+}

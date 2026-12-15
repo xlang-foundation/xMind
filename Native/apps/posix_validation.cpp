@@ -1,4 +1,9 @@
 #include "posix_validation.hpp"
+#include "foreground_guard.hpp"
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
+#include "../src/development_page.hpp"
 #include "../src/posix_workspace_files.hpp"
 #include "agentflow/context_records.hpp"
 #include "agentflow/permission_waiter.hpp"
@@ -10,11 +15,16 @@
 #include <array>
 #include <cerrno>
 #include <csignal>
+#include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <poll.h>
+#include <curl/curl.h>
+#include <future>
+#include <netinet/in.h>
+#include <thread>
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -27,6 +37,8 @@ using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 constexpr std::size_t output_limit = 32768;
 constexpr auto timeout = 120s;
+constexpr auto build_timeout = 480s;
+constexpr auto service_timeout = std::chrono::duration_cast<std::chrono::milliseconds>(8h);
 
 class Fd {
     int value_;
@@ -97,14 +109,107 @@ std::string directory_identity(int fd) {
     return "posix-local-file-v1:"+std::to_string(status.st_dev)+":"+std::to_string(status.st_ino);
 }
 
+// Start the group leader before dispatch so there is no interval in which a
+// foreground command can outlive a crashed owner without a watcher. The
+// command itself remains a direct child, preserving its PID and wait status.
+class ForegroundGuard {
+    pid_t pid_=-1;
+    std::optional<Fd> control_;
+    bool collect() noexcept {
+        int status=0;
+        pid_t result;
+        const auto deadline=Clock::now()+1s;
+        for(;;){
+            result=::waitpid(pid_,&status,WNOHANG);
+            if(result>0||(result<0&&errno!=EINTR))break;
+            if(Clock::now()>=deadline){
+                ::kill(pid_,SIGKILL);
+                do{result=::waitpid(pid_,&status,0);}while(result<0&&errno==EINTR);
+                break;
+            }
+            ::poll(nullptr,0,2);
+        }
+        const bool clean=result==pid_&&WIFEXITED(status)&&WEXITSTATUS(status)==0;
+        pid_=-1;
+        return clean;
+    }
+public:
+    ForegroundGuard()=default;
+    ForegroundGuard(const ForegroundGuard&)=delete;
+    pid_t start(){
+        std::string program;
+#if defined(__APPLE__)
+        std::uint32_t size=0;
+        _NSGetExecutablePath(nullptr,&size);
+        std::vector<char> path(size);
+        if(!size||_NSGetExecutablePath(path.data(),&size)!=0)
+            throw ProcessBeforeDispatchError("Cannot locate the command guard");
+        program=path.data();
+#else
+        program="/proc/self/exe";
+#endif
+        int pair[2];
+        checked(::socketpair(AF_UNIX,SOCK_STREAM,0,pair));
+        control_.emplace(pair[0]);
+        Fd peer(pair[1]);
+        checked(::fcntl(pair[0],F_SETFD,FD_CLOEXEC));
+        checked(::fcntl(pair[1],F_SETFD,FD_CLOEXEC));
+        SpawnActions actions;
+        SpawnAttributes attributes;
+        checked(posix_spawn_file_actions_adddup2(&actions.value,peer.get(),STDIN_FILENO));
+        for(int fd:{STDOUT_FILENO,STDERR_FILENO})
+            checked(posix_spawn_file_actions_addopen(&actions.value,fd,"/dev/null",O_WRONLY,0));
+#if defined(__APPLE__)
+        checked(posix_spawnattr_setflags(&attributes.value,POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_CLOEXEC_DEFAULT));
+#else
+        checked(posix_spawn_file_actions_addclosefrom_np(&actions.value,3));
+        checked(posix_spawnattr_setflags(&attributes.value,POSIX_SPAWN_SETPGROUP));
+#endif
+        checked(posix_spawnattr_setpgroup(&attributes.value,0));
+        std::string flag=foreground_guard_arg;
+        char* args[]={program.data(),flag.data(),nullptr};
+        char* env[]={nullptr};
+        pid_t child=0;
+        checked(posix_spawn(&child,program.c_str(),&actions.value,&attributes.value,args,env));
+        pid_=child;
+        peer.close();
+        pollfd ready{control_->get(),POLLIN,0};
+        char ack{};
+        if(::poll(&ready,1,3000)!=1||::read(ready.fd,&ack,1)!=1||ack!='R'||::getpgid(pid_)!=pid_)
+            throw ProcessBeforeDispatchError("Foreground guard did not start");
+        return pid_;
+    }
+    void release(bool terminated){
+        if(pid_<=0)return;
+        const bool sent=::send(control_->get(),"D",1,MSG_NOSIGNAL)==1;
+        control_->close();
+        if((!collect()||!sent)&&!terminated)throw ProcessEffectUncertain("Lost foreground command guard");
+    }
+    void verify() const {
+        if(pid_<=0)return;
+        pollfd channel{control_->get(),POLLIN,0};
+        const auto result=::poll(&channel,1,0);
+        if(result>0||(result<0&&errno!=EINTR))
+            throw ProcessEffectUncertain("Foreground command guard disconnected");
+    }
+    ~ForegroundGuard(){
+        if(pid_>0){
+            control_->close();
+            ::kill(pid_,SIGKILL);
+            collect();
+        }
+    }
+};
+
 class ValidationChild {
     pid_t pid_;
+    pid_t group_;
     bool reaped_ = false;
 public:
-    explicit ValidationChild(pid_t pid):pid_(pid){}
-    void terminate() const { if(::kill(-pid_,SIGKILL)!=0&&errno!=ESRCH)throw ProcessEffectUncertain("Could not terminate validation process group"); }
+    ValidationChild(pid_t pid,pid_t group):pid_(pid),group_(group){}
+    void terminate() const { if(::kill(-group_,SIGKILL)!=0&&errno!=ESRCH)throw ProcessEffectUncertain("Could not terminate validation process group"); }
     bool group_empty() const {
-        if(::kill(-pid_,0)==0)return false;
+        if(::kill(-group_,0)==0)return false;
         if(errno!=ESRCH)throw ProcessEffectUncertain("Could not verify validation process group retirement");
         return true;
     }
@@ -119,7 +224,7 @@ public:
     }
     ~ValidationChild(){
         if(!reaped_){
-            ::kill(-pid_,SIGKILL);
+            ::kill(-group_,SIGKILL);
             const auto deadline=Clock::now()+1s;
             int ignored=0;
             while(::waitpid(pid_,&ignored,WNOHANG)==0&&Clock::now()<deadline)::poll(nullptr,0,10);
@@ -147,8 +252,10 @@ void drain(Pipe& pipe, bool error, ProcessResult& result,
 
 ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMetadata& workspace,
     std::chrono::milliseconds budget,PersistenceService& store,const std::string& run,
-    const std::string& operation,std::stop_token cancel){
+    const std::string& operation,std::stop_token cancel,bool service){
     const auto start=Clock::now();
+    ForegroundGuard guard;
+    const auto group=service?0:guard.start();
     const Fd directory(::open(workspace.root.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));
     if(directory_identity(directory.get())!=workspace.workspace_id||bind_executable(profile.executable)!=profile.binding)
         throw ProcessBeforeDispatchError("Approved validation directory or executable changed");
@@ -159,19 +266,33 @@ ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMe
     checked(posix_spawn_file_actions_addopen(&actions.value,STDIN_FILENO,"/dev/null",O_RDONLY,0));
     checked(posix_spawn_file_actions_adddup2(&actions.value,output.write.get(),STDOUT_FILENO));
     checked(posix_spawn_file_actions_adddup2(&actions.value,errors.write.get(),STDERR_FILENO));
+#if defined(__APPLE__)
     checked(posix_spawnattr_setflags(&attributes.value,POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_CLOEXEC_DEFAULT));
-    checked(posix_spawnattr_setpgroup(&attributes.value,0));
+#else
+    checked(posix_spawn_file_actions_addclosefrom_np(&actions.value,3));
+    checked(posix_spawnattr_setflags(&attributes.value,POSIX_SPAWN_SETPGROUP));
+#endif
+    checked(posix_spawnattr_setpgroup(&attributes.value,group));
     std::vector<std::string> arguments=profile.arguments;
     arguments.insert(arguments.begin(),profile.executable);
     std::vector<char*> argv;
     for(auto& entry:arguments)argv.push_back(entry.data());
     argv.push_back(nullptr);
-    std::array environment{std::string("PATH=/usr/bin:/bin"),std::string("CI=1"),std::string("NO_COLOR=1")};
-    std::array<char*,4> env{environment[0].data(),environment[1].data(),environment[2].data(),nullptr};
+    std::array environment{std::string((profile.id=="workspace-command" || profile.id=="development-server")?"PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:./node_modules/.bin":"PATH=/usr/bin:/bin"),std::string("CI=1"),std::string("NO_COLOR=1")};
+    std::array<char*,5> env{environment[0].data(),environment[1].data(),environment[2].data(),nullptr,nullptr};
+    // Build tools including Homebrew require HOME. Keep the explicit child
+    // environment and never forward runtime credentials or the owner's PATH.
+    std::string home;
+    if (profile.id=="workspace-command") {
+        if (const char* value=std::getenv("HOME"); value && value[0]=='/') {
+            home=std::string("HOME=")+value;
+            env[3]=home.data();
+        }
+    }
     if(cancel.stop_requested()||Clock::now()>=start+budget)throw ProcessCancelledBeforeDispatch("Validation cancelled before dispatch");
     pid_t pid=0;
     checked(posix_spawn(&pid,profile.executable.c_str(),&actions.value,&attributes.value,argv.data(),env.data()));
-    ValidationChild child(pid);
+    ValidationChild child(pid,group?group:pid);
     output.write.close();
     errors.write.close();
     try{
@@ -180,12 +301,14 @@ ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMe
         bool terminated=false;
         int status=0;
         for(;;){
+            if(!terminated)guard.verify();
             drain(output,false,result,store,run,operation);
             drain(errors,true,result,store,run,operation);
             if(output.eof&&errors.eof){
                 if(const auto exit=child.reap_if_exited()){
                     // Once the root PID can be reused, only observe the group.
                     status=*exit;
+                    guard.release(terminated);
                     const auto cleanup=Clock::now()+5s;
                     while(!child.group_empty()){
                         if(Clock::now()>=cleanup)throw ProcessEffectUncertain("Validation descendants did not retire");
@@ -221,13 +344,58 @@ Json channel(std::string_view bytes,std::uint64_t count){
 }
 }
 
+namespace {
+struct ServerJob {
+    ValidationCommand command;
+    std::string operation, url;
+    int port;
+    std::future<std::string> outcome;
+    std::jthread worker; // Joins before command metadata and store are destroyed.
+    bool finished() const {return outcome.wait_for(0s)==std::future_status::ready;}
+};
+
+bool available_port(int port){
+    const Fd socket(::socket(AF_INET,SOCK_STREAM,0));
+    sockaddr_in address{};
+    address.sin_family=AF_INET;
+    address.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+    address.sin_port=htons(port);
+    int reuse=1;
+    ::setsockopt(socket.get(),SOL_SOCKET,SO_REUSEADDR,&reuse,sizeof(reuse));
+    return ::bind(socket.get(),reinterpret_cast<const sockaddr*>(&address),sizeof(address))==0;
+}
+
+long probe(const std::string& url){
+    std::unique_ptr<CURL,decltype(&curl_easy_cleanup)> curl(curl_easy_init(),curl_easy_cleanup);
+    if(!curl)return 0;
+    auto* h=curl.get();
+    curl_easy_setopt(h,CURLOPT_URL,url.c_str());
+    curl_easy_setopt(h,CURLOPT_PROXY,"");
+    curl_easy_setopt(h,CURLOPT_NOSIGNAL,1L);
+    curl_easy_setopt(h,CURLOPT_TIMEOUT_MS,1000L);
+    curl_easy_setopt(h,CURLOPT_WRITEFUNCTION,+[](char*,size_t size,size_t n,void*)->size_t{return size*n;});
+    if(curl_easy_perform(h)!=CURLE_OK)return 0;
+    long status=0;
+    curl_easy_getinfo(h,CURLINFO_RESPONSE_CODE,&status);
+    return status;
+}
+}
+
 struct PosixValidation::Impl {
+    // Accessed only by the serial agent owner. The job thread never accesses this map.
+
+    std::string dispatch(PersistenceService&,std::string,std::string,ValidationCommand,
+        std::chrono::milliseconds,std::stop_token,bool) const;
     ExecutionWorkspaceMetadata workspace;
     std::map<std::string,ValidationCommand> commands;
+    std::map<std::string,std::unique_ptr<ServerJob>> jobs;
+    std::string execute(PersistenceService&,const std::string&,const std::string&,
+        const ValidationCommand&,std::int64_t,std::stop_token) const;
 };
 
 PosixValidation::PosixValidation(std::string configuration,const ExecutionWorkspaceMetadata& workspace)
-    :impl_(std::make_unique<Impl>(Impl{workspace,{}})){
+    :impl_(std::make_unique<Impl>(Impl{workspace,{},{}})){
+    if(configuration.empty())return;
     if(!std::filesystem::path(configuration).is_absolute()||
        std::filesystem::file_size(configuration)>32768)
         throw std::invalid_argument("Use a bounded trusted validation configuration file");
@@ -264,10 +432,139 @@ std::string PosixValidation::execute(PersistenceService& store,const std::string
     const std::string& profile,std::int64_t expiry,std::stop_token cancel){
     const auto item=impl_->commands.find(profile);
     if(item==impl_->commands.end())throw std::invalid_argument("Unknown validation profile");
-    const auto& command=item->second;
-    const auto& workspace=impl_->workspace;
+    return impl_->execute(store,run,operation,item->second,expiry,cancel);
+}
+
+bool PosixValidation::has_profiles() const { return !impl_->commands.empty(); }
+
+namespace {
+ValidationCommand resolve_command(std::string executable,std::vector<std::string> args) {
+    namespace fs=std::filesystem;
+    if(executable.empty() || executable.size()>4096 || executable.find('\0')!=std::string::npos ||
+       args.size()>64 || std::ranges::any_of(args,[](const auto& a){return a.size()>4096 || a.find('\0')!=std::string::npos;}))
+        throw std::invalid_argument("Invalid command");
+    // Never search the current directory or inherit the owner's PATH.
+    if(executable.find('/')==std::string::npos){
+        for(auto dir:{"/opt/homebrew/bin","/usr/local/bin","/usr/bin","/bin"}){
+            const auto candidate=fs::path(dir)/executable;
+            if(::access(candidate.c_str(),X_OK)==0){executable=candidate.string();break;}
+        }
+    }
+    std::error_code error;
+    if(!fs::path(executable).is_absolute())throw ProcessBeforeDispatchError("Executable not found");
+    executable=fs::canonical(executable,error).string();
+    if(error)throw ProcessBeforeDispatchError("Executable not found");
+    return {"workspace-command",executable,bind_executable(executable),std::move(args)};
+}
+}
+
+// Fetch only this run's authorized process output, never another chat's logs.
+// Offsets count bytes. A missing offset requests the latest page.
+std::string PosixValidation::output(PersistenceService& store,const std::string& run,const std::string& request) const {
+    if(request.size()>1024)throw std::invalid_argument("Oversized diagnostic request");
+    const auto args=Json::parse(request);
+    if(!args.is_object() || args.size()!=2+args.contains("offset") ||
+       !args.contains("operation_id") || !args.contains("channel") ||
+       (args.contains("offset") && (!args.at("offset").is_number_unsigned() || args.at("offset")>67108864)))
+        throw std::invalid_argument("Invalid diagnostic arguments");
+    const auto id=args.at("operation_id").get<std::string>();
+    const auto name=args.at("channel").get<std::string>();
+    if(name!="stdout" && name!="stderr")throw std::invalid_argument("Invalid output channel");
+    constexpr std::size_t size=2048;
+    try{
+        const auto op=store.operation(id).get();
+        if(op.spec.tool!="run_process" || op.spec.run_id!=run || op.spec.workspace!=impl_->workspace.workspace_id)
+            throw ToolAccessDenied("Output unavailable in this run");
+        auto offset=args.value("offset",std::uint64_t{0});
+        if(!args.contains("offset")){
+            const auto total=store.read_process_output(id,name,0,1).get().total_bytes;
+            if(total>size)offset=total-size;
+        }
+        auto page=store.read_process_output(id,name,offset,size+1).get();
+        if(page.artifact.run_id!=run)throw ToolAccessDenied("Output unavailable in this run");
+        // Avoid turning a whole UTF-8 page into hex for a split code point.
+        std::size_t first=0,last=page.bytes.size();
+        while(offset>0 && first<last && first<3 && (static_cast<unsigned char>(page.bytes[first])&0xc0)==0x80)++first;
+        if(last>size){
+            last=size;
+            while(last>size-3 && (static_cast<unsigned char>(page.bytes[last])&0xc0)==0x80)--last;
+        }
+        if(first>=last)first=0;
+        auto result=channel(std::string_view(page.bytes).substr(first,last-first),page.total_bytes);
+        if(result.at("encoding")=="hex"){
+            first=0;
+            last=std::min(page.bytes.size(),size);
+            result=channel(std::string_view(page.bytes).substr(first,last),page.total_bytes);
+        }
+        result["offset"]=offset+first;
+        result["channel"]=name;
+        result["operation_id"]=id;
+        result["state"]=page.artifact.state;
+        if(offset+last<page.total_bytes)result["next_offset"]=offset+last;
+        return result.dump();
+    }catch(const NotFound&){throw ToolAccessDenied("Output unavailable in this run");}
+}
+
+std::string PosixValidation::observation(PersistenceService& store,const std::string& run,const std::string& receipt) const {
+    auto result=Json::parse(receipt);
+    // A server may have been started by a previous turn. Return its stop
+    // receipt without copying earlier turns' output into this model request.
+    if(result.value("profile_id","")=="development-server"){
+        const auto op=store.operation(result.at("operation_id").get<std::string>()).get();
+        if(op.spec.workspace!=impl_->workspace.workspace_id || op.spec.tool!="run_process" ||
+           store.run(op.spec.run_id).get().session_id!=store.run(run).get().session_id)
+            throw ToolAccessDenied("Unrelated service");
+        if(op.spec.run_id!=run){
+            result.erase("stdout");
+            result.erase("stderr");
+            return result.dump();
+        }
+    }
+    for(const auto* name:{"stdout","stderr"}){
+        auto& part=result.at(name);
+        if(part.at("byte_count")<=768 && part.at("byte_count")==part.at("retained_bytes"))continue;
+        const auto id=result.at("operation_id").get<std::string>();
+        const auto total=part.at("byte_count").get<std::uint64_t>();
+        const auto offset=total>768?total-768:0;
+        auto page=Json::parse(output(store,run,Json{{"operation_id",id},{"channel",name},{"offset",offset}}.dump()));
+        part={{"encoding",page.at("encoding")},{"tail",page.at("data")},{"byte_count",total},
+              {"offset",page.at("offset")},{"excerpt",true}};
+    }
+    return result.dump();
+}
+
+std::string PosixValidation::command(PersistenceService& store,const std::string& run,const std::string& operation,
+    std::string executable,std::vector<std::string> arguments,std::int64_t expiry,std::stop_token cancel){
+    if (executable.starts_with("./")) {
+        namespace fs=std::filesystem;
+        const fs::path relative(executable.substr(2));
+        if (relative.empty() || relative.is_absolute() || executable.find('\0')!=std::string::npos)
+            throw ProcessBeforeDispatchError("Invalid workspace program");
+        fs::path path(impl_->workspace.root);
+        for (const auto& component:relative) {
+            if (component.empty() || component.native().front()=='.')
+                throw ProcessBeforeDispatchError("Invalid workspace program path");
+            path/=component;
+            std::error_code error;
+            if (fs::is_symlink(fs::symlink_status(path,error)) || error)
+                throw ProcessBeforeDispatchError("Invalid workspace program");
+        }
+        std::error_code error;
+        if (fs::canonical(path,error)!=path || error) throw ProcessBeforeDispatchError("Workspace program changed");
+        return impl_->execute(store,run,operation,{"workspace-command",path.string(),bind_executable(path.string()),std::move(arguments)},expiry,cancel);
+    }
+    return impl_->execute(store,run,operation,resolve_command(std::move(executable),std::move(arguments)),expiry,cancel);
+}
+
+std::string PosixValidation::Impl::execute(PersistenceService& store,const std::string& run,const std::string& operation,
+    const ValidationCommand& command,std::int64_t expiry,std::stop_token cancel) const {
+    const auto& profile=command.id;
     const auto ms=[] {return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();};
-    const auto budget=std::min(std::chrono::duration_cast<std::chrono::milliseconds>(timeout),std::chrono::milliseconds(expiry-ms()));
+    const auto program=std::filesystem::path(command.executable).filename();
+    const bool build=profile=="workspace-command" && (program=="cmake" || program=="ctest" ||
+        program=="ninja" || program=="make" || program=="gmake");
+    const auto budget=std::min(std::chrono::duration_cast<std::chrono::milliseconds>(build?build_timeout:timeout),
+        std::chrono::milliseconds(expiry-ms()));
     if(budget.count()<1)throw PermissionExpired("No remaining validation budget");
     const OperationSpec spec{run,workspace.workspace_id,"run_process",Json{
         {"workspace_id",workspace.workspace_id},{"folder_id",workspace.workspace_id},{"workspace_revision",1},
@@ -277,6 +574,12 @@ std::string PosixValidation::execute(PersistenceService& store,const std::string
         {"output_limit",output_limit},{"environment",Json::array()},{"background",false},{"persistent",false}}.dump(),
         {"process-profile:"+profile}};
     PermissionWaiter(store).acquire(operation,spec,expiry,cancel);
+    return dispatch(store,run,operation,command,std::min(budget,std::chrono::milliseconds(expiry-ms())),cancel,false);
+}
+
+std::string PosixValidation::Impl::dispatch(PersistenceService& store,std::string run,std::string operation,
+    ValidationCommand command,std::chrono::milliseconds budget,std::stop_token cancel,bool service) const {
+    const auto& profile=command.id;
     const auto finish=[&](OperationState state,const std::string& data){
         try{(void)store.finish_operation(operation,state,data).get();}
         catch(...){throw ProcessOutcomeUnrecorded("Claimed validation outcome requires recovery");}
@@ -289,8 +592,7 @@ std::string PosixValidation::execute(PersistenceService& store,const std::string
     catch(...){finish(OperationState::failed,R"({"reason":"output_unavailable_before_process_dispatch"})");throw;}
     ProcessResult result{};
     try{
-        const auto remaining=std::min(budget,std::chrono::milliseconds(expiry-ms()));
-        result=launch(command,workspace,remaining,store,run,operation,cancel);
+        result=launch(command,workspace,budget,store,run,operation,cancel,service);
     }catch(const ProcessBeforeDispatchError&){
         (void)finish_output(true);
         finish(OperationState::failed,R"({"reason":"process_not_dispatched"})");
@@ -309,10 +611,114 @@ std::string PosixValidation::execute(PersistenceService& store,const std::string
             {"stderr",channel(result.stderr_bytes,result.stderr_count)},{"truncated",result.truncated},{"process_tree_retired",true},
             {"independently_verified",false},{"output_artifact",{{"operation_id",operation},{"stdout_bytes",artifact.stdout_bytes},
                 {"stderr_bytes",artifact.stderr_bytes},{"state",artifact.state}}}}.dump();
-        finish(exited?OperationState::succeeded:OperationState::uncertain,outcome);
-        if(!exited)throw ProcessEffectUncertain("Interrupted validation has possible effects");
+        const bool retired=exited || service;
+        finish(retired?OperationState::succeeded:OperationState::uncertain,outcome);
+        if(!retired)throw ProcessEffectUncertain("Interrupted validation has possible effects");
         return outcome;
     }catch(const ProcessEffectUncertain&){throw;}
     catch(...){throw ProcessOutcomeUnrecorded("Claimed validation outcome requires recovery");}
+}
+
+std::string PosixValidation::server(PersistenceService& store,const std::string& run,const std::string& operation,
+    const std::string& request,std::int64_t expiry,std::stop_token cancel){
+    const auto args=Json::parse(request);
+    const auto action=args.at("action").get<std::string>();
+    if(!args.is_object()||!args.at("port").is_number_integer()||args.at("port")<1024||args.at("port")>65535)
+        throw std::invalid_argument("Expected a local development port");
+    const int port=args.at("port");
+    const auto key=store.run(run).get().session_id+":"+std::to_string(port);
+    auto& jobs=impl_->jobs;
+    auto found=jobs.find(key);
+    auto error=[](const char* code){return Json{{"error",{{"code",code}}}}.dump();};
+    auto collect=[&]{
+        auto job=std::move(found->second);
+        jobs.erase(found);
+        job->worker.request_stop();
+        job->worker.join();
+        auto receipt=Json::parse(job->outcome.get());
+        receipt["state"]="stopped";
+        return receipt.dump();
+    };
+    if(action!="start"&&action!="restart"&&action!="status"&&action!="stop")
+        throw std::invalid_argument("Unknown development server operation");
+    if(action!="start" && args.size()!=2+(action=="status" && args.contains("path")))throw std::invalid_argument("Expected action and port");
+    auto path=args.value("path",std::string("/"));
+    if(path.empty())path="/";
+    if(!valid_page_path(path))
+        return Json{{"error",{{"code","invalid_page_path"},{"message","Use a relative URL beginning with a single slash, without a query or fragment."}}}}.dump();
+    const std::string url=development_url(port,path);
+    if(action!="start" && found==jobs.end())return error("no_server_in_session");
+    if(action=="stop" || (found!=jobs.end() && found->second->finished() && action!="restart"))
+        return collect();
+    if(action=="start" && found!=jobs.end())return error("already_started_use_status");
+    if(action=="start" || action=="restart"){
+        const bool restart=action=="restart";
+        if(!restart && jobs.size()>=8){
+            for(auto it=jobs.begin();it!=jobs.end();){
+                if(!it->second->finished()){++it;continue;}
+                auto expired=std::move(it->second);
+                it=jobs.erase(it);
+                expired->worker.join();
+                (void)expired->outcome.get();
+            }
+            if(jobs.size()>=8)return error("server_limit");
+        }
+        auto job=std::make_unique<ServerJob>();
+        job->operation=operation;
+        job->port=port;
+        if(restart){
+            job->command=found->second->command;
+            job->url=found->second->url;
+        }else{
+            if(args.size()!=4+args.contains("path"))throw std::invalid_argument("Unexpected server arguments");
+            job->url=url;
+            job->command=resolve_command(args.at("executable"),args.at("arguments"));
+            job->command.id="development-server";
+            if(!available_port(port))return error("port_in_use");
+        }
+        const auto& workspace=impl_->workspace;
+        const auto& command=job->command;
+        const OperationSpec spec{run,workspace.workspace_id,"run_process",Json{
+            {"workspace_id",workspace.workspace_id},{"folder_id",workspace.workspace_id},{"workspace_revision",1},
+            {"target_workspace_id",workspace.workspace_id},{"profile_id",command.id},{"profile_revision",1},
+            {"executable",command.executable},{"executable_id",command.binding},{"arguments",command.arguments},
+            {"workdir",workspace.root},{"directory_id",workspace.workspace_id},{"timeout_ms",service_timeout.count()},
+            {"output_limit",output_limit},{"environment",Json::array()},{"background",true},{"persistent",true},
+            {"server_action",action},{"server_url",job->url}}.dump(),{"process-service:"+operation}};
+        PermissionWaiter(store).acquire(operation,spec,expiry,cancel);
+        try{
+            if(cancel.stop_requested())throw ProcessBeforeDispatchError("Cancelled");
+            if(restart)(void)collect();
+            if(!available_port(port))throw ProcessBeforeDispatchError("Port unavailable");
+            std::packaged_task<std::string(std::stop_token)> task(
+                [this,&store,run,operation,command](std::stop_token stop){
+                    return impl_->dispatch(store,run,operation,command,service_timeout,stop,true);
+                });
+            job->outcome=task.get_future();
+            found=jobs.emplace(key,std::move(job)).first;
+            try{found->second->worker=std::jthread(std::move(task));}
+            catch(...){jobs.erase(found);throw;}
+        }catch(...){
+            (void)store.finish_operation(operation,OperationState::failed,R"({"reason":"server_not_started"})").get();
+            throw;
+        }
+    }
+    auto& job=*found->second;
+    if(action=="status" && args.contains("path"))job.url=url;
+    const auto until=Clock::now()+(action=="status"?0s:15s);
+    long status=0;
+    do{
+        if(job.finished() || (cancel.stop_requested() && action!="status"))return collect();
+        status=probe(job.url);
+        if(status || cancel.stop_requested() || Clock::now()>=until)break;
+        std::this_thread::sleep_for(150ms);
+    }while(true);
+    if(job.finished())return collect();
+    Json reply{{"operation_id",job.operation},{"port",port},{"http_status",status},{"state","starting"}};
+    if(status>=200 && status<300){
+        reply["state"]="ready";
+        reply["url"]=job.url;
+    }else if(status)reply["state"]="http_error";
+    return reply.dump();
 }
 }

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Foreground command owner loss on macOS — 2026-12-15
+
+[Native crash and cancellation checks](evidence/20261215-foreground-owner-loss.md) verified process group retirement and preservation of uncertain effects. Background services retain their separate lifecycle.
+
 ## Background servers after a backend crash — 2026-12-15
 
 [Mac recovery tests and Edge](evidence/20261215-service-recovery.md) confirmed that a surviving listener is marked uncertain while its completed chat turn is preserved. A duplicate start on the occupied port failed before dispatch.

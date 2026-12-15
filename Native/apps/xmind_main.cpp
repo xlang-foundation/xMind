@@ -252,5 +252,10 @@ int wmain(int argc,wchar_t** argv){
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 2;}
 }
 #else
-int main(int argc,char** argv){return guarded(argc,argv);}
+#include "foreground_guard.hpp"
+int main(int argc,char** argv){
+    if(argc==2&&std::string_view(argv[1])==agentflow::foreground_guard_arg)
+        return agentflow::foreground_guard_main();
+    return guarded(argc,argv);
+}
 #endif
