@@ -610,6 +610,7 @@ struct HttpServer::Impl {
             if(executor && executor->supports_dev_servers())health["dev_servers"]=true;
             health["application_inbox"]=executor&&executor->execution_workspace().configured;
             health["watch_diagnostics"]=true;
+            health["watch_action_retries"]=true;
             health["exec_jsonl"]=health.at("agent_execution");
             health["application_decisions"]=executor&&executor->execution_workspace().configured;
             if(provider_profiles&&!health.at("provider_profile_admission").get<bool>())health["provider_profile_setup"]=true;

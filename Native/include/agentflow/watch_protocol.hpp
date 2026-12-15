@@ -29,13 +29,15 @@ inline constexpr std::string_view event_types[]={
         "operation.succeeded","operation.failed","operation.cancelled","operation.uncertain"
 };
 inline constexpr std::string_view diagnostic_types[]={
-    "worker.model.provider_error","worker.model.request_timeout","budget.model_call.interrupted"
+    "worker.model.provider_error","worker.model.request_timeout","budget.model_call.interrupted",
+    "agent.incomplete_action_retry"
 };
-inline Json capabilities(bool diagnostics){
+inline Json capabilities(bool diagnostics,bool retries){
     Json result={{"schema_version",1},{"page_size",page_size},{"max_cursor",max_cursor},
                  {"event_types",Json::array()},{"diagnostic_event_types",Json::array()}};
     for(auto name:event_types)result["event_types"].push_back(std::string(name));
-    if(diagnostics)for(auto name:diagnostic_types)result["diagnostic_event_types"].push_back(std::string(name));
+    if(diagnostics)for(auto name:diagnostic_types)
+        if(retries||name!="agent.incomplete_action_retry")result["diagnostic_event_types"].push_back(std::string(name));
     return result;
 }
 // Project at the backend and again at the application boundary.
@@ -43,7 +45,8 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false){
     Json payload=Json::object();
     const bool diagnostic=diagnostics&&std::ranges::find(diagnostic_types,kind)!=std::end(diagnostic_types);
     const bool interrupted=diagnostic&&kind=="budget.model_call.interrupted";
-    const bool worker=diagnostic&&!interrupted;
+    const bool retry=diagnostic&&kind=="agent.incomplete_action_retry";
+    const bool worker=diagnostic&&!interrupted&&!retry;
     if(!diagnostic&&std::ranges::find(event_types,kind)==std::end(event_types))kind="progress";
     if(!data.is_object() && kind!="progress")throw std::runtime_error("Invalid event payload");
     const auto copy_id=[&](const char* key){
@@ -76,6 +79,20 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false){
         const auto& value=data.at(key).get_ref<const std::string&>();
         return std::ranges::find(options,value)!=options.end();
     };
+    if(retry){
+        copy_id("rejected_attempt");
+        if(!payload.contains("rejected_attempt")||
+           !matches("action_error",{"empty","output_limit","invalid_action","invalid_sequence","missing_field","invalid_block"})||
+           (data.contains("retry_format")&&(!matches("retry_format",{"json","stream"})||
+             (data.at("retry_format")=="json")!=(data.at("action_error")=="empty"))))
+            return {{"kind","progress"},{"payload",Json::object()}};
+        const auto& id=payload.at("rejected_attempt").get_ref<const std::string&>();
+        if(id.size()!=32||id.find_first_not_of("0123456789abcdef")!=std::string::npos)
+            return {{"kind","progress"},{"payload",Json::object()}};
+        // Older journals did not record a wire format. Never infer one on replay.
+        if(data.contains("retry_format"))payload["retry_format"]=data.at("retry_format");
+        payload["action_error"]=data.at("action_error");
+    }
     if(interrupted){
         if(!payload.contains("attempt_id")||!data.contains("was_started")||!data.at("was_started").is_boolean())
             return {{"kind","progress"},{"payload",Json::object()}};

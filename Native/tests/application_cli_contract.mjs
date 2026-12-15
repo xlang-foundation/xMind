@@ -75,7 +75,7 @@ try{
   assert.equal(caps.watch.max_cursor,Number.MAX_SAFE_INTEGER);
   assert.deepEqual([...caps.watch.event_types,...caps.watch.diagnostic_event_types].sort(),kinds.sort());
   assert.deepEqual([...caps.watch.diagnostic_event_types].sort(),[
-    'budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
+    'agent.incomplete_action_retry','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
   ]);
   invoke(['watch','selected','--after','0','--jsonl','--diagnostics','--diagnostics'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl','--stop-on-input','--diagnostics'],1);
@@ -391,6 +391,24 @@ const observer=createServer((req,res)=>{
    row(15,'run.failed',{reason:'server_restart',message:token})
   ].filter(e=>e.seq>after);
  }
+ if(mode==='retryPage'||mode==='retryResume'||mode==='retryBasic'){
+  assert.equal(req.headers['x-xmind-watch-diagnostics'],mode==='retryBasic'?undefined:'1');
+  if(mode==='retryPage'&&after){res.destroy();return;}
+  const first={attempt_id:'1'.repeat(32)},second={attempt_id:'2'.repeat(32)};
+  const retry={rejected_attempt:first.attempt_id,action_error:'empty',retry_format:'json',raw:token};
+  const usage={prompt_tokens:12,completion_tokens:4,prompt_tokens_details:{cached_tokens:6}};
+  page.events=[row(1,'run.running'),row(2,'budget.model_call.started',first),row(3,'model.usage',usage),
+   row(4,'budget.model_call.finished',first),row(5,'agent.incomplete_action_retry',retry),
+   row(6,'budget.model_call.started',second),row(7,'model.usage',usage),row(8,'budget.model_call.finished',second),
+   row(9,'conversation.assistant',{content:'Recovered',usage}),row(19,'run.completed')].filter(e=>e.seq>after);
+  if(mode==='retryPage'){page.state='running';page.events=page.events.slice(0,5);}
+ }
+ if(mode==='badRetry'){
+  const retry={rejected_attempt:'1'.repeat(32),action_error:'invalid_action',retry_format:'stream',raw:token};
+  page.events=[{}, {rejected_attempt:token},{action_error:token},{retry_format:token},{retry_format:'json'}]
+    .map((override,i)=>row(i+1,'agent.incomplete_action_retry',{...retry,...override}));
+  page.events.push(row(6,'agent.incomplete_action_retry',{rejected_attempt:retry.rejected_attempt,action_error:'empty'}),row(19,'run.completed'));
+ }
  if(mode==='malformed'){res.end('invalid '+token);return;}
  if(mode==='slow'){
   const n=after+1;
@@ -423,6 +441,24 @@ async function observe(scenario,after,exit,extra=[]){
  return {records,err};
 }
 try{
+ const firstPage=await observe('retryPage',0,5,['--diagnostics']);
+ const retry=firstPage.records.at(-1);
+ assert.equal(retry.kind,'agent.incomplete_action_retry');
+ assert.deepEqual(retry.payload,{rejected_attempt:'1'.repeat(32),retry_format:'json',action_error:'empty'});
+ const secondPage=await observe('retryResume',retry.seq,0,['--diagnostics']);
+ assert.deepEqual(seen,[5]);
+ const replay=await observe('retryResume',secondPage.records.at(-1).seq,0,['--diagnostics']);
+ assert.deepEqual(replay.records,[]);
+ const turn=[...firstPage.records,...secondPage.records];
+ assert.deepEqual(turn.filter(e=>e.kind==='budget.model_call.started').map(e=>e.payload.attempt_id),['1'.repeat(32),'2'.repeat(32)]);
+ const usage=turn.filter(e=>e.kind==='model.usage').map(e=>e.payload);
+ assert.deepEqual(usage.reduce(([i,o,c],r)=>[i+r.prompt_tokens,o+r.completion_tokens,c+r.prompt_tokens_details.cached_tokens],[0,0,0]),[24,8,12]);
+ assert.equal(turn.filter(e=>e.kind==='run.completed').length,1);
+ assert.equal((await observe('retryBasic',0,0)).records[4].kind,'progress');
+ const bad=await observe('badRetry',0,0,['--diagnostics']);
+ assert.deepEqual(bad.records.map(e=>e.kind),['agent.incomplete_action_retry','progress','progress','progress','progress','agent.incomplete_action_retry','run.completed']);
+ assert.deepEqual(bad.records[5].payload,{rejected_attempt:'1'.repeat(32),action_error:'empty'});
+ console.log('Recovered a two-request turn from the rejected attempt cursor with distinct usage receipts');
  const partial=await observe('disconnect',0,5);
  const events=[];
  const follow=checkpoint=>followTurn({program:resolve(program),port:observer.address().port,token,

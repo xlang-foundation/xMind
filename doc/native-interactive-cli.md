@@ -987,10 +987,24 @@ as progress. The option does not change event sequences, exit codes or permissio
 
 | Event | Additional information when available |
 | --- | --- |
+| agent.incomplete_action_retry | The rejected_attempt ID, action_error category and optional retry_format (json or stream). Older records omit the format. |
 | budget.model_call.interrupted | The attempt_id, was_started flag and server_restart reason when recorded. Without diagnostics the event appears as progress. |
 | run.failed | A recognized reason. HTTP failures may carry status, provider_error_code and retry_at_ms. Stream failures may carry protocol_error_code. Timeouts may carry timeout_kind, idle_ms, deadline_ms, elapsed_ms and received_output. |
 | worker.model.provider_error | The worker generation, attempt_id, HTTP status and optional code and retry_at_ms. |
 | worker.model.request_timeout | The worker generation, attempt_id and available source and phase. |
+
+Check `watch.diagnostic_event_types` for `agent.incomplete_action_retry` and update
+strict validators before enabling diagnostics. The event means xMind rejected
+one incomplete reply and selected a retry. Only a subsequent
+`budget.model_call.started` confirms the next request started. Keep watching
+the same run. Submitting again could duplicate work. Without diagnostics the
+retry notice appears as progress.
+
+For each run, commit the event and its sequence together. Match
+`rejected_attempt` to the earlier `attempt_id`. Keep usage reported by that
+attempt even if it failed. Count each request once, including after reconnect.
+Do not add the assistant message's copy of the same usage. A missing cache
+count stays unknown. A reported zero stays zero.
 
 An HTTP 200 response can still end with a provider error. For
 `provider_protocol_error` or `model_protocol_error`, the optional

@@ -278,6 +278,24 @@
     },
     {
       "properties": {
+        "kind": { "const": "agent.incomplete_action_retry" },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "rejected_attempt": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+            "retry_format": { "enum": ["json", "stream"] },
+            "action_error": { "enum": ["empty", "output_limit", "invalid_action", "invalid_sequence", "missing_field", "invalid_block"] }
+          },
+          "required": ["rejected_attempt", "action_error"],
+          "if": { "properties": { "action_error": { "const": "empty" } } },
+          "then": { "properties": { "retry_format": { "const": "json" } } },
+          "else": { "properties": { "retry_format": { "const": "stream" } } },
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
         "kind": { "const": "budget.model_call.interrupted" },
         "payload": {
           "type": "object",
