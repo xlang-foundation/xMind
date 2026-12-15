@@ -1051,3 +1051,61 @@ test('a Send pressed during selection cannot execute after the read completes',a
   assert.deepEqual(reads,['runs']);assert.ok(!posted.some(m=>m.type==='user'));
  }finally{release([]);view.dispose();}
 });
+
+for(const state of ['running','queued','paused','completed'])test('reload follows the newest '+state+' turn unless the user inspected history',async()=>{
+ const old={id:'old',session_id:'saved',state:'completed'},next={...old,id:'next',state};
+ const sessions=[{id:'saved'}],client={sessions:async()=>sessions,runs:async()=>[old,next]};
+ let saved;
+ const open=async previous=>{
+  const view=new BrowserController(client,()=>{},{save:value=>{saved=value;}});
+  view.refreshCapabilities=async()=>{view.health={provider_profile_admission:false,agent_execution:false};};
+  view.historyPager.select=async()=>({messages:[]});
+  view.refreshSessionPermissions=view.poll=view.readSkills=view.readAgentSelection=view.refreshInbox=view.readContext=async()=>{};
+  view.watch=()=>{};
+  await view.initialize(previous);
+  return view;
+ };
+ const first=await open({session:'saved',run:'old'});
+ try{
+  assert.equal(first.runId,'next');
+  assert.equal(saved.inspect,undefined);
+  await first.handle({type:'select-run',id:'old'});
+  assert.equal(first.runId,'old');
+  assert.equal(saved.inspect,true);
+ }finally{first.dispose();}
+ const restored=await open(saved);
+ try{
+  assert.equal(restored.runId,'old');
+  const queued={id:'local',session_id:'saved',content:'Review',state:'queued'};
+  await restored.queuePrompt('Review',restored.generation,[],undefined,()=>{},queued);
+  assert.equal(saved.inspect,undefined);
+ }finally{restored.dispose();}
+ const following=await open(saved);
+ try{assert.equal(following.runId,'next');}finally{following.dispose();}
+ const missing=await open({session:'saved',run:'deleted',inspect:true});
+ try{assert.equal(missing.runId,'next');assert.equal(saved.inspect,undefined);}finally{missing.dispose();}
+});
+
+test('background discovery follows an external turn after local work and respects history and session changes',async()=>{
+ const old={id:'past',state:'completed',session_id:'saved'},next={...old,id:'cli',state:'running'};
+ for(const scenario of ['follow','inspect','switch','send']){
+  let release;const pending=new Promise(resolve=>{release=resolve;});
+  const view=new BrowserController({sessions:async()=>[{id:'saved'}],runs:async()=>[old,next]},()=>{});
+  view.session='saved';view.runId=old.id;view.runs=[old];view.health={active_session_map:true};
+  if(scenario==='inspect')view.inspectedRun=old.id;
+  view.poll=async()=>{};view.watch=()=>{};
+  const selected=[];
+  view.select=async id=>selected.push(id);
+  view.queue=pending;
+  try{
+   const refresh=view.refreshSessions({followExternal:true});
+   await new Promise(resolve=>setImmediate(resolve));
+   assert.deepEqual(selected,[]);
+   if(scenario==='switch')view.stop();
+   if(scenario==='send')view.runId='sent';
+   release();await refresh;
+   assert.deepEqual(selected,scenario==='follow'?['saved']:[]);
+   if(scenario==='inspect')assert.equal(view.runId,old.id);
+  }finally{release();view.dispose();}
+ }
+});

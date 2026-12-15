@@ -114,7 +114,8 @@ class BrowserController {
   current(version){return !this.disposed&&version===this.generation;}
   readHistory(session=this.session){return this.historyPager.session===session?this.historyPager.refresh():this.historyPager.select(session);}
   busy(){return this.runs.some(run=>['queued','running','paused'].includes(run.state));}
-  remember(){this.save({session:this.session,run:this.runId,model:this.model,graph:this.graphId,...(this.mcpBindings!==undefined?{mcp:this.mcpBindings}:{})});}
+  remember(){this.save({session:this.session,run:this.runId,
+    ...(this.runId&&this.inspectedRun===this.runId?{inspect:true}:{}),model:this.model,graph:this.graphId,...(this.mcpBindings!==undefined?{mcp:this.mcpBindings}:{})});}
   async readMcp(){
     if(this.disposed)return;
     if(!this.mcpController){this.mcpController=new McpAuthorizationController(this.client,this.post,{current:()=>!this.disposed,save:bindings=>{this.mcpBindings=bindings;this.remember();}});return this.mcpController.read(this.mcpBindings||[]);}
@@ -138,13 +139,16 @@ class BrowserController {
     else{await this.refreshCapabilities();if(this.disposed)return;sessions=await this.sessionCatalog();}
     if(!this.current(version))return;
     const selected=sessions.find(session=>session.id===saved?.session)||sessions.at(-1);
-    if(selected)await this.select(selected.id,selected.id===saved?.session?saved?.run:undefined,{sessions,onReady,profilesObserved:true});
+    // A saved automatic selection can predate a run from another client.
+    // Only a deliberate history inspection pins an older run across reload.
+    const inspect=selected&&selected.id===saved?.session&&saved?.inspect===true;
+    if(selected)await this.select(selected.id,inspect?saved.run:undefined,{sessions,onReady,profilesObserved:true,inspect});
     else{this.publishSessions(sessions);onReady?.();}
     if(this.disposed)return;this.scheduleSessionRefresh();
     if(!this.session){this.post({type:'status',text:this.health.agent_execution?'Ready':'Backend connected · open Settings to configure a model'});await this.readSkills();}
     if(this.health?.provider_profile_admission!==false)this.discoverSavedModels();
   }
-  async select(id,preferred,{sessions,onReady,profilesObserved=false}={}){this.stop();const version=this.generation;this.session=id;this.sessionModel=undefined;this.runId=undefined;this.children.clear();this.graphPaths.clear();this.graphOwners.clear();this.graph=undefined;this.operations.clear();this.runOperations.clear();this.sessionPermissionRequests.clear();this.sessionPermissionsLoaded=false;this.post({type:'graph-clear'});this.post({type:'operations',operations:[]});this.post({type:'reset-run'});
+  async select(id,preferred,{sessions,onReady,profilesObserved=false,inspect=false}={}){this.stop();const version=this.generation;this.session=id;this.sessionModel=undefined;this.runId=undefined;this.children.clear();this.graphPaths.clear();this.graphOwners.clear();this.graph=undefined;this.operations.clear();this.runOperations.clear();this.sessionPermissionRequests.clear();this.sessionPermissionsLoaded=false;this.post({type:'graph-clear'});this.post({type:'operations',operations:[]});this.post({type:'reset-run'});
     // Observe independent metadata together, retaining failures until their
     // generation is checked. History can still render before metadata arrives.
     const observe=read=>Promise.resolve().then(read).then(value=>({value}),error=>({error})),previousProfile=this.profileController?.state,modelEnabled=this.health?.session_model_selection===true&&typeof this.client.sessionModel==='function';
@@ -164,7 +168,11 @@ class BrowserController {
         if(savedProfile&&savedProfile.id!==active?.id){await this.profileController.select(savedProfile.id);if(!this.current(version))return;await this.refreshCapabilities();if(!this.current(version))return;active=this.profileController.state.profiles.find(profile=>profile.id===this.profileController.state.active);}
       }
       if(state.selected&&active&&state.selected.provider_profile_id===active.id&&state.selected.provider_route_id===active.route_id)this.model=state.selected.model_id;else if(active?.model)this.model=active.model;this.showSelectedModel();}catch(error){if(error.status!==404)throw error;}}
-    this.runs=runs;const selected=runs.find(run=>run.id===preferred)||runs.at(-1);this.runId=selected?.id;this.cursor=0;this.present();this.remember();if(sessions)this.publishSessions(sessions);else await this.refreshSessions();const permissions=await permissionRead;if(!this.current(version))return;if(Object.hasOwn(permissions,'error'))throw permissions.error;this.schedulePermissionRefresh(version);this.loadingSession=undefined;onReady?.();
+    this.runs=runs;
+    const preferredRun=runs.find(run=>run.id===preferred);
+    const selected=preferredRun||runs.find(run=>['queued','running','paused'].includes(run.state))||runs.at(-1);
+    this.inspectedRun=inspect&&preferredRun?preferredRun.id:undefined;
+    this.runId=selected?.id;this.cursor=0;this.present();this.remember();if(sessions)this.publishSessions(sessions);else await this.refreshSessions();const permissions=await permissionRead;if(!this.current(version))return;if(Object.hasOwn(permissions,'error'))throw permissions.error;this.schedulePermissionRefresh(version);this.loadingSession=undefined;onReady?.();
     // A selection acknowledgement or discovery can be retired by the immediate
     // conversation intent guard after Native has already changed profiles.
     // Recover with the freshly observed saved profile; never replay the CAS or
@@ -225,7 +233,7 @@ class BrowserController {
     const active=new Set(Object.keys(data));return sessions.map(session=>({...session,active:active.has(session.id)}));
   }
   publishSessions(sessions){const signature=JSON.stringify([this.session,sessions.map(item=>[item.id,item.title,item.active===true,item.archived===true]),this.health?.session_archiving===true]);if(signature===this.sessionCatalogueSignature)return;this.sessionCatalogueSignature=signature;this.post({type:'sessions',sessions,selected:this.session,...(this.health?.session_archiving===true?{archive_capability:true}:{})});}
-  async refreshSessions(){
+  async refreshSessions({followExternal=false}={}){
     const version=this.generation,sessions=await this.sessionCatalog();if(!this.current(version))return;this.publishSessions(sessions);
     const pin=this.subscription?.pin;
     if(this.busy()&&this.subscription?.snapshotFallback&&pin&&pin.generation===version&&
@@ -244,6 +252,19 @@ class BrowserController {
       const target=this.client,session=this.session,runs=await target.runs(session);
       if(!this.current(version)||target!==this.client||session!==this.session)return;
       if(JSON.stringify(runs)!==JSON.stringify(this.runs)){
+        const selected=this.runId;
+        const next=runs.find(run=>run.session_id===session&&!run.parent_id&&['queued','running','paused'].includes(run.state));
+        if(followExternal&&selected&&this.inspectedRun!==selected&&next&&next.id!==selected){
+          // Only the background timer can wait on the command queue. A Send
+          // or an explicit selection may have won while the list was read.
+          this.queue=this.queue.then(async()=>{
+            if(!this.current(version)||target!==this.client||session!==this.session||
+               this.loadingSession!==undefined||this.runId!==selected||this.inspectedRun===selected||this.busy())return;
+            await this.select(session,undefined,{sessions});
+          }).catch(error=>{if(!this.disposed)this.post({type:'error',text:error.message});});
+          await this.queue;
+          return;
+        }
         this.runs=runs;
         // Preserve an inspected root, but adopt the first root when this
         // conversation was empty so transcript/status polling has an owner.
@@ -252,7 +273,7 @@ class BrowserController {
       }
     }
   }
-  scheduleSessionRefresh(){clearTimeout(this.sessionRefreshTimer);if(this.disposed||this.health?.active_session_map!==true)return;this.sessionRefreshTimer=setTimeout(async()=>{this.sessionRefreshTimer=undefined;if(this.disposed)return;try{await this.refreshSessions();}catch(error){if(!this.disposed)this.post({type:'error',text:error.message});}if(!this.disposed)this.scheduleSessionRefresh();},5000);}
+  scheduleSessionRefresh(){clearTimeout(this.sessionRefreshTimer);if(this.disposed||this.health?.active_session_map!==true)return;this.sessionRefreshTimer=setTimeout(async()=>{this.sessionRefreshTimer=undefined;if(this.disposed)return;try{await this.refreshSessions({followExternal:true});}catch(error){if(!this.disposed)this.post({type:'error',text:error.message});}if(!this.disposed)this.scheduleSessionRefresh();},5000);}
   publishOperations(items){if(items)this.runOperations=new Map(items.map(item=>[item.id,item]));const merged=new Map([...this.runOperations].filter(([id,item])=>!this.sessionPermissionsLoaded||item.state!=='awaiting_approval'||this.sessionPermissionRequests.has(id)||item.run_id===this.runId||this.children.has(item.run_id)));
     // A separately refreshed permission list may predate an observed decision.
     for(const [id,item]of this.sessionPermissionRequests)if(!merged.has(id)||merged.get(id).state==='awaiting_approval')merged.set(id,item);
@@ -303,7 +324,7 @@ class BrowserController {
       }catch(error){if(this.current(observationVersion))this.post({type:'error',text:error.message});}
     },250);
   }
-  async queuePrompt(prompt,version,files=[],workspaceRevision,acknowledge=()=>{},recovered){if(!this.session)throw new Error('Select a conversation before queuing another prompt');if(typeof prompt!=='string'||!prompt.trim()||prompt.length>1048576)throw new Error('Queued prompt must contain 1-1048576 characters');const uuid=browserRuntime().crypto?.randomUUID?.(),id=uuid?'inbox_'+uuid.replaceAll('-',''):`inbox_${Date.now()}_${Math.random().toString(16).slice(2)}`;const item=recovered??await this.client.enqueueSessionInput(this.session,prompt,id,files,workspaceRevision);acknowledge(true);if(!this.current(version))return;this.inboxSelection.remember(item,this.session,version);await this.refreshInbox();if(!this.current(version))return;this.post({type:'queued-input',item});}
+  async queuePrompt(prompt,version,files=[],workspaceRevision,acknowledge=()=>{},recovered){if(!this.session)throw new Error('Select a conversation before queuing another prompt');if(typeof prompt!=='string'||!prompt.trim()||prompt.length>1048576)throw new Error('Queued prompt must contain 1-1048576 characters');const uuid=browserRuntime().crypto?.randomUUID?.(),id=uuid?'inbox_'+uuid.replaceAll('-',''):`inbox_${Date.now()}_${Math.random().toString(16).slice(2)}`;const item=recovered??await this.client.enqueueSessionInput(this.session,prompt,id,files,workspaceRevision);acknowledge(true);if(!this.current(version))return;if(this.inspectedRun){this.inspectedRun=undefined;this.remember();}this.inboxSelection.remember(item,this.session,version);await this.refreshInbox();if(!this.current(version))return;this.post({type:'queued-input',item});}
   async cancelQueuedPrompt(id,version){
     const session=this.session,client=this.client,item=this.inbox.find(i=>i.id===id&&i.state==='queued');
     if(!session||typeof id!=='string'||id.length>128||!item)throw Error('Select a queued prompt in this conversation');
@@ -544,7 +565,7 @@ class BrowserController {
         this.model=this.models.default_model;this.remember();this.discover().catch(()=>{});
       });return;
     }
-    if(message.type==='refresh'){this.selection=undefined;clearTimeout(this.keyTimer);await this.refreshCapabilities();await this.refreshSessions();if(this.session)await this.select(this.session,this.runId);try{await this.discover();}catch{}return;}
+    if(message.type==='refresh'){this.selection=undefined;clearTimeout(this.keyTimer);await this.refreshCapabilities();await this.refreshSessions();if(this.session)await this.select(this.session,this.inspectedRun===this.runId?this.runId:undefined,{inspect:true});try{await this.discover();}catch{}return;}
     if(message.type==='sidebar-session-action'){await this.sidebarSessionAction(message,version);return;}
     if(message.type==='delete-session'){
       const session=this.session,target=this.client;
@@ -590,7 +611,7 @@ class BrowserController {
       }catch(error){if(this.current(version))this.post({type:'fork-result',id:message.id,before:message.before,success:false,text:error.status===409?'This conversation changed or has an active run. Refresh it before forking.':error.message});}
       return;
     }
-    if(message.type==='select-run'){if(!this.session)throw new Error('Select a conversation');const runs=await this.client.runs(this.session);if(!this.current(version))return;if(!runs.some(run=>run.id===message.id))throw new Error('Run belongs to another conversation');await this.select(this.session,message.id);return;}
+    if(message.type==='select-run'){if(!this.session)throw new Error('Select a conversation');const runs=await this.client.runs(this.session);if(!this.current(version))return;if(!runs.some(run=>run.id===message.id))throw new Error('Run belongs to another conversation');await this.select(this.session,message.id,{inspect:true});return;}
     if(message.type==='model'){let saved;try{saved=await this.profileController?.save(message.id);}catch(error){if(this.current(version))await this.refreshCapabilities();throw error;}if(saved){if(!this.current(version))return;await this.refreshCapabilities();this.profileController.models(message.id);this.model=message.id;await this.saveSessionModel(message.id);this.remember();return;}if(this.selection){if(Date.now()>this.selection.expires||!this.selection.ids.includes(message.id))throw new Error('Fetch models and select a returned ID');const selection=this.selection,configured=await this.client.configureProvider(message.id,selection.key,selection.revision);selection.key=undefined;if(!this.current(version))return;this.post({type:'provider-wire',wire:viewEnrollmentWire(configured)});selection.revision=configured.revision;selection.expires=Infinity;clearTimeout(this.keyTimer);await this.refreshCapabilities();this.post({type:'model-list',models:selection.ids.map(id=>({id})),model:message.id});}else if(!this.models.models.some(model=>model.id===message.id))throw new Error('Select an advertised model');this.model=message.id;await this.saveSessionModel(message.id);this.remember();return;}
     if(message.type==='graph-select'){if(message.id&&!this.graphs.some(g=>g.id===message.id&&g.executable))throw new Error('Select an executable workflow');this.graphId=message.id||undefined;this.remember();this.post({type:'graphs',graphs:this.graphs,selected:this.graphId});return;}
     if(message.type==='graph-input'){
