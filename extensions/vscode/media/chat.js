@@ -288,11 +288,20 @@ function metrics(el,data={}){
 
 function processProposal(section,item){
   let plan;try{plan=JSON.parse(item.arguments_json);}catch{}
-  if(!plan||typeof plan.profile_id!=='string'||!Number.isSafeInteger(plan.profile_revision)||plan.profile_revision<1||typeof plan.executable!=='string'||typeof plan.executable_id!=='string'||!plan.executable_id||plan.executable_id.length>512||plan.executable_id.includes('\0')||!Array.isArray(plan.arguments)||plan.arguments.length>64||plan.arguments.some(arg=>typeof arg!=='string')||typeof plan.workdir!=='string'||typeof plan.directory_id!=='string'||!plan.directory_id||!Number.isSafeInteger(plan.timeout_ms)||plan.timeout_ms<1||plan.timeout_ms>600000||!Number.isSafeInteger(plan.output_limit)||plan.output_limit<1||plan.output_limit>4194304){
+  if(!plan||typeof plan.profile_id!=='string'||!Number.isSafeInteger(plan.profile_revision)||plan.profile_revision<1||typeof plan.executable!=='string'||typeof plan.executable_id!=='string'||!plan.executable_id||plan.executable_id.length>512||plan.executable_id.includes('\0')||!Array.isArray(plan.arguments)||plan.arguments.length>64||plan.arguments.some(arg=>typeof arg!=='string')||typeof plan.workdir!=='string'||typeof plan.directory_id!=='string'||!plan.directory_id||!Number.isSafeInteger(plan.timeout_ms)||plan.timeout_ms<1||plan.timeout_ms>(plan.background===true&&plan.persistent===true&&plan.profile_id==="development-server"?28800000:600000)||!Number.isSafeInteger(plan.output_limit)||plan.output_limit<1||plan.output_limit>4194304){
     section.append(node('p','Command details are unavailable. Refresh from the backend before allowing this operation.','inspection-note'));return false;
   }
   const view=node('div',undefined,'process-proposal');
   view.append(node('strong','Profile '+plan.profile_id+' · revision '+plan.profile_revision),node('p','Directory: '+plan.workdir),node('div','Executable and literal argument vector'),node('pre',JSON.stringify([plan.executable,...plan.arguments],null,2),'process-argv'));
+  if(plan.profile_id==='workspace-command'||plan.profile_id==='development-server'){
+    view.append(node('p','This command runs as your local user and can access files outside this workspace. Review all arguments and scripts before allowing it.','inspection-note'));
+    if(plan.background&&plan.persistent){
+      const help=item.state==='executing'||item.state==='awaiting_approval'
+        ?' · Can continue after this turn. Use /server status, restart or stop followed by the port in this chat.':'';
+      view.append(node('p','Background server · '+plan.server_action+' · requested address '+plan.server_url+help));
+    }
+  }
+  if(plan.server_port)view.append(node('p','Check this page with an HTTP GET when monitoring the command · '+plan.server_url));
   const binding=node('details');binding.append(node('summary','Executable binding'),node('pre',plan.executable_id));view.append(binding);
   const badges=node('div',undefined,'metrics');badges.append(node('span','Timeout '+(plan.timeout_ms/1000).toLocaleString()+'s'),node('span','Output limit '+count(plan.output_limit)+' bytes'));view.append(badges);
   section.append(view);return true;
@@ -724,8 +733,14 @@ function operations(items){
       if(typeof canRestoreFileOperation==='function'&&canRestoreFileOperation(item)){const restore=node('button','Restore saved change','operation-restore');restore.title='Start a native restore run using this conversation’s permissions';restore.onclick=()=>{restore.disabled=true;api.postMessage({type:'restore-operation',id:item.id});};section.append(restore);}
     }
     if(item.tool==='run_process'&&item.state==='uncertain'){
-      section.append(node('p','Possible command effects remain uncertain. Further effects in this workspace and through this profile are blocked; xMind will not retry the command.','inspection-note'));
-      let receipt;try{receipt=JSON.parse(item.result_json);}catch{}
+      let receipt,plan;
+      try{receipt=JSON.parse(item.result_json);}catch{}
+      try{plan=JSON.parse(item.arguments_json);}catch{}
+      const lostServer=receipt?.reason==='server_restart'&&plan?.profile_id==='development-server'&&
+        plan.background===true&&plan.persistent===true;
+      section.append(node('p',lostServer
+        ?'The backend restarted and lost control of this server. It may still be running. Check which process owns the requested port before starting another server. xMind did not relaunch it.'
+        :'Possible command effects remain uncertain. Further effects in this workspace and through this profile are blocked; xMind will not retry the command.','inspection-note'));
       if(receipt?.process_tree_retired===true&&receipt?.output_artifact?.state==='complete'){
         section.append(node('p','Inspect the workspace and the saved command output before releasing the quarantine. This records that you accept possible side effects; it does not claim the command had none.','inspection-note'));
         const note=node('textarea');note.rows=2;note.maxLength=1024;note.placeholder='What did you inspect?';note.setAttribute('aria-label','Process reconciliation note');section.append(note);

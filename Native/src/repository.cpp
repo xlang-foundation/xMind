@@ -4660,15 +4660,25 @@ std::size_t Repository::recover_interrupted(const BackendLease& owner) {
         if(!preserve)roots.push_back(row);
     }
     for(const auto& row:db.execute("SELECT r.id FROM runs r JOIN graph_context_owners g ON g.root_run_id=r.id WHERE r.state='paused'").rows){bool preserve=true;try{const auto graph_scope=graph_context_owner(text(row[0]));if(!graph_scope.segment||graph_scope.segment->state!="closed"||graph_scope.segment->remaining_active_ms<1)preserve=false;else if(!db.execute("SELECT run_id FROM graph_invocations WHERE root_run_id=? LIMIT 1",{text(row[0])}).rows.empty()){std::set<std::string> runnable;const auto closed=impl_->closed_paused_graph_tree(text(row[0]),true,&runnable);if(closed.empty())preserve=false;else preserved_pauses.insert(closed.begin(),closed.end());}}catch(const ContextUnavailable&){preserve=false;}catch(const ContextCapacityExceeded&){preserve=false;}catch(const Conflict&){preserve=false;}if(!preserve)roots.push_back(row);}
+    const auto lost_owner=[&](const auto& value){
+        auto operation=decode_operation(value,db);
+        changed_one(db.execute("UPDATE operations SET state='uncertain',result=? WHERE id=? AND state='executing'",{std::string(R"({"reason":"server_restart"})"),operation.id}));
+        db.execute("UPDATE process_output_artifacts SET state='incomplete' WHERE operation_id=? AND state='capturing'",{operation.id});
+        operation.state=OperationState::uncertain;impl_->operation_state_event(operation);
+    };
+    // A persistent server may outlive its initiating turn. The new backend
+    // has no handle proving liveness or exit. Preserve the terminal answer
+    // and record the lost process owner without relaunching the service.
+    for(const auto& value:db.execute(
+        "SELECT id,run_id,workspace,tool,arguments,state,expires_ms,result,decision_actor FROM operations "
+        "WHERE state='executing' AND tool='run_process' AND json_extract(arguments,'$.background')=1 "
+        "AND json_extract(arguments,'$.persistent')=1 AND EXISTS "
+        "(SELECT 1 FROM runs WHERE runs.id=operations.run_id AND runs.state IN ('completed','failed','cancelled'))").rows)
+        lost_owner(value);
     for(const auto& row:roots) {
         const auto& id=text(row[0]);
-        const auto executing=db.execute("SELECT id,run_id,workspace,tool,arguments,state,expires_ms,result,decision_actor FROM operations WHERE run_id=? AND state='executing'",{id}).rows;
-        for(const auto& value:executing) {
-            auto operation=decode_operation(value,db);
-            changed_one(db.execute("UPDATE operations SET state='uncertain',result=? WHERE id=? AND state='executing'",{std::string(R"({"reason":"server_restart"})"),operation.id}));
-            db.execute("UPDATE process_output_artifacts SET state='incomplete' WHERE operation_id=? AND state='capturing'",{operation.id});
-            operation.state=OperationState::uncertain;impl_->operation_state_event(operation);
-        }
+        for(const auto& value:db.execute("SELECT id,run_id,workspace,tool,arguments,state,expires_ms,result,decision_actor FROM operations WHERE run_id=? AND state='executing'",{id}).rows)
+            lost_owner(value);
         for(const auto& request:db.execute("SELECT id,operation_id FROM mcp_input_requests WHERE run_id=? AND state='waiting'",{id}).rows){
             const auto request_id=text(request[0]),operation_id=text(request[1]);const auto event=impl_->event(id,"mcp.input.cancelled",Json{{"request_id",request_id},{"operation_id",operation_id},{"reason","server_restart"}}.dump());
             changed_one(db.execute("UPDATE mcp_input_requests SET state='cancelled',settled_event_seq=? WHERE id=? AND state='waiting'",{event.sequence,request_id}));

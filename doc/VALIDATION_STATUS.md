@@ -1,8 +1,13 @@
 # xMind validation status
 
+## Background servers after a backend crash — 2026-12-15
+
+[Mac recovery tests and Edge](evidence/20261215-service-recovery.md) confirmed that a surviving listener is marked uncertain while its completed chat turn is preserved. A duplicate start on the occupied port failed before dispatch.
+
 ## Interrupted approvals on macOS — 2026-12-15
 
 [Backend restart and Edge checks](evidence/20261215-approval-restart.md) confirmed cancellation, rejection of stale approvals and a fresh decision for the next turn.
+
 ## Live approval handoff and Activity review — 2026-12-15
 
 [Mac CLI and Edge](evidence/20261215-live-input-handoff.md) recovered one CantorServe proposal across processes, verified one creation and passed eight benchmark tests. Activity now opens the matching proposal.

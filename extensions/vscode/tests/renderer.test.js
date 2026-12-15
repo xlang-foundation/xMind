@@ -779,6 +779,21 @@ test('uncertain commands remain blocked and malformed outcomes retain raw eviden
   assert.equal(doc.querySelectorAll('#history .process-result').length,0);assert.equal(doc.querySelector('#history pre').textContent,JSON.stringify(malformed));r.dom.window.close();
 });
 
+test('a lost persistent server shows the address without claiming liveness or workspace quarantine',()=>{
+ const r=renderer(),doc=r.dom.window.document,op=processProposalFixture();
+ try{
+  const plan={...JSON.parse(op.arguments_json),profile_id:'development-server',background:true,persistent:true,
+    timeout_ms:28800000,server_action:'start',server_url:'http://127.0.0.1:5174/'};
+  r.send({type:'operations',operations:[{...op,state:'uncertain',arguments_json:JSON.stringify(plan),
+    result_json:JSON.stringify({reason:'server_restart'})}]});
+  const card=doc.querySelector('#operations .operation');
+  assert.match(card.textContent,/127\.0\.0\.1:5174/);
+  assert.match(card.textContent,/lost control.*may still be running.*owns the requested port/);
+  assert.doesNotMatch(card.textContent,/Use \/server status|through this profile are blocked/);
+  assert.equal(card.querySelector('button'),null);
+ }finally{r.dom.window.close();}
+});
+
 test('command output metrics require exact encoded retained bytes and safe drained counts',()=>{
   const r=renderer(),doc=r.dom.window.document,result=processOutcomeFixture();result.stdout={encoding:'utf-8',data:'🌍\0',byte_count:5,retained_bytes:5};
   r.send({type:'history',history:[{role:'tool',data:{content:JSON.stringify(result)}}]});assert.equal(doc.querySelector('.process-stdout').textContent,'🌍\\u0000');assert.ok(doc.querySelector('.process-result').textContent.includes('5 bytes · 5 retained'));
