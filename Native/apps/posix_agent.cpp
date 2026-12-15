@@ -363,7 +363,7 @@ class PosixAgent final : public RunExecutor {
                 SkillContext skills(files_);
                 skills.restore(selected,cancel);
                 attached=skills.prepare_attached(cancel);
-                guidance=skills.precondition();
+                guidance=skills.attached_precondition();
                 // Capture the source identities for this run. Fail closed if a
                 // guide becomes unreadable while a tool waits for approval.
                 guidance.verify=[verify=std::move(guidance.verify)](std::stop_token token){
@@ -736,7 +736,7 @@ public:
             SkillContext skills(files_);
             skills.restore(selection);
             skills.prepare_attached();
-            skills.precondition().verify({});
+            skills.attached_precondition().verify({});
         }
         return {workspace_,store_.replace_session_skills(session,std::move(selection),revision).get()};
     }

@@ -38,6 +38,8 @@ public:
     std::string activation_directory(const std::string& arguments,std::stop_token cancel={}) const;
     bool ready(std::stop_token cancel={}) const;
     InstructionPrecondition precondition() const;
+    // Workspace-root approval envelope for runtimes with manual skills only.
+    InstructionPrecondition attached_precondition() const;
     std::string metadata() const;
 private:
     static std::pair<std::string,std::map<std::string,LocalSkill>> render(

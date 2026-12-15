@@ -83,3 +83,23 @@ For the live test, place a manual-only guide at `.agents/skills/release-check.md
 | 7b15b68aabd44c75b1b117f0bf62bfe1 | Detached control failed | 3014 / 112 |
 
 Session 8bea448fc495ddee450605b6a24e4ff7 retained all four failed runs. At journal sequences 37915 through 37981, the first three runs restored the guide. All eight GPT-OSS requests returned HTTP 200 with usage, zero reported cache tokens and no usable final content. Each turn retried once and ended with provider_incomplete_action (empty). No operations or file were generated. The detached control's request IDs were bddfb09ce68a48148a5c77a8c2e554bb and 1cc9379a892f4b4da4247deed3fe077c. This does not locate the fault within the provider, transport or parser. Live model adherence and cross-platform qualification remain open.
+
+## Live guide-based creation and approval recovery
+
+The Mac benchmark service used CantorServe GPT-OSS in external Edge and the existing session 8bea448fc495ddee450605b6a24e4ff7. Earlier failures remain in history. The same one-sentence compiler control completed in a single streamed request (a7bf072f12984cf4a641256ed504fd29). This establishes that the endpoint could answer again. It does not identify the cause of the eight prior empty replies.
+
+For an empty completed text stream, the POSIX agent now spends its existing retry on one bounded JSON request to the same model and endpoint. The native stream test checks the empty response metadata. The provider fixture checks public content, usage projection, duplicate keys, hidden fields, unsupported calls and empty replies. The provider, stream and model request contracts passed (empty-271.log, integrated inventory c96f78bb11cc39698362416185611baac2a655c81d8811e45d18b75d5a658e25). The live control and subsequent file runs did not trigger that fallback. A live empty stream followed by a successful JSON reply remains unverified.
+
+Restore the manual guide described above, SHA-256 262bba0bb2422d3da9aa9dbbcd8560ff2543ea784efdafb0c84823c844803eca. In Edge, refresh Skills, attach Release check and ask for a JSON file with the guide's phrase and channel. The first proposal contained both correct values but its guidance field held an array where the UI requires a versioned object. Edge disabled Allow. Denying operation 219488640223b1737543a07f1b08350b cancelled run 6e362695253b470eacf842ecd13b8c63 with no file.
+
+The next build wrapped the existing skill metadata in the version 1 approval record with workspace root scope. The UI checks stayed unchanged. Build xmind and xmind_posix_commands_contract, then run CTest with `-R '^native_posix_commands_contract$' --no-tests=error --output-on-failure`. The contract passed in 8.75 seconds (skills-275.log, inventory e1ba68af26e546cfb7f4afdf2a33af029a623b193cf8430e94413f2dd0076317). The deployed binary digest was 40b46d65ca5759f842d2de1326d5429a69c3e05c886b9decaf44fd24921be368. These builds included pending integrated worktree changes.
+
+After service restart the CLI confirmed revision 3 with the same manual selection. Reload Edge and ask for a fresh proposal. Open Activity, review the exact two JSON fields, then expand the guidance disclosure. Edge showed the matching guide ID, path, 367 bytes and SHA-256. Allow creation once. Run c0f51a8eef774d3fa41607fa8c41d3ea completed with one executing and one succeeded event for operation b03a7562ebacbbea5e177bf88115720e. Independent Node validation checked a single-link regular file with exactly the two expected fields and values. The 68-byte release-labels-269.json digest was cd2d5719b6482bab36b1901340c6f34894941d51166daedc0b7effca3712b859.
+
+| Request | Input | Output | Cached | Total |
+| --- | ---: | ---: | ---: | ---: |
+| File proposal | 1984 | 84 | 0 | 2068 |
+| Completion | 2190 | 46 | 0 | 2236 |
+| Edge turn in 104.1 seconds | 4174 | 130 | 0 | 4304 |
+
+Edge totals and expanded requests matched both usage records. The before and after inventories matched apart from journal sequence 38119 to 38227. Detaching the guide produced editable revision 4 with no selections. The temporary guide was removed after digest verification. The generated file and failed attempts remain available. The cinema preview still matched the on-disk HTML. This evidence covers macOS only.

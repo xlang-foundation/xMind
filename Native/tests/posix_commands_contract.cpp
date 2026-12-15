@@ -91,6 +91,16 @@ void search_contract(const std::string& root) {
         instructions.find("Private guide text")==std::string::npos&&instructions.find("load_skill")==std::string::npos,
         "explicit attachments leaked unselected guidance");
     require(attached.metadata().find("Manual only")==std::string::npos,"guide body persisted in proposal");
+    const auto binding=attached.attached_precondition();
+    binding.verify({});
+    const auto envelope=Json::parse(binding.metadata_json);
+    require(envelope.at("version")==1&&envelope.at("directory")=="."&&envelope.at("sources")==Json::array()&&
+        envelope.at("skills")==Json::parse(attached.metadata())&&envelope.at("skills").size()==1,
+        "manual skill approval requires the versioned guidance envelope");
+    const auto& source=envelope.at("skills").at(0);
+    require(source.at("id")=="manual"&&source.at("workspace_id")==files.identity()&&
+        source.at("path")==".agents/skills/manual.md"&&source.at("content_sha256").get<std::string>().size()==64&&
+        !source.at("file_id").get<std::string>().empty()&&source.at("byte_count")>0,"invalid approval skill identity");
     ChatProviderConfig provider{"https://serve.cantorai.com/v1/chat/completions","gpt-oss-120b-4080x2",
         Capability::supported,Capability::supported,Capability::supported};
     ModelRequest request{{{MessageRole::system,"Use only approved tools."+instructions},

@@ -148,6 +148,13 @@ bool SkillContext::ready(std::stop_token cancel) const{
     for(const auto& selected:requested_){const auto previous=delivered_.find(selected),current=catalogue.find(selected);if(previous==delivered_.end()||current==catalogue.end()||(!current->second.model_invocable&&!manual_.contains(selected))||!same(previous->second,current->second))return false;}return true;
 }
 std::string SkillContext::metadata() const{auto values=Json::array();for(const auto& [name,skill]:delivered_)values.push_back(source_metadata(skill));return values.dump();}
+InstructionPrecondition SkillContext::attached_precondition() const{
+    auto condition=precondition();
+    condition.metadata_json=Json{{"version",1},{"directory","."},{"sources",Json::array()},
+        {"skills",Json::parse(condition.metadata_json)}}.dump();
+    condition.validate();
+    return condition;
+}
 InstructionPrecondition SkillContext::precondition() const{
     if(requested_.size()!=delivered_.size())throw ToolGuidanceChanged("Skill activation has not reached the model request");const auto captured=delivered_;const auto manual=manual_;auto* workspace=&workspace_;
     InstructionPrecondition condition{metadata(),[workspace,captured,manual](std::stop_token cancel){SkillContext current(*workspace);const auto catalogue=current.discover(cancel);for(const auto& [name,skill]:captured){const auto found=catalogue.find(name);if(found==catalogue.end()||(!found->second.model_invocable&&!manual.contains(name))||!same(skill,found->second))throw ToolGuidanceChanged("Skill guidance changed after proposal; effect was not dispatched");}}};condition.validate();return condition;
