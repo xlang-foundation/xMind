@@ -10,6 +10,12 @@ using Json = nlohmann::json;
 ModelCompletion retry_empty_stream(const ChatProviderConfig&,const ModelRequest&,const SecretBytes*,
     ChatCompletionStream::Sink,std::stop_token);
 
+namespace detail {
+enum class Exchange { native_stream, text_stream, text_document };
+ModelCompletion exchange(const ChatProviderConfig&,const ModelRequest&,const SecretBytes*,
+    ChatCompletionStream::Sink,std::stop_token,Exchange);
+}
+
 // Only the public assistant message is eligible for decoding. A completed
 // JSON reply must not promote a partial call or a private extension field.
 inline ModelCompletion document_reply(const std::string& body,const ChatCompletionStream::Sink& sink){
@@ -99,7 +105,7 @@ public:
         sink({"model.text",R"({"text":"","pending":true})"});
     }
     void finish(const ModelCompletion& result,const ChatCompletionStream::Sink& sink)const{
-        if(mode!=Mode::answer && result.tool_calls.empty() && !result.content.empty())
+        if(mode!=Mode::answer && result.finish_reason=="stop" && result.refusal.empty() && result.tool_calls.empty() && !result.content.empty())
             sink({"model.text",Json{{"text",result.content}}.dump()});
         sink({"model.finish",Json{{"reason",result.finish_reason}}.dump()});
     }
@@ -117,6 +123,21 @@ inline const char* incomplete_code(const IncompleteAction& error){
     if(message=="Missing required field")return "missing_field";
     return "invalid_block";
 }
+class ActionRetry {
+    bool used=false, document=false;
+public:
+    bool begin(const IncompleteAction& error,std::stop_token cancel){
+        if(used||cancel.stop_requested())return false;
+        used=true;
+        document=std::string_view(incomplete_code(error))=="empty";
+        return true;
+    }
+    bool repairing()const{return used;}
+    bool use_document()const{return document;}
+    // A partial file continues over SSE without granting a second repair.
+    void continue_file(){document=false;}
+};
+
 struct FileDraft : IncompleteAction {
     std::string prefix;
     explicit FileDraft(std::string p):IncompleteAction("Incomplete file draft"),prefix(std::move(p)){}

@@ -39,16 +39,23 @@ static ModelCompletion chat_request(const ChatProviderConfig& config,const Model
     const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel,bool retry_document) {
     const bool text_mode=!request.tools.empty() && config.tools==Capability::supported &&
         config.endpoint=="https://serve.cantorai.com/v1/chat/completions" && config.model=="gpt-oss-120b-4080x2";
+    if(retry_document&&(!text_mode||config.chat_dialect!=ChatDialect::openai||config.wire!=ProviderWire::chat_completions))
+        throw std::invalid_argument("Document retry requires CantorServe text actions");
+    using cantorserve::detail::Exchange;
+    const auto mode=retry_document?Exchange::text_document:text_mode?Exchange::text_stream:Exchange::native_stream;
+    return cantorserve::detail::exchange(config,request,bearer,std::move(sink),cancel,mode);
+}
+ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,const ModelRequest& request,
+    const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel,Exchange mode){
+    const bool text_mode=mode!=Exchange::native_stream;
     const auto wire=text_mode ? std::optional{cantorserve::text_actions(request,config.omit_plan_revision)} : std::nullopt;
     const auto body=config.chat_dialect==ChatDialect::deepseek?serialize_deepseek_request(config,request):
         config.chat_dialect==ChatDialect::mistral?serialize_mistral_request(config,request):serialize_chat_request(config,wire ? *wire : request);
     if(!sink) throw std::invalid_argument("Model event sink is required");
-    if(retry_document&&(!text_mode||config.chat_dialect!=ChatDialect::openai||config.wire!=ProviderWire::chat_completions))
-        throw std::invalid_argument("Document retry requires CantorServe text actions");
     if(config.chat_dialect==ChatDialect::deepseek&&!bearer)throw std::invalid_argument("DeepSeek requires a backend credential");
     cantorserve::PublicText display(!request.unfinished_file.empty());
     ModelCompletion result;
-    if(retry_document){
+    if(mode==Exchange::text_document){
         auto document=nlohmann::json::parse(body);
         document["stream"]=false;
         document.erase("stream_options");

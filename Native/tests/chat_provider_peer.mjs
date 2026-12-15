@@ -4,13 +4,41 @@ import {createServer} from 'node:http';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const execute=promisify(execFile),routes=[];
-let failure;
+let failure, previous;
 const server=createServer((request,response)=>{
   routes.push(request.url);let source='';request.on('data',data=>{source+=data;});
   request.on('end',()=>{
     try {
       assert.equal(request.method,'POST');assert.equal(request.headers.authorization,'Bearer provider-protocol-test-not-a-real-key');
       const body=JSON.parse(source);
+      if(request.url.startsWith('/recover-')){
+        response.setHeader("X-Request-Id",body.stream?"0123456789abcdef0123456789abcdef":"1123456789abcdef0123456789abcdef");
+        assert.equal(body.model,'fixture-deployment');
+        assert.equal(body.tools,undefined);
+        assert.equal(body.messages[0].role,'system');
+        assert.match(body.messages.at(-1).content,/ACTION .*read_file[\s\S]*Protocol fixture$/);
+        const usage={prompt_tokens:12,completion_tokens:4,total_tokens:16,prompt_tokens_details:{cached_tokens:6}};
+        if(body.stream){
+          assert.equal(previous,undefined);
+          assert.equal(body.stream_options.include_usage,true);
+          previous={...body,stream:false};
+          delete previous.stream_options;
+          response.writeHead(200,{'Content-Type':'text/event-stream'});
+          const delta={role:'assistant',content:null,reasoning_content:'private-marker'};
+          for(const frame of [{choices:[{index:0,delta,finish_reason:'stop'}]},{choices:[],usage}])
+            response.write('data: '+JSON.stringify(frame)+'\n\n');
+          response.end('data: [DONE]\n\n');
+        }else{
+          assert.deepEqual(body,previous);
+          previous=undefined;
+          const content='ACTION '+JSON.stringify({tool:'read_file',arguments:{path:'README'}});
+          const message={role:'assistant',content,reasoning_content:'private-marker'};
+          const finish_reason=request.url==='/recover-short'?'length':request.url==='/recover-filter'?'content_filter':'stop';
+          response.writeHead(200,{'Content-Type':'application/json'});
+          response.end(JSON.stringify({choices:[{index:0,finish_reason,message}],usage}));
+        }
+        return;
+      }
       assert.equal(body.model,'fixture-deployment');assert.equal(body.stream,true);assert.equal(body.n,1);
       assert.deepEqual(body.messages,[{role:'user',content:'Protocol fixture'}]);
       assert.equal(body.tools[0].function.name,'read_file');assert.equal(body.tools[0].function.parameters.required[0],'path');
@@ -55,8 +83,8 @@ const server=createServer((request,response)=>{
 });
 try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000});
+  const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall']);
+  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

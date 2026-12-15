@@ -254,6 +254,55 @@ int main(int argc,char** argv) {
         SecretBytes secret({reinterpret_cast<const std::uint8_t*>(token.data()),token.size()});
         ChatProviderConfig config{base+"/chat","fixture-deployment",Capability::supported,Capability::supported,Capability::supported};
         ModelRequest request{{{MessageRole::user,"Protocol fixture"}},{{"read_file","Read a file",R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})"}},true,64};
+        try{
+            cantorserve::retry_empty_stream(config,request,&secret,[](const ModelEvent&){},{});
+            throw std::runtime_error("accepted unpinned retry endpoint");
+        }catch(const std::invalid_argument&){}
+        for(std::string route:{"/recover-ok","/recover-short","/recover-filter"}){
+            using cantorserve::detail::Exchange;
+            auto fixture=config;
+            fixture.endpoint=base+route;
+            cantorserve::ActionRetry retry;
+            int headers=0,bodies=0,usage=0,empty=0,done=0;
+            auto sink=[&](const ModelEvent& event){
+                require(event.json.find("private-marker")==std::string::npos&&event.json.find("README")==std::string::npos,
+                    "private or unapproved bytes published");
+                if(event.kind=="model.http_response"&&nlohmann::json::parse(event.json).at("status")==200)++headers;
+                if(event.kind=="model.http_first_body")++bodies;
+                if(event.kind=="model.usage"){
+                    const auto counts=nlohmann::json::parse(event.json);
+                    require(counts.at("prompt_tokens")==12&&counts.at("completion_tokens")==4&&
+                        counts.at("prompt_tokens_details").at("cached_tokens")==6,"missing request usage");
+                    ++usage;
+                }
+                if(event.kind=="agent.empty_stream")++empty;
+                if(event.kind=="model.done")++done;
+            };
+            try{
+                cantorserve::detail::exchange(fixture,request,&secret,sink,{},Exchange::text_stream);
+                throw std::runtime_error("empty stream accepted");
+            }catch(const cantorserve::IncompleteAction& error){
+                std::stop_source stop;
+                stop.request_stop();
+                require(!retry.begin(error,stop.get_token())&&retry.begin(error,{})&&retry.use_document(),"retry selection");
+            }
+            require(empty==1&&headers==1&&bodies==1&&usage==1&&done==0,"empty attempt receipt");
+            try{
+                auto reply=cantorserve::detail::exchange(fixture,request,&secret,sink,{},Exchange::text_document);
+                if(route=="/recover-ok"){
+                    require(reply.tool_calls.size()==1&&reply.tool_calls[0].name=="read_file"&&
+                        reply.tool_calls[0].arguments_json==R"({"path":"README"})","missing validated call");
+                }else require(route=="/recover-filter"&&reply.tool_calls.empty(),"unsafe completion promoted");
+            }catch(const cantorserve::IncompleteAction& error){
+                require(route=="/recover-short"&&!retry.begin(error,{}),"unexpected third attempt");
+            }
+            require(headers==2&&bodies==2&&usage==2&&empty==1&&done==(route=="/recover-short"?0:1),"retry receipts");
+            retry.continue_file();
+            const cantorserve::IncompleteAction malformed("Malformed text action");
+            require(!retry.use_document()&&!retry.begin(malformed,{}),"continuation renewed repair");
+            retry={};
+            require(retry.begin(malformed,{})&&!retry.use_document(),"malformed action switched to document");
+        }
         Observation observed;
         const auto observe=[&](const ModelEvent& event){observed.record(event);};
         const auto result=complete_chat(config,request,&secret,observe);
