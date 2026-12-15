@@ -614,6 +614,7 @@ struct HttpServer::Impl {
             health["watch_tool_receipts"]=true;
             health["watch_action_retries"]=true;
             health["watch_skipped_commands"]=true;
+            health["watch_call_limits"]=true;
             health["exec_jsonl"]=health.at("agent_execution");
             health["application_decisions"]=executor&&executor->execution_workspace().configured;
             if(provider_profiles&&!health.at("provider_profile_admission").get<bool>())health["provider_profile_setup"]=true;

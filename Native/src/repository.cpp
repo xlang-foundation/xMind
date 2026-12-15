@@ -3122,15 +3122,15 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                          AND a.state='finished' THEN a.attempt_id
                     WHEN e.kind='budget.model_call.finished' AND json_extract(e.payload,'$.was_started')=1
                          THEN json_extract(e.payload,'$.attempt_id') END,
-               CASE WHEN e.kind='run.failed' THEN e.payload END,
+               CASE WHEN e.kind IN ('run.failed','agent.model_call_limits') THEN e.payload END,
                CASE WHEN e.kind='run.failed' THEN
                    (SELECT max(prev.seq) FROM events prev WHERE prev.run_id=e.run_id AND prev.seq<e.seq)
-                   ELSE e.seq END
+                   ELSE e.seq END,a.attempt_id
         FROM turns t JOIN runs r ON r.id=t.run_id
         JOIN run_status_clock c ON c.run_id=t.run_id
         JOIN events e ON e.run_id=t.run_id AND e.kind IN
             ('run.queued','run.running','run.failed','budget.model_call.started','budget.model_call.finished',
-             'model.usage','agent.incomplete_action_retry','agent.provider_context_retry',
+             'model.usage','agent.model_call_limits','agent.incomplete_action_retry','agent.provider_context_retry',
              'agent.browser_evidence_required','agent.file_continuation')
         LEFT JOIN agent_model_call_reservations a ON e.kind='budget.model_call.started'
              AND a.root_run_id=t.run_id AND a.attempt_id=json_extract(e.payload,'$.attempt_id')
@@ -3139,7 +3139,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
     )SQL",{session_id}).rows;
     Json turns=Json::array();
     std::int64_t first=0,started=0,finished_seq=0;
-    std::string direct_attempt;
+    std::string direct_attempt,current_attempt;
     bool active=false;
     for(const auto& row:rows){
         if(first!=integer(row[0])){
@@ -3157,6 +3157,8 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
             finished_seq=0;
             const auto attempt=std::get_if<std::string>(&row[13]);
             direct_attempt=attempt?*attempt:"";
+            const auto current=std::get_if<std::string>(&row[16]);
+            current_attempt=current?*current:"";
             calls.push_back({{"kind",text(row[9])}});
             auto& request=calls.back();
             const auto state=std::get_if<std::string>(&row[12]);
@@ -3176,6 +3178,16 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         }
         if(calls.empty()) continue;
         auto& call=calls.back();
+        if(kind=="agent.model_call_limits"){
+            if(!active || current_attempt.empty() || call.contains("limits"))continue;
+            const auto raw=Json::parse(text(row[14]),nullptr,false);
+            if(!raw.is_object())continue;
+            auto safe=watch_protocol::project(kind,raw,true).at("payload");
+            if(safe.value("attempt_id","")!=current_attempt)continue;
+            safe.erase("attempt_id");
+            call["limits"]=std::move(safe);
+            continue;
+        }
         if(kind=="budget.model_call.finished" && active){
             const auto attempt=std::get_if<std::string>(&row[13]);
             if(attempt && !direct_attempt.empty() && *attempt==direct_attempt)finished_seq=integer(row[15]);

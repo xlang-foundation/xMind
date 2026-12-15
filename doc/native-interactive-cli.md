@@ -1014,6 +1014,7 @@ as progress. The option does not change event sequences, exit codes or permissio
 
 | Event | Additional information when available |
 | --- | --- |
+| agent.model_call_limits | The attempt_id with deadline_ms, idle_ms, run_ms and remaining_ms at dispatch. |
 | agent.command_repeat_skipped | The previous_operation_id of the successful command. No command arguments or output. |
 | agent.incomplete_action_retry | The rejected_attempt ID, action_error category and optional retry_format (json or stream). Older records omit the format. |
 | budget.model_call.interrupted | The attempt_id, was_started flag and server_restart reason when recorded. Without diagnostics the event appears as progress. |
@@ -1028,6 +1029,20 @@ is `stream` or `json` for the single-document fallback. Update strict validators
 to the current schema before requesting diagnostics. Older records can lack
 both fields. Keep them unknown and inspect earlier operation receipts
 before asking for a read-only verification of any applied change.
+
+For direct POSIX turns, discover `agent.model_call_limits` under
+`watch.diagnostic_event_types`. Use the current schema and `--diagnostics`.
+Match each notice to its earlier `budget.model_call.started` by run and
+attempt ID. Keep the original sequence when resuming. Older records and
+other executors may lack a notice. Leave these limits unknown.
+
+All four values are milliseconds. `deadline_ms` is the effective call budget
+after clipping to `remaining_ms` of the whole `run_ms` budget. The transport
+uses `idle_ms` to detect inactivity. Network activity can reset that timer
+before an answer token arrives. A retry consumes the same run budget.
+These values describe dispatch time. Do not use them to restart a request,
+infer that a process stopped or extend an approval. The default stream
+reports the notice as progress.
 
 When `watch.diagnostic_event_types` includes `agent.command_repeat_skipped`,
 a host with the current schema can request `--diagnostics` and display

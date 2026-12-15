@@ -76,7 +76,7 @@ try{
   assert.equal(caps.watch.max_cursor,Number.MAX_SAFE_INTEGER);
   assert.deepEqual([...caps.watch.event_types,...caps.watch.diagnostic_event_types].sort(),kinds.sort());
   assert.deepEqual([...caps.watch.diagnostic_event_types].sort(),[
-    'agent.command_repeat_skipped','agent.incomplete_action_retry','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
+    'agent.command_repeat_skipped','agent.incomplete_action_retry','agent.model_call_limits','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
   ]);
   invoke(['watch','selected','--after','0','--jsonl','--diagnostics','--diagnostics'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl','--stop-on-input','--diagnostics'],1);
@@ -420,6 +420,12 @@ const observer=createServer((req,res)=>{
    row(19,'run.completed')].filter(e=>e.seq>after);
   if(mode==='skipPage'){page.state='running';page.events=page.events.slice(0,2);}
  }
+ if(mode==='limits'||mode==='limitsBasic'){
+  const limits={attempt_id:'a'.repeat(32),deadline_ms:10000,idle_ms:90000,remaining_ms:10000,run_ms:600000,raw:token};
+  page.events=[{}, {deadline_ms:10001},{remaining_ms:600001},{idle_ms:0},{run_ms:1.2},{attempt_id:token}]
+   .map((override,i)=>row(i+1,'agent.model_call_limits',{...limits,...override}));
+  page.events.push(row(19,'run.completed'));
+ }
  if(mode==='badRetry'){
   const retry={rejected_attempt:'1'.repeat(32),action_error:'invalid_action',retry_format:'stream',raw:token};
   page.events=[{}, {rejected_attempt:token},{action_error:token},{retry_format:token},{retry_format:'json'}]
@@ -470,6 +476,10 @@ async function observe(scenario,after,exit,extra=[]){
  return {records,err};
 }
 try{
+ const limits=await observe('limits',0,0,['--diagnostics']);
+ assert.deepEqual(limits.records.map(e=>e.kind),['agent.model_call_limits',...Array(5).fill('progress'),'run.completed']);
+ assert.deepEqual(limits.records[0].payload,{attempt_id:'a'.repeat(32),deadline_ms:10000,idle_ms:90000,remaining_ms:10000,run_ms:600000});
+ assert.equal((await observe('limitsBasic',0,0)).records[0].kind,'progress');
  const skipped=await observe('skipPage',0,5,['--diagnostics']);
  const notice=skipped.records.at(-1);
  assert.equal(notice.kind,'agent.command_repeat_skipped');

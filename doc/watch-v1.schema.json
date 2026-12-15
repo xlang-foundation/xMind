@@ -285,6 +285,23 @@
     },
     {
       "properties": {
+        "kind": { "const": "agent.model_call_limits" },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "attempt_id": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+            "deadline_ms": { "$ref": "#/definitions/limitMs" },
+            "idle_ms": { "$ref": "#/definitions/limitMs" },
+            "remaining_ms": { "$ref": "#/definitions/limitMs" },
+            "run_ms": { "$ref": "#/definitions/limitMs" }
+          },
+          "required": ["attempt_id", "deadline_ms", "idle_ms", "remaining_ms", "run_ms"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
         "kind": { "const": "agent.command_repeat_skipped" },
         "payload": {
           "type": "object",
@@ -689,6 +706,7 @@
       "minimum": 400,
       "maximum": 599
     },
+    "limitMs": { "type": "integer", "minimum": 1, "maximum": 600000 },
     "retryTime": {
       "type": "integer",
       "minimum": 0,

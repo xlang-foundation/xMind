@@ -2029,6 +2029,28 @@ test('CantorServe distinguishes missing cache usage from a measured zero',()=>{
   }finally{r.dom.window.close();}
 });
 
+test('request limits stay on the correct attempt through retries in both metrics views',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const limits={idle_ms:90000,deadline_ms:300000,run_ms:600000,remaining_ms:510000};
+  r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
+    turnMetrics:[{first:7,last:7,state:'failed',requests:[
+      {status:'retried',kind:'retry',limits},
+      {status:'completed',limits:{...limits,remaining_ms:1}},
+      {status:'completed',limits:{...limits,idle_ms:'PRIVATE'}},
+      {status:'completed'},
+      {status:'failed',failure:'provider_timeout',timeout_kind:'idle',idle_ms:90000,deadline_ms:10000,
+       limits:{...limits,remaining_ms:10000,deadline_ms:10000}}]}]});
+  for(const root of [doc.getElementById('history'),doc.getElementById('inspector-metrics')]){
+   const rows=root.querySelectorAll('.request-meta');
+   assert.ok(rows[0].textContent.includes('Idle limit 1m 30.0s · Call limit 5m 0.0s · Run limit 10m 0.0s · Remaining at dispatch 8m 30.0s'));
+   for(const i of [1,2,3])assert.doesNotMatch(rows[i].textContent,/limit|PRIVATE|dispatch/);
+   assert.equal(rows[4].textContent.split('Call limit').length,2);
+   assert.ok(rows[4].textContent.includes('Call limit 10.00s · Run limit 10m 0.0s · Remaining at dispatch 10.00s'));
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('request details distinguish timeout evidence and partial cache coverage across both views',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

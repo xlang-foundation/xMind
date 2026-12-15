@@ -509,13 +509,22 @@ class PosixAgent final : public RunExecutor {
                     if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
                     provider.deadline=provider_call_budget(provider.deadline,deadline,started);
                     if(provider.deadline.count()==0)throw RootBudgetExhausted("Run deadline reached");
+                    // Queue before dispatch. Await persistence with the first event so
+                    // a database round trip cannot extend the remaining run budget.
+                    auto limits=store_.append_event(id,"agent.model_call_limits",Json{
+                        {"attempt_id",attempt},{"deadline_ms",provider.deadline.count()},
+                        {"idle_ms",provider.idle_timeout.count()},
+                        {"run_ms",std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()},
+                        {"remaining_ms",std::chrono::duration_cast<std::chrono::milliseconds>(deadline-started).count()}}.dump());
                     const auto complete=repair.use_document()?cantorserve::retry_empty_stream:complete_model;
                     completion = complete(provider, request, &captured.key, [&](const ModelEvent& event) {
+                        if(limits.valid())(void)limits.get();
                         if (!first_token && (event.kind == "model.text" || event.kind == "model.refusal" ||
                             event.kind == "model.tool_delta" || event.kind == "model.reasoning"))
                             first_token = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
                         (void)store_.append_event(id, event.kind, event.json).get();
                     }, cancel);
+                    if(limits.valid())(void)limits.get();
                     if(!tools_offered(request,completion))
                         throw ModelProtocolError("Model requested an unavailable tool");
                     repair = {};

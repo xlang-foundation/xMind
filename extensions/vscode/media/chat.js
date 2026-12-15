@@ -488,6 +488,14 @@ const requestStates=new Map([['retried','Retried'],['completed','Completed'],['r
   ['continued','Continued'],['unconfirmed','Unconfirmed'],['interrupted','Interrupted'],['failed','Failed']]);
 const requestFailures=new Map([['provider_incomplete_action','Incomplete reply'],['provider_timeout','Provider timeout'],
   ['provider_http_error','Provider HTTP error'],['provider_protocol_error','Invalid provider response']]);
+function requestLimits(limits){
+  if(!limits)return '';
+  const {idle_ms,deadline_ms,remaining_ms,run_ms}=limits;
+  if(![idle_ms,deadline_ms,remaining_ms,run_ms].every(ms=>validCount(ms)&&ms>0&&ms<=600000)||
+      deadline_ms>remaining_ms||remaining_ms>run_ms)return '';
+  return ' · Idle limit '+duration(idle_ms)+' · Call limit '+duration(deadline_ms)+
+    ' · Run limit '+duration(run_ms)+' · Remaining at dispatch '+duration(remaining_ms);
+}
 function requestFailureDetails(r){
   if(r.status!=='failed')return '';
   if(r.failure==='provider_http_error'&&Number.isInteger(r.http_status)&&r.http_status>=400&&r.http_status<=599){
@@ -502,8 +510,8 @@ function requestFailureDetails(r){
   }
   if(r.failure!=='provider_timeout')return '';
   const fields=[];
-  if(r.timeout_kind==='idle')fields.push('Idle limit'+(validCount(r.idle_ms)&&r.idle_ms?' '+duration(r.idle_ms):''));
-  if(validCount(r.deadline_ms)&&r.deadline_ms)fields.push('Call limit '+duration(r.deadline_ms));
+  if(!requestLimits(r.limits)&&r.timeout_kind==='idle')fields.push('Idle limit'+(validCount(r.idle_ms)&&r.idle_ms?' '+duration(r.idle_ms):''));
+  if(!requestLimits(r.limits)&&validCount(r.deadline_ms)&&r.deadline_ms)fields.push('Call limit '+duration(r.deadline_ms));
   if(r.response_format==='json')fields.push('JSON retry');
   if(r.phase==='request_send')fields.push('Sending request');
   if(r.phase==='response_headers')fields.push('Waiting for headers');
@@ -517,7 +525,7 @@ function requestMetadata(r,i,sidebar){
   const status=requestStates.get(r.status)??(r.kind==='retry'?'Retried':'Status —');
   const failure=r.status==='failed'&&requestFailures.get(r.failure);
   const text='#'+(i+1)+' · '+status+(failure?' · '+failure:'')+' · '+label+(sidebar?' · TTFT '+duration(r.ttft):'');
-  return node('div',text+requestFailureDetails(r),'request-meta usage-caption');
+  return node('div',text+requestLimits(r.limits)+requestFailureDetails(r),'request-meta usage-caption');
 }
 function requestBreakdown(turn,sidebar=false){
   const details=node('details',undefined,'turn-usage'),summary=node('summary');
