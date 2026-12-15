@@ -480,6 +480,21 @@ test('recorded GenerateContent response and run context retain their native iden
 
 const processProposalFixture=()=>({id:'fixture-command',tool:'run_process',state:'awaiting_approval',workspace_id:'fixture-root',expires_unix_ms:Date.now()+60000,
   arguments_json:JSON.stringify({profile_id:'fixture-profile',profile_revision:2,executable:'C:/fixture/tool.exe',executable_id:'opaque-fixture-backend-executable-binding',arguments:['space argument','<script>fixtureAttack()</script>','trailing\\'],workdir:'src',directory_id:'fixture-directory',timeout_ms:120000,output_limit:65536}),result_json:'{}'});
+test('editor distinguishes CLI sessions and keeps original titles and selection identities',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const sessions=['abcdefgh1','abcdefgh2','12345678abcd'].map(id=>({id,title:'CLI session'}));
+  sessions[1].active=true;
+  r.send({type:'sessions',sessions,selected:sessions[1].id});
+  const picker=doc.getElementById('sessions');
+  assert.deepEqual([...picker.options].map(o=>o.textContent),
+    ['CLI session · abcdefgh1','● Running · CLI session · abcdefgh2','CLI session · 12345678']);
+  assert.equal(picker.value,'abcdefgh2');
+  assert.equal(picker.selectedOptions[0].dataset.sessionTitle,'CLI session');
+  picker.value='12345678abcd';picker.dispatchEvent(new r.dom.window.Event('change'));
+  assert.equal(r.posted.at(-1).id,'12345678abcd');
+ }finally{r.dom.window.close();}
+});
 test('active conversation label preserves its original title for rename',()=>{
  const r=renderer(),doc=r.dom.window.document,dialog=doc.getElementById('rename-dialog');dialog.showModal=()=>{dialog.open=true;};try{r.send({type:'sessions',sessions:[{id:'active',title:'Build task',active:true},{id:'idle',title:'Review task',active:false}],selected:'active'});const option=doc.querySelector('#sessions option[value="active"]');assert.equal(option.textContent,'● Running · Build task');assert.equal(option.title,'A run is active in this conversation');r.send({type:'capabilities',execution:false,renameSessions:true,models:[]});doc.getElementById('rename').click();assert.equal(doc.getElementById('conversation-title').value,'Build task');}finally{r.dom.window.close();}
 });
@@ -1698,7 +1713,7 @@ test('CLI run IDs retain timeout evidence only for canonical application identit
 test('confirmed provider failures retain usage and expose only recognized reasons in both metrics views',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
-  const panel=doc.createElement('section');panel.id='inspector-metrics';doc.body.append(panel);
+  const panel=doc.querySelector('#editor-metrics > #inspector-metrics');assert.ok(panel);
   for(const [failure,label] of [['provider_incomplete_action','Incomplete reply'],['provider_timeout','Provider timeout'],
       ['provider_http_error','Provider HTTP error'],['provider_protocol_error','Invalid provider response'],['PRIVATE','']]){
    const requests=[{kind:'retry',status:'retried',input:1459,output:41,cache:0},
@@ -1720,7 +1735,7 @@ test('confirmed provider failures retain usage and expose only recognized reason
 test('interrupted model requests keep missing usage unknown in the transcript and session metrics',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
-  const panel=doc.createElement('section');panel.id='inspector-metrics';doc.body.append(panel);
+  const panel=doc.querySelector('#editor-metrics > #inspector-metrics');assert.ok(panel);
   r.send({type:'history',history:[{role:'user',seq:1,data:{content:'Check'}}],
     turnMetrics:[{first:1,last:1,state:'failed',requests:[{kind:'attempt',status:'interrupted'}]}]});
   for(const root of [panel,doc.getElementById('history')]){
@@ -1735,7 +1750,7 @@ test('interrupted model requests keep missing usage unknown in the transcript an
 test('cancelled turns show local outcomes separately from provider receipts even without a request',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
-  const panel=doc.createElement('section');panel.id='inspector-metrics';doc.body.append(panel);
+  const panel=doc.querySelector('#editor-metrics > #inspector-metrics');assert.ok(panel);
   const history=[1,2,3,4].map(seq=>({role:'user',seq,data:{content:'Check '+seq}}));
   const turns=['cancelled','cancelled','failed','completed'].map((state,i)=>({
    first:i+1,last:i+1,state,requests:i===0?[{kind:'attempt',status:'unconfirmed',ms:75500}]:[]
@@ -1784,7 +1799,7 @@ test('Edge receives a fresh accessible action on Queue to Send without retaining
 test('session metrics count failed turns and retries and expose per-request model, timing and disposition',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
-  const panel=doc.createElement('section');panel.id='inspector-metrics';doc.body.append(panel);
+  const panel=doc.querySelector('#editor-metrics > #inspector-metrics');assert.ok(panel);
   const history=[{role:'user',seq:1,data:{content:'Check'}}];
   const requests=[{kind:'retry',status:'retried',requested_model:'scheduled-v1',input:20},
     {kind:'tool',status:'completed',model:'actual-v2',ttft:1250,ms:2500,input:24,output:3,cache:0},
@@ -1838,7 +1853,7 @@ test('CantorServe distinguishes missing cache usage from a measured zero',()=>{
 test('turn totals include retries, preserve reported cache zero and expand per request',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
-  const panel=doc.createElement('section');panel.id='inspector-metrics';doc.body.append(panel);
+  const panel=doc.querySelector('#editor-metrics > #inspector-metrics');assert.ok(panel);
   const history=[{role:'user',seq:292,data:{content:'Check CLI'}},{role:'assistant',seq:295,data:{content:'Passed',elapsed_ms:31985,usage:{prompt_tokens:4705,completion_tokens:48}}}];
   const turnMetrics=[{first:292,last:295,state:'completed',requests:[{kind:'retry',input:5039,output:183,cache:4744},{kind:'tool',input:5093,output:181,cache:0,ms:44262},{kind:'reply',input:4705,output:48,cache:0,ms:31985}]}];
   r.send({type:'history',history,turnMetrics});

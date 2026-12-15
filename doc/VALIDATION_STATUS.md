@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Session metrics in installed VS Code on Apple Silicon — 2026-12-15
+
+[The installed sidebar](evidence/20261215-request-failure-metrics.md#installed-vs-code-sidebar) identified eight CLI conversations by ID. Both expanded views matched Edge for the saved failed request. The session totals matched the local backend. The focused test selection passed 844 tests. Native browser server fixtures remain unverified here.
+
 ## Application progress and offline history on Apple Silicon — 2026-12-15
 
 [The host recovery check](evidence/20261215-host-store.md#window-progress-and-offline-pages) recovered all 57 events after a window callback failed. A separate CLI fixture verified live approval updates, interruption details and rejection of a corrupted session identity.
