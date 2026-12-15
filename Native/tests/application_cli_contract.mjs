@@ -4,13 +4,22 @@ import {createServer} from 'node:http';
 import {spawn,spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
-import {rm} from 'node:fs/promises';
+import {readFile,rm} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
-const [program,modules,stdlib]=process.argv.slice(2);
+const [program,modules,stdlib,assets,workspace,packages,ajv]=process.argv.slice(2);
+const web=assets?['--web-port','0','--web-assets',assets,'--workspace',workspace,'--web-packages',packages,
+  '--web-module-dir',fileURLToPath(new URL('../../views/browser/',import.meta.url))]:[];
+let validate;
+if(ajv){
+  const Ajv=createRequire(import.meta.url)(ajv);
+  validate=new Ajv({strict:false}).compile(JSON.parse(await readFile(new URL('../../doc/watch-v1.schema.json',import.meta.url),'utf8')));
+}
 const db=resolve('cli-'+randomBytes(12).toString('hex')+'.sqlite');
 const token=randomBytes(32).toString('hex');
 const env={...process.env,XMIND_AUTH_TOKEN:token,XMIND_CREDENTIAL_KEY_FILE:db+'.key'};
-const server=spawn(program,['serve','--db',db,'--modules',modules,'--stdlib',stdlib,'--port','0'],{env,stdio:['ignore','pipe','pipe']});
+const server=spawn(program,['serve','--db',db,'--modules',modules,'--stdlib',stdlib,'--port','0',...web],{env,stdio:['ignore','pipe','pipe']});
 const closed=once(server,'close');
 let output='',errors='';
 server.stderr.on('data',chunk=>errors+=chunk);
@@ -19,7 +28,8 @@ try{
     const timeout=setTimeout(()=>reject(Error('Backend did not start')),12000);
     server.stdout.on('data',chunk=>{
       output+=chunk;
-      const match=output.match(/listening on http:\/\/127\.0\.0\.1:(\d+)/);
+      const match=output.match(/Server listening on http:\/\/127\.0\.0\.1:(\d+)/);
+      if(assets&&!output.includes('Browser listening on'))return;
       if(match){clearTimeout(timeout);accept(match[1]);}
     });
     closed.then(()=>{clearTimeout(timeout);reject(Error('Backend stopped '+errors));},reject);
@@ -34,11 +44,21 @@ try{
     assert.ok(!child.stdout.includes('\x1b'));
     return JSON.parse(child.stdout);
   }
+  if(assets){
+    const ui=output.match(/Browser listening on (http:\/\/127\.0\.0\.1:\d+\/ui\/)/)[1];
+    const response=await fetch(ui,{signal:AbortSignal.timeout(5000)});
+    assert.equal(response.status,200);await response.arrayBuffer();
+    assert.equal((await fetch('http://127.0.0.1:'+port+'/v1/health',{signal:AbortSignal.timeout(5000)})).status,401);
+  }
   const caps=invoke(['capabilities','--json']);
   assert.equal(caps.schema_version,1);
   assert.equal(caps.backend_api,'v1');
   assert.equal(caps.status,'ok');
   assert.equal(caps.features.agent_execution,false);
+  assert.deepEqual(caps.jsonl_commands,['watch']);
+  for(const bad of ['-1','1.2','9007199254740992',''])invoke(['watch','selected','--after',bad,'--jsonl'],2);
+  invoke(['watch','no-such-run','--after','0','--jsonl'],1);
+  invoke(['watch','no-such-run','--after','0','--jsonl'],3,randomBytes(32).toString('hex'));
   assert.deepEqual(caps.json_commands,['capabilities','sessions','status','cancel']);
   assert.deepEqual(invoke(['sessions','--json']),[]);
   invoke(['capabilities'],2);
@@ -91,3 +111,87 @@ for(const mode of ['pending','cancelled','finished','already','lost','unconfirme
  }finally{await new Promise(resolve=>peer.close(resolve));}
 }
 console.log('CLI cancellation status, lost acknowledgement, denial and ownership passed');
+
+// A parent application deliberately owns only pipes. A controlled peer lets
+// us schedule a disconnect or a transition between status and event reads.
+const row=(seq,kind,payload={})=>({seq,kind,run_id:'selected',payload});
+const watchArgs=after=>['watch','selected','--after',String(after),'--jsonl'];
+const saved=[
+ row(4,'run.queued'),row(8,'run.running'),row(10,'budget.model_call.started',{attempt_id:'attempt'}),
+ row(11,'model.reasoning',{text:token}),row(12,'model.text',{pending:true,text:token}),
+ row(13,'tool.started',{operation_id:'op',name:'read_file',arguments:{path:token}}),
+ row(14,'model.usage',{prompt_tokens:23,completion_tokens:4,prompt_tokens_details:{cached_tokens:18,secret:token}}),
+ row(16,'conversation.assistant',{content:'雪\nsecond line',provider_context:{secret:token},elapsed_ms:150}),
+ row(19,'run.completed',{raw:token})
+];
+let mode='disconnect',seen=[];
+const observer=createServer((req,res)=>{
+ assert.equal(req.method,'GET');
+ assert.equal(req.headers.authorization,'Bearer '+token);
+ const url=new URL(req.url,'http://localhost');
+ assert.equal(url.pathname,'/v1/runs/selected/event-page');
+ const after=Number(url.searchParams.get('after'));
+ seen.push(after);
+ if(mode==='disconnect'&&after){res.destroy();return;}
+ if(mode==='expired'){res.writeHead(409);res.end('{}');return;}
+ const page={schema_version:1,run_id:'selected',session_id:'session',after,after_terminal:after===19,state:'completed',events:saved.filter(e=>e.seq>after)};
+ if(mode==='disconnect'){page.state='running';page.events=saved.slice(0,4);}
+ if(mode==='race'&&seen.length===1)page.state='running';
+ if(mode==='owner')page.session_id='';
+ if(mode==='foreign')page.events=[{...row(30,'model.text',{text:token}),run_id:'different'}];
+ if(mode==='backwards')page.events=[row(after,'model.text',{text:token})];
+ if(mode==='missing')page.events=[];
+ if(mode==='cancelled'||mode==='failed'){page.state=mode;page.events=[row(21,'run.'+mode)];}
+ if(mode==='malformed'){res.end('invalid '+token);return;}
+ if(mode==='slow'){
+  const n=after+1;
+  page.events=Array.from({length:Math.min(32,66-n)},(_,i)=>n+i===65?row(65,'run.completed'):row(n+i,'model.text',{text:'a'.repeat(8192)}));
+  page.after_terminal=false;
+ }
+ res.end(JSON.stringify(page));
+});
+await new Promise(resolve=>observer.listen(0,'127.0.0.1',resolve));
+async function observe(scenario,after,exit){
+ mode=scenario;seen=[];
+ const child=spawn(program,['--port',String(observer.address().port),...watchArgs(after)],{
+  env:{...env,XMIND_CLI_OUTPUT:'human'},stdio:['ignore','pipe','pipe']});
+ let out='',err='';
+ if(scenario==='slow'){child.stdout.pause();setTimeout(()=>child.stdout.resume(),180);}
+ child.stdout.setEncoding('utf8');child.stdout.on('data',chunk=>out+=chunk);
+ child.stderr.on('data',chunk=>err+=chunk);
+ const [code]=await once(child,'close');
+ assert.equal(code,exit,scenario+' '+err);
+ assert.ok(!(out+err).includes(token));
+ if(!exit)assert.equal(err,'');
+ if(out)assert.ok(out.endsWith('\n')&&!out.includes('\x1b'));
+ const records=out?out.trimEnd().split('\n').map(line=>JSON.parse(line)):[];
+ for(const r of records){
+  if(validate)assert.ok(validate(r),JSON.stringify(validate.errors));
+  assert.equal(r.schema_version,1);assert.equal(r.run_id,'selected');assert.equal(r.request_id,'selected');
+  assert.equal(r.session_id,'session');assert.ok(Number.isSafeInteger(r.observed_ms)&&r.observed_ms>0);
+  assert.ok(Number.isSafeInteger(r.seq)&&r.seq>after);after=r.seq;
+ }
+ return {records,err};
+}
+try{
+ const partial=await observe('disconnect',0,5);
+ assert.deepEqual(partial.records.map(r=>r.seq),[4,8,10,11]);
+ assert.equal(partial.records.at(-1).kind,'progress');
+ assert.match(partial.err,/after 11/);
+ const resumed=await observe('resume',11,0);
+ assert.deepEqual(seen,[11]);assert.deepEqual(resumed.records.map(r=>r.seq),[12,13,14,16,19]);
+ assert.deepEqual(resumed.records[0].payload,{pending:true});
+ assert.equal(resumed.records[1].payload.operation_id,'op');
+ assert.deepEqual(resumed.records[2].payload,{prompt_tokens:23,completion_tokens:4,prompt_tokens_details:{cached_tokens:18}});
+ assert.equal(resumed.records[3].payload.content,'雪\nsecond line');
+ assert.equal(resumed.records.at(-1).kind,'run.completed');
+ assert.deepEqual((await observe('terminal',19,0)).records,[]);
+ assert.match((await observe('expired',9,2)).err,/cursor_unavailable/);
+ for(const name of ['owner','foreign','backwards','missing','malformed'])assert.deepEqual((await observe(name,16,5)).records,[]);
+ const race=await observe('race',0,0);assert.deepEqual(seen,[0,16]);assert.deepEqual(race.records.map(r=>r.seq),saved.map(r=>r.seq));
+ assert.equal((await observe('cancelled',0,130)).records[0].kind,'run.cancelled');
+ assert.equal((await observe('failed',0,1)).records[0].kind,'run.failed');
+ assert.equal((await observe('slow',0,0)).records.length,65);assert.deepEqual(seen,[0,32,64]);
+}finally{await new Promise(resolve=>observer.close(resolve));}
+console.log('Read-only JSONL replay, disconnect, projection, terminal races and backpressure passed');
+if(validate)console.log('Validated emitted JSONL records against watch-v1.schema.json');

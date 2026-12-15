@@ -1,4 +1,5 @@
 #pragma once
+#include "agentflow/public_usage.hpp"
 #include "agentflow/connection_binding.hpp"
 #include "nlohmann/json.hpp"
 namespace agentflow::connection_values {
@@ -7,13 +8,6 @@ inline nlohmann::json inbox_item(const SessionInboxItem& value){nlohmann::json r
 inline nlohmann::json bound(const BoundConnectionInbox& value){auto items=nlohmann::json::array();for(const auto& item:value.items)items.push_back(inbox_item(item));return {{"binding",identity(value.binding)},{"session_id",value.session_id},{"items",std::move(items)}};}
 inline nlohmann::json bound(const BoundConnectionInboxItem& value){return {{"binding",identity(value.binding)},{"session_id",value.session_id},{"item",inbox_item(value.item)}};}
 inline nlohmann::json bound(const BoundConnectionInboxCancel& value){return {{"binding",identity(value.binding)},{"session_id",value.session_id},{"id",value.id},{"cancellation_requested",true}};}
-inline nlohmann::json public_usage(const nlohmann::json& value){
-    nlohmann::json result=nlohmann::json::object();if(!value.is_object())return result;
-    for(const auto* field:{"input_tokens","output_tokens","total_tokens","prompt_tokens","completion_tokens","cached_tokens","reasoning_tokens","cache_read_input_tokens","cache_creation_input_tokens","promptTokenCount","candidatesTokenCount","totalTokenCount","thoughtsTokenCount","cachedContentTokenCount"})if(value.contains(field)&&value[field].is_number_integer()&&value[field]>=0&&value[field]<=9007199254740991)result[field]=value[field];
-    for(const auto* field:{"input_tokens_details","output_tokens_details","prompt_tokens_details","completion_tokens_details"})if(value.contains(field)&&value[field].is_object()){
-        auto details=nlohmann::json::object();for(const auto* key:{"cached_tokens","reasoning_tokens","audio_tokens","accepted_prediction_tokens","rejected_prediction_tokens"})if(value[field].contains(key)&&value[field][key].is_number_integer()&&value[field][key]>=0&&value[field][key]<=9007199254740991)details[key]=value[field][key];if(!details.empty())result[field]=std::move(details);
-    }return result;
-}
 inline nlohmann::json context_record(const ContextControlSnapshot& value){
     nlohmann::json result={{"session_id",value.session_id},{"model_id",value.model_id},{"enabled",value.enabled},
         {"automatic",value.automatic},{"head_revision",value.head_revision},{"source_watermark",value.source_watermark},

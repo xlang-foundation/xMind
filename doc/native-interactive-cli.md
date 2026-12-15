@@ -501,14 +501,60 @@ xmind --port "$PORT" status "$RUN_ID" --json
 ```
 
 The capabilities response has schema_version 1, backend_api, backend_version,
-status, features and json_commands. Missing feature fields mean unreported.
+status, features, json_commands and jsonl_commands. Missing feature fields mean unreported.
 Only use a feature when explicitly enabled. The backend version comes from
 the info endpoint. Discovery uses two authenticated reads and starts no inference.
 An invalid discovery invocation exits 2 and an access rejection exits 3.
 The existing sessions and status commands retain their original response shapes.
 Treat any nonzero exit as a failed observation and keep stderr separate.
-The future exec and watch protocol in the [release spec](coding-agent-product-readiness.md)
-is a separate interface. Do not infer support from this discovery schema version.
+Check the command lists before invoking additional protocols. The discovery schema
+version alone does not imply support for the proposed exec protocol.
+
+### Follow a run from an application
+
+Use this command when jsonl_commands includes watch. The API port printed by
+xMind Server is distinct from the browser port. Use the same backend, owner
+credential and run ID when reconnecting.
+
+```sh
+xmind --port "$PORT" watch "$RUN_ID" --after 0 --jsonl
+```
+
+Read UTF-8 lines and stderr concurrently. Save the last sequence only after the
+application has processed the entire line. On reconnect replace zero with that
+sequence. Gaps are normal since other runs share the journal. The server checks
+cursor ownership and reads up to 32 new events per page. A slow pipe stalls
+only this observer. Closing it leaves backend work running. Use cancel to stop
+the work. An observer never approves a tool or resubmits a prompt.
+
+Each [JSONL record](watch-v1.schema.json) contains schema_version 1, run_id, session_id, request_id, seq,
+observed_ms, kind and payload. For an attached run, request_id is the run ID.
+observed_ms is the local Unix time of observation in milliseconds and changes
+on replay. Deduplicate by backend, run ID and sequence. The stream follows one
+run. Graph children require separate observation.
+
+| Kind | Payload |
+| --- | --- |
+| run.queued, run.running, run.paused, run.completed, run.failed, run.cancelled | state |
+| budget.model_call.started, budget.model_call.finished | attempt_id when supplied |
+| model.text, model.refusal | text or a pending marker. Treat streaming text as provisional. |
+| model.usage | Provider token counts and details. Missing counts are unknown. |
+| tool.started, tool.completed, tool.failed | Available name, activity_id and operation_id. Arguments and raw tool results are excluded. |
+| operation.* | Published state change with available operation_id and tool. Check the operation before acting. |
+| conversation.assistant | Committed content, elapsed_ms, first_token_ms and usage when supplied |
+| progress | Empty object for private or unrecognized events |
+
+Keep the assistant event alongside the terminal state. The terminal event alone
+does not certify files or tests. A cursor already on the terminal event produces
+no duplicate lines. Exit 0 indicates completion, 130 cancellation and 1 failed
+work or an unknown run. Check stderr and the terminal event to distinguish those
+outcomes. Exit 2 indicates invalid arguments or an unavailable cursor. Exit 3
+means access denied. Exit 5 indicates observation failure. If a cursor expires,
+inspect the saved run before intentionally replaying from zero.
+
+The older positional watch command retains its diagnostic output. Use the
+explicit JSONL flag for embedding. The extended terminal summary and graph
+aggregation in the [release spec](coding-agent-product-readiness.md) remain open.
 
 ### Cancel from an application
 

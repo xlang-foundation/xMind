@@ -5,7 +5,9 @@
 #include "agentflow/persistence_service.hpp"
 #include <array>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
+#include <thread>
 #if defined(__linux__)
 #include <sys/random.h>
 #endif
@@ -156,8 +158,26 @@ bool run_posix_web(HttpServer& server, PersistenceService& persistence, const Ru
             dispatch(request, response);
         }
     }, authorization, server.bound_running());
-    std::cout << "xMind Browser listening on " << origin << "/ui/" << std::endl;
-    web.serve(options.at("--web-assets"));
-    return true;
+    // Embedded browser requests use dispatch() directly. Independent CLI
+    // callers also need the authenticated loopback socket to accept requests.
+    std::exception_ptr api_error;
+    bool api_ok=false;
+    std::thread api([&]{
+        try{api_ok=server.listen();}
+        catch(...){api_error=std::current_exception();}
+        server.stop();
+    });
+    try{
+        std::cout << "xMind Browser listening on " << origin << "/ui/" << std::endl;
+        web.serve(options.at("--web-assets"));
+    }catch(...){
+        server.stop();
+        api.join();
+        throw;
+    }
+    server.stop();
+    api.join();
+    if(api_error)std::rethrow_exception(api_error);
+    return api_ok;
 }
 }

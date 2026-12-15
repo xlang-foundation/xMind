@@ -1,6 +1,7 @@
 #include "connection_binding_values.hpp"
 #include "connection_run_input.hpp"
 #include "agentflow/http_server.hpp"
+#include "agentflow/watch_protocol.hpp"
 #include "agentflow/session_inbox.hpp"
 #include <initializer_list>
 #include <functional>
@@ -602,6 +603,7 @@ struct HttpServer::Impl {
         server.Get("/v1/health",guarded([this,graphs](const Request&,Response& response) {
             const auto models=executor?executor->models():std::vector<std::string>{};
             auto health=Json{{"status",executor && !executor->healthy()?"degraded":"ok"},{"api_version","v1"},{"core","C++"},{"storage","xlang3-sqlite"},{"session_access_modes",executor!=nullptr},{"session_rename",true},{"session_fork",true},{"active_session_map",true},{"session_inbox_dispatch",executor!=nullptr},{ "skill_controls",executor&&executor->supports_session_skills()},{"agent_selection",executor&&executor->supports_agent_selection()},{"session_model_selection",executor&&executor->supports_session_models()},{"file_edit_proposals",executor&&executor->supports_file_edit_proposals()},{"backend_owner_control",owner_control!=nullptr},{"agent_execution",owner_admission_open() && executor && executor->available()},{"model",models.empty()?"":models.front()},{"provider_profile_admission",executor&&executor->supports_profile_admission()},{"graph_provider_profile_admission",graphs&&graphs->supports_graph_profile_admission()},{"graph_tree_human_input",graphs&&graphs->supports_graph_tree_human_input()},{"owned_child_observation",true},{"agent_delegation",executor&&executor->supports_delegation()},{"agent_planning",executor&&executor->supports_dynamic_planning()},{"context_controls",executor&&executor->supports_context()},{"mcp_elicitation",true}};
+            health["watch_jsonl"]=true;
             if(provider_profiles&&!health.at("provider_profile_admission").get<bool>())health["provider_profile_setup"]=true;
 #if defined(_WIN32)
             health["local_connection_admission"]=1;
@@ -1472,6 +1474,30 @@ struct HttpServer::Impl {
             reply(response,result);
         }));
         server.Get(R"(/v1/runs/([A-Za-z0-9_-]+)/events)",guarded([this](const Request& request,Response& response) {reply(response,encode_all(persistence.events(identifier(request.matches[1]),cursor(request)).get()));}));
+        server.Get(R"(/v1/runs/([A-Za-z0-9_-]+)/event-page)",guarded([this](const Request& request,Response& response){
+            const auto id=identifier(request.matches[1]);
+            const auto after=cursor(request);
+            if(request.params.size()!=1||!request.has_param("after")||after>watch_protocol::max_cursor)
+                throw std::invalid_argument("Expected one event cursor");
+            // Read state first. A transition racing this read can add events to
+            // this page but a terminal state always has its committed receipt.
+            const auto run=persistence.run(id).get();
+            const auto rows=persistence.event_batch(id,after?after-1:0,watch_protocol::page_size+(after?1:0)).get();
+            if(after&&(rows.empty()||rows.front().sequence!=after)){
+                reply(response,{{"code","cursor_unavailable"}},409);return;
+            }
+            auto events=Json::array();
+            for(const auto& row:rows){
+                if(row.sequence==after)continue;
+                auto event=watch_protocol::project(row.kind,Json::parse(row.json));
+                event["seq"]=row.sequence;
+                event["run_id"]=row.run_id;
+                events.push_back(std::move(event));
+            }
+            reply(response,{{"schema_version",1},{"run_id",run.id},{"session_id",run.session_id},
+                {"state",to_string(run.state)},{"after",after},{"after_terminal",after&&watch_protocol::terminal(to_string(run.state))&&rows.front().kind=="run."+to_string(run.state)},
+                {"events",std::move(events)}});
+        }));
         server.Get(R"(/v1/runs/([A-Za-z0-9_-]+)/mcp-inputs)",guarded([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("MCP input listing does not accept query parameters");Json items=Json::array();for(const auto& pending:persistence.mcp_input_requests(identifier(request.matches[1])).get())items.push_back(encode(pending));reply(response,{{"requests",std::move(items)}});}));
         server.Post(R"(/v1/runs/([A-Za-z0-9_-]+)/mcp-inputs/([A-Za-z0-9_-]+))",guarded([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty()||request.body.size()>32768)throw std::invalid_argument("MCP input response exceeds limits");const auto input=body(request,{"response_json"});const auto raw=string_field(input,"response_json",16384);const auto run=identifier(request.matches[1]),id=identifier(request.matches[2]);const auto pending=persistence.mcp_input_request(id).get();if(pending.run_id!=run)throw NotFound("MCP input request does not belong to this run");validate_mcp_input_response(pending,raw);const auto answered=persistence.answer_mcp_input_request(run,id,raw,"local-owner").get();reply(response,encode(answered));}));
         server.Get(R"(/v1/runs/([A-Za-z0-9_-]+)/events/stream)",guarded([this](const Request& request,Response& response){event_stream(request,response,false,false);}));

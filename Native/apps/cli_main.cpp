@@ -1,3 +1,4 @@
+#include "agentflow/watch_protocol.hpp"
 #include "agentflow/console_transport.hpp"
 #include "agentflow/program_entries.hpp"
 #include "agentflow/terminal_key_input.hpp"
@@ -594,6 +595,71 @@ std::string queued_input_id(){
     static constexpr char digits[]="0123456789abcdef";std::random_device random;std::string result="inbox_";result.reserve(38);
     for(int i=0;i<16;++i){const auto byte=static_cast<unsigned char>(random());result.push_back(digits[byte>>4]);result.push_back(digits[byte&15]);}
     return result;
+}
+// Application observers issue only authenticated reads. stdout backpressure
+// blocks this observer, never the executing agent or another subscriber.
+int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& headers,
+                const std::string& run,std::int64_t cursor){
+    namespace protocol=agentflow::watch_protocol;
+    using Json=nlohmann::json;
+    std::string session;
+    const auto fail=[&](int code,const char* reason){
+        std::cerr<<reason<<" (run "<<run<<", after "<<cursor<<")\n";
+        return code;
+    };
+    try{
+        for(;;){
+            const auto response=client.Get("/v1/runs/"+run+"/event-page?after="+std::to_string(cursor),headers);
+            if(!response)return fail(5,"watch_transport_unavailable");
+            if(response->status==401||response->status==403)return fail(3,"watch_access_denied");
+            if(response->status==409)return fail(2,"cursor_unavailable");
+            if(response->status==404)return fail(1,"run_or_watch_unavailable");
+            if(response->status!=200)return fail(5,"watch_read_failed");
+            const Json page=Json::parse(response->body);
+            const auto owner=page.at("session_id").get<std::string>();
+            const auto state=page.at("state").get<std::string>();
+            const auto& events=page.at("events");
+            const bool finished=protocol::terminal(state);
+            if(page.at("schema_version")!=1||page.at("run_id")!=run||page.at("after")!=cursor||
+               !protocol::identity(owner)||(!session.empty()&&session!=owner)||
+               (!finished&&state!="queued"&&state!="running"&&state!="paused")||
+               !events.is_array()||events.size()>protocol::page_size||!page.at("after_terminal").is_boolean())
+                return fail(5,"invalid_watch_page");
+            session=owner;
+            if(page.at("after_terminal")==true){
+                if(!finished||!cursor)return fail(5,"invalid_terminal_cursor");
+                return state=="completed"?0:state=="cancelled"?130:1;
+            }
+            bool raced=false;
+            for(const auto& event:events){
+                const auto& seq=event.at("seq");
+                if(event.at("run_id")!=run||!seq.is_number_integer()||seq<=cursor||seq>protocol::max_cursor)
+                    return fail(5,"invalid_watch_event");
+                const auto kind=event.at("kind").get<std::string>();
+                const bool terminal=kind.starts_with("run.")&&protocol::terminal(kind.substr(4));
+                if(terminal&&!finished){raced=true;break;}
+                if(terminal&&kind!="run."+state)return fail(5,"inconsistent_terminal_state");
+                auto record=protocol::project(kind,event.at("payload"));
+                record["schema_version"]=1;
+                record["request_id"]=run;
+                record["session_id"]=session;
+                record["run_id"]=run;
+                record["seq"]=seq;
+                record["observed_ms"]=std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count();
+                std::cout<<record.dump()<<'\n'<<std::flush;
+                if(!std::cout)return fail(5,"watch_output_closed");
+                cursor=seq.get<std::int64_t>();
+                if(terminal)return state=="completed"?0:state=="cancelled"?130:1;
+            }
+            if(events.size()==protocol::page_size&&!raced)continue;
+            if(finished)return fail(5,"missing_terminal_event");
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        }
+    }catch(const std::exception&){
+        // Parsing errors may include snippets of a private backend response.
+        return fail(5,"invalid_watch_response");
+    }
 }
 constexpr int run_detached=3;
 int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& headers,const std::string& run,std::int64_t cursor,bool graph=false,bool interactive=false,ChatInput* input=nullptr) {
@@ -1619,6 +1685,17 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         auto terminal_dimension=[](const std::string& value){const auto parsed=event_cursor(value);if(parsed<1||parsed>500)throw std::invalid_argument("Terminal dimension is outside its supported range");return parsed;};
         using Json=nlohmann::json;std::string path,chat_model,mcp_id,terminal_session,terminal_title="xMind CLI",connection_id,connection_name,connection_origin,transfer_file,deleted_session_id;Json body;bool post=false,watch=false,graph_watch=false,chat=false,terminal_attach_command=false,terminal_force_console=false,saved_provider_key=false,profile_operation=false,mcp_operation=false,a2a_operation=false,vcs_status=false,vcs_info=false,vcs_branches=false,vcs_base=false,vcs_diff=false,connection_operation=false,connection_save=false,connection_remove=false,session_export=false,session_delete=false;std::int64_t watch_cursor=0,connection_expected_revision=0;
         const bool discovery=command=="capabilities";
+        const bool stream_json=command=="watch" && (argc>5||(argc>=4&&std::string_view(argv[argc-1])=="--jsonl"));
+        if(stream_json){
+            if(argc!=7||std::string_view(argv[4])!="--after"||std::string_view(argv[6])!="--jsonl"||
+               !agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'||
+               std::string_view(argv[5]).find_first_not_of("0123456789")!=std::string_view::npos){
+                std::cerr<<"Usage: watch RUN --after SEQ --jsonl\n";return 2;
+            }
+            try{watch_cursor=event_cursor(argv[5]);}
+            catch(const std::invalid_argument&){std::cerr<<"Invalid event cursor\n";return 2;}
+            if(watch_cursor>agentflow::watch_protocol::max_cursor){std::cerr<<"Invalid event cursor\n";return 2;}
+        }
         const bool json_flag=argc>=4 && std::string_view(argv[argc-1])=="--json";
         if(command=="cancel" && json_flag && (argc!=5 || std::string_view(argv[3]).starts_with("-"))){
             std::cerr<<"Usage: cancel RUN --json\n";return 2;
@@ -1788,6 +1865,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             if(!files.empty())body["files"]=std::move(files);
         }
         else if(command=="cancel" && (argc==4 || (argc==5 && json_flag))) {path="/v1/runs/"+id(argv[3])+"/cancel";body=Json::object();post=true;}
+        else if(stream_json)path=id(argv[3]);
         else if(command=="watch" && (argc==4 || argc==5)) {path=id(argv[3]);watch=true;watch_cursor=event_cursor(argc==5?argv[4]:"0");}
         else if(command=="graph-watch" && (argc==4 || argc==5)) {path=id(argv[3]);watch=true;graph_watch=true;watch_cursor=event_cursor(argc==5?argv[4]:"0");}
         else if(command=="events" && (argc==4 || argc==5)) {
@@ -1802,6 +1880,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         agentflow::ConsoleTransport client(port,selected);
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
+        if(stream_json)return watch_jsonl(client,headers,path,watch_cursor);
         if(command=="cancel" && json_flag){
             // Pin all reads and the single mutation to the caller's literal ID.
             // HTTP 202 only acknowledges dispatch. A status read is authoritative.
@@ -1875,6 +1954,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 if(health.contains(key)&&health.at(key).is_boolean())features[key]=health.at(key);
             const Json result={{"schema_version",1},{"backend_api","v1"},{"backend_version",info.at("version")},
                 {"status",health.at("status")},{"features",features},
+                {"jsonl_commands",health.value("watch_jsonl",false)?Json::array({"watch"}):Json::array()},
                 {"json_commands",Json::array({"capabilities","sessions","status","cancel"})}};
             std::cout<<result.dump()<<'\n'<<std::flush;
             if(!std::cout)throw std::runtime_error("Cannot write capability report");

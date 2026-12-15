@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Application watch on macOS — 2026-12-15
+
+[CLI replay and listener checks](evidence/20261215-cli-watch.md) cover an Edge turn followed by a separate parent application. Reconnecting after the first event returned 49 further events and one terminal result. The shared browser and API listener was tested with authorized and unauthorized clients.
+
 ## Lost queue responses and request totals on macOS — 2026-12-15
 
 [Queue recovery evidence](evidence/20261215-queue-receipts.md) covers controlled dropped responses, the handoff to an idle session, two live CantorServe source questions in Edge and all four request usage records. The accessible Send name was also checked after a reload and cancellation.

@@ -82,7 +82,7 @@ Ship one `xmind` executable on PATH for macOS, Linux and Windows. Support both i
 
 ### Calling from another application
 
-On macOS, the [application CLI test](../Native/tests/application_cli_contract.mjs) launches the executable with pipes and checks four JSON commands against an authenticated local backend. The caller supplies the backend port and passes its local token through the child environment. Check `capabilities --json` before enabling a command. The current commands cover discovery, session listing, status and cancellation. Continue to use the authenticated backend for prompt submission until the executable advertises the required submission protocol.
+On macOS, the [application CLI test](../Native/tests/application_cli_contract.mjs) launches the executable with pipes and checks four JSON commands against an authenticated local backend. The caller supplies the backend port and passes its local token through the child environment. Check `capabilities --json` before enabling a command. The JSON commands cover discovery, session listing, status and cancellation. If jsonl_commands includes watch, [follow one existing run](native-interactive-cli.md#follow-a-run-from-an-application) and resume from its last acknowledged sequence. Continue to use the authenticated backend for prompt submission until the executable advertises the required submission protocol.
 
 A caller that queues a turn must retain the original submission ID and workspace identity across reconnects. Show held prompts with a reason and a cancellation action. A new workspace must never inherit a queued edit. If the first prompt is held, preserve the order of subsequent prompts until the user resolves it. Keep a cancelled prompt out of model history.
 
