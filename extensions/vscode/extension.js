@@ -50,7 +50,7 @@ async function activate(context) {
   let client;
   let historyPager;
   let health;
-  let sessionId;
+  let sessionId,loadingSession,selectionIntent;
   let runId;
   let sessionRuns=[];
   let promptFiles=[];
@@ -455,6 +455,7 @@ async function activate(context) {
     const activeProfile=profileController?.state?.profiles?.find(profile=>profile.id===profileController.state.active);if(activeProfile?.model)selectedModel=activeProfile.model;
     const retainedCatalogue=profileController?.models(selectedModel);
     if(health?.session_model_selection===true&&typeof client.sessionModel==='function')try{const state=await client.sessionModel(id);if(version!==generation||!panel)return;sessionModelState=state;if(state.selected&&activeProfile&&state.selected.provider_profile_id===activeProfile.id&&state.selected.provider_route_id===activeProfile.route_id)selectedModel=state.selected.model_id;else if(activeProfile?.model)selectedModel=activeProfile.model;profileController?.models(selectedModel);}catch(error){if(error.status!==404)throw error;}
+    loadingSession=undefined;
     sessionRuns=runs;
     presentRuns();
     // Native may have published a provider after its acknowledgement was
@@ -686,10 +687,20 @@ async function activate(context) {
         return;
       }
       if(panel===view&&['model','select-provider'].includes(message?.type))contextController?.invalidate();
+      const selecting=message?.type==='select'&&typeof message.id==='string'&&panel===view;
+      const intent=selecting?(selectionIntent={}):undefined;
       // Selection intent invalidates an in-flight approval immediately, before
       // its queued selection handler can run behind that network request.
       if (panel === view && ['select','select-run','new','refresh'].includes(message?.type)) {
         stop(); reviewed.clear();clearGraph();post({ type: 'operations', operations: [] });
+        if(selecting&&(message.id!==sessionId||loadingSession)){
+          loadingSession=message.id;
+          sessionRuns=[];runId=undefined;presentRuns();
+          post({type:'reset-run'});
+          post({type:'history',...historyPager.clear()});
+          post({type:'inbox',items:[]});
+          post({type:'status',text:'Loading conversation…'});
+        }
       }
       // Serialize view commands so overlapping selections/submissions cannot
       // overwrite the observed session or display one session's response in another.
@@ -707,6 +718,9 @@ async function activate(context) {
         if (!message || typeof message.type !== 'string') return;
         if(queuedAuthority!==connection.metadata.authority_id)
           throw new Error('The server restarted. Review the action and try again.');
+        if(selecting&&intent!==selectionIntent)return;
+        if(sendOwner&&loadingSession===sessionId&&loadingSession!==undefined)
+          throw new Error('Conversation not loaded. Refresh before sending.');
         if(sendOwner&&(sendOwner.generation!==generation||sendOwner.session!==sessionId||
            (message.expectedSession!==undefined&&message.expectedSession!==(sessionId??null))))
           throw new Error('Conversation changed before Send. Review your draft in the intended conversation.');

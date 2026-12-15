@@ -1011,3 +1011,23 @@ test('Check queue never admits a prompt when its receipt expires while idle or b
   assert.deepEqual(calls,['turn',undefined,id,id]);
  }finally{view.dispose();}
 });
+
+test('session switch retires stale controls immediately, skips superseded reads and fails closed',async()=>{
+ const posted=[],reads=[],client={runs:async id=>{reads.push(id);throw Error('run list unavailable');}};
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='old';view.runs=[{id:'busy',state:'running'}];view.runId='busy';
+ view.inbox=[{id:'old-item'}];view.historyPager.messages=[{role:'user',data:{content:'old'}}];
+ try{
+  const first=view.handle({type:'select',id:'middle'});
+  assert.equal(view.runId,undefined);assert.equal(view.busy(),false);
+  for(const [type,key] of [['runs','runs'],['history','history'],['inbox','items']])
+   assert.deepEqual(posted.findLast(m=>m.type===type)[key],[]);
+  assert.equal(posted.at(-1).text,'Loading conversation…');
+  await Promise.all([first,view.handle({type:'select',id:'new'})]);
+  assert.deepEqual(reads,['new']);
+  assert.match(posted.at(-1).text,/run list unavailable/);
+  await view.handle({type:'send',expectedSession:'new',prompt:'Run tests',ticket:'switch'});
+  assert.equal(posted.find(m=>m.ticket==='switch').accepted,false);
+  assert.match(posted.at(-1).text,/not loaded/);
+ }finally{view.dispose();}
+});

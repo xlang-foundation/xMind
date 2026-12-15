@@ -53,3 +53,15 @@ Trial 311 refreshed the integrated Mac service while idle. The browser scripts m
 | Second make | Exit 0 · 8742 ms · Ran | run command · make · completed · Exit 0 |
 
 Repeating the CLI and SQLite comparison yielded the same 391 records and 390 resumed records, with journal maximum unchanged at 38789 during observation. The Edge check used existing history. Timeout and conflict display were tested with fixtures. No new live VS Code or cross-platform run was performed here.
+
+## Same-title session switch in external Edge
+
+Trial 313 ran the full browser and editor suite with 922 passes and zero skips. The digest stayed at `f71b2f9c6d5abb2bf4a2e57bb8b68e934bdaabedac710867e92687060638d105`. The initial isolated delete review test had left workspace controls disabled. Enabling the fixture's controls allowed review without posting a deletion. Trial 314 deployed the labels. Edge displayed the two existing “Edit intervals.mk” sessions with different prefixes and retained the original titles. Selecting 9560b6ff briefly showed its name above the earlier session's run 069c3066 before loading its own failed turn. This was a visible isolation defect.
+
+Trial 315 exercised selection intent, including a rejected run list, a superseded selection, clearing old controls and retaining a failed submission. All 680 focused tests passed without skips. The source and dependency digest stayed at `05edcca54f13b574c462f1a7634dd1a4bbfed3f2012a45beaf017b6256cd326d`. Reproduce with the local UI assets and this command.
+
+```sh
+node --test extensions/vscode/tests/{workspace-backend,editor-selection,client,renderer,extension-host}.test.js views/browser/tests/{layout,controller,classic-script}.test.cjs
+```
+
+Trial 316 deployed the controller to the same idle local backend, verified the served scripts and restored Cinema. In Edge, switching from f84b8594 to 9560b6ff immediately showed “Loading conversation…” with no selected run or finished tools. The new session then showed its own failed run c75f5a66 with two tools. Switching back to f84b8594 selected its latest completed run e8f7fe48. Choosing 069c3066 restored five tools with make exit 2 and exit 0. Both sessions were preserved. This verifies a real switch on macOS using existing results. The editor transition was exercised in the host harness.

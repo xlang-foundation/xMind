@@ -164,6 +164,7 @@ class BrowserController {
         if(savedProfile&&savedProfile.id!==active?.id){await this.profileController.select(savedProfile.id);if(!this.current(version))return;await this.refreshCapabilities();if(!this.current(version))return;active=this.profileController.state.profiles.find(profile=>profile.id===this.profileController.state.active);}
       }
       if(state.selected&&active&&state.selected.provider_profile_id===active.id&&state.selected.provider_route_id===active.route_id)this.model=state.selected.model_id;else if(active?.model)this.model=active.model;this.showSelectedModel();}catch(error){if(error.status!==404)throw error;}}
+    this.loadingSession=undefined;
     this.runs=runs;const selected=runs.find(run=>run.id===preferred)||runs.at(-1);this.runId=selected?.id;this.cursor=0;this.present();this.remember();if(sessions)this.publishSessions(sessions);else await this.refreshSessions();const permissions=await permissionRead;if(!this.current(version))return;if(Object.hasOwn(permissions,'error'))throw permissions.error;this.schedulePermissionRefresh(version);onReady?.();
     // A selection acknowledgement or discovery can be retired by the immediate
     // conversation intent guard after Native has already changed profiles.
@@ -420,6 +421,18 @@ class BrowserController {
     if(current())await this.poll();
   }
   handle(message){
+    // The picker already shows the new conversation. Retire the old
+    // transcript and controls before waiting behind an outstanding read.
+    const selecting=message?.type==='select'&&typeof message.id==='string';
+    const intent=selecting?(this.selectionIntent={}):undefined;
+    if(selecting&&(message.id!==this.session||this.loadingSession)){
+      this.loadingSession=message.id;
+      this.runs=[];this.runId=undefined;this.inbox=[];
+      this.post({type:'reset-run'});this.present();
+      this.post({type:'history',...this.historyPager.clear()});
+      this.post({type:'inbox',items:[]});
+      this.post({type:'status',text:'Loading conversation…'});
+    }
     const sendOwner=message?.type==='send'?{session:this.session,generation:this.generation}:undefined;
     // Stop is pinned to the rendered run. Do not wait behind a long read
     // or resolve the target again after the next selection.
@@ -431,6 +444,9 @@ class BrowserController {
         this.post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{}),...(queueCancelled?{queueCancelled:true}:{}),...(checkQueue?{checkQueue}:{})});ticket=undefined;
       };
       try{
+        if(selecting&&intent!==this.selectionIntent)return;
+        if(sendOwner&&this.loadingSession===this.session&&this.loadingSession!==undefined)
+          throw new Error('Conversation not loaded. Refresh before sending.');
         if(sendOwner&&(sendOwner.generation!==this.generation||sendOwner.session!==this.session||
            (message.expectedSession!==undefined&&message.expectedSession!==(this.session??null))))
           throw new Error('Conversation changed before Send. Review your draft in the intended conversation.');

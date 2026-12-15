@@ -1502,3 +1502,18 @@ test('Check queue fails closed in an idle editor after receipt removal',async()=
   assert.ok(view.posted.some(m=>m.type==='error'&&/original queue receipt/.test(m.text)));
  }finally{view.close();}
 });
+
+test('editor clears the previous run, queue and history before a delayed session switch',async()=>{
+ const h=harness({sessions:[{id:'other',title:'Other'},{id:'saved',title:'Saved'}]});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+  const start=view.posted.length;
+  view.receive({type:'select',id:'other'});
+  const pending=view.posted.slice(start);
+  for(const [type,key] of [['runs','runs'],['history','history'],['inbox','items']])
+   assert.equal(pending.findLast(m=>m.type===type)[key].length,0);
+  assert.equal(pending.at(-1).text,'Loading conversation…');
+  await until(()=>h.requests.includes('/v1/sessions/other/runs'));
+ }finally{view.close();}
+});
