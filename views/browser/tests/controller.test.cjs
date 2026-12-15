@@ -1031,3 +1031,23 @@ test('session switch retires stale controls immediately, skips superseded reads 
   assert.match(posted.at(-1).text,/not loaded/);
  }finally{view.dispose();}
 });
+
+test('a Send pressed during selection cannot execute after the read completes',async()=>{
+ const posted=[],reads=[];
+ let release;const blocked=new Promise(resolve=>{release=resolve;});
+ const view=new BrowserController({
+  runs:async()=>{reads.push('runs');return blocked;},sessions:async()=>[{id:'fresh',title:'Fresh'}],
+  sessionInbox:async()=>({items:[]}),run:async()=>reads.push('run')
+ },m=>posted.push(m));
+ view.session='previous';view.health={agent_execution:true};view.readContext=async()=>{};
+ try{
+  const switching=view.handle({type:'select',id:'fresh',selectionTicket:'next'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(reads,['runs']);assert.equal(view.session,'fresh');
+  const premature=view.handle({type:'send',ticket:'tooSoon',expectedSession:'fresh',prompt:'Build'});
+  release([]);await Promise.all([switching,premature]);
+  assert.deepEqual(posted.find(m=>m.type==='selection-result'),{type:'selection-result',id:'fresh',selectionTicket:'next',ready:true});
+  assert.equal(posted.find(m=>m.ticket==='tooSoon').accepted,false);
+  assert.deepEqual(reads,['runs']);assert.ok(!posted.some(m=>m.type==='user'));
+ }finally{release([]);view.dispose();}
+});

@@ -65,3 +65,13 @@ node --test extensions/vscode/tests/{workspace-backend,editor-selection,client,r
 ```
 
 Trial 316 deployed the controller to the same idle local backend, verified the served scripts and restored Cinema. In Edge, switching from f84b8594 to 9560b6ff immediately showed “Loading conversation…” with no selected run or finished tools. The new session then showed its own failed run c75f5a66 with two tools. Switching back to f84b8594 selected its latest completed run e8f7fe48. Choosing 069c3066 restored five tools with make exit 2 and exit 0. Both sessions were preserved. This verifies a real switch on macOS using existing results. The editor transition was exercised in the host harness.
+
+## Preventing delayed Send during a switch
+
+Trial 316 still left Send available while loading the next session. A Send queued behind a delayed read could be evaluated after that read finished. Both controllers now remember whether loading was in progress when the intent arrived. The shared composer disables submission until the matching selection reply. Retry load only requests the session again.
+
+Trial 317 ran the [full browser and editor suite](20261215-mac-asgi-fixture.md) on the integrated Mac checkout. All 927 tests passed with zero skips. The source and dependency inventory stayed at `fdfcc342d82a6d9b60b8cec0a543632523251958363eada2db657ee7265668dc`. The renderer test covers Enter, stale replies and a failed selection followed by a successful retry. The browser controller and editor host tests hold a read open, submit during the wait, then release it and verify rejection without dispatch.
+
+Trial 318 refreshed the idle runtime and verified the served browser and chat scripts as well as the restored Cinema preview. In external Edge, start with an empty composer in f84b8594. Type “Explain the boundary checks in intervals.mk.” without sending, switch to 9560b6ff and switch back. The first switch showed an empty composer and a disabled Loading… button before the failed c75f5a66 run appeared. On return, the original text was restored exactly. Loading… remained disabled even after the target run picker had updated, then changed to enabled Send. Clear the temporary text and inspect completed run 069c3066 again. The two make attempts remained visible.
+
+Before and after these UI actions the journal maximum was 38837, with 558 runs and 39 inbox records. The live test exercised successful switching. Rejected sends during the wait, retry and stale replies were checked in automation.

@@ -1517,3 +1517,26 @@ test('editor clears the previous run, queue and history before a delayed session
   await until(()=>h.requests.includes('/v1/sessions/other/runs'));
  }finally{view.close();}
 });
+
+test('editor selection ticket completes once and rejects a Send made during loading',async()=>{
+ const h=harness({sessions:[{id:'other',title:'Other'},{id:'saved',title:'Saved'}]});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+  view.receive({type:'select',id:'other',selectionTicket:'switch'});
+  await until(()=>view.posted.some(m=>m.selectionTicket==='switch'));
+  assert.equal(view.posted.find(m=>m.selectionTicket==='switch').ready,true);
+  let release;h.pauseHistory(new Promise(resolve=>{release=resolve;}));
+  const reads=()=>h.requests.filter(path=>path.includes('/saved/messages')).length;
+  const before=reads();
+  view.receive({type:'select',id:'saved',selectionTicket:'return'});
+  await until(()=>reads()>before);
+  view.receive({type:'send',expectedSession:'saved',prompt:'Build',ticket:'early'});
+  release([]);
+  await until(()=>view.posted.some(m=>m.ticket==='early'));
+  const replies=view.posted.filter(m=>m.selectionTicket==='return');
+  assert.equal(replies.length,1);assert.equal(replies[0].ready,true);
+  assert.equal(view.posted.find(m=>m.ticket==='early').accepted,false);
+  assert.ok(!h.requests.includes('/v1/runs'));
+ }finally{view.close();}
+});

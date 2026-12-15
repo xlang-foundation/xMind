@@ -2084,3 +2084,27 @@ test('duplicate editor titles use visible IDs and preserve selection and origina
   assert.equal(picker.selectedOptions[0].dataset.sessionTitle,title);
  }finally{r.dom.window.close();}
 });
+
+test('conversation loading blocks Enter, ignores stale replies and retries selection without sending the draft',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document,picker=doc.getElementById('sessions'),prompt=doc.getElementById('prompt');
+ const button=()=>doc.getElementById('send');
+ const choose=id=>{picker.value=id;picker.dispatchEvent(new win.Event('change'));return r.posted.at(-1);};
+ const reply=(request,ready)=>r.send({type:'selection-result',id:request.id,selectionTicket:request.selectionTicket,ready});
+ try{
+  r.send({type:'sessions',sessions:['one','two'].map(id=>({id,title:id})),selected:'one'});
+  r.send({type:'capabilities',execution:true,models:[{id:'model'}],model:'model'});
+  const old=choose('two');choose('one');const selected=choose('two');
+  assert.equal(selected.type,'select');assert.ok(selected.selectionTicket);
+  prompt.value='Build and test';prompt.dispatchEvent(new win.Event('input'));
+  r.send({type:'runs',runs:[],busy:false});reply(old,true);
+  assert.equal(button().textContent,'Loading…');assert.ok(button().disabled);
+  prompt.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  reply(selected,false);assert.equal(button().textContent,'Retry load');
+  button().click();const retry=r.posted.at(-1);
+  assert.equal(retry.type,'select');assert.equal(retry.id,'two');assert.notEqual(retry.selectionTicket,selected.selectionTicket);
+  reply(selected,true);assert.ok(button().disabled);
+  reply(retry,true);assert.equal(button().textContent,'Send ↑');
+  assert.equal(prompt.value,'Build and test');assert.equal(r.posted.filter(m=>m.type==='send').length,0);
+  button().click();assert.equal(r.posted.at(-1).expectedSession,'two');
+ }finally{win.close();}
+});

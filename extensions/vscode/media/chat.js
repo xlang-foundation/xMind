@@ -1042,7 +1042,23 @@ function reviewShortcut(input){
 function revealSection(section){
   for(let parent=section;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
 }
-let pendingSend,checkReceipt,draftRevision=0;
+let pendingSend,checkReceipt,pendingSelection,draftRevision=0;
+function loadConversation(id){
+  const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
+  pendingSelection={id,ticket,failed:false};
+  refreshSendControl();
+  try{api.postMessage({type:'select',id,selectionTicket:ticket});}
+  catch{selectionResult({id,selectionTicket:ticket,ready:false});}
+}
+function selectionResult(message){
+  if(!pendingSelection||message.selectionTicket!==pendingSelection.ticket||message.id!==pendingSelection.id)return;
+  if(message.ready===true)pendingSelection=undefined;
+  else{
+    pendingSelection.failed=true;
+    byId('status').textContent='Conversation unavailable. Retry loading it. Your draft is kept.';
+  }
+  refreshSendControl();
+}
 function receiptToCheck(){
   return checkReceipt?.text===byId('prompt').value?checkReceipt:undefined;
 }
@@ -1155,6 +1171,9 @@ const refreshSendControl=()=>{
   const review=reviewShortcut(byId('prompt').value);
   if(review)return show('Open →','Open '+review+' without a model request',false);
   if(target)return show('Open →','Open '+target.textContent+' without a model request',false);
+  if(pendingSelection)return pendingSelection.failed
+    ?show('Retry load','Reload the conversation without sending your draft',false)
+    :show('Loading…','Waiting for conversation history and permissions',true);
   if(pendingSend?.checkQueue)return show('Checking…','Looking up the original queued prompt',true);
   if(pendingSend?.checkRun)return show('Checking…','Looking up the original run',true);
   if(pendingSend)return show('Sending…','Waiting for xMind to accept this prompt',true);
@@ -1239,6 +1258,10 @@ function send(){
   if(target){
     commandMenu.close();target.click();prompt.value='';resizePrompt();refreshSendControl();prompt.focus();return;
   }
+  if(pendingSelection){
+    if(pendingSelection.failed&&pendingSelection.id===renderedSession)loadConversation(renderedSession);
+    return;
+  }
   if(pendingSend||!prompt.value.trim())return;
   const {checkRun,checkQueue}=receiptToCheck()??{};
   if(checkRun||checkQueue||(activeRun||sessionBusy?!!byId('sessions').value:canExecute())){
@@ -1265,7 +1288,7 @@ if(archiveImport&&archiveFile){archiveImport.onclick=()=>archiveFile.click();arc
 byId('terminal').onclick=()=>api.postMessage({type:'open-terminal'});
 byId('git').onclick=()=>api.postMessage({type:'git-menu'});
 byId('delete-session').onclick=()=>{const selected=byId('sessions').selectedOptions[0];if(!deleteCapability||deletePending||!selected?.dataset.sessionId||selected.dataset.sessionActive==='true'||sessionBusy||activeRun)return;deletePending=true;refreshDeleteControls();api.postMessage({type:'delete-session',id:selected.value});};
-byId('sessions').onchange=()=>{switchDraft(byId('sessions').value,renderedWorkspace);refreshRename();forkPending=false;refreshForkControls();refreshDeleteControls();api.postMessage({type:'select',id:byId('sessions').value});};byId('send').onclick=send;
+byId('sessions').onchange=()=>{switchDraft(byId('sessions').value,renderedWorkspace);refreshRename();forkPending=false;refreshForkControls();refreshDeleteControls();loadConversation(byId('sessions').value);};byId('send').onclick=send;
 byId('inbox-status').addEventListener('click',event=>{const button=event.target.closest?.('button.inbox-cancel');if(!button||!button.dataset.inboxId)return;button.disabled=true;api.postMessage({type:'cancel-inbox',id:button.dataset.inboxId});});
 byId('runs').onchange=()=>api.postMessage({type:'select-run',id:byId('runs').value});
 byId('model').onchange=()=>api.postMessage({type:'model',id:byId('model').value});
@@ -1605,7 +1628,9 @@ window.addEventListener('message',event=>{
   if(m.type==='workspace-clear'||m.type==='reset-run'){refreshActiveTurn();selectRecoveryRun();}
   if(m.type==='event')observeRecovery(m.event);
   if(['workspace-clear','user','queued-input','draft','graphs','history'].includes(m.type))commandMenu.close();
-  if(m.type==='workspace-clear'){drafts.clear();checkReceipt=undefined;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
+  if(m.type==='selection-result'){selectionResult(m);return;}
+  if(m.type==='submission-disconnected'&&pendingSelection)pendingSelection.failed=true;
+  if(m.type==='workspace-clear'){pendingSelection=undefined;drafts.clear();checkReceipt=undefined;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
   else if(m.type==='workspace-clear'){stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;attachmentRevision=m.revision;showPromptFiles();}}
@@ -1632,7 +1657,9 @@ window.addEventListener('message',event=>{
     accessState=value;accessPending=false;refreshAccess();
   }
   else if(m.type==='access-error'){accessPending=false;refreshAccess();byId('status').textContent=m.text||'Could not change permissions.';}
-  else if(m.type==='sessions'){switchDraft(m.selected,m.workspace_id);const priorSession=byId('sessions').selectedOptions[0]?.dataset.sessionId;byId('sessions').replaceChildren();if(!m.sessions.length)byId('sessions').append(node('option','No sessions yet'));
+  else if(m.type==='sessions'){
+    if(pendingSelection&&m.selected!==pendingSelection.id)pendingSelection=undefined;
+    switchDraft(m.selected,m.workspace_id);const priorSession=byId('sessions').selectedOptions[0]?.dataset.sessionId;byId('sessions').replaceChildren();if(!m.sessions.length)byId('sessions').append(node('option','No sessions yet'));
     const titles=new Map(),prefixes=new Map();
     if(byId('editor-metrics'))for(const session of m.sessions){
       const prefix=session.id.slice(0,8);

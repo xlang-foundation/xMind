@@ -693,7 +693,7 @@ async function activate(context) {
       // its queued selection handler can run behind that network request.
       if (panel === view && ['select','select-run','new','refresh'].includes(message?.type)) {
         stop(); reviewed.clear();clearGraph();post({ type: 'operations', operations: [] });
-        if(selecting&&(message.id!==sessionId||loadingSession)){
+        if(selecting&&(message.id!==sessionId||loadingSession||message.selectionTicket)){
           loadingSession=message.id;
           sessionRuns=[];runId=undefined;presentRuns();
           post({type:'reset-run'});
@@ -704,7 +704,7 @@ async function activate(context) {
       }
       // Serialize view commands so overlapping selections/submissions cannot
       // overwrite the observed session or display one session's response in another.
-      const sendOwner=message?.type==='send'?{session:sessionId,generation}:undefined;
+      const sendOwner=message?.type==='send'?{session:sessionId,generation,loading:loadingSession!==undefined}:undefined;
       const queuedAuthority=connection.metadata.authority_id;
       messages = messages.then(async () => {
         let ticket=message?.type==='send'?message.ticket:undefined;
@@ -719,7 +719,7 @@ async function activate(context) {
         if(queuedAuthority!==connection.metadata.authority_id)
           throw new Error('The server restarted. Review the action and try again.');
         if(selecting&&intent!==selectionIntent)return;
-        if(sendOwner&&loadingSession===sessionId&&loadingSession!==undefined)
+        if(sendOwner&&(sendOwner.loading||loadingSession!==undefined))
           throw new Error('Conversation not loaded. Refresh before sending.');
         if(sendOwner&&(sendOwner.generation!==generation||sendOwner.session!==sessionId||
            (message.expectedSession!==undefined&&message.expectedSession!==(sessionId??null))))
@@ -918,6 +918,8 @@ async function activate(context) {
           await refresh();
         } else if (message.type === 'select' && typeof message.id === 'string') {
           await selectSession(message.id);
+          if(panel===view&&intent===selectionIntent&&typeof message.selectionTicket==='string')
+            post({type:'selection-result',id:message.id,selectionTicket:message.selectionTicket,ready:sessionId===message.id&&loadingSession===undefined});
         } else if(message.type==='delete-session'){
           const version=generation,target=client,deletedId=sessionId;
           try{
@@ -932,7 +934,7 @@ async function activate(context) {
             const remaining=await target.sessions();if(panel!==view||client!==target||version!==generation)return;
             if(remaining.length){await selectSession(remaining.at(-1).id);if(panel!==view||client!==target)return;await refresh();}
             else{
-              stop();sessionId=undefined;runId=undefined;sessionRuns=[];sessionModelState=undefined;historyPager.clear();reviewed.clear();sessionPermissionRequests.clear();sessionPermissionsLoaded=false;clearGraph();contextController?.invalidate();presentRuns();
+              stop();sessionId=undefined;loadingSession=selectionIntent=undefined;runId=undefined;sessionRuns=[];sessionModelState=undefined;historyPager.clear();reviewed.clear();sessionPermissionRequests.clear();sessionPermissionsLoaded=false;clearGraph();contextController?.invalidate();presentRuns();
               await context.workspaceState.update(stateKey,{...connectionState()});post({type:'history',...historyPager.snapshot()});post({type:'inbox',items:[]});post({type:'operations',operations:[]});await refresh();if(panel!==view||client!==target)return;post({type:'status',text:'Ready · conversation removed'});
             }
             post({type:'session-delete-result',id:deletedId,success:true});
@@ -1166,6 +1168,8 @@ async function activate(context) {
           await poll();
         }
       } catch (error) {
+        if(selecting&&panel===view&&intent===selectionIntent&&typeof message.selectionTicket==='string')
+          post({type:'selection-result',id:message.id,selectionTicket:message.selectionTicket,ready:false});
         if(error.code==='unconfirmed_run')acknowledge(false,error.admissionId);
         if(error.code==='unconfirmed_queue')acknowledge(false,undefined,false,error.admissionId);
         if(error.code==='queue_cancelled')acknowledge(false,undefined,true);
@@ -1259,7 +1263,7 @@ async function activate(context) {
     languageServerEditor.disconnect();
     contextReadyView=undefined;pendingEditorContexts=[];
     workspaceBackend.invalidate();stop();mcpController?.dispose();mcpController=undefined;contextController?.dispose();contextController=undefined;profileController?.dispose();profileController=undefined;
-    providerSelection=undefined;reviewed.clear();clearGraph();sessionId=undefined;runId=undefined;sessionRuns=[];promptFiles=[];promptWorkspaceRevision=0;client=undefined;
+    providerSelection=undefined;reviewed.clear();clearGraph();sessionId=undefined;loadingSession=selectionIntent=undefined;runId=undefined;sessionRuns=[];promptFiles=[];promptWorkspaceRevision=0;client=undefined;
     modelCatalogue={models:[],default_model:''};selectedModel=undefined;graphCatalogue=[];selectedGraph=undefined;
     clearTimeout(sessionRefreshTimer);sessionRefreshTimer=undefined;sessionCatalogueSignature=undefined;receiveSubscription?.dispose();receiveSubscription=undefined;disposeSubscription?.dispose();disposeSubscription=undefined;
     post({type:'workspace-clear'});post({type:'history',history:[]});post({type:'sessions',sessions:[]});post({type:'runs',runs:[],busy:false});post({type:'graphs',graphs:[]});post({type:'operations',operations:[]});post({type:'capabilities',execution:false,models:[]});post({type:'status',text:'Connecting the opened workspace…'});panel=undefined;

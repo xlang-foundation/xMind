@@ -164,8 +164,7 @@ class BrowserController {
         if(savedProfile&&savedProfile.id!==active?.id){await this.profileController.select(savedProfile.id);if(!this.current(version))return;await this.refreshCapabilities();if(!this.current(version))return;active=this.profileController.state.profiles.find(profile=>profile.id===this.profileController.state.active);}
       }
       if(state.selected&&active&&state.selected.provider_profile_id===active.id&&state.selected.provider_route_id===active.route_id)this.model=state.selected.model_id;else if(active?.model)this.model=active.model;this.showSelectedModel();}catch(error){if(error.status!==404)throw error;}}
-    this.loadingSession=undefined;
-    this.runs=runs;const selected=runs.find(run=>run.id===preferred)||runs.at(-1);this.runId=selected?.id;this.cursor=0;this.present();this.remember();if(sessions)this.publishSessions(sessions);else await this.refreshSessions();const permissions=await permissionRead;if(!this.current(version))return;if(Object.hasOwn(permissions,'error'))throw permissions.error;this.schedulePermissionRefresh(version);onReady?.();
+    this.runs=runs;const selected=runs.find(run=>run.id===preferred)||runs.at(-1);this.runId=selected?.id;this.cursor=0;this.present();this.remember();if(sessions)this.publishSessions(sessions);else await this.refreshSessions();const permissions=await permissionRead;if(!this.current(version))return;if(Object.hasOwn(permissions,'error'))throw permissions.error;this.schedulePermissionRefresh(version);this.loadingSession=undefined;onReady?.();
     // A selection acknowledgement or discovery can be retired by the immediate
     // conversation intent guard after Native has already changed profiles.
     // Recover with the freshly observed saved profile; never replay the CAS or
@@ -425,7 +424,7 @@ class BrowserController {
     // transcript and controls before waiting behind an outstanding read.
     const selecting=message?.type==='select'&&typeof message.id==='string';
     const intent=selecting?(this.selectionIntent={}):undefined;
-    if(selecting&&(message.id!==this.session||this.loadingSession)){
+    if(selecting&&(message.id!==this.session||this.loadingSession||message.selectionTicket)){
       this.loadingSession=message.id;
       this.runs=[];this.runId=undefined;this.inbox=[];
       this.post({type:'reset-run'});this.present();
@@ -433,7 +432,7 @@ class BrowserController {
       this.post({type:'inbox',items:[]});
       this.post({type:'status',text:'Loading conversation…'});
     }
-    const sendOwner=message?.type==='send'?{session:this.session,generation:this.generation}:undefined;
+    const sendOwner=message?.type==='send'?{session:this.session,generation:this.generation,loading:this.loadingSession!==undefined}:undefined;
     // Stop is pinned to the rendered run. Do not wait behind a long read
     // or resolve the target again after the next selection.
     if(message?.type==='cancel')return this.cancelSelected(message.run_id);
@@ -445,13 +444,17 @@ class BrowserController {
       };
       try{
         if(selecting&&intent!==this.selectionIntent)return;
-        if(sendOwner&&this.loadingSession===this.session&&this.loadingSession!==undefined)
+        if(sendOwner&&(sendOwner.loading||this.loadingSession!==undefined))
           throw new Error('Conversation not loaded. Refresh before sending.');
         if(sendOwner&&(sendOwner.generation!==this.generation||sendOwner.session!==this.session||
            (message.expectedSession!==undefined&&message.expectedSession!==(this.session??null))))
           throw new Error('Conversation changed before Send. Review your draft in the intended conversation.');
         await this.command(message,acknowledge);
+        if(selecting&&intent===this.selectionIntent&&typeof message.selectionTicket==='string')
+          this.post({type:'selection-result',id:message.id,selectionTicket:message.selectionTicket,ready:this.session===message.id&&this.loadingSession===undefined});
       }catch(error){
+        if(selecting&&intent===this.selectionIntent&&typeof message.selectionTicket==='string')
+          this.post({type:'selection-result',id:message.id,selectionTicket:message.selectionTicket,ready:false});
         if(error.code==='unconfirmed_run')acknowledge(false,error.admissionId);
         if(error.code==='unconfirmed_queue')acknowledge(false,undefined,false,error.admissionId);
         if(error.code==='queue_cancelled')acknowledge(false,undefined,true);
@@ -555,7 +558,7 @@ class BrowserController {
         const remaining=await target.sessions();if(!this.current(version)||this.client!==target)return;
         if(remaining.length){await this.select(remaining.at(-1).id);if(this.disposed||this.client!==target)return;}
         else{
-          this.stop();this.session=undefined;this.runId=undefined;this.runs=[];this.inbox=[];this.sessionModel=undefined;this.historyPager.clear();this.children.clear();this.graphPaths.clear();this.graph=undefined;this.operations.clear();this.runOperations.clear();this.sessionPermissionRequests.clear();this.sessionPermissionsLoaded=false;
+          this.stop();this.session=undefined;this.loadingSession=this.selectionIntent=undefined;this.runId=undefined;this.runs=[];this.inbox=[];this.sessionModel=undefined;this.historyPager.clear();this.children.clear();this.graphPaths.clear();this.graph=undefined;this.operations.clear();this.runOperations.clear();this.sessionPermissionRequests.clear();this.sessionPermissionsLoaded=false;
           this.present();this.remember();this.post({type:'history',...this.historyPager.snapshot()});this.post({type:'inbox',items:[]});this.post({type:'operations',operations:[]});this.post({type:'graph-clear'});await this.refreshSessions();if(this.disposed||this.client!==target)return;this.post({type:'status',text:'Ready · conversation removed'});
         }
         this.post({type:'session-delete-result',id:session,success:true});
@@ -715,6 +718,9 @@ else {
     if(message.type==='workspace-session-list'){void readWorkspaceSessions(message.workspace_id);return;}
     if(message.type==='workspace-session-select'){void openWorkspaceSession(message.workspace_id,message.id);return;}
     if(message.type==='ready'&&!controller){post({type:'status',text:'Restoring saved provider settings from the local xMind backend…'});connect();return;}if(message.type==='select'&&message.id!==controller?.session)void closeBrowserTerminal('Conversation changed · terminal closed');if(message.type==='prompt-files-change'){if(Array.isArray(message.files)&&message.files.length<=32&&message.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){stagedWorkspaceFiles=message.files.map(file=>({...file}));for(const button of workspaceFiles?.querySelectorAll('.workspace-file-attach')||[])button.setAttribute('aria-pressed',String(stagedWorkspaceFiles.some(item=>item.folder_id===button.dataset.folderId&&item.path===button.dataset.workspacePath)));}return;}if(message.type==='attach-files'){browserFileInput.value='';browserFileInput.click();return;}if(!controller&&message.type==='cancel'){post({type:'cancel-error',run_id:message.run_id});return;}
+    if(!controller&&message.type==='select'){
+      post({type:'selection-result',id:message.id,selectionTicket:message.selectionTicket,ready:false});return;
+    }
     if(!controller&&message.type==='send'){
       post({type:'submission-result',ticket:message.ticket,accepted:false});
       post({type:'error',text:'Connect to the local runtime before sending. Your draft is kept.'});return;
