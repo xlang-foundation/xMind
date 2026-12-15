@@ -1545,3 +1545,28 @@ test('Stop is immediate, bound to the selected run, and cannot be retargeted by 
   assert.equal(doc.getElementById('status').textContent,'cancelled');
  }finally{r.dom.window.close();}
 });
+
+test('a turn started by another client is reachable from the composer without disturbing history',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const sessions=selected=>r.send({type:'sessions',selected,sessions:[{id:'a',title:'One'},{id:'b',title:'Two'}]});
+  sessions('a');
+  const runs=(selected,state='running')=>r.send({type:'runs',selected,busy:state!=='completed',
+   runs:[{id:'old',state:'completed'},{id:'external',state}]});
+  const prompt=doc.getElementById('prompt');prompt.value='Unsent follow-up';
+  runs('old');
+  const jump=doc.getElementById('show-active-turn');
+  assert.ok(jump&&!jump.hidden);
+  assert.equal(doc.getElementById('runs').value,'old');
+  const count=r.posted.length;
+  jump.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(r.posted.slice(count))),[{type:'select-run',id:'external'}]);
+  assert.equal(prompt.value,'Unsent follow-up');
+  runs('external');assert.equal(jump.hidden,true);
+  runs('old','paused');assert.equal(jump.hidden,false);
+  runs('old','completed');assert.equal(jump.hidden,true);
+  runs('old','queued');assert.equal(jump.hidden,false);
+  sessions('b');assert.equal(jump.hidden,true);
+  const before=r.posted.length;jump.click();assert.equal(r.posted.length,before);
+ }finally{r.dom.window.close();}
+});

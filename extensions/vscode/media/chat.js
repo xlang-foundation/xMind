@@ -754,6 +754,14 @@ const submissionNotice=node('div');
 submissionNotice.id='submission-notice';submissionNotice.hidden=true;
 submissionNotice.setAttribute('role','alert');
 byId('prompt-files').after(submissionNotice);
+const showActiveTurn=node('button','Show active turn →');
+showActiveTurn.id='show-active-turn';showActiveTurn.type='button';
+showActiveTurn.hidden=true;
+submissionNotice.after(showActiveTurn);
+function refreshActiveTurn(target){
+  showActiveTurn.hidden=!target;
+  showActiveTurn.onclick=target?()=>api.postMessage({type:'select-run',id:target.id}):null;
+}
 // Drafts live only in this view. Neither the prompt nor its attachments enter
 // browser storage. A late acknowledgement belongs to its original draft.
 const drafts=new Map();
@@ -766,6 +774,7 @@ function switchDraft(session,workspace){
   const next=JSON.stringify([workspace??null,session??null]);
   const prompt=byId('prompt');
   if(next===draftKey)return;
+  refreshActiveTurn();
   // First admission creates a session for the current unassigned draft.
   if(draftKey!==undefined&&(renderedWorkspace!==workspace||renderedSession!=null)){
     if(prompt.value||promptFiles.length)drafts.set(draftKey,{text:prompt.value,files:promptFiles.slice(),
@@ -1157,6 +1166,7 @@ window.addEventListener('message',event=>{
   const m=event.data;if(!m||typeof m.type!=='string')return;
   const scroll=byId('scroll'),follow=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80,priorHeight=scroll.scrollHeight,priorTop=scroll.scrollTop;
   if(m.type==='command-options'){commandMenu.receive(m);return;}
+  if(m.type==='workspace-clear'||m.type==='reset-run')refreshActiveTurn();
   if(['workspace-clear','user','queued-input','draft','graphs','history'].includes(m.type))commandMenu.close();
   if(m.type==='workspace-clear'){drafts.clear();draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
@@ -1247,6 +1257,9 @@ window.addEventListener('message',event=>{
       picker.replaceChildren(options);picker.snapshot=signature;
     }else if(picker.value!==m.selected)picker.value=m.selected??'';
     const selected=m.runs.find(run=>run.id===m.selected);
+    // Keep an inspected result selected when another client starts a turn.
+    const active=run=>['queued','running','paused'].includes(run?.state);
+    refreshActiveTurn(m.busy&&!active(selected)?m.runs.find(active):undefined);
     if(!selected)picker.selectedIndex=-1;
     if(!selected){resetTurn();activeRun=false;progress();stopPending();byId('cancel').hidden=true;}
     renderRunContext(selected);
