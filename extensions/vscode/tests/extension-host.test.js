@@ -1183,3 +1183,22 @@ test('selecting an active external run binds the clock before its first replayed
       'Reset the old run before binding the live selection so the renderer keeps replayed timestamps');
   }finally{view.close();}
 });
+
+test('Queue targets the busy conversation while an older completed run is selected',async()=>{
+ const old={id:'old',session_id:'saved',state:'completed',parent_id:'',graph_root:false};
+ const active={...old,id:'app_'+'7'.repeat(64),state:'running'};
+ const options={health:{agent_execution:true,active_session_map:true,session_inbox_dispatch:true},runs:[old],inboxItems:[]};
+ const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+  options.runs=[old,active];options.activeSessions={saved:{type:'running'}};
+  await h.scheduledTasks.findLast(task=>task.delay===5000).callback();
+  const latest=()=>view.posted.findLast(m=>m.type==='runs');
+  assert.equal(latest().selected,'old');assert.equal(latest().busy,true);
+  view.receive({type:'send',prompt:'Inspect the filter',ticket:'queue-one'});
+  await until(()=>view.posted.some(m=>m.type==='queued-input'));
+  assert.equal(options.inboxItems.length,1);
+  assert.equal(options.inboxItems[0].session_id,'saved');
+  assert.equal(latest().selected,'old');assert.ok(!h.requests.includes('/v1/runs'));
+ }finally{view.close();}
+});

@@ -1386,3 +1386,23 @@ test('an accepted editor prompt binds the turn clock before initial status polli
   assert.doesNotMatch(doc.getElementById('turn-clock').textContent,/Request/);
  }finally{win.close();}
 });
+
+test('polling preserves focused cancellation and run menu entries across unchanged snapshots',()=>{
+ const r=renderer(),doc=r.dom.window.document,picker=doc.getElementById('runs');
+ try{
+  const runs={type:'runs',runs:[{id:'old',state:'completed'},{id:'now',state:'running'}],selected:'now',busy:true};
+  const first={id:'one',state:'queued',content:'One'},second={id:'two',state:'queued',content:'Two'};
+  const inbox=items=>r.send({type:'inbox',items});
+  r.send(runs);inbox([first,second]);
+  const option=picker.options[1],cancel=doc.querySelectorAll('.inbox-cancel')[1];
+  cancel.focus();r.send(structuredClone(runs));inbox([first,second]);
+  assert.equal(doc.activeElement,cancel);assert.equal(picker.options[1],option);
+  inbox([{...first,state:'claimed'},second]);
+  assert.equal(doc.activeElement,cancel);assert.equal(doc.querySelector('.inbox-cancel'),cancel);
+  inbox([{...second,hold_reason:'workspace_changed'}]);
+  assert.match(doc.querySelector('.inbox-hold').textContent,/Workspace changed/);
+  cancel.click();assert.equal(r.posted.at(-1).id,'two');
+  inbox([]);assert.equal(doc.querySelector('.inbox-cancel'),null);
+  r.send({...runs,selected:'old'});assert.equal(picker.value,'old');
+ }finally{r.dom.window.close();}
+});

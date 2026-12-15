@@ -846,8 +846,10 @@ async function activate(context) {
           const files=promptFiles;if(files.length>32)throw new Error('A prompt can include up to 32 workspace files.');
           if(sessionId&&busySession()){
             if(message.prompt.startsWith('/'))throw new Error('Workspace commands cannot be queued yet. Wait for the active run to finish, then send the command.');
+            // Native dispatch targets the session regardless of inspection. Older
+            // backends rely on the editor observing the active run to dispatch.
             const selected=sessionRuns.find(run=>run.id===runId);
-            if(selected&&!['queued','running','paused'].includes(selected.state))throw new Error('Select the active run before queuing another prompt.');
+            if(health?.session_inbox_dispatch!==true&&selected&&!['queued','running','paused'].includes(selected.state))throw new Error('Select the active run before queuing another prompt.');
             await queuePrompt(message.prompt,files,promptWorkspaceRevision||undefined);if(files.length){promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});}return;
           }
           const graph=selectedGraph?graphCatalogue.find(g=>g.id===selectedGraph&&g.executable):undefined;

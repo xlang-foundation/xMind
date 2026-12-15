@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Editor queue and timers on macOS — 2026-12-15
+
+[Live Edge and VS Code checks](evidence/20261215-editor-queue.md) cover a queued follow-up, cancellation from both clients, direct Send and delayed timer attachment. The working tree passed 603 focused tests.
+
 ## Three-client handoff on macOS — 2026-12-15
 
 [CLI, VS Code and Edge](evidence/20261215-three-client.md) agreed on two answers and usage across four provider requests. The follow-up required Enter after a missed Queue click. Two editor timing fixes passed 600 focused tests.

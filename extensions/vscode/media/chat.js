@@ -985,15 +985,58 @@ window.addEventListener('message',event=>{
   else if(m.type==='session-delete-result'){deletePending=false;refreshDeleteControls();byId('status').textContent=m.success?'Conversation removed.':m.cancelled?'Conversation removal cancelled.':'Conversation removal failed · '+m.text;}
   else if(m.type==='rename-result'){if(renameSnapshot?.id===m.id){byId('rename-save').disabled=false;byId('rename-status').textContent=m.text||'';if(m.success)renameDialog.close();}}
   else if(m.type==='fork-result'){forkPending=false;refreshForkControls();if(!m.success)byId('status').textContent=m.text||'Fork was not created.';else byId('status').textContent='Fork created. The new conversation is selected.';}
-  else if(m.type==='inbox'){const label=byId('inbox-status'),items=Array.isArray(m.items)?m.items:[],queued=items.filter(item=>item?.state==='queued');label.hidden=!queued.length;label.replaceChildren();if(queued.length){label.append(node('div',`${queued.length} queued prompt${queued.length===1?'':'s'}`,'inbox-summary'));for(const item of queued){const count=Array.isArray(item.files)?item.files.length:0,suffix=count?` · ${count} file${count===1?'':'s'}`:'',row=node('div',undefined,'inbox-row'),text=node('span',String(item.content||'').slice(0,180)+(item.content?.length>180?'…':'')+suffix,'inbox-text'),cancel=node('button','Cancel','inbox-cancel');cancel.type='button';cancel.dataset.inboxId=item.id;cancel.setAttribute('aria-label','Cancel queued prompt');row.append(text,cancel);label.append(row);}}}
+  else if(m.type==='inbox'){
+    const label=byId('inbox-status'),items=Array.isArray(m.items)?m.items:[],queued=items.filter(item=>item?.state==='queued');
+    label.hidden=!queued.length;
+    // Preserve focus when snapshots repeat or an earlier prompt starts.
+    const ids=new Set(queued.map(item=>item.id)),rows=new Map();
+    for(const row of label.querySelectorAll('.inbox-row')){
+      if(ids.has(row.dataset.id))rows.set(row.dataset.id,row);
+      else row.remove();
+    }
+    if(!queued.length)label.replaceChildren();
+    else{
+      const summary=queued.length+' queued prompt'+(queued.length===1?'':'s');
+      if(!label.firstChild)label.append(node('div',summary,'inbox-summary'));
+      else if(label.firstChild.textContent!==summary)label.firstChild.textContent=summary;
+    }
+    for(const [index,item] of queued.entries()){
+      const count=Array.isArray(item.files)?item.files.length:0,suffix=count?' · '+count+' file'+(count===1?'':'s'):'';
+      const row=rows.get(item.id)??node('div',undefined,'inbox-row');
+      if(!rows.has(item.id)){
+        row.dataset.id=item.id;
+        const cancel=node('button','Cancel','inbox-cancel');
+        cancel.type='button';cancel.dataset.inboxId=item.id;
+        cancel.setAttribute('aria-label','Cancel queued prompt');
+        row.append(cancel);
+      }
+      const at=label.children[index+1];
+      if(at!==row)label.insertBefore(row,at??null);
+      const button=row.querySelector('button');
+      if(button.disabled)button.disabled=false;
+      const text=node('span',String(item.content||'').slice(0,180)+(item.content?.length>180?'…':'')+suffix,'inbox-text');
+      if(item.hold_reason){
+        const reason=item.hold_reason==='workspace_changed'?'Workspace changed. Return to the original workspace or cancel this prompt.':
+          item.hold_reason==='earlier_prompt'?'Waiting for an earlier held prompt.':'Cannot verify the original workspace. Cancel and resend after checking the project.';
+        text.append(node('strong','On hold · '+reason,'inbox-hold'));
+      }
+      const previous=row.querySelector('.inbox-text');
+      if(!previous)row.prepend(text);
+      else if(!previous.isEqualNode(text))previous.replaceWith(text);
+    }
+  }
   else if(m.type==='queued-input'){byId('prompt').value='';resizePrompt();byId('status').textContent='Prompt saved. It will run after the active turn finishes.';}
   else if(m.type==='queued-input-cancelled'){byId('status').textContent='Queued prompt cancelled.';}
   else if(m.type==='queued-started'){byId('status').textContent='Queued prompt started';}
   else if(m.type==='runs'){
     sessionBusy=m.busy;refreshArchiveControls();refreshForkControls();refreshDeleteControls();skillControls();agentControls();byId('run-picker').hidden=!m.runs.length;
-    const picker=byId('runs'),options=document.createDocumentFragment();
-    for(const run of m.runs){const option=node('option',run.state+' · '+run.id);option.value=run.id;option.selected=run.id===m.selected;options.append(option);}
-    picker.replaceChildren(options);
+    const picker=byId('runs');
+    const signature=JSON.stringify(m.runs.map(run=>[run.id,run.state]));
+    if(picker.snapshot!==signature){
+      const options=document.createDocumentFragment();
+      for(const run of m.runs){const option=node('option',run.state+' · '+run.id);option.value=run.id;option.selected=run.id===m.selected;options.append(option);}
+      picker.replaceChildren(options);picker.snapshot=signature;
+    }else if(picker.value!==m.selected)picker.value=m.selected??'';
     const selected=m.runs.find(run=>run.id===m.selected);
     if(!selected){picker.selectedIndex=-1;resetTurn();activeRun=false;progress();}
     renderRunContext(selected);
