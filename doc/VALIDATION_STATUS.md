@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Embedded CLI recovery on macOS — 2026-12-15
+
+The [v1 example caller](native-interactive-cli.md#node-application-example) passed the [native application contract](../Native/tests/application_cli_contract.mjs) in standalone and WebUI configurations. [Recovery evidence](evidence/20261215-embedded-caller.md) covers a dropped connection, a failed host transaction, an unconfirmed submission and an approval wait.
+
 ## Send recovery and run selection on macOS — 2026-12-15
 
 [Edge timing and recovery checks](evidence/20261215-port-recovery.md) cover 30 distinct completed local commands, a 514 ms acknowledgement p95 and a simulated lost reply across ports.

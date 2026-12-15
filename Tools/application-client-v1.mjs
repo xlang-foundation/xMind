@@ -1,0 +1,82 @@
+// Example embedding client for Node. Supply a compiled watch-v1.schema.json
+// validator and commit each record and its checkpoint in one transaction.
+import {spawn} from 'node:child_process';
+import {isAbsolute} from 'node:path';
+
+const id=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(value);
+const terminalCodes=new Map([['run.completed',0],['run.failed',1],['run.cancelled',130]]);
+
+async function invoke(program,port,token,args,input,consume){
+  const child=spawn(program,['--port',String(port),...args],{
+    shell:false,windowsHide:true,env:{...process.env,XMIND_AUTH_TOKEN:token}
+  });
+  const closed=new Promise(resolve=>child.once('close',resolve));
+  let failed=false;
+  child.once('error',()=>{failed=true;});
+  child.stdin.on('error',()=>{failed=true;});
+  child.stderr.resume(); // Never forward raw diagnostics to an application UI.
+  child.stdin.end(input);
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  let line='';
+  try{
+    for await(const chunk of child.stdout){
+      const parts=decoder.decode(chunk,{stream:true}).split('\n');
+      for(let i=0;i<parts.length;i++){
+        line+=parts[i];
+        if(line.length>8*1024*1024)throw Error('Oversized CLI record');
+        if(i===parts.length-1)break;
+        let record;
+        try{record=JSON.parse(line);}catch{throw Error('Invalid CLI record');}
+        await consume(record);
+        line='';
+      }
+    }
+    if(line||decoder.decode())throw Error('Truncated CLI record');
+    const code=await closed;
+    if(failed||!Number.isInteger(code)||code<0)throw Error('CLI transport failed');
+    return code;
+  }finally{
+    // This subprocess is our observer. Never cancel the backend run on detach.
+    if(child.exitCode===null&&child.signalCode===null)child.kill();
+    await closed;
+  }
+}
+
+export async function followTurn({program,port,token,validate,commit,workspace,input,checkpoint}){
+  if(!isAbsolute(program)||!Number.isInteger(port)||port<1||port>65535||
+     !token||typeof validate!=='function'||typeof commit!=='function')
+    throw Error('Invalid application connection');
+  const resume=checkpoint!==undefined;
+  if(resume?(!checkpoint||input!==undefined||!id(checkpoint.run_id)||!id(checkpoint.session_id)||
+      !id(checkpoint.request_id)||!Number.isSafeInteger(checkpoint.seq)||checkpoint.seq<0):
+      (!workspace||!isAbsolute(workspace)||!id(input?.request_id)||
+       (input.session_id!==undefined&&!id(input.session_id))))
+    throw Error('Supply one submission or one saved checkpoint');
+  const {request_id,session_id,run_id,seq=0}=resume?checkpoint:input;
+  const body=resume?undefined:JSON.stringify(input);
+  const call=(args,data,consume)=>invoke(program,port,token,args,data,consume);
+  let caps;
+  const discovery=await call(['capabilities','--json'],undefined,value=>{
+    if(caps!==undefined)throw Error('Duplicate CLI discovery');
+    caps=value;
+  });
+  if(discovery!==0||caps?.schema_version!==1||caps.backend_api!=='v1'||
+     !Array.isArray(caps.jsonl_commands)||!caps.jsonl_commands.includes('watch')||
+     (!resume&&!caps.jsonl_commands.includes('exec')))throw Error('Required CLI protocol unavailable');
+  const args=resume?['watch',run_id,'--after',String(seq),'--jsonl']:
+    ['exec','--workspace',workspace,'--stdin','--jsonl','--protocol','1'];
+  let cursor={request_id,session_id,run_id,seq},terminal;
+  const code=await call(args,body,async record=>{
+    if(terminal||validate(record)!==true||record.request_id!==request_id||
+       (cursor.run_id&&record.run_id!==cursor.run_id)||
+       (cursor.session_id&&record.session_id!==cursor.session_id)||record.seq<=cursor.seq)
+      throw Error('Unexpected CLI event identity, schema or ordering');
+    const next=Object.freeze({request_id,run_id:record.run_id,session_id:record.session_id,seq:record.seq});
+    const kind=record.kind;
+    await commit(record,next);
+    cursor=next;
+    if(terminalCodes.has(kind))terminal=kind;
+  });
+  if(terminal&&terminalCodes.get(terminal)!==code)throw Error('CLI result disagrees with terminal event');
+  return {code,terminal,checkpoint:cursor.run_id?cursor:undefined};
+}

@@ -8,7 +8,16 @@ import {readFile,rm} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
+import {followTurn} from '../../Tools/application-client-v1.mjs';
 const [program,modules,stdlib,assets,workspace,packages,ajv]=process.argv.slice(2);
+// CTest can run without npm. The explicit AJV lane additionally checks every
+// event against the published schema.
+function fixtureRecord(value){
+ return value?.schema_version===1&&Number.isSafeInteger(value.seq)&&value.seq>0&&
+   Number.isSafeInteger(value.observed_ms)&&value.observed_ms>0&&
+   typeof value.kind==='string'&&!!value.payload&&typeof value.payload==='object'&&
+   [value.request_id,value.run_id,value.session_id].every(v=>typeof v==='string'&&v.length>0);
+}
 const web=assets?['--web-port','0','--web-assets',assets,'--workspace',workspace,'--web-packages',packages,
   '--web-module-dir',fileURLToPath(new URL('../../views/browser/',import.meta.url))]:[];
 let validate;
@@ -132,6 +141,8 @@ const observer=createServer((req,res)=>{
  assert.equal(req.method,'GET');
  assert.equal(req.headers.authorization,'Bearer '+token);
  const url=new URL(req.url,'http://localhost');
+ if(url.pathname==='/v1/health')return res.end(JSON.stringify({api_version:'v1',status:'ok',watch_jsonl:true}));
+ if(url.pathname==='/v1/info')return res.end(JSON.stringify({version:'test'}));
  assert.equal(url.pathname,'/v1/runs/selected/event-page');
  const after=Number(url.searchParams.get('after'));
  seen.push(after);
@@ -178,6 +189,22 @@ async function observe(scenario,after,exit){
 }
 try{
  const partial=await observe('disconnect',0,5);
+ const events=[];
+ const follow=checkpoint=>followTurn({program:resolve(program),port:observer.address().port,token,
+   checkpoint,validate:validate??fixtureRecord,commit:async record=>events.push(record)});
+ const detached=await follow({request_id:'selected',run_id:'selected',session_id:'session',seq:0});
+ assert.equal(detached.code,5);assert.equal(detached.terminal,undefined);
+ assert.equal(detached.checkpoint.seq,11);
+ mode='resume';seen=[];
+ const finished=await follow(detached.checkpoint);
+ assert.equal(finished.code,0);assert.equal(finished.terminal,'run.completed');
+ assert.deepEqual(seen,[11]);assert.deepEqual(events.map(e=>e.seq),saved.map(e=>e.seq));
+ assert.equal(events.at(-2).payload.content,'雪\nsecond line');
+ assert.equal(events.find(e=>e.kind==='model.usage').payload.prompt_tokens_details.cached_tokens,18);
+ const empty=await follow(finished.checkpoint);
+ assert.equal(empty.code,0);assert.equal(empty.terminal,undefined);
+ assert.deepEqual(empty.checkpoint,finished.checkpoint);assert.equal(events.length,saved.length);
+ console.log('Versioned caller detached on transport loss, resumed Unicode and usage, and kept the terminal cursor');
  assert.deepEqual(partial.records.map(r=>r.seq),[4,8,10,11]);
  assert.equal(partial.records.at(-1).kind,'progress');
  assert.match(partial.err,/after 11/);
@@ -212,6 +239,8 @@ if(process.platform!=='win32'){
   calls.push(req.method+' '+req.url);
   assert.ok(req.headers.authorization==='Bearer '+token);
   const send=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
+  if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,exec_jsonl:scenario!=='readonly'});
+  if(req.url==='/v1/info')return send({version:'test'});
   if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,authority_id});
   if(req.url==='/v1/workspace/membership')return send({workspace_id,revision:1});
   if(req.url==='/v1/application-runs'){
@@ -224,6 +253,11 @@ if(process.platform!=='win32'){
    return send({schema_version:1,run_id,session_id,request_id:scenario==='mismatch'?'different':request_id,workspace_id,workspace_revision:1},202);
   }
   if(req.url==='/v1/operations/op')return send({run_id,id:'op',state:'awaiting_approval',arguments_json:token});
+  if(req.url==='/v1/runs/'+run_id+'/event-page?after=9'){
+   assert.equal(req.method,'GET');
+   return send({schema_version:1,run_id,session_id,request_id:scenario==='foreign'?'other':request_id,
+    after:9,after_terminal:false,state:'completed',events:[{run_id,seq:14,kind:'run.completed',payload:{}}]});
+  }
   assert.equal(req.method,'GET');assert.equal(req.url,'/v1/runs/'+run_id+'/event-page?after=0');
   const approval=scenario==='approval';
   send({schema_version:1,request_id:scenario==='foreign_stream'?'other':request_id,run_id,session_id,after:0,after_terminal:false,
@@ -269,6 +303,40 @@ if(process.platform!=='win32'){
   await submit('foreign_stream',5);
   await submit('approval',4);
   await submit('accepted',0);
+  {
+   const connection={program:resolve(program),port:backend.address().port,token,validate:validate??fixtureRecord};
+   const received=[];let checkpoint;
+   const commit=async(record,next)=>{
+    if(scenario==='interrupt'&&record.seq===14)throw Error('Application transaction interrupted');
+    received.push(record.seq);checkpoint=next;
+   };
+   const start=()=>followTurn({...connection,input,workspace:root,commit});
+   const resume=()=>followTurn({...connection,checkpoint,commit});
+   writes=0;scenario='readonly';
+   await assert.rejects(start(),/protocol unavailable/);assert.equal(writes,0);
+   scenario='interrupt';
+   await assert.rejects(start(),/transaction interrupted/);
+   assert.deepEqual(checkpoint,{run_id,session_id,request_id,seq:9});
+   assert.deepEqual(received,[9]);assert.equal(writes,1);
+   scenario='foreign';
+   await assert.rejects(resume(),/event identity/);
+   assert.deepEqual(received,[9]);
+   calls=[];scenario='readonly';
+   const result=await resume();
+   assert.equal(result.code,0);assert.equal(result.terminal,'run.completed');
+   assert.equal(result.checkpoint.seq,14);assert.deepEqual(received,[9,14]);
+   assert.deepEqual(calls,['GET /v1/health','GET /v1/info','GET /v1/runs/app_run/event-page?after=9']);
+   assert.equal(writes,1);
+   writes=0;scenario='lost';
+   const uncertain=await start();
+   assert.equal(uncertain.code,7);assert.equal(uncertain.checkpoint,undefined);
+   assert.equal(uncertain.terminal,undefined);assert.equal(writes,1);
+   writes=0;scenario='approval';
+   const pending=await start();
+   assert.equal(pending.code,4);assert.equal(pending.terminal,undefined);
+   assert.equal(pending.checkpoint.seq,12);assert.equal(writes,1);
+   console.log('Versioned caller preserved the last committed cursor and resumed without another admission');
+  }
  }finally{await new Promise(resolve=>backend.close(resolve));}
  console.log('Application exec input, scope, single dispatch, approval and receipt identity passed');
 }

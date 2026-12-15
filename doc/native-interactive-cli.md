@@ -546,6 +546,44 @@ indicates pending approval or input. Review pending operations through an author
 or the commands below and resume observation with watch. Exit 7 means admission could not be confirmed.
 Check the backend before retrying. The CLI makes one submission attempt.
 
+### Node application example
+
+The [v1 caller](../Tools/application-client-v1.mjs) uses an absolute executable
+path, a numeric loopback API port and the local backend token. It discovers
+commands before each invocation. Pass a synchronous validator compiled from
+[the published schema](watch-v1.schema.json). In this example the host provides
+`store` and saves the original envelope before the first submission.
+
+```js
+import {followTurn} from './Tools/application-client-v1.mjs';
+import {readFile} from 'node:fs/promises';
+import Ajv from 'ajv';
+
+const schema = JSON.parse(await readFile('doc/watch-v1.schema.json', 'utf8'));
+const options = {
+  program, port, token,
+  validate: new Ajv({strict: false}).compile(schema),
+  commit: (event, checkpoint) => store.saveBoth(event, checkpoint)
+};
+const result = await followTurn({...options, workspace, input});
+// On reconnect, load the last committed checkpoint for this backend and turn.
+// Call this separately when observation needs to resume.
+const resume = checkpoint => followTurn({...options, checkpoint});
+```
+
+Implement `saveBoth` as one transaction scoped to the authenticated backend,
+workspace and caller. Deduplicate by run and sequence. Return a promise that
+resolves only when durable. If it rejects, the client stops its own observer
+and propagates the error. Reload the previous checkpoint before reconnecting.
+Without a checkpoint, reconcile the original request ID on the same backend.
+
+The result contains the CLI exit code, the last checkpoint when available and
+the terminal event kind if observed. Exit 4 requires user input. Exit 5 may
+leave a resumable stream. Exit 7 requires reconciliation. A watch starting
+after a saved terminal event can exit 0 with no new terminal event. Use the
+stored result in that case. The example limits a line to 8 Mi UTF-16 code
+units and discards raw stderr to avoid forwarding sensitive diagnostics.
+
 ### Review and decide a pending operation
 
 Check for both `review` and `decide` in `json_commands`. Take the run ID and
