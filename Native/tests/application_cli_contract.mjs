@@ -258,6 +258,10 @@ async function checkHeadlessRestart(folder){
       assert.equal(items[0].hold_reason,undefined);
       if(attempt){
         assert.equal((await request('DELETE',undefined,'/'+prompt.id)).status,204);
+        const receipt=await (await request('GET',undefined,'/'+prompt.id)).json();
+        assert.deepEqual(receipt,{id:prompt.id,session_id:session.id,state:'cancelled',created_ms:items[0].created_ms,
+          workspace_id:metadata.workspace_id,workspace_revision:membership.revision});
+        assert.equal((await request('GET',undefined,'/'+prompt.id+'?extra=1')).status,400);
         assert.equal((await request('POST',prompt)).status,409,'a late retry must not revive cancelled input');
         assert.deepEqual((await (await request('GET')).json()).items,[]);
         assert.deepEqual(cli('runs',session.id),[]);

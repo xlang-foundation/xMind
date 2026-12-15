@@ -63,6 +63,10 @@ ContextManualStatus request_local_connection_context(RunExecutor& executor,const
     return request.provider?executor.request_context_profile(session,request.id,"local-owner",request.head,request.model,*request.provider):executor.request_context(session,request.id,"local-owner",request.head,request.model);
 }
 BoundConnectionInbox CapturedLocalConnection::inbox(const std::string& session)const{auto life=context_->enter();return {identity_,session,context_->inbox->list(session)};}
+BoundConnectionInboxItem CapturedLocalConnection::inbox_receipt(const std::string& session,const std::string& id)const{
+    auto life=context_->enter();
+    return {identity_,session,context_->store.session_inbox(session,id).get().at(0)};
+}
 BoundConnectionInboxItem CapturedLocalConnection::enqueue_inbox(const std::string& session,SessionInboxRequest request)const{auto life=context_->enter();auto profile=context_->profiles.admit_local(identity_.profile_revision);return {identity_,session,context_->inbox->enqueue(session,std::move(request))};}
 BoundConnectionInboxCancel CapturedLocalConnection::cancel_inbox(const std::string& session,const std::string& id)const{auto life=context_->enter();context_->inbox->cancel(session,id);return {identity_,session,id};}
 BoundConnectionContext CapturedLocalConnection::context(const std::string& session,const std::string& model)const{auto life=context_->enter();context_model(model);(void)context_->store.session(session).get();if(!context_->executor)throw RunUnavailable("Context controls are unavailable");return {identity_,context_->executor->context_status(session,model)};}

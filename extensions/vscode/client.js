@@ -114,6 +114,7 @@ class BackendClient {
   #connectionWorkspaceFilesSupported=false;
   #connectionModelSelectionSupported=false;
   #connectionInboxSupported=false;
+  #inboxReceipts=false;
   #connectionContextSupported=false;
   #connectionSkillsSupported=false;
   #connectionAgentsSupported=false;
@@ -212,6 +213,8 @@ class BackendClient {
     else if(this.#connectionSkillsSupported)throw new Error("The backend skill protocol changed. Reconnect before selecting skills.");
     if(health&&Object.hasOwn(health,"local_connection_agents")){if(health.local_connection_agents!==1||!this.#connectionAdmissionSupported)throw new Error("Unsupported captured agent protocol.");this.#connectionAgentsSupported=true;}
     else if(this.#connectionAgentsSupported)throw new Error("The backend agent protocol changed. Reconnect before selecting agents.");
+    if(this.#inboxReceipts&&health?.inbox_receipts!==true)throw Error('The queue receipt protocol changed. Reconnect before queuing.');
+    this.#inboxReceipts=health?.inbox_receipts===true;
     return health;
   }
   async #captureConnection(){
@@ -690,6 +693,31 @@ class BackendClient {
     if(body){const item=validateInboxItem(value.item,session);if(body.id!==undefined&&item.id!==body.id)throw new Error('Inbox receipt belongs to another input.');return item;}
     if(!Array.isArray(value.items)||value.items.length>128||new Set(value.items.map(item=>item?.id)).size!==value.items.length)throw new Error('Invalid backend inbox list.');for(const item of value.items)validateInboxItem(item,session);return {items:value.items};
   }
+  async #inboxReceipt(session,id,workspace,revision){
+    executionIdentity(session);executionIdentity(id);
+    const origin=this.baseUrl;
+    const capture=this.#connectionInboxSupported?await this.#captureConnection():undefined;
+    const current=()=>!this.#connectionClosed&&origin===this.baseUrl&&(!capture||capture.origin===origin);
+    if(!current())throw Error('The queue connection changed.');
+    const prefix=capture?'/v1/connection-bindings/'+capture.id:'/v1';
+    const response=await this.request(prefix+'/sessions/'+session+'/inbox/'+id);
+    if(!current())throw Error('The queue connection changed.');
+    if(capture){
+      exactFields(response,['binding','session_id','item']);
+      validateConnectionBindingIdentity(response.binding);
+      if(response.session_id!==session||Object.keys(capture.identity).some(k=>response.binding[k]!==capture.identity[k]))
+        throw Error('Queue receipt belongs to another connection.');
+    }
+    const item=capture?response.item:response;
+    exactFields(item,['id','session_id','created_ms','workspace_id','workspace_revision','state',...(item?.state==='claimed'?['run_id']:[])]);
+    if(item.id!==id||item.session_id!==session||!workspace||workspace!==item.workspace_id||
+       !Number.isSafeInteger(item.created_ms)||item.created_ms<1||
+       !Number.isSafeInteger(item.workspace_revision)||item.workspace_revision<1||
+       (revision!==undefined&&revision!==item.workspace_revision)||!['queued','claimed','cancelled'].includes(item.state))
+      throw Error('Queue receipt does not match this submission.');
+    if(item.state==='claimed')executionIdentity(item.run_id);
+    return item;
+  }
   sessionInbox(session_id) { return this.#inboxControl(session_id); }
   async enqueueSessionInput(session_id,content,id,files=[],expectedWorkspaceRevision) {
     if(this.#turnStore&&!id)id='inbox_'+globalThis.crypto.randomUUID().replaceAll('-','');
@@ -756,6 +784,7 @@ class BackendClient {
     }
     // A lost acknowledgement can race a claim. A missing item is never
     // permission to repeat the mutation, even after the session becomes idle.
+    let cancelled=false;
     if(current()){
       try{
         const {items}=await this.sessionInbox(session);
@@ -764,15 +793,46 @@ class BackendClient {
           const item=verify(matches[0]);
           await clear();return item;
         }
-      }catch{/* Preserve the durable ID until a matching receipt is observable. */}
+        // Cancelled rows are absent from the queue. Absence alone is never
+        // proof of cancellation or permission to submit another prompt.
+        if(!matches.length&&this.#inboxReceipts&&current()){
+          const receipt=await this.#inboxReceipt(session,id,scope,value?.expected_workspace_revision);
+          if(receipt.state==='cancelled'&&await store.get(key)===id&&current()){
+            await store.update(key,undefined);
+            cancelled=true;
+          }
+        }
+      }catch{/* Preserve the pending ID on any uncertain lookup. */}
+    }
+    if(cancelled){
+      const error=Error('This queued prompt was cancelled. Your draft is kept. Send again only to start a new request.');
+      error.code='queue_cancelled';throw error;
     }
     const error=new Error('Could not confirm queued prompt '+id+'. Your draft is kept. Send again to check without submitting twice.');
     error.admissionId=id;error.code='unconfirmed_queue';throw error;
   }
   async cancelSessionInput(session_id,input_id,item) {
     const bound=this.#turnStore;
-    const result=await this.#inboxControl(session_id,undefined,input_id);
-    if(bound&&item?.id===input_id&&item.session_id===session_id){
+    const current=()=>bound===this.#turnStore&&bound?.store.current?.()!==false;
+    if(!current()||(item&&(item.id!==input_id||item.session_id!==session_id)))
+      throw Error('The queue selection changed. Refresh before cancelling.');
+    const confirm=this.#inboxReceipts&&item?.workspace_id;
+    let result,dispatched=false;
+    try{
+      result=await this.#inboxControl(session_id,undefined,input_id,()=>{
+        if(!current())throw Error('Workspace changed before cancellation.');
+        dispatched=true;
+      });
+    }catch(error){
+      if(!dispatched||!confirm||error.status===401||error.status===403)throw error;
+    }
+    if(!current())throw Error('Workspace changed during cancellation.');
+    if(confirm){
+      const receipt=await this.#inboxReceipt(session_id,input_id,item.workspace_id,item.workspace_revision);
+      if(receipt.state==='claimed')throw Error('This prompt already started. Check the active run before stopping it.');
+      if(receipt.state!=='cancelled')throw Error('Cancellation was not confirmed. Check the queue before retrying.');
+    }
+    if(bound&&item&&current()){
       const key=await this.#queueKey(bound,session_id,item.content);
       if(await bound.store.get(key)===input_id)await bound.store.update(key,undefined);
     }

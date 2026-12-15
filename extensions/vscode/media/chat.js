@@ -1101,7 +1101,8 @@ function finishSend(message){
         draft.checkReceipt={text:submitted.prompt,id};
         if(active)checkReceipt=draft.checkReceipt;
       }
-      draft.notice=draft.checkReceipt?'Send unconfirmed. Use Check run to find the original request without sending another.'
+      draft.notice=message.queueCancelled?'Queued prompt cancelled. Your draft is kept. Sending again starts a new request.'
+        :draft.checkReceipt?'Send unconfirmed. Use Check run to find the original request without sending another.'
         :submitted.queue?'Queue unconfirmed. Check the queue and conversation before retrying.'
         :'Send unconfirmed. Check the conversation before retrying.';
       if(active){submissionNotice.textContent=draft.notice;submissionNotice.hidden=false;}

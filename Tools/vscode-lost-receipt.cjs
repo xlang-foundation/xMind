@@ -10,6 +10,7 @@ exports.run=async()=>{
   const ready=process.env.XMIND_UI_READY_FILE;
   const session=process.env.XMIND_TEST_SESSION;
   const digest=process.env.XMIND_TEST_PROMPT_SHA256;
+  const queue=process.env.XMIND_TEST_QUEUE==='1';
   if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)||!ready||
       !/^[a-f0-9]{32}$/.test(session)||!/^[a-f0-9]{64}$/.test(digest))
     throw new Error('Specify the loopback origin, ready file, session and test prompt digest.');
@@ -23,7 +24,18 @@ exports.run=async()=>{
     fs.closeSync(log);
   }
   async function intercept(path,body,...rest){
-    if(phase==='armed'&&this.baseUrl===origin&&body?.session_id===session&&
+    if(queue&&phase==='armed'&&this.baseUrl===origin&&
+        path.endsWith('/sessions/'+session+'/inbox')&&/^inbox_[a-f0-9]{32}$/.test(body?.id)&&
+        typeof body.content==='string'&&createHash('sha256').update(body.content).digest('hex')===digest){
+      phase='sending';
+      const receipt=await original.call(this,path,body,...rest);
+      const item=receipt.item??receipt;
+      if(item.id!==body.id||item.session_id!==session||item.state!=='queued')return receipt;
+      owner=this;id=item.id;phase='confirming';
+      note('queue_reply_dropped');
+      throw new Error('Test host dropped the saved queue receipt.');
+    }
+    if(!queue&&phase==='armed'&&this.baseUrl===origin&&body?.session_id===session&&
         /^\/v1\/(?:connection-bindings\/[a-f0-9]{32}\/)?runs$/.test(path)&&
         /^[a-f0-9]{32}$/.test(body.id)&&typeof body.prompt==='string'&&
         createHash('sha256').update(body.prompt).digest('hex')===digest){
@@ -35,7 +47,8 @@ exports.run=async()=>{
       note('admission_reply_dropped');
       throw new Error('Test host dropped the successful admission response.');
     }
-    if(phase==='confirming'&&this===owner&&body===undefined&&path.endsWith('/runs/'+id)){
+    if(phase==='confirming'&&this===owner&&body===undefined&&
+        path.endsWith(queue?'/sessions/'+session+'/inbox':'/runs/'+id)){
       phase='finished';
       note('first_lookup_unavailable');
       restore();

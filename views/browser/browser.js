@@ -304,7 +304,22 @@ class BrowserController {
     },250);
   }
   async queuePrompt(prompt,version,files=[],workspaceRevision,acknowledge=()=>{},recovered){if(!this.session)throw new Error('Select a conversation before queuing another prompt');if(typeof prompt!=='string'||!prompt.trim()||prompt.length>1048576)throw new Error('Queued prompt must contain 1-1048576 characters');const uuid=browserRuntime().crypto?.randomUUID?.(),id=uuid?'inbox_'+uuid.replaceAll('-',''):`inbox_${Date.now()}_${Math.random().toString(16).slice(2)}`;const item=recovered??await this.client.enqueueSessionInput(this.session,prompt,id,files,workspaceRevision);acknowledge(true);if(!this.current(version))return;this.inboxSelection.remember(item,this.session,version);await this.refreshInbox();if(!this.current(version))return;this.post({type:'queued-input',item});}
-  async cancelQueuedPrompt(id,version){if(!this.session||typeof id!=='string'||id.length>128||!this.inbox.some(item=>item.id===id&&item.state==='queued'))throw new Error('Select a queued prompt in this conversation');await this.client.cancelSessionInput(this.session,id,this.inbox.find(item=>item.id===id));if(!this.current(version))return;await this.refreshInbox();if(this.current(version))this.post({type:'queued-input-cancelled',id});}
+  async cancelQueuedPrompt(id,version){
+    const session=this.session,client=this.client,item=this.inbox.find(i=>i.id===id&&i.state==='queued');
+    if(!session||typeof id!=='string'||id.length>128||!item)throw Error('Select a queued prompt in this conversation');
+    const current=()=>this.current(version)&&this.session===session&&this.client===client;
+    try{await client.cancelSessionInput(session,id,item);}
+    catch(error){
+      if(current())await this.refreshInbox().catch(()=>{});
+      if(current())throw error;
+      return;
+    }
+    if(!current())return;
+    const items=await this.refreshInbox();
+    if(!current())return;
+    if(items.some(i=>i.id===id))throw Error('Cancellation was not confirmed. Check the queue and active run.');
+    this.post({type:'queued-input-cancelled',id});
+  }
   async drainInbox(version=this.generation){if(this.health?.session_inbox_dispatch===true||this.inboxDispatching||!this.current(version)||!this.session||this.busy()||!this.health?.agent_execution)return;this.inboxDispatching=true;const session=this.session;try{const items=await this.refreshInbox();if(!this.current(version)||session!==this.session||this.busy())return;const item=items.find(value=>value.state==='queued');if(!item||item.hold_reason)return;let binding;if(this.health?.provider_profile_admission===true){this.profileController??=new ProfileController(this.client,message=>{if(message.type!=='status'||!this.runId)this.post(message);});await this.profileController.refresh();if(!this.current(version)||session!==this.session)return;binding=await this.profileController.admission();}const run=await this.client.run(session,item.content,this.model,binding,item.id,item.files||[],item.workspace_revision);if(!this.current(version)||session!==this.session)return;this.runId=run.id;this.cursor=0;this.children.clear();this.graphPaths.clear();this.graph=undefined;this.operations.clear();this.post({type:'graph-clear'});this.post({type:'operations',operations:[]});this.runs=[...this.runs.filter(value=>value.id!==run.id),run];this.present();this.remember();this.post({type:'queued-started',item,run});await this.refreshInbox();if(this.current(version)&&session===this.session)this.watch();}catch(error){if(error.status===409){await this.refreshInbox();return;}if(this.current(version))this.post({type:'error',text:`Queued prompt is still saved. ${error.message}`});}finally{this.inboxDispatching=false;}}
   async poll(){
     const version=this.generation;
@@ -411,9 +426,9 @@ class BrowserController {
     if(message?.type==='cancel')return this.cancelSelected(message.run_id);
     if(['new','select','select-run','refresh','model','select-provider'].includes(message?.type)){this.contextController?.invalidate();if(['new','select','select-run','refresh'].includes(message?.type)){this.stop();this.operations.clear();}}if(message?.type==='saveProviderKey'){const key=message.key;delete message.key;message={type:message.type,key,profile:message.profile,route:message.route};}this.queue=this.queue.then(async()=>{const presentationOnly=message?.type==='sidebar-session-action'&&(message.action!=='delete'||message.id!==this.session);
       let ticket=message?.type==='send'?message.ticket:undefined;
-      const acknowledge=(accepted,checkRun)=>{
+      const acknowledge=(accepted,checkRun,queueCancelled)=>{
         if(typeof ticket!=='string')return;
-        this.post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{})});ticket=undefined;
+        this.post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{}),...(queueCancelled?{queueCancelled:true}:{})});ticket=undefined;
       };
       try{
         if(sendOwner&&(sendOwner.generation!==this.generation||sendOwner.session!==this.session||
@@ -422,6 +437,7 @@ class BrowserController {
         await this.command(message,acknowledge);
       }catch(error){
         if(error.code==='unconfirmed_run')acknowledge(false,error.admissionId);
+        if(error.code==='queue_cancelled')acknowledge(false,undefined,true);
         throw error;
       }finally{acknowledge(false);}
       if(!presentationOnly)await this.readContext();}).catch(error=>this.post(message?.type==='process-output'?{type:'process-output-error',id:message.id,channel:message.channel,text:error.message}:{type:'error',text:error.message}));return this.queue;}

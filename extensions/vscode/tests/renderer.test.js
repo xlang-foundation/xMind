@@ -2009,3 +2009,18 @@ test('local server failures identify the corrective action and ignore untrusted 
   }
  }finally{r.dom.window.close();}
 });
+
+test('confirmed external cancellation keeps the draft with a distinct resubmission notice',()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
+ try{
+  r.send({type:'sessions',sessions:[{id:'s',title:'Session',active:true}],selected:'s'});
+  r.send({type:'runs',selected:'a',runs:[{id:'a',state:'running'}],busy:true});
+  prompt.value='Follow up';doc.getElementById('send').click();
+  const ticket=r.posted.at(-1).ticket;
+  r.send({type:'submission-result',ticket,accepted:false,queueCancelled:true});
+  r.send({type:'status',text:'running'});
+  const note=doc.getElementById('submission-notice');
+  assert.equal(note.hidden,false);assert.match(note.textContent,/cancelled.*new request/i);
+  assert.equal(prompt.value,'Follow up');assert.equal(r.posted.filter(m=>m.type==='send').length,1);
+ }finally{r.dom.window.close();}
+});

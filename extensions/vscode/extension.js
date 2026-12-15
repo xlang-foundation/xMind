@@ -227,8 +227,18 @@ async function activate(context) {
   async function cancelQueuedPrompt(id){
     const target=client,session=sessionId,version=generation;if(!target||!session||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new Error('Select a queued prompt in this conversation.');
     const items=await refreshInbox(target,session,version);if(!items.some(item=>item.id===id&&item.state==='queued'))throw new Error('This prompt is no longer queued.');
-    await target.cancelSessionInput(session,id,items.find(item=>item.id===id));if(target!==client||session!==sessionId||version!==generation||!panel)return;
-    await refreshInbox(target,session,version);post({type:'queued-input-cancelled',id});
+    const current=()=>target===client&&session===sessionId&&version===generation&&!!panel;
+    try{await target.cancelSessionInput(session,id,items.find(item=>item.id===id));}
+    catch(error){
+      if(current())await refreshInbox(target,session,version).catch(()=>{});
+      if(current())throw error;
+      return;
+    }
+    if(!current())return;
+    const latest=await refreshInbox(target,session,version);
+    if(!current())return;
+    if(latest.some(item=>item.id===id))throw Error('Cancellation was not confirmed. Check the queue and active run.');
+    post({type:'queued-input-cancelled',id});
   }
   async function drainInbox(){
     if(health?.session_inbox_dispatch===true||inboxDispatching||!panel||!client||!sessionId||busySession()||health?.agent_execution!==true)return;
@@ -688,9 +698,9 @@ async function activate(context) {
       messages = messages.then(async () => {
         let ticket=message?.type==='send'?message.ticket:undefined;
         let refreshFailed=false;
-        const acknowledge=(accepted,checkRun)=>{
+        const acknowledge=(accepted,checkRun,queueCancelled)=>{
           if(typeof ticket!=='string'||panel!==view||workspaceBackend.epoch!==workspaceEpoch)return;
-          post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{})});ticket=undefined;
+          post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{}),...(queueCancelled?{queueCancelled:true}:{})});ticket=undefined;
         };
         try {
         if (panel !== view||workspaceBackend.epoch!==workspaceEpoch) return;
@@ -1141,6 +1151,7 @@ async function activate(context) {
         }
       } catch (error) {
         if(error.code==='unconfirmed_run')acknowledge(false,error.admissionId);
+        if(error.code==='queue_cancelled')acknowledge(false,undefined,true);
         if(message?.type==='refresh'){
           refreshFailed=true;
           if(panel===view&&workspaceBackend.epoch===workspaceEpoch){

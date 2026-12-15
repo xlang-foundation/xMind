@@ -1060,3 +1060,53 @@ test('a stalled authentication error keeps the HTTP status and stops observation
   assert.equal(h.errors[0].status,401);assert.equal(h.tasks.length,0);assert.equal(h.subscription.snapshotFallback,false);
  }finally{h.subscription.dispose();}
 });
+
+for(const captured of [false,true])test('lost enqueue reconciles another client cancellation by ID without replay, captured='+captured,async()=>{
+ const {client,identity,handle}=capturedAdmissionFixture(),original=client.fetch;
+ const scope='posix-local-file-v1:8:42',store=submissionStore(),requests=[];
+ const receipt={id:'pending',session_id:'saved',workspace_id:scope,workspace_revision:1,created_ms:10,state:'cancelled'};
+ const base=(captured?'/v1/connection-bindings/'+handle:'/v1')+'/sessions/saved/inbox';
+ let mode='absent';
+ client.fetch=async(url,options)=>{
+  const path=new URL(url).pathname;
+  if(path==='/v1/health')return Response.json({inbox_receipts:true,...(captured?{local_connection_admission:1,local_connection_inbox:1}:{})});
+  if(!path.includes('/inbox'))return original(url,options);
+  requests.push([options.method,path]);
+  if(options.method==='POST')throw new TypeError('post reply lost');
+  const binding=mode==='foreign'?{...identity,backend_generation:'other'}:identity;
+  if(path===base)return Response.json(captured?{binding:identity,session_id:'saved',items:[]}:{items:[]});
+  if(mode==='absent')return new Response('{}',{status:404});
+  const item={...receipt,...(typeof mode==='object'?mode:{})};
+  return Response.json(captured?{binding,session_id:'saved',item}:item);
+ };
+ await client.health();client.bindTurnStore(scope,store);
+ const uncertain=e=>e.code==='unconfirmed_queue'&&e.admissionId==='pending';
+ await assert.rejects(client.enqueueSessionInput('saved','Build','pending'),uncertain);
+ for(mode of [{session_id:'other'},{id:'other'},{workspace_id:'other'},{workspace_revision:0},{state:'claimed',run_id:'finished'},
+               {content:'unexpected'},{state:'queued'},...(captured?['foreign']:[])]){
+  await assert.rejects(client.recoverQueuedInput('saved','Build'),uncertain);
+  assert.deepEqual([...store.records.values()],['pending']);
+ }
+ mode='cancelled';
+ await assert.rejects(client.recoverQueuedInput('saved','Build'),e=>e.code==='queue_cancelled');
+ assert.equal(store.records.size,0);
+ assert.deepEqual(requests.filter(([method])=>method!=='GET'),[['POST',base]]);
+ assert.ok(requests.every(([,path])=>path===base||path===base+'/pending'));
+});
+
+test('cancellation checks the actual claim, including after loss of the DELETE reply',async()=>{
+ const calls=[],item={id:'entry',session_id:'saved',workspace_id:'posix-local-file-v1:1:2',workspace_revision:1,created_ms:3};
+ let state='claimed',drop=false;
+ const client=new BackendClient('http://localhost:8765',()=>token,async(url,options)=>{
+  if(url.endsWith('/health'))return Response.json({inbox_receipts:true});
+  calls.push(options.method);
+  if(options.method==='DELETE'){if(drop)throw new TypeError('reply lost');return new Response(null,{status:204});}
+  return Response.json({...item,state,...(state==='claimed'?{run_id:'live'}:{})});
+ });
+ await client.health();
+ const cancel=()=>client.cancelSessionInput('saved','entry',item);
+ await assert.rejects(cancel(),/already started/);
+ drop=true;state='queued';await assert.rejects(cancel(),/not confirmed/);
+ state='cancelled';await cancel();
+ assert.deepEqual(calls,['DELETE','GET','DELETE','GET','DELETE','GET']);
+});

@@ -8,7 +8,7 @@
     "/v1/provider/(?:configuration|profiles)",
     "/v1/session-archives",
     "/v1/sessions(?:/active)?",
-    "/v1/sessions/[A-Za-z0-9_-]+/(?:history|export|inbox|messages(?:/[A-Za-z0-9_-]+)?|runs|permissions|permission-grants|access|skills|agent|model|terminals|context(?:/requests/[A-Za-z0-9_-]+)?)",
+    "/v1/sessions/[A-Za-z0-9_-]+/(?:history|export|inbox(?:/[A-Za-z0-9_-]+)?|messages(?:/[A-Za-z0-9_-]+)?|runs|permissions|permission-grants|access|skills|agent|model|terminals|context(?:/requests/[A-Za-z0-9_-]+)?)",
     "/v1/runs/[A-Za-z0-9_-]+(?:/(?:events(?:/stream)?|tree-events(?:/stream)?|children(?:/[A-Za-z0-9_-]+/history)?|operations|mcp-inputs|plan))?",
     "/v1/graph-runs/[A-Za-z0-9_-]+(?:/(?:events(?:/stream)?|children(?:/[A-Za-z0-9_-]+/history)?))?",
     "/v1/operations/[A-Za-z0-9_-]+(?:/(?:output|inspection))?",
@@ -16,7 +16,7 @@
     "/v1/vcs/(?:status|info|branches|base|diff)",
     "/v1/mcp/authorization/(?:servers|attempts/[A-Za-z0-9_-]{1,128})",
     "/v1/connection-bindings/[a-f0-9]{32}/(?:identity|workspace(?:/membership)?|commands|models|providers|skills|agents(?:/[A-Za-z0-9_.-]{1,64})?|graphs|graph-runs/[A-Za-z0-9_-]+(?:/children)?|runs/[A-Za-z0-9_-]+|sessions/[A-Za-z0-9_-]+)",
-    "/v1/connection-bindings/[a-f0-9]{32}/sessions/[A-Za-z0-9_-]+/(?:inbox|skills|agent|model|permissions|permission-grants|context(?:/requests/[A-Za-z0-9_-]+)?)",
+    "/v1/connection-bindings/[a-f0-9]{32}/sessions/[A-Za-z0-9_-]+/(?:inbox(?:/[A-Za-z0-9_-]+)?|skills|agent|model|permissions|permission-grants|context(?:/requests/[A-Za-z0-9_-]+)?)",
     "/v1/connection-bindings/[a-f0-9]{32}/sessions/[A-Za-z0-9_-]+/runs/[A-Za-z0-9_-]+/(?:operations(?:/[A-Za-z0-9_-]+)?|(?:events|graph-events|tree-events)/stream)"
   ],
   "POST": [
