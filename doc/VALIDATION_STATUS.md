@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Lost queue responses and request totals on macOS — 2026-12-15
+
+[Queue recovery evidence](evidence/20261215-queue-receipts.md) covers controlled dropped responses, the handoff to an idle session, two live CantorServe source questions in Edge and all four request usage records. The accessible Send name was also checked after a reload and cancellation.
+
 ## Queued prompts on macOS — 2026-12-15
 
 [Workspace and queue checks](evidence/20261215-workspace-queue.md) cover two live Edge reloads and CantorServe follow-ups, a cancelled prompt, and a corrected approval indicator. The native test reopened a database with different workspace identities and revisions. Live cross-project switching remains open.
