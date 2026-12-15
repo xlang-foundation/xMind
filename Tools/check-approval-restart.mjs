@@ -10,10 +10,11 @@ import {join} from 'node:path';
 import {realpathSync,unlinkSync,writeFileSync} from 'node:fs';
 
 const [exe,root,assets,project,...flags]=process.argv.slice(2);
-assert.ok(flags.every(flag=>['--hold','--executing','--completed','--model'].includes(flag)));
+assert.ok(flags.every(flag=>['--hold','--executing','--completed','--model','--disabled'].includes(flag)));
+const disabled=flags.includes('--disabled');
 const model=flags.includes('--model');
 const completed=flags.includes('--completed'),running=flags.includes('--executing');
-assert.ok([completed,running,model].filter(Boolean).length<=1);
+assert.ok([completed,running,model,disabled].filter(Boolean).length<=1);
 const [program,pkg,ui,workspace]=[exe,root,assets,project].map(p=>realpathSync(p));
 const db=join(process.cwd(),'restart-'+randomUUID()+'.sqlite');
 const secret=()=>randomBytes(32).toString('hex');
@@ -26,7 +27,8 @@ async function boot(){
    XMIND_AUTH_TOKEN:secret(),XMIND_CREDENTIAL_KEY_FILE:db+'.key'};
  server=spawn(program,['serve','--db',db,'--modules',join(pkg,'modules'),'--stdlib',join(pkg,'stdlib'),
   '--workspace',workspace,'--web-assets',ui,'--web-module-dir',join(pkg,'web'),'--web-packages',join(pkg,'packages'),
-  '--port','0','--web-port','0','--web-commands','approved','--web-provider-base',model?'https://127.0.0.1:'+target+'/v1':'https://fixture.invalid/v1'],
+  '--port','0','--web-port','0',...(disabled?[]:['--web-commands','approved']),
+  '--web-provider-base',model?'https://127.0.0.1:'+target+'/v1':'https://fixture.invalid/v1'],
   {env,stdio:['ignore','pipe','pipe']});
  closed=once(server,'close');server.stderr.resume();
  const url=await new Promise((resolve,reject)=>{
@@ -280,10 +282,20 @@ async function crashApproval(session_id){
 writeFileSync(db+'.key',randomBytes(64),{flag:'wx',mode:0o600});
 try{
  await boot();
- single('capabilities','--json');
+ const caps=single('capabilities','--json');
+ assert.equal(caps.features.dev_servers===true,!disabled);
  call(['save-profile','fixture','openai.compatible','fixture-model','0','FIXTURE_KEY','--activate'],0,undefined,{FIXTURE_KEY:secret()});
  const {id:session_id}=single('create-session',model?'Interrupted model request':'Interrupted approval');
- if(model)await crashModel(session_id);
+ if(disabled){
+  for(const prompt of ['/server status '+target,'  /server\tstop '+target,'/SERVER start '+target+' / node private.js']){
+   const rows=call(['exec','--workspace',workspace,'--stdin','--jsonl','--protocol','1'],1,
+    {request_id:randomUUID(),session_id,prompt,workspace_revision:1});
+   assert.equal(rows.at(-1).kind,'run.failed');
+   assert.ok(!rows.some(r=>/^(budget\.model_call|model\.|operation\.|tool\.)/.test(r.kind)));
+   assert.ok(!JSON.stringify(rows).includes('private.js'));
+  }
+  console.log('Disabled server commands stayed local with no inference or operation.');
+ }else if(model)await crashModel(session_id);
  else{
   await new Promise(resolve=>probe.close(resolve));
   if(running||completed)await crashService(session_id);

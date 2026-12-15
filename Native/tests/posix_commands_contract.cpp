@@ -121,6 +121,14 @@ int main(int argc,char** argv){
     if(argc!=4&&argc!=5)return 2;
     try{
         const auto root=std::filesystem::canonical(argv[1]).string();
+        for(const auto* prompt:{"/server","/server start 5173 / node private.js","  /server\tstop 5173","/SERVER\nprivate"}){
+            require(local_server_prompt(prompt),"local command leaked to provider");
+            ModelMessage message{MessageRole::user,prompt};
+            protect_server_history(message);
+            require(message.content=="[Local development server command. Arguments withheld.]","local command leaked through history");
+        }
+        for(const auto* prompt:{"/server.js","/servers","Explain /server status",""," \n"})
+            require(!local_server_prompt(prompt),"ordinary prompt became a local command");
         if(argc==4)search_contract(root);
         const auto exe=std::filesystem::canonical(argv[0]).string();
         const bool crash=argc==5&&std::string_view(argv[4])=="--owner-loss";

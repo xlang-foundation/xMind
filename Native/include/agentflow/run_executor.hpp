@@ -48,6 +48,7 @@ public:
     virtual WorkspaceVcsInfo vcs_info(std::string={})const{throw RunUnavailable("Workspace version control metadata is unavailable");}
     virtual std::optional<WorkspaceVcsReviewBase> vcs_base(std::string={})const{throw RunUnavailable("Workspace VCS review base is unavailable");}
     virtual std::vector<WorkspaceVcsFileDiff> vcs_diff(std::string_view,std::optional<std::string>,unsigned,std::string={})const{throw RunUnavailable("Workspace VCS diff is unavailable");}
+    virtual bool supports_dev_servers()const{return false;}
     virtual bool supports_workspace_browsing()const{return false;}
     virtual WorkspaceListing browse_workspace_files(const std::string&)const{throw RunUnavailable("Workspace browsing is unavailable");}
     virtual WorkspaceFind find_workspace_files(const std::string&,const std::string&,std::size_t,bool,bool,std::string)const{throw RunUnavailable("Workspace filename search is unavailable");}

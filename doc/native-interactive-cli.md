@@ -313,6 +313,36 @@ contract also exercises live-process cancellation and detach against an active
 synthetic stream. Interactive diff navigation, attachment/context controls
 during streaming and full-screen terminal behavior remain to be validated.
 
+## Local preview commands on macOS and Linux
+
+Start the embedded service with `--web-commands approved` to enable command
+review and managed development servers. File editing has a separate switch,
+`--workspace-edits approved`. Enabling command review leaves the session's
+permission policy in effect. Configure an active provider profile first.
+Run admission still checks that profile for local turns.
+
+Send one command as the entire prompt through the web composer or the
+[application CLI](#submit-a-turn-from-an-application). Keep the same workspace
+and session for the lifetime of the server. For example, in a project with
+the Node serve package and a built site in `dist`, use these turns in order.
+
+```text
+/server start 5173 / node node_modules/serve/build/main.js dist --no-clipboard -l tcp://127.0.0.1:5173
+/server status 5173 /
+/server restart 5173
+/server stop 5173
+```
+
+The path after the port selects the HTTP readiness check. Quote arguments
+containing spaces. Review the working directory, executable and arguments
+before approving a launch. If a client disconnects, use `watch` on the existing
+run and check status before considering another launch.
+
+The POSIX agent handles these prompts locally. Without command support it
+returns `server_commands_disabled`. It masks the original command in subsequent
+model history. The local transcript still records it, so keep secrets out of
+arguments.
+
 ## Workspace shell attachment
 
 `terminal-attach SESSION [TITLE] [--console]` creates a native terminal pinned to the

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Approved commands on Apple Silicon — 2026-12-15
+
+The [local command and CantorServe checks](evidence/20261215-mac-approved-commands.md) covered approval recovery, CLI preview launch and status in Edge. One live two-file turn returned the correct answer with identical usage in Edge and the CLI. Linux, Windows and installed VS Code parity still require separate verification.
+
 ## Live queue and source inspection on Apple Silicon — 2026-12-15
 
 The [Edge and application CLI check](evidence/20261215-edge-queue.md) verified three named reads, a queued follow-up and matching usage for three live CantorServe requests. The initial runs failed and an intermediate response claimed a review with no reads. The final answers matched eight independent benchmark tests and two direct function checks.

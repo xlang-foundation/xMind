@@ -1893,3 +1893,17 @@ test('turn totals include retries, preserve reported cache zero and expand per r
   r.send({type:'history',history:[]});assert.ok(!panel.textContent.includes('15,249'));
  }finally{r.dom.window.close();}
 });
+
+test('local server failures identify the corrective action and ignore untrusted output',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  r.send({type:'event',event:{kind:'run.failed',data:{reason:'server_commands_disabled',message:'PRIVATE'}}});
+  assert.match(doc.getElementById('run-failure').textContent,/--web-commands approved/);
+  assert.doesNotMatch(doc.getElementById('run-failure').textContent,/PRIVATE/);
+  for(const [reason,pattern] of [['no_server_in_session',/does not own a server on port 5173/],['server_http_error',/HTTP 404/],['browser_check_failed',/browser check failed/]]){
+   r.send({type:'event',event:{kind:'run.failed',data:{reason,port:5173,status:404,message:'PRIVATE'}}});
+   const card=doc.getElementById('run-failure');
+   assert.equal(card.hidden,false);assert.match(card.textContent,pattern);assert.doesNotMatch(card.textContent,/PRIVATE/);
+  }
+ }finally{r.dom.window.close();}
+});

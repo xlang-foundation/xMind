@@ -7,5 +7,5 @@ class PersistenceService;
 class PosixProviderSetup;
 std::unique_ptr<RunExecutor> open_posix_agent(PersistenceService& store, PosixProviderSetup& provider,
     const std::string& root, const ExecutionWorkspaceMetadata& workspace, bool approved_edits,
-    std::string validation_config = {});
+    std::string validation_config = {}, bool commands = false);
 }

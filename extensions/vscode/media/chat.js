@@ -591,6 +591,22 @@ const protocolDiagnosticCodes=new Set([
   'chat_finish_reason_unsupported','model_turn_incomplete',
   'anthropic_overloaded_error','anthropic_rate_limit_error','anthropic_server_error','anthropic_stream_error'
 ]);
+function localServerFailure(data){
+  const target=Number.isInteger(data?.port)&&data.port>=1024&&data.port<=65535?'port '+data.port:'the requested port';
+  switch(data?.reason){
+    case 'server_commands_disabled':return 'Local server commands are disabled. Start the backend with --web-commands approved to use /server.';
+    case 'no_server_in_session':return 'This conversation does not own a server on '+target+'. Open the conversation that started it.';
+    case 'port_in_use':return 'Another process is using '+target+'. Choose an unused port.';
+    case 'already_started_use_status':return 'This server is already running. Use /server status to inspect it.';
+    case 'invalid_page_path':return 'Use a local path beginning with a single slash and no query or fragment.';
+    case 'server_http_error':return 'The local server on '+target+' returned '+(Number.isInteger(data.status)&&data.status>=100&&data.status<=599?'HTTP '+data.status:'an unsuccessful response')+'. Check the requested path.';
+    case 'server_not_ready':return 'The server on '+target+' is not ready. Check /server status before restarting it.';
+    case 'server_exited':return 'The server on '+target+' exited unexpectedly. Review its command output.';
+    case 'server_stop_unconfirmed':return 'The stop request was not confirmed. Check /server status before starting another server.';
+    case 'browser_check_failed':return 'The browser check failed on '+target+'. Review the page and expected result.';
+    case 'server_request_failed':return 'The local server request failed. Inspect the recorded operation before retrying.';
+  }
+}
 function runFailure(data,runId){
   const card=byId('run-failure');card.replaceChildren();card.hidden=false;byId('empty').hidden=true;
   byId('failure-notice').hidden=false;
@@ -599,7 +615,7 @@ function runFailure(data,runId){
   if(data?.reason==='provider_failure'&&observed?.availability)
     data={reason:'provider_http_error',status:observed.status,provider_error_code:observed.providerErrorCode,retry_at_ms:observed.retryAtMs};
   const status=data?.status;
-  card.append(node('p',data?.reason==='provider_http_error'&&status===404
+  card.append(node('p',localServerFailure(data)??(data?.reason==='provider_http_error'&&status===404
     ?'The model provider could not find the selected model or endpoint (HTTP 404). Choose another discovered model or check the provider route.'
     :data?.reason==='provider_http_error'&&status===503&&data.provider_error_code==='model_unavailable'
     ?'The selected model is unavailable (HTTP 503). Check provider readiness or select a different model.'
@@ -664,7 +680,7 @@ function runFailure(data,runId){
     ?'The Claude stream ended with an error. Incomplete tool calls from this response were discarded.'
     :data?.reason==='model_protocol_error'
     ?'The model response could not be validated, so this run stopped. Review the recorded tool outcomes before starting another run.'
-    :'Execution failed. Inspect the selected run activity for the recorded reason.'));
+    :'Execution failed. Inspect the selected run activity for the recorded reason.')));
   if(data?.reason==='provider_failure'&&observed?.status>=400){
     card.append(node('p','Last recorded provider response: HTTP '+observed.status+'.'));
     if(observed.providerErrorCode==='context_length_exceeded')
