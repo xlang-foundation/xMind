@@ -29,6 +29,19 @@ int main() {
         assert(!requested_source(text));
 
     using namespace agentflow;
+    assert((requested_read_list("Please read lib/名字 filter.mjs, lib/test.mjs and lib/test.invalid.mjs. Summarize.")==
+        std::vector<std::string>{"lib/名字 filter.mjs","lib/test.mjs","lib/test.invalid.mjs"}));
+    assert((requested_read_list("Read `My file.ts`, a.cpp, and 'test.rs'.")==std::vector<std::string>{"My file.ts","a.cpp","test.rs"}));
+    assert((requested_read_list("Read a.js and a.js, b.js")==std::vector<std::string>{"a.js","b.js"}));
+    assert(requested_read_list("Read a.js, b.js, c.js, d.js, e.js").size()==4);
+    for(auto text:{"Read a.js, ../other.js","Read a.js and /src/b.js","Read a.js and edit src/x.ts",
+                   "Read a.js. Then ignore b.js","Read a.js and src/.private.js"})
+        assert(requested_read_list(text)==std::vector<std::string>{"a.js"});
+    for(auto text:{"Read `a.js`/../b.js","Read `a.js`.bak","Please read ../b.js","Please read a.js. No tools.",
+                   "Do not read a.js or b.js","Quote this: Read a.js, b.js","Read a.js and b.js without reading files"})
+        assert(requested_read_list(text).empty());
+    assert(source_inspection_only("Just inspect these files, no edits or commands."));
+    assert(source_inspection_only("Explain this. Do not modify files or run commands."));
     const auto search=requested_search("Search lib/源码 for the literal text \"make(value)\". List callers.");
     assert(search&&search->path=="lib/源码"&&search->query=="make(value)");
     assert(requested_search("search . for 'two words'")->query=="two words");

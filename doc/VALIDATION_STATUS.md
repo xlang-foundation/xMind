@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Live queue and source inspection on Apple Silicon — 2026-12-15
+
+The [Edge and application CLI check](evidence/20261215-edge-queue.md) verified three named reads, a queued follow-up and matching usage for three live CantorServe requests. The initial runs failed and an intermediate response claimed a review with no reads. The final answers matched eight independent benchmark tests and two direct function checks.
+
 ## Queued prompts on Apple Silicon — 2026-12-15
 
 The [application CLI checks](evidence/20261215-application-inbox.md) verified standalone enqueue, list, lookup and cancellation across a headless restart. A controlled peer exercised lost replies and a competing claim.

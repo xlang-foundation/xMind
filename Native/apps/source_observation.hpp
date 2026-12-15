@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace agentflow {
 // Tighten an explicit source inspection for the entire turn. This only
@@ -14,16 +15,45 @@ inline bool source_inspection_only(std::string_view prompt){
     for(std::string_view ending:{"no edits or shell commands","no edits or commands",
         "do not edit files or run shell commands","do not edit files or run commands",
         "do not change files or run commands","do not change files or run shell commands",
+        "do not modify files or run commands","do not modify files or run shell commands",
         "read only","read-only"}){
         if(prompt.size()<ending.size())continue;
         const auto start=prompt.size()-ending.size();
         const auto boundary=prompt.substr(0,start).find_last_not_of(" \t\r");
-        if(boundary!=prompt.npos && std::string_view(".!?\n").find(prompt[boundary])==prompt.npos)continue;
+        if(boundary!=prompt.npos && std::string_view(".!?,\n").find(prompt[boundary])==prompt.npos)continue;
         if(std::equal(ending.begin(),ending.end(),prompt.begin()+start,[](char a,char b){
             return a==(b>='A'&&b<='Z'?b-'A'+'a':b);
         }))return true;
     }
     return false;
+}
+
+// Only consume a contiguous list at the start of the current instruction.
+// Each path must independently pass the existing source-path checks.
+inline std::vector<std::string> requested_read_list(std::string_view prompt){
+    if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
+    if(!prompt.starts_with("Read ")&&!prompt.starts_with("read "))return {};
+    prompt.remove_prefix(5);
+    std::string lower(prompt);
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+    for(auto veto:{"do not read","don't read","without reading","no tools","without tools",
+                   "do not use tools","don't use tools","from memory","without opening","do not open"})
+        if(lower.find(veto)!=lower.npos)return {};
+    std::vector<std::string> paths;
+    for(unsigned i=0;i<4&&!prompt.empty();++i){
+        auto path=requested_source("Read "+std::string(prompt.substr(0,4100)));
+        if(!path||path->size()>=4096)break;
+        const bool quoted=prompt.front()=='"'||prompt.front()=='\''||prompt.front()=='`';
+        prompt.remove_prefix(path->size()+(quoted?2:0));
+        if(quoted && !prompt.empty() && std::string_view(" ,;?!\r\n").find(prompt.front())==prompt.npos &&
+           prompt!="." && !prompt.starts_with(". "))break;
+        if(std::ranges::find(paths,*path)==paths.end())paths.push_back(*path);
+        if(prompt.starts_with(", and "))prompt.remove_prefix(6);
+        else if(prompt.starts_with(", "))prompt.remove_prefix(2);
+        else if(prompt.starts_with(" and "))prompt.remove_prefix(5);
+        else break;
+    }
+    return paths;
 }
 
 // A read-only follow-up may name the same source at the end of its
@@ -34,6 +64,12 @@ inline std::optional<std::string> requested_turn_source(const ModelRequest& requ
     const auto& messages=request.messages;
     if(messages.empty() || messages.back().role!=MessageRole::user)return {};
     std::string_view prompt=messages.back().content;
+    if(prompt.starts_with("Read ")||prompt.starts_with("read ")||
+       prompt.starts_with("Please read ")||prompt.starts_with("please read ")){
+        const auto paths=requested_read_list(prompt);
+        if(paths.empty())return {};
+        return paths.front();
+    }
     if(auto direct=requested_source(prompt))return direct;
     if(!source_inspection_only(prompt))return {};
     std::string lower(prompt);
