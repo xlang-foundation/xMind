@@ -88,6 +88,8 @@ reconnects. The host owns durable storage and explicit approval decisions.
 
 Treat the CLI as a supported application interface. A host app must be able to submit, monitor and resume work without importing editor code or reading xMind's database. Keep the existing clients working independently.
 
+**Restart during generation.** Have a parent app checkpoint a partial response while Edge follows the same session. Restart the test backend and reconnect the app with the original run ID and cursor. With diagnostics enabled, the app must receive the interruption for the original attempt before the terminal failure. Preserve partial output, leave missing usage unknown and never execute incomplete actions. A new user turn must still work in that session. See the [live CantorServe check](evidence/20261215-live-model-interruption.md).
+
 **Cross-client acceptance.** With Edge already open, submit a follow-up through a parent application's CLI subprocess in the selected session. Show the new prompt without a reload. If the user is inspecting an earlier operation, preserve that selection and offer a direct jump to the active turn. When the CLI exits for approval, the user must be able to review the exact executable, arguments and working directory in Edge. Resume from the saved cursor in a fresh parent process. Verify one execution per approved operation, matching request totals and the same terminal result. Repeat with the clients exchanging roles. See the [macOS Edge and Node run](evidence/20261215-edge-node-cli.md).
 
 | Caller | How it connects | How it sends a prompt |

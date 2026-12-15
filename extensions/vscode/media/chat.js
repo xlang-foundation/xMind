@@ -1062,10 +1062,21 @@ function finishSend(message){
 const refreshSendControl=()=>{
   const button=byId('send'),target=panelTarget(byId('prompt').value);
   const show=(label,title,disabled)=>{
-    if(button.textContent!==label)button.textContent=label;
-    if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
-    button.title=title;
-    button.disabled=disabled;
+    // Edge can retain the previous accessible action even after both text
+    // and aria-label change. Give a changed action a fresh accessibility node.
+    const replace=globalThis.xMindView&&button.textContent!==label;
+    const control=replace?button.cloneNode(false):button;
+    if(control.textContent!==label)control.textContent=label;
+    if(control.getAttribute('aria-label')!==label)control.setAttribute('aria-label',label);
+    control.title=title;
+    control.disabled=disabled;
+    if(replace){
+      const focused=document.activeElement===button;
+      button.onclick=null;
+      control.onclick=send;
+      button.replaceWith(control);
+      if(focused&&!disabled)control.focus({preventScroll:true});
+    }
   };
   if(target)return show('Open →','Open '+target.textContent+' without a model request',false);
   if(pendingSend?.checkRun)return show('Checking…','Looking up the original run',true);

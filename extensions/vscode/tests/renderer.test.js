@@ -1710,6 +1710,31 @@ test('interrupted model requests keep missing usage unknown in the transcript an
  }finally{r.dom.window.close();}
 });
 
+test('Edge receives a fresh accessible action on Queue to Send without retaining a stale click handler',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  r.dom.window.xMindView={};
+  const w=r.dom.window,deliver=data=>w.dispatchEvent(new w.MessageEvent('message',{data,source:w,origin:w.location.origin}));
+  deliver({type:'capabilities',execution:true,models:[]});
+  deliver({type:'sessions',sessions:[{id:'session',title:'Current',active:true}],selected:'session'});
+  deliver({type:'status',text:'running'});
+  const queue=doc.getElementById('send');
+  assert.equal(queue.getAttribute('aria-label'),'Queue ↑');
+  queue.focus();
+  deliver({type:'status',text:'completed'});
+  const send=doc.getElementById('send');
+  assert.notEqual(send,queue);
+  assert.equal(send.getAttribute('aria-label'),'Send ↑');
+  assert.equal(doc.activeElement,send);
+  const prompt=doc.getElementById('prompt');
+  prompt.value='Review the tests';prompt.dispatchEvent(new r.dom.window.Event('input'));
+  assert.equal(doc.getElementById('send'),send);
+  queue.click();assert.equal(r.posted.filter(m=>m.type==='send').length,0);
+  send.click();send.click();assert.equal(r.posted.filter(m=>m.type==='send').length,1);
+  assert.equal(doc.getElementById('send').textContent,'Sending…');
+ }finally{r.dom.window.close();}
+});
+
 test('session metrics count failed turns and retries and expose per-request model, timing and disposition',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

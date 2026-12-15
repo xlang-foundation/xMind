@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Live CantorServe interruption on Apple Silicon — 2026-12-15
+
+[Edge and CLI recovery](evidence/20261215-live-model-interruption.md) preserved 11 fragments across a restart. The CLI reported the interrupted attempt before failure. The next model turn completed. Edge exposed the correct Send action after command approval with the updated browser renderer. The extension suite passed 625 tests and the focused browser suite passed 83.
+
 ## Model interruption during connection on Apple Silicon — 2026-12-15
 
 [CLI and Edge checks](evidence/20261215-model-interruption.md) verified that an interrupted attempt is recorded before terminal failure and appears in both request views. Three local TLS interruptions, the application CLI contract, three approval and service scenarios and 624 extension tests passed. The fixture stops before the provider receives the prompt.
