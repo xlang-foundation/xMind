@@ -1,5 +1,17 @@
 # xMind validation status
 
+## Cancellation on macOS — 2026-12-15
+
+[Edge cancellation and CLI checks](evidence/20261215-cancellation.md) cover Stop before and after process launch, a queued CantorServe question, process-group retirement, and application-readable cancellation outcomes. Cross-workspace dispatch and cross-platform acceptance remain open.
+
+## Direct Send recovery and server outcomes on macOS — 2026-12-15
+
+The [recovery and permission checks](evidence/20261215-recovery.md) cover 30 local Edge acknowledgements with p95 of 380 ms, a dropped response in a loopback fixture, a live server ownership failure, and CantorServe command review. Broader reconnect and cross-platform acceptance remain open.
+
+## Send and queued drafts on macOS — 2026-12-15
+
+The [composer receipt](evidence/20261215-send-receipts.md) covers 517 checks and two real CantorServe turns in Edge. Durable recovery after a lost acknowledgement remains open.
+
 ## Slash command discovery on macOS — 2026-12-15
 
 The [Edge and command discovery receipt](evidence/20261215-slash-discovery.md) covers panel navigation, managed server commands, keyboard and pointer selection, and 514 controlled UI and client checks. Real VS Code and cross-platform acceptance remain open.
