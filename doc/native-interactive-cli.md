@@ -759,9 +759,16 @@ as progress. The option does not change event sequences, exit codes or permissio
 
 | Event | Additional information when available |
 | --- | --- |
+| budget.model_call.interrupted | The attempt_id, was_started flag and server_restart reason when recorded. Without diagnostics the event appears as progress. |
 | run.failed | A recognized reason. HTTP failures may carry status, provider_error_code and retry_at_ms. Timeouts may carry timeout_kind, idle_ms, deadline_ms, elapsed_ms and received_output. |
 | worker.model.provider_error | The worker generation, attempt_id, HTTP status and optional code and retry_at_ms. |
 | worker.model.request_timeout | The worker generation, attempt_id and available source and phase. |
+
+After a backend restart, resume observation from the last committed cursor.
+For newly recovered turns, interrupted model attempts precede the terminal
+run.failed event. The was_started flag records local dispatch state. It cannot
+confirm provider receipt, billing or tool effects. Never automatically submit
+the prompt again on this signal.
 
 Use the worker diagnostic only for its own attempt. A failed run alone cannot
 establish whether an earlier tool changed a file. Review recorded operations

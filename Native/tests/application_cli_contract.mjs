@@ -249,6 +249,12 @@ const observer=createServer((req,res)=>{
    row(14,'worker.model.provider_error',{...binding,generation:token,status:503}),
    row(15,'run.failed',{...failure,message:token,headers:token})
   ].filter(e=>e.seq>after);
+  if(mode==='diagnosticRestart')page.events=[
+   row(12,'budget.model_call.interrupted',{attempt_id:'attempt',was_started:true,reason:'server_restart',body:token}),
+   row(13,'budget.model_call.interrupted',{attempt_id:'reserved',was_started:false,reason:token}),
+   row(14,'budget.model_call.interrupted',{attempt_id:'invalid',was_started:token}),
+   row(15,'run.failed',{reason:'server_restart',message:token})
+  ].filter(e=>e.seq>after);
  }
  if(mode==='malformed'){res.end('invalid '+token);return;}
  if(mode==='slow'){
@@ -364,6 +370,12 @@ try{
  const basic=await observe('diagnosticDefault',11,1);
  assert.deepEqual(basic.records.map(r=>r.kind),['progress','progress','progress','run.failed']);
  assert.deepEqual(basic.records.at(-1).payload,{state:'failed'});
+ const restarted=await observe('diagnosticRestart',11,1,['--diagnostics']);
+ assert.deepEqual(restarted.records.map(r=>r.kind),['budget.model_call.interrupted','budget.model_call.interrupted','progress','run.failed']);
+ assert.deepEqual(restarted.records.map(r=>r.payload),[
+  {attempt_id:'attempt',was_started:true,reason:'server_restart'},
+  {attempt_id:'reserved',was_started:false},{},{state:'failed',reason:'server_restart'}
+ ]);
  const details=await observe('diagnosticLimit',11,1,['--diagnostics']);
  assert.deepEqual(details.records.map(r=>r.payload),[
   {...binding,status:503,code:'model_unavailable',retry_at_ms:1000},

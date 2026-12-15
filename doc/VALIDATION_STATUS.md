@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Model interruption during connection on Apple Silicon — 2026-12-15
+
+[CLI and Edge checks](evidence/20261215-model-interruption.md) verified that an interrupted attempt is recorded before terminal failure and appears in both request views. Three local TLS interruptions, the application CLI contract, three approval and service scenarios and 624 extension tests passed. The fixture stops before the provider receives the prompt.
+
 ## Headless workspace and same-address restart on Apple Silicon — 2026-12-15
 
 [Native and rendered editor checks](evidence/20261215-headless-restart.md) cover the authenticated headless workspace, session persistence, an idle server restart and draft isolation in installed VS Code 0.1.91. The application CLI contract and 623 extension tests passed. The primary server stayed online.

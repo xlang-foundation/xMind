@@ -10,9 +10,10 @@ import {join} from 'node:path';
 import {realpathSync,unlinkSync,writeFileSync} from 'node:fs';
 
 const [exe,root,assets,project,...flags]=process.argv.slice(2);
-assert.ok(flags.every(flag=>['--hold','--executing','--completed'].includes(flag)));
+assert.ok(flags.every(flag=>['--hold','--executing','--completed','--model'].includes(flag)));
+const model=flags.includes('--model');
 const completed=flags.includes('--completed'),running=flags.includes('--executing');
-assert.ok(!(completed&&running));
+assert.ok([completed,running,model].filter(Boolean).length<=1);
 const [program,pkg,ui,workspace]=[exe,root,assets,project].map(p=>realpathSync(p));
 const db=join(process.cwd(),'restart-'+randomUUID()+'.sqlite');
 const secret=()=>randomBytes(32).toString('hex');
@@ -25,7 +26,7 @@ async function boot(){
    XMIND_AUTH_TOKEN:secret(),XMIND_CREDENTIAL_KEY_FILE:db+'.key'};
  server=spawn(program,['serve','--db',db,'--modules',join(pkg,'modules'),'--stdlib',join(pkg,'stdlib'),
   '--workspace',workspace,'--web-assets',ui,'--web-module-dir',join(pkg,'web'),'--web-packages',join(pkg,'packages'),
-  '--port','0','--web-port','0','--web-commands','approved','--web-provider-base','https://fixture.invalid/v1'],
+  '--port','0','--web-port','0','--web-commands','approved','--web-provider-base',model?'https://127.0.0.1:'+target+'/v1':'https://fixture.invalid/v1'],
   {env,stdio:['ignore','pipe','pipe']});
  closed=once(server,'close');server.stderr.resume();
  const url=await new Promise((resolve,reject)=>{
@@ -130,6 +131,95 @@ async function crashService(session_id){
  assert.deepEqual(single('events',run_id),history);
  console.log('Bounded listener exited. Second recovery retained one uncertain command.');
 }
+async function crashModel(session_id){
+ // Pause at the TLS ClientHello. No trust overrides, HTTP request or inference.
+ const sockets=new Set();
+ let hello=false;
+ probe.on('connection',socket=>{
+  sockets.add(socket);
+  socket.on('error',()=>socket.destroy());
+  socket.once('data',data=>{hello=data[0]===22;});
+ });
+ const request_id=randomUUID();
+ const child=spawn(program,['--port',port,'exec','--workspace',workspace,'--stdin','--jsonl','--protocol','1'],
+   {env,stdio:['pipe','pipe','ignore']});
+ const exited=once(child,'close');
+ let output='';
+ child.stdout.on('data',b=>output+=b);
+ child.stdin.end(JSON.stringify({request_id,session_id,prompt:'Explain the purpose of this project.',workspace_revision:1}));
+ try{
+  for(let n=0;n<200&&!hello&&child.exitCode===null;n++)await delay(50);
+  const [run]=single('runs',session_id);
+  assert.ok(run,'model turn was not admitted');
+  const before=single('events',run.id);
+  console.log('Before interruption',before.map(e=>e.kind));
+  assert.ok(hello,'expected a pending TLS handshake');
+  assert.equal(run.state,'running');
+  const started=before.find(e=>e.kind==='budget.model_call.started');
+  assert.ok(started?.data.attempt_id);
+  server.kill('SIGKILL');await closed;
+  const [exit]=await exited;
+  assert.notEqual(exit,0);
+  const frames=output.trim().split('\n').filter(Boolean).map(line=>JSON.parse(line));
+  assert.ok(frames.length&&frames.every(e=>e.run_id===run.id&&e.request_id===request_id));
+  const cursor=frames.at(-1).seq;
+  const url=await boot();
+  const watch=after=>call(['watch',run.id,'--after',String(after),'--jsonl'],1);
+  const tail=watch(cursor),all=single('events',run.id);
+  console.log('After restart',tail.map(e=>e.kind),'journal',all.slice(-2).map(e=>e.kind));
+  assert.deepEqual(all.slice(0,before.length),before);
+  assert.equal(all.at(-1).kind,'run.failed');
+  assert.equal(all.at(-1).data.reason,'server_restart');
+  const interrupted=all.filter(e=>e.kind==='budget.model_call.interrupted');
+  assert.equal(interrupted.length,1);
+  assert.equal(interrupted[0].data.attempt_id,started.data.attempt_id);
+  assert.equal(interrupted[0].data.was_started,true);
+  // The journal can be ahead of the last complete frame on stdout.
+  assert.deepEqual(tail.slice(-2).map(e=>e.kind),['progress','run.failed']);
+  assert.deepEqual(tail.slice(-2).map(e=>e.payload),[{}, {state:'failed'}]);
+  const diagnostic=call(['watch',run.id,'--after',String(cursor),'--jsonl','--diagnostics'],1);
+  assert.deepEqual(diagnostic.map(e=>e.seq),tail.map(e=>e.seq));
+  const durable=({observed_ms,...record})=>{
+    assert.ok(Number.isSafeInteger(observed_ms)&&observed_ms>0);
+    return record;
+  };
+  assert.deepEqual(diagnostic.slice(0,-2).map(durable),tail.slice(0,-2).map(durable));
+  assert.deepEqual(diagnostic.slice(-2).map(e=>e.kind),['budget.model_call.interrupted','run.failed']);
+  assert.deepEqual(diagnostic.slice(-2).map(e=>e.payload),[
+    {attempt_id:started.data.attempt_id,was_started:true,reason:'server_restart'},
+    {state:'failed',reason:'server_restart'}
+  ]);
+  assert.deepEqual([...frames,...tail].map(e=>e.seq),all.map(e=>e.seq));
+  assert.deepEqual(watch(0).map(durable),[...frames,...tail].map(durable));
+  assert.deepEqual(watch(all.at(-1).seq),[]);
+  assert.deepEqual(single('operations',run.id),[]);
+  assert.equal(single('status',run.id,'--json').state,'failed');
+  const response=await fetch('http://127.0.0.1:'+port+'/v1/sessions/'+session_id+'/messages',{
+    headers:{Authorization:'Bearer '+env.XMIND_AUTH_TOKEN},signal:AbortSignal.timeout(5000)});
+  assert.equal(response.status,200);
+  const {turn_metrics}=await response.json();
+  assert.equal(turn_metrics.length,1);
+  assert.equal(turn_metrics[0].requests.length,1);
+  const request=turn_metrics[0].requests[0];
+  assert.equal(request.status,'interrupted');
+  for(const field of ['input','output','cache','total','ttft'])assert.ok(!Object.hasOwn(request,field));
+  assert.equal(sockets.size,1);
+  if(flags.includes('--hold')){
+   console.log(url);await once(process.stdin,'data');process.stdin.pause();
+   console.log('Additional connections during UI inspection:',sockets.size-1);
+  }
+  const observed=sockets.size;
+  server.kill('SIGTERM');await closed;await boot();
+  assert.deepEqual(single('events',run.id),all);
+  assert.deepEqual(single('runs',session_id).map(r=>r.id),[run.id]);
+  assert.equal(sockets.size,observed);
+  console.log('One interrupted request, no new attempt or tool operation after restart.');
+ }finally{
+  for(const socket of sockets)socket.destroy();
+  if(child.exitCode===null&&child.signalCode===null)child.kill();
+  await exited;
+ }
+}
 async function crashApproval(session_id){
  const request_id=randomUUID();
  const prompt='/server start '+target+' / node node_modules/serve/build/main.js cinema -l tcp://127.0.0.1:'+target+' --no-clipboard';
@@ -192,10 +282,13 @@ try{
  await boot();
  single('capabilities','--json');
  call(['save-profile','fixture','openai.compatible','fixture-model','0','FIXTURE_KEY','--activate'],0,undefined,{FIXTURE_KEY:secret()});
- const {id:session_id}=single('create-session','Interrupted approval');
- await new Promise(resolve=>probe.close(resolve));
- if(running||completed)await crashService(session_id);
- else await crashApproval(session_id);
+ const {id:session_id}=single('create-session',model?'Interrupted model request':'Interrupted approval');
+ if(model)await crashModel(session_id);
+ else{
+  await new Promise(resolve=>probe.close(resolve));
+  if(running||completed)await crashService(session_id);
+  else await crashApproval(session_id);
+ }
 }finally{
  if(probe.listening)probe.close();
  if(server){server.kill('SIGTERM');await closed;}

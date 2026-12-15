@@ -30,7 +30,8 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false){
     };
     Json payload=Json::object();
     const bool worker=diagnostics&&(kind=="worker.model.provider_error"||kind=="worker.model.request_timeout");
-    if(!worker&&std::ranges::find(allowed,kind)==std::end(allowed))kind="progress";
+    const bool interrupted=diagnostics&&kind=="budget.model_call.interrupted";
+    if(!worker&&!interrupted&&std::ranges::find(allowed,kind)==std::end(allowed))kind="progress";
     if(!data.is_object() && kind!="progress")throw std::runtime_error("Invalid event payload");
     const auto copy_id=[&](const char* key){
         if(data.contains(key)&&data.at(key).is_string()&&identity(data.at(key).get_ref<const std::string&>()))
@@ -62,6 +63,12 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false){
         const auto& value=data.at(key).get_ref<const std::string&>();
         return std::ranges::find(options,value)!=options.end();
     };
+    if(interrupted){
+        if(!payload.contains("attempt_id")||!data.contains("was_started")||!data.at("was_started").is_boolean())
+            return {{"kind","progress"},{"payload",Json::object()}};
+        payload["was_started"]=data.at("was_started");
+        if(matches("reason",{"server_restart"}))payload["reason"]=data.at("reason");
+    }
     if(worker){
         for(const auto key:{"generation","attempt_id"}){
             copy_id(key);
@@ -76,7 +83,7 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false){
         }
     }
     if(diagnostics&&kind=="run.failed"&&matches("reason",{
-        "provider_http_error","provider_timeout","provider_failure","provider_transport_error","provider_protocol_error",
+        "server_restart","provider_http_error","provider_timeout","provider_failure","provider_transport_error","provider_protocol_error",
         "provider_incomplete_action","model_protocol_error","execution_budget","deadline","agent_timeout",
         "process_effect_uncertain","workspace_effect_uncertain","file_effect_uncertain","permission_expired",
         "model_call_limit","mcp_effect_uncertain","mcp_transport_error","mcp_protocol_error","requested_source_unavailable",

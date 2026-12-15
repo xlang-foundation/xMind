@@ -163,6 +163,7 @@
             "reason": {
               "enum": [
                 "provider_http_error",
+                "server_restart",
                 "provider_timeout",
                 "provider_failure",
                 "provider_transport_error",
@@ -260,6 +261,21 @@
             }
           },
           "required": [],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": { "const": "budget.model_call.interrupted" },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "attempt_id": { "$ref": "#/definitions/id" },
+            "was_started": { "type": "boolean" },
+            "reason": { "const": "server_restart" }
+          },
+          "required": ["attempt_id", "was_started"],
           "additionalProperties": false
         }
       }

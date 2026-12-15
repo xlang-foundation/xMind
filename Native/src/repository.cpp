@@ -3121,6 +3121,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
             auto& request=calls.back();
             const auto state=std::get_if<std::string>(&row[12]);
             request["status"]=text(row[9])!="attempt"?"completed":
+                state&&*state=="interrupted"?"interrupted":
                 state&&*state=="started"&&text(row[2])=="running"?"running":"unconfirmed";
             // The budget identifies the requested model. Never substitute it
             // for a missing response or forward arbitrary provider metadata.
@@ -4701,13 +4702,15 @@ std::size_t Repository::recover_interrupted(const BackendLease& owner) {
         impl_->cancel_waiting(id);
     }
     for(const auto& row:roots)changed_one(db.execute("UPDATE runs SET state='failed' WHERE id=? AND state IN ('queued','running','paused')",{text(row[0])}));
+    // Subprocess observers stop on run.failed. Publish interrupted attempts
+    // first so their last durable cursor includes the recovery record.
+    for(const auto& row:db.execute("SELECT root_run_id,attempt_id,owner_run_id,role,state FROM agent_model_call_reservations WHERE state IN ('reserved','started')").rows){
+        changed_one(db.execute("UPDATE agent_model_call_reservations SET state='interrupted' WHERE root_run_id=? AND attempt_id=? AND state=?",{text(row[0]),text(row[1]),text(row[4])}));impl_->event(text(row[2]),"budget.model_call.interrupted",Json{{"root_run_id",text(row[0])},{"attempt_id",text(row[1])},{"role",text(row[3])},{"was_started",text(row[4])=="started"},{"reason","server_restart"}}.dump());
+    }
     for(const auto& row:roots) impl_->event(text(row[0]),"run.failed",R"({"reason":"server_restart"})");
     for(const auto& row:db.execute("SELECT id,parent_run_id FROM delegation_batches WHERE state IN ('accepted','working')").rows){
         changed_one(db.execute("UPDATE delegation_batches SET state='interrupted' WHERE id=? AND state IN ('accepted','working')",{text(row[0])}));
         impl_->event(text(row[1]),"delegation.batch.interrupted",Json{{"batch_id",text(row[0])},{"reason","server_restart"},{"children_replayed",false}}.dump());
-    }
-    for(const auto& row:db.execute("SELECT root_run_id,attempt_id,owner_run_id,role,state FROM agent_model_call_reservations WHERE state IN ('reserved','started')").rows){
-        changed_one(db.execute("UPDATE agent_model_call_reservations SET state='interrupted' WHERE root_run_id=? AND attempt_id=? AND state=?",{text(row[0]),text(row[1]),text(row[4])}));impl_->event(text(row[2]),"budget.model_call.interrupted",Json{{"root_run_id",text(row[0])},{"attempt_id",text(row[1])},{"role",text(row[3])},{"was_started",text(row[4])=="started"},{"reason","server_restart"}}.dump());
     }
     // A provider acknowledgement remains in its immutable dedicated receipt.
     // Restart never dispatches maintenance, count or funded inference again.

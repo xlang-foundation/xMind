@@ -1695,6 +1695,21 @@ test('CLI run IDs retain timeout evidence only for canonical application identit
  }finally{r.dom.window.close();}
 });
 
+test('interrupted model requests keep missing usage unknown in the transcript and session metrics',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const panel=doc.createElement('section');panel.id='inspector-metrics';doc.body.append(panel);
+  r.send({type:'history',history:[{role:'user',seq:1,data:{content:'Check'}}],
+    turnMetrics:[{first:1,last:1,state:'failed',requests:[{kind:'attempt',status:'interrupted'}]}]});
+  for(const root of [panel,doc.getElementById('history')]){
+   assert.match(root.querySelector('.request-meta').textContent,/Interrupted/);
+   const row=root.querySelector('tbody tr');
+   assert.equal(row.querySelector('th').title,'Interrupted');
+   assert.ok([...row.querySelectorAll('td')].every(cell=>cell.textContent==='—'));
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('session metrics count failed turns and retries and expose per-request model, timing and disposition',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
