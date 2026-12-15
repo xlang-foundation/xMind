@@ -45,6 +45,8 @@ struct ModelRequest {
     std::optional<ModelRecoveryRead> recovery_read;
     // In-memory draft for the CantorServe text adapter only. Never dispatch it.
     std::string unfinished_file;
+    // Keep the text adapter for earlier tool history, even with no current tools.
+    bool answer_only=false;
 };
 // Reject a provider completion that fails a backend-owned read restriction.
 void validate_model_recovery_read(const ModelRequest&,const ModelCompletion&);

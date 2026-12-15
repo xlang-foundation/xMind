@@ -77,6 +77,31 @@ int main() {
                       {MessageRole::user,"Read src/main.ts and explain it."}};
     const SourceObservation page{{"file1","read_file",R"({"path":"src/main.ts"})"},
                                  R"({"content":"new project from scratch","has_more":false})"};
+    for(auto prompt:{"No tools. Explain this.", "Search . for 'x'. Do not use tools!",
+                     "Please read a.js. NO TOOLS OR FILE CHANGES. ", "Answer. No tools, edits or commands."})
+        assert(explicit_no_tools(prompt));
+    for(auto prompt:{"Explain the phrase no tools.", "No tools?", "No tools needed to build the app?",
+                     "Read no.tools", "No edits or commands.", "Read 'no tools'."})
+        assert(!explicit_no_tools(prompt));
+    {
+        auto answer=history;
+        page.project(answer);
+        answer.messages.push_back({MessageRole::user,"Explain the prior result. No tools."});
+        restrict_to_answer(answer);
+        assert(answer.tools.empty() && answer.answer_only);
+        const auto wire=cantorserve::text_actions(answer);
+        assert(wire.messages.front().content.find("Available tools")==std::string::npos);
+        assert(wire.messages.back().content=="Explain the prior result. No tools.");
+        assert(wire.messages[wire.messages.size()-2].content.find("new project from scratch")!=std::string::npos);
+        assert(wire.messages[wire.messages.size()-2].content.find("print the next step")==std::string::npos);
+        ModelCompletion unexpected;
+        unexpected.tool_calls.push_back({"id","read_file","{}"});
+        assert(!tools_offered(answer,unexpected) && tools_offered(history,unexpected));
+        answer.tools=history.tools;
+        bool rejected=false;
+        try{cantorserve::text_actions(answer);}catch(const ModelProtocolError&){rejected=true;}
+        assert(rejected);
+    }
     auto searched=history;
     searched.messages.back().content="Search src for 'symbol'";
     searched.tools.push_back({"search_files","literal","{}"});

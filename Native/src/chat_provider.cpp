@@ -37,7 +37,7 @@ std::string anthropic_model_usage(const std::string& source){
 }
 static ModelCompletion chat_request(const ChatProviderConfig& config,const ModelRequest& request,
     const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel,bool retry_document) {
-    const bool text_mode=!request.tools.empty() && config.tools==Capability::supported &&
+    const bool text_mode=(request.answer_only || !request.tools.empty()) && config.tools==Capability::supported &&
         config.endpoint=="https://serve.cantorai.com/v1/chat/completions" && config.model=="gpt-oss-120b-4080x2";
     if(retry_document&&(!text_mode||config.chat_dialect!=ChatDialect::openai||config.wire!=ProviderWire::chat_completions))
         throw std::invalid_argument("Document retry requires CantorServe text actions");

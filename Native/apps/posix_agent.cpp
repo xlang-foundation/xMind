@@ -338,7 +338,7 @@ class PosixAgent final : public RunExecutor {
         finish("Process ended on port "+std::to_string(port)+". See the command output for details.");
     }
 
-    void execute(const std::string& id, PosixProviderRun captured, std::stop_token cancel, const std::string& local) noexcept {
+    void execute(const std::string& id, PosixProviderRun captured, std::stop_token cancel, const std::string& local, bool answer_only) noexcept {
         auto state = RunState::queued;
         std::string failure = "agent_execution_failed";
         std::optional<int> provider_status;
@@ -417,6 +417,7 @@ class PosixAgent final : public RunExecutor {
                 if (commands_) request.messages.front().content +=
                     " This host is macOS with Apple Clang and Bash 3.2. Use portable scripts, no associative arrays.";
 #endif
+                if(answer_only)restrict_to_answer(request);
                 request.messages.front().content+=attached;
                 if(command_replay.repeated())request.messages.front().content+=
                     " The last command proposal duplicated a successful command and was skipped. "
@@ -429,7 +430,7 @@ class PosixAgent final : public RunExecutor {
                 // Resolve an explicit source read through the normal bounded
                 // workspace tool before the model can answer from stale history.
                 auto& latest=request.messages.back();
-                if(turn==0 && latest.role==MessageRole::user){
+                if(!answer_only && turn==0 && latest.role==MessageRole::user){
                     auto paths=requested_read_list(latest.content);
                     if(paths.empty()){
                         if(auto single=requested_turn_source(request))paths.push_back(*single);
@@ -474,12 +475,14 @@ class PosixAgent final : public RunExecutor {
                 }
                 if(turn==0 && latest.role==MessageRole::user)
                     inspection_only=source_inspection_only(latest.content);
-                if(inspection_only)restrict_source_inspection(request);
+                if(!answer_only && inspection_only)restrict_source_inspection(request);
                 // Each projection inserts immediately after the user message.
                 if(declaration_page)declaration_page->project(request);
                 if(requested_page)requested_page->project(request);
                 for(auto it=source_pages.rbegin();it!=source_pages.rend();++it)it->project(request);
-                if (draft.empty() && repair.repairing() && !repair.use_document() && inspection_only) {
+                if(answer_only){
+                    if(repair.repairing())request.messages.front().content+=" Return a complete, concise plain text answer.";
+                } else if (draft.empty() && repair.repairing() && !repair.use_document() && inspection_only) {
                     request.messages.front().content+=" The previous reply was incomplete. Answer concisely from the existing results. Request another read only if necessary.";
                 } else if (draft.empty() && repair.repairing() && !repair.use_document()) {
                     request.messages.front().content +=
@@ -665,6 +668,7 @@ class PosixAgent final : public RunExecutor {
         slot->run = id;
         auto captured = profiles_.capture_run(model, binding);
         const auto context = public_provider(captured);
+        const bool answer_only=explicit_no_tools(prompt);
         auto local=local_server_prompt(prompt) ? prompt : std::string{};
         auto input = Json{{"content",std::move(prompt)},{"provider_context",Json::parse(context)}};
         auto run = store_.start_prompt_run(id, std::move(session), input.dump(),
@@ -672,9 +676,9 @@ class PosixAgent final : public RunExecutor {
                 std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()}, {}, std::move(inbox),workspace_membership_snapshot().revision).get();
         slot->active = true;
         try {
-            slot->thread = std::jthread([this,slot,local=std::move(local),id = std::move(id),captured = std::move(captured)](std::stop_token token) mutable {
+            slot->thread = std::jthread([this,slot,answer_only,local=std::move(local),id = std::move(id),captured = std::move(captured)](std::stop_token token) mutable {
                 struct Clear { std::atomic_bool& active; ~Clear(){active=false;} } clear{slot->active};
-                execute(id, std::move(captured), token,local);
+                execute(id, std::move(captured), token,local,answer_only);
             });
         } catch (...) {
             slot->active = false;
