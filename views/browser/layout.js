@@ -279,7 +279,14 @@
       clockLine.textContent='';now.dataset.stalled='false';
     }
   }
-  const operationStates=new Map();let pendingMcpOperations=new Set();
+  const operationStates=new Map(),earlyOperations=new Map(),settledRuns=new Map();
+  let pendingMcpOperations=new Set();
+  const operationKey=(run,id)=>JSON.stringify([run,id]);
+  // Keep only the phase, never the original tool arguments or output.
+  function remember(map,key,value){
+    map.set(key,value);
+    if(map.size>4096)map.delete(map.keys().next().value);
+  }
   // Snapshot refresh and the event stream can arrive in either order.
   // Only exact operation identities can advance a row past review.
   const operationRank={prepared:1,awaiting_approval:2,ready:3,executing:4,succeeded:5,failed:5,denied:5,cancelled:5,uncertain:5};
@@ -289,14 +296,19 @@
     row.updated=Date.now();
   }
   const syncOperationRows=()=>{
-    const approvals=new Set([...operationStates.values()].filter(item=>item.state==='awaiting_approval').map(item=>item.id));
+    const approvals=new Set([...operationStates.values()].filter(item=>item.state==='awaiting_approval').map(item=>operationKey(item.run,item.id)));
     for(const row of activityRows.values()){
     const matches=[...operationStates.values()].filter(item=>item.run===row.scope&&(row.boundId?item.id===row.boundId:row.isMcp?item.tool==='mcp_tool'&&item.alias===row.name:item.tool===(row.name==='edit_file'?'replace_file':row.name)&&item.path===row.args.path&&(!row.args.folder_id||item.folder===row.args.folder_id)&&(!item.profile||!row.args.profile||item.profile===row.args.profile))),prepared=matches.filter(item=>['awaiting_approval','executing','prepared'].includes(item.state)).at(-1),binding=matches.at(-1);
     if(row.isMcp){row.card.querySelector('strong').textContent=binding?.peerTool?(binding.peerTool+(binding.server?' · '+binding.server:'')):'MCP tool';}
     if(row.boundId){
+      const key=operationKey(row.scope,row.boundId);
+      if(earlyOperations.has(key)){
+        advanceOperation(row,earlyOperations.get(key));
+        earlyOperations.delete(key);
+      }
       advanceOperation(row,binding?.state);
-      if(row.state==='running'&&row.operationPhase==='awaiting_approval')approvals.add(row.boundId);
-      else approvals.delete(row.boundId);
+      if(row.state==='running'&&row.operationPhase==='awaiting_approval')approvals.add(key);
+      else approvals.delete(key);
     }
     const operation=row.operationPhase;
     const stopped=row.evidence?.state==='cancelled'||(row.boundId&&binding?.cancelled&&row.state!=='running');
@@ -326,6 +338,7 @@
   let stoppingRun;
   const activePhase=()=>['queued','running','paused'].includes(activityPhase);
   const syncActivity=()=>{
+    if(settledRuns.has(activityRun))activityPhase=settledRuns.get(activityRun);
     syncOperationRows();
     const executing=[...activityRows.values()].find(row=>row.state==='running'),activeCount=[...activityRows.values()].filter(row=>row.state==='running').length,busy=activePhase()||!!executing;
     if(!activePhase()||activityRun!==stoppingRun)stoppingRun=undefined;
@@ -334,7 +347,7 @@
     byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||activityRows.size>0;finished.hidden=finishedList.children.length===0;finishedLabel.textContent='Finished · '+finishedList.children.length;
     monitorActivity(busy);
   };
-  const clearActivity=()=>{clearRecovery();monitorActivity(false);requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
+  const clearActivity=()=>{clearRecovery();monitorActivity(false);requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
   const toolLabel=name=>({'read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
   const cleanTarget=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').split(/[?#]/)[0].slice(0,4096):'';
@@ -383,7 +396,8 @@
       const list=byId('operation-activity');
       // A tool name or path can match several operations. Never choose one
       // arbitrarily or move focus to an Allow button.
-      const section=row.reviewId&&[...byId('operations').children].find(item=>item.dataset.operationId===row.reviewId);
+      const sections=row.reviewId?[...byId('operations').children].filter(item=>item.dataset.operationId===row.reviewId):[];
+      const section=sections.length===1?sections[0]:undefined;
       byId('run-activity').open=true;
       list.open=true;
       const target=section||list.querySelector('summary');
@@ -416,13 +430,15 @@
   };
   const trimActivity=()=>{while(activityRows.size>100){const oldest=[...activityRows].find(([,row])=>row.state!=='running');if(!oldest)break;oldest[1].card.remove();activityRows.delete(oldest[0]);}};
   const flushOutput=()=>{outputFrame=undefined;for(const row of activityRows.values())if(row.outputDirty){row.outputDirty=false;const follow=row.output.scrollHeight-row.output.scrollTop-row.output.clientHeight<24;row.output.hidden=false;row.output.textContent=row.tail;if(follow)row.output.scrollTop=row.output.scrollHeight;}};
-  const handleActivityEvent=(event,child,lastObservedMs)=>{
+  const handleActivityEvent=(event,child,lastObservedMs,toolStartedMs)=>{
     if(!event||typeof event.kind!=='string')return;
     const kind=event.kind,data=event.data||{},scope=child||event.run_id||activityRun||'root';
     if(!child && activityRun && event.run_id && event.run_id!==activityRun)return;
     const receipt=Number.isSafeInteger(event.seq)?scope+':'+event.seq:undefined;if(receipt&&seenEvents.has(receipt))return;if(receipt){seenEvents.add(receipt);if(seenEvents.size>4096)seenEvents.delete(seenEvents.values().next().value);}
+    const late=settledRuns.has(scope);
+    if(late&&!kind.startsWith('operation.')&&kind!=='tool.completed'&&kind!=='tool.failed')return;
     const received=Date.now();
-    lastUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=received?lastObservedMs:received;
+    if(!late)lastUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=received?lastObservedMs:received;
     if(!child&&kind==='run.running'&&!backendStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=received)
       backendStart=data.started_ms;
     if(!child&&(kind==='model.http_first_body'||(kind==='model.http_response'&&data.status>=200&&data.status<300))){
@@ -433,8 +449,13 @@
     }
     if(kind.startsWith('operation.')&&data.operation_id){
       const row=[...activityRows.values()].find(item=>item.scope===scope&&item.boundId===data.operation_id);
+      const phase=kind.slice('operation.'.length);
       if(row){
-        advanceOperation(row,kind.slice('operation.'.length));syncActivity();
+        advanceOperation(row,phase);syncActivity();
+      }else if(!late&&Object.hasOwn(operationRank,phase)){
+        const key=operationKey(scope,data.operation_id);
+        if(operationRank[phase]>(operationRank[earlyOperations.get(key)]||0))
+          remember(earlyOperations,key,phase);
       }
       return;
     }
@@ -445,7 +466,15 @@
       recoveryNote.textContent=recoveryReasons.get(kind);recoveryNote.hidden=false;return;
     }
     if(!kind.startsWith('tool.')&&kind!=='process.output'){
-      if(['run.queued','run.running','run.paused','run.completed','run.failed','run.cancelled'].includes(kind)){const phase=kind.slice(4);if(!child){activityPhase=phase;if(!activePhase())activityStage='';}if(['completed','failed','cancelled'].includes(phase))for(const row of activityRows.values())if(row.scope===scope&&row.state==='running')renderActivityRow(row,'interrupted');syncActivity();}
+      if(['run.queued','run.running','run.paused','run.completed','run.failed','run.cancelled'].includes(kind)){
+        const phase=kind.slice(4);
+        if(!child){activityPhase=phase;if(!activePhase())activityStage='';}
+        if(['completed','failed','cancelled'].includes(phase)){
+          remember(settledRuns,scope,phase);
+          for(const row of activityRows.values())if(row.scope===scope&&row.state==='running')renderActivityRow(row,'interrupted');
+        }
+        syncActivity();
+      }
       else if(!child&&(kind==='model.text'||kind==='model.reasoning'||kind==='model.tool_delta')){if(kind==='model.text'&&!data.pending)fragments++;const stage=kind==='model.text'&&data.pending?'Receiving model output…':kind==='model.tool_delta'?'Preparing tools…':kind==='model.text'?'Writing response…':'Thinking…';if(activityStage!==stage){activityStage=stage;syncActivity();}}
       return;
     }
@@ -458,9 +487,11 @@
     if(!['tool.started','tool.completed','tool.failed'].includes(kind))return;
     const identity=data.activity_id||data.call_id||data.plan_node_id;let key=identity?scope+':'+identity:undefined,row=key&&activityRows.get(key);
     if(!row&&kind!=='tool.started'&&!identity){const candidates=[...activityRows].filter(([,item])=>item.scope===scope&&item.name===data.name&&item.state==='running');if(candidates.length===1){key=candidates[0][0];row=candidates[0][1];}}
-    if(row && (row.state!=='running'||kind==='tool.started'))return;
+    if(row && (kind==='tool.started'||(row.state!=='running'&&!(late&&row.state==='interrupted'))))return;
     if(!row){key=key||scope+':display-'+(++activityCounter);row=makeActivityRow(scope,data);activityRows.set(key,row);}
-    renderActivityRow(row,kind==='tool.started'?'running':kind==='tool.failed'||data.data?.error||(Number.isInteger(data.data?.exit_code)&&data.data.exit_code!==0)?'failed':'completed',kind==='tool.started'?undefined:data.data);trimActivity();activityStage='';syncActivity();
+    if(kind==='tool.started'&&Number.isSafeInteger(toolStartedMs)&&toolStartedMs>0&&toolStartedMs<=received)
+      row.started=toolStartedMs;
+    renderActivityRow(row,kind==='tool.started'?'running':kind==='tool.failed'||data.data?.error||(Number.isInteger(data.data?.exit_code)&&data.data.exit_code!==0)?'failed':'completed',kind==='tool.started'?undefined:data.data);trimActivity();if(!late)activityStage='';syncActivity();
   };
   window.addEventListener('message',event=>{
     if(event.source!==window||event.origin!==location.origin)return;const message=event.data;if(!message||typeof message!=='object')return;
@@ -469,15 +500,15 @@
     else if(message.type==='history'||message.type==='reset-run'||message.type==='user'){clearActivity();if(message.type==='user'){activityRun=undefined;activityPhase='queued';syncActivity();}}
     else if(message.type==='runs'){if(activityRun!==message.selected){clearActivity();activityRun=message.selected;}activityPhase=message.runs?.find(run=>run.id===message.selected)?.state||'Ready';syncActivity();}
     else if(message.type==='status'&&['Ready','queued','running','paused','completed','failed','cancelled'].includes(message.text)){activityPhase=message.text;if(!activePhase())activityStage='';syncActivity();}
-    else if(message.type==='operations'){const items=message.operations||[],ids=new Set(items.map(item=>item.id));for(const id of operationStates.keys())if(!ids.has(id))operationStates.delete(id);for(const item of items){
-      const old=operationStates.get(item.id);
+    else if(message.type==='operations'){const items=message.operations||[],ids=new Set(items.map(item=>operationKey(item.run_id,item.id)));for(const id of operationStates.keys())if(!ids.has(id))operationStates.delete(id);for(const item of items){
+      const key=operationKey(item.run_id,item.id),old=operationStates.get(key);
       const result=item.tool==='run_process'&&item.result_json?parseArguments(item.result_json):{};
       const cancelled=item.state==='cancelled'||(item.state==='succeeded'&&result?.operation_id===item.id&&
         result.termination==='cancelled'&&result.process_tree_retired===true);
       if(old){old.state=item.state;old.cancelled=cancelled;continue;}
-      const args=parseArguments(item.arguments_json);operationStates.set(item.id,{id:item.id,cancelled,alias:args.alias,peerTool:args.peer_tool||args.peer_name,server:args.server_config_id,run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}activityApprovals=items.filter(item=>item.state==='awaiting_approval').length;syncActivity();}
+      const args=parseArguments(item.arguments_json);operationStates.set(key,{id:item.id,cancelled,alias:args.alias,peerTool:args.peer_tool||args.peer_name,server:args.server_config_id,run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
     else if(message.type==='mcp-inputs'){pendingMcpOperations=new Set((message.requests||[]).map(item=>item.operation_id));syncActivity();}
-    else if(['event','owned-event','graph-event'].includes(message.type))handleActivityEvent(message.event,message.type==='event'?undefined:message.child_id||message.event?.run_id||'child',message.lastObservedMs);
+    else if(['event','owned-event','graph-event'].includes(message.type))handleActivityEvent(message.event,message.type==='event'?undefined:message.child_id||message.event?.run_id||'child',message.lastObservedMs,message.toolStartedMs);
   });
   syncActivity();
   // Native comparison controls stay in Changes; terminal remains independent.

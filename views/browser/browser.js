@@ -602,9 +602,13 @@ function activityReceipts(storage,workspace,now=Date.now){
   try{
     const rows=JSON.parse(storage.getItem(key));
     if(Array.isArray(rows))for(const row of rows.slice(-12)){
-      if(Array.isArray(row)&&row.length===3&&typeof row[0]==='string'&&row[0].length<=128&&
-         Number.isSafeInteger(row[1])&&row[1]>0&&Number.isSafeInteger(row[2])&&row[2]>0&&row[2]<=now())
-        seen.set(row[0],row);
+      if(Array.isArray(row)&&(row.length===3||row.length===4)&&typeof row[0]==='string'&&row[0].length<=128&&
+         Number.isSafeInteger(row[1])&&row[1]>0&&Number.isSafeInteger(row[2])&&row[2]>0&&row[2]<=now()){
+        const starts=Array.isArray(row[3])?row[3].slice(-100).filter(pair=>Array.isArray(pair)&&pair.length===2&&
+          Number.isSafeInteger(pair[0])&&pair[0]>0&&pair[0]<=row[1]&&
+          Number.isSafeInteger(pair[1])&&pair[1]>0&&pair[1]<=row[2]):[];
+        seen.set(row[0],[row[0],row[1],row[2],starts]);
+      }
     }
   }catch{/* Storage may be unavailable. */}
   function flush(){
@@ -617,11 +621,20 @@ function activityReceipts(storage,workspace,now=Date.now){
     const {run_id:id,seq}=message.event||{};
     if(typeof id!=='string'||!id||id.length>128||!Number.isSafeInteger(seq)||seq<=0)return message;
     const time=now(),previous=seen.get(id);
-    if(previous&&seq<=previous[1]&&previous[2]<=time)return {...message,lastObservedMs:previous[2]};
-    seen.delete(id);seen.set(id,[id,seq,time]);dirty=true;
+    const start=message.event.kind==='tool.started';
+    const starts=previous&&previous[2]<=time?previous[3]:[];
+    if(previous&&seq<=previous[1]&&previous[2]<=time){
+      const observed=start&&starts.find(pair=>pair[0]===seq);
+      return {...message,lastObservedMs:previous[2],...(observed?{toolStartedMs:observed[1]}:{})};
+    }
+    if(start){
+      starts.push([seq,time]);
+      if(starts.length>100)starts.shift();
+    }
+    seen.delete(id);seen.set(id,[id,seq,time,starts]);dirty=true;
     if(seen.size>12)seen.delete(seen.keys().next().value);
-    if(written===undefined||time-written>=1000)flush();
-    return {...message,lastObservedMs:time};
+    if(start||written===undefined||time-written>=1000)flush();
+    return {...message,lastObservedMs:time,...(start?{toolStartedMs:time}:{})};
   }
   return {stamp,flush};
 }

@@ -374,3 +374,58 @@ test('bound activity follows confirmed operation phases across delayed snapshots
   assert.match(rows[1].textContent,/3309 ms/);assert.equal(now.textContent,'Cancelled');
  }finally{win.close();}
 });
+
+test('reconnect binds early receipts by run and operation and late results cannot revive settled work',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const select=()=>send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  const emit=(seq,kind,id,run='root',data={})=>send({type:run==='root'?'event':'owned-event',child_id:run,
+    event:{run_id:run,seq,kind,data:{operation_id:id,...data}}});
+  const edit={activity_id:'edit-1',name:'edit_file',arguments:{path:'src/check.cpp'}};
+  const now=doc.getElementById('activity-now'),live=doc.getElementById('activity-running'),finished=doc.getElementById('activity-finished');
+  select();
+  emit(5,'operation.executing','op','parallel');
+  emit(4,'operation.awaiting_approval','op');
+  emit(3,'tool.started','op','root',edit);
+  emit(2,'tool.started','op','parallel',edit);
+  assert.deepEqual([...live.querySelectorAll('.activity-tool-state')].map(item=>item.textContent),['Review','Writing']);
+  assert.equal(now.textContent,'Waiting for approval · 1');
+  emit(6,'operation.denied','op');emit(7,'tool.failed','op','root',edit);
+  emit(9,'run.cancelled','op');
+  emit(8,'run.completed','op','parallel');
+  emit(7,'tool.completed','op','parallel',{...edit,data:{elapsed_ms:55}});
+  emit(1,'run.running','op');emit(2,'tool.started','other','root',{...edit,activity_id:'late'});
+  emit(8,'model.text','op');select();
+  assert.equal(now.textContent,'Cancelled');assert.equal(live.children.length,0);
+  assert.equal(finished.querySelectorAll('.activity-item').length,2);
+  assert.match(finished.textContent,/Denied/);assert.match(finished.textContent,/55 msEdited/);
+  send({type:'reset-run'});select();emit(1,'tool.started','op','root',edit);
+  assert.match(live.textContent,/Preparing/);assert.doesNotMatch(live.textContent,/Denied/);
+ }finally{win.close();}
+});
+
+test('approval duration survives reload separately from the most recent run update',()=>{
+ const {activityReceipts}=require('../browser.js');
+ const saved=new Map(),storage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
+ let now=10000;
+ const open=()=>activityReceipts(storage,'workspace',()=>now);
+ const start={type:'event',event:{run_id:'root',seq:2,kind:'tool.started',data:{name:'edit_file',operation_id:'private-op',activity_id:'a',arguments:{path:'private.cpp'}}}};
+ const review={type:'event',event:{run_id:'root',seq:3,kind:'operation.awaiting_approval',data:{operation_id:'private-op'}}};
+ const first=open();first.stamp(start);now+=3000;first.stamp(review);first.flush();
+ assert.doesNotMatch(JSON.stringify([...saved]),/private|edit_file/);
+ now+=19000;
+ const replay=open();
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.Date.now=()=>now;
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  send(replay.stamp(start));send(replay.stamp(review));
+  assert.equal(doc.querySelector('#activity-running small:last-child').textContent,'22s');
+  assert.match(doc.querySelector('.activity-time').textContent,/Last update 19s ago/);
+  assert.equal(doc.querySelector('#activity-running .activity-tool-state').textContent,'Review');
+ }finally{win.close();}
+});
