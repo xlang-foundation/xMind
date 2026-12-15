@@ -385,7 +385,7 @@ WorkspaceSnapshot PosixWorkspaceFiles::snapshot_file(const std::string& path, st
 }
 
 WorkspaceEditPlan PosixWorkspaceFiles::plan_replacement(const std::string& path, const std::string& old_text,
-    const std::string& new_text, std::size_t expected, std::stop_token cancel) const {
+    const std::string& new_text, std::size_t expected, std::stop_token cancel, const WorkspaceFingerprint* observed) const {
     if (old_text.empty() || old_text.size() > file_limit || new_text.size() > file_limit ||
         !valid_text(old_text) || !valid_text(new_text) || expected < 1 || expected > 1024)
         throw std::invalid_argument("Invalid edit replacement or occurrence count");
@@ -393,6 +393,10 @@ WorkspaceEditPlan PosixWorkspaceFiles::plan_replacement(const std::string& path,
     const auto parent_path = std::filesystem::path(path).parent_path();
     const auto parent = impl_->open(parent_path.empty() ? "." : parent_path, O_RDONLY | O_DIRECTORY);
     auto before = snapshot_file(path, cancel);
+    if(observed && (observed->path!=path || observed->workspace_id!=before.workspace_id ||
+        observed->file_id!=before.file_id || observed->content_sha256!=before.content_sha256 ||
+        observed->size!=before.content.size()))
+        throw ToolEditObservationStale("Edit target differs from the observed file");
     std::string after;
     std::size_t previous = 0, count = 0;
     for (auto match = before.content.find(old_text); match != std::string::npos;

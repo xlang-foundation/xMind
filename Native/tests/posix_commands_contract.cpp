@@ -373,6 +373,51 @@ int main(int argc,char** argv){
         bool conflict=false;
         try{files.execute_creation(store,"overwrite","first",filename,"different",expiry);}catch(const ToolContentConflict&){conflict=true;}
         require(conflict && files.snapshot_file(filename).content=="sample\n","overwrote existing file");
+        // Changing a different line must invalidate an edit even when the
+        // literal still occurs exactly once and the byte length is unchanged.
+        PosixEditVersions versions;
+        auto write=[&](const std::string& text){
+            std::ofstream out(root+"/"+filename,std::ios::binary|std::ios::trunc);
+            out<<text;out.close();require(out.good(),"fixture write");
+        };
+        write("sample\none\n");
+        versions.read(files.snapshot_file(filename));versions.advance();
+        write("sample\ntwo\n");
+        versions.read(files.snapshot_file(filename));
+        const auto propose=[&]{
+            return files.plan_replacement(filename,"sample","new",1,{},versions.expected(filename));
+        };
+        try{(void)propose();throw std::runtime_error("same-batch read masked stale source");}
+        catch(const ToolEditObservationStale&){}
+        versions.advance();
+        const auto plan=propose();
+        require(plan.after_content=="new\ntwo\n","fresh read did not allow new proposal");
+        auto approve=[&](const std::string& id,const WorkspaceEditPlan& edit,bool race){
+            auto job=std::async(std::launch::async,[&]{return files.execute_edit(store,id,"first",edit,expiry);});
+            while(job.wait_for(10ms)!=std::future_status::ready){
+                try{
+                    const auto pending=store.operation(id).get();
+                    require(pending.state==OperationState::awaiting_approval,"missing edit approval");
+                    if(race)write("sample\nuser\n");
+                    store.decide_operation(id,OperationDecision::allow,"local-owner").get();
+                    break;
+                }catch(const NotFound&){}
+            }
+            return job.get();
+        };
+        try{(void)approve("changed-during-review",plan,true);throw std::runtime_error("stale approval wrote");}
+        catch(const ToolContentConflict&){}
+        const auto rejected=store.operation("changed-during-review").get();
+        require(rejected.state==OperationState::failed &&
+            Json::parse(rejected.result_json).at("reason")=="stale_edit_precondition" &&
+            files.snapshot_file(filename).content=="sample\nuser\n","user text or rejection receipt lost");
+        versions.read(files.snapshot_file(filename));versions.advance();
+        versions.written(approve("fresh-edit",propose(),false));
+        require(files.plan_replacement(filename,"new","updated",1,{},versions.expected(filename)).after_content=="updated\nuser\n",
+                "successful edit did not advance version");
+        const auto reason=watch_protocol::project("run.failed",Json{{"reason","file_version_conflict"},{"private","text"}},true);
+        require(reason.at("payload")==Json{{"state","failed"},{"reason","file_version_conflict"}},"CLI conflict projection");
+        std::cout<<"File version checks protected concurrent changes before and during review\n";
         bool escaped=false;
         try{files.execute_creation(store,"escape","first","../"+filename,"outside",expiry);}catch(const ToolAccessDenied&){escaped=true;}
         require(escaped,"parent traversal accepted");

@@ -752,6 +752,8 @@ function runFailure(data,runId){
     ?'A command ended without a confirmed outcome, so this run stopped. It may already have changed files or started a service. Review the recorded command outcome and check the workspace before running it again.'
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_server_error'
     ?'The model provider reported a server error. This run stopped before completing its response. Review recorded tool outcomes before trying again.'
+    :data?.reason==='file_version_conflict'
+    ?'The file changed or was busy. xMind stopped before applying this edit and skipped the remaining actions. Check earlier changes in Activity, then ask xMind to reread the current file before editing.'
     :data?.reason==='repeated_command'
     ?'The model kept requesting the same successful command. xMind skipped the repeats and stopped. Review the previous output in Activity. To run it again, send a new request.'
     :data?.reason==='requested_source_unavailable'

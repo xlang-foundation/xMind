@@ -1901,6 +1901,17 @@ test('confirmed provider failures retain usage and expose only recognized reason
  }finally{r.dom.window.close();}
 });
 
+test('a stale edit stops the batch without claiming previous changes were undone',()=>{
+ const r=renderer();
+ try{
+  r.send({type:'event',event:{kind:'run.failed',data:{reason:'file_version_conflict',message:'PRIVATE'}}});
+  const card=r.dom.window.document.getElementById('run-failure');
+  assert.equal(card.hidden,false);
+  assert.match(card.textContent,/stopped before applying this edit.*skipped.*earlier changes.*reread/);
+  assert.doesNotMatch(card.textContent,/PRIVATE/);
+ }finally{r.dom.window.close();}
+});
+
 test('a repeated command limit explains the prior success without claiming the turn succeeded',()=>{
  const r=renderer();
  try{

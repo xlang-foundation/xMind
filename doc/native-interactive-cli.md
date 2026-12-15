@@ -1078,6 +1078,14 @@ A subsequent `run.failed` with reason `repeated_command` ends the turn.
 Without diagnostics, the notice appears as progress. Discovery describes
 replay support. The duplicate guard currently runs on the POSIX agent.
 
+A POSIX direct-agent turn can end with `run.failed` and diagnostic reason
+`file_version_conflict`. Update strict watch validators before enabling
+diagnostics. The edit did not apply and xMind skipped later actions in the
+same response. Preserve earlier receipts and inspect the current file before
+requesting another edit. Do not retry automatically. A separate reason,
+`file_effect_uncertain`, means a write may have started and the result needs
+reconciliation. See the [file conflict test](evidence/20261215-edit-conflict.md).
+
 Check `watch.diagnostic_event_types` for `agent.incomplete_action_retry` and update
 strict validators before enabling diagnostics. The event means xMind rejected
 one incomplete reply and selected a retry. Only a subsequent
