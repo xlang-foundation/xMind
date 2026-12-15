@@ -558,6 +558,37 @@ the directory and reads membership. Save `workspace.workspace_id` and
 JSON. An absent workspace object gives no assurance about workspace identity.
 Recheck the saved scope on reconnect before acting on a queued prompt.
 
+### Discover slash commands from an application
+
+Check the **scoped** capabilities response for `commands` in `json_commands`.
+Pass a session ID from the same backend and workspace.
+
+```sh
+xmind --port "$PORT" --workspace "$DIR" commands "$SESSION" --json
+```
+
+The version 1 response contains `schema_version`, `workspace`, `session_id`,
+`access_mode`, `access_revision` and a `commands` array. Match the workspace
+ID and revision against the saved scope. Discard the response if the user
+switched sessions or changed access while waiting. Refresh before acting.
+Discovery reads metadata only. It grants no permission to run a tool.
+
+Each entry has an `id` without the leading slash, an `action`, an
+`available` flag and an ordered `arguments` list. Each argument has a
+`name`, `type` (currently `string`), `required` flag and optional `enum`.
+Treat catalogue strings as plain text. Hide unavailable entries and disable
+actions your host cannot handle. Keep the draft on errors or stale IDs.
+
+| Action | Host behavior |
+| --- | --- |
+| `open_view` | Open the corresponding view locally. If the host lacks an MCP settings view, explain that limitation. Only offer skill IDs in the fresh enum. Review leaves attachments unchanged. |
+| `prepare_draft` | Fill the composer for a server action. Require separate submission and normal backend validation. |
+| `submit_workspace_command` | Offer an explicit submit step only in a client that supports native workspace command admission. CLI-only hosts should disable this action until they support that route. |
+
+Never forward an unsupported shortcut to the model as a fallback. Denied
+access exits 3. A backend without scoped command support exits 5. Invalid
+or inconsistent catalogue data fails without printing a partial menu.
+
 ### Queue a follow-up from an application
 
 Check for `enqueue`, `inbox` and `cancel-input` in `json_commands`. Use an

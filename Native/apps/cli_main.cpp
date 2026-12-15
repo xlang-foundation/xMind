@@ -1993,7 +1993,8 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             try{body=application_input();}
             catch(const std::exception&){std::cerr<<"Invalid application input\n";return 2;}
         }
-        const bool discovery=command=="capabilities";
+        const bool menu=command=="commands";
+        const bool discovery=command=="capabilities"||menu;
         const bool stream_json=command=="watch" && (argc>5||(argc>=4&&std::string_view(argv[argc-1])=="--jsonl"));
         const bool stop_on_input=stream_json&&stream_argc==8&&std::string_view(argv[7])=="--stop-on-input";
         if(stream_json){
@@ -2052,6 +2053,12 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             }
         }
         else if(application)path="/v1/application-runs";
+        else if(menu){
+            if(workspace.empty()||argc!=5||!json_flag||!agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'){
+                std::cerr<<"Usage: --workspace DIR commands SESSION --json\n";return 2;
+            }
+            path="/v1/health";
+        }
         else if(discovery){
             if(argc!=4 || !json_flag){std::cerr<<"Usage: capabilities --json\n";return 2;}
             path="/v1/health";
@@ -2285,7 +2292,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         if(discovery){
             // The public envelope exposes only known typed fields. Never forward
             // raw health responses, connection metadata or backend error bodies.
-            const auto read=[&](const char* route){
+            const auto read=[&](const std::string& route){
                 try{
                     const auto response=client.Get(route,headers);
                     if(!response)throw std::runtime_error("Cannot connect to local xMind");
@@ -2338,6 +2345,75 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 if(!revision.is_number_integer()||revision<1||revision>agentflow::watch_protocol::max_cursor)
                     throw std::runtime_error("Invalid workspace revision");
                 result["workspace"]={{"workspace_id",client.workspace_id()},{"workspace_revision",revision}};
+                if(health.value("session_access_modes",false))result["json_commands"].push_back("commands");
+            }
+            if(menu){
+                if(!result.contains("workspace")||!health.value("session_access_modes",false)){
+                    std::cerr<<"Session command discovery unavailable\n";return 5;
+                }
+                const std::string session=argv[3],route="/v1/sessions/"+session+"/access";
+                const auto access=read(route);
+                if(access.is_null())return 3;
+                if(access.at("session_id")!=session||access.at("workspace_id")!=client.workspace_id()||
+                   (access.at("mode")!="default"&&access.at("mode")!="full")||
+                   !access.at("revision").is_number_integer()||access.at("revision")<0||
+                   access.at("revision")>agentflow::watch_protocol::max_cursor)
+                    throw std::runtime_error("Invalid session access snapshot");
+                Json entries=Json::array();
+                std::set<std::string> names;
+                const auto add=[&](std::string name,const char* action,bool available,Json arguments){
+                    auto key=name;
+                    for(auto& c:key)if(c>='A'&&c<='Z')c+='a'-'A';
+                    if(!names.insert(key).second)return;
+                    entries.push_back({{"id",name},{"action",action},{"available",available},{"arguments",arguments}});
+                };
+                for(auto name:{"help","activity","metrics","files","changes","mcp"})
+                    add(name,"open_view",true,Json::array());
+                const auto catalogue=[&](const char* path,const char* field){
+                    const auto data=read(path);
+                    if(data.is_null())return Json(nullptr);
+                    if(data.at("workspace_id")!=client.workspace_id()||
+                       !client.matches_authority(data.at("authority_id").get<std::string>())||
+                       !data.at(field).is_array()||data.at(field).size()>128)
+                        throw std::runtime_error("Invalid workspace catalogue");
+                    return data.at(field);
+                };
+                const bool skills=health.value("skill_controls",false);
+                Json ids=Json::array();
+                if(skills){
+                    const auto guides=catalogue("/v1/workspace/skills","skills");
+                    if(guides.is_null())return 3;
+                    for(const auto& item:guides){
+                        const auto& key=item.at("id");
+                        skill_ids(Json::array({key}));
+                        if(std::find(ids.begin(),ids.end(),key)!=ids.end())throw std::runtime_error("Duplicate skill");
+                        ids.push_back(key);
+                    }
+                }
+                add("skills","open_view",skills,Json::array({{{"name","id"},{"type","string"},{"required",false},{"enum",ids}}}));
+                add("server","prepare_draft",health.value("dev_servers",false),Json::array({
+                    {{"name","action"},{"type","string"},{"required",true},{"enum",Json::array({"start","status","restart","stop"})}},
+                    {{"name","target"},{"type","string"},{"required",false}}}));
+                if(health.value("workspace_commands",false)){
+                    const auto prompts=catalogue("/v1/workspace/commands","commands");
+                    if(prompts.is_null())return 3;
+                    for(const auto& item:prompts){
+                        const auto name=item.at("id").get<std::string>();
+                        if(name.empty()||name.size()>256||name.front()=='/'||name.back()=='/'||
+                           name.find("//")!=std::string::npos||
+                           name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-/")!=std::string::npos)
+                            throw std::runtime_error("Invalid workspace command");
+                        add(name,"submit_workspace_command",health.value("agent_execution",false),
+                            Json::array({{{"name","arguments"},{"type","string"},{"required",false}}}));
+                    }
+                }
+                const auto latest=read(route),membership=read("/v1/workspace/membership");
+                if(latest.is_null()||membership.is_null())return 3;
+                if(latest!=access||membership.at("workspace_id")!=client.workspace_id()||
+                   membership.at("revision")!=result["workspace"]["workspace_revision"])
+                    throw std::runtime_error("Workspace or session changed during command discovery");
+                result={{"schema_version",1},{"workspace",result.at("workspace")},{"session_id",session},
+                        {"access_mode",access.at("mode")},{"access_revision",access.at("revision")},{"commands",entries}};
             }
             std::cout<<result.dump()<<'\n'<<std::flush;
             if(!std::cout)throw std::runtime_error("Cannot write capability report");

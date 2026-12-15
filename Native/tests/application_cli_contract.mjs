@@ -94,6 +94,8 @@ try{
   invoke(['capabilities','--json'],3,randomBytes(32).toString('hex'));
   assert.deepEqual(invoke(['sessions','--json']),[]);
   const session=invoke(['create-session','Terminal caller 雪']);
+  invoke(['commands',session.id,'--json'],2);
+  invoke(['--workspace',workspace||process.cwd(),'commands','../bad','--json'],2);
   assert.equal(invoke(['sessions','--json'])[0].id,session.id);
   invoke(['status','no-such-run','--json'],1);
   invoke(['cancel','no-such-run','--json'],1);
@@ -163,6 +165,30 @@ async function checkHeadlessRestart(folder){
       assert.ok(!denied.stderr.includes(root)&&!denied.stderr.includes(token));
       const session=cli('sessions','--json')[0];
       assert.equal(session.title,'Terminal caller 雪');
+      assert.ok(scoped.json_commands.includes('commands'));
+      const menu=cli('--workspace',root,'commands',session.id,'--json');
+      assert.equal(menu.schema_version,1);
+      assert.deepEqual(menu.workspace,scoped.workspace);
+      assert.equal(menu.session_id,session.id);
+      assert.equal(menu.access_mode,'default');
+      assert.ok(Number.isSafeInteger(menu.access_revision));
+      const byId=new Map(menu.commands.map(item=>[item.id,item]));
+      assert.equal(byId.size,menu.commands.length);
+      for(const id of ['help','activity','metrics','files','changes','mcp']){
+        assert.deepEqual(byId.get(id),{id,action:'open_view',available:true,arguments:[]});
+      }
+      assert.equal(byId.get('skills').available,false);
+      assert.deepEqual(byId.get('skills').arguments[0].enum,[]);
+      assert.equal(byId.get('server').available,!!scoped.features.dev_servers);
+      assert.equal(byId.get('server').action,'prepare_draft');
+      for(const secret of [root,metadata.authority_id,token,session.title])assert.ok(!JSON.stringify(menu).includes(secret));
+      assert.deepEqual(cli('runs',session.id),[]);
+      for(const [dir,id] of [[resolve(root,'..'),session.id],[root,'missing']]){
+        const rejected=spawnSync(program,['--port',String(port),'--workspace',dir,'commands',id,'--json'],
+          {env,encoding:'utf8',timeout:5000});
+        assert.ok(rejected.status>0);
+        assert.equal(rejected.stdout,'');
+      }
       const commands=cli('capabilities','--json').json_commands;
       for(const name of ['enqueue','inbox','cancel-input'])assert.ok(commands.includes(name));
       const queue=(args,input,status=0,auth=token)=>{
@@ -529,6 +555,19 @@ if(process.platform!=='win32'){
   calls.push(req.method+' '+req.url);
   assert.ok(req.headers.authorization==='Bearer '+token);
   const send=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
+  if(scenario?.startsWith('menu')){
+   assert.equal(req.method,'GET');
+   if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',application_inbox:true,
+    session_access_modes:true,skill_controls:true,workspace_commands:true,agent_execution:true});
+   if(req.url==='/v1/sessions/'+session_id+'/access')return send({session_id,workspace_id,mode:'full',
+    revision:scenario==='menuRace'&&calls.includes('GET /v1/workspace/commands')?3:2});
+   if(req.url==='/v1/workspace/skills')return send({workspace_id,authority_id,skills:[{id:'guide',description:token}]});
+   if(req.url==='/v1/workspace/commands'){
+    if(scenario==='menuDenied')return send({error:token},403);
+    return send({workspace_id,authority_id:scenario==='menuForeign'?'b'.repeat(32):authority_id,
+     commands:[{id:'MCP'},{id:'team/build',description:token},{id:'Team/build'}]});
+   }
+  }
   if(req.url==='/v1/health'&&holdDiscovery){
    const hold=holdDiscovery;holdDiscovery=undefined;
    await new Promise(resolve=>hold(resolve));
@@ -639,6 +678,22 @@ if(process.platform!=='win32'){
   }else assert.equal(rows.at(-1).kind,'run.completed');
  }
  try{
+  for(const [name,status] of [['menu',0],['menuDenied',3],['menuForeign',1],['menuRace',1]]){
+   scenario=name;calls=[];
+   const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'commands',session_id,'--json'],
+    {env,stdio:['ignore','pipe','pipe']});
+   let out='',err='';
+   child.stdout.on('data',data=>out+=data);child.stderr.on('data',data=>err+=data);
+   const [code]=await once(child,'close');
+   assert.equal(code,status,name+' '+err);
+   for(const secret of [token,authority_id,root])assert.ok(!(out+err).includes(secret));
+   if(status){assert.equal(out,'');continue;}
+   const menu=JSON.parse(out);
+   assert.equal(menu.access_mode,'full');assert.equal(menu.access_revision,2);
+   assert.deepEqual(menu.commands.find(c=>c.id==='skills').arguments[0].enum,['guide']);
+   assert.deepEqual(menu.commands.filter(c=>c.action==='submit_workspace_command').map(c=>c.id),['team/build']);
+  }
+  console.log('Scoped command discovery, authority, shadowing and access races passed');
   for(const [name,status,action] of [['queueLost',7,'enqueue'],['queueRecovered',0,'inbox'],
       ['queueFull',8,'enqueue'],['queueUnknown',7,'enqueue'],['queueDuplicate',7,'enqueue'],
       ['queueForeign',7,'cancel-input'],['queueClaimed',0,'cancel-input']]){

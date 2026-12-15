@@ -42,3 +42,17 @@ In external Edge on macOS, type `/mc`, press Tab, then click Open. The first run
 The Mac backend had no registered MCP servers and reported skill controls disabled. Typing `/skills` showed no matching commands. Open explained that the selection was unavailable and kept the draft. Clearing it restored Send. The event sequence stayed at 37866 and the benchmark and served input inventories matched before and after (edge-254). Supported catalogue selection, stale IDs and absence of attachment or model submission were checked in the renderer fixture. Live skill selection, MCP prompt retrieval and installed editor behavior remain unverified.
 
 All 605 integrated tests passed in layout-251.log with matching input digest 7e3951abbc6e6544c4546d65b3457a8b6dbb7dc3dd2a5d1407c0b6ed9487357f. The deployed chat.js digest was 5456e56df8673c7e479e8d12e4b2830908e048f6a8454052fb854e3b65d48449. This run included pending worktree changes outside the shortcut patch.
+
+## Parent application command discovery
+
+On macOS arm64, build the unified xmind target and run the application CLI contract from the existing benchmark directory. Use the local SDK module directory and embedded standard library.
+
+```sh
+node "$REPO/Native/tests/application_cli_contract.mjs" "$BUILD/Native/xmind" "$SDK/modules" "$SDK/lib/python3.14"
+```
+
+The first run (menu-255.log) passed the headless session checks and failed a capacity retry assertion. The build snapshot had stale application-client-v1.mjs and application-store-v1.mjs copies. After synchronizing both and adding the access race fixtures, menu-256.log passed through the final decision and lost acknowledgement checks. The input inventory digest was 0264d33fc56cda1b713d1b5a30f28c57d14f800f83fc1eef20b87e5b7573397c before and after. The signed local candidate SHA-256 was 901be3364284c8788aa5c358365e1be29b14bae6718b0640c02300badb16d6c0. This build included pending native changes in the integrated workspace.
+
+With the existing Edge backend running, a Node parent invoked scoped capabilities and then [commands](../native-interactive-cli.md#discover-slash-commands-from-an-application) twice for the same benchmark session. The two outputs matched, including workspace identity and membership revision. Default access revision 0 exposed help, activity, metrics, files, changes, MCP settings and server draft preparation. Skills were unavailable. The journal stayed at sequence 37866 and the tracked benchmark and runtime inventories matched (menu-257). The running service binary was unchanged.
+
+The contract exercises missing sessions, workspace mismatch and restart against the native backend. A controlled HTTP fixture checks skill enumeration, command name collisions, a foreign catalogue, denied access and a concurrent change in access revision. Live Windows and Linux checks, host rendering and workspace command submission through the application protocol remain open.
