@@ -37,6 +37,36 @@ struct Observation {
 int main(int argc,char** argv) {
     if(argc!=2) return 2;
     try {
+        {
+            using Json=nlohmann::json;
+            std::vector<ModelEvent> events;
+            auto sink=[&](const ModelEvent& e){events.push_back(e);};
+            cantorserve::PublicText display(false);
+            display.observe({"model.extension",R"({"reasoning_content":"private"})"},sink);
+            require(events.empty(),"private extension leaked into text adapter events");
+            Json message={{"role","assistant"},{"content","answer"},{"reasoning_content","private"}};
+            Json choice={{"index",0},{"finish_reason","stop"},{"message",message}};
+            Json doc={{"choices",Json::array({choice})},{"usage",{{"prompt_tokens",40},{"completion_tokens",5},
+                {"prompt_tokens_details",{{"cached_tokens",33}}},{"private","private"}}}};
+            auto result=cantorserve::document_reply(doc.dump(),sink);
+            require(result.content=="answer"&&events.size()==1&&events[0].kind=="model.usage"&&
+                events[0].json.find("private")==std::string::npos&&
+                Json::parse(result.usage_json)["prompt_tokens_details"]["cached_tokens"]==33,"invalid JSON reply projection");
+            for(auto invalid:{std::string("{}"),std::string(R"({"choices":[],"choices":[]})"),
+                std::string(R"({"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"a","content":"b"}}]})")}){
+                try{cantorserve::document_reply(invalid,sink);throw std::runtime_error("ambiguous reply accepted");}
+                catch(const ModelProtocolError&){}
+            }
+            for(const auto* key:{"tool_calls","function_call"}){
+                auto bad=doc;bad["choices"][0]["message"][key]="hidden";
+                try{cantorserve::document_reply(bad.dump(),sink);throw std::runtime_error("native call accepted in text mode");}
+                catch(const ModelProtocolError&){}
+            }
+            doc["choices"][0]["message"]["content"]=nullptr;
+            result=cantorserve::document_reply(doc.dump(),sink);
+            try{cantorserve::decode_action(result,ModelRequest{},"id");throw std::runtime_error("empty reply accepted");}
+            catch(const cantorserve::IncompleteAction&){}
+        }
         for(const auto* draft:{"  ACTION {\"tool\":\"read_file\"}","RUN [\"node\"]","EDIT x\nOLD\nsecret\nNEW\nother\nEND_EDIT","CREATE x\nprivate\nEND_CREATE","{\"tool\":\"a\"}","continued file contents"}){
             cantorserve::PublicText display(std::string_view(draft).starts_with("continued"));
             unsigned markers=0;

@@ -375,7 +375,7 @@ class PosixAgent final : public RunExecutor {
             }
             const auto context = public_provider(captured);
             auto input_limit = captured.provider.max_input_tokens();
-            bool recovered_input_limit = false, repairing = false;
+            bool recovered_input_limit = false, repairing = false, document_retry = false;
             std::optional<SourceObservation> requested_page;
             std::vector<SourceObservation> source_pages;
             std::optional<SourceObservation> declaration_page;
@@ -472,9 +472,9 @@ class PosixAgent final : public RunExecutor {
                 if(declaration_page)declaration_page->project(request);
                 if(requested_page)requested_page->project(request);
                 for(auto it=source_pages.rbegin();it!=source_pages.rend();++it)it->project(request);
-                if (repairing && inspection_only) {
+                if (repairing && !document_retry && inspection_only) {
                     request.messages.front().content+=" The previous reply was incomplete. Answer concisely from the existing results. Request another read only if necessary.";
-                } else if (repairing) {
+                } else if (repairing && !document_retry) {
                     request.messages.front().content +=
                         " The previous reply was incomplete. Keep the next step under 260 tokens. Use only the actions offered for this request. Return one complete action or a short final answer.";
                     if (request.messages.back().role == MessageRole::user)
@@ -496,7 +496,8 @@ class PosixAgent final : public RunExecutor {
                 std::optional<std::int64_t> first_token;
                 ModelCompletion completion;
                 try {
-                    completion = complete_model(provider, request, &captured.key, [&](const ModelEvent& event) {
+                    const auto complete=document_retry?cantorserve::retry_empty_stream:complete_model;
+                    completion = complete(provider, request, &captured.key, [&](const ModelEvent& event) {
                         if (!first_token && (event.kind == "model.text" || event.kind == "model.refusal" ||
                             event.kind == "model.tool_delta" || event.kind == "model.reasoning"))
                             first_token = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
@@ -504,7 +505,7 @@ class PosixAgent final : public RunExecutor {
                     }, cancel);
                     if(!tools_offered(request,completion))
                         throw ModelProtocolError("Model requested an unavailable tool");
-                    repairing = false;
+                    repairing = false;document_retry=false;
                     draft.clear();draft_parts=0;
                 } catch (const TransportTimeout& timeout) {
                     const bool absolute = timeout.details.source==TransportTimeoutSource::deadline;
@@ -526,7 +527,8 @@ class PosixAgent final : public RunExecutor {
                     (void)store_.finish_model_call(id, id, attempt).get();
                     if (repairing || cancel.stop_requested()) throw;
                     repairing = true;
-                    (void)store_.append_event(id,"agent.incomplete_action_retry",Json{{"rejected_attempt",attempt},{"action_error",cantorserve::incomplete_code(error)}}.dump()).get();
+                    document_retry=std::string_view(cantorserve::incomplete_code(error))=="empty";
+                    (void)store_.append_event(id,"agent.incomplete_action_retry",Json{{"rejected_attempt",attempt},{"retry_format",document_retry?"json":"stream"},{"action_error",cantorserve::incomplete_code(error)}}.dump()).get();
                     continue;
                 } catch (const ProviderHttpError& error) {
                     (void)store_.finish_model_call(id, id, attempt).get();

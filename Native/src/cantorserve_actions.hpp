@@ -7,6 +7,60 @@
 
 namespace agentflow::cantorserve {
 using Json = nlohmann::json;
+ModelCompletion retry_empty_stream(const ChatProviderConfig&,const ModelRequest&,const SecretBytes*,
+    ChatCompletionStream::Sink,std::stop_token);
+
+// Only the public assistant message is eligible for decoding. A completed
+// JSON reply must not promote a partial call or a private extension field.
+inline ModelCompletion document_reply(const std::string& body,const ChatCompletionStream::Sink& sink){
+    bool duplicate=false;
+    std::vector<std::set<std::string>> keys;
+    const auto doc=Json::parse(body,[&](int depth,Json::parse_event_t event,Json& value){
+        if(depth>64)throw ModelProtocolError("Excessive completion nesting");
+        if(event==Json::parse_event_t::object_start)keys.emplace_back();
+        if(event==Json::parse_event_t::key&&!keys.back().insert(value.get<std::string>()).second)duplicate=true;
+        if(event==Json::parse_event_t::object_end)keys.pop_back();
+        return true;
+    },false);
+    if(duplicate||!doc.is_object()||doc.contains("error")||!doc.contains("choices")||
+       !doc["choices"].is_array()||doc["choices"].size()!=1)throw ModelProtocolError("Invalid completion document");
+    const auto& choice=doc["choices"][0];
+    if(!choice.is_object()||!choice.contains("index")||!choice["index"].is_number_integer()||choice["index"]!=0||
+       choice.contains("delta")||!choice.contains("message")||!choice["message"].is_object()||
+       !choice.contains("finish_reason")||!choice["finish_reason"].is_string())
+        throw ModelProtocolError("Invalid completion choice");
+    const auto& message=choice["message"];
+    if(!message.contains("role")||message["role"]!="assistant"||
+       (message.contains("tool_calls")&&!message["tool_calls"].is_null()&&message["tool_calls"]!=Json::array())||
+       (message.contains("function_call")&&!message["function_call"].is_null()))
+        throw ModelProtocolError("Invalid text completion message");
+    ModelCompletion result;
+    result.finish_reason=choice["finish_reason"].get<std::string>();
+    if(result.finish_reason!="stop"&&result.finish_reason!="length"&&result.finish_reason!="content_filter")
+        throw ModelProtocolError("Unsupported model finish reason");
+    for(const auto& [key,target]:{std::pair{"content",&result.content},std::pair{"refusal",&result.refusal}}){
+        if(!message.contains(key)||message[key].is_null())continue;
+        if(!message[key].is_string())throw ModelProtocolError("Invalid completion text");
+        *target=message[key].get<std::string>();
+    }
+    if(doc.contains("usage")&&!doc["usage"].is_null()){
+        const auto& raw=doc["usage"];
+        if(!raw.is_object())throw ModelProtocolError("Invalid model usage");
+        Json usage=Json::object();
+        const auto copy=[](const Json& from,Json& to,const char* key){
+            if(!from.contains(key))return;
+            const auto& count=from[key];
+            if(!count.is_number_integer()||count<0||count>9007199254740991LL)throw ModelProtocolError("Invalid model token count");
+            to[key]=count;
+        };
+        for(auto key:{"prompt_tokens","completion_tokens","total_tokens"})copy(raw,usage,key);
+        for(const auto& [name,key]:{std::pair{"prompt_tokens_details","cached_tokens"},std::pair{"completion_tokens_details","reasoning_tokens"}}){
+            if(raw.contains(name)&&raw[name].is_object()&&raw[name].contains(key))copy(raw[name],usage[name],key);
+        }
+        if(!usage.empty()){result.usage_json=usage.dump();sink({"model.usage",result.usage_json});}
+    }
+    return result;
+}
 
 // The text adapter receives both answers and executable drafts on the same
 // wire. Stream ordinary prose as soon as the prefix rules out an action.
@@ -18,7 +72,8 @@ class PublicText {
 public:
     explicit PublicText(bool continuation):mode(continuation?Mode::withheld:Mode::prefix){}
     void observe(const ModelEvent& event,const ChatCompletionStream::Sink& sink){
-        if(event.kind=="model.done" || event.kind=="model.finish")return;
+        if(event.kind=="model.done" || event.kind=="model.finish" ||
+           event.kind=="model.extension" || event.kind=="model.reasoning")return;
         if(event.kind!="model.text" || mode==Mode::answer){sink(event);return;}
         if(mode==Mode::prefix){
             prefix+=Json::parse(event.json).at("text").get<std::string>();

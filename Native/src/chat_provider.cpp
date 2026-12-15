@@ -35,31 +35,51 @@ std::string anthropic_model_usage(const std::string& source){
     }catch(const Json::exception&){throw ModelProtocolError("Invalid Claude usage JSON");}
 }
 }
-ModelCompletion complete_chat(const ChatProviderConfig& config,const ModelRequest& request,
-    const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel) {
+static ModelCompletion chat_request(const ChatProviderConfig& config,const ModelRequest& request,
+    const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel,bool retry_document) {
     const bool text_mode=!request.tools.empty() && config.tools==Capability::supported &&
         config.endpoint=="https://serve.cantorai.com/v1/chat/completions" && config.model=="gpt-oss-120b-4080x2";
     const auto wire=text_mode ? std::optional{cantorserve::text_actions(request,config.omit_plan_revision)} : std::nullopt;
     const auto body=config.chat_dialect==ChatDialect::deepseek?serialize_deepseek_request(config,request):
         config.chat_dialect==ChatDialect::mistral?serialize_mistral_request(config,request):serialize_chat_request(config,wire ? *wire : request);
     if(!sink) throw std::invalid_argument("Model event sink is required");
+    if(retry_document&&(!text_mode||config.chat_dialect!=ChatDialect::openai||config.wire!=ProviderWire::chat_completions))
+        throw std::invalid_argument("Document retry requires CantorServe text actions");
     if(config.chat_dialect==ChatDialect::deepseek&&!bearer)throw std::invalid_argument("DeepSeek requires a backend credential");
     cantorserve::PublicText display(!request.unfinished_file.empty());
-    ChatCompletionStream stream([&](const ModelEvent& event){
-        if(text_mode)display.observe(event,sink);
-        else if(event.kind!="model.done")sink(event);
-    },config.chat_dialect,config.model);
-    bool received_body=false;
-    post_event_stream(observed_provider_request({config.endpoint,body,config.deadline,config.idle_timeout},sink),bearer,
-        [&](std::string_view bytes){
-            if(!received_body&&!bytes.empty()){
-                received_body=true;
-                // Mark native body delivery before parsing any SSE frame.
-                sink({"model.http_first_body","{}"});
+    ModelCompletion result;
+    if(retry_document){
+        auto document=nlohmann::json::parse(body);
+        document["stream"]=false;
+        document.erase("stream_options");
+        const auto reply=post_json(observed_provider_request({config.endpoint,document.dump(),config.deadline,config.idle_timeout},sink),
+            bearer,8*1024*1024,cancel);
+        sink({"model.http_first_body","{}"});
+        result=cantorserve::document_reply(reply,sink);
+        if(!result.refusal.empty())sink({"model.refusal",nlohmann::json{{"text",result.refusal}}.dump()});
+    }else{
+        std::string empty_shape;
+        ChatCompletionStream stream([&](const ModelEvent& event){
+            if(text_mode&&event.kind=="model.finish"){
+                const auto finish=nlohmann::json::parse(event.json);
+                if(finish.contains("empty_reply"))empty_shape=finish.at("empty_reply").dump();
             }
-            stream.feed(bytes);
-        },cancel);
-    auto result=stream.finish();
+            if(text_mode)display.observe(event,sink);
+            else if(event.kind!="model.done")sink(event);
+        },config.chat_dialect,config.model);
+        bool received_body=false;
+        post_event_stream(observed_provider_request({config.endpoint,body,config.deadline,config.idle_timeout},sink),bearer,
+            [&](std::string_view bytes){
+                if(!received_body&&!bytes.empty()){
+                    received_body=true;
+                    // Mark native body delivery before parsing any SSE frame.
+                    sink({"model.http_first_body","{}"});
+                }
+                stream.feed(bytes);
+            },cancel);
+        result=stream.finish();
+        if(!empty_shape.empty())sink({"agent.empty_stream",empty_shape});
+    }
     if(config.chat_dialect==ChatDialect::deepseek&&!request.tools.empty()&&
         (!config.reasoning_effort||*config.reasoning_effort!=ReasoningEffort::none)){
         // A tool-bearing thinking response must remain replayable on its next
@@ -86,6 +106,15 @@ ModelCompletion complete_chat(const ChatProviderConfig& config,const ModelReques
     // authorize execution. This provider adapter never invokes a tool.
     return result;
 }
+ModelCompletion complete_chat(const ChatProviderConfig& config,const ModelRequest& request,
+    const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel){
+    return chat_request(config,request,bearer,std::move(sink),cancel,false);
+}
+ModelCompletion cantorserve::retry_empty_stream(const ChatProviderConfig& config,const ModelRequest& request,
+    const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel){
+    return chat_request(config,project_provider_history(config,request),bearer,std::move(sink),cancel,true);
+}
+
 ModelCompletion complete_model(const ChatProviderConfig& config,const ModelRequest& request,const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel){
     if(config.chat_dialect!=ChatDialect::openai&&
         ((config.chat_dialect!=ChatDialect::deepseek&&config.chat_dialect!=ChatDialect::mistral)||config.wire!=ProviderWire::chat_completions))

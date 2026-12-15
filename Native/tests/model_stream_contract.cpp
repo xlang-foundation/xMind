@@ -58,6 +58,15 @@ int main() {
             require(rejected&&!completed,"An error event cannot complete a tool call");
             rejects([&]{stream.finish();});
         }
+        {
+            std::string summary;
+            ChatCompletionStream stream([&](const ModelEvent& e){if(e.kind=="model.finish")summary=e.json;});
+            stream.feed(framed(R"({"choices":[{"index":0,"delta":{"content":null,"reasoning_content":"private"},"finish_reason":"stop"}]})"));
+            require(stream.finish().content.empty()&&summary.find("private")==std::string::npos,"private stream data surfaced");
+            const auto fields=nlohmann::json::parse(summary).at("empty_reply");
+            require(fields.size()==3&&fields["auxiliary_output"]==true&&fields["content_field"]==false&&
+                fields["message_field"]==false,"empty stream shape was lost");
+        }
         for(std::size_t boundary=0;boundary<=tools.size();++boundary) {
             std::vector<ModelEvent> events;ChatCompletionStream stream([&](const ModelEvent& event){events.push_back(event);});
             stream.feed(std::string_view(tools).substr(0,boundary));stream.feed(std::string_view(tools).substr(boundary));

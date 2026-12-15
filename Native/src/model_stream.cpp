@@ -181,6 +181,7 @@ struct ChatCompletionStream::Impl {
     ChatDialect dialect;
     std::string expected_model,reasoning;
     bool has_reasoning=false,reasoning_seen=false,has_usage=false;
+    bool content_field=false, auxiliary_output=false, message_field=false;
     ModelCompletion completion;
     std::map<int,ModelToolCall> calls;
     std::string line,data,response_id,model;
@@ -273,6 +274,15 @@ struct ChatCompletionStream::Impl {
             if(finished) throw ModelProtocolError("Choice data after its finish reason");
             const auto delta=choice.value("delta",Json::object());
             if(!delta.is_object()) throw ModelProtocolError("Invalid model delta");
+            if(dialect==ChatDialect::openai){
+                content_field|=delta.contains("content")&&!delta.at("content").is_null();
+                message_field|=choice.contains("message")&&!choice.at("message").is_null();
+                for(const char* key:{"reasoning","reasoning_content"}){
+                    const auto field=delta.find(key);
+                    if(field!=delta.end()&&field->is_string()&&!field->get_ref<const std::string&>().empty())
+                        auxiliary_output=true;
+                }
+            }
             const auto role=optional_string(delta,"role");
             if(!role.empty() && role!="assistant") throw ModelProtocolError("Invalid model response role");
             if(dialect==ChatDialect::deepseek){
@@ -319,7 +329,12 @@ struct ChatCompletionStream::Impl {
             if(!reason.empty()) {
                 if(reason!="stop" && reason!="tool_calls" && reason!="length" && reason!="content_filter")
                     throw ModelProtocolError("Unsupported model finish reason");
-                completion.finish_reason=reason;finished=true;emit("model.finish",{{"reason",reason}});
+                completion.finish_reason=reason;finished=true;
+                Json finish={{"reason",reason}};
+                if(dialect==ChatDialect::openai&&reason=="stop"&&calls.empty()&&completion.refusal.empty()&&
+                   completion.content.find_first_not_of(" \r\n\t")==std::string::npos)
+                    finish["empty_reply"]={{"content_field",content_field},{"auxiliary_output",auxiliary_output},{"message_field",message_field}};
+                emit("model.finish",finish);
             }
         }
         if(dialect==ChatDialect::deepseek&&!pending_usage.is_null()){
