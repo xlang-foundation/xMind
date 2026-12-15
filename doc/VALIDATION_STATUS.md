@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Staged browser and extension inputs on Apple Silicon — 2026-12-15
+
+[The staged source check](evidence/20261215-view-inventory.md) passed 619 extension, 215 browser controller and 39 embedded transport and planning tests with freshly built assets. Two inventory tests passed separately. Hosted jobs have yet to run.
+
 ## Embedded browser tests on Apple Silicon — 2026-12-15
 
 [The native browser helper](evidence/20261215-mac-asgi-fixture.md) ran the 18 transport cases previously unavailable on this Mac. One run of all 25 extension and 11 browser test files passed 883 tests with no skips. Linux and Windows qualification remains open.

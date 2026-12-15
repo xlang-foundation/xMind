@@ -2,9 +2,9 @@ name: Browser and VS Code contracts
 on:
   push:
     branches: [main, 'checkpoint/**']
-    paths: ['extensions/vscode/**', 'views/browser/**', 'Tools/ci-views.mjs', '.github/workflows/view-contracts.yml']
+    paths: ['extensions/vscode/**', 'views/browser/**', 'Tools/ci-views.mjs', 'Tools/view-contract-inventory*.mjs', 'Tools/start-browser.ps1', '.github/workflows/view-contracts.yml']
   pull_request:
-    paths: ['extensions/vscode/**', 'views/browser/**', 'Tools/ci-views.mjs', '.github/workflows/view-contracts.yml']
+    paths: ['extensions/vscode/**', 'views/browser/**', 'Tools/ci-views.mjs', 'Tools/view-contract-inventory*.mjs', 'Tools/start-browser.ps1', '.github/workflows/view-contracts.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +13,17 @@ concurrency:
   cancel-in-progress: false
 jobs:
   views:
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            suffix: ''
+          - runner: ubuntu-24.04
+            suffix: '-linux'
+          - runner: macos-15
+            suffix: '-macos'
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     defaults:
       run:
@@ -37,7 +47,11 @@ jobs:
         run: |
           node views/browser/build.mjs build/view-assets
           exit $LASTEXITCODE
-      - name: Run complete browser and extension contract sets
+      - name: Check source inventory and test summary validation
+        run: |
+          node --test Tools/view-contract-inventory.test.mjs
+          exit $LASTEXITCODE
+      - name: Run browser controller and extension contracts
         run: |
           node Tools/ci-views.mjs
           exit $LASTEXITCODE
@@ -45,7 +59,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: view-contracts-evidence-${{ github.sha }}
+          name: view-contracts-evidence-${{ github.sha }}${{ matrix.suffix }}
           path: |
             xmind/build/ci-evidence/views/
             xmind/build/view-assets/
