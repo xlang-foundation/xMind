@@ -30,6 +30,7 @@ public:
     static std::vector<ModelToolDefinition> definitions();
     static LocalSkill parse(WorkspaceSnapshot source,const std::string& skill_id);
     std::string prepare(std::stop_token cancel={});
+    std::string prepare_attached(std::stop_token cancel={});
     void restore(const SkillSelections& selections,std::stop_token cancel={});
     SkillSelections selections() const;
     std::string catalogue_json(std::stop_token cancel={}) const;

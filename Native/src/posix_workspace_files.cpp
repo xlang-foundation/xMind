@@ -415,7 +415,7 @@ WorkspaceEditPlan PosixWorkspaceFiles::plan_replacement(const std::string& path,
 
 WorkspaceSnapshot PosixWorkspaceFiles::execute_creation(PersistenceService& store, const std::string& operation,
     const std::string& run, const std::string& path, const std::string& content,
-    std::int64_t expiry, std::stop_token cancel) const {
+    std::int64_t expiry, std::stop_token cancel, InstructionPrecondition guidance) const {
     using Json = nlohmann::json;
     check_cancel(cancel);
     validate_path(path);
@@ -434,11 +434,19 @@ WorkspaceSnapshot PosixWorkspaceFiles::execute_creation(PersistenceService& stor
         {"workspace_id",identity()},{"folder_id",identity()},{"workspace_revision",1},
         {"target_workspace_id",identity()},{"path",path},{"parent_id",parent_id},
         {"before_exists",false},{"before_content",""},{"after_content",content},{"after_sha256",digest}}.dump()};
+    guidance.validate();
+    if (guidance.verify) {
+        auto payload=Json::parse(spec.arguments_json);
+        payload["repository_guidance"]=Json::parse(guidance.metadata_json);
+        spec.arguments_json=payload.dump();
+    }
     PermissionWaiter(store).acquire(operation,spec,expiry,cancel);
     bool created=false;
     WorkspaceSnapshot actual;
     try {
         check_cancel(cancel);
+        if (guidance.verify) guidance.verify(cancel);
+        if (guidance.before_effect) guidance.before_effect(operation,cancel);
         const auto current=impl_->open(parent_path,O_DIRECTORY|O_RDONLY);
         if (file_identity(attributes(current))!=parent_id) throw ToolContentConflict("Parent changed");
         const int fd=::openat(current.get(),name.c_str(),O_CREAT|O_EXCL|O_NOFOLLOW|O_RDWR|O_CLOEXEC,0600);

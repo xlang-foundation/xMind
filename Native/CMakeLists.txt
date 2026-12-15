@@ -485,7 +485,7 @@ if(BUILD_TESTING)
       src/posix_workspace_files.cpp src/approved_workspace_edit.cpp src/path_ignore.cpp src/path_glob.cpp)
     target_include_directories(xmind_posix_commands_contract PRIVATE include third_party)
     target_sources(xmind_posix_commands_contract PRIVATE src/skill_context.cpp)
-    target_link_libraries(xmind_posix_commands_contract PRIVATE agentflow_core agentflow_policy agentflow_xlang3 CURL::libcurl yaml-cpp::yaml-cpp agentflow_mcp_wire)
+    target_link_libraries(xmind_posix_commands_contract PRIVATE agentflow_core agentflow_policy agentflow_xlang3 CURL::libcurl yaml-cpp::yaml-cpp agentflow_mcp_wire agentflow_models)
     add_test(NAME native_posix_commands_contract COMMAND xmind_posix_commands_contract
       "${CMAKE_CURRENT_BINARY_DIR}" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_posix_commands_contract PROPERTIES TIMEOUT 60)

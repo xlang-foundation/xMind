@@ -649,6 +649,15 @@ for(const reason of ['execution_budget_exhausted','model_turn_limit'])test(`exec
  }finally{r.dom.window.close();}
 });
 
+test('changed or unavailable skills point users to attachment recovery',()=>{
+ const r=renderer(),card=r.dom.window.document.getElementById('run-failure');
+ try{
+  for(const [reason,expected] of [['skill_guidance_changed',/guide changed/],['skill_guidance_unavailable',/repair or remove/]]){
+   r.send({type:'event',event:{kind:'run.failed',data:{reason}}});
+   assert.match(card.textContent,expected);assert.match(card.textContent,/refresh Skills/i);
+  }
+ }finally{r.dom.window.close();}
+});
 test('provider failures remain visible through transcript refresh without invented replies or metrics',()=>{
   const r=renderer(),doc=r.dom.window.document,failure={type:'event',event:{kind:'run.failed',data:{reason:'provider_http_error',status:400,message:'<script>fixtureAttack()</script> private body'}}};
   r.send(failure);r.send(failure);r.send({type:'transcript',history:[]});

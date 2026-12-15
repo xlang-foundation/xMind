@@ -629,6 +629,10 @@ function runFailure(data,runId){
   const streamMessage=protocolFailure&&chatStreamMessages.get(data.protocol_error_code);
   card.append(node('p',localServerFailure(data)??(streamMessage
     ?streamMessage+' xMind discarded this response. Check earlier tool results before trying again.'
+    :data?.reason==='skill_guidance_changed'
+    ?'An attached guide changed or became unavailable. Check earlier tool results and refresh Skills before trying again.'
+    :data?.reason==='skill_guidance_unavailable'
+    ?'xMind could not read an attached guide. Refresh Skills and repair or remove the unavailable attachment.'
     :data?.reason==='provider_http_error'&&status===404
     ?'The model provider could not find the selected model or endpoint (HTTP 404). Choose another discovered model or check the provider route.'
     :data?.reason==='provider_http_error'&&status===503&&data.provider_error_code==='model_unavailable'

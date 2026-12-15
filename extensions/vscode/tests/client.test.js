@@ -167,6 +167,12 @@ test('session skill client posts only exact revision, ids and workspace authorit
  const result=await client.replaceSessionSkills('session',['manual'],skillState());assert.equal(result.revision,1);assert.deepEqual(JSON.parse(requests[0].options.body),{ids:['manual'],expected_revision:0,expected_workspace_id:skillWorkspace,expected_workspace_authority_id:skillAuthority});assert.equal(requests[0].options.method,'POST');assert.equal(requests[0].url,'http://127.0.0.1:8765/v1/sessions/session/skills');
  await assert.rejects(client.replaceSessionSkills('session',['manual','manual'],skillState()),/distinct/);await assert.rejects(client.replaceSessionSkills('session',[],skillState(['manual'],1,false)),/idle/);assert.equal(requests.length,1);assert.throws(()=>validateSessionSkills({...skillState(),manual_ids:['foreign']},'session'),/provenance/);
 });
+test('session skills accept POSIX scope only with numeric device and inode',()=>{
+ const state={...skillState(['manual'],1),workspace_id:'posix-local-file-v1:16777232:83812'};
+ assert.deepEqual(validateSessionSkills(state,'session'),state);
+ for(const workspace_id of ['posix-local-file-v1:1:2:3','posix-local-file-v1:0:../3','posix-local-file-v1:2:'])
+  assert.throws(()=>validateSessionSkills({...state,workspace_id},'session'),/scope/);
+});
 test('catalogue-only runtimes never request session skills or authorize attachment',async()=>{
  const posted=[],scope={session:'session',generation:1,enabled:true,readOnly:true};
  const posix={...skillCatalogue,workspace_id:"posix-local-file-v1:16777232:83812"};

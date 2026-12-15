@@ -20,7 +20,7 @@ public:
     WorkspaceSnapshot snapshot_file(const std::string& path, std::stop_token cancel = {}) const;
     WorkspaceSnapshot execute_creation(PersistenceService& store, const std::string& operation_id,
         const std::string& run_id, const std::string& path, const std::string& content,
-        std::int64_t expires_unix_ms, std::stop_token cancel = {}) const;
+        std::int64_t expires_unix_ms, std::stop_token cancel = {}, InstructionPrecondition guidance = {}) const;
     WorkspaceEditPlan plan_replacement(const std::string& path, const std::string& old_text,
         const std::string& new_text, std::size_t expected = 1, std::stop_token cancel = {}) const;
     WorkspaceSnapshot execute_edit(PersistenceService& store, const std::string& operation_id,

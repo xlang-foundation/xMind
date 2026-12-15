@@ -390,7 +390,7 @@ struct PosixValidation::Impl {
     std::map<std::string,ValidationCommand> commands;
     std::map<std::string,std::unique_ptr<ServerJob>> jobs;
     std::string execute(PersistenceService&,const std::string&,const std::string&,
-        const ValidationCommand&,std::int64_t,std::stop_token) const;
+        const ValidationCommand&,std::int64_t,std::stop_token,const InstructionPrecondition&) const;
 };
 
 PosixValidation::PosixValidation(std::string configuration,const ExecutionWorkspaceMetadata& workspace)
@@ -429,10 +429,10 @@ ModelToolDefinition PosixValidation::definition() const {
 }
 
 std::string PosixValidation::execute(PersistenceService& store,const std::string& run,const std::string& operation,
-    const std::string& profile,std::int64_t expiry,std::stop_token cancel){
+    const std::string& profile,std::int64_t expiry,std::stop_token cancel,const InstructionPrecondition& guidance){
     const auto item=impl_->commands.find(profile);
     if(item==impl_->commands.end())throw std::invalid_argument("Unknown validation profile");
-    return impl_->execute(store,run,operation,item->second,expiry,cancel);
+    return impl_->execute(store,run,operation,item->second,expiry,cancel,guidance);
 }
 
 bool PosixValidation::has_profiles() const { return !impl_->commands.empty(); }
@@ -534,7 +534,7 @@ std::string PosixValidation::observation(PersistenceService& store,const std::st
 }
 
 std::string PosixValidation::command(PersistenceService& store,const std::string& run,const std::string& operation,
-    std::string executable,std::vector<std::string> arguments,std::int64_t expiry,std::stop_token cancel){
+    std::string executable,std::vector<std::string> arguments,std::int64_t expiry,std::stop_token cancel,const InstructionPrecondition& guidance){
     if (executable.starts_with("./")) {
         namespace fs=std::filesystem;
         const fs::path relative(executable.substr(2));
@@ -551,13 +551,32 @@ std::string PosixValidation::command(PersistenceService& store,const std::string
         }
         std::error_code error;
         if (fs::canonical(path,error)!=path || error) throw ProcessBeforeDispatchError("Workspace program changed");
-        return impl_->execute(store,run,operation,{"workspace-command",path.string(),bind_executable(path.string()),std::move(arguments)},expiry,cancel);
+        return impl_->execute(store,run,operation,{"workspace-command",path.string(),bind_executable(path.string()),std::move(arguments)},expiry,cancel,guidance);
     }
-    return impl_->execute(store,run,operation,resolve_command(std::move(executable),std::move(arguments)),expiry,cancel);
+    return impl_->execute(store,run,operation,resolve_command(std::move(executable),std::move(arguments)),expiry,cancel,guidance);
+}
+
+static void acquire_process(PersistenceService& store,const std::string& operation,OperationSpec& spec,
+    std::int64_t expiry,std::stop_token cancel,const InstructionPrecondition& guidance){
+    guidance.validate();
+    if(guidance.verify){
+        auto payload=Json::parse(spec.arguments_json);
+        payload["repository_guidance"]=Json::parse(guidance.metadata_json);
+        spec.arguments_json=payload.dump();
+    }
+    PermissionWaiter(store).acquire(operation,spec,expiry,cancel);
+    try{
+        if(guidance.verify)guidance.verify(cancel);
+        if(guidance.before_effect)guidance.before_effect(operation,cancel);
+    }catch(...){
+        try{store.finish_operation(operation,OperationState::failed,R"({"reason":"guidance_unavailable_before_process_dispatch"})").get();}
+        catch(...){throw ProcessOutcomeUnrecorded("Process precondition failure could not be recorded");}
+        throw;
+    }
 }
 
 std::string PosixValidation::Impl::execute(PersistenceService& store,const std::string& run,const std::string& operation,
-    const ValidationCommand& command,std::int64_t expiry,std::stop_token cancel) const {
+    const ValidationCommand& command,std::int64_t expiry,std::stop_token cancel,const InstructionPrecondition& guidance) const {
     const auto& profile=command.id;
     const auto ms=[] {return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();};
     const auto program=std::filesystem::path(command.executable).filename();
@@ -566,14 +585,14 @@ std::string PosixValidation::Impl::execute(PersistenceService& store,const std::
     const auto budget=std::min(std::chrono::duration_cast<std::chrono::milliseconds>(build?build_timeout:timeout),
         std::chrono::milliseconds(expiry-ms()));
     if(budget.count()<1)throw PermissionExpired("No remaining validation budget");
-    const OperationSpec spec{run,workspace.workspace_id,"run_process",Json{
+    OperationSpec spec{run,workspace.workspace_id,"run_process",Json{
         {"workspace_id",workspace.workspace_id},{"folder_id",workspace.workspace_id},{"workspace_revision",1},
         {"target_workspace_id",workspace.workspace_id},{"profile_id",profile},{"profile_revision",1},
         {"executable",command.executable},{"executable_id",command.binding},{"arguments",command.arguments},
         {"workdir",workspace.root},{"directory_id",workspace.workspace_id},{"timeout_ms",budget.count()},
         {"output_limit",output_limit},{"environment",Json::array()},{"background",false},{"persistent",false}}.dump(),
         {"process-profile:"+profile}};
-    PermissionWaiter(store).acquire(operation,spec,expiry,cancel);
+    acquire_process(store,operation,spec,expiry,cancel,guidance);
     return dispatch(store,run,operation,command,std::min(budget,std::chrono::milliseconds(expiry-ms())),cancel,false);
 }
 
@@ -620,7 +639,7 @@ std::string PosixValidation::Impl::dispatch(PersistenceService& store,std::strin
 }
 
 std::string PosixValidation::server(PersistenceService& store,const std::string& run,const std::string& operation,
-    const std::string& request,std::int64_t expiry,std::stop_token cancel){
+    const std::string& request,std::int64_t expiry,std::stop_token cancel,const InstructionPrecondition& guidance){
     const auto args=Json::parse(request);
     const auto action=args.at("action").get<std::string>();
     if(!args.is_object()||!args.at("port").is_number_integer()||args.at("port")<1024||args.at("port")>65535)
@@ -678,14 +697,14 @@ std::string PosixValidation::server(PersistenceService& store,const std::string&
         }
         const auto& workspace=impl_->workspace;
         const auto& command=job->command;
-        const OperationSpec spec{run,workspace.workspace_id,"run_process",Json{
+        OperationSpec spec{run,workspace.workspace_id,"run_process",Json{
             {"workspace_id",workspace.workspace_id},{"folder_id",workspace.workspace_id},{"workspace_revision",1},
             {"target_workspace_id",workspace.workspace_id},{"profile_id",command.id},{"profile_revision",1},
             {"executable",command.executable},{"executable_id",command.binding},{"arguments",command.arguments},
             {"workdir",workspace.root},{"directory_id",workspace.workspace_id},{"timeout_ms",service_timeout.count()},
             {"output_limit",output_limit},{"environment",Json::array()},{"background",true},{"persistent",true},
             {"server_action",action},{"server_url",job->url}}.dump(),{"process-service:"+operation}};
-        PermissionWaiter(store).acquire(operation,spec,expiry,cancel);
+        acquire_process(store,operation,spec,expiry,cancel,guidance);
         try{
             if(cancel.stop_requested())throw ProcessBeforeDispatchError("Cancelled");
             if(restart)(void)collect();

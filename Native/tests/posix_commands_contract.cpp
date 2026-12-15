@@ -1,6 +1,7 @@
 #include "../apps/posix_validation.hpp"
 #include "../apps/foreground_guard.hpp"
 #include "../src/posix_workspace_files.hpp"
+#include "../src/cantorserve_actions.hpp"
 #include "agentflow/skill_context.hpp"
 #include "agentflow/persistence_service.hpp"
 #include "agentflow/run_executor.hpp"
@@ -83,6 +84,24 @@ void search_contract(const std::string& root) {
         guides.dump().find("Private guide text")==std::string::npos,"skill metadata projection");
     try{files.snapshot_file(doc);throw std::runtime_error("ordinary read exposed hidden guide");}catch(const ToolAccessDenied&){}
     try{skills.activate(R"({"id":"manual"})");throw std::runtime_error("manual guide auto-loaded");}catch(const ToolAccessDenied&){}
+    SkillContext attached(files);
+    attached.restore({files.identity(),{"manual"},{"manual"}});
+    const auto instructions=attached.prepare_attached();
+    require(instructions.find("Manual only")!=std::string::npos&&instructions.find("Compile safely")==std::string::npos&&
+        instructions.find("Private guide text")==std::string::npos&&instructions.find("load_skill")==std::string::npos,
+        "explicit attachments leaked unselected guidance");
+    require(attached.metadata().find("Manual only")==std::string::npos,"guide body persisted in proposal");
+    ChatProviderConfig provider{"https://serve.cantorai.com/v1/chat/completions","gpt-oss-120b-4080x2",
+        Capability::supported,Capability::supported,Capability::supported};
+    ModelRequest request{{{MessageRole::system,"Use only approved tools."+instructions},
+                          {MessageRole::user,"Give the label from the attached guide."}},
+                         {{"read_file","Inspect a file",R"({"type":"object"})"}}};
+    const auto wire=Json::parse(serialize_chat_request(provider,cantorserve::text_actions(request)));
+    const auto& system=wire.at("messages").front();
+    require(system.at("role")=="system"&&system.at("content").get<std::string>().find("Manual only")!=std::string::npos&&
+        wire.at("messages").back().dump().find("Manual only")==std::string::npos&&
+        wire.dump().find("Compile safely")==std::string::npos&&wire.dump().find("Private guide text")==std::string::npos,
+        "CantorServe adapter omitted or misplaced the attached guide");
     skills.activate(R"({"id":"build"})");
     require(skills.prepare().find("Private guide text")!=std::string::npos,"explicit skill preparation");
     const auto proposal=skills.precondition();
@@ -236,8 +255,8 @@ int main(int argc,char** argv){
         }
         const std::string filename="creation-contract-"+std::to_string(getpid())+".txt";
         Cleanup cleanup_file{root+"/"+filename};
-        auto create=[&](std::string op,OperationDecision decision){
-            auto job=std::async(std::launch::async,[&]{return files.execute_creation(store,op,"first",filename,"sample\n",expiry);});
+        auto create=[&](std::string op,OperationDecision decision,InstructionPrecondition guidance={}){
+            auto job=std::async(std::launch::async,[&]{return files.execute_creation(store,op,"first",filename,"sample\n",expiry,{},guidance);});
             while(job.wait_for(10ms)!=std::future_status::ready){
                 try {
                     const auto proposal=store.operation(op).get();
@@ -252,6 +271,11 @@ int main(int argc,char** argv){
         bool refused=false;
         try{create("create-deny",OperationDecision::deny);}catch(const PermissionDenied&){refused=true;}
         require(refused && !std::filesystem::exists(root+"/"+filename),"creation denial ignored");
+        const InstructionPrecondition stale{"[]",[](std::stop_token){throw ToolGuidanceChanged("changed after proposal");}};
+        try{create("stale-create",OperationDecision::allow,stale);throw std::runtime_error("stale guide allowed file creation");}
+        catch(const ToolGuidanceChanged&){}
+        require(!std::filesystem::exists(root+"/"+filename)&&store.operation("stale-create").get().state==OperationState::failed,
+            "stale guide creation claim not settled");
         require(create("create-allow",OperationDecision::allow).content=="sample\n","creation content mismatch");
         bool conflict=false;
         try{files.execute_creation(store,"overwrite","first",filename,"different",expiry);}catch(const ToolContentConflict&){conflict=true;}
@@ -274,6 +298,10 @@ int main(int argc,char** argv){
             }
             return Json::parse(work.get());
         };
+        try{review("stale-command",[&]{return runner.command(store,"first","stale-command",exe,{"fail"},expiry,{},stale);});
+            throw std::runtime_error("stale guide allowed command");}
+        catch(const ToolGuidanceChanged&){}
+        require(store.operation("stale-command").get().state==OperationState::failed,"stale command claim not settled");
         bool denied=false;
         try{review("deny",[&]{return runner.command(store,"first","deny",exe,{"fail"},expiry,{});},OperationDecision::deny);}
         catch(const PermissionDenied&){denied=true;}

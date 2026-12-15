@@ -145,7 +145,7 @@ class PosixAgent final : public RunExecutor {
     }
 
     Json dispatch_tool(const std::string& operation, const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
-              std::stop_token cancel) {
+              std::stop_token cancel, const InstructionPrecondition& guidance) {
         try {
             const auto expiry = std::chrono::duration_cast<std::chrono::milliseconds>(
                 (std::chrono::system_clock::now() + (deadline - Clock::now())).time_since_epoch()).count();
@@ -155,7 +155,7 @@ class PosixAgent final : public RunExecutor {
             if(call.name=="read_command_output" && validation_)
                 return Json::parse(validation_->output(store_,run,call.arguments_json));
             if (call.name == "dev_server" && commands_) {
-                auto result = Json::parse(validation_->server(store_, run, operation, call.arguments_json, expiry, cancel));
+                auto result = Json::parse(validation_->server(store_, run, operation, call.arguments_json, expiry, cancel,guidance));
                 if (result.contains("stdout")) return validation_observation(result.dump());
                 return result;
             }
@@ -163,14 +163,14 @@ class PosixAgent final : public RunExecutor {
                 const auto args = Json::parse(call.arguments_json);
                 if (!args.is_object() || args.size()!=2) throw std::invalid_argument("Command requires executable and arguments");
                 return validation_observation(validation_->command(store_, run, operation,
-                    args.at("executable").get<std::string>(), args.at("arguments").get<std::vector<std::string>>(), expiry, cancel));
+                    args.at("executable").get<std::string>(), args.at("arguments").get<std::vector<std::string>>(), expiry, cancel,guidance));
             }
             if (call.name == "run_validation" && validation_) {
                 if (call.arguments_json.size() > 4096) throw std::invalid_argument("Validation arguments exceed limits");
                 const auto args = Json::parse(call.arguments_json);
                 if (!args.is_object() || args.size() != 1) throw std::invalid_argument("Choose one validation profile");
                 return validation_observation(validation_->execute(store_, run, operation,
-                    args.at("profile_id").get<std::string>(), expiry, cancel));
+                    args.at("profile_id").get<std::string>(), expiry, cancel,guidance));
             }
             const auto args = args_for(call);
             auto path = args.at("path").get<std::string>();
@@ -202,7 +202,7 @@ class PosixAgent final : public RunExecutor {
                 return page;
             }
             if (call.name == "create_file" && approved_edits_) {
-                const auto actual=files_.execute_creation(store_,operation,run,path,args.at("content").get<std::string>(),expiry,cancel);
+                const auto actual=files_.execute_creation(store_,operation,run,path,args.at("content").get<std::string>(),expiry,cancel,guidance);
                 return {{"operation_id",operation},{"path",actual.path},{"file_id",actual.file_id},
                     {"content_sha256",actual.content_sha256},{"size",actual.content.size()}};
             }
@@ -211,13 +211,15 @@ class PosixAgent final : public RunExecutor {
                 args.at("new_text").get<std::string>(), args.value("expected_occurrences", 1), cancel);
             if (plan.before.content.size() > edit_file_full_replacement_limit &&
                 args.at("old_text") == plan.before.content) throw std::invalid_argument("Use a focused replacement");
-            const auto actual = files_.execute_edit(store_, operation, run, plan, expiry, cancel);
+            const auto actual = files_.execute_edit(store_, operation, run, plan, expiry, cancel,guidance);
             return {{"operation_id",operation},{"path",actual.path},{"file_id",actual.file_id},
                 {"content_sha256",actual.content_sha256},{"size",actual.content.size()}};
         } catch (const PermissionDenied&) {
             return {{"error",{{"code","permission_denied"},{"message","The user denied this operation. It was not executed."}}}};
         } catch (const ProcessBeforeDispatchError&) {
             return {{"error",{{"code","validation_unavailable"},{"message","The process did not start. Check the executable name, working directory and port."}}}};
+        } catch (const ToolGuidanceChanged&) {
+            throw;
         } catch (const ToolContentConflict&) {
             return {{"error",{{"code","content_conflict"},{"message","Read the actual current file before proposing a focused replacement."}}}};
         } catch (const ToolAccessDenied&) {
@@ -235,7 +237,7 @@ class PosixAgent final : public RunExecutor {
     // A call has one activity identity, even when the provider reuses call IDs.
     // Do not mirror source, prompt text, browser input or command arguments here.
     Json tool(const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
-              std::stop_token cancel) {
+              std::stop_token cancel, const InstructionPrecondition& guidance = {}) {
         const auto operation = operation_id();
         Json event{{"activity_id",operation},{"operation_id",operation},{"name",call.name}};
         auto args = Json::parse(call.arguments_json,nullptr,false);
@@ -269,7 +271,8 @@ class PosixAgent final : public RunExecutor {
             std::unique_lock exclusive(effects_,std::defer_lock);
             if (file) acquire(shared,deadline,cancel);
             else acquire(exclusive,deadline,cancel);
-            return dispatch_tool(operation,call,run,deadline,cancel);
+            if(guidance.verify)guidance.verify(cancel);
+            return dispatch_tool(operation,call,run,deadline,cancel,guidance);
         }();
         const bool command = call.name=="run_command" || call.name=="run_validation";
         const bool server_failed = (call.name=="dev_server") &&
@@ -352,6 +355,24 @@ class PosixAgent final : public RunExecutor {
                 }
                 return local_server(id,local,deadline,cancel);
             }
+            const auto selected=store_.initialize_run_skills(id,workspace_.workspace_id).get();
+            std::string attached;
+            InstructionPrecondition guidance;
+            if(!selected.ids.empty()){
+                failure="skill_guidance_unavailable";
+                SkillContext skills(files_);
+                skills.restore(selected,cancel);
+                attached=skills.prepare_attached(cancel);
+                guidance=skills.precondition();
+                // Capture the source identities for this run. Fail closed if a
+                // guide becomes unreadable while a tool waits for approval.
+                guidance.verify=[verify=std::move(guidance.verify)](std::stop_token token){
+                    try{verify(token);}
+                    catch(const ToolCancelled&){throw;}
+                    catch(...){throw ToolGuidanceChanged("Attached skill changed or is unavailable");}
+                };
+                failure="agent_execution_failed";
+            }
             const auto context = public_provider(captured);
             auto input_limit = captured.provider.max_input_tokens();
             bool recovered_input_limit = false, repairing = false;
@@ -392,6 +413,7 @@ class PosixAgent final : public RunExecutor {
                 if (commands_) request.messages.front().content +=
                     " This host is macOS with Apple Clang and Bash 3.2. Use portable scripts, no associative arrays.";
 #endif
+                request.messages.front().content+=attached;
                 for (const auto& message : store_.run_history(id).get()) {
                     auto projected=model_message_from_history(message);
                     protect_server_history(projected);
@@ -410,7 +432,7 @@ class PosixAgent final : public RunExecutor {
                             if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
                             if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
                             const ModelToolCall read{operation_id(),"read_file",Json{{"path",path}}.dump()};
-                            const auto page=tool(read,id,deadline,cancel);
+                            const auto page=tool(read,id,deadline,cancel,guidance);
                             if(page.contains("error")){
                                 failure="requested_source_unavailable";
                                 throw ToolFileError("Requested source unavailable");
@@ -424,7 +446,7 @@ class PosixAgent final : public RunExecutor {
                         if(search){
                             const ModelToolCall call{operation_id(),"search_files",
                                 Json{{"path",search->path},{"query",search->query}}.dump()};
-                            const auto result=tool(call,id,deadline,cancel);
+                            const auto result=tool(call,id,deadline,cancel,guidance);
                             requested_page.emplace(SourceObservation{call,result.dump()});
                             if(definition && result.contains("matches") && !result.value("truncated",true)){
                                 const Json* candidate=nullptr;
@@ -437,7 +459,7 @@ class PosixAgent final : public RunExecutor {
                                 if(candidate){
                                     const ModelToolCall read{operation_id(),"read_file",
                                         Json{{"path",candidate->at("path")},{"offset",candidate->at("line")},{"limit",6}}.dump()};
-                                    declaration_page.emplace(SourceObservation{read,tool(read,id,deadline,cancel).dump()});
+                                    declaration_page.emplace(SourceObservation{read,tool(read,id,deadline,cancel,guidance).dump()});
                                 }
                             }
                         }
@@ -466,6 +488,7 @@ class PosixAgent final : public RunExecutor {
                 request.unfinished_file=draft;
                 auto provider = captured.provider;
                 provider.deadline = std::min(provider.deadline, remaining);
+                if(guidance.verify)guidance.verify(cancel);
                 const auto attempt = operation_id();
                 (void)store_.reserve_model_call(id, id, attempt, ModelCallRole::parent).get();
                 (void)store_.start_model_call(id, id, attempt).get();
@@ -532,7 +555,7 @@ class PosixAgent final : public RunExecutor {
                     if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
                     if (Clock::now() >= deadline) throw RootBudgetExhausted("Run deadline reached");
                     const auto observation = denied ? Json{{"error",{{"code","cancelled_after_denial"}}}} :
-                        command_failed ? Json{{"error",{{"code","skipped_after_command_failure"}}}} : tool(call,id,deadline,cancel);
+                        command_failed ? Json{{"error",{{"code","skipped_after_command_failure"}}}} : tool(call,id,deadline,cancel,guidance);
                     if(call.name=="run_command" && (observation.contains("error") ||
                         observation.value("exit_code",-1)!=0 || observation.value("termination","")!="exited"))
                         command_failed=true;
@@ -578,6 +601,8 @@ class PosixAgent final : public RunExecutor {
             failure = cancel.stop_requested() ? "cancelled" : "provider_transport_error";
         } catch (const RootBudgetExhausted&) {
             failure = "execution_budget";
+        } catch (const ToolGuidanceChanged&) {
+            failure="skill_guidance_changed";
         } catch (const PermissionExpired&) {
             failure = "permission_expired";
         } catch (...) {
@@ -696,6 +721,23 @@ public:
         return std::ranges::none_of(workers_,[](const Worker& worker){return worker.active.load();});
     }
     ExecutionWorkspaceMetadata execution_workspace() const override { return workspace_; }
+    bool supports_session_skills() const override { return true; }
+    WorkspaceSessionSkills session_skills(const std::string& session) const override {
+        return {workspace_,store_.session_skills(session,workspace_.workspace_id).get()};
+    }
+    WorkspaceSessionSkills replace_session_skills(const std::string& session,std::vector<std::string> ids,
+        std::int64_t revision,WorkspaceAdmission expected) override {
+        if(!healthy())throw RunUnavailable("Session skill controls are unavailable");
+        validate_workspace_admission(expected,workspace_);
+        SkillSelections selection{workspace_.workspace_id,ids,ids};
+        if(!ids.empty()){
+            SkillContext skills(files_);
+            skills.restore(selection);
+            skills.prepare_attached();
+            skills.precondition().verify({});
+        }
+        return {workspace_,store_.replace_session_skills(session,std::move(selection),revision).get()};
+    }
     bool supports_skill_catalogue() const override { return true; }
     WorkspaceSkillCatalogue workspace_skills() const override {
         return {execution_workspace(), SkillContext(files_).catalogue_json()};

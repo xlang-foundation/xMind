@@ -1,4 +1,5 @@
 #pragma once
+#include "agentflow/instruction_precondition.hpp"
 #include "agentflow/model_provider.hpp"
 #include <memory>
 #include "nlohmann/json.hpp"
@@ -47,15 +48,15 @@ public:
     PosixValidation(std::string configuration, const ExecutionWorkspaceMetadata& workspace);
     ~PosixValidation();
     std::string server(PersistenceService&, const std::string& run, const std::string& operation,
-        const std::string& request, std::int64_t expiry, std::stop_token);
+        const std::string& request, std::int64_t expiry, std::stop_token, const InstructionPrecondition& guidance = {});
     std::string output(PersistenceService&,const std::string& run,const std::string& request) const;
     std::string observation(PersistenceService&,const std::string& run,const std::string& receipt) const;
     bool has_profiles() const;
     std::string command(PersistenceService&, const std::string& run, const std::string& operation,
-        std::string executable, std::vector<std::string> arguments, std::int64_t expiry, std::stop_token);
+        std::string executable, std::vector<std::string> arguments, std::int64_t expiry, std::stop_token, const InstructionPrecondition& guidance = {});
     ModelToolDefinition definition() const;
     std::string execute(PersistenceService& store, const std::string& run, const std::string& operation,
-        const std::string& profile, std::int64_t expiry, std::stop_token cancel);
+        const std::string& profile, std::int64_t expiry, std::stop_token cancel, const InstructionPrecondition& guidance = {});
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
