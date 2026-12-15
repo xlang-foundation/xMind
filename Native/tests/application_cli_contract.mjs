@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {followTurn} from '../../Tools/application-client-v1.mjs';
+import {checkSubscriptionIds} from './cli_a2a_resubscribe.mjs';
 const [program,modules,stdlib,assets,workspace,packages,ajv,webModuleDir]=process.argv.slice(2);
 // CTest can run without npm. The explicit AJV lane additionally checks every
 // event against the published schema.
@@ -273,6 +274,8 @@ for(const mode of ['pending','cancelled','finished','already','lost','unconfirme
  }finally{await new Promise(resolve=>peer.close(resolve));}
 }
 console.log('CLI cancellation status, lost acknowledgement, denial and ownership passed');
+await checkSubscriptionIds(program);
+console.log('A2A task and subscription IDs accept digits and reject embedded NUL, CR and LF');
 
 // A parent application deliberately owns only pipes. A controlled peer lets
 // us schedule a disconnect or a transition between status and event reads.

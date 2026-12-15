@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Application discovery on Apple Silicon — 2026-12-15
+
+[The application CLI checks](evidence/20261215-application-discovery.md) verified workspace revision and access denial, all 29 public and diagnostic event types, and task and subscription IDs containing zero. The upgraded Mac service retained the saved editor turn and restored the preview.
+
 ## Installed editor and CLI recovery on Apple Silicon — 2026-12-15
 
 The [installed editor and CLI checks](evidence/20261215-installed-silent-stream.md) confirmed recovery after four silent event bodies during a live Edge turn. A separate CLI peer stalled in the middle of a page. A fresh process resumed from the last complete page without duplicating events.
