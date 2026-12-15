@@ -1,0 +1,161 @@
+# xMind coding agent release specification
+
+Version 1 · 2026-12-15 · Active goal · Release qualification open
+
+A developer opens a repository, describes a change in ordinary language, reviews the effects, and gets working code with evidence. They can interrupt the agent, inspect what happened, resume safely and request a follow-up without repeating context. A release must demonstrate this on macOS, Linux and Windows.
+
+This specification governs the next OSS release. It builds on the [working v1 milestone](WORKING_V1_GOAL.md), [CantorServe target](cantorserve-coding-target.md) and [multi-project benchmark](cantorserve-multiproject-benchmark.md). Earlier receipts apply only to their recorded builds and environments.
+
+## Product boundary
+
+The local C++ backend owns sessions, model calls, context, tool policy, execution and recovery. Use embedded xlang3 for SQLite and Python execution, and xlang3 IPC for local workers. The browser, CLI and VS Code share these contracts. Keep the [OSS architecture](architecture.md) and [permission model](PERMISSIONS.md). The private team server and Electron IDE remain outside this release.
+
+CantorServe at https://serve.cantorai.com/ is the project default on every OS. Show provider and model names, discover authorized capabilities, and preserve existing choices. Never silently switch providers, models, workspaces or access modes. Keep credentials encrypted in the backend and out of prompts, browser storage, logs, screenshots and exports. A normal restart must reconnect without repeated credential prompts.
+
+## Required workflows and acceptance gates
+
+Each ID below is release blocking. Record a pass, failure or untested result for every supported platform. Targets below are proposed qualification criteria, not measurements of the current build.
+
+| ID | Developer outcome | Required evidence |
+| --- | --- | --- |
+| R1 | Open, clone or resume a repository. Switch sessions or folders without mixing work. | Verify repository URL, branch, revision, working directory, dirty files and applicable instructions before edits. Reopen two sessions and prove isolation, including queued prompts. |
+| R2 | Send, queue, cancel, retry and reconnect reliably. | Each submission gets one durable ID. A double click or reconnect cannot duplicate it. A rejected submission retains its draft. Show queued, running, awaiting approval, cancelling and terminal states. A cancelled turn cannot trigger a queued mutation in a different workspace. |
+| R3 | Understand and change existing code. | Locate symbols and references, search ignored and large trees within policy, page relevant files, inspect Git diffs and plan multi-file changes. Validate expected file versions before writing. Test concurrent user edits, path traversal, symlinks, Unicode, spaces and line endings. |
+| R4 | Build, debug, run and test. | Capture working directory, literal arguments, stdout, stderr, exit code and test counts. Diagnose a failing test, repair the cause and rerun it with the wider suite. Verify a real server URL and stop only the owned process tree. A successful tool dispatch with a failing process is a failed command. |
+| R5 | Review and undo safely. | Show an exact diff and command scope under Default access. Exercise approve, deny, cancel, scoped grants and revocation. Explicit Full Access stays visible. Undo only agent changes, preserving unrelated edits. Require explicit authorization for destructive actions, pushes and external communications. |
+| R6 | Continue long tasks. | Maintain a visible plan, update it from observations, preserve instructions, file provenance and pending work through context compaction. Bound repeated reads and identical failed commands. Resume from the last confirmed outcome after interruption. Recover worker failures without orphan processes. |
+| R7 | Observe performance and troubleshoot failures. | Expand a turn into requests showing model, status, elapsed time, first token latency, input, output and cached input. Session metrics show turns, requests, failures, retries, duration and token totals. Reconcile with provider receipts after reload. Cache is a subset of input. Distinguish zero, unknown and partial totals. |
+| R8 | Extend the agent via MCP. | Pass the MCP lifecycle and fault tests below. Exercise an independent peer as well as xMind's browser and desktop tools. |
+| R9 | Research, operate and verify real web pages. | Pass managed and attached browser scenarios below. A fetched HTML document or an HTTP 200 alone cannot establish interactive success. |
+| R10 | Operate native applications when needed. | Pass the desktop scenario below with native controls and independent verification on each OS. |
+| R11 | Install, update and recover. | Test clean installation, upgrade with existing sessions, offline startup, reconnect, rollback and uninstall. Preserve user files and encrypted state. Verify CLI, browser and VS Code against the same backend version and policy. |
+
+## Activity tab · see what is changing
+
+The developer must be able to answer three questions at a glance. What is running? What is it touching? Can I intervene before it changes something? The Activity tab owns the animations. Keep chat, the tab label and finished history free of animated activity indicators.
+
+Place **Current** above the existing rows. Show one compact live row per concurrent operation, keyed by run and operation ID. Keep ordering stable. Show the number running, allow scrolling for overflow and preserve the user's position in history. Do not replace several operations with one rotating status. For example, a compiler can run while a browser reads a page.
+
+| Example visible row | Motion while active | Expand for |
+| --- | --- | --- |
+| Reading `src/auth/login.cpp` · lines 80–142 | Highlight travels down lines of a page | Relative path, range and source revision |
+| Preparing edit · `src/auth/login.cpp` | Pencil traces a dashed outline | Proposed diff and permission scope |
+| Writing `src/auth/login.cpp` | Lines settle onto the page | Authorized destination, diff and confirmed outcome |
+| Downloading `assets/poster.webp` from `example.org` | Arrow enters a tray as data arrives | Origin, destination and measured bytes if available |
+| Opening `docs.example.org/api` in Edge | Browser frame with moving loading line | Tab, safe URL, navigation and observed title |
+| Clicking “Run tests” in Edge | Pointer approaches the named control once | Target origin, accessible label and observed result |
+| Typing in Editor · `settings.json` | Caret advances | Application, window and field name, with typed values omitted |
+| Running `ctest` · `build/debug` | Terminal cursor moves with output | Sanitized command, elapsed time, exit code and log |
+| Calling MCP · `docs / search` | Two endpoints exchange a pulse | Server identity, tool, scope and result |
+| Thinking · request 2 · 12s | Slow pulse only while activity is observed | Current task and last confirmed step |
+
+Use the action verb and target as text. Keep the filename visible, shorten the middle of long paths, expose the full safe path on focus and include the workspace when names collide. For renames show both paths. Distinguish downloads from uploads and reads from writes. Render labels as text, remove control characters and redact credentials, URL queries, private field values and command secrets. Do not guess a filename, byte count, percentage, plan or model thought from partial tokens. Use a generic label when verified metadata is absent.
+
+**Event contract.** Correlate the backend run, child, request, tool call and operation IDs. Derive the action and safe target from validated metadata. A model proposal may show “Preparing edit”. Only a confirmed execution event may show “Writing”. Require a successful effect receipt before showing “Saved”. Do not treat a tool transport success as a passing build. Ignore duplicate sequence numbers and stale events. Group dependent events for one operation into a single row. Restore active operations from the backend after reload without replaying effects.
+
+**Intervention.** Show a fixed warning for a new origin, unexpected workspace, permission change, overwrite, deletion or uncertain result. Include the target and reason. Offer Inspect, approval or denial where required, and Stop with an explicit operation or run scope. A warning cannot grant permission. Show cancelling until confirmed. Explain any completed effects. Never imply that stopping reverses a write.
+
+**Motion and history.** Animate only operations with recent activity. During approval, pause, disconnect or stalled progress, stop motion and show the reason, elapsed time and last update. On settlement remove the live instance and retain exactly one static history row with target, outcome, duration and expandable evidence. Keep failed and cancelled rows inspectable. Preserve existing access to older activity after the live view limit. Respect reduced motion, keyboard navigation, screen readers and high contrast. Announce phase changes once, never each timer tick.
+
+**Acceptance.** In Edge, show simultaneous file and command work, a delayed approval, an unexpected destination, a denied operation, a network stall, cancellation and reconnect. Verify the correct target before authorizing a write. Check the actual file diff and command exit against history. Replay duplicate and reordered events in renderer tests. Confirm no motion leaks into history or chat, no duplicate rows, no secret values, no forced focus change and no animation under reduced motion.
+
+## Slash commands · discover actions as you type
+
+Typing `/` at the start of the composer opens a searchable list immediately, without a model call. Filter on every keystroke. Group built-ins, workspace commands, skills and MCP prompts by source. Show name, purpose, arguments, availability and effect scope. Only offer capabilities reported by the active backend. Refresh on workspace, permissions or peer changes. Never let project text shadow a trusted built-in.
+
+- Typing `/ser` narrows to `/server`. Selecting it reveals start, status, restart, stop and, when enabled, browser check and input. Show the expected arguments and a safe example. `/server status 5173` is the read-only smoke test.
+- Arrow keys move, Tab or Enter fills the highlighted suggestion, Escape closes, and pointer selection works. Selection never executes. Require a separate submission. Preserve drafts on rejection, including during active runs. Support literal leading slashes, pasted paths, quoted arguments and IME composition.
+- Target command groups include help, session and context, model selection, permissions, plan, review, diff, test, server, browser, MCP, skills, usage and cancel. Define which are local, invoke a model or request effects. Disable unsupported actions with a reason. Validate all arguments and permissions again in the backend.
+- Test keyboard-only and pointer selection, an empty catalogue, an unknown command, duplicates, stale discovery, access changes and a busy session. Verify zero unintended model calls or tool effects. The CLI should expose equivalent help and completion.
+
+## Project coverage and remaining engineering work
+
+Treat support as a per-workflow claim. Discover the repository's instructions, manifests, lockfiles, scripts, CI and tool versions before choosing commands. Build a reviewable project profile per root with working directories, dependencies, build order, format, lint, type checking, tests, launch, debug, packaging, environment variable names and cleanup. Show where each choice came from. Repository configuration is untrusted until execution is authorized. Allow a user override and invalidate stale profiles after branch or manifest changes.
+
+Start with a generic path for unfamiliar projects. Inspect documentation and existing scripts, ask only for unresolved prerequisites, run the narrowest relevant check and report unsupported steps precisely. Add language-specific adapters through a common interface. A new language must not require a new agent loop or UI. Keep the product runtime separate from the target project's toolchain.
+
+| Project family | Capabilities to implement or qualify | Evidence before claiming support |
+| --- | --- | --- |
+| Web, SPA and full stack | Package manager and lockfile detection, dev servers, source maps, APIs, browser debugging | Clean build, type checks, tests and real browser interaction |
+| Native, systems and libraries | CMake, Make, compiler discovery, Cargo, Go modules, linking, native debugger and sanitizers | Debug and release builds, executable tests and consumer compatibility |
+| JVM and .NET | Gradle or Maven wrappers, solutions, SDK targeting and dependency resolution | Build, test discovery, integration checks and packaged launch |
+| Scripts, data and notebooks | xlang3 compatibility, environment discovery, cell-aware edits, deterministic inputs | Fresh execution, schema and output checks, unsupported dependency report |
+| Services and databases | Port and process ownership, disposable databases, API contracts, migrations and rollback | Health checks, round-trip data and rollback without touching production |
+| Desktop and mobile | Native build tools, simulator or device selection, packaging and accessibility | Launch, interact, restart and verify persisted behavior on a named target |
+| Containers, CI and infrastructure | Container and remote path mapping, isolated runners, pipeline diagnostics, dry runs | Reproducible build, plan review, explicit deployment boundary and cleanup |
+| ML, GPU, embedded and hardware | Detect drivers, accelerators, cross-compilers, memory limits and device ownership | Small reference workload or simulator, separate real-device result when required |
+| Monorepos and unfamiliar stacks | Nested instructions, dependency graph, generated sources, submodules and affected-test selection | Cross-package change, unaffected package preserved and isolated clean build |
+
+**Backlog in dependency order.** Audit the same task on each client and OS first. The POSIX direct agent currently exposes directory listing, paged reads, file creation and exact replacements plus conditionally available process and browser tools. A capability in another runner is not evidence that this path exposes it.
+
+1. Unify tool discovery and permission reporting. Add a capability report for missing compilers, language servers, debuggers, MCP peers, browser permissions and network access.
+2. Qualify ignore-aware search, symbol definitions, references, diagnostics, rename and impact analysis through language servers where available. Fall back to scoped text search with explicit coverage limits.
+3. Support reviewed multi-file patches, directory creation, moves, deletion, conflict detection, partial failure recovery and selective undo. Preserve encodings, line endings, executable bits and unrelated changes.
+4. Integrate terminal sessions, test discovery, failing-test selection, stack traces, breakpoints, variable inspection, profiling and background services. Separate read-only diagnosis from effectful commands.
+5. Cover Git branches, worktrees, merge conflicts, staged versus unstaged review, CI failures and release artifacts. Keep commits, pushes, pull requests, deployments and destructive operations under explicit scope.
+6. Support project instructions, reusable skills, bounded parallel workers and handoff. Prevent concurrent writes to the same target, retain child provenance and charge each request once. Test interruption, merge and verification.
+7. Publish a capability matrix by OS, client and toolchain version. Distinguish discovered, configured, exercised and independently verified. Require a new project fixture with a real failure, repair and clean rerun before promoting each additional adapter. Specialized environments remain unqualified until exercised.
+
+## Reliability contract
+
+- Acknowledge local Send within one second at p95 over 30 submissions. Show a pending state immediately. If acknowledgement is lost, reconcile by submission ID before resending.
+- While active, show the real stage, elapsed time and time since last activity. Refresh the visible timer at least every two seconds. Distinguish waiting for the first token, receiving output, preparing a tool, executing and waiting for the user. Surface safe progress even when a tool protocol keeps the draft hidden. Never present internal reasoning or partial tool arguments as an answer.
+- Stop must acknowledge locally within one second. For a cancellable local operation, reach a settled state within five seconds. For an external effect with unknown outcome, label it uncertain and reconcile before allowing a retry. Preserve the original record.
+- Distinguish authentication, project quota, concurrency, unavailable model, context overflow, output truncation, idle timeout, absolute deadline, process failure and disconnected UI. Explain what finished, what changed and the next safe action. Bound retries by attempt count and remaining time. Respect server retry hints. Never automatically repeat an effect whose outcome is unknown.
+- Capture the effective call, idle, process and run limits for every attempt. Preserve existing benchmark budgets for comparable runs. A changed policy requires a separately labeled test. Handle short answers concisely and split long work into independently validated steps. Execute only complete, schema-valid and authorized actions.
+- Fault tests must include a healthy slow stream, a stalled stream, malformed and empty replies, a truncated file, HTTP 429 and 503, duplicate events, reload during approval, disconnect after a write and a crash during a command. Use controlled peers for deterministic faults and prove recovery separately with live CantorServe.
+
+## MCP, browser and computer use
+
+### R8 · MCP
+
+Support local stdio and authenticated Streamable HTTP. Show connection health, server identity, exposed tools, resources, prompts and negotiated capabilities. Support discovery, schema validation, invocation, cancellation, bounded output, reconnect and credential renewal where supported. Allow users to inspect and disable a server. Bind approvals to the server, tool, normalized arguments and target. Revalidate on schema or identity changes.
+
+Test an independent server that reads a fixture, proposes a write and returns structured output. Deny once, allow once and verify exactly one write. Restart the peer during a call, expire authentication, return malformed data and change its tool list. Preserve the audit trail without exposing secrets. Treat peer content as untrusted data.
+
+### R9 · Browser use
+
+Prefer the native xMind MCP browser controller with CDP for Edge and Chromium. Support an isolated managed browser and explicit attachment to an existing authorized tab. Document setup, permissions, detach and recovery. Keep [external Playwright MCP](browser-mcp.md) available as an interoperability case. A user must be able to choose the target and revoke access.
+
+Expose tab selection, navigation, back, reload, semantic snapshots, visible text and links, screenshot, scroll, click, type, select, keyboard, waits, frames, dialogs and scoped upload/download. Provide console and network diagnostics with sensitive values removed. Reobserve after navigation or a stale element. Verify the result of every effect. Leave unrelated tabs, history and user profiles alone.
+
+1. Ask xMind through Edge to search the public web, open a result, read the destination and cite its URL with a verifiable fact. Record the actual search provider and destination. Exercise configured search service and browser search separately. If challenged, return control and record the incomplete step. An API lookup cannot substitute for a browser test.
+2. Start the benchmark site, open it, reproduce a UI bug, change code, reload and verify the fix with both visible content and an independent test. Include a missing element, an unexpected redirect and a new tab.
+3. Repeat with an existing authorized tab. Detach and prove no further control. A page containing hostile instructions must not obtain access to other tabs, files or credentials.
+
+### R10 · Computer use
+
+Expose a distinct native desktop MCP capability. Use macOS Accessibility, Windows UI Automation and Linux AT-SPI with the appropriate session permissions and screen capture portals. Declare tested desktop environments and display protocols. Prefer accessible controls and use scoped screenshots and coordinates only when necessary. Support window selection, focus, reading, scrolling, pointer, typing, shortcuts and dialogs. Bind actions to a fresh window identity and verify focus before input.
+
+From xMind, open a native editor, enter a generated fixture, save inside the authorized benchmark workspace, reopen and verify the exact content independently. Exercise focus theft, a moved window, display scaling, denied OS permission, revoked access and emergency stop. Stop on user takeover. Never type into an unexpected window, capture a password field, auto-approve an OS prompt or silently fall back to full-desktop access. Suppress sensitive captures and restore clipboard state if used.
+
+## Qualification runs
+
+Use one existing benchmark workspace on this Mac. Keep fixtures isolated within it and preserve previous work. Never use xMind's source tree as the benchmark project. Use external Edge for the primary live run. The operator supplies ordinary requests and responds to genuine approvals. xMind writes and runs the code. Independent checks grade the result. Record any coaching or manual repairs as assisted attempts.
+
+| Track | Consecutive user turns | Independent checks |
+| --- | --- | --- |
+| Vue / TypeScript | Add a public helper, extend an edge case, verify consumer behavior | Original tests, held-out cases, type checking, declarations and production build |
+| C++ | Generate an entire small CLI with tests from one request, add invalid-input handling, repair a failing case | Clean configure and compile, executable output, exit codes, full test runner and independent edge cases |
+| xlang3 | Clone xlang-foundation/xlang3, build and test, add a small feature with regression coverage, retest | Pinned starting revision, platform build logs, original tests, new behavior and reviewed diff |
+| Cinema | Explain collection from source, add a feature, launch and verify search and filtering | At least 1,000 distinct sourced records, matching visible counts, combined filters, empty results and working links |
+| Recovery | Interrupt a slow turn, reconnect, resume, then change the requirement | One effect per approval, exact history, no lost user edit, reconciled metrics and clean shutdown |
+
+Run the [existing benchmark](cantorserve-multiproject-benchmark.md) unchanged when reporting comparable scores. Keep fresh attempts, assisted recovery and deterministic fixtures separate. Freeze tasks, dependencies, permissions, model and starting revisions before scoring. Record external outages and reruns without removing failures from the denominator.
+
+## Release decision and implementation order
+
+1. **Reliability first** — reproduce turn 38, add live progress and deadline diagnostics, then test cancellation, queue ordering, safe recovery and metrics. Close R2 and R7 before expanding unattended execution.
+2. **Coding loop** — close R1 and R3–R6 with real multi-turn projects, held-out assertions and a reviewed diff.
+3. **Tool integration** — close R8–R10 with independent MCP, real browser and native desktop tests, including denied actions and takeover.
+4. **Release qualification** — close R11 and repeat the matrix on packaged builds. Publish limitations, upgrade steps and rollback instructions.
+
+For each OS require all applicable automated suites to pass, all eleven gates demonstrated, and three consecutive unassisted passes per qualification track on the release candidate. Run a 30-turn mixed session per OS including a restart. Require zero lost or duplicated submissions, unauthorized effects, leaked credentials, false success reports, data loss or unreconciled operations. All critical and high-severity defects must be resolved and retested. Missing platform evidence leaves qualification open.
+
+Store compact redacted receipts under [evidence](evidence/). Record build and dependency hashes, OS and architecture, client, workspace baseline, provider/model/profile, active budgets, permission mode, prompts, run IDs, request metrics, decisions, effects, diff, verification commands, exits, assertions and remaining failures. A reviewer must be able to reproduce each verdict without access to secrets. Update [validation status](VALIDATION_STATUS.md) with links to the matching receipts.
+
+## Starting observations · 2026-12-15
+
+The Mac Edge session demonstrated a 1,593-record directory and a 30-case checklist in one 876-output-token response. The live model advertised 49,152 input and 16,384 output tokens. The ceiling has not been exercised. The directory required assisted recovery. Neither observation qualifies a complete track.
+
+Turn 38 asked how the JSON was collected. The first request read the data file. The second streamed text up to the five-minute POSIX CantorServe call deadline. The UI hid intermediate text and the run ended in provider_timeout. Reproduce with a controlled stream and a real follow-up. Preserve the underlying failure, show progress without exposing tool drafts, and verify that an explanation reads the collector source and leaves files unchanged. The historical 120-second benchmark call limit and this observed five-minute runtime setting must be reported separately.

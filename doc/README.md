@@ -7,6 +7,7 @@ WebRTC and Electron IDE.
 
 | Topic | Maintained guide |
 | --- | --- |
+| Coding agent release | [Product requirements, Activity tab, slash commands and release gates](coding-agent-product-readiness.md) |
 | Build and development | [Development](DEVELOPMENT.md), [isolated CI](native-ci.md) |
 | Server and console | [Native server](native-server.md), [interactive CLI](native-interactive-cli.md) |
 | Browser and editor | [Browser view](browser-view.md), [VS Code setup](../extensions/vscode/README.md), [current installed acceptance](VALIDATION_STATUS.md), [compact layout](compact-sidebar.md), [catalogue recovery](model-catalogue-recovery.md) |
