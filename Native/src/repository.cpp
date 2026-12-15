@@ -11,6 +11,7 @@
 #include "agentflow/legacy_owner.hpp"
 #include "agentflow/agent_definition_records.hpp"
 #include "agentflow/agent_model_values.hpp"
+#include "agentflow/watch_protocol.hpp"
 #include <algorithm>
 #include <limits>
 #include <chrono>
@@ -3121,7 +3122,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                          AND a.state='finished' THEN a.attempt_id
                     WHEN e.kind='budget.model_call.finished' AND json_extract(e.payload,'$.was_started')=1
                          THEN json_extract(e.payload,'$.attempt_id') END,
-               CASE WHEN e.kind='run.failed' THEN json_extract(e.payload,'$.reason') END,
+               CASE WHEN e.kind='run.failed' THEN e.payload END,
                CASE WHEN e.kind='run.failed' THEN
                    (SELECT max(prev.seq) FROM events prev WHERE prev.run_id=e.run_id AND prev.seq<e.seq)
                    ELSE e.seq END
@@ -3186,11 +3187,23 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         if(kind=="run.failed" && finished_seq && text(row[2])=="failed" &&
            call["status"]=="unconfirmed" && std::get_if<std::int64_t>(&row[15]) &&
            integer(row[15])==finished_seq){
-            const auto reason=std::get_if<std::string>(&row[14]);
-            if(reason && (*reason=="provider_incomplete_action" || *reason=="provider_timeout" ||
-                          *reason=="provider_http_error" || *reason=="provider_protocol_error")){
+            // Use the CLI's bounded projection. Never copy arbitrary provider
+            // text, arguments or headers into transcript or session metrics.
+            const auto raw=Json::parse(text(row[14]),nullptr,false);
+            if(!raw.is_object())continue;
+            const auto safe=watch_protocol::project("run.failed",raw,true).at("payload");
+            const auto reason=safe.value("reason","");
+            if(reason=="provider_incomplete_action" || reason=="provider_timeout" ||
+               reason=="provider_http_error" || reason=="provider_protocol_error"){
                 call["status"]="failed";
-                call["failure"]=*reason;
+                call["failure"]=reason;
+                if(reason=="provider_timeout"){
+                    for(const auto key:{"phase","response_format","timeout_kind","idle_ms","deadline_ms","received_output"})
+                        if(safe.contains(key))call[key]=safe.at(key);
+                }else if(reason=="provider_http_error" && safe.contains("status")){
+                    call["http_status"]=safe.at("status");
+                    if(safe.contains("provider_error_code"))call["provider_error_code"]=safe.at("provider_error_code");
+                }
             }
         }
         if(kind=="agent.incomplete_action_retry" || kind=="agent.provider_context_retry" || kind=="agent.browser_evidence_required"){

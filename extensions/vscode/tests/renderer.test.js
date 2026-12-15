@@ -2018,6 +2018,38 @@ test('CantorServe distinguishes missing cache usage from a measured zero',()=>{
   }finally{r.dom.window.close();}
 });
 
+test('request details distinguish timeout evidence and partial cache coverage across both views',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const show=last=>r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
+   turnMetrics:[{first:7,last:7,state:'failed',requests:[
+    {input:8,cache:2,status:'completed',phase:'response_headers',failure:'provider_timeout'},
+    {input:4,cache:0,status:'retried',kind:'retry'},
+    {input:3,cache:4,status:'failed',...last}]}]});
+  const roots=[doc.getElementById('history'),doc.getElementById('inspector-metrics')];
+  show({failure:'provider_timeout',timeout_kind:'idle',idle_ms:60000,deadline_ms:300000,
+    phase:'response_headers',response_format:'json',received_output:false});
+  for(const root of roots){
+   const rows=root.querySelectorAll('.request-meta');
+   assert.doesNotMatch(rows[0].textContent,/Waiting for headers/);
+   assert.match(rows[2].textContent,/Idle limit 1m 0.0s · Call limit 5m 0.0s · JSON retry · Waiting for headers · No model output/);
+   assert.match(root.textContent,/Cache rate based on 2 of 3 requests/);
+   assert.match(root.textContent,/16\.7%/);
+   assert.match(root.textContent,/≥2/);
+  }
+  for(const [status,code,label] of [[429,'insufficient_quota','Quota exhausted'],[429,'rate_limit_exceeded','Rate limited'],
+    [503,'model_unavailable','Model unavailable'],[400,'context_length_exceeded','Context limit'],
+    [401,'invalid_api_key','Invalid API key'],[404,'model_not_found','Model not found'],[501,'unsupported_capability','Unsupported capability']]){
+   show({failure:'provider_http_error',http_status:status,provider_error_code:code});
+   for(const root of roots)assert.ok(root.textContent.includes('HTTP '+status+' · '+label));
+  }
+  show({failure:'provider_http_error',http_status:503,provider_error_code:'insufficient_quota'});
+  for(const root of roots)assert.doesNotMatch(root.textContent,/Quota exhausted|Model unavailable/);
+  show({failure:'provider_timeout',phase:'PRIVATE',response_format:'PRIVATE',received_output:'false',idle_ms:60000});
+  for(const root of roots)assert.doesNotMatch(root.textContent,/PRIVATE|No model output|Idle limit|JSON retry|Quota exhausted/);
+ }finally{r.dom.window.close();}
+});
+
 test('turn totals include retries, preserve reported cache zero and expand per request',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

@@ -229,9 +229,13 @@ int main(int argc,char** argv) {
                 }
                 if(intervening)store.append_event(id,"tool.started",R"({"name":"read_file"})");
                 store.transition(id,RunState::running,RunState::failed,
-                    nlohmann::json{{"reason",reason},{"message","PRIVATE"}}.dump());
+                    nlohmann::json{{"reason",reason},{"message","PRIVATE"},{"phase","response_headers"},
+                        {"response_format","json"},{"timeout_kind","idle"},{"idle_ms",60000},{"deadline_ms",300000},
+                        {"received_output",false},{"status",429},{"provider_error_code","insufficient_quota"},
+                        {"headers","PRIVATE"}}.dump());
                 const auto requests=nlohmann::json::parse(store.history_page(id,{},10).turn_metrics_json).at(0).at("requests");
                 require(requests.size()==2 && requests[0]["status"]=="retried" && requests[1]["input"]==10 &&
+                    !requests[0].contains("phase") && !requests[0].contains("http_status") &&
                     !requests[1].contains("ttft") && !requests[1].contains("cache") &&
                     requests.dump().find("PRIVATE")==std::string::npos,"Keep retry and partial counts without provider text");
                 return requests.at(1);
@@ -239,6 +243,15 @@ int main(int argc,char** argv) {
             for(const std::string reason:{"provider_incomplete_action","provider_timeout","provider_protocol_error","provider_http_error"}){
                 const auto last=failed(reason,reason);
                 require(last.at("status")=="failed" && last.at("failure")==reason,"Expected confirmed provider failure");
+                if(reason=="provider_timeout"){
+                    require(last.at("timeout_kind")=="idle" && last.at("phase")=="response_headers" &&
+                        last.at("response_format")=="json" && last.at("idle_ms")==60000 &&
+                        last.at("deadline_ms")==300000 && last.at("received_output")==false,
+                        "Timeout evidence must follow the exact final attempt");
+                }else require(!last.contains("phase") && !last.contains("idle_ms"),"Unrelated timeout");
+                if(reason=="provider_http_error")
+                    require(last.at("http_status")==429 && last.at("provider_error_code")=="insufficient_quota","Missing quota receipt");
+                else require(!last.contains("http_status"),"Unrelated HTTP status");
             }
             require(failed("unknown","PRIVATE").at("status")=="unconfirmed","Never expose unknown failure reasons");
             require(failed("later","provider_timeout",true).at("status")=="unconfirmed","Intervening work breaks attribution");

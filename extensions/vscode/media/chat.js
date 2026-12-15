@@ -436,13 +436,15 @@ function usageTotals(requests){
   const paired=requests.filter(r=>validCount(r.cache)&&validCount(r.input)&&r.cache<=r.input);
   const denominator=measuredSum(paired,'input').value;
   totals.rate=denominator?(100*measuredSum(paired,'cache').value/denominator).toFixed(1)+'%':'—';
+  totals.coverage=paired.length&&paired.length<requests.length?'Cache rate based on '+paired.length+' of '+requests.length+' requests.':'';
   return totals;
 }
 function normalizeTurns(records){
   if(!Array.isArray(records))return [];
   return records.filter(t=>t&&validCount(t.first)&&validCount(t.last)&&Array.isArray(t.requests)).map((t,i)=>{
     const requests=t.requests.filter(r=>r&&typeof r==='object').map(r=>({
-      ...r,total:validCount(r.total)?r.total:validCount(r.input)&&validCount(r.output)?r.input+r.output:null
+      ...r,cache:validCount(r.cache)&&(!validCount(r.input)||r.cache<=r.input)?r.cache:null,
+      total:validCount(r.total)?r.total:validCount(r.input)&&validCount(r.output)?r.input+r.output:null
     }));
     return {...t,number:i+1,requests,totals:usageTotals(requests)};
   });
@@ -451,13 +453,36 @@ const requestStates=new Map([['retried','Retried'],['completed','Completed'],['r
   ['continued','Continued'],['unconfirmed','Unconfirmed'],['interrupted','Interrupted'],['failed','Failed']]);
 const requestFailures=new Map([['provider_incomplete_action','Incomplete reply'],['provider_timeout','Provider timeout'],
   ['provider_http_error','Provider HTTP error'],['provider_protocol_error','Invalid provider response']]);
+function requestFailureDetails(r){
+  if(r.status!=='failed')return '';
+  if(r.failure==='provider_http_error'&&Number.isInteger(r.http_status)&&r.http_status>=400&&r.http_status<=599){
+    const code=r.http_status===429&&r.provider_error_code==='insufficient_quota'?' · Quota exhausted':
+      r.http_status===429&&r.provider_error_code==='rate_limit_exceeded'?' · Rate limited':
+      r.http_status===503&&r.provider_error_code==='model_unavailable'?' · Model unavailable':
+      r.http_status===400&&r.provider_error_code==='context_length_exceeded'?' · Context limit':
+      r.http_status===401&&r.provider_error_code==='invalid_api_key'?' · Invalid API key':
+      r.http_status===404&&r.provider_error_code==='model_not_found'?' · Model not found':
+      r.http_status===501&&r.provider_error_code==='unsupported_capability'?' · Unsupported capability':'';
+    return ' · HTTP '+r.http_status+code;
+  }
+  if(r.failure!=='provider_timeout')return '';
+  const fields=[];
+  if(r.timeout_kind==='idle')fields.push('Idle limit'+(validCount(r.idle_ms)&&r.idle_ms?' '+duration(r.idle_ms):''));
+  if(validCount(r.deadline_ms)&&r.deadline_ms)fields.push('Call limit '+duration(r.deadline_ms));
+  if(r.response_format==='json')fields.push('JSON retry');
+  if(r.phase==='request_send')fields.push('Sending request');
+  if(r.phase==='response_headers')fields.push('Waiting for headers');
+  if(r.phase==='response_body')fields.push('Reading response');
+  if(typeof r.received_output==='boolean')fields.push(r.received_output?'Partial output':'No model output');
+  return fields.length?' · '+fields.join(' · '):'';
+}
 function requestMetadata(r,i,sidebar){
   const model=value=>typeof value==='string'&&/^(?!sk-)[a-zA-Z0-9_.:/-]{1,256}$/.test(value);
   const label=model(r.model)?r.model:model(r.requested_model)?'Requested '+r.requested_model:'Model —';
   const status=requestStates.get(r.status)??(r.kind==='retry'?'Retried':'Status —');
   const failure=r.status==='failed'&&requestFailures.get(r.failure);
   const text='#'+(i+1)+' · '+status+(failure?' · '+failure:'')+' · '+label+(sidebar?' · TTFT '+duration(r.ttft):'');
-  return node('div',text,'request-meta usage-caption');
+  return node('div',text+requestFailureDetails(r),'request-meta usage-caption');
 }
 function requestBreakdown(turn,sidebar=false){
   const details=node('details',undefined,'turn-usage'),summary=node('summary');
@@ -507,6 +532,7 @@ function requestBreakdown(turn,sidebar=false){
     requests.forEach((r,i)=>body.append(requestMetadata(r,i,sidebar)));
   }
   body.append(node('div','Cache hit rate '+totals.rate+' · Cached tokens are included in input.','usage-caption'));
+  if(totals.coverage)body.append(node('div',totals.coverage,'usage-caption'));
   if(!validCount(turn.elapsed_ms)||Object.values(totals).some(v=>v.partial))
     body.append(node('div','— unavailable · ≥ partial total','usage-caption'));
   details.append(summary,body);
@@ -529,6 +555,7 @@ function renderSessionMetrics(turns){
   const wall=measuredSum(turns,'elapsed_ms');
   panel.append(grid,node('p','Total turn time '+measuredText(wall,duration),'usage-wall'),
     node('p','Turn time includes tools and approval waits. Cache rate uses requests reporting both input and cache counts.','usage-caption'));
+  if(stats.coverage)panel.append(node('p',stats.coverage,'usage-caption'));
   if(wall.partial||Object.values(stats).some(s=>s.partial))panel.append(node('p','— unavailable · ≥ partial total','usage-caption'));
   panel.append(node('h4','Turns · newest first'));
   for(const turn of [...turns].reverse()){
