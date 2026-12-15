@@ -40,6 +40,8 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
   const request = db.prepare(`SELECT envelope FROM host_requests_v1
     WHERE request_id=? AND backend=? AND caller=? AND workspace=?`);
   const latest = db.prepare('SELECT seq,event FROM host_events_v1 WHERE request_id=? ORDER BY seq DESC LIMIT 1');
+  const page = db.prepare(`SELECT seq,event FROM host_events_v1
+    WHERE request_id=? AND seq>? AND seq<=? ORDER BY seq LIMIT ?`);
   const append = db.prepare('INSERT INTO host_events_v1 VALUES (?, ?, ?)');
   const previous = db.prepare('SELECT event FROM host_events_v1 WHERE request_id=? AND seq=?');
   const markBusy = db.prepare(`INSERT OR IGNORE INTO host_busy_v1
@@ -86,12 +88,30 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
       return {recover: {request_id: id, session_id: input.session_id}};
     }
     const event = JSON.parse(last.event);
-    if (!validate(event) || event.request_id !== id || event.seq !== last.seq ||
+    if (validate(event) !== true || event.request_id !== id || event.seq !== last.seq ||
         (input.session_id !== undefined && event.session_id !== input.session_id))
       throw Error('Invalid stored event');
     const {request_id, run_id, session_id, seq, kind} = event;
     const checkpoint = {request_id, run_id, session_id, seq};
     return terminalCodes.has(kind) ? {checkpoint, terminal: kind, code: terminalCodes.get(kind)} : {checkpoint};
+  }
+
+  // Read only committed records in this host scope. A UI can catch up after
+  // losing a notification without a CLI connection or a second submission.
+  function events(id, {after = 0, limit = 32} = {}) {
+    if (!Number.isSafeInteger(after) || after < 0 ||
+        !Number.isInteger(limit) || limit < 1 || limit > 100)
+      throw Error('Invalid event page');
+    const {checkpoint} = state(id);
+    if (!checkpoint) return [];
+    return page.all(id, after, checkpoint.seq, limit).map(row => {
+      const event = JSON.parse(row.event);
+      if (validate(event) !== true || event.request_id !== id || event.seq !== row.seq ||
+          event.run_id !== checkpoint.run_id || event.session_id !== checkpoint.session_id ||
+          (terminalCodes.has(event.kind) && row.seq !== checkpoint.seq))
+        throw Error('Invalid stored event');
+      return event;
+    });
   }
 
   function commit(id, event) {
@@ -119,18 +139,32 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
     }
   }
 
-  function follow({program, port, token, signal, stopOnInput = true, diagnostics}, source) {
-    const id = (source.input ?? source.recover ?? source.checkpoint).request_id;
+  function savedDiagnostics(id, diagnostics) {
     // Older host databases have no mode and retain their caller's default.
     const stored = observation.get(id);
     if (stored) {
       const original = stored.diagnostics === 1;
       if (diagnostics !== undefined && diagnostics !== original)
         throw Error('Diagnostics mode differs from saved request');
-      diagnostics = original;
+      return original;
     }
+    return diagnostics;
+  }
+
+  function follow({program, port, token, signal, stopOnInput = true, diagnostics, onCommit}, source) {
+    const id = (source.input ?? source.recover ?? source.checkpoint).request_id;
+    diagnostics = savedDiagnostics(id, diagnostics);
     return followTurn({program, port, token, signal, stopOnInput, diagnostics, workspace, validate,
-      ...source, commit: event => commit(id, event)});
+      ...source, commit: async (event, cursor) => {
+        commit(id, event);
+        // Each observer may notify independently. Never hold a write lock
+        // while rendering, and let a failed observer detach after persistence.
+        await onCommit?.(cursor);
+      }});
+  }
+
+  function checkObserver({onCommit}) {
+    if (onCommit !== undefined && typeof onCommit !== 'function') throw Error('Invalid commit observer');
   }
 
   async function submit(connection, input) {
@@ -143,22 +177,27 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
   }
 
   return {
-    reserve, state,
+    reserve, state, events,
     async start(connection, input) {
+      checkObserver(connection);
       return submit(connection, reserve(input, connection));
     },
     async retryBusy(connection, id) {
+      checkObserver(connection);
       // Consume the confirmed rejection before dispatch. If this process dies
       // or the receipt is lost, only read-only reconciliation is available.
       autocommit();
       const row = request.get(id, backend, caller, workspace);
       if (!row) throw Error('Unknown request in this host scope');
       const input = JSON.parse(row.envelope);
+      // A local mode mismatch cannot have dispatched anything.
+      savedDiagnostics(id, connection.diagnostics);
       if (input.request_id !== id || claim.run(id,id).changes !== 1)
         throw Error('No confirmed capacity rejection');
       return submit(connection, input);
     },
     async resume(connection, id) {
+      checkObserver(connection);
       const saved = state(id);
       if (saved.terminal || saved.busy) return saved;
       // No call path from resume to exec, even when admission is unknown.

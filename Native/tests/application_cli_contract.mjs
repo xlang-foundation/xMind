@@ -602,6 +602,9 @@ if(process.platform!=='win32'){
        writes=0;scenario='busy';
        assert.deepEqual(await host().start(connection,input),rejected);
        assert.deepEqual(host().state(request_id),rejected);
+       assert.deepEqual(host().events(request_id),[]);
+       await assert.rejects(host().retryBusy({...connection,onCommit:true},request_id),/Invalid commit observer/);
+       await assert.rejects(host().retryBusy({...connection,diagnostics:true},request_id),/Diagnostics mode/);
        assert.deepEqual(await host().resume({},request_id),rejected);
        await assert.rejects(host('other').retryBusy(connection,request_id),/Unknown request/);
        assert.equal(writes,1);
@@ -643,9 +646,22 @@ if(process.platform!=='win32'){
        assert.throws(()=>store.state(request_id),/Unknown request/);
        diagnosticDb.exec('DROP TRIGGER fail_option');
        scenario='hostApproval';writes=0;
-       const paused=await reopen().start({...connection,diagnostics:true},input);
+       await assert.rejects(store.start({...connection,onCommit:42},input),/Invalid commit observer/);
+       const observed=[];
+       const onCommit=async cursor=>{
+        assert.equal(diagnosticDb.isTransaction,false);
+        assert.deepEqual(store.state(request_id).checkpoint,cursor);
+        const records=store.events(request_id,{after:observed.at(-1)??0,limit:1});
+        assert.equal(records[0].seq,cursor.seq);
+        observed.push(cursor.seq);
+       };
+       const paused=await reopen().start({...connection,diagnostics:true,onCommit},input);
        assert.equal(paused.code,4);
        assert.equal(paused.checkpoint.seq,12);
+       assert.equal(observed.at(-1),12);
+       assert.deepEqual(store.events(request_id).map(e=>e.seq),observed);
+       for(const options of [{limit:0},{limit:101},{after:-1},{after:1.5},{after:2**53}])
+        assert.throws(()=>store.events(request_id,options),/Invalid event page/);
        calls=[];scenario='unsupported';
        await assert.rejects(reopen().resume({...connection,diagnostics:false},request_id),/Diagnostics mode/);
        assert.deepEqual(calls,[]);
@@ -656,13 +672,15 @@ if(process.platform!=='win32'){
        const finished=await reopen().resume(connection,request_id);
        assert.equal(finished.terminal,'run.failed');
        assert.deepEqual(await reopen().resume({},request_id),finished);
-       const tail=diagnosticDb.prepare('SELECT event FROM host_events_v1 WHERE seq>12 ORDER BY seq').all()
-        .map(({event})=>JSON.parse(event));
+       const tail=reopen().events(request_id,{after:12});
+       assert.deepEqual(reopen().events(request_id,{after:14}),[]);
        assert.deepEqual(tail.map(e=>e.kind),['budget.model_call.interrupted','run.failed']);
        assert.deepEqual(tail.map(e=>e.payload),[{attempt_id:'attempt',was_started:true,reason:'server_restart'},
         {state:'failed',reason:'server_restart'}]);
        assert.ok(calls.every(c=>c.startsWith('GET ')));
        assert.equal(writes,1);
+       diagnosticDb.prepare("UPDATE host_events_v1 SET event=json_set(event,'$.session_id','foreign') WHERE seq=13").run();
+       assert.throws(()=>reopen().events(request_id,{after:12}),/Invalid stored event/);
        console.log('Host retained interruption diagnostics across checkpoint resume');
       }finally{diagnosticDb.close();}
      }

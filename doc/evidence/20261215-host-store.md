@@ -1,5 +1,17 @@
 # Parent application recovery after interrupted writes
 
+## Window progress and offline pages
+
+On macOS arm64, the [window example](../native-interactive-cli.md#show-progress-in-a-host-window) uses a callback after commit and a separate cursor for rendering. Repeat the disk check below with the updated script and a fresh private file. This was a read-only replay of an existing CLI turn through the local backend. No model prompt or operation was repeated.
+
+After the two interrupted writes described below, the first new notification exposed the second durable record to a separate connection. Throwing inside that callback detached the observer. Two subsequent observers recovered to the same terminal cursor. After reopening offline, the host read 57 events through sequence 29481 in pages of five. The records exactly matched an independent ordered query. Changed caller, backend and workspace scopes were each denied. The database integrity check passed.
+
+The separate [application CLI contract](../../Native/tests/application_cli_contract.mjs) used a controlled peer for approval, restart and capacity scenarios. Callbacks ran outside transactions and could read each checkpoint through approval at sequence 12. The next page held the interrupted call and failed run at sequences 13 and 14. A changed session ID in the earlier event was rejected. Invalid callback and mismatched diagnostics options left the confirmed capacity retry available.
+
+The runtime SHA-256 was `032614f9ee95575cee20dbf03db47bd76fde549aad56cca47775385600d6ee1b`. The contract inventory matched before and after at `f1fce1108a13a1709198218a1bb743ced3b8b37a135d2ca1257f2cef6c5adfb0`. The disk inventory included the prior read-only host fixture for its request identity and matched at `8db5cc79135c0bc6aa22b4e4316723f903b9eb222cc35be6e05b9dc32e1256bc`. The simulated window closure tested callback failure in Node. A rendered third-party application and other operating systems remain unverified.
+
+## Original recovery check
+
 On macOS ARM64 with Node 26.12.0, the [integration check](../../Tools/check-application-store.mjs) replayed the [completed C++ follow-up](20261215-edge-node-cli.md) through the authenticated local CLI. This exercises the external application's private store independently of xMind's persistence. It consumes no new model turn.
 
 ## Reproduce

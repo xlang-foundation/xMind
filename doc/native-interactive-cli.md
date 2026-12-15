@@ -585,6 +585,44 @@ const result = await store.start(connection, {request_id, session_id, prompt});
 const reconnect = id => store.resume(connection, id);
 ```
 
+#### Show progress in a host window
+
+Keep a display cursor per window and request. The CLI checkpoint tracks
+what the host saved. A window may still need to render earlier events.
+This example assumes one request and a synchronous `renderEvent` that
+updates the view by request ID and sequence.
+
+```js
+let displayed = 0;
+function catchUp() {
+  for (;;) {
+    const page = store.events(request_id, {after: displayed, limit: 32});
+    if (!page.length) return;
+    for (const event of page) {
+      renderEvent(event);
+      displayed = event.seq;
+    }
+  }
+}
+// Reopen an existing task, including an already completed offline task.
+catchUp();
+const outcome = await store.resume({...connection, onCommit: catchUp}, request_id);
+catchUp();
+```
+
+Pass the same `onCommit` option to `start` for a new task. Each observer
+receives a frozen checkpoint after the transaction closes. Concurrent
+observers may notify for the same sequence. A slow callback delays that
+observer. If it throws, reconnect with `resume` and read from the last
+displayed sequence. Closing the window does not cancel the backend run.
+
+`events` works offline in the original caller, backend and workspace scope.
+It returns validated records in ascending sequence order after the exclusive
+cursor. Sequences may have gaps. The default limit is 32 and the allowed
+range is 1–100. An empty page means no more committed records are available
+at that moment. Check `state` for the actual outcome. Render event content
+as untrusted text and handle approvals through a separate explicit action.
+
 Bind backend and caller to stable trusted profile and principal IDs using
 the request ID character set. Verify the connection belongs to that profile
 before calling the store. These labels provide local scoping, not authentication.

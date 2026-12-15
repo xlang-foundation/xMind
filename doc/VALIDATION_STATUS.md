@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Application progress and offline history on Apple Silicon — 2026-12-15
+
+[The host recovery check](evidence/20261215-host-store.md#window-progress-and-offline-pages) recovered all 57 events after a window callback failed. A separate CLI fixture verified live approval updates, interruption details and rejection of a corrupted session identity.
+
 ## Request failure metrics on Apple Silicon — 2026-12-15
 
 [Edge showed both attempts](evidence/20261215-request-failure-metrics.md) for a saved CLI turn. The second request now shows the confirmed incomplete reply. Total usage and elapsed time stayed unchanged.

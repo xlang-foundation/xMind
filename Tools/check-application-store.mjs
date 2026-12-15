@@ -70,6 +70,16 @@ if (phase) {
 
   const [final, resumed] = open();
   const [other, concurrent] = open();
+  const first = resumed.events(request_id);
+  assert.equal(first.length, 1);
+  let detached;
+  await assert.rejects(resumed.resume({...connection, onCommit: async cursor => {
+    detached = cursor;
+    assert.deepEqual(concurrent.state(request_id).checkpoint, cursor);
+    throw Error('Host window closed');
+  }}, request_id), /Host window closed/);
+  assert.ok(detached.seq > first[0].seq);
+  assert.equal(concurrent.events(request_id).length, 2);
   await assert.rejects(resumed.resume({...connection, diagnostics:false}, request_id), /Diagnostics mode/);
   const [result, duplicate] = await Promise.all([
     resumed.resume(connection, request_id), concurrent.resume({...connection, diagnostics:true}, request_id)
@@ -89,6 +99,16 @@ if (phase) {
   final.close();
   const [reopened, cached] = open();
   assert.deepEqual(await cached.resume({}, request_id), result);
+  const offline = [];
+  for (;;) {
+    const next = cached.events(request_id, {after: offline.at(-1)?.seq ?? 0, limit: 5});
+    if (!next.length) break;
+    assert.ok(next.length <= 5 && next[0].seq > (offline.at(-1)?.seq ?? 0));
+    offline.push(...next);
+  }
+  assert.deepEqual(offline, events);
+  for (const change of [{caller:'other'}, {backend:'other'}, {workspace:workspace+'-other'}])
+    assert.throws(() => applicationStore(reopened, {...scope, ...change}).events(request_id), /Unknown request/);
   assert.equal(count(reopened), events.length);
   reopened.close();
   console.log('Verified', events.length, 'events through', result.checkpoint.seq, 'and offline terminal recovery');
