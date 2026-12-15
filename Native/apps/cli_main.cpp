@@ -768,6 +768,107 @@ int application_decision(agentflow::ConsoleTransport& client,const httplib::Head
     catch(const std::exception&){return uncertain();}
 }
 
+int application_inbox(agentflow::ConsoleTransport& client,const httplib::Headers& headers,
+                      const std::string& command,const std::string& session,const std::string& input,
+                      const nlohmann::json& body){
+    using Json=nlohmann::json;
+    namespace protocol=agentflow::watch_protocol;
+    const auto route="/v1/sessions/"+session+"/inbox";
+    bool attempted=false;
+    auto fail=[](int code,const char* reason){std::cerr<<reason<<'\n';return code;};
+    try{
+        const auto health=client.Get("/v1/health",headers);
+        if(health&&(health->status==401||health->status==403))return fail(3,"access_denied");
+        if(!health||health->status!=200||!Json::parse(health->body).value("application_inbox",false))
+            return fail(5,"application_inbox_unavailable");
+        const auto scope=client.Get("/v1/workspace/membership",headers);
+        if(!scope||scope->status!=200)return fail(5,"membership_unavailable");
+        const auto membership=Json::parse(scope->body);
+        const auto revision=membership.at("revision");
+        if(client.workspace_id().empty()||membership.at("workspace_id")!=client.workspace_id()||
+           !revision.is_number_integer()||revision<1||revision>protocol::max_cursor)
+            return fail(3,"workspace_mismatch");
+        auto project=[&](const Json& item){
+            const auto id=item.at("id").get<std::string>();
+            const auto state=item.at("state").get<std::string>();
+            if(!protocol::identity(id)||(!input.empty()&&id!=input)||item.at("session_id")!=session||
+               (state!="queued"&&state!="claimed"&&state!="cancelled"))
+                throw std::runtime_error("Invalid queue receipt");
+            Json result={{"request_id",id},{"state",state}};
+            if(state=="claimed"){
+                const auto run=item.at("run_id").get<std::string>();
+                if(!protocol::identity(run))throw std::runtime_error("Invalid claim");
+                result["run_id"]=run;
+            }else if(item.contains("run_id"))throw std::runtime_error("Unexpected claim");
+            if(item.contains("workspace_id")){
+                const auto saved=item.at("workspace_revision");
+                if(!item.at("workspace_id").is_string()||!saved.is_number_integer()||saved<1||saved>protocol::max_cursor)
+                    throw std::runtime_error("Invalid saved workspace");
+                result["workspace_id"]=item.at("workspace_id");
+                result["workspace_revision"]=saved;
+            }
+            if(item.contains("hold_reason")){
+                const auto reason=item.at("hold_reason").get<std::string>();
+                if(reason!="earlier_prompt"&&reason!="workspace_changed"&&reason!="workspace_unverified")
+                    throw std::runtime_error("Invalid hold reason");
+                result["hold_reason"]=reason;
+            }
+            return result;
+        };
+        Json output={{"schema_version",1},{"session_id",session},{"workspace_id",client.workspace_id()},
+                     {"workspace_revision",revision}};
+        if(command=="enqueue"){
+            if(body.at("workspace_id")!=client.workspace_id()||body.at("workspace_revision")!=revision)
+                return fail(3,"workspace_changed");
+            const Json payload={{"id",input},{"content",body.at("prompt")},{"expected_workspace_revision",revision}};
+            attempted=true;
+            const auto response=client.Post(route,headers,payload.dump(),"application/json");
+            if(!response)return fail(7,"enqueue_unconfirmed");
+            if(response->status==401||response->status==403)return fail(3,"access_denied");
+            if(response->status==409||response->status==404)return fail(1,"queue_conflict_or_missing_session");
+            if(response->status==503&&response->body.size()<=4096&&
+               flat_object(response->body,{"detail"})==Json{{"detail","Agent queue is full"}})
+                return fail(8,"capacity_full_not_admitted");
+            if(response->status==400||response->status==413)return fail(2,"invalid_submission");
+            if(response->status!=202)return fail(7,"enqueue_unconfirmed");
+            const auto item=flat_object(response->body,{"id","session_id","content","state","created_ms",
+                "workspace_id","workspace_revision","run_id"});
+            if(item.at("workspace_id")!=client.workspace_id()||item.at("workspace_revision")!=revision||
+               item.at("content")!=body.at("prompt")||item.at("state")=="cancelled")
+                return fail(7,"enqueue_unconfirmed");
+            output["item"]=project(item);
+        }else{
+            const auto path=input.empty()?route:route+"/"+input;
+            if(command=="cancel-input"){
+                attempted=true;
+                const auto cancelled=client.Delete(path,headers);
+                if(!cancelled)return fail(7,"cancellation_unconfirmed");
+                if(cancelled->status==401||cancelled->status==403)return fail(3,"access_denied");
+                if(cancelled->status==404)return fail(1,"input_not_found");
+                if(cancelled->status!=204&&cancelled->status!=409)return fail(7,"cancellation_unconfirmed");
+            }
+            const auto response=client.Get(path,headers);
+            if(!attempted&&response&&response->status==404)return fail(1,"input_not_found");
+            if(!attempted&&response&&(response->status==401||response->status==403))return fail(3,"access_denied");
+            if(!response||response->status!=200)return fail(attempted?7:5,"inbox_lookup_failed");
+            const auto value=input.empty()?Json::parse(response->body):
+                flat_object(response->body,{"id","session_id","state","created_ms","workspace_id","workspace_revision","run_id"});
+            if(input.empty()){
+                const auto& items=value.at("items");
+                if(!items.is_array()||items.size()>128)return fail(5,"invalid_inbox");
+                output["items"]=Json::array();
+                for(const auto& item:items)output["items"].push_back(project(item));
+            }else{
+                output["item"]=project(value);
+                if(attempted&&output.at("item").at("state")=="queued")return fail(7,"cancellation_unconfirmed");
+            }
+        }
+        std::cout<<output.dump()<<'\n'<<std::flush;
+        return std::cout?0:(attempted?7:5);
+    }catch(const agentflow::ConsoleScopeDenied&){return fail(attempted?7:3,"workspace_denied");}
+    catch(const std::exception&){return fail(attempted?7:5,"queue_receipt_unavailable");}
+}
+
 nlohmann::json application_input(){
     auto value=flat_input(1024*1024-2048,{"request_id","session_id","prompt","workspace_revision"});
     namespace protocol=agentflow::watch_protocol;
@@ -1893,7 +1994,33 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             std::cerr<<"Usage: cancel RUN --json\n";return 2;
         }
         const bool review=command=="review",decision=command=="decide"&&(argc!=5||json_flag);
-        if(review||decision){
+        const bool queue=command=="enqueue"||command=="inbox"||command=="cancel-input";
+        std::string queue_session,queue_id;
+        if(queue){
+            if(workspace.empty()||!json_flag||(command=="inbox"?(argc!=5&&argc!=6):argc!=6)||
+               !agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'){
+                std::cerr<<"Use --workspace DIR before enqueue SESSION --stdin --json, inbox SESSION [ID] --json or cancel-input SESSION ID --json\n";return 2;
+            }
+            queue_session=argv[3];
+            if(command=="enqueue"){
+                if(std::string_view(argv[4])!="--stdin")return 2;
+                try{
+                    body=flat_input(1024*1024-2048,{"request_id","workspace_id","workspace_revision","prompt"});
+                    queue_id=body.at("request_id").get<std::string>();
+                    const auto& prompt=body.at("prompt").get_ref<const std::string&>();
+                    const auto& revision=body.at("workspace_revision");
+                    if(!agentflow::watch_protocol::identity(queue_id)||queue_id.front()=='-'||
+                       !body.at("workspace_id").is_string()||!revision.is_number_integer()||
+                       revision<1||revision>agentflow::watch_protocol::max_cursor||
+                       prompt.find_first_not_of(" \t\n\r")==std::string::npos||prompt.find('\0')!=std::string::npos)
+                        throw std::invalid_argument("Invalid submission");
+                }catch(const std::exception&){std::cerr<<"Invalid queue input\n";return 2;}
+            }else if(argc==6){
+                queue_id=argv[4];
+                if(!agentflow::watch_protocol::identity(queue_id)||queue_id.front()=='-')return 2;
+            }
+        }
+        else if(review||decision){
             if(argc!=(review?6:7)||!json_flag||(decision&&std::string_view(argv[5])!="--stdin")||
                !agentflow::watch_protocol::identity(argv[3])||!agentflow::watch_protocol::identity(argv[4])||
                argv[3][0]=='-'||argv[4][0]=='-'){
@@ -2088,6 +2215,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         agentflow::ConsoleTransport client(port,selected);
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
+        if(queue)return application_inbox(client,headers,command,queue_session,queue_id,body);
         if(review||decision)return application_decision(client,headers,argv[3],argv[4],body);
         if(application)return application_exec(client,headers,std::move(body),diagnostics);
         if(stream_json)return watch_jsonl(client,headers,path,watch_cursor,{},{},stop_on_input,diagnostics);
@@ -2170,6 +2298,9 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 if(health.value("exec_jsonl",false))streams.push_back("exec");
             }
             Json commands=Json::array({"capabilities","sessions","status","cancel"});
+            if(health.value("application_inbox",false)){
+                commands.push_back("enqueue");commands.push_back("inbox");commands.push_back("cancel-input");
+            }
             if(health.value("application_decisions",false)){commands.push_back("review");commands.push_back("decide");}
             const Json result={{"schema_version",1},{"backend_api","v1"},{"backend_version",info.at("version")},
                 {"status",health.at("status")},{"features",features},

@@ -606,6 +606,7 @@ struct HttpServer::Impl {
             const auto models=executor?executor->models():std::vector<std::string>{};
             auto health=Json{{"status",executor && !executor->healthy()?"degraded":"ok"},{"api_version","v1"},{"core","C++"},{"storage","xlang3-sqlite"},{"session_access_modes",executor!=nullptr},{"session_rename",true},{"session_fork",true},{"active_session_map",true},{"session_inbox_dispatch",executor!=nullptr},{ "skill_controls",executor&&executor->supports_session_skills()},{"agent_selection",executor&&executor->supports_agent_selection()},{"session_model_selection",executor&&executor->supports_session_models()},{"file_edit_proposals",executor&&executor->supports_file_edit_proposals()},{"backend_owner_control",owner_control!=nullptr},{"agent_execution",owner_admission_open() && executor && executor->available()},{"model",models.empty()?"":models.front()},{"provider_profile_admission",executor&&executor->supports_profile_admission()},{"graph_provider_profile_admission",graphs&&graphs->supports_graph_profile_admission()},{"graph_tree_human_input",graphs&&graphs->supports_graph_tree_human_input()},{"owned_child_observation",true},{"agent_delegation",executor&&executor->supports_delegation()},{"agent_planning",executor&&executor->supports_dynamic_planning()},{"context_controls",executor&&executor->supports_context()},{"mcp_elicitation",true}};
             health["watch_jsonl"]=true;
+            health["application_inbox"]=executor&&executor->execution_workspace().configured;
             health["watch_diagnostics"]=true;
             health["exec_jsonl"]=health.at("agent_execution");
             health["application_decisions"]=executor&&executor->execution_workspace().configured;
@@ -1291,6 +1292,13 @@ struct HttpServer::Impl {
             Json result={{"messages",std::move(messages)},{"has_more",page.next_before_sequence.has_value()},{"next_before",page.next_before_sequence?Json("msg_"+std::to_string(*page.next_before_sequence)):Json(nullptr)}};
             if(!page.turn_metrics_json.empty()) result["turn_metrics"]=Json::parse(page.turn_metrics_json);
             reply(response,result);
+        }));
+        server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/inbox/([A-Za-z0-9_-]+))",guard_errors([this](const Request& request,Response& response){
+            if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Inbox lookup does not accept query parameters");
+            const auto items=persistence.session_inbox(identifier(request.matches[1]),identifier(request.matches[2])).get();
+            auto receipt=encode(items.at(0));
+            receipt.erase("content");
+            reply(response,receipt);
         }));
         server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/inbox)",guard_errors([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Session inbox does not accept query parameters");Json items=Json::array();for(const auto& item:inbox_service->list(identifier(request.matches[1])))items.push_back(encode(item));reply(response,{{"items",std::move(items)}});}));
         server.Post(R"(/v1/sessions/([A-Za-z0-9_-]+)/inbox)",guard_errors([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Session inbox does not accept query parameters");const auto value=body(request,{"id","content","files","expected_workspace_id","expected_workspace_authority_id","expected_workspace_revision"});reply(response,encode(inbox_service->enqueue(identifier(request.matches[1]),connection_input::inbox_request(value,new_id()))),202);}));

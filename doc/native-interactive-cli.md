@@ -510,6 +510,49 @@ Treat any nonzero exit as a failed observation and keep stderr separate.
 Check the command lists before invoking additional protocols. The discovery schema
 version alone does not imply support for the exec protocol.
 
+### Queue a follow-up from an application
+
+Check for `enqueue`, `inbox` and `cancel-input` in `json_commands`. Use an
+existing session. Pass the workspace as a global option for each invocation.
+The following example assumes the caller has saved the receipt fields described
+below and supplies one JSON envelope to the second command through stdin.
+
+```sh
+xmind --port "$PORT" --workspace "$ROOT" inbox "$SESSION" --json
+xmind --port "$PORT" --workspace "$ROOT" enqueue "$SESSION" --stdin --json
+xmind --port "$PORT" --workspace "$ROOT" inbox "$SESSION" "$REQUEST" --json
+xmind --port "$PORT" --workspace "$ROOT" cancel-input "$SESSION" "$REQUEST" --json
+```
+
+The list returns `schema_version: 1`, `session_id`, the current `workspace_id`,
+`workspace_revision` and `items`. Persist that scope with a unique request ID
+and the exact prompt before submission. For example, a parent might write
+the following object and close stdin, substituting its own saved values.
+
+```json
+{"request_id":"follow_37","workspace_id":"posix-local-file-v1:42:701","workspace_revision":1,"prompt":"Run the regression tests and summarize failures."}
+```
+
+Use 1–128 ASCII letters, digits, underscores or hyphens for IDs, with no leading
+hyphen. The UTF-8 envelope is limited to 1 MiB minus 2 KiB. Enqueue accepts
+text only. It may start execution when the session becomes idle. Queue support
+alone does not establish that a model is configured.
+
+Enqueue, point lookup and cancellation return a single `item`. Check its
+`request_id`, saved scope and `state`. If `queued`, inspect the list for
+`hold_reason` and offer cancellation. If `claimed`, follow its `run_id` with
+`watch`. A successful cancellation command reports the observed state.
+Only `cancelled` confirms cancellation. A competing dispatch may have claimed
+the prompt first. Cancelling a queue item never cancels that run.
+
+The list includes all pending prompts and recent claims up to 128 items.
+Use point lookup for older claims, cancelled items and lost replies. Receipts
+omit prompt content. Exit 1 indicates a conflict or missing item, 2 invalid
+input, 3 denied access or stale scope, 5 an unavailable observation, 7 an
+unconfirmed mutation and 8 confirmed queue capacity rejection. On exit 7,
+look up the original ID before retrying. Keep the same ID, prompt, session and
+saved scope. Never silently move a prompt to the newly selected workspace.
+
 ### Submit a turn from an application
 
 Check for `exec` in `capabilities --json` under `jsonl_commands` on the

@@ -2,6 +2,8 @@
 
 ## Queued prompts on Apple Silicon — 2026-12-15
 
+The [application CLI checks](evidence/20261215-application-inbox.md) verified standalone enqueue, list, lookup and cancellation across a headless restart. A controlled peer exercised lost replies and a competing claim.
+
 The [workspace and restart checks](evidence/20261215-queue-workspace.md) passed for ordered claims, changed workspaces, duplicate submissions and cancellation. The restart check used a CLI-created session and the HTTP inbox.
 
 ## Provider defaults and credential restart on Apple Silicon — 2026-12-15

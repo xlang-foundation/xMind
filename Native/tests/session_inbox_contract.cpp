@@ -121,6 +121,9 @@ int main(int argc,char** argv){
             check(page.size()==128&&page[126].id=="zzz"&&page[127].id=="aaa","Long session lost or reordered pending prompts");
             conflict([&]{store.start_prompt_run("later","long",R"({"content":"Second"})",budget(original),{},"aaa",4).get();});
             inspect.cancel("long","zzz");
+            const auto old=store.session_inbox("long","item0").get().at(0);
+            check(old.run_id=="run0" && old.state=="claimed" && old.content.empty(),"Older claim lookup lost its receipt");
+            check(store.session_inbox("long","zzz").get().at(0).state=="cancelled","Cancellation receipt missing");
             store.start_prompt_run("after-cancel","long",R"({"content":"Second"})",budget(original),{},"aaa",4).get();
             check(inspect.list("long").back().run_id=="after-cancel","Cancellation did not release the next prompt");
             store.create_session("bytes","UTF-8 queue limit").get();

@@ -67,7 +67,8 @@ httplib::Result ConsoleTransport::Get(const std::string& route,const httplib::He
 }
 httplib::Result ConsoleTransport::Post(const std::string& route,const httplib::Headers& headers,const std::string& body,const std::string& content_type){
     verify(headers);
-    if(!workspace_id_.empty()&&(route=="/v1/runs"||route=="/v1/graph-runs"||route=="/v1/application-runs")){
+    if(!workspace_id_.empty()&&(route=="/v1/runs"||route=="/v1/graph-runs"||route=="/v1/application-runs"||
+        (route.starts_with("/v1/sessions/")&&route.ends_with("/inbox")))){
         auto input=nlohmann::json::parse(body);if(!input.is_object())throw std::invalid_argument("Console run request must be an object");
         input["expected_workspace_id"]=workspace_id_;input["expected_workspace_authority_id"]=authority_;
         return client_.Post(route,headers,input.dump(),content_type);

@@ -391,8 +391,8 @@ std::future<void> PersistenceService::append_message(std::string id,std::string 
 std::future<SessionInboxItem> PersistenceService::enqueue_session_input(std::string id,std::string session_id,std::string content,std::string files_json,std::string workspace_id,std::int64_t workspace_revision) {
     return impl_->submit([id=std::move(id),session_id=std::move(session_id),content=std::move(content),files_json=std::move(files_json),workspace_id=std::move(workspace_id),workspace_revision](Repository& repository){return repository.enqueue_session_input(id,session_id,content,files_json,workspace_id,workspace_revision);});
 }
-std::future<std::vector<SessionInboxItem>> PersistenceService::session_inbox(std::string session_id) {
-    return impl_->submit([session_id=std::move(session_id)](Repository& repository){return repository.session_inbox(session_id);});
+std::future<std::vector<SessionInboxItem>> PersistenceService::session_inbox(std::string session_id,std::string input_id) {
+    return impl_->submit([session_id=std::move(session_id),input_id=std::move(input_id)](Repository& repository){return repository.session_inbox(session_id,input_id);});
 }
 std::future<void> PersistenceService::cancel_session_input(std::string session_id,std::string input_id) {
     return impl_->submit([session_id=std::move(session_id),input_id=std::move(input_id)](Repository& repository){repository.cancel_session_input(session_id,input_id);});

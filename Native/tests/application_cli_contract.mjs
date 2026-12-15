@@ -73,7 +73,8 @@ try{
   for(const bad of ['-1','1.2','9007199254740992',''])invoke(['watch','selected','--after',bad,'--jsonl'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl'],1);
   invoke(['watch','no-such-run','--after','0','--jsonl'],3,randomBytes(32).toString('hex'));
-  assert.deepEqual(caps.json_commands,['capabilities','sessions','status','cancel',...(assets?['review','decide']:[])]);
+  assert.deepEqual(caps.json_commands,['capabilities','sessions','status','cancel',
+    ...(assets?['enqueue','inbox','cancel-input','review','decide']:[])]);
   invoke(['review','missing','op','--json'],assets?1:5);
   invoke(['review','missing','op','--json'],3,randomBytes(32).toString('hex'));
   invoke(['decide','missing','op','--stdin','--json'],2);
@@ -102,7 +103,7 @@ try{
 
 async function checkHeadlessRestart(folder){
   const root=await realpath(folder),info=await stat(root,{bigint:true});
-  let port=0,authority;
+  let port=0,authority,envelope;
   for(let attempt=0;attempt<2;attempt++){
     const child=spawn(program,['serve','--db',db,'--modules',modules,'--stdlib',stdlib,
       '--workspace',root,'--port',String(port)],{env,stdio:['ignore','pipe','ignore']});
@@ -144,6 +145,45 @@ async function checkHeadlessRestart(folder){
       assert.equal(cli('capabilities','--json').features.agent_execution,false);
       const session=cli('sessions','--json')[0];
       assert.equal(session.title,'Terminal caller 雪');
+      const commands=cli('capabilities','--json').json_commands;
+      for(const name of ['enqueue','inbox','cancel-input'])assert.ok(commands.includes(name));
+      const queue=(args,input,status=0,auth=token)=>{
+        const result=spawnSync(program,['--port',String(port),'--workspace',root,...args,'--json'],{
+          env:{...env,XMIND_AUTH_TOKEN:auth},input,encoding:'utf8',timeout:5000
+        });
+        assert.doesNotMatch(result.stdout+result.stderr,/private draft|Check the build 雪/);
+        assert.equal(result.status,status,args[0]+' '+result.stderr.slice(0,100));
+        if(status){assert.equal(result.stdout,'');return;}
+        const receipt=JSON.parse(result.stdout);
+        assert.equal(receipt.session_id,session.id);
+        assert.equal(receipt.schema_version,1);
+        assert.equal(receipt.workspace_id,metadata.workspace_id);
+        assert.equal(receipt.workspace_revision,membership.revision);
+        return receipt;
+      };
+      const list=['inbox',session.id],submit=['enqueue',session.id,'--stdin'];
+      const lookup=[...list,'host_request'],cancel=['cancel-input',session.id,'host_request'];
+      if(!attempt){
+        const scope=queue(list);
+        assert.deepEqual(scope.items,[]);
+        envelope={request_id:'host_request',prompt:'private draft 雪',workspace_id:scope.workspace_id,
+          workspace_revision:scope.workspace_revision};
+        queue(submit,JSON.stringify({...envelope,workspace_revision:2}),3);
+        queue(submit,JSON.stringify({...envelope,workspace_id:'other'}),3);
+        queue(submit,JSON.stringify(envelope).replace('{','{"prompt":"duplicate",'),2);
+        queue(submit,JSON.stringify(envelope),3,randomBytes(32).toString('hex'));
+        queue(lookup,undefined,1);
+        assert.equal(queue(submit,JSON.stringify(envelope)).item.state,'queued');
+      }else{
+        assert.equal(queue(lookup).item.state,'queued');
+        assert.equal(queue(submit,JSON.stringify(envelope)).item.request_id,'host_request');
+        queue(submit,JSON.stringify({...envelope,prompt:'different'}),1);
+        assert.deepEqual(queue(list).items.map(item=>item.request_id),['host_request','queued_restart']);
+        assert.equal(queue(cancel).item.state,'cancelled');
+        assert.equal(queue(cancel).item.state,'cancelled');
+        queue(submit,JSON.stringify(envelope),1);
+        assert.equal(queue(lookup).item.state,'cancelled');
+      }
       const inbox='http://127.0.0.1:'+port+'/v1/sessions/'+session.id+'/inbox';
       const request=(method,body,path='')=>fetch(inbox+path,{
         method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
@@ -158,7 +198,9 @@ async function checkHeadlessRestart(folder){
         assert.equal((await request('POST',stale)).status,409);
         assert.equal((await request('POST',prompt)).status,202);
       }
-      const {items}=await (await request('GET')).json();
+      const snapshot=await (await request('GET')).json();
+      assert.equal(snapshot.items.length,attempt?1:2);
+      const items=snapshot.items.filter(item=>item.id===prompt.id);
       assert.equal(items.length,1);
       assert.equal(items[0].id,prompt.id);
       assert.equal(items[0].content,prompt.content);
@@ -435,12 +477,31 @@ if(process.platform!=='win32'){
   calls.push(req.method+' '+req.url);
   assert.ok(req.headers.authorization==='Bearer '+token);
   const send=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
-  if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,
+  if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,application_inbox:scenario.startsWith('queue'),
    watch_diagnostics:['diagnostic','hostApproval','hostRestart'].includes(scenario),exec_jsonl:scenario!=='readonly'});
   if(req.url==='/v1/info')return send({version:'test'});
   if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,
    authority_id:scenario==='changedApproval'&&calls.includes('GET '+recoveryPath)?'b'.repeat(32):authority_id});
   if(req.url==='/v1/workspace/membership')return send({workspace_id,revision:1});
+  const inboxPath='/v1/sessions/'+session_id+'/inbox';
+  if(req.url===inboxPath){
+   assert.equal(req.method,'POST');writes++;
+   let raw='';req.setEncoding('utf8');for await(const chunk of req)raw+=chunk;
+   assert.deepEqual(JSON.parse(raw),{id:request_id,content:prompt,expected_workspace_id:workspace_id,
+     expected_workspace_revision:1,expected_workspace_authority_id:authority_id});
+   if(scenario==='queueLost')return res.destroy();
+   if(scenario==='queueFull')return send({detail:'Agent queue is full'},503);
+   if(scenario==='queueUnknown')return send({detail:token},503);
+   const receipt={id:request_id,session_id,workspace_id,workspace_revision:1,state:'queued',content:prompt};
+   res.writeHead(202,{'Content-Type':'application/json'});
+   return res.end(JSON.stringify(receipt).replace('{','{"id":"wrong",'));
+  }
+  if(req.url===inboxPath+'/'+request_id){
+   if(req.method==='DELETE'){writes++;res.writeHead(204);return res.end();}
+   assert.equal(req.method,'GET');
+   return send({id:request_id,session_id:scenario==='queueForeign'?'other':session_id,
+    workspace_id,workspace_revision:1,state:'claimed',run_id});
+  }
   if(req.url===recoveryPath){
    assert.equal(req.method,'GET');
    if(scenario==='missing')return send({},404);
@@ -522,6 +583,23 @@ if(process.platform!=='win32'){
   }else assert.equal(rows.at(-1).kind,'run.completed');
  }
  try{
+  for(const [name,status,action] of [['queueLost',7,'enqueue'],['queueRecovered',0,'inbox'],
+      ['queueFull',8,'enqueue'],['queueUnknown',7,'enqueue'],['queueDuplicate',7,'enqueue'],
+      ['queueForeign',7,'cancel-input'],['queueClaimed',0,'cancel-input']]){
+   scenario=name;calls=[];writes=0;
+   const args=['--port',String(backend.address().port),'--workspace',root,action,session_id,
+    action==='enqueue'?'--stdin':request_id,'--json'];
+   const child=spawn(program,args,{env,stdio:['pipe','pipe','pipe']});
+   const done=once(child,'close');let out='',err='';
+   child.stdout.on('data',chunk=>out+=chunk);child.stderr.on('data',chunk=>err+=chunk);
+   child.stdin.end(action==='enqueue'?JSON.stringify({workspace_id,workspace_revision:1,prompt,request_id}):'');
+   assert.equal((await done)[0],status,name);
+   assert.equal(writes,action==='inbox'?0:1);
+   assert.ok(!(out+err).includes(token)&&!(out+err).includes('年 度.ts'));
+   if(status)assert.equal(out,'');
+   else assert.deepEqual(JSON.parse(out).item,{workspace_id,workspace_revision:1,request_id,state:'claimed',run_id});
+  }
+  console.log('Queue lost receipt, read-only recovery, capacity and cancellation race passed');
   for(const invalid of ['','{','{}{}','{"request_id":"app","prompt":"x","prompt":"y"}',{...input,prompt:' '},
      {...input,workspace_revision:1.1},{...input,request_id:'a/b'},{...input,permission:'full'},{...input,prompt:{text:token}}])
    await submit('invalid',2,invalid);
