@@ -545,6 +545,15 @@ class BrowserController {
     if(message.type==='plan-input'||message.type==='plan-resume'){await this.planCommand(message,version);return;}
     if(message.type==='mcp-input-answer'){const root=this.runId,target=this.client,run=message.run_id;if(!root||!this.session||(run!==root&&!this.children.has(run))||typeof message.id!=='string'||typeof message.response_json!=='string')throw new Error('Select the run that owns this MCP request.');const available=await target.mcpInputs(run);if(!this.current(version)||target!==this.client||root!==this.runId||!available.some(item=>item.id===message.id))throw new Error('This MCP request has changed or expired.');await target.answerMcpInput(run,message.id,message.response_json);if(this.current(version))await this.poll();this.watch();return;}
     if(message.type==='send'){if(typeof message.prompt!=='string'||!message.prompt.trim())return;const files=message.files===undefined?[]:message.files;if(!Array.isArray(files)||files.length>32||files.some(file=>!file||typeof file!=='object'||Array.isArray(file)||Object.keys(file).some(key=>!['path','folder_id','name'].includes(key))||typeof file.path!=='string'||!file.path||file.path.length>4096||file.path.startsWith('/')||/^[A-Za-z]:/.test(file.path)||file.path.includes('\\')||file.path.split('/').some(part=>!part||part==='.'||part==='..')||typeof file.folder_id!=='string'||!file.folder_id||file.folder_id.length>256||file.name!==undefined&&(typeof file.name!=='string'||file.name.length>255)))throw new Error('Choose valid files from the current workspace.');
+      // A lost admission reply can leave the original turn running. Resolve
+      // its receipt before deciding whether this message belongs in the queue.
+      const submitted=await this.client.recoverSubmittedTurn?.(this.session,message.prompt,files);
+      if(submitted){
+        acknowledge(true);
+        if(this.current(version))await this.select(this.session,submitted.id);
+        return;
+      }
+      if(!this.current(version))return;
       const recovered=await this.client.recoverQueuedInput?.(this.session,message.prompt,files);
       if(!this.current(version))return;
       if(recovered||this.busy()){if(message.prompt.startsWith('/'))throw new Error('Workspace commands cannot be queued yet. Wait for the active run to finish, then send the command.');

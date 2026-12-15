@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Send recovery before queue routing — 2026-12-15
+
+[Recovery tests and Edge reload](evidence/20261215-send-observation.md) cover a lost admission response in controlled tests and a real reload after admission on macOS. The original Vue turn completed with one search and one CantorServe request.
+
 ## Read-only source questions on macOS — 2026-12-15
 
 [Edge and CLI replay](evidence/20261215-read-only-source-turns.md) verified both Vue questions in one request each with the reduced source tool set. The saved declaration, usage and two finished tools survived reload. This sample does not rule out future empty responses.

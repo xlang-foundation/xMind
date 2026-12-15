@@ -1216,6 +1216,27 @@ test('selecting an active external run binds the clock before its first replayed
   }finally{view.close();}
 });
 
+test('retry of a saved Send receipt selects the admitted turn without queuing or reposting',async()=>{
+ const old={id:'old',session_id:'saved',state:'completed',parent_id:'',node_id:'',graph_root:false};
+ const active={...old,id:'7'.repeat(32),state:'running'};
+ const options={health:{agent_execution:true,active_session_map:true,session_inbox_dispatch:true},runs:[old],inboxItems:[]};
+ const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+  const scope=h.backendOwners[0].metadata.workspace_id,prompt='Inspect the filter';
+  const key='xmind.pendingTurn.'+require('node:crypto').createHash('sha256').update(JSON.stringify([scope,'saved',prompt])).digest('hex');
+  h.state.set(key,active.id);options.runs=[old,active];options.activeSessions={saved:{type:'running'}};
+  await h.scheduledTasks.findLast(task=>task.delay===5000).callback();
+  assert.equal(view.posted.findLast(m=>m.type==='runs').selected,'old');
+  view.receive({type:'send',prompt,ticket:'retry'});
+  await until(()=>view.posted.some(m=>m.type==='submission-result'&&m.ticket==='retry'));
+  assert.equal(view.posted.findLast(m=>m.type==='submission-result').accepted,true);
+  await until(()=>view.posted.findLast(m=>m.type==='runs').selected===active.id);
+  assert.equal(h.state.get(key),undefined);assert.equal(options.inboxItems.length,0);
+  assert.ok(!h.requests.includes('/v1/runs'));assert.ok(h.requests.includes('/v1/runs/'+active.id));
+ }finally{view.close();}
+});
+
 test('Queue targets the busy conversation while an older completed run is selected',async()=>{
  const old={id:'old',session_id:'saved',state:'completed',parent_id:'',graph_root:false};
  const active={...old,id:'app_'+'7'.repeat(64),state:'running'};

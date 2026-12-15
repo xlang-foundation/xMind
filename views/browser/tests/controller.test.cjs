@@ -1,6 +1,41 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');const {BrowserController,BrowserSessionClient}=require('../browser.js');
 const {planFixture,inputMessage,nestedWaitPlanFixture}=require('../../../extensions/vscode/tests/plan-fixture');
 
+test('retry after lost Send observes its original active run before queue or graph routing',async()=>{
+ const records=new Map(),calls=[],posted=[],selected=[];
+ const store={get:key=>records.get(key),update:(key,id)=>id===undefined?records.delete(key):records.set(key,id)};
+ let run,visible=false;
+ const open=()=>{
+  const client=new BrowserSessionClient('http://127.0.0.1:60405',{requestSignal:()=>undefined,fetchImpl:async(url,options)=>{
+   const path=new URL(url).pathname;calls.push(options.method+' '+path);
+   if(options.method==='POST'){
+    const {id,session_id}=JSON.parse(options.body);
+    run={id,session_id,state:'running',graph_root:false,parent_id:'',node_id:''};
+    throw new Error('response lost after commit');
+   }
+   return visible?Response.json(run):new Response('{}',{status:404});
+  }});
+  client.bindTurnStore('workspace',store);return client;
+ };
+ const prompt='Review the source';
+ await assert.rejects(open().run('saved',prompt,undefined,undefined,undefined,[],undefined,true),/Could not confirm/);
+ const client=open(),view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.runs=[run];view.runId=run.id;view.graphId='different';
+ view.graphs=[{id:view.graphId,executable:true}];view.select=async(...args)=>selected.push(args);
+ view.readContext=async()=>{};view.queuePrompt=async()=>assert.fail('unexpected queue');
+ try{
+  await view.handle({type:'send',prompt,ticket:'unconfirmed'});
+  assert.equal(records.size,1);assert.equal(selected.length,0);
+  assert.match(posted.at(-1).text,/Could not confirm/);
+  visible=true;
+  await view.handle({type:'send',prompt,ticket:'confirmed'});
+  assert.deepEqual(selected,[['saved',run.id]]);assert.equal(records.size,0);
+  assert.deepEqual(posted.filter(m=>m.type==='submission-result').map(m=>m.accepted),[false,true]);
+  assert.equal(posted.filter(m=>m.type==='user').length,0);
+  assert.deepEqual(calls,['POST /v1/runs',...Array(3).fill('GET /v1/runs/'+run.id)]);
+ }finally{view.dispose();}
+});
+
 test('a lost owner session requests recovery without replaying a mutation or treating revocation as restart',async()=>{
  for(const detail of ['Browser view session is no longer active','Browser view session expired or was revoked','Invalid provider key']){
   let calls=0,recoveries=0;

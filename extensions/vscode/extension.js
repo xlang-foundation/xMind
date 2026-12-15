@@ -398,7 +398,7 @@ async function activate(context) {
     if(saved.session_id!==sessionId||saved.revision!==observed.revision+1||saved.selected?.model_id!==model||saved.selected.provider_profile_id!==binding.provider_profile_id)throw new Error('Backend conversation model acknowledgement changed.');
     sessionModelState=saved;
   }
-  async function selectSession(id) {
+  async function selectSession(id,preferredRun) {
     stop();
     const version = generation;
     clearGraph();
@@ -437,7 +437,8 @@ async function activate(context) {
     if(previousProfile&&!retainedCatalogue&&profileController?.state?.active){try{await configureModel();}catch{}}
     if(version!==generation||!panel)return;
     const savedRun=context.workspaceState.get(runStateKey);
-    const selected=savedConnection(savedRun) && savedRun.session_id===id?sessionRuns.find(run=>run.id===savedRun.id):undefined;
+    const selected=preferredRun?sessionRuns.find(run=>run.id===preferredRun):
+      savedConnection(savedRun) && savedRun.session_id===id?sessionRuns.find(run=>run.id===savedRun.id):undefined;
     const latest = selected||runs.at(-1);
     if (latest) {
       runId = latest.id;presentRuns();
@@ -910,6 +911,15 @@ async function activate(context) {
         } else if (message.type === 'send' && typeof message.prompt === 'string' && message.prompt.trim()) {
           const files=promptFiles;if(files.length>32)throw new Error('A prompt can include up to 32 workspace files.');
           const receiptClient=client,receiptVersion=generation;
+          const submitted=await receiptClient?.recoverSubmittedTurn?.(sessionId,message.prompt,files,promptWorkspaceRevision||undefined);
+          if(submitted){
+            acknowledge(true);
+            if(panel!==view||client!==receiptClient||generation!==receiptVersion)return;
+            if(files.length&&promptFiles===files){promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});}
+            await selectSession(sessionId,submitted.id);
+            return;
+          }
+          if(panel!==view||client!==receiptClient||generation!==receiptVersion)return;
           const recovered=await receiptClient?.recoverQueuedInput?.(sessionId,message.prompt,files);
           if(panel!==view||client!==receiptClient||generation!==receiptVersion)return;
           if(sessionId&&(recovered||busySession())){

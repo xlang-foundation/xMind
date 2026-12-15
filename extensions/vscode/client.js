@@ -249,11 +249,22 @@ class BackendClient {
     const {previous}=await this.#pendingTurn(this.#turnStore,this.baseUrl,session,prompt);
     if(previous!=null)throw new Error('This prompt has an unconfirmed run. Check the active turn before sending it again. Nothing was queued.');
   }
-  async #submitTurn(body){
+  async recoverSubmittedTurn(session_id,prompt,files=[],expectedWorkspaceRevision){
+    if(!session_id||!this.#turnStore)return;
+    return this.#oncePerPrompt(session_id,prompt,()=>this.#submitTurn(
+      {session_id,prompt,files},{observeOnly:true,expectedWorkspaceRevision}));
+  }
+  async #submitTurn(body,{observeOnly=false,expectedWorkspaceRevision}={}){
     const bound=this.#turnStore,{store}=bound,origin=this.baseUrl;
-    if(await store.get(await this.#queueKey(bound,body.session_id,body.prompt)))
+    const current=()=>this.#turnStore===bound&&this.baseUrl===origin&&!this.#connectionClosed&&(!store.current||store.current());
+    if(!observeOnly&&await store.get(await this.#queueKey(bound,body.session_id,body.prompt)))
       throw new Error('This prompt has an unconfirmed queue receipt. Check the saved prompt before starting another run.');
     const {key,previous}=await this.#pendingTurn(bound,origin,body.session_id,body.prompt);
+    if(observeOnly){
+      if(!current())throw new Error('Workspace changed while checking the earlier submission.');
+      if(previous==null)return;
+      if(body.files.length)body={...body,...await this.#attachmentFields(body.files,expectedWorkspaceRevision)};
+    }
     const suffix=body.files?.length?'.'+await this.#receiptHash([
       body.expected_workspace_id,body.expected_workspace_authority_id,body.expected_workspace_revision,
       body.files.map(f=>[f.path,f.folder_id,f.name,f.description,f.mention])
@@ -269,12 +280,11 @@ class BackendClient {
     };
     const clear=async()=>{try{if(await store.get(key)===ticket)await store.update(key,undefined);}catch{/* A retained ID only permits a status read. */}};
     let dispatched=false;
-    const current=()=>this.#turnStore===bound&&this.baseUrl===origin&&!this.#connectionClosed&&(!store.current||store.current());
     const beforeDispatch=()=>{
       if(!current())throw new Error('Workspace changed before sending. Your draft is kept.');
       dispatched=true;
     };
-    if(!previous){
+    if(!observeOnly && previous==null){
       await store.update(key,ticket);
       if(!current()){await clear();throw new Error('Connection changed before sending. Your draft is kept.');}
       try{
@@ -830,11 +840,16 @@ class BackendClient {
     return this.runWithAttachments(session_id,prompt,model_id,binding,inbox_id,files,expectedWorkspaceRevision,track);
   }
   async runWithAttachments(session_id,prompt,model_id,binding,inbox_id,files,expectedWorkspaceRevision,track=false){
+    const workspaceFields=await this.#attachmentFields(files,expectedWorkspaceRevision);
+    return this.#sendRun({ session_id, prompt,files,...workspaceFields,...(model_id ? {model_id} : {}),...(inbox_id?{inbox_id}:{}),...profileBindingFields(binding) },track);
+  }
+  async #attachmentFields(files,expectedWorkspaceRevision){
+    if(!Array.isArray(files)||files.length>32)throw new Error('Invalid workspace file attachments.');
     const workspace=await this.workspace();if(!workspace.configured||typeof workspace.workspace_id!=='string'||typeof workspace.authority_id!=='string')throw new Error('File attachments require an opened backend workspace.');const membership=await this.workspaceMembership(workspace);
     if(expectedWorkspaceRevision!==undefined&&membership.revision!==expectedWorkspaceRevision)throw new Error('Workspace membership changed. Remove and reattach these files before sending.');
     const workspaceFields={expected_workspace_id:workspace.workspace_id,expected_workspace_authority_id:workspace.authority_id,expected_workspace_revision:expectedWorkspaceRevision??membership.revision};
     for(const file of files)if(!file||typeof file!=='object'||Array.isArray(file)||Object.keys(file).some(key=>!['path','folder_id','name','description','mention'].includes(key))||typeof file.path!=='string'||!file.path||file.path.length>4096||file.path.startsWith('/')||/^[A-Za-z]:/.test(file.path)||file.path.includes('\\')||file.path.split('/').some(part=>!part||part==='.'||part==='..')||file.folder_id!==undefined&&(typeof file.folder_id!=='string'||file.folder_id.length>256))throw new Error('Invalid workspace file attachment.');
-    return this.#sendRun({ session_id, prompt,files,...workspaceFields,...(model_id ? {model_id} : {}),...(inbox_id?{inbox_id}:{}),...profileBindingFields(binding) },track);
+    return workspaceFields;
   }
   events(id, after) { return this.request(`/v1/runs/${encodeURIComponent(id)}/events?after=${after}`); }
   async openEventStream(path,signal){

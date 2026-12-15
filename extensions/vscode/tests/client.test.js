@@ -756,6 +756,29 @@ function submissionStore(){
  const records=new Map();
  return {records,get:key=>records.get(key),update:(key,value)=>value===undefined?records.delete(key):records.set(key,value)};
 }
+test('observation never creates a turn and preserves attachment and workspace checks',async()=>{
+ const store=submissionStore(),calls=[];let run,ready=false;
+ const client=new BackendClient('http://localhost:8765',()=>token,async(url,options)=>{
+  calls.push(options.method);
+  if(options.method==='POST'){
+   const {id,session_id}=JSON.parse(options.body);
+   run={id,session_id,state:'running',parent_id:'',node_id:'',graph_root:false};
+   throw new Error('lost response');
+  }
+  return ready?Response.json(run):new Response('{}',{status:404});
+ });
+ client.bindTurnStore('workspace',store);
+ client.workspace=async()=>({configured:true,workspace_id:'workspace',authority_id:'local'});
+ client.workspaceMembership=async()=>({revision:7});
+ const files=[{path:'example.ts'}],observe=revision=>client.recoverSubmittedTurn('saved','Review',files,revision);
+ assert.equal(await observe(7),undefined);assert.deepEqual(calls,[]);
+ await assert.rejects(client.run('saved','Review',undefined,undefined,undefined,files,7,true),/Could not confirm/);
+ ready=true;
+ await assert.rejects(observe(6),/membership changed/);assert.equal(store.records.size,1);
+ assert.equal(await client.recoverSubmittedTurn('other','Review'),undefined);
+ assert.deepEqual(await observe(7),run);assert.equal(store.records.size,0);
+ assert.equal(await observe(7),undefined);assert.deepEqual(calls,['POST','GET','GET']);
+});
 test('a committed turn survives a dropped HTTP response and a new client without replaying POST',async()=>{
  const store=submissionStore(),calls=[];let run,mode='missing';
  const server=http.createServer(async(req,res)=>{
