@@ -3,12 +3,13 @@
 // draft; it never grants a native file effect or claims a filesystem snapshot.
 const fs=require('node:fs/promises');
 const {canonicalPath,workspaceMetadata}=require('./workspace-backend');
-const normalized=value=>canonicalPath(value).replace(/\\+$/,'').replace(/^([a-z]):/,(_,drive)=>drive.toUpperCase()+':');
+const normalized=value=>value?.startsWith?.('/')?canonicalPath(value,'linux'):canonicalPath(value).replace(/\\+$/,'').replace(/^([a-z]):/,(_,drive)=>drive.toUpperCase()+':');
 function relative(root,file){
-  const prefix=normalized(root)+'\\',candidate=normalized(file);
+  const separator=root.startsWith('/')?'/':'\\';
+  const prefix=root==='/'?root:normalized(root)+separator,candidate=normalized(file);
   // Preserve canonical component case for NTFS case-sensitive directories.
   if(!candidate.startsWith(prefix))throw new Error('The selected editor file is outside the active xMind backend workspace.');
-  const parts=candidate.slice(prefix.length).split('\\');
+  const parts=candidate.slice(prefix.length).split(separator);
   if(!parts.length||parts.some(part=>!part||part==='.'||part==='..'||['.config','.agentflow'].includes(part.replace(/[. ]+$/,'').toLowerCase())))throw new Error('Backend-private files cannot be added as editor context.');
   return parts.join('/');
 }

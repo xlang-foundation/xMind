@@ -7,8 +7,14 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {spawn}=require('node:child_process');
 const {BackendClient,backendOrigin}=require('./client');
-function canonicalPath(value){
+const posixHost=platform=>platform==='darwin'||platform==='linux';
+function canonicalPath(value,platform='win32'){
   if(typeof value!=='string'||!value||value.length>32760||/[\x00-\x1f]/.test(value))throw new Error('Invalid local workspace path.');
+  if(posixHost(platform)){
+    if(!path.posix.isAbsolute(value)||path.posix.normalize(value)!==value||value.includes('\\')||
+       (value.length>1&&value.endsWith('/')))throw new Error('Invalid local POSIX workspace path.');
+    return value;
+  }
   const ordinary=value.startsWith('\\\\?\\UNC\\')?'\\\\'+value.slice(8):value.startsWith('\\\\?\\')?value.slice(4):value;
   if(!/^[A-Za-z]:[\\/]/.test(ordinary)&&!/^\\\\[^\\/]+\\[^\\/]+(?:\\|$)/.test(ordinary))throw new Error('Local xMind requires an absolute Windows workspace.');
   const normalized=path.win32.normalize(ordinary);
@@ -21,12 +27,14 @@ function canonicalPath(value){
 // case-sensitive siblings. Storage exclusion is deliberately conservative.
 const keyPath=value=>canonicalPath(value).replace(/[\\]+$/,'');
 const contained=(parent,child)=>{const root=keyPath(parent).toLowerCase(),candidate=keyPath(child).toLowerCase();return root===candidate||candidate.startsWith(root+'\\');};
-function workspaceMetadata(value){
+function workspaceMetadata(value,platform){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==4||
     !['configured','root','workspace_id','authority_id'].every(key=>Object.hasOwn(value,key))||typeof value.configured!=='boolean')throw new Error('Update the native backend to verify its workspace.');
   if(!value.configured){if(value.root!==null||value.workspace_id!==null||value.authority_id!==null)throw new Error('Invalid backend workspace metadata.');return Object.freeze({...value});}
-  canonicalPath(value.root);
-  if(typeof value.workspace_id!=='string'||!/^windows-local-file-v1:[A-Za-z0-9:._-]{1,200}$/.test(value.workspace_id)||typeof value.authority_id!=='string'||!/^[a-f0-9]{32}$/.test(value.authority_id))throw new Error('Invalid backend workspace identity.');
+  const host=platform??(value.root?.startsWith?.('/')?'linux':'win32');
+  canonicalPath(value.root,host);
+  const identity=posixHost(host)?/^posix-local-file-v1:[0-9]+:[0-9]+$/:/^windows-local-file-v1:[A-Za-z0-9:._-]{1,200}$/;
+  if(typeof value.workspace_id!=='string'||!identity.test(value.workspace_id)||typeof value.authority_id!=='string'||!/^[a-f0-9]{32}$/.test(value.authority_id))throw new Error('Invalid backend workspace identity.');
   return Object.freeze({...value});
 }
 function machineSetting(vscode,name){
@@ -39,8 +47,8 @@ async function providerConfigurationPath(context,vscode,io,setting){
   // workspace for provider credentials.
   if(vscode.ExtensionMode?.Development===undefined||context.extensionMode!==vscode.ExtensionMode.Development)return undefined;
   const extensionRoot=context.extensionUri?.fsPath;
-  if(typeof extensionRoot!=='string'||!path.isAbsolute(extensionRoot))return undefined;
-  const candidate=path.resolve(extensionRoot,'..','..','.config','providers.yaml');
+  if(typeof extensionRoot!=='string'||!path.win32.isAbsolute(extensionRoot))return undefined;
+  const candidate=path.win32.resolve(extensionRoot,'..','..','.config','providers.yaml');
   try{
     const info=await io.lstat(candidate);
     if(!info.isFile()||info.isSymbolicLink()||canonicalPath(await io.realpath(candidate))!==canonicalPath(candidate))throw new Error('Development provider configuration is aliased or not a regular file.');
@@ -51,8 +59,8 @@ async function languageServerConfigurationPath(context,vscode,io,setting){
   if(setting)return canonicalPath(setting);
   if(vscode.ExtensionMode?.Development===undefined||context.extensionMode!==vscode.ExtensionMode.Development)return undefined;
   const extensionRoot=context.extensionUri?.fsPath;
-  if(typeof extensionRoot!=='string'||!path.isAbsolute(extensionRoot))return undefined;
-  const candidate=path.resolve(extensionRoot,'..','..','.config','language-servers.yaml');
+  if(typeof extensionRoot!=='string'||!path.win32.isAbsolute(extensionRoot))return undefined;
+  const candidate=path.win32.resolve(extensionRoot,'..','..','.config','language-servers.yaml');
   try{
     const info=await io.lstat(candidate);
     if(!info.isFile()||info.isSymbolicLink()||canonicalPath(await io.realpath(candidate))!==canonicalPath(candidate))throw new Error('Development language-server configuration is aliased or not a regular file.');
@@ -63,8 +71,8 @@ async function processConfigurationPath(context,vscode,io,setting){
   if(setting)return canonicalPath(setting);
   if(vscode.ExtensionMode?.Development===undefined||context.extensionMode!==vscode.ExtensionMode.Development)return undefined;
   const extensionRoot=context.extensionUri?.fsPath;
-  if(typeof extensionRoot!=='string'||!path.isAbsolute(extensionRoot))return undefined;
-  const candidate=path.resolve(extensionRoot,'..','..','.config','processes.yaml');
+  if(typeof extensionRoot!=='string'||!path.win32.isAbsolute(extensionRoot))return undefined;
+  const candidate=path.win32.resolve(extensionRoot,'..','..','.config','processes.yaml');
   try{
     const info=await io.lstat(candidate);
     if(!info.isFile()||info.isSymbolicLink()||canonicalPath(await io.realpath(candidate))!==canonicalPath(candidate))throw new Error('Development process configuration is aliased or not a regular file.');
@@ -75,8 +83,8 @@ async function mcpConfigurationPath(context,vscode,io,setting){
   if(setting)return canonicalPath(setting);
   if(vscode.ExtensionMode?.Development===undefined||context.extensionMode!==vscode.ExtensionMode.Development)return undefined;
   const extensionRoot=context.extensionUri?.fsPath;
-  if(typeof extensionRoot!=='string'||!path.isAbsolute(extensionRoot))return undefined;
-  const candidate=path.resolve(extensionRoot,'..','..','.config','mcp.json');
+  if(typeof extensionRoot!=='string'||!path.win32.isAbsolute(extensionRoot))return undefined;
+  const candidate=path.win32.resolve(extensionRoot,'..','..','.config','mcp.json');
   try{
     const info=await io.lstat(candidate);
     if(!info.isFile()||info.isSymbolicLink()||canonicalPath(await io.realpath(candidate))!==canonicalPath(candidate))throw new Error('Development MCP configuration is aliased or not a regular file.');
@@ -94,9 +102,11 @@ class WorkspaceBackend {
   invalidate(){this.epoch++;this.active=undefined;}
   requestBackendUpgrade(){this.backendUpgradeRequested=true;}
   dispose(){this.disposed=true;this.invalidate();for(const owner of this.adapters.values())this.closeAdapter(owner);this.adapters.clear();/* Only view adapters close; native backends persist. */}
-  async selectedFolder(forcePick=false){
+  async selectedFolder(forcePick=false,external=false){
     if(!this.vscode.workspace.isTrusted)throw new Error('Trust the workspace before starting its local xMind backend.');
-    if(this.deps.platform!=='win32'||this.deps.arch!=='x64'||!isLocalHostConnection(this.vscode.env?.remoteName))throw new Error('Managed local xMind currently requires a local Windows x64 extension host.');
+    if(!isLocalHostConnection(this.vscode.env?.remoteName))throw new Error('xMind requires a local extension host.');
+    if(!(external&&posixHost(this.deps.platform))&&(this.deps.platform!=='win32'||this.deps.arch!=='x64'))
+      throw new Error('Managed local xMind currently requires a local Windows x64 extension host. On macOS or Linux select the external backend and attach to a running local xMind server.');
     const folders=this.vscode.workspace.workspaceFolders||[];
     if(!folders.length)throw new Error('Open a folder in VS Code before using local xMind.');
     if(folders.length>32||folders.some(folder=>folder.uri.scheme!=='file'))throw new Error('Managed local xMind requires file workspace folders on this extension host.');
@@ -268,7 +278,7 @@ class WorkspaceBackend {
   stateFields(){return this.active?.profileDirectory?{workspace_id:this.active.metadata.workspace_id,profile_directory:this.active.profileDirectory}:undefined;}
   async readWorkspace(origin,token){
     const response=await this.deps.fetch(origin+'/v1/workspace',{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(2000)});
-    if(!response.ok)throw new Error('Cannot verify the local native workspace.');return workspaceMetadata(await response.json());
+    if(!response.ok)throw new Error('Cannot verify the local native workspace.');return workspaceMetadata(await response.json(),this.deps.platform);
   }
   async importProviders(origin,token,providerConfig){
     this.providerImportPending=false;
@@ -277,20 +287,35 @@ class WorkspaceBackend {
     try{const current=await client.providerProfiles();await client.importProviderConfiguration(providerConfig,current.revision);}
     catch(error){if(error.status===409){this.providerImportPending=true;return;}throw error;}
   }
+  async verifyFolder(canonical,actual,selectedPath){
+    if(!actual.configured)throw new Error('The attached backend workspace differs from the opened folder.');
+    if(!posixHost(this.deps.platform)){
+      if(keyPath(actual.root)!==keyPath(canonical))throw new Error('The attached backend workspace differs from the opened folder.');
+      return;
+    }
+    if(actual.root!==canonical||await this.deps.fs.realpath(selectedPath)!==canonical)
+      throw new Error('The attached backend workspace differs from the opened folder.');
+    const info=await this.deps.fs.stat(canonical,{bigint:true});
+    if(!info.isDirectory()||actual.workspace_id!=='posix-local-file-v1:'+info.dev+':'+info.ino)
+      throw new Error('The opened workspace identity changed. Reconnect before submitting work.');
+  }
   async attach(origin,token){
-    const epoch=this.epoch,selection=await this.selectedFolder(false);
-    const canonical=canonicalPath(await this.deps.fs.realpath(selection.folder.uri.fsPath));
+    origin=backendOrigin(origin);
+    const epoch=this.epoch,selection=await this.selectedFolder(false,true);
+    const selectedPath=selection.folder.uri.fsPath;
+    const canonical=canonicalPath(await this.deps.fs.realpath(selectedPath),this.deps.platform);
     const actual=await this.readWorkspace(origin,token);
-    if(!actual.configured||keyPath(actual.root)!==keyPath(canonical))throw new Error('The attached backend workspace differs from the opened folder.');
+    await this.verifyFolder(canonical,actual,selectedPath);
     if(epoch!==this.epoch||selection.signature!==this.signature()||this.disposed||!this.vscode.workspace.isTrusted||!isLocalHostConnection(this.vscode.env?.remoteName))throw new Error('Workspace changed while attaching.');
-    const scope=crypto.createHash('sha256').update(keyPath(canonical)).digest('hex');
-    this.active={origin,canonical,scope,metadata:actual,epoch,signature:selection.signature,roots:selection.roots};return this.active;
+    const scope=crypto.createHash('sha256').update(posixHost(this.deps.platform)?canonical:keyPath(canonical)).digest('hex');
+    this.active={origin,canonical,selectedPath,scope,metadata:actual,epoch,signature:selection.signature,roots:selection.roots};return this.active;
   }
   async observe(owner){
     const token=await this.context.secrets.get(`xmind.auth:${owner.origin}`);
     if(typeof token!=='string'||!/^[\x21-\x7e]{32,256}$/.test(token))throw new Error('Local workspace authentication is unavailable.');
     const actual=await this.readWorkspace(owner.origin,token);
-    if(!actual.configured||actual.workspace_id!==owner.metadata.workspace_id||actual.authority_id!==owner.metadata.authority_id||keyPath(actual.root)!==keyPath(owner.canonical))throw new Error('The local native workspace owner changed.');
+    if(!actual.configured||actual.workspace_id!==owner.metadata.workspace_id||actual.authority_id!==owner.metadata.authority_id||(!posixHost(this.deps.platform)&&keyPath(actual.root)!==keyPath(owner.canonical)))throw new Error('The local native workspace owner changed.');
+    if(posixHost(this.deps.platform))await this.verifyFolder(owner.canonical,actual,owner.selectedPath);
     return actual;
   }
   assert(ticket){

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Local VS Code attachment on macOS — 2026-12-15
+
+[Editor and Edge evidence](evidence/20261215-vscode-mac.md) records a shared CantorServe turn, restored request totals and 598 focused checks. Linux coverage is simulated.
+
 ## Live progress and source context on macOS — 2026-12-15
 
 [External Edge checks](evidence/20261215-progress-time.md) cover timers across reload, cancellation during a model wait, and a successful source question after a failed file read.

@@ -86,7 +86,9 @@ Use the [versioned Node example](native-interactive-cli.md#node-application-exam
 as a reference for command discovery, transactional checkpoints and read-only
 reconnects. The host owns durable storage and explicit approval decisions.
 
-An upper-layer application can launch xMind with pipes. The existing [VS Code launcher](../extensions/vscode/workspace-backend.js) starts a native process and its [client](../extensions/vscode/client.js) uses backend requests for turns. Keep that path working independently of the CLI.
+An upper-layer application can launch xMind with pipes. The [VS Code launcher](../extensions/vscode/workspace-backend.js) starts a managed Windows backend or attaches to an existing local backend. Its [client](../extensions/vscode/client.js) uses backend requests for turns. Keep that path working independently of the CLI.
+
+Test both integration paths against the same workspace. Start a turn from a parent application through the CLI, observe it in the editor and Edge, then continue the session from the editor. Use the CLI to read the result after restarting the parent. Require the same session ID, run IDs, effective permissions, final state and per-request usage in each client. Reconnecting must never resubmit the prompt or repeat a tool action.
 
 The [application CLI test](../Native/tests/application_cli_contract.mjs) checks discovery, sessions, status and cancellation. Supply the API port and pass the local token through the child environment. Read `capabilities --json` first. When `jsonl_commands` includes `exec`, [submit a turn](native-interactive-cli.md#submit-a-turn-from-an-application) using a unique request ID. When it includes `watch`, [follow a run](native-interactive-cli.md#follow-a-run-from-an-application) after the last acknowledged sequence. Require explicit capability support before using a command. When `json_commands` includes both `review` and `decide`, [review a pending action](native-interactive-cli.md#review-and-decide-a-pending-operation) and bind the user’s explicit decision to the displayed proposal. Otherwise route decisions to the authorized UI.
 

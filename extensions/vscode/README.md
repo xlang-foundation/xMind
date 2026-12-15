@@ -32,6 +32,15 @@ The official VS Code Server is also supported when its connection authority is
 an exact loopback host and port (127.0.0.1, localhost or [::1]). SSH, container,
 non-loopback and virtual workspace connections remain unsupported.
 
+On macOS and Linux, start the native xMind server for the same local folder
+first. In VS Code user settings set `agentflow.backendMode` to `external` and
+`agentflow.backendUrl` to its loopback origin without the UI path. Run
+**xMind: Configure Server Token** with the local server token, then
+**xMind: Open Workspace**. Keep the CantorServe key in xMind provider settings.
+The extension checks the selected folder against the server's canonical path
+and filesystem identity. If the folder was replaced, reconnect to the server
+for the current folder. Closing the editor leaves that server running.
+
 VS Code must trust the opened folder before enabling xMind. In Restricted Mode,
 VS Code disables this extension; trust only a folder whose contents you intend
 to allow the agent to inspect and work with, then run **xMind: Open Workspace**.

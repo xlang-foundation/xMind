@@ -226,3 +226,26 @@ test('loopback Code server connects to its local file workspace and still fences
  h.vscode.env.remoteName='127.0.0.1:50495';h.vscode.workspace.isTrusted=false;assert.throws(()=>h.manager.assert(ticket),/workspace changed/);
  const external=harness({remote:'127.0.0.1:50495',fetch:async()=>({ok:true,json:async()=>owner.metadata})});const attached=await external.manager.attach('http://127.0.0.1:19100','c'.repeat(64));assert.equal(attached.canonical,'D:\\Projects\\Example');assert.equal(external.launches.length,0);
 });
+
+for(const platform of ['darwin','linux'])test(platform+' external attachment pins the physical workspace and rechecks it before writes',async()=>{
+ const root='/Projects/演示 space',origin='http://127.0.0.1:19100',token='c'.repeat(64);
+ const metadata={configured:true,root,workspace_id:'posix-local-file-v1:27:9007199254740993',authority_id:'b'.repeat(32)};
+ const h=harness({folders:[folder('Demo','/selected')],alias:name=>name==='/selected'?root:name,fetch:async()=>Response.json(metadata)});
+ Object.assign(h.manager.deps,{platform,arch:'arm64'});
+ let ino=9007199254740993n;
+ h.manager.deps.fs.stat=async(name,options)=>{
+  assert.equal(name,root);assert.equal(options.bigint,true);return {dev:27n,ino,isDirectory:()=>true};
+ };
+ h.secrets.set('xmind.auth:'+origin,token);
+ const owner=await h.manager.attach(origin,token);
+ assert.equal(owner.canonical,root);assert.equal(h.launches.length,0);
+ assert.deepEqual((await h.manager.prepare()).fields,{expected_workspace_id:metadata.workspace_id,expected_workspace_authority_id:metadata.authority_id});
+ ino++;await assert.rejects(h.manager.prepare(),/identity|owner changed/);ino--;
+ metadata.root='/projects/演示 space';await assert.rejects(h.manager.attach(origin,token),/differs/);
+ metadata.root=root;metadata.workspace_id='windows-local-file-v1:27:123';await assert.rejects(h.manager.attach(origin,token),/identity/);
+ metadata.workspace_id='posix-local-file-v1:27:9007199254740993';
+ metadata.root='/Projects/../Projects/演示 space';await assert.rejects(h.manager.attach(origin,token),/path/);
+ h.vscode.env.remoteName='ssh-remote+other';await assert.rejects(h.manager.attach(origin,token),/local/);
+ h.vscode.env.remoteName=undefined;h.vscode.workspace.isTrusted=false;
+ await assert.rejects(h.manager.attach(origin,token),/Trust/);assert.equal(h.launches.length,0);
+});

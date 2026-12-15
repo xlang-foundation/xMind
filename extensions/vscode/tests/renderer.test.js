@@ -1351,3 +1351,17 @@ test('inline progress survives polling and restores elapsed time without replayi
   run('b','completed');assert.equal(clock.hidden,true);assert.equal(tick,undefined);
  }finally{win.close();}
 });
+
+test('history remains readable as inert text when Markdown assets fail',()=>{
+  for(const library of ['marked','DOMPurify']){
+    const r=renderer();
+    try{
+      r.dom.window[library]=undefined;
+      const content='<img src=x onerror=alert(1)> **answer**';
+      r.send({type:'history',history:[{role:'user',data:{content:'Read this'}},{role:'assistant',data:{content}}]});
+      const history=r.dom.window.document.querySelector('#history');
+      assert.equal(history.querySelector('.assistant .message-body')?.textContent,content);
+      assert.equal(history.querySelector('img'),null);
+    }finally{r.dom.window.close();}
+  }
+});

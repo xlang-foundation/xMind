@@ -35,3 +35,17 @@ test('unconfigured, replaced workspace and stale adapter observations yield no c
  f.dependencies.realpath=async value=>value===metadata.root?'D:\\Replaced':value;await assert.rejects(captureEditorSelection(f.editor,metadata,f.dependencies),/workspace path changed/);assert.equal(f.reads(),0);
  const stale=fixture();stale.dependencies.isCurrent=()=>false;await assert.rejects(captureEditorSelection(stale.editor,metadata,stale.dependencies),/changed/);assert.equal(stale.reads(),0);
 });
+
+test('POSIX context preserves Unicode and rejects private, aliased and case-mismatched paths',async()=>{
+ const scope={...metadata,root:'/Work/Repo',workspace_id:'posix-local-file-v1:9:3'};
+ const f=fixture();f.editor.document.uri.fsPath='/Work/Repo/src/名字 filter.mjs';
+ const draft=await captureEditorSelection(f.editor,scope,f.dependencies);
+ assert.equal(draft.path,'src/名字 filter.mjs');
+ for(const file of ['/Work/repo/a.js','/Work/Repo-copy/a.js','/Work/Repo/.config/provider.yaml','/Work/Repo/.agentflow/secret','/Work/Repo/../a.js']){
+  const bad=fixture();bad.editor.document.uri.fsPath=file;
+  await assert.rejects(captureEditorSelection(bad.editor,scope,bad.dependencies));assert.equal(bad.reads(),0);
+ }
+ const alias=fixture();alias.editor.document.uri.fsPath='/Work/Repo/alias.js';
+ alias.dependencies.realpath=async value=>value===scope.root?value:'/Outside/a.js';
+ await assert.rejects(captureEditorSelection(alias.editor,scope,alias.dependencies));assert.equal(alias.reads(),0);
+});

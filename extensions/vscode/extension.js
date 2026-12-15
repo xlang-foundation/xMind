@@ -1094,7 +1094,7 @@ async function activate(context) {
   async function reconnectWorkspace(forcePick=false){
     const shown=!!panel||!!sidebarView||!!opening;disconnectWorkspace();
     if(opening)await opening.catch(()=>{});
-    if(forcePick)await workspaceBackend.selectedFolder(true);
+    if(forcePick)await workspaceBackend.selectedFolder(true,Boolean(previewOrigin||machineSetting(vscode,'backendMode')==='external'));
     if(shown)await open();
   }
   context.subscriptions.push(vscode.commands.registerCommand('agentflow.selectWorkspaceRoot',async()=>{
