@@ -2,6 +2,7 @@
 #include "posix_agent.hpp"
 #include "requested_source.hpp"
 #include "provider_timing.hpp"
+#include "command_replay.hpp"
 #include "source_observation.hpp"
 #include "posix_provider_setup.hpp"
 #include "posix_validation.hpp"
@@ -382,6 +383,7 @@ class PosixAgent final : public RunExecutor {
             std::vector<SourceObservation> source_pages;
             std::optional<SourceObservation> declaration_page;
             bool inspection_only=false;
+            CommandReplay command_replay;
             std::string draft;
             int draft_parts=0;
             for (int turn = 0; turn < max_calls; ++turn) {
@@ -416,6 +418,9 @@ class PosixAgent final : public RunExecutor {
                     " This host is macOS with Apple Clang and Bash 3.2. Use portable scripts, no associative arrays.";
 #endif
                 request.messages.front().content+=attached;
+                if(command_replay.repeated())request.messages.front().content+=
+                    " The last command proposal duplicated a successful command and was skipped. "
+                    "Use the earlier command receipt. Do not propose it again. Report any work still incomplete.";
                 for (const auto& message : store_.run_history(id).get()) {
                     auto projected=model_message_from_history(message);
                     protect_server_history(projected);
@@ -559,11 +564,19 @@ class PosixAgent final : public RunExecutor {
                 }
                 std::vector<std::string> results;
                 bool denied = false, command_failed = false;
+                bool repeat_limit=false;
                 for (const auto& call : completion.tool_calls) {
                     if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
                     if (Clock::now() >= deadline) throw RootBudgetExhausted("Run deadline reached");
                     const auto observation = denied ? Json{{"error",{{"code","cancelled_after_denial"}}}} :
-                        command_failed ? Json{{"error",{{"code","skipped_after_command_failure"}}}} : tool(call,id,deadline,cancel,guidance);
+                        command_failed ? Json{{"error",{{"code","skipped_after_command_failure"}}}} :
+                        command_replay.invoke(call,completion.tool_calls.size()==1,
+                            [&]{return tool(call,id,deadline,cancel,guidance);},
+                            [&](const std::string& prior,bool repeated){
+                                repeat_limit=repeated;
+                                (void)store_.append_event(id,"agent.command_repeat_skipped",
+                                    Json{{"previous_operation_id",prior}}.dump()).get();
+                            });
                     if(call.name=="run_command" && (observation.contains("error") ||
                         observation.value("exit_code",-1)!=0 || observation.value("termination","")!="exited"))
                         command_failed=true;
@@ -572,6 +585,10 @@ class PosixAgent final : public RunExecutor {
                     results.push_back(Json{{"tool_call_id",call.id},{"content",observation.dump()}}.dump());
                 }
                 store_.record_tool_turn(id, response, std::move(results)).get();
+                if(repeat_limit){
+                    (void)store_.transition(id,state,RunState::failed,R"({"reason":"repeated_command"})").get();
+                    return;
+                }
                 if (denied) {
                     (void)store_.transition(id,state,RunState::cancelled,R"({"reason":"permission_denied"})").get();
                     return;

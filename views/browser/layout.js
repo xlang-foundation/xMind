@@ -251,7 +251,8 @@
     ['agent.incomplete_action_retry','Incomplete reply skipped. xMind retried without executing that reply.'],
     ['agent.provider_context_retry','The provider rejected the input length. xMind retried with less context.'],
     ['agent.file_continuation','The model reached its output limit. xMind requested the rest of the file.'],
-    ['agent.browser_evidence_required','xMind requested a browser check before reporting success.']
+    ['agent.browser_evidence_required','xMind requested a browser check before reporting success.'],
+    ['agent.command_repeat_skipped','Skipped a duplicate command. The previous command already exited successfully.']
   ]);
   const clearRecovery=()=>{recoveryNote.hidden=true;recoveryNote.textContent='';};
   const activityRows=new Map(),seenEvents=new Set();let activityRun,activityPhase='Ready',activityStage='',activityCounter=0,activityApprovals=0,outputFrame;

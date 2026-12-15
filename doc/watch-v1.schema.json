@@ -182,6 +182,7 @@
                 "mcp_transport_error",
                 "mcp_protocol_error",
                 "requested_source_unavailable",
+                "repeated_command",
                 "no_server_in_session",
                 "port_in_use",
                 "already_started_use_status",

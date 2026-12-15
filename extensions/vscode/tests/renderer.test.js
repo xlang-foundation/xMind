@@ -1859,6 +1859,7 @@ test('editor explains recovery on the selected CLI turn and ignores stale and fo
   assert.match(notice.textContent,/rest of the file/);
   emit('agent.provider_context_retry',7);assert.match(notice.textContent,/less context/);
   emit('agent.browser_evidence_required',8);assert.match(notice.textContent,/browser check/);
+  emit('agent.command_repeat_skipped',9);assert.match(notice.textContent,/Skipped a duplicate command/);
   assert.doesNotMatch(notice.textContent,/PRIVATE/);
   select(other);assert.equal(notice.hidden,true);assert.equal(notice.textContent,'');
   emit('agent.incomplete_action_retry',9);assert.equal(notice.hidden,true);
@@ -1897,6 +1898,16 @@ test('confirmed provider failures retain usage and expose only recognized reason
     assert.match(root.textContent,/3,109/);
    }
   }
+ }finally{r.dom.window.close();}
+});
+
+test('a repeated command limit explains the prior success without claiming the turn succeeded',()=>{
+ const r=renderer();
+ try{
+  r.send({type:'event',event:{kind:'run.failed',data:{reason:'repeated_command',message:'PRIVATE'}}});
+  const card=r.dom.window.document.getElementById('run-failure');
+  assert.equal(card.hidden,false);assert.match(card.textContent,/skipped the repeats.*send a new request/);
+  assert.doesNotMatch(card.textContent,/PRIVATE/);
  }finally{r.dom.window.close();}
 });
 

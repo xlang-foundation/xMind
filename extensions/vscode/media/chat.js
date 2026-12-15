@@ -26,7 +26,8 @@ const recoveryLabels=new Map([
   ['agent.incomplete_action_retry','Incomplete reply skipped. xMind retried without executing that reply.'],
   ['agent.provider_context_retry','The provider rejected the input length. xMind retried with less context.'],
   ['agent.file_continuation','The model reached its output limit. xMind requested the rest of the file.'],
-  ['agent.browser_evidence_required','xMind requested a browser check before reporting success.']
+  ['agent.browser_evidence_required','xMind requested a browser check before reporting success.'],
+  ['agent.command_repeat_skipped','Skipped a duplicate command. The previous command already exited successfully.']
 ]);
 let recoveryOwner,recoverySequence=0;
 function selectRecoveryRun(id){
@@ -705,6 +706,8 @@ function runFailure(data,runId){
     ?'A command ended without a confirmed outcome, so this run stopped. It may already have changed files or started a service. Review the recorded command outcome and check the workspace before running it again.'
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_server_error'
     ?'The model provider reported a server error. This run stopped before completing its response. Review recorded tool outcomes before trying again.'
+    :data?.reason==='repeated_command'
+    ?'The model kept requesting the same successful command. xMind skipped the repeats and stopped. Review the previous output in Activity. To run it again, send a new request.'
     :data?.reason==='requested_source_unavailable'
     ?'xMind could not read the requested source file. Check the relative path, file size and workspace access. No model request was sent.'
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_output_token_limit'

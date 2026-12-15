@@ -1,5 +1,6 @@
 #include "../apps/posix_validation.hpp"
 #include "../apps/provider_timing.hpp"
+#include "../apps/command_replay.hpp"
 #include "../apps/foreground_guard.hpp"
 #include "../src/posix_workspace_files.hpp"
 #include "../src/cantorserve_actions.hpp"
@@ -28,6 +29,38 @@ using namespace std::chrono_literals;
 using Json=nlohmann::json;
 namespace {
 void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
+void command_replay_contract(){
+    CommandReplay guard;
+    int runs=0,skips=0;
+    Json result={{"operation_id","op1"},{"process_tree_retired",true},{"termination","exited"},{"exit_code",0},{"stdout","PRIVATE"}};
+    ModelToolCall call{"one","run_command",R"({"executable":"make","arguments":["-f","intervals.mk","check"]})"};
+    auto invoke=[&](bool single=true){
+        return guard.invoke(call,single,[&]{++runs;return result;},[&](const std::string& prior,bool repeated){
+            require(prior=="op1" && repeated==(skips==1),"wrong prior command or repeat count");++skips;
+        });
+    };
+    require(invoke()==result && !guard.repeated(),"initial command skipped");
+    call.id="two";
+    call.arguments_json=R"({"arguments":["-f","intervals.mk","check"],"executable":"make"})";
+    const auto skipped=invoke();
+    require(skipped.at("executed")==false && skipped.at("previous_operation_id")=="op1" &&
+        !skipped.contains("exit_code") && skipped.dump().find("PRIVATE")==std::string::npos &&
+        guard.repeated() && runs==1 && skips==1,"duplicate command executed or received false success");
+    invoke();require(skips==2 && runs==1,"repeat limit missed");
+    call.arguments_json=R"({"executable":"make","arguments":["-f intervals.mk","check"]})";
+    invoke();require(runs==2 && !guard.repeated(),"argv boundaries lost");
+    call.name="edit_file";invoke();call.name="run_command";invoke();
+    require(runs==4,"intervening edit did not reset guard");
+    invoke(false);invoke();require(runs==6,"batch treated as a standalone retry");
+    for(const auto& bad:{Json{{"error","denied"}},Json{{"exit_code",1}},Json{{"termination","timed_out"}},
+                        Json{{"process_tree_retired",false}},Json{{"operation_id",""}}}){
+        guard=CommandReplay{};
+        auto original=result;result.update(bad);
+        const int before=runs;
+        invoke();invoke();require(runs==before+2,"failed command recorded as success");
+        result=original;
+    }
+}
 void search_contract(const std::string& root) {
     namespace fs=std::filesystem;
     auto pattern=root+"/search-XXXXXX";
@@ -204,6 +237,7 @@ int main(int argc,char** argv){
         require(std::string_view(provider_timeout_phase(TransportTimeoutPhase::request_send))=="request_send" &&
             std::string_view(provider_timeout_phase(TransportTimeoutPhase::response_headers))=="response_headers" &&
             std::string_view(provider_timeout_phase(TransportTimeoutPhase::response_body))=="response_body","lost timeout phase");
+        command_replay_contract();
         if(argc==4)search_contract(root);
         const auto exe=std::filesystem::canonical(argv[0]).string();
         const bool crash=argc==5&&std::string_view(argv[4])=="--owner-loss";

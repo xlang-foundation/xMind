@@ -283,6 +283,7 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   emit(5,'agent.provider_context_retry');assert.match(note.textContent,/less context/);
   emit(6,'agent.file_continuation');assert.match(note.textContent,/rest of the file/);
   emit(7,'agent.browser_evidence_required');assert.match(note.textContent,/browser check/);
+  emit(8,'agent.command_repeat_skipped');assert.match(note.textContent,/Skipped a duplicate command/);
   assert.doesNotMatch(note.textContent,/PRIVATE/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
  }finally{win.close();}
