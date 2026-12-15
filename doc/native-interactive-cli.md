@@ -676,6 +676,18 @@ const result = await store.start(connection, {request_id, session_id, prompt});
 const reconnect = id => store.resume(connection, id);
 ```
 
+When multiple windows share a host database, use a dedicated connection in
+each worker process. SQLite waits for short write locks before reporting a
+busy database. The store keeps an existing positive SQLite busy timeout or
+defaults to 1,000 ms. Pass `busyTimeoutMs` in the store options to select a
+different interval, including zero for immediate failure. This wait blocks
+the calling thread. Keep synchronous database work off the UI thread.
+
+If storage fails, reopen the same host database and inspect `store.state(id)`.
+Only a saved capacity rejection permits `retryBusy`. A lock error by itself
+does not establish whether the CLI sent the request. Use `resume` to reconcile
+a saved intent or checkpoint.
+
 #### Show progress in a host window
 
 Keep a display cursor per window and request. The CLI checkpoint tracks

@@ -10,13 +10,19 @@ const terminalCodes = new Map([['run.completed', 0], ['run.failed', 1], ['run.ca
 // db implements the synchronous DatabaseSync interface. Use autocommit so
 // reserve cannot return before the intent is durable. The last event itself
 // is the checkpoint, eliminating a second write and a crash window.
-export function applicationStore(db, {backend, caller, workspace, validate}) {
+export function applicationStore(db, {backend, caller, workspace, validate, busyTimeoutMs}) {
   if (![backend, caller].every(validId) || !isAbsolute(workspace) || typeof validate !== 'function')
     throw Error('Invalid host scope');
   function autocommit() {
     if (db.isTransaction !== false) throw Error('Use a dedicated autocommit connection');
   }
   autocommit();
+  // Other app windows can be committing a checkpoint when this connection
+  // claims a retry. Wait inside SQLite, never by repeating a CLI submission.
+  if (busyTimeoutMs === undefined) busyTimeoutMs = db.prepare('PRAGMA busy_timeout').get().timeout || 1000;
+  if (!Number.isInteger(busyTimeoutMs) || busyTimeoutMs < 0 || busyTimeoutMs > 2147483647)
+    throw Error('Invalid host busy timeout');
+  db.exec(`PRAGMA busy_timeout=${busyTimeoutMs}`);
   db.exec(`
     CREATE TABLE IF NOT EXISTS host_requests_v1 (
       request_id TEXT PRIMARY KEY NOT NULL, backend TEXT NOT NULL,

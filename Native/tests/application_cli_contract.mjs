@@ -808,6 +808,87 @@ if(process.platform!=='win32'){
        assert.equal(writes,3);
        console.log('Capacity retry survived discovery detach, rejected stale and concurrent claims and recovered a lost reply');
       }finally{busyDb.close();}
+      // Use separate OS processes and connections. Hold a short write lock
+      // through both discoveries, like a third window committing an event.
+      const shared=resolve('cli-host-'+randomBytes(12).toString('hex')+'.sqlite');
+      const writer=new DatabaseSync(shared);
+      try{
+       const scope={backend:'fixture',caller:'parent',workspace:root,validate:connection.validate};
+       const timeout=()=>writer.prepare('PRAGMA busy_timeout').get().timeout;
+       for(const busyTimeoutMs of [-1,0.2,'1000',2147483648])
+        assert.throws(()=>applicationStore(writer,{...scope,busyTimeoutMs}),/Invalid host busy timeout/);
+       applicationStore(writer,{...scope,busyTimeoutMs:0});
+       assert.equal(timeout(),0);
+       writer.exec('PRAGMA busy_timeout=543');
+       const host=applicationStore(writer,scope);
+       assert.equal(timeout(),543);
+       writes=0;scenario='busy';
+       assert.equal((await host.start(connection,input)).busy,true);
+       assert.equal(writes,1);
+       scenario='lost';
+       // An expired wait must leave the claim available. Exercise the same
+       // receipt again below with independently launched parent processes.
+       const impatient=new DatabaseSync(shared);
+       try{
+        const contender=applicationStore(impatient,{...scope,busyTimeoutMs:25});
+        writer.exec('BEGIN IMMEDIATE');
+        try{
+         await assert.rejects(contender.retryBusy(connection,request_id),
+          error=>error.errcode===5 && /locked/.test(error.message));
+         assert.equal(contender.state(request_id).busy,true);
+         assert.equal(writes,1);
+        }finally{writer.exec('ROLLBACK');}
+       }finally{impatient.close();}
+       const retry=async()=>{
+        const worker=fileURLToPath(new URL('./cli_host_retry.mjs',import.meta.url));
+        const child=spawn(process.execPath,[worker,shared,root,connection.program,String(connection.port),request_id],
+          {env:{...process.env,XMIND_AUTH_TOKEN:token},stdio:['ignore','pipe','pipe']});
+        let out='',err='';
+        child.stdout.on('data',data=>out+=data);
+        child.stderr.on('data',data=>err+=data);
+        const [code]=await once(child,'close');
+        assert.ok(!(out+err).includes(token));
+        assert.equal(code,0,err.slice(0,500));
+        return JSON.parse(out);
+       };
+       const releases=[];
+       let unlock;
+       const barrier=release=>{
+        releases.push(release);
+        if(releases.length===1){holdDiscovery=barrier;return;}
+        writer.exec('BEGIN IMMEDIATE');
+        unlock=setTimeout(()=>writer.exec('COMMIT'),200);
+        for(const resume of releases)resume();
+       };
+       holdDiscovery=barrier;
+       let outcomes;
+       try{
+        outcomes=await Promise.allSettled([retry(),retry()]);
+       }finally{
+        clearTimeout(unlock);
+        if(writer.isTransaction)writer.exec('COMMIT');
+        holdDiscovery=undefined;
+        for(const resume of releases)resume();
+       }
+       for(const outcome of outcomes)if(outcome.status==='rejected')throw outcome.reason;
+       assert.equal(releases.length,2);
+       assert.deepEqual(outcomes.map(o=>o.value).sort((a,b)=>Number(!!a.code)-Number(!!b.code)),
+        [{claimed:false},{code:7,unconfirmed:true}]);
+       assert.equal(writes,2);
+       scenario='readonly';
+       const reopened=new DatabaseSync(shared);
+       try{
+        const recovered=applicationStore(reopened,scope);
+        assert.equal(reopened.prepare('PRAGMA busy_timeout').get().timeout,1000);
+        assert.equal((await recovered.resume(connection,request_id)).terminal,'run.completed');
+        assert.deepEqual(host.events(request_id).map(r=>r.seq),[1,2]);
+        assert.equal(writes,2);
+       }finally{reopened.close();}
+       console.log('Two parent processes sharing SQLite dispatched once under contention and recovered offline history');
+      }finally{
+       writer.close();
+       for(const suffix of ['','-journal','-wal','-shm'])await rm(shared+suffix,{force:true});
+      }
       scenario='lost';calls=[];writes=0;
       assert.deepEqual(await open().start(connection,input),{code:7,unconfirmed:true});
       assert.equal(writes,1);
