@@ -37,7 +37,11 @@ function workspaceMetadata(value,platform){
   if(typeof value.workspace_id!=='string'||!identity.test(value.workspace_id)||typeof value.authority_id!=='string'||!/^[a-f0-9]{32}$/.test(value.authority_id))throw new Error('Invalid backend workspace identity.');
   return Object.freeze({...value});
 }
+const backendModes=require('./package.json').contributes.configuration.properties['agentflow.backendMode'].enum;
 function machineSetting(vscode,name){
+  // The installed package determines which modes exist. Preserve settings
+  // from other installations without attempting a managed runtime launch.
+  if(name==='backendMode'&&backendModes.length===1)return backendModes[0];
   const inspected=vscode.workspace.getConfiguration('agentflow').inspect?.(name);
   return inspected?.globalValue??inspected?.defaultValue;
 }

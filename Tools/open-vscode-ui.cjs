@@ -29,7 +29,6 @@ exports.run=async()=>{
     if(fs.realpathSync(extension.extensionPath)!==fs.realpathSync(installed)||
         fs.existsSync(require('node:path').join(installed,'native-runtime')))
       throw new Error('Expected the installed external xMind client.');
-    await settings.update('backendMode',undefined,vscode.ConfigurationTarget.Global);
     if(vscode.workspace.getConfiguration('agentflow').inspect('backendMode')?.defaultValue!=='external')
       throw new Error('Installed client does not default to external attachment.');
   }else await settings.update('backendMode','external',vscode.ConfigurationTarget.Global);

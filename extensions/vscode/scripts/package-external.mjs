@@ -17,8 +17,11 @@ const files=[
   'node_modules/dompurify/dist/purify.min.js','node_modules/dompurify/LICENSE',
   'node_modules/dompurify/LICENSE-MPL'
 ];
-export function clientManifest(source){
+export function clientManifest(source,version=source.version){
+  if(typeof version!=='string'||! /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/.test(version))
+    throw Error('Expected a numeric major.minor.patch package version');
   const manifest=structuredClone(source);
+  manifest.version=version;
   delete manifest.scripts;
   delete manifest.devDependencies;
   manifest.dependencies={marked:source.dependencies.marked,dompurify:source.dependencies.dompurify};
@@ -63,7 +66,7 @@ async function verify(buffer,expected,target){
     if(missing.size)throw Error('Missing VSIX entries '+[...missing].join(', '));
   }finally{zip.close();}
 }
-export async function build(target,output){
+export async function build(target,output,version){
   if(!targets.includes(target)||!output?.endsWith('.vsix'))throw Error('Expected a macOS or Linux target and an output .vsix path');
   const destination=resolve(output);
   // macOS exposes /private/var through /var. npm resolves its working
@@ -71,7 +74,7 @@ export async function build(target,output){
   const stage=await mkdtemp(join(await realpath(dirname(destination)),'.xmind-vsix-'));
   try{
     const expected=new Map();
-    const manifest=clientManifest(JSON.parse(await input('package.json')));
+    const manifest=clientManifest(JSON.parse(await input('package.json')),version);
     for(const name of [...files,'package.json','.vscodeignore','node_modules/marked/package.json','node_modules/dompurify/package.json']){
       const data=name==='package.json'?Buffer.from(JSON.stringify(manifest,null,2)+'\n'):await input(name);
       await mkdir(dirname(join(stage,name)),{recursive:true});

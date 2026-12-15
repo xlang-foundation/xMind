@@ -24,8 +24,8 @@ command/event API. VS Code 1.140 or newer is required.
 ## Opened folders and backend ownership
 
 The macOS and Linux client VSIX connects to a separately running local
-xMind server. It defaults to external mode. If you previously selected
-managed mode, change that user setting to external. The bundled runtime
+xMind server. It always uses external mode and leaves a saved managed
+setting intact for other installations. The bundled runtime
 and managed setup instructions below apply to the Windows x64 package.
 
 To build a client package from `extensions/vscode`, install the locked
@@ -35,6 +35,9 @@ in an existing directory.
 ```sh
 npm run package:external -- darwin-arm64 /path/to/xmind-darwin-arm64.vsix
 ```
+
+Release builders can append a numeric version such as `0.1.88` to stamp
+only the staged package. Without it the builder uses the source version.
 
 The builder accepts `darwin-arm64`, `darwin-x64`, `linux-arm64` and
 `linux-x64`. It checks the target and archive contents before writing.

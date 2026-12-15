@@ -42,3 +42,13 @@ The isolated host exited 0 and the driver manifest was removed. The four source 
 ## Scope
 
 The captured working tree included existing changes to client.js, media/chat.js, media/chat.css and tests/renderer.test.js outside this packaging checkpoint. Results apply to that tree and the unsigned local VSIX. A separately running native server handled both turns. The archives contain no native runtime. Only Apple Silicon ran in VS Code with an isolated profile and test driver. Intel Mac, Linux and Windows execution, upgrade, rollback and uninstall remain separate release checks.
+
+## Upgrade and rollback
+
+On the same Mac, with the test window closed, all 616 extension tests passed without skips. The input inventory before and after was `ae6ba1126a0ac64eefeaaeb53c5644cc4a7d8b7118906842f9182a32be42d318`. Build with `npm run package:external -- darwin-arm64 "$candidate" 0.1.88`. This local candidate had SHA-256 `b5e77e2bc6871e4fba9ff4619de8d566089854694d3202f91ec1797f023e1c9e`. The source version remained 0.1.61.
+
+With the same profile and extensions paths on every invocation, use Code's CLI to install the candidate over 0.1.61, roll back with `--install-extension "$original" --force`, uninstall with `--uninstall-extension agentflow-local.agentflow`, then install the candidate again. After each change `--list-extensions --show-versions` showed only 0.1.88, only 0.1.61, an empty list, then only 0.1.88. The installed payload matched each archive as above. Code emitted a Node DEP0169 warning during installation. The normal editor profile was untouched.
+
+After upgrade, rollback and reinstall, load the installed workspace-backend.js with a simulated global managed setting. It resolved to external, managed and external respectively. The test bootstrap no longer clears that setting. For each version load its installed BackendClient in Node against the running local server. Compare runs and last-run events to native CLI JSON using deep equality. SHA-256 of JSON.stringify([workspace, runs, history, events]) was identical across all three reads, `67c55124a52297c9add5fef81c65c807674a69abf67881e414f12cc3f9c86dc1`. There were 117 runs, 255 history entries and 754 final-run events through 31386. The Vue source and Git state fingerprint remained unchanged. A separate client against a closed loopback port returned ECONNREFUSED with the generic message “fetch failed”.
+
+These checks covered the VS Code installer and installed modules. They did not exercise the candidate sidebar, offline editor startup, native server upgrade, encryption at rest or recovery from server restart.
