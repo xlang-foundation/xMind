@@ -357,6 +357,8 @@ for(const state of ['running','completed'])test(`session refresh discovers an ex
  const options={health:{agent_execution:true,active_session_map:true},runs:[old]},h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
  try{
   view.receive({type:'ready'});await until(()=>view.posted.some(message=>message.type==='runs'&&message.selected==='finished'));
+  view.receive({type:'select-run',id:old.id});
+  await until(()=>h.state.get('xmind.observedRun')?.inspect===true);
   options.runs=[old,external];options.activeSessions=state==='running'?{saved:{type:'running'}}:{};
   await h.scheduledTasks.findLast(task=>task.delay===5000).callback();
   const observed=view.posted.findLast(message=>message.type==='runs');assert.ok(observed.runs.some(run=>run.id===external.id));assert.equal(observed.selected,'finished');assert.equal(observed.busy,state==='running');
@@ -1245,6 +1247,9 @@ test('selecting an active external run binds the clock before its first replayed
   await h.commands.get('agentflow.open')();const view=h.views[0];
   try{
     view.receive({type:'ready'});
+    await until(()=>view.posted.some(m=>m.type==='runs'&&m.selected===active.id));
+    view.receive({type:'select-run',id:'old'});
+    await until(()=>h.state.get('xmind.observedRun')?.inspect===true);
     await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
     const start=view.posted.length;
     view.receive({type:'select-run',id:active.id});
@@ -1265,6 +1270,8 @@ test('retry of a saved Send receipt selects the admitted turn without queuing or
  const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
  try{
   view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+  view.receive({type:'select-run',id:old.id});
+  await until(()=>h.state.get('xmind.observedRun')?.inspect===true);
   const scope=h.backendOwners[0].metadata.workspace_id,prompt='Inspect the filter';
   const key='xmind.pendingTurn.'+require('node:crypto').createHash('sha256').update(JSON.stringify([scope,'saved',prompt])).digest('hex');
   h.state.set(key,active.id);options.runs=[old,active];options.activeSessions={saved:{type:'running'}};
@@ -1290,6 +1297,8 @@ test('Queue targets the busy conversation while an older completed run is select
  const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
  try{
   view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+  view.receive({type:'select-run',id:old.id});
+  await until(()=>h.state.get('xmind.observedRun')?.inspect===true);
   options.runs=[old,active];options.activeSessions={saved:{type:'running'}};
   await h.scheduledTasks.findLast(task=>task.delay===5000).callback();
   const latest=()=>view.posted.findLast(m=>m.type==='runs');
@@ -1443,6 +1452,8 @@ test('an external queue claim does not replace the earlier run inspected in VS C
  const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
  try{
   view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+  view.receive({type:'select-run',id:old.id});
+  await until(()=>h.state.get('xmind.observedRun')?.inspect===true);
   const tick=()=>h.scheduledTasks.findLast(task=>task.delay===5000).callback();
   options.runs=[old,active];options.activeSessions={saved:{type:'running'}};await tick();
   const latest=()=>view.posted.findLast(m=>m.type==='runs');
@@ -1469,6 +1480,8 @@ test('queue receipt behind editor refresh follows the local submission once',asy
  const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
  try{
   view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+  view.receive({type:'select-run',id:old.id});
+  await until(()=>h.state.get('xmind.observedRun')?.inspect===true);
   const tick=()=>h.scheduledTasks.findLast(task=>task.delay===5000).callback();
   options.runs=[old,active];options.activeSessions={saved:{type:'running'}};await tick();
   view.receive({type:'send',prompt:'Read intervals.hpp',ticket:'delayed'});
@@ -1538,5 +1551,28 @@ test('editor selection ticket completes once and rejects a Send made during load
   assert.equal(replies.length,1);assert.equal(replies[0].ready,true);
   assert.equal(view.posted.find(m=>m.ticket==='early').accepted,false);
   assert.ok(!h.requests.includes('/v1/runs'));
+ }finally{view.close();}
+});
+
+for(const phase of ['startup','background','pinned'])test('editor follows active CLI turns and preserves explicit inspection · '+phase,async()=>{
+ const old={id:'old',session_id:'saved',state:'completed',parent_id:'',node_id:'',graph_root:false};
+ const active={...old,id:'app_'+'b'.repeat(64),state:'running'};
+ const options={health:{agent_execution:true,active_session_map:true},runs:phase==='background'?[old]:[old,active]};
+ const h=harness(options);
+ h.state.set('xmind.observedRun',{url:'http://127.0.0.1:8765',session_id:'saved',id:old.id,...(phase==='pinned'?{inspect:true}:{})});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});
+  await until(()=>h.scheduledTasks.some(task=>task.delay===5000));
+  if(phase==='background'){
+   assert.equal(view.posted.findLast(m=>m.type==='runs').selected,old.id);
+   options.runs=[old,active];options.activeSessions={saved:{type:'running'}};
+   await h.scheduledTasks.findLast(task=>task.delay===5000).callback();
+  }
+  const expected=phase==='pinned'?old.id:active.id;
+  assert.equal(view.posted.findLast(m=>m.type==='runs').selected,expected);
+  assert.equal(h.state.get('xmind.observedRun').id,expected);
+  assert.equal(h.state.get('xmind.observedRun').inspect,phase==='pinned'?true:undefined);
+  assert.ok(!h.requests.includes('/v1/runs'));assert.equal(h.decisions.length,0);
  }finally{view.close();}
 });

@@ -81,6 +81,7 @@ async function activate(context) {
   let agentController;
   const stateKey = 'agentflow.session';
   const modelStateKey = 'xmind.model';
+  let inspectedRun;
   const runStateKey = 'xmind.observedRun';
   const graphStateKey = 'xmind.workflow';
   const connectionState=()=>({url:client.baseUrl,...(workspaceBackend.stateFields?.()||{})});
@@ -129,7 +130,7 @@ async function activate(context) {
     try{await agentController.read();}catch(error){if(client===target&&version===generation)post({type:'agent-selection-error',text:error.message});}
   }
   const stop = () => { clearTimeout(snapshotTimer);snapshotTimer=undefined;clearTimeout(permissionTimer);permissionTimer=undefined;clearTimeout(inboxObservationTimer);inboxObservationTimer=undefined;eventSubscription?.stop();generation++;contextController?.invalidate();skillController?.invalidate();agentController?.invalidate();profileController?.invalidate(); };
-  function scheduleSessionRefresh(){clearTimeout(sessionRefreshTimer);if(!panel||health?.active_session_map!==true)return;sessionRefreshTimer=setTimeout(async()=>{sessionRefreshTimer=undefined;if(!panel)return;try{await refresh();}catch{}if(panel)scheduleSessionRefresh();},5000);}
+  function scheduleSessionRefresh(){clearTimeout(sessionRefreshTimer);if(!panel||health?.active_session_map!==true)return;sessionRefreshTimer=setTimeout(async()=>{sessionRefreshTimer=undefined;if(!panel)return;try{await refresh({followExternal:true});}catch{}if(panel)scheduleSessionRefresh();},5000);}
   const streamCurrent=pin=>!!panel&&panel===pin.view&&generation===pin.generation&&client===pin.client&&sessionId===pin.session&&configuredOrigin()===pin.origin;
   function watch(){
     schedulePermissionRefresh();
@@ -221,6 +222,11 @@ async function activate(context) {
     acknowledge(true);
     if(target!==client||session!==sessionId||version!==generation||!panel)return;
     inboxSelection.remember(item,session,version);
+    if(inspectedRun&&inspectedRun===runId){
+      inspectedRun=undefined;
+      await context.workspaceState.update(runStateKey,{...connectionState(),session_id:session,id:runId});
+      if(target!==client||session!==sessionId||version!==generation||!panel)return;
+    }
     await refreshInbox(target,session,version);if(target!==client||session!==sessionId||version!==generation||!panel)return;
     post({type:'queued-input',item});if(!busySession())await drainInbox();
   }
@@ -466,10 +472,14 @@ async function activate(context) {
     const savedRun=context.workspaceState.get(runStateKey);
     const selected=preferredRun?sessionRuns.find(run=>run.id===preferredRun):
       savedConnection(savedRun) && savedRun.session_id===id?sessionRuns.find(run=>run.id===savedRun.id):undefined;
-    const latest = selected||runs.at(-1);
+    // Older records have no inspection marker. Retain their selection when
+    // idle, but do not let an automatic snapshot hide an active CLI turn.
+    const active=runs.find(run=>['queued','running','paused'].includes(run.state));
+    inspectedRun=!preferredRun&&selected&&savedRun.inspect===true?selected.id:undefined;
+    const latest = ((preferredRun||inspectedRun)&&selected)||active||selected||runs.at(-1);
     if (latest) {
       runId = latest.id;presentRuns();
-      await context.workspaceState.update(runStateKey,{...connectionState(),session_id:id,id:runId});
+      await context.workspaceState.update(runStateKey,{...connectionState(),session_id:id,id:runId,...(inspectedRun?{inspect:true}:{})});
       if(version!==generation || !panel) return;
       // History already includes completed messages; replay events in a separate log.
       watch();
@@ -478,21 +488,22 @@ async function activate(context) {
     await readSkills();await readAgentSelection();
   }
 
-  async function selectRun(id) {
+  async function selectRun(id,inspect=false) {
     if(!sessionId) throw new Error('Select a conversation before choosing a run.');
     const version=generation;
     const runs=await client.runs(sessionId);
     if(version!==generation || !panel) return;
     if(!runs.some(run=>run.id===id)) throw new Error('Run does not belong to the selected conversation.');
+    inspectedRun=inspect?id:undefined;
     clearGraph();sessionRuns=runs;runId=id;cursor=0;reviewed.clear();
     // Bind the new clock after reset so replay starts with the selected owner.
     post({type:'operations',operations:[]});post({type:'reset-run'});presentRuns();
-    await context.workspaceState.update(runStateKey,{...connectionState(),session_id:sessionId,id});
+    await context.workspaceState.update(runStateKey,{...connectionState(),session_id:sessionId,id,...(inspect?{inspect:true}:{})});
     if(version!==generation || !panel) return;
     await poll();watch();
   }
 
-  async function refresh({reconcileRuns=true}={}) {
+  async function refresh({reconcileRuns=true,followExternal=false}={}) {
     const version = generation;
     let sessions = await client.sessions();
     if (version !== generation || !panel) return;
@@ -529,6 +540,20 @@ async function activate(context) {
       const target=client,session=sessionId,runs=await target.runs(session);
       if(version!==generation||!panel||target!==client||session!==sessionId)return;
       if(JSON.stringify(runs)!==JSON.stringify(sessionRuns)){
+        const previous=runId;
+        const active=runs.find(run=>run.session_id===session&&!run.parent_id&&['queued','running','paused'].includes(run.state));
+        if(followExternal&&previous&&previous!==inspectedRun&&active&&active.id!==previous){
+          // Only the background timer may wait on the message chain. Check
+          // ownership again after any pending Send or selection has settled.
+          messages=messages.then(async()=>{
+            if(!panel||target!==client||session!==sessionId||version!==generation||
+               loadingSession!==undefined||previous!==runId||previous===inspectedRun||busySession())return;
+            stop();
+            await selectRun(active.id);
+          }).catch(error=>{if(panel&&target===client&&session===sessionId)post({type:'error',text:error.message});});
+          await messages;
+          return;
+        }
         sessionRuns=runs;
         // An empty conversation has no inspected root to preserve. Bind its
         // first external run before polling, or neither history nor status
@@ -953,7 +978,7 @@ async function activate(context) {
             await selectSession(fork.id);if(panel!==view||client!==target||sessionId!==fork.id)return;await refresh();if(panel===view&&client===target&&sessionId===fork.id)post({type:'fork-result',id:message.id,before:message.before,success:true,session_id:fork.id});
           }catch(error){if(panel===view&&version===generation)post({type:'fork-result',id:message.id,before:message.before,success:false,text:error.status===409?'This conversation changed or has an active run. Refresh it before forking.':error.message});}
         } else if (message.type === 'select-run' && typeof message.id === 'string') {
-          await selectRun(message.id);
+          await selectRun(message.id,true);
         } else if(message.type==='cancel-inbox'){
           await cancelQueuedPrompt(message.id);
         } else if(message.type==='attach-files'){

@@ -28,7 +28,7 @@ Each ID below is release blocking. Record a pass, failure or untested result for
 | R8 | Extend the agent via MCP. | Pass the MCP lifecycle and fault tests below. Exercise an independent peer as well as xMind's browser and desktop tools. |
 | R9 | Research, operate and verify real web pages. | Pass managed and attached browser scenarios below. A fetched HTML document or an HTTP 200 alone cannot establish interactive success. |
 | R10 | Operate native applications when needed. | Pass the desktop scenario below with native controls and independent verification on each OS. |
-| R11 | Install, update and recover. | Test clean installation, upgrade with existing sessions, offline startup, reconnect, rollback and uninstall. Preserve user files and encrypted state. Verify CLI, browser and VS Code against the same backend version and policy. |
+| R11 | Install, update and recover. | Test clean installation, upgrade with existing sessions, offline startup, reconnect, rollback and uninstall. Preserve user files and encrypted state. Verify CLI, browser and VS Code against the same backend version and policy. See [installed Mac extension and CLI recovery](evidence/20261215-installed-editor-selection.md). |
 
 ## Activity tab · see what is changing
 
