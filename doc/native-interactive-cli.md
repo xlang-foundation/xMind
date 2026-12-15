@@ -486,3 +486,26 @@ with optional `-Session ID`, `-Model ID` and `-BinaryDirectory DIR`. It forwards
 native arguments and inherits private authentication; it copies no provider key
 or database. Its earlier empty-chat and explicit Responses-wire forwarding checks
 retain their [installed-binary scope](evidence/native-interactive-chat-local-installed.json).
+
+## Discovery for application callers
+
+Use an argument vector with an explicit local backend port on macOS and Linux.
+Supply the existing backend token through XMIND_AUTH_TOKEN in the child environment.
+Never include it in the arguments or diagnostic logs. These read-only calls accept
+an explicit JSON flag and work with redirected stdout.
+
+```sh
+xmind --port "$PORT" capabilities --json
+xmind --port "$PORT" sessions --json
+xmind --port "$PORT" status "$RUN_ID" --json
+```
+
+The capabilities response has schema_version 1, backend_api, backend_version,
+status, features and json_commands. Missing feature fields mean unreported.
+Only use a feature when explicitly enabled. The backend version comes from
+the info endpoint. Discovery uses two authenticated reads and starts no inference.
+An invalid discovery invocation exits 2 and an access rejection exits 3.
+The existing sessions and status commands retain their original response shapes.
+Treat any nonzero exit as a failed observation and keep stderr separate.
+The future exec and watch protocol in the [release spec](coding-agent-product-readiness.md)
+is a separate interface. Do not infer support from this discovery schema version.

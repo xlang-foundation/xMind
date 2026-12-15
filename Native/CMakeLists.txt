@@ -463,6 +463,12 @@ if(BUILD_TESTING)
     "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "${CMAKE_CURRENT_BINARY_DIR}/xlang-authoring-program-contract")
   set_tests_properties(embedded_xlang_authoring_program_contract PROPERTIES TIMEOUT 30)
   find_program(AGENTFLOW_NODE_EXECUTABLE NAMES node)
+  if(AGENTFLOW_NODE_EXECUTABLE)
+    add_test(NAME native_application_cli_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/application_cli_contract.mjs" "$<TARGET_FILE:xmind>"
+      "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+    set_tests_properties(native_application_cli_contract PROPERTIES TIMEOUT 60)
+  endif()
   if(TARGET agentflow_chat_provider)
     add_executable(agentflow_chat_provider_contract tests/chat_provider_contract.cpp)
     target_include_directories(agentflow_chat_provider_contract PRIVATE third_party)

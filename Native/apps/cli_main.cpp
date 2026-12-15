@@ -1618,14 +1618,20 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         auto terminal_id=[](const std::string& value){if(value.size()!=32||value.find_first_not_of("0123456789abcdef")!=std::string::npos)throw std::invalid_argument("Invalid terminal ID");return value;};
         auto terminal_dimension=[](const std::string& value){const auto parsed=event_cursor(value);if(parsed<1||parsed>500)throw std::invalid_argument("Terminal dimension is outside its supported range");return parsed;};
         using Json=nlohmann::json;std::string path,chat_model,mcp_id,terminal_session,terminal_title="xMind CLI",connection_id,connection_name,connection_origin,transfer_file,deleted_session_id;Json body;bool post=false,watch=false,graph_watch=false,chat=false,terminal_attach_command=false,terminal_force_console=false,saved_provider_key=false,profile_operation=false,mcp_operation=false,a2a_operation=false,vcs_status=false,vcs_info=false,vcs_branches=false,vcs_base=false,vcs_diff=false,connection_operation=false,connection_save=false,connection_remove=false,session_export=false,session_delete=false;std::int64_t watch_cursor=0,connection_expected_revision=0;
-        if(command=="health" && argc==3) path="/v1/health";
+        const bool discovery=command=="capabilities";
+        const bool json_flag=argc>=4 && std::string_view(argv[argc-1])=="--json";
+        if(discovery){
+            if(argc!=4 || !json_flag){std::cerr<<"Usage: capabilities --json\n";return 2;}
+            path="/v1/health";
+        }
+        else if(command=="health" && argc==3) path="/v1/health";
         else if(command=="info" && argc==3) path="/v1/info";
         else if(command=="connections"&&argc==3){path="/v1/connections";connection_operation=true;}
         else if(command=="connection-select"&&argc==5){connection_id=connection_profile_identity(argv[3]);connection_expected_revision=provider_revision(argv[4]);path="/v1/connections/select";body={{"id",connection_id},{"expected_revision",connection_expected_revision}};post=true;connection_operation=true;}
         else if(command=="connection-save"&&argc==7){connection_id=connection_profile_identity(argv[3]);connection_name=argv[4];connection_origin=argv[5];connection_expected_revision=provider_revision(argv[6]);if(connection_id=="local"||connection_name.empty()||connection_name.size()>128||connection_name.find_first_of("\r\n")!=std::string::npos||connection_name.find('\0')!=std::string::npos||connection_origin.empty()||connection_origin.size()>8192)throw std::invalid_argument("Invalid Nexus connection profile fields");connection_save=true;connection_operation=true;}
         else if(command=="connection-remove"&&argc==5){connection_id=connection_profile_identity(argv[3]);connection_expected_revision=provider_revision(argv[4]);if(connection_id=="local")throw std::invalid_argument("The Local connection profile cannot be removed");connection_remove=true;connection_operation=true;}
         else if(command=="chat" && argc>=3 && argc<=5){chat=true;if(argc>=4)path=id(argv[3]);if(argc==5)chat_model=argv[4];}
-        else if(command=="sessions" && argc==3) path="/v1/sessions";
+        else if(command=="sessions" && (argc==3 || (argc==4 && json_flag))) path="/v1/sessions";
         else if(command=="delete-session"&&argc==4){deleted_session_id=id(argv[3]);path="/v1/sessions/"+deleted_session_id;session_delete=true;}
         else if(command=="create-session" && argc==4) {path="/v1/sessions";body={{"title",argv[3]}};post=true;}
         else if(command=="rename-session" && argc==6) {path="/v1/sessions/"+id(argv[3])+"/title";body={{"title",argv[4]},{"expected_title",argv[5]}};post=true;}
@@ -1651,7 +1657,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         }
         else if(command=="session-interrupt"&&(argc==4||argc==5)){if(argc==5&&std::string_view(argv[4])!="false")throw std::invalid_argument("Session interruption currently supports only resume=false");path="/v1/sessions/"+id(argv[3])+"/interrupt?resume=false";body=Json::object();post=true;}
         else if(command=="runs" && argc==4) path="/v1/sessions/"+id(argv[3])+"/runs";
-        else if(command=="status" && argc==4) path="/v1/runs/"+id(argv[3]);
+        else if(command=="status" && (argc==4 || (argc==5 && json_flag))) path="/v1/runs/"+id(argv[3]);
         else if(command=="git-status"&&(argc==3||argc==4)){path="/v1/vcs/status";if(argc==4)path+="?folder_id="+httplib::encode_query_component(argv[3]);vcs_status=true;}
         else if(command=="git-info"&&(argc==3||argc==4)){path="/v1/vcs/info";if(argc==4)path+="?folder_id="+httplib::encode_query_component(argv[3]);vcs_info=true;}
         else if(command=="git-branches"&&(argc==3||argc==4)){path="/v1/vcs/branches";if(argc==4)path+="?folder_id="+httplib::encode_query_component(argv[3]);vcs_branches=true;}
@@ -1793,6 +1799,38 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         agentflow::ConsoleTransport client(port,selected);
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
+        if(discovery){
+            // The public envelope exposes only known typed fields. Never forward
+            // raw health responses, connection metadata or backend error bodies.
+            const auto read=[&](const char* route){
+                const auto response=client.Get(route,headers);
+                if(!response)throw std::runtime_error("Cannot connect to local xMind");
+                if(response->status==401||response->status==403)return Json(nullptr);
+                if(response->status!=200)throw std::runtime_error("Backend discovery unavailable");
+                auto data=Json::parse(response->body,nullptr,false);
+                if(!data.is_object())throw std::runtime_error("Invalid discovery response");
+                return data;
+            };
+            const auto health=read("/v1/health");
+            if(health.is_null()){std::cerr<<"Backend access denied\n";return 3;}
+            const auto info=read("/v1/info");
+            if(info.is_null()){std::cerr<<"Backend access denied\n";return 3;}
+            if(!health.contains("api_version")||health.at("api_version")!="v1"||
+               !health.contains("status")||(health.at("status")!="ok"&&health.at("status")!="degraded")||
+               !info.contains("version")||!info.at("version").is_string())
+                throw std::runtime_error("Incompatible backend discovery response");
+            Json features=Json::object();
+            for(auto key:{"session_access_modes","agent_execution","agent_planning","agent_delegation",
+                          "session_inbox_dispatch","session_model_selection","file_edit_proposals",
+                          "dev_servers","mcp_elicitation","context_controls","skill_controls"})
+                if(health.contains(key)&&health.at(key).is_boolean())features[key]=health.at(key);
+            const Json result={{"schema_version",1},{"backend_api","v1"},{"backend_version",info.at("version")},
+                {"status",health.at("status")},{"features",features},
+                {"json_commands",Json::array({"capabilities","sessions","status"})}};
+            std::cout<<result.dump()<<'\n'<<std::flush;
+            if(!std::cout)throw std::runtime_error("Cannot write capability report");
+            return 0;
+        }
         if(connection_save||connection_remove){
             const auto current=client.Get("/v1/connections",headers);
             if(!current||current->status!=200)throw std::runtime_error("Cannot inspect the backend connection profile catalog");
