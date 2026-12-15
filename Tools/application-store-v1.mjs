@@ -1,0 +1,112 @@
+// External application example. The host owns this private database and its
+// lifecycle. Never point it at the xMind runtime's database.
+import {isAbsolute} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import {followTurn} from './application-client-v1.mjs';
+
+const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
+const terminalCodes = new Map([['run.completed', 0], ['run.failed', 1], ['run.cancelled', 130]]);
+
+// db implements the synchronous DatabaseSync interface. Use autocommit so
+// reserve cannot return before the intent is durable. The last event itself
+// is the checkpoint, eliminating a second write and a crash window.
+export function applicationStore(db, {backend, caller, workspace, validate}) {
+  if (![backend, caller].every(validId) || !isAbsolute(workspace) || typeof validate !== 'function')
+    throw Error('Invalid host scope');
+  function autocommit() {
+    if (db.isTransaction !== false) throw Error('Use a dedicated autocommit connection');
+  }
+  autocommit();
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS host_requests_v1 (
+      request_id TEXT PRIMARY KEY NOT NULL, backend TEXT NOT NULL,
+      caller TEXT NOT NULL, workspace TEXT NOT NULL, envelope TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS host_events_v1 (
+      request_id TEXT NOT NULL REFERENCES host_requests_v1(request_id),
+      seq INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY(request_id, seq)
+    ) STRICT;
+  `);
+  const insert = db.prepare('INSERT INTO host_requests_v1 VALUES (?, ?, ?, ?, ?)');
+  const request = db.prepare(`SELECT envelope FROM host_requests_v1
+    WHERE request_id=? AND backend=? AND caller=? AND workspace=?`);
+  const latest = db.prepare('SELECT seq,event FROM host_events_v1 WHERE request_id=? ORDER BY seq DESC LIMIT 1');
+  const append = db.prepare('INSERT INTO host_events_v1 VALUES (?, ?, ?)');
+  const previous = db.prepare('SELECT event FROM host_events_v1 WHERE request_id=? AND seq=?');
+
+  function reserve(input) {
+    const envelope = JSON.stringify(input);
+    const saved = JSON.parse(envelope);
+    if (Buffer.byteLength(envelope) > 1046528 || !validId(saved?.request_id) ||
+        Object.keys(saved).some(key => !['request_id', 'session_id', 'workspace_revision', 'prompt'].includes(key)) ||
+        (saved.workspace_revision !== undefined &&
+          (!Number.isSafeInteger(saved.workspace_revision) || saved.workspace_revision < 1)) ||
+        (saved.session_id !== undefined && !validId(saved.session_id)) ||
+        typeof saved.prompt !== 'string' || !saved.prompt.trim())
+      throw Error('Invalid submission');
+    autocommit();
+    insert.run(saved.request_id, backend, caller, workspace, envelope);
+    return saved;
+  }
+
+  function state(id) {
+    autocommit();
+    const row = request.get(id, backend, caller, workspace);
+    if (!row) throw Error('Unknown request in this host scope');
+    const input = JSON.parse(row.envelope);
+    if (input.request_id !== id) throw Error('Invalid saved identity');
+    const last = latest.get(id);
+    if (!last) return {recover: {request_id: id, session_id: input.session_id}};
+    const event = JSON.parse(last.event);
+    if (!validate(event) || event.request_id !== id || event.seq !== last.seq ||
+        (input.session_id !== undefined && event.session_id !== input.session_id))
+      throw Error('Invalid stored event');
+    const {request_id, run_id, session_id, seq, kind} = event;
+    const checkpoint = {request_id, run_id, session_id, seq};
+    return terminalCodes.has(kind) ? {checkpoint, terminal: kind, code: terminalCodes.get(kind)} : {checkpoint};
+  }
+
+  function commit(id, event) {
+    autocommit();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const last = latest.get(id);
+      if (last && last.seq >= event.seq) {
+        const row = previous.get(id, event.seq);
+        // Replayed observations may carry a different observation timestamp.
+        if (!row || !isDeepStrictEqual({...JSON.parse(row.event), observed_ms: event.observed_ms}, event))
+          throw Error('Conflicting replay');
+      } else {
+        if (last) {
+          const old = JSON.parse(last.event);
+          if (old.run_id !== event.run_id || old.session_id !== event.session_id || terminalCodes.has(old.kind))
+            throw Error('Unexpected event after saved checkpoint');
+        }
+        append.run(id, event.seq, JSON.stringify(event));
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  function follow({program, port, token, signal, stopOnInput = true}, source) {
+    const id = (source.input ?? source.recover ?? source.checkpoint).request_id;
+    return followTurn({program, port, token, signal, stopOnInput, workspace, validate,
+      ...source, commit: event => commit(id, event)});
+  }
+
+  return {
+    reserve, state,
+    async start(connection, input) {
+      return follow(connection, {input: reserve(input)});
+    },
+    async resume(connection, id) {
+      const saved = state(id);
+      if (saved.terminal) return saved;
+      // No call path from resume to exec, even when admission is unknown.
+      return follow(connection, saved);
+    }
+  };
+}

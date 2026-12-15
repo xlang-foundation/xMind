@@ -547,6 +547,52 @@ indicates pending approval or input. Review pending operations through an author
 or the commands below and resume observation with watch. Exit 7 means admission could not be confirmed.
 Check the backend before retrying. The CLI makes one submission attempt.
 
+### Durable parent application
+
+The [host store example](../Tools/application-store-v1.mjs) uses a dedicated
+DatabaseSync connection owned by the calling application. It never opens
+xMind's database. It was tested with Node 26.12.0. Use a private local path
+outside repositories with owner-only file permissions or an equivalent ACL.
+The example stores prompts and validated event payloads in plaintext. Apply
+your application's encryption and retention policy to this data. Keep the
+connection token separate.
+
+```js
+import {DatabaseSync} from 'node:sqlite';
+import {randomUUID} from 'node:crypto';
+import {applicationStore} from './Tools/application-store-v1.mjs';
+
+// Use the schema validator from the Node application example below.
+const db = new DatabaseSync(privateHostFile);
+db.exec('PRAGMA synchronous=FULL');
+const store = applicationStore(db, {backend, caller, workspace, validate});
+const connection = {program, port, token};
+
+// Call once per new intent. Keep this ID in the host's task list.
+const request_id = randomUUID();
+const result = await store.start(connection, {request_id, session_id, prompt});
+
+// Separately, after a restart or approval, reopen the same store and call
+// only this function with the ID recorded for that task.
+const reconnect = id => store.resume(connection, id);
+```
+
+Bind backend and caller to stable trusted profile and principal IDs using
+the request ID character set. Verify the connection belongs to that profile
+before calling the store. These labels provide local scoping, not authentication.
+Use the same absolute workspace path on restart. Keep request IDs unique
+across the host database. A duplicate start fails before CLI launch.
+
+The host commits the envelope before spawning. A crash with no event leaves a
+read-only lookup by request ID. If the result has `unconfirmed: true`, show
+“Submission unconfirmed” and offer a status check via reconnect. With events,
+the last committed row supplies the cursor. Code 4 returns control for user
+input. Review the proposed action separately before resuming. A stored terminal
+event can be read offline. A storage or transport error should leave the task
+available for reconnect. Never call start to repair it.
+
+See the [forced exit and replay check](evidence/20261215-host-store.md).
+
 ### Node application example
 
 The [v1 caller](../Tools/application-client-v1.mjs) uses an absolute executable
