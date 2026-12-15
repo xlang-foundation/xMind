@@ -607,6 +607,7 @@ struct HttpServer::Impl {
             auto health=Json{{"status",executor && !executor->healthy()?"degraded":"ok"},{"api_version","v1"},{"core","C++"},{"storage","xlang3-sqlite"},{"session_access_modes",executor!=nullptr},{"session_rename",true},{"session_fork",true},{"active_session_map",true},{"session_inbox_dispatch",executor!=nullptr},{ "skill_controls",executor&&executor->supports_session_skills()},{"agent_selection",executor&&executor->supports_agent_selection()},{"session_model_selection",executor&&executor->supports_session_models()},{"file_edit_proposals",executor&&executor->supports_file_edit_proposals()},{"backend_owner_control",owner_control!=nullptr},{"agent_execution",owner_admission_open() && executor && executor->available()},{"model",models.empty()?"":models.front()},{"provider_profile_admission",executor&&executor->supports_profile_admission()},{"graph_provider_profile_admission",graphs&&graphs->supports_graph_profile_admission()},{"graph_tree_human_input",graphs&&graphs->supports_graph_tree_human_input()},{"owned_child_observation",true},{"agent_delegation",executor&&executor->supports_delegation()},{"agent_planning",executor&&executor->supports_dynamic_planning()},{"context_controls",executor&&executor->supports_context()},{"mcp_elicitation",true}};
             health["watch_jsonl"]=true;
             health["exec_jsonl"]=health.at("agent_execution");
+            health["application_decisions"]=executor&&executor->execution_workspace().configured;
             if(provider_profiles&&!health.at("provider_profile_admission").get<bool>())health["provider_profile_setup"]=true;
 #if defined(_WIN32)
             health["local_connection_admission"]=1;
@@ -1477,6 +1478,55 @@ struct HttpServer::Impl {
             reply(response,result);
         }));
         server.Get(R"(/v1/runs/([A-Za-z0-9_-]+)/events)",guarded([this](const Request& request,Response& response) {reply(response,encode_all(persistence.events(identifier(request.matches[1]),cursor(request)).get()));}));
+        // A review is specific to the current backend authority. Only the
+        // authenticated local owner can retrieve the private proposal.
+        auto application_review=[this](const Request& request){
+            if(!executor)throw RunUnavailable("Workspace unavailable");
+            if(request.target.find('?')!=std::string::npos||!request.params.empty())
+                throw std::invalid_argument("Unexpected review parameters");
+            const auto run=identifier(request.matches[1]),op=identifier(request.matches[2]);
+            const auto pending=persistence.operation(op).get();
+            if(pending.spec.run_id!=run)throw NotFound("Operation belongs to another run");
+            const auto owner=persistence.run(run).get();
+            if(pending.state!=OperationState::awaiting_approval||
+               (owner.state!=RunState::running&&owner.state!=RunState::paused)||
+               pending.expires_unix_ms<=std::chrono::duration_cast<std::chrono::milliseconds>(
+                  std::chrono::system_clock::now().time_since_epoch()).count())
+                throw Conflict("Operation no longer pending");
+            const auto actual=executor->execution_workspace();
+            const auto membership=executor->workspace_membership_snapshot();
+            if(!actual.configured||actual.authority_id.empty()||actual.workspace_id!=pending.spec.workspace||
+               membership.workspace_id!=actual.workspace_id||membership.revision<1)
+                throw Conflict("Workspace mismatch");
+            const auto args=Json::parse(pending.spec.arguments_json);
+            if(args.is_object()&&args.contains("workspace_revision")&&args.at("workspace_revision")!=membership.revision)
+                throw Conflict("Workspace changed");
+            Json review={{"schema_version",1},{"run_id",run},{"operation_id",op},{"session_id",owner.session_id},
+                {"workspace_id",actual.workspace_id},{"workspace_revision",membership.revision},
+                {"tool",pending.spec.tool},{"arguments_json",pending.spec.arguments_json},
+                {"resources",pending.spec.resources},{"expires_unix_ms",pending.expires_unix_ms}};
+            review["review_id"]=context_digest(Json::array({"xmind.review.v1",actual.authority_id,review}).dump());
+            return review;
+        };
+        server.Get(R"(/v1/application-runs/([A-Za-z0-9_-]+)/operations/([A-Za-z0-9_-]+))",
+            guarded([application_review](const Request& request,Response& response){
+                reply(response,application_review(request));
+            }));
+        server.Post(R"(/v1/application-runs/([A-Za-z0-9_-]+)/operations/([A-Za-z0-9_-]+)/decision)",
+            guarded([this,application_review](const Request& request,Response& response){
+                const auto value=body(request,{"decision","review_id"});
+                const auto decision=string_field(value,"decision",8);
+                if(decision!="allow"&&decision!="deny")throw std::invalid_argument("Invalid decision");
+                const auto review=application_review(request);
+                if(review.at("review_id")!=string_field(value,"review_id",64))throw Conflict("Review changed");
+                // The journal checks pending state, owner liveness and expiry
+                // transactionally before recording a one-time decision.
+                const auto result=persistence.decide_operation(identifier(request.matches[2]),
+                    decision=="allow"?OperationDecision::allow:OperationDecision::deny,"local-owner").get();
+                if(result.state==OperationState::expired)throw Conflict("Approval expired");
+                reply(response,{{"schema_version",1},{"run_id",result.spec.run_id},{"operation_id",result.id},
+                    {"review_id",review.at("review_id")},{"decision",decision},{"state",to_string(result.state)}});
+            }));
         server.Post("/v1/application-runs",guarded([this](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos||!request.params.empty())
                 throw std::invalid_argument("Application submission does not accept query parameters");

@@ -59,7 +59,10 @@ try{
   for(const bad of ['-1','1.2','9007199254740992',''])invoke(['watch','selected','--after',bad,'--jsonl'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl'],1);
   invoke(['watch','no-such-run','--after','0','--jsonl'],3,randomBytes(32).toString('hex'));
-  assert.deepEqual(caps.json_commands,['capabilities','sessions','status','cancel']);
+  assert.deepEqual(caps.json_commands,['capabilities','sessions','status','cancel',...(assets?['review','decide']:[])]);
+  invoke(['review','missing','op','--json'],assets?1:5);
+  invoke(['review','missing','op','--json'],3,randomBytes(32).toString('hex'));
+  invoke(['decide','missing','op','--stdin','--json'],2);
   assert.deepEqual(invoke(['sessions','--json']),[]);
   invoke(['capabilities'],2);
   invoke(['capabilities','--json'],3,randomBytes(32).toString('hex'));
@@ -268,4 +271,59 @@ if(process.platform!=='win32'){
   await submit('accepted',0);
  }finally{await new Promise(resolve=>backend.close(resolve));}
  console.log('Application exec input, scope, single dispatch, approval and receipt identity passed');
+}
+
+// Decisions carry a server-issued digest. A failed acknowledgement never
+// causes the CLI to submit again or to report that the effect succeeded.
+{
+ const review_id='b'.repeat(64),run_id='selected',operation_id='op';
+ const proposal={schema_version:1,run_id,operation_id,review_id,session_id:'session',workspace_id:'root',
+   workspace_revision:3,expires_unix_ms:Date.now()+60000,resources:[],tool:'create_file',arguments_json:'{"path":"年 度.ts"}'};
+ let scenario,calls;
+ const peer=createServer(async(req,res)=>{
+   calls++;
+   assert.equal(req.headers.authorization,'Bearer '+token);
+   const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
+   const path='/v1/application-runs/selected/operations/op';
+   if(req.method==='GET'){
+     assert.equal(req.url,path);
+     return send(scenario==='review'?proposal:{...proposal,run_id:'other',arguments_json:token});
+   }
+   assert.equal(req.method,'POST');assert.equal(req.url,path+'/decision');
+   let raw='';for await(const chunk of req)raw+=chunk;
+   const decision=scenario==='deny'?'deny':'allow';
+   assert.deepEqual(JSON.parse(raw),{review_id,decision});
+   if(scenario==='lost')return res.destroy();
+   if(scenario==='stale')return send({detail:token},409);
+   if(scenario==='denied')return send({detail:token},403);
+   const receipt={schema_version:1,run_id,operation_id,review_id,decision,state:decision==='allow'?'ready':'denied'};
+   if(scenario==='wrong')receipt.review_id='a'.repeat(64);
+   if(scenario==='foreign')receipt.operation_id='other';
+   if(scenario==='extra')receipt.secret=token;
+   send(receipt);
+ });
+ await new Promise(resolve=>peer.listen(0,'127.0.0.1',resolve));
+ async function check(name,expected,input){
+   scenario=name;calls=0;
+   const review=name.startsWith('review');
+   const args=review?['review',run_id,operation_id,'--json']:['decide',run_id,operation_id,'--stdin','--json'];
+   const child=spawn(program,['--port',String(peer.address().port),...args],{env,stdio:['pipe','pipe','pipe']});
+   const done=once(child,'close');let out='',err='';
+   child.stdout.on('data',chunk=>out+=chunk);child.stderr.on('data',chunk=>err+=chunk);
+   child.stdin.end(input??JSON.stringify({review_id,decision:name==='deny'?'deny':'allow'}));
+   const [code]=await done;
+   assert.equal(code,expected,name+' '+err);assert.equal(calls,expected===2?0:1);
+   assert.ok(!(out+err).includes(token));
+   if(expected)assert.equal(out,'');
+   else if(review)assert.deepEqual(JSON.parse(out),proposal);
+   else assert.equal(JSON.parse(out).decision,name);
+ }
+ try{
+   for(const bad of ['{}','null','{"decision":"allow","decision":"deny","review_id":"'+review_id+'"}',
+      JSON.stringify({decision:'allow',actor:token,review_id}),JSON.stringify({decision:'always',review_id}),
+      JSON.stringify({decision:'allow',review_id:'x'}),' '.repeat(4097)])await check('invalid',2,bad);
+   for(const [name,code] of Object.entries({review:0,reviewForeign:5,allow:0,deny:0,wrong:7,foreign:7,extra:7,lost:7,denied:3,stale:1}))
+     await check(name,code);
+ }finally{peer.close();}
+ console.log('Application review, decision identity, denial and lost acknowledgement passed');
 }

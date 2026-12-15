@@ -288,6 +288,8 @@
             "tool.failed",
             "operation.awaiting_approval",
             "operation.approved",
+            "operation.ready",
+            "operation.expired",
             "operation.denied",
             "operation.executing",
             "operation.succeeded",

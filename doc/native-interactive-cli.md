@@ -508,7 +508,7 @@ An invalid discovery invocation exits 2 and an access rejection exits 3.
 The existing sessions and status commands retain their original response shapes.
 Treat any nonzero exit as a failed observation and keep stderr separate.
 Check the command lists before invoking additional protocols. The discovery schema
-version alone does not imply support for the proposed exec protocol.
+version alone does not imply support for the exec protocol.
 
 ### Submit a turn from an application
 
@@ -542,9 +542,41 @@ last processed sequence. Never switch IDs to recover a lost receipt.
 
 Use the watch stream and exit codes below. A submission conflict exits 1,
 invalid input exits 2 and a stale local workspace check exits 3. Exit 4
-indicates pending approval or input. Inspect the operation in the UI and
-resume observation with watch. Exit 7 means admission could not be confirmed.
+indicates pending approval or input. Review pending operations through an authorized UI
+or the commands below and resume observation with watch. Exit 7 means admission could not be confirmed.
 Check the backend before retrying. The CLI makes one submission attempt.
+
+### Review and decide a pending operation
+
+Check for both `review` and `decide` in `json_commands`. Take the run ID and
+operation ID from the awaiting approval record. Use the same authenticated
+backend for both commands.
+
+```sh
+xmind --port "$PORT" review "$RUN_ID" "$OP_ID" --json
+xmind --port "$PORT" decide "$RUN_ID" "$OP_ID" --stdin --json
+```
+
+Review returns one private JSON object. Match the session, workspace ID and
+membership revision to the intended project. Show the user the exact tool,
+arguments_json, resources and expiry. Treat arguments as untrusted data.
+Keep proposals out of telemetry and public streams. Cancel review if a
+target cannot be shown safely or the workspace has changed.
+
+After an explicit choice, write a single JSON object of at most 4,096 bytes
+to decide and close stdin. Use exactly two fields, `review_id` copied from
+the displayed review and `decision` set to `allow` or `deny`. The server binds
+the digest to that backend authority, session, run, operation, workspace,
+revision, tool, arguments, resources and expiry. Obtain a fresh review after
+restart. The authenticated local owner supplies the authority. Clients cannot
+supply an actor or grant future permissions through this command.
+
+Exit 0 returns the matching receipt. State `ready` authorizes one attempt.
+Watch for actual execution and its outcome. State `denied` rejects it.
+Exit 1 means missing, expired, changed or already decided. Exit 2 indicates
+invalid input, 3 access denied and 5 an unavailable review. Exit 7 means the
+decision could not be confirmed. Inspect the operation and resume watch from
+the saved cursor. Never automatically retry an uncertain decision.
 
 ### Follow a run from an application
 

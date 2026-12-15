@@ -1,5 +1,9 @@
 # xMind validation status
 
+## CLI operation decisions on macOS — 2026-12-15
+
+[Review and decision checks](evidence/20261215-cli-decision.md) exercised denial, approval, replay rejection and verified service shutdown under Default permissions. Edge restored both outcomes. File edit approval through this interface and native Windows and Linux runs remain open.
+
 ## Application submission on macOS — 2026-12-15
 
 [CLI submission and Edge follow-up](evidence/20261215-cli-exec.md) cover a real CantorServe turn, replay before and after restart, conflicting input and stale workspace rejection. Edge continued the same conversation. The five focused contracts passed. CLI decisions and other platforms remain open.

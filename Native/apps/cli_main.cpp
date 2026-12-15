@@ -679,12 +679,12 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
 }
 // Read one envelope to EOF before opening a managed backend or sending any
 // requests. Keep diagnostics independent of prompt text and parser excerpts.
-nlohmann::json application_input(){
+nlohmann::json flat_input(std::size_t limit,const std::set<std::string>& allowed){
     using Json=nlohmann::json;
     std::string bytes;
     char next;
     while(std::cin.get(next)){
-        if(bytes.size()>=1024*1024-2048)throw std::invalid_argument("Input too large");
+        if(bytes.size()>=limit)throw std::invalid_argument("Input too large");
         bytes.push_back(next);
     }
     if(!std::cin.eof())throw std::invalid_argument("Input read failed");
@@ -693,13 +693,59 @@ nlohmann::json application_input(){
         if(depth>1||event==Json::parse_event_t::array_start)throw std::invalid_argument("Unexpected nested input");
         if(event==Json::parse_event_t::key){
             const auto key=field.get<std::string>();
-            if((key!="request_id"&&key!="session_id"&&key!="prompt"&&key!="workspace_revision")||
+            if(!allowed.contains(key)||
                !fields.insert(key).second)throw std::invalid_argument("Unknown or repeated input field");
         }
         return true;
     });
+    if(!value.is_object())throw std::invalid_argument("Expected an object");
+    return value;
+}
+
+bool review_identity(const nlohmann::json& id){
+    if(!id.is_string())return false;
+    const auto& text=id.get_ref<const std::string&>();
+    return text.size()==64&&text.find_first_not_of("0123456789abcdef")==std::string::npos;
+}
+
+int application_decision(agentflow::ConsoleTransport& client,const httplib::Headers& headers,
+                         const std::string& run,const std::string& op,const nlohmann::json& input){
+    using Json=nlohmann::json;
+    const bool decide=!input.is_null();
+    auto fail=[](int code,const char* reason){std::cerr<<reason<<'\n';return code;};
+    auto uncertain=[&](){return decide?fail(7,"decision_unconfirmed_check_operation"):fail(5,"review_unavailable");};
+    try{
+        const auto path="/v1/application-runs/"+run+"/operations/"+op;
+        const auto response=decide?client.Post(path+"/decision",headers,input.dump(),"application/json"):client.Get(path,headers);
+        if(!response)return uncertain();
+        if(response->status==401||response->status==403)return fail(3,"access_denied");
+        if(response->status==404||response->status==409)return fail(1,"operation_unavailable_or_stale");
+        if(response->status!=200)return uncertain();
+        const auto value=Json::parse(response->body);
+        if(value.at("schema_version")!=1||value.at("run_id")!=run||value.at("operation_id")!=op||
+           !review_identity(value.at("review_id")))return uncertain();
+        if(decide){
+            if(value.size()!=6||value.at("decision")!=input.at("decision")||value.at("review_id")!=input.at("review_id")||
+               value.at("state")!=(input.at("decision")=="allow"?"ready":"denied"))return uncertain();
+        }else{
+            if(value.size()!=11||!agentflow::watch_protocol::identity(value.at("session_id").get<std::string>())||
+               !value.at("workspace_id").is_string()||value.at("workspace_id")==""||
+               (!client.workspace_id().empty()&&value.at("workspace_id")!=client.workspace_id())||
+               !value.at("workspace_revision").is_number_integer()||value.at("workspace_revision")<1||
+               !value.at("expires_unix_ms").is_number_integer()||value.at("expires_unix_ms")<1||
+               !value.at("tool").is_string()||value.at("tool")==""||!value.at("resources").is_array()||
+               !Json::accept(value.at("arguments_json").get<std::string>()))return uncertain();
+        }
+        std::cout<<value.dump()<<'\n'<<std::flush;
+        return std::cout?0:uncertain();
+    }catch(const agentflow::ConsoleScopeDenied&){return fail(3,"access_denied");}
+    catch(const std::exception&){return uncertain();}
+}
+
+nlohmann::json application_input(){
+    auto value=flat_input(1024*1024-2048,{"request_id","session_id","prompt","workspace_revision"});
     namespace protocol=agentflow::watch_protocol;
-    if(!value.is_object()||!protocol::identity(value.at("request_id").get<std::string>())||
+    if(!protocol::identity(value.at("request_id").get<std::string>())||
        (value.contains("session_id")&&!protocol::identity(value.at("session_id").get<std::string>())))
         throw std::invalid_argument("Invalid request identity");
     const auto& prompt=value.at("prompt").get_ref<const std::string&>();
@@ -1806,7 +1852,22 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         if(command=="cancel" && json_flag && (argc!=5 || std::string_view(argv[3]).starts_with("-"))){
             std::cerr<<"Usage: cancel RUN --json\n";return 2;
         }
-        if(application)path="/v1/application-runs";
+        const bool review=command=="review",decision=command=="decide"&&(argc!=5||json_flag);
+        if(review||decision){
+            if(argc!=(review?6:7)||!json_flag||(decision&&std::string_view(argv[5])!="--stdin")||
+               !agentflow::watch_protocol::identity(argv[3])||!agentflow::watch_protocol::identity(argv[4])||
+               argv[3][0]=='-'||argv[4][0]=='-'){
+                std::cerr<<"Expected review RUN OP --json or decide RUN OP --stdin --json\n";return 2;
+            }
+            if(decision){
+                try{
+                    body=flat_input(4096,{"decision","review_id"});
+                    if(!review_identity(body.at("review_id"))||(body.at("decision")!="allow"&&body.at("decision")!="deny"))
+                        throw std::invalid_argument("Invalid decision");
+                }catch(const std::exception&){std::cerr<<"Invalid decision input\n";return 2;}
+            }
+        }
+        else if(application)path="/v1/application-runs";
         else if(discovery){
             if(argc!=4 || !json_flag){std::cerr<<"Usage: capabilities --json\n";return 2;}
             path="/v1/health";
@@ -1987,6 +2048,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         agentflow::ConsoleTransport client(port,selected);
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
+        if(review||decision)return application_decision(client,headers,argv[3],argv[4],body);
         if(application)return application_exec(client,headers,std::move(body));
         if(stream_json)return watch_jsonl(client,headers,path,watch_cursor);
         if(command=="cancel" && json_flag){
@@ -2065,10 +2127,12 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 streams.push_back("watch");
                 if(health.value("exec_jsonl",false))streams.push_back("exec");
             }
+            Json commands=Json::array({"capabilities","sessions","status","cancel"});
+            if(health.value("application_decisions",false)){commands.push_back("review");commands.push_back("decide");}
             const Json result={{"schema_version",1},{"backend_api","v1"},{"backend_version",info.at("version")},
                 {"status",health.at("status")},{"features",features},
                 {"jsonl_commands",streams},
-                {"json_commands",Json::array({"capabilities","sessions","status","cancel"})}};
+                {"json_commands",commands}};
             std::cout<<result.dump()<<'\n'<<std::flush;
             if(!std::cout)throw std::runtime_error("Cannot write capability report");
             return 0;

@@ -24,7 +24,7 @@ inline Json project(std::string kind,const Json& data){
         "run.queued","run.running","run.paused","run.completed","run.cancelled","run.failed",
         "budget.model_call.started","budget.model_call.finished","model.text","model.refusal","model.usage",
         "conversation.assistant","tool.started","tool.completed","tool.failed",
-        "operation.awaiting_approval","operation.approved","operation.denied","operation.executing",
+        "operation.awaiting_approval","operation.approved","operation.ready","operation.expired","operation.denied","operation.executing",
         "operation.succeeded","operation.failed","operation.cancelled","operation.uncertain"
     };
     Json payload=Json::object();
