@@ -9,15 +9,20 @@ function eventRequiresSnapshot(event){return !streamOnlyEventKinds.has(event.kin
 // Keep its epoch so a later explicit inspection cannot be replaced by a claim.
 class QueuedRunSelection {
   constructor(){this.observed=new Map();}
-  remember(item,session,epoch){
-    if(this.observed.has(item.id))return;
-    this.observed.set(item.id,{session,epoch});
+  remember(item,session,epoch,follow=true){
+    const prior=this.observed.get(item.id);
+    if(prior){
+      // An inbox read can overtake our POST response. Only an acknowledged
+      // local submission in the same view may upgrade a passive observation.
+      if(follow&&prior.session===session&&prior.epoch===epoch)prior.follow=true;
+      return;
+    }
+    this.observed.set(item.id,{session,epoch,follow});
     while(this.observed.size>128)this.observed.delete(this.observed.keys().next().value);
   }
   observe(items,session,epoch,selected,runs=[]){
     // Seeing another client's queued prompt while inspecting an earlier
-    // turn is not a request to switch to it. Local sends already called
-    // remember(), and the selection epoch still guards later navigation.
+    // turn should leave the inspector alone, even across repeated reads.
     const inspecting=selected!==undefined&&runs.some(run=>run.id!==selected&&
       ['queued','running','paused'].includes(run.state))&&
       !runs.some(run=>run.id===selected&&['queued','running','paused'].includes(run.state));
@@ -25,13 +30,13 @@ class QueuedRunSelection {
       const prior=this.observed.get(item.id);
       // Initial session restoration can invalidate metadata before choosing any
       // run. There is no inspected root to retain in that case.
-      if(selected===undefined&&prior?.session===session)prior.epoch=epoch;
-      else this.remember(item,session,inspecting?null:epoch);
+      if(selected===undefined&&prior?.session===session){prior.epoch=epoch;prior.follow=true;}
+      else if(!prior)this.remember(item,session,epoch,!inspecting);
     }
   }
   next(items,runs,selected,session,epoch){
     if(runs.some(run=>run.id===selected&&['queued','running','paused'].includes(run.state)))return;
-    return items.find(item=>{const intent=this.observed.get(item.id);return item.state==='claimed'&&typeof item.run_id==='string'&&item.run_id&&item.run_id!==selected&&intent?.session===session&&intent.epoch===epoch;});
+    return items.find(item=>{const intent=this.observed.get(item.id);return item.state==='claimed'&&typeof item.run_id==='string'&&item.run_id&&item.run_id!==selected&&intent?.follow&&intent.session===session&&intent.epoch===epoch;});
   }
   advance(id,session,from,to){
     this.observed.delete(id);

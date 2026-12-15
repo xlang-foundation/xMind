@@ -953,3 +953,36 @@ test('a CLI queue claim keeps the older inspected browser run selected',async()=
   assert.ok(!posted.some(m=>m.type==='queued-started'));
  }finally{view.dispose();}
 });
+
+for(const navigate of [false,true])test('queue receipt behind browser refresh '+(navigate?'respects later inspection':'follows only the local claim'),async()=>{
+ const old={id:'old',session_id:'saved',state:'completed',parent_id:'',graph_root:false};
+ const active={...old,id:'active',state:'running'},next={...active,id:'local-run'};
+ const external={id:'external',session_id:'saved',content:'Other client',state:'queued'};
+ let local,release,posts=0,accepted=0;
+ const posted=[],streams=[],client={baseUrl:'http://127.0.0.1:60405',sessions:async()=>[{id:'saved'}],
+  enqueueSessionInput:(session_id,content,id)=>new Promise(resolve=>{
+   posts++;local={id,session_id,content,state:'queued'};release=()=>resolve({...local});
+  }),
+  sessionInbox:async()=>({items:[{...external},{...local}]}),
+  status:async id=>{assert.equal(id,next.id);return next;},
+  runs:async()=>[old,{...active,state:'completed'},next],history:async()=>[],events:async()=>[],operations:async()=>[],
+  eventStream:(id,options)=>new Promise(resolve=>streams.push({id,options,resolve}))};
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.runId=old.id;view.runs=[old,active];
+ view.health={active_session_map:true,session_inbox_dispatch:true};
+ try{
+  const pending=view.queuePrompt('Local question',view.generation,[],undefined,ok=>{if(ok)accepted++;});
+  await view.refreshSessions();
+  assert.deepEqual(view.inbox.map(i=>i.content),['Other client','Local question']);
+  assert.equal(accepted,0);
+  if(navigate)view.stop();
+  release();await pending;
+  Object.assign(external,{state:'claimed',run_id:'other-run'});
+  Object.assign(local,{state:'claimed',run_id:next.id});
+  view.runs=await client.runs();await view.refreshInbox();
+  await new Promise(resolve=>setTimeout(resolve,350));
+  assert.equal(posts,1);assert.equal(accepted,1);
+  assert.equal(view.runId,navigate?old.id:next.id);
+  assert.deepEqual(posted.filter(m=>m.type==='queued-started').map(m=>m.run.id),navigate?[]:[next.id]);
+ }finally{view.dispose();for(const stream of streams)stream.resolve({reason:'aborted',cursor:0});}
+});

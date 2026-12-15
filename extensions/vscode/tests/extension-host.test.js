@@ -48,7 +48,7 @@ function harness(options={}) {
     if(inboxRoute){
       const session=inboxRoute[1],id=inboxRoute[2];
       if(requestOptions.method==='GET'){if(options.inboxReadError)throw options.inboxReadError;return {ok:true,json:async()=>({items:inboxItems.filter(item=>item.session_id===session)})};}
-      if(requestOptions.method==='POST'){const body=JSON.parse(requestOptions.body),item={id:body.id||'inbox-fixture',session_id:session,content:body.content,state:'queued',created_ms:Date.now(),workspace_id:body.expected_workspace_id,workspace_revision:body.expected_workspace_revision??1,...(body.files?{files:body.files}:{})};inboxItems.push(item);if(options.dropQueueResponse)throw new TypeError("Dropped after saving");return {ok:true,status:202,json:async()=>item};}
+      if(requestOptions.method==='POST'){const body=JSON.parse(requestOptions.body),item={id:body.id||'inbox-fixture',session_id:session,content:body.content,state:'queued',created_ms:Date.now(),workspace_id:body.expected_workspace_id,workspace_revision:body.expected_workspace_revision??1,...(body.files?{files:body.files}:{})};inboxItems.push(item);if(options.queueReply)await options.queueReply;if(options.dropQueueResponse)throw new TypeError("Dropped after saving");return {ok:true,status:202,json:async()=>item};}
       if(requestOptions.method==='DELETE'){const index=inboxItems.findIndex(item=>item.id===id&&item.session_id===session&&item.state==='queued');if(index>=0)inboxItems.splice(index,1);return {ok:true,status:204,json:async()=>({})};}
     }
     const commandRoute=target.pathname.match(/^\/v1\/sessions\/([A-Za-z0-9_-]+)\/commands$/);
@@ -1458,4 +1458,33 @@ test('an external queue claim does not replace the earlier run inspected in VS C
   assert.ok(!view.posted.some(m=>m.type==='queued-started'));
   assert.ok(!h.requests.includes('/v1/runs'));
  }finally{view.close();}
+});
+
+test('queue receipt behind editor refresh follows the local submission once',async()=>{
+ const old={id:'old',session_id:'saved',state:'completed',parent_id:'',graph_root:false};
+ const active={...old,id:'active',state:'running'},next={...active,id:'local-run'};
+ let release;
+ const options={health:{agent_execution:true,active_session_map:true,session_inbox_dispatch:true},runs:[old],
+  inboxItems:[],queueReply:new Promise(resolve=>{release=resolve;})};
+ const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+  const tick=()=>h.scheduledTasks.findLast(task=>task.delay===5000).callback();
+  options.runs=[old,active];options.activeSessions={saved:{type:'running'}};await tick();
+  view.receive({type:'send',prompt:'Read intervals.hpp',ticket:'delayed'});
+  await until(()=>options.inboxItems.length===1);
+  await tick();
+  const receipts=()=>view.posted.filter(m=>m.type==='submission-result'&&m.ticket==='delayed');
+  assert.equal(receipts().length,0);
+  assert.equal(view.posted.findLast(m=>m.type==='inbox').items[0].content,'Read intervals.hpp');
+  release();await until(()=>view.posted.some(m=>m.type==='queued-input'));
+  const observe=h.scheduledTasks.findLast(task=>task.delay===250);
+  options.runs=[old,{...active,state:'completed'},next];
+  Object.assign(options.inboxItems[0],{state:'claimed',run_id:next.id});
+  await observe.callback();
+  assert.equal(receipts().length,1);assert.equal(receipts()[0].accepted,true);
+  assert.equal(view.posted.findLast(m=>m.type==='runs').selected,next.id);
+  assert.equal(view.posted.filter(m=>m.type==='queued-started').length,1);
+  assert.ok(!h.requests.includes('/v1/runs'));
+ }finally{release();view.close();}
 });
