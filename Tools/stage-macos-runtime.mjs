@@ -1,0 +1,141 @@
+// Offline development package. Do not distribute without release qualification.
+import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {mkdirSync,lstatSync,readFileSync,writeFileSync,readdirSync,realpathSync} from 'node:fs';
+import {dirname,join,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {buildBrowserAssets} from '../views/browser/build.mjs';
+
+const root=fileURLToPath(new URL('../',import.meta.url));
+const sha=data=>createHash('sha256').update(data).digest('hex');
+function requireThat(ok,message){if(!ok)throw Error(message);}
+function regular(path){
+ const stat=lstatSync(path);
+ requireThat(stat.isFile()&&stat.size<128*1024*1024&&realpathSync(path)===path,'Expected a regular package file at '+path);
+ return readFileSync(path);
+}
+function inventory(path){
+ const files={};
+ function walk(dir){
+  for(const name of readdirSync(join(path,dir)).sort()){
+   const file=join(dir,name),full=join(path,file);
+   if(file==='manifest.json')continue;
+   if(lstatSync(full).isDirectory())walk(file);
+   else files[file]=sha(regular(full));
+  }
+ }
+ walk('');
+ return files;
+}
+function checkMachO(program){
+ const rpaths=execFileSync('/usr/bin/otool',['-l',program],{encoding:'utf8'});
+ return [...rpaths.matchAll(/cmd LC_RPATH\s+cmdsize \d+\s+path (.+) \(offset \d+\)/g)].map(m=>m[1]);
+}
+function verify(path){
+ const manifest=JSON.parse(regular(join(path,'manifest.json')));
+ requireThat(manifest.schema===1&&manifest.platform==='darwin'&&manifest.arch===process.arch,'Unexpected runtime platform');
+ const files=inventory(path);
+ requireThat(JSON.stringify(files)===JSON.stringify(manifest.files),'Package inventory changed');
+ for(const required of ['bin/xmind','lib/libxlang3_runtime.dylib','modules/xlang_sqlite3.x3pkg.dylib','web/xmind_web.py','assets/index.html','stdlib/asyncio/__init__.py','packages/fastapi/__init__.py'])
+  requireThat(files[required],'Missing '+required);
+ const exe=join(path,'bin/xmind');
+ requireThat((lstatSync(exe).mode&0o100)!==0,'Runtime is not executable');
+ requireThat(JSON.stringify(checkMachO(exe))===JSON.stringify(['@executable_path/../lib']),'Incorrect runtime lookup path');
+ execFileSync('/usr/bin/codesign',['--verify','--strict',exe]);
+ for(const name of Object.keys(files).filter(n=>n==='bin/xmind'||n.endsWith('.dylib'))){
+  const file=join(path,name);
+  if(name.endsWith('.dylib'))for(const rpath of checkMachO(file))
+   requireThat(['@loader_path/.','@loader_path/lib','@loader_path/../lib'].includes(rpath),'External lookup path in '+name);
+  const deps=execFileSync('/usr/bin/otool',['-arch',process.arch,'-L',file],{encoding:'utf8'});
+  for(const line of deps.trimEnd().split('\n').slice(1)){
+   const dep=line.trim().split(' (compatibility version')[0];
+   if(/^\/(usr\/lib|System\/Library)\//.test(dep))continue;
+   const relative=dep.match(/^@rpath\/([^/]+\.dylib)$/)?.[1];
+   requireThat(relative&&(files['lib/'+relative]||name==='modules/'+relative),'External dependency in '+name+': '+dep);
+  }
+ }
+ console.log('Verified',Object.keys(files).length,'files, manifest SHA-256',sha(regular(join(path,'manifest.json'))));
+}
+async function stage(program,sdk,out,sslLicense){
+ const sources=new Map(),output=new Map();
+ const add=(src,dest)=>{
+  requireThat(!output.has(dest),'Duplicate destination '+dest);
+  const bytes=regular(src);
+  sources.set(src,sha(bytes));output.set(dest,bytes);
+ };
+ function collect(folder,prefix,accept){
+  function visit(dir){
+   for(const item of readdirSync(join(folder,dir),{withFileTypes:true})){
+    if(item.name.startsWith('.')||item.name==='__pycache__')continue;
+    const name=join(dir,item.name);
+    if(!accept(name,item.isDirectory()))continue;
+    if(item.isDirectory())visit(name);
+    else add(join(folder,name),join(prefix,name));
+   }
+  }
+  visit('');
+ }
+ const originalRpaths=checkMachO(program);
+ requireThat(originalRpaths.length===1&&realpathSync(originalRpaths[0])===sdk,'Build must use the selected xlang3 SDK');
+ add(program,'bin/xmind');
+ add(join(sdk,'libxlang3_runtime.dylib'),'lib/libxlang3_runtime.dylib');
+ for(const name of ['libcrypto.3.dylib','libssl.3.dylib'])add(join(sdk,'lib',name),'lib/'+name);
+ for(const name of ['xlang_sqlite3','xlang__hashlib','xlang__ssl','xlang__blake2','_zstd','xlang_yaml','pydantic_core._pydantic_core']){
+  const file='modules/'+name+'.x3pkg.dylib';add(join(sdk,file),file);
+ }
+ const stdlib=join(sdk,'lib/python3.14');
+ collect(stdlib,'stdlib',(n,dir)=>dir?!/^(?:test|site-packages|lib-dynload|idlelib|tkinter|ensurepip|config-.*)$/.test(n):n.endsWith('.py')&&!n.startsWith('_sysconfigdata'));
+ // Embedded imports consult sysconfig. Build-machine compiler paths are unusable here.
+ const config='_sysconfigdata__darwin_darwin.py',target='stdlib/'+config;
+ add(join(stdlib,config),target);
+ const cleaned=output.get(target).toString().replace(/\/Users\/[^/\s]+\/cantorai-ci\/out\//g,'/nonexistent/xmind-build/');
+ requireThat(!/\/(Users|private|Volumes)\//.test(cleaned),'Unexpected local path in sysconfig');
+ output.set(target,Buffer.from('# Modified for xMind to omit absolute CI build paths.\n'+cleaned));
+ const web=join(sdk,'lib/worldsense-site-packages');
+ for(const name of ['fastapi','starlette','uvicorn','click','h11','anyio','idna','pydantic','pydantic_core','annotated_types','annotated_doc','typing_extensions','typing_inspection']){
+  const dir=name==='pydantic_core'?join(sdk,'modules'):web;
+  if(name==='typing_extensions')add(join(web,name+'.py'),'packages/'+name+'.py');
+  else collect(join(dir,name),'packages/'+name,(n,folder)=>folder||n.endsWith('.py'));
+  const infos=readdirSync(dir).filter(n=>n.startsWith(name+'-')&&n.endsWith('.dist-info'));
+  requireThat(infos.length===1,'Expected one distribution for '+name);
+  add(join(dir,infos[0],'METADATA'),'packages/'+infos[0]+'/METADATA');
+  const licenseInfo=name==='pydantic_core'?'pydantic_core-2.50.1.dist-info':infos[0];
+  collect(join(web,licenseInfo),'licenses/'+name,(n,folder)=>folder?n==='licenses':/^(licenses\/|LICENSE|NOTICE|COPYING)/i.test(n));
+  requireThat([...output.keys()].some(k=>k.startsWith('licenses/'+name+'/')),'Missing license for '+name);
+ }
+ for(const name of ['xmind_web.py','xmind_web_routes.json'])add(join(root,'views/browser',name),'web/'+name);
+ add(join(root,'LICENSE'),'licenses/xMind.txt');
+ add(join(root,'../xlang3/LICENSE'),'licenses/xlang3.txt');
+ add(join(root,'../xlang3/third_party/zstd-1.5.7/LICENSE'),'licenses/zstd.txt');
+ add(join(stdlib,'LICENSE.txt'),'licenses/stdlib.txt');
+ add(sslLicense,'licenses/OpenSSL.txt');
+ for(const name of ['abseil-cpp','re2','cpp-httplib','yaml-cpp','jsoncons','nlohmann']){
+  add(join(root,'Native/third_party',name,name==='nlohmann'?'LICENSE.MIT':'LICENSE'),'licenses/'+name+'.txt');
+ }
+ const differences=[];
+ for(const match of readFileSync(join(root,'views/browser/requirements-web.txt'),'utf8').matchAll(/^([\w-]+)==(\S+)/gm)){
+  const name=match[1].replaceAll('-','_'),expected=match[2];
+  const metadata=[...output.keys()].find(n=>n.startsWith('packages/'+name+'-')&&n.endsWith('/METADATA'));
+  const actual=output.get(metadata).toString().match(/^Version: (\S+)/m)?.[1];
+  if(expected!==actual)differences.push({name,expected,actual});
+ }
+ mkdirSync(out,{mode:0o700});
+ for(const [file,bytes] of output){
+  const path=join(out,file);mkdirSync(dirname(path),{recursive:true});
+  writeFileSync(path,bytes,{flag:'wx',mode:file==='bin/xmind'||file.endsWith('.dylib')?0o755:0o644});
+ }
+ const exe=join(out,'bin/xmind');
+ execFileSync('/usr/bin/install_name_tool',['-rpath',originalRpaths[0],'@executable_path/../lib',exe]);
+ execFileSync('/usr/bin/codesign',['--force','--sign','-',exe]);
+ await buildBrowserAssets(join(out,'assets'));
+ for(const [source,hash] of sources)requireThat(sha(regular(source))===hash,'Input changed during staging');
+ const manifest={schema:1,platform:'darwin',arch:process.arch,qualification:'development',differences,files:inventory(out)};
+ writeFileSync(join(out,'manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
+ console.log('Development build. Web dependency differences',differences);
+ verify(out);
+}
+requireThat(process.platform==='darwin','This staging tool requires macOS');
+const [mode,...args]=process.argv.slice(2);
+if(mode==='verify'&&args.length===1)verify(realpathSync(args[0]));
+else if(mode==='stage'&&args.length===4)await stage(realpathSync(args[0]),realpathSync(args[1]),resolve(args[2]),realpathSync(args[3]));
+else throw Error('Expected stage EXECUTABLE SDK NEW_DIRECTORY OPENSSL_LICENSE or verify DIRECTORY');

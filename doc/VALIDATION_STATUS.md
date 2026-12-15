@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Relocated macOS arm64 runtime — 2026-12-15
+
+The [development package](evidence/20261215-macos-package.md) passed the application CLI contract and a CLI-to-Edge session handoff after restart. R11 remains open.
+
 ## Session accounting on macOS — 2026-12-15
 
 [Edge and independent journal checks](evidence/20261215-session-metrics.md) matched on 80 turns, 53 requests, 5 failed turns and 6 retries. Only 52 requests reported usage. The panel retained partial totals after reload.

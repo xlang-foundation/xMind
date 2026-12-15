@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {followTurn} from '../../Tools/application-client-v1.mjs';
-const [program,modules,stdlib,assets,workspace,packages,ajv]=process.argv.slice(2);
+const [program,modules,stdlib,assets,workspace,packages,ajv,webModuleDir]=process.argv.slice(2);
 // CTest can run without npm. The explicit AJV lane additionally checks every
 // event against the published schema.
 function fixtureRecord(value){
@@ -19,7 +19,7 @@ function fixtureRecord(value){
    [value.request_id,value.run_id,value.session_id].every(v=>typeof v==='string'&&v.length>0);
 }
 const web=assets?['--web-port','0','--web-assets',assets,'--workspace',workspace,'--web-packages',packages,
-  '--web-module-dir',fileURLToPath(new URL('../../views/browser/',import.meta.url))]:[];
+  '--web-module-dir',webModuleDir??fileURLToPath(new URL('../../views/browser/',import.meta.url))]:[];
 let validate;
 if(ajv){
   const Ajv=createRequire(import.meta.url)(ajv);
