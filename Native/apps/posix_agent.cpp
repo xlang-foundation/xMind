@@ -509,6 +509,7 @@ class PosixAgent final : public RunExecutor {
                     if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
                     provider.deadline=provider_call_budget(provider.deadline,deadline,started);
                     if(provider.deadline.count()==0)throw RootBudgetExhausted("Run deadline reached");
+                    provider.idle_timeout=provider_idle_budget(provider.idle_timeout,provider.deadline,repair.use_document());
                     // Queue before dispatch. Await persistence with the first event so
                     // a database round trip cannot extend the remaining run budget.
                     auto limits=store_.append_event(id,"agent.model_call_limits",Json{

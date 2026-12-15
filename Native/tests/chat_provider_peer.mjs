@@ -43,8 +43,11 @@ const server=createServer((request,response)=>{
           const content='ACTION '+JSON.stringify({tool:'read_file',arguments:{path:'README'}});
           const message={role:'assistant',content,reasoning_content:'private-marker'};
           const finish_reason=request.url==='/recover-short'?'length':request.url==='/recover-filter'?'content_filter':'stop';
-          response.writeHead(200,{'Content-Type':'application/json'});
-          response.end(JSON.stringify({choices:[{index:0,finish_reason,message}],usage}));
+          const send=()=>{
+            response.writeHead(200,{'Content-Type':'application/json'});
+            response.end(JSON.stringify({choices:[{index:0,finish_reason,message}],usage}));
+          };
+          if(request.url==='/recover-delayed')setTimeout(send,650);else send();
         }
         return;
       }
@@ -94,6 +97,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
+  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

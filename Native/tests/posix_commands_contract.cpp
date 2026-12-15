@@ -264,6 +264,10 @@ int main(int argc,char** argv){
             require(!local_server_prompt(prompt),"ordinary prompt became a local command");
         const auto end=std::chrono::steady_clock::now()+600s;
         require(provider_call_budget(300s,end,end-540s)==300s,"call limit extended");
+        require(provider_idle_budget(60s,300s,false)==60s,"stream idle limit changed");
+        require(provider_idle_budget(60s,300s,true)==180s,"document lacks generation allowance");
+        require(provider_idle_budget(60s,120s,true)==120s && provider_idle_budget(60s,855ms,true)==855ms,
+            "document exceeded remaining budget");
         require(provider_call_budget(300s,end,end-1250ms)==1250ms,"preparation time ignored");
         require(provider_call_budget(300s,end,end-999us)==0ms,"fractional deadline rounded up");
         require(provider_call_budget(300s,end,end+1s)==0ms,"expired call dispatched");

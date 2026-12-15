@@ -10,6 +10,14 @@ inline std::chrono::milliseconds provider_call_budget(std::chrono::milliseconds 
     return std::clamp(duration_cast<milliseconds>(deadline-now),milliseconds::zero(),
         std::max(milliseconds::zero(),configured));
 }
+// CantorServe's single JSON fallback may send no bytes while generating
+// the whole answer. It still shares the clipped call and run deadlines.
+inline std::chrono::milliseconds provider_idle_budget(std::chrono::milliseconds configured,
+        std::chrono::milliseconds call_limit,bool document) {
+    using namespace std::chrono;
+    if(!document)return configured;
+    return std::min(call_limit,std::max(configured,milliseconds{180000}));
+}
 inline const char* provider_timeout_phase(TransportTimeoutPhase phase) {
     switch(phase){
         case TransportTimeoutPhase::request_send: return "request_send";

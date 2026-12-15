@@ -1,4 +1,5 @@
 #include "../src/cantorserve_actions.hpp"
+#include "../apps/provider_timing.hpp"
 #include "agentflow/model_provider.hpp"
 #include <chrono>
 #include <iostream>
@@ -258,7 +259,7 @@ int main(int argc,char** argv) {
             cantorserve::retry_empty_stream(config,request,&secret,[](const ModelEvent&){},{});
             throw std::runtime_error("accepted unpinned retry endpoint");
         }catch(const std::invalid_argument&){}
-        for(std::string route:{"/recover-ok","/recover-short","/recover-filter"}){
+        for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed"}){
             using cantorserve::detail::Exchange;
             auto fixture=config;
             fixture.endpoint=base+route;
@@ -288,8 +289,12 @@ int main(int argc,char** argv) {
             }
             require(empty==1&&headers==1&&bodies==1&&usage==1&&done==0,"empty attempt receipt");
             try{
+                if(route=="/recover-delayed"){
+                    fixture.deadline=2500ms;
+                    fixture.idle_timeout=provider_idle_budget(300ms,fixture.deadline,retry.use_document());
+                }
                 auto reply=cantorserve::detail::exchange(fixture,request,&secret,sink,{},Exchange::text_document);
-                if(route=="/recover-ok"){
+                if(route=="/recover-ok" || route=="/recover-delayed"){
                     require(reply.tool_calls.size()==1&&reply.tool_calls[0].name=="read_file"&&
                         reply.tool_calls[0].arguments_json==R"({"path":"README"})","missing validated call");
                 }else require(route=="/recover-filter"&&reply.tool_calls.empty(),"unsafe completion promoted");
