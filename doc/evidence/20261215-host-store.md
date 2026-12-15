@@ -47,3 +47,19 @@ Before and after hashes matched. Both inventories include Native sources, root C
 | Failing contract | 3ce650f2c7b475609bb889ca0c2faa71561bda9340d8f587a2bbf1d136871eab |
 | Passing contract | cbde4eed2c214e19f4575e5fcbdc2068149e256f0de1ff3f16fd16677b501897 |
 | Disk recovery | 3143bd9d1e80b63abe113fd35ecbc70287d688261b9960169a5c069b37be65d8 |
+
+## Diagnostic recovery across host restarts
+
+Using the same Mac contract invocation above, a controlled peer paused a diagnostic submission at approval sequence 12. A fresh store instance resumed without an explicit mode. Before the fix, host-diagnostic-1.log recorded progress at 13 and run.failed at 14. That lost the interrupted attempt and its reason.
+
+With the updated store, host-diagnostic-2.log passed. A failed mode insert rolled back the envelope. Conflicting options in either direction produced no network calls. A peer without diagnostic support received only discovery reads and the cursor stayed at 12. With support restored, the host recorded budget.model_call.interrupted with the attempt ID, was_started and server_restart, then run.failed with server_restart. Extra private fields were absent. One submission was observed. The approval and subsequent failure were scripted protocol responses.
+
+The separate disk fixture now requests diagnostics before an aborted launch. After each process restart it rejects an explicit downgrade. Two observers resumed the saved C++ run concurrently, one with an implicit mode and one with explicit diagnostics. They agreed on all 57 stored events through 29481 and the offline result. Both write interruptions preserved the expected counts. The live server still held 395 runs. This exercises a real completed turn, while the interruption payload comes from the controlled peer.
+
+The inventories described above matched before and after each check.
+
+| Scope | SHA-256 |
+| --- | --- |
+| Failing diagnostic contract | 28d666b46d453df250489eb14a6cc913303f7da05849d5047a41124d13317ba2 |
+| Passing diagnostic contract | 47f1325dc615aadb4714edaba4aa99ff7fcfb28f84e8d1338121939794089036 |
+| Disk recovery with diagnostics | e40adae99e74718d1f09be32d8e6f1f0fb37ecfa2de43d5d13be03d566752c00 |

@@ -24,6 +24,7 @@ if (phase) {
   const [db, store] = open();
   const expected = Number(phase);
   assert.equal(count(db), 0);
+  await assert.rejects(store.resume({...connection, diagnostics:false}, request_id), /Diagnostics mode/);
   // Exit inside an uncommitted INSERT. No normal JS cleanup or database close.
   db.function('interrupt_write', () => process.exit(78));
   db.exec(`CREATE TEMP TRIGGER interrupt_write AFTER INSERT ON host_events_v1
@@ -42,7 +43,7 @@ if (phase) {
   for (const invalid of [{token:'unexpected'}, {workspace_revision:0}, {prompt:' '}, {prompt:'界'.repeat(350000)}])
     assert.throws(() => store.reserve({...input, ...invalid}), /Invalid submission/);
   // Abort before discovery. The durable intent must precede even the first spawn.
-  await assert.rejects(store.start({...connection, signal:AbortSignal.abort()}, input), {name:'AbortError'});
+  await assert.rejects(store.start({...connection, diagnostics:true, signal:AbortSignal.abort()}, input), {name:'AbortError'});
   assert.deepEqual(store.state(request_id).recover, {request_id, session_id});
   await assert.rejects(store.start(connection, input), /UNIQUE/);
   for (const change of [{caller:'other'}, {backend:'other'}, {workspace:workspace+'-other'}])
@@ -69,8 +70,9 @@ if (phase) {
 
   const [final, resumed] = open();
   const [other, concurrent] = open();
+  await assert.rejects(resumed.resume({...connection, diagnostics:false}, request_id), /Diagnostics mode/);
   const [result, duplicate] = await Promise.all([
-    resumed.resume(connection, request_id), concurrent.resume(connection, request_id)
+    resumed.resume(connection, request_id), concurrent.resume({...connection, diagnostics:true}, request_id)
   ]);
   assert.deepEqual(duplicate, result);
   other.close();

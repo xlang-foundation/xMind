@@ -26,15 +26,22 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
       request_id TEXT NOT NULL REFERENCES host_requests_v1(request_id),
       seq INTEGER NOT NULL, event TEXT NOT NULL, PRIMARY KEY(request_id, seq)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS host_observation_v1 (
+      request_id TEXT PRIMARY KEY NOT NULL REFERENCES host_requests_v1(request_id) ON DELETE CASCADE,
+      diagnostics INTEGER NOT NULL CHECK(diagnostics IN (0,1))
+    ) STRICT;
   `);
   const insert = db.prepare('INSERT INTO host_requests_v1 VALUES (?, ?, ?, ?, ?)');
+  const remember = db.prepare('INSERT INTO host_observation_v1 VALUES (?, ?)');
+  const observation = db.prepare('SELECT diagnostics FROM host_observation_v1 WHERE request_id=?');
   const request = db.prepare(`SELECT envelope FROM host_requests_v1
     WHERE request_id=? AND backend=? AND caller=? AND workspace=?`);
   const latest = db.prepare('SELECT seq,event FROM host_events_v1 WHERE request_id=? ORDER BY seq DESC LIMIT 1');
   const append = db.prepare('INSERT INTO host_events_v1 VALUES (?, ?, ?)');
   const previous = db.prepare('SELECT event FROM host_events_v1 WHERE request_id=? AND seq=?');
 
-  function reserve(input) {
+  function reserve(input, {diagnostics = false} = {}) {
+    if (typeof diagnostics !== 'boolean') throw Error('Invalid diagnostics mode');
     const envelope = JSON.stringify(input);
     const saved = JSON.parse(envelope);
     if (Buffer.byteLength(envelope) > 1046528 || !validId(saved?.request_id) ||
@@ -45,7 +52,17 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
         typeof saved.prompt !== 'string' || !saved.prompt.trim())
       throw Error('Invalid submission');
     autocommit();
-    insert.run(saved.request_id, backend, caller, workspace, envelope);
+    // The mode determines which events can be recovered after a checkpoint.
+    // Keep it atomic with the intent and out of the native exec envelope.
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      insert.run(saved.request_id, backend, caller, workspace, envelope);
+      remember.run(saved.request_id, Number(diagnostics));
+      db.exec('COMMIT');
+    } catch (error) {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      throw error;
+    }
     return saved;
   }
 
@@ -91,8 +108,16 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
     }
   }
 
-  function follow({program, port, token, signal, stopOnInput = true, diagnostics = false}, source) {
+  function follow({program, port, token, signal, stopOnInput = true, diagnostics}, source) {
     const id = (source.input ?? source.recover ?? source.checkpoint).request_id;
+    // Older host databases have no mode and retain their caller's default.
+    const stored = observation.get(id);
+    if (stored) {
+      const original = stored.diagnostics === 1;
+      if (diagnostics !== undefined && diagnostics !== original)
+        throw Error('Diagnostics mode differs from saved request');
+      diagnostics = original;
+    }
     return followTurn({program, port, token, signal, stopOnInput, diagnostics, workspace, validate,
       ...source, commit: event => commit(id, event)});
   }
@@ -100,7 +125,7 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
   return {
     reserve, state,
     async start(connection, input) {
-      return follow(connection, {input: reserve(input)});
+      return follow(connection, {input: reserve(input, connection)});
     },
     async resume(connection, id) {
       const saved = state(id);

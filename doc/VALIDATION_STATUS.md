@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Parent application diagnostic recovery on Apple Silicon — 2026-12-15
+
+[The host store](evidence/20261215-host-store.md#diagnostic-recovery-across-host-restarts) retains each new request's diagnostic mode. The CLI contract reproduced and corrected lost interruption details after reconnect. The on-disk fixture recovered 57 events from the prior C++ run across process exits.
+
 ## Parent application receipt loss on Apple Silicon — 2026-12-15
 
 [The Node caller](evidence/20261215-host-store.md#first-response-loss-in-the-node-caller) now flags uncertain initial submissions. A controlled peer counted one submission and two read-only lookups. The updated caller separately recovered 57 events from an existing live C++ run across interrupted host writes.

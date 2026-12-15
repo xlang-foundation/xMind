@@ -583,6 +583,18 @@ before calling the store. These labels provide local scoping, not authentication
 Use the same absolute workspace path on restart. Keep request IDs unique
 across the host database. A duplicate start fails before CLI launch.
 
+For interruption and timeout details, call
+`store.start({...connection, diagnostics: true}, input)` or reserve the intent
+with `store.reserve(input, {diagnostics: true})` before a read-only recovery.
+The default is false. New requests save this choice in the host database in
+the same transaction as the envelope. Reconnect with `store.resume(connection, id)`.
+The store restores the original mode. A conflicting explicit mode fails
+before discovery for an unfinished request. If the backend lacks the required
+diagnostic capability, observation stops without advancing the cursor.
+Existing requests created before this feature use the caller's supplied
+mode, defaulting to false. An offline terminal result needs no connection.
+Direct users of `followTurn` must retain and pass the mode themselves.
+
 The host commits the envelope before spawning. A crash with no event leaves a
 read-only lookup by request ID. If the result has `unconfirmed: true`, show
 “Submission unconfirmed” and offer a status check via reconnect. With events,

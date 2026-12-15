@@ -405,7 +405,8 @@ if(process.platform!=='win32'){
   calls.push(req.method+' '+req.url);
   assert.ok(req.headers.authorization==='Bearer '+token);
   const send=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
-  if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,watch_diagnostics:scenario==='diagnostic',exec_jsonl:scenario!=='readonly'});
+  if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,
+   watch_diagnostics:['diagnostic','hostApproval','hostRestart'].includes(scenario),exec_jsonl:scenario!=='readonly'});
   if(req.url==='/v1/info')return send({version:'test'});
   if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,
    authority_id:scenario==='changedApproval'&&calls.includes('GET '+recoveryPath)?'b'.repeat(32):authority_id});
@@ -430,6 +431,12 @@ if(process.platform!=='win32'){
    return send({schema_version:1,run_id,session_id,request_id:scenario==='mismatch'?'different':request_id,workspace_id,workspace_revision:1},202);
   }
   if(req.url==='/v1/operations/op')return send({run_id:scenario==='recoverApproval'?recoveredRun:run_id,id:'op',state:'awaiting_approval',arguments_json:token});
+  if(req.url==='/v1/runs/'+run_id+'/event-page?after=12'&&scenario==='hostRestart'){
+   assert.equal(req.method,'GET');
+   return send({schema_version:1,run_id,session_id,request_id,after:12,after_terminal:false,state:'failed',
+    events:[{run_id,seq:13,kind:'budget.model_call.interrupted',payload:{attempt_id:'attempt',was_started:true,reason:'server_restart',body:token}},
+     {run_id,seq:14,kind:'run.failed',payload:{reason:'server_restart',message:token}}]});
+  }
   if(req.url==='/v1/runs/'+run_id+'/event-page?after=9'){
    assert.equal(req.method,'GET');
    return send({schema_version:1,run_id,session_id,request_id:scenario==='foreign'?'other':request_id,
@@ -441,7 +448,7 @@ if(process.platform!=='win32'){
    return send({schema_version:1,run_id,session_id,request_id,after:0,after_terminal:false,state:'failed',
     events:[{run_id,seq:9,kind:'run.failed',payload:{...limited,message:token}}]});
   }
-  const approval=scenario==='approval';
+  const approval=scenario==='approval'||scenario==='hostApproval';
   send({schema_version:1,request_id:scenario==='foreign_stream'?'other':request_id,run_id,session_id,after:0,after_terminal:false,
    state:approval?'running':'completed',events:[{run_id,seq:9,kind:'run.queued',payload:{}},approval?
     {run_id,seq:12,kind:'operation.awaiting_approval',payload:{operation_id:'op',tool:'create_file',arguments:token}}:
@@ -578,6 +585,8 @@ if(process.platform!=='win32'){
       assert.equal(writes,1);
       assert.deepEqual(open().state(request_id),{recover:{request_id,session_id}});
       calls=[];scenario='missing';
+      await assert.rejects(open().resume({...connection,diagnostics:true},request_id),/Diagnostics mode/);
+      assert.deepEqual(calls,[]);
       assert.equal((await open().resume(connection,request_id)).unconfirmed,true);
       scenario='readonly';
       const result=await open().resume(connection,request_id);
@@ -587,6 +596,39 @@ if(process.platform!=='win32'){
       assert.ok(calls.every(c=>c.startsWith('GET ')));
       assert.equal(writes,1);
       console.log('Host reconciled a lost receipt through two read-only lookups and offline replay');
+      const diagnosticDb=new DatabaseSync(':memory:');
+      try{
+       const reopen=()=>applicationStore(diagnosticDb,{backend:'fixture',caller:'parent',workspace:root,validate:connection.validate});
+       const store=reopen();
+       assert.throws(()=>store.reserve(input,{diagnostics:'yes'}),/Invalid diagnostics/);
+       diagnosticDb.exec(`CREATE TEMP TRIGGER fail_option BEFORE INSERT ON host_observation_v1
+        BEGIN SELECT RAISE(ABORT, 'simulated storage failure'); END;`);
+       assert.throws(()=>store.reserve(input,{diagnostics:true}),/simulated storage failure/);
+       assert.throws(()=>store.state(request_id),/Unknown request/);
+       diagnosticDb.exec('DROP TRIGGER fail_option');
+       scenario='hostApproval';writes=0;
+       const paused=await reopen().start({...connection,diagnostics:true},input);
+       assert.equal(paused.code,4);
+       assert.equal(paused.checkpoint.seq,12);
+       calls=[];scenario='unsupported';
+       await assert.rejects(reopen().resume({...connection,diagnostics:false},request_id),/Diagnostics mode/);
+       assert.deepEqual(calls,[]);
+       await assert.rejects(reopen().resume(connection,request_id),/protocol unavailable/);
+       assert.deepEqual(calls,['GET /v1/health','GET /v1/info']);
+       assert.deepEqual(reopen().state(request_id).checkpoint,paused.checkpoint);
+       scenario='hostRestart';
+       const finished=await reopen().resume(connection,request_id);
+       assert.equal(finished.terminal,'run.failed');
+       assert.deepEqual(await reopen().resume({},request_id),finished);
+       const tail=diagnosticDb.prepare('SELECT event FROM host_events_v1 WHERE seq>12 ORDER BY seq').all()
+        .map(({event})=>JSON.parse(event));
+       assert.deepEqual(tail.map(e=>e.kind),['budget.model_call.interrupted','run.failed']);
+       assert.deepEqual(tail.map(e=>e.payload),[{attempt_id:'attempt',was_started:true,reason:'server_restart'},
+        {state:'failed',reason:'server_restart'}]);
+       assert.ok(calls.every(c=>c.startsWith('GET ')));
+       assert.equal(writes,1);
+       console.log('Host retained interruption diagnostics across checkpoint resume');
+      }finally{diagnosticDb.close();}
      }
     }finally{db.close();}
    }
