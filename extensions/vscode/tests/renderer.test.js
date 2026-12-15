@@ -2171,3 +2171,32 @@ test('conversation loading blocks Enter, ignores stale replies and retries selec
   button().click();assert.equal(r.posted.at(-1).expectedSession,'two');
  }finally{win.close();}
 });
+
+test('restart inspector preserves only the interrupted public answer as inert text',()=>{
+ const r=renderer(),doc=r.dom.window.document,run='app_'+'d'.repeat(64),attempt_id='b'.repeat(32);
+ const send=(kind,seq,data={},run_id=run)=>r.send({type:'event',event:{kind,seq,data,run_id}});
+ const card=doc.getElementById('run-failure');
+ try{
+  r.send({type:'runs',selected:run,runs:[{id:run,state:'failed'}]});
+  for(const variant of ['normal','foreign','tool','mismatch','finished','long']){
+   r.send({type:'reset-run'});
+   send('budget.model_call.started',1,{attempt_id});
+   send('model.text',2,{text:'old'});
+   send('budget.model_call.started',3,{attempt_id:'a'.repeat(32)});
+   send('model.reasoning',4,{text:'private'});
+   send('model.text',5,{pending:true,text:'hidden'});
+   send('model.text',6,{text:'unrelated'},'c'.repeat(32));
+   send('model.text',7,{text:variant==='long'?'x'.repeat(18000):'<script>half</script>'});
+   send('model.text',7,{text:'duplicate'});
+   if(variant==='tool')send('model.tool_delta',8,{arguments:'private'});
+   if(variant==='finished')send('budget.model_call.finished',8);
+   send('budget.model_call.interrupted',9,{attempt_id:variant==='mismatch'?attempt_id:'a'.repeat(32),was_started:true,reason:'server_restart'},variant==='foreign'?'c'.repeat(32):run);
+   send('run.failed',10,{reason:'server_restart'});
+   r.send({type:'transcript',history:[]});
+   assert.equal(card.querySelector('script'),null);
+   const text=card.querySelector('details pre')?.textContent;
+   assert.equal(text,variant==='normal'?'<script>half</script>':variant==='long'?'x'.repeat(16384):undefined,variant);
+   assert.equal(doc.getElementById('live').children.length,0);
+  }
+ }finally{r.dom.window.close();}
+});
