@@ -1570,3 +1570,38 @@ test('a turn started by another client is reachable from the composer without di
   const before=r.posted.length;jump.click();assert.equal(r.posted.length,before);
  }finally{r.dom.window.close();}
 });
+
+test('editor explains recovery on the selected CLI turn and ignores stale and foreign notices',()=>{
+ const r=renderer(),doc=r.dom.window.document,run='app_'+'a'.repeat(64),other='b'.repeat(32);
+ const select=(selected,state='running')=>r.send({type:'runs',selected,busy:state==='running',runs:[{id:selected,state}]});
+ const emit=(kind,seq,run_id=run)=>r.send({type:'event',event:{kind,seq,run_id,data:{text:'PRIVATE'}}});
+ try{
+  select(run);emit('agent.incomplete_action_retry',1,other);
+  const notice=doc.getElementById('turn-recovery');
+  assert.ok(notice?.hidden);
+  emit('agent.incomplete_action_retry',2);
+  assert.equal(notice.hidden,false);assert.match(notice.textContent,/Incomplete reply skipped/);
+  emit('budget.model_call.started',3);select(run,'completed');
+  assert.match(notice.textContent,/without executing/);
+  emit('agent.file_continuation',6);emit('agent.provider_context_retry',5);
+  assert.match(notice.textContent,/rest of the file/);
+  emit('agent.provider_context_retry',7);assert.match(notice.textContent,/less context/);
+  emit('agent.browser_evidence_required',8);assert.match(notice.textContent,/browser check/);
+  assert.doesNotMatch(notice.textContent,/PRIVATE/);
+  select(other);assert.equal(notice.hidden,true);assert.equal(notice.textContent,'');
+  emit('agent.incomplete_action_retry',9);assert.equal(notice.hidden,true);
+  select(run,'completed');emit('agent.incomplete_action_retry',2);assert.equal(notice.hidden,false);
+  r.send({type:'reset-run'});assert.equal(notice.hidden,true);
+ }finally{r.dom.window.close();}
+});
+
+test('CLI run IDs retain timeout evidence only for canonical application identities',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  for(const run_id of ['app_'+'a'.repeat(63),'app_'+'z'.repeat(64),'app_'+'a'.repeat(64)]){
+   r.send({type:'event',event:{run_id,kind:'worker.model.request_timeout',data:{attempt_id:'3'.repeat(32),generation:'4'.repeat(32),phase:'response_headers',source:'native_operation'}}});
+   r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'deadline'}}});
+   assert.equal(doc.getElementById('run-failure').textContent.includes('waiting for response headers'),run_id==='app_'+'a'.repeat(64));
+  }
+ }finally{r.dom.window.close();}
+});

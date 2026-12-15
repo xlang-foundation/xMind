@@ -16,6 +16,32 @@ function stopPending(id){
 const turnClock=document.createElement('div');
 turnClock.id='turn-clock';turnClock.hidden=true;
 byId('turn-progress').after(turnClock);
+// Edge displays recovery in its Activity tab. The editor keeps it beside
+// the selected turn, including when a completed run is replayed.
+const turnRecovery=document.createElement('div');
+turnRecovery.id='turn-recovery';turnRecovery.hidden=true;
+turnRecovery.setAttribute('role','status');
+if(!globalThis.xMindView)turnClock.after(turnRecovery);
+const recoveryLabels=new Map([
+  ['agent.incomplete_action_retry','Incomplete reply skipped. xMind retried without executing that reply.'],
+  ['agent.provider_context_retry','The provider rejected the input length. xMind retried with less context.'],
+  ['agent.file_continuation','The model reached its output limit. xMind requested the rest of the file.'],
+  ['agent.browser_evidence_required','xMind requested a browser check before reporting success.']
+]);
+let recoveryOwner,recoverySequence=0;
+function selectRecoveryRun(id){
+  if(id&&id===recoveryOwner)return;
+  recoveryOwner=id;recoverySequence=0;
+  turnRecovery.hidden=true;turnRecovery.textContent='';
+}
+function observeRecovery(event){
+  if(!turnRecovery.isConnected||!recoveryOwner||event.run_id!==recoveryOwner||
+     !Number.isSafeInteger(event.seq)||event.seq<=recoverySequence)return;
+  const label=recoveryLabels.get(event.kind);
+  if(!label)return;
+  recoverySequence=event.seq;
+  turnRecovery.textContent=label;turnRecovery.hidden=false;
+}
 let turnTimer,turnOwner,turnStart,turnUpdate,turnRequests=0,turnSequence=0,turnStage='',hasStart=false;
 function tickTurn(){
   const now=Date.now(),seconds=stamp=>Math.max(0,Math.floor((now-stamp)/1000))+'s';
@@ -127,7 +153,7 @@ const processArtifactWidgets=new Map();
 const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
 function appendRunActivity(event){
   if(!event||RUN_ACTIVITY_STREAM_KINDS.has(event.kind))return;
-  if(typeof event.run_id==='string'&&/^[a-f0-9]{32}$/.test(event.run_id)){
+  if(typeof event.run_id==='string'&&/^(?:[a-f0-9]{32}|app_[a-f0-9]{64})$/.test(event.run_id)){
     const detail=event.data,status=detail?.status;
     const workerBinding=typeof detail?.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(detail.attempt_id)&&
       typeof detail?.generation==='string'&&/^[a-f0-9]{32}$/.test(detail.generation);
@@ -1166,7 +1192,8 @@ window.addEventListener('message',event=>{
   const m=event.data;if(!m||typeof m.type!=='string')return;
   const scroll=byId('scroll'),follow=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80,priorHeight=scroll.scrollHeight,priorTop=scroll.scrollTop;
   if(m.type==='command-options'){commandMenu.receive(m);return;}
-  if(m.type==='workspace-clear'||m.type==='reset-run')refreshActiveTurn();
+  if(m.type==='workspace-clear'||m.type==='reset-run'){refreshActiveTurn();selectRecoveryRun();}
+  if(m.type==='event')observeRecovery(m.event);
   if(['workspace-clear','user','queued-input','draft','graphs','history'].includes(m.type))commandMenu.close();
   if(m.type==='workspace-clear'){drafts.clear();draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
@@ -1257,6 +1284,7 @@ window.addEventListener('message',event=>{
       picker.replaceChildren(options);picker.snapshot=signature;
     }else if(picker.value!==m.selected)picker.value=m.selected??'';
     const selected=m.runs.find(run=>run.id===m.selected);
+    selectRecoveryRun(selected?.id);
     // Keep an inspected result selected when another client starts a turn.
     const active=run=>['queued','running','paused'].includes(run?.state);
     refreshActiveTurn(m.busy&&!active(selected)?m.runs.find(active):undefined);

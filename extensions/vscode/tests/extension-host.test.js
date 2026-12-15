@@ -141,6 +141,7 @@ function harness(options={}) {
   };
   class TestClient extends BackendClient {
     constructor(url,provider) {super(url,provider,fetchImpl);}
+    events(id,after){return options.runEvents?options.runEvents(id,after):super.events(id,after);}
     // Explicit synthetic transport boundary. Production shared subscription
     // still owns retirement and cursor acknowledgement in these host fixtures.
     eventStream(id,options){return new Promise(resolve=>streams.push({id,options,resolve}));}
@@ -201,6 +202,7 @@ function harness(options={}) {
     setTimeout:(callback,delay)=>{bootstrapTasks.push(callback);scheduledTasks.push({callback,delay});return scheduledTasks.length;},clearTimeout(){},setInterval:callback=>{const id=++intervalID;intervals.set(id,callback);return id;},clearInterval:id=>intervals.delete(id)};
   if(options.bootstrap)sandbox.process={env:{XMIND_UI_BACKEND_ORIGIN:'http://localhost:8765',XMIND_UI_BOOTSTRAP_TOKEN:token,XMIND_UI_READY_FILE:'labeled-fixture-marker'}};
   const originalRequire=sandbox.require;sandbox.require=name=>name==='./workspace-backend'?{WorkspaceBackend:TestWorkspaceBackend,machineSetting:(_,key)=>key==='backendUrl'?'http://localhost:8765':key==='openOnStartup'&&options.openOnStartup===true?true:undefined}:name==='./language-server-editor'?{LanguageServerEditor:TestLanguageServerEditor}:name==='./native-runtime'?{resolveNativeRuntime:async()=>{throw new Error('No actual runtime in mocked host');}}:name==='./editor-selection'?{captureEditorSelection:options.captureSelection??require('../editor-selection').captureEditorSelection}:name==='./browser-view'?require('../browser-view'):name==='./terminal'?require('../terminal'):name==='./patch-review'?require('../patch-review'):name==='./edit-review'?require('../edit-review'):name==='./git-changes-tree'?require('../git-changes-tree'):name==='node:fs'?{writeFileSync:(file,data)=>{const value=JSON.parse(data);if(file==='labeled-fixture-marker')ready.push(value);else previewFailures.push(value);}}:originalRequire(name);
+  if(options.now)sandbox.Date=class extends Date{static now(){return options.now();}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension.js'),'utf8'),sandbox,{filename:'extension.js'});
   const activation=sandbox.module.exports.activate(context);
   return {token,commands,secrets,requests,views,connectCalls,intervals,streams,scheduledTasks,state,errors,warnings,information,vcsInitializations,openedDocuments,shownDocuments,context,renameRequests,forkRequests,decisions,sessionPermissionReplies,comparisons,activation,bootstrapTasks,ready,previewFailures,providerRequests,discoveryRequests,connectionUpdates,inputPrompts,pickers,graphRequests,humanInputs,planInputs,planResumes,contextRequests,graphResumes,commandRequests,restoreRequests,languageServerEditorCalls,bootstrapEnvironment:sandbox.process?.env,reviewText:uri=>documentProvider.provideTextDocumentContent(uri),gitTreeProvider:()=>gitTreeProvider,
@@ -1270,5 +1272,30 @@ test('webview reload repopulates unchanged sessions before enabling another Send
    assert.ok(cycle.findIndex(m=>m.type==='sessions')<cycle.findIndex(m=>m.type==='history'));
   }
   assert.ok(!h.requests.includes('/v1/runs'));
+ }finally{view.close();}
+});
+
+test('returning to a background run preserves its observed quiet time until a newer event arrives',async()=>{
+ const active={id:'active',session_id:'saved',state:'running',parent_id:'',node_id:'',graph_root:false};
+ let clock=10000;
+ const rows=[{run_id:'active',seq:1,kind:'run.running',data:{started_ms:9000}}];
+ const h=harness({runs:[{...active,id:'old',state:'completed'},active],now:()=>clock,
+  runEvents:async(id,after)=>rows.filter(e=>e.run_id===id&&e.seq>after)});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>h.streams.length===1);
+  view.receive({type:'select-run',id:'old'});await until(()=>h.streams.length===2);
+  clock=14000;
+  const event={seq:2,run_id:'active',kind:'model.http_first_body',data:{}};
+  rows.push(event);await h.streams.at(-1).options.onEvent(event);
+  assert.ok(!view.posted.some(m=>m.type==='event'&&m.event.seq===2));
+  clock=35000;view.receive({type:'select-run',id:'active'});
+  await until(()=>h.streams.length===3);
+  const last=()=>view.posted.findLast(m=>m.type==='event');
+  assert.equal(last().event.seq,2);
+  assert.equal(last().lastObservedMs,14000);
+  clock=40000;
+  await h.streams.at(-1).options.onEvent({...event,seq:3,kind:'model.text',data:{text:'New'}});
+  assert.equal(last().lastObservedMs,40000);
  }finally{view.close();}
 });

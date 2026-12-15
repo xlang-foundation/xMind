@@ -88,7 +88,27 @@ async function activate(context) {
   const gitChanges = new GitChangesTreeProvider(vscode);
   if(vscode.window.registerTreeDataProvider)context.subscriptions.push(vscode.window.registerTreeDataProvider('xmind.gitChanges',gitChanges));
 
-  const post = message => panel?.webview.postMessage(message.type==='capabilities'?{...message,sessionAccessModes:!!client&&health?.session_access_modes===true,fileEditProposals:client?health?.file_edit_proposals:undefined,sessionDeletion:!!client}:message);
+  // Switching back to an observed turn replays the same events. Keep only
+  // sequence and local observation time, scoped to the backend connection.
+  const observationTimes=new WeakMap();
+  function observedAt(event){
+    const {run_id:id,seq}=event;
+    if(!client||typeof id!=='string'||!id||id.length>128||!Number.isSafeInteger(seq)||seq<1)return;
+    let seen=observationTimes.get(client);
+    if(!seen){seen=new Map();observationTimes.set(client,seen);}
+    const now=Date.now(),previous=seen.get(id);
+    if(previous&&seq<=previous.seq&&previous.time<=now)return previous.time;
+    seen.delete(id);seen.set(id,{seq,time:now});
+    if(seen.size>32)seen.delete(seen.keys().next().value);
+    return now;
+  }
+  const post = message => {
+    if(message.type==='event'){
+      const lastObservedMs=observedAt(message.event);
+      if(lastObservedMs!==undefined)message={...message,lastObservedMs};
+    }
+    return panel?.webview.postMessage(message.type==='capabilities'?{...message,sessionAccessModes:!!client&&health?.session_access_modes===true,fileEditProposals:client?health?.file_edit_proposals:undefined,sessionDeletion:!!client}:message);
+  };
   async function readSkills(){
     if(!panel||!client)return;const target=client,version=generation;
     if(health?.skill_controls!==true){if(skillController)skillController.invalidate();return;}
@@ -113,6 +133,7 @@ async function activate(context) {
     if(!panel||!client||!sessionId||!run){eventSubscription?.stop();return;}
     eventSubscription??=new EventStreamSubscription({current:streamCurrent,onObservation:async(value,pin)=>{if(streamCurrent(pin))await poll();},onEvent:async(event,pin)=>{
       if(!streamCurrent(pin))return;
+      if(pin.root!==runId&&event.run_id===pin.root)observedAt(event);
       if(pin.root===runId&&event.seq>cursor){
         if(event.run_id!==runId&&!graphChildren.has(event.run_id))await poll();
         if(!streamCurrent(pin))return;
