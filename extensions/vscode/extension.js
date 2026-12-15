@@ -241,7 +241,6 @@ async function activate(context) {
       view.webview.html = startupHtml('Connecting to xMind…');
       if (resolveSidebar) { const resolve = resolveSidebar; resolveSidebar = undefined; resolve(view); }
       else open().catch(error => {
-        if(sidebarView===view&&!panel)view.webview.html=startupHtml('xMind could not connect. Reopen the view to try again.');
         vscode.window.showErrorMessage(error.message);
       });
     }
@@ -579,7 +578,10 @@ async function activate(context) {
     const externalMode=Boolean(previewOrigin||machineSetting(vscode,'backendMode')==='external');
     if(externalMode){
       const externalOrigin=previewOrigin??configuredOrigin();
-      if(!await backendAuth.get(externalOrigin)&&!await configureToken())return;
+      if(!await backendAuth.get(externalOrigin)&&!await configureToken()){
+        if(sidebarView===availableView&&!panel)availableView.webview.html=startupHtml('Connection cancelled. Run “xMind: Open Workspace” to enter the server token and retry.');
+        return;
+      }
       connection=await workspaceBackend.attach(externalOrigin,await backendAuth.get(externalOrigin));
     }else connection=await workspaceBackend.connect();
     const origin=connection.origin,connectionEpoch=workspaceBackend.epoch;
@@ -1104,7 +1106,13 @@ async function activate(context) {
   }
   function open() {
     if (!opening) opening = openPanel().catch(error=>{
-      if(sidebarView&&!panel)sidebarView.webview.html=startupHtml('xMind could not connect. Run “xMind: Open Workspace” to retry.');
+      if(sidebarView&&!panel){
+        let message='xMind could not connect.';
+        if(error?.code==='workspace_auth')message='The server rejected the token. Run “xMind: Configure Server Token” with the local server token.';
+        if(error?.code==='workspace_offline')message='Could not reach xMind. Start the local server and check agentflow.backendUrl.';
+        if(error?.code==='workspace_timeout')message='The local xMind server took too long to respond. Check that it is running.';
+        sidebarView.webview.html=startupHtml(message+' Run “xMind: Open Workspace” to retry.');
+      }
       if(previewReady)try{require('node:fs').writeFileSync(previewReady+'.error.json',JSON.stringify({opened:false,backend_mode:previewOrigin?'attached':'managed-local',error:String(error?.message||error).slice(0,1024),stack:String(error?.stack||'').slice(0,4096)})+'\n');}catch{}
       throw error;
     }).finally(() => { opening = undefined; });

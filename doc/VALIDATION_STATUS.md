@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Offline attachment recovery on Apple Silicon — 2026-12-15
+
+[Installed 0.1.89](evidence/20261215-installed-external-vsix.md#offline-attachment-and-retry) recovered from a refused connection to the live benchmark on a different port. The CLI and extension agreed on the run records. All 621 extension tests passed, including simulated sidebar recovery. Same-origin restart in a rendered editor remains open.
+
 ## External extension upgrade and rollback on Apple Silicon — 2026-12-15
 
 The [installed client check](evidence/20261215-installed-external-vsix.md#upgrade-and-rollback) now covers an upgrade, forced rollback, uninstall and reinstall in the same test profile. The new package ignores stale managed mode. All 616 extension tests passed. This check exercised installed modules outside the editor UI.

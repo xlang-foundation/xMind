@@ -249,3 +249,17 @@ for(const platform of ['darwin','linux'])test(platform+' external attachment pin
  h.vscode.env.remoteName=undefined;h.vscode.workspace.isTrusted=false;
  await assert.rejects(h.manager.attach(origin,token),/Trust/);assert.equal(h.launches.length,0);
 });
+
+test('external attachment distinguishes a refused connection, timeout and bad token without leaking details',async()=>{
+ const origin='http://127.0.0.1:19100',token='c'.repeat(64);
+ for(const [code,fetch] of [
+  ['workspace_offline',async()=>{throw new TypeError(token);}],
+  ['workspace_timeout',async()=>{throw new DOMException(token,'TimeoutError');}],
+  ['workspace_timeout',async()=>({ok:true,json:async()=>{throw new DOMException(token,'TimeoutError');}})],
+  ['workspace_auth',async()=>new Response(token,{status:401})]
+ ]){
+  const h=harness({fetch});
+  await assert.rejects(h.manager.attach(origin,token),error=>error.code===code&&!error.message.includes(token));
+  assert.equal(h.manager.active,undefined);assert.equal(h.launches.length,0);
+ }
+});

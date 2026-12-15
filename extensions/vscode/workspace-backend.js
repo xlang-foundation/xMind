@@ -281,8 +281,20 @@ class WorkspaceBackend {
   }
   stateFields(){return this.active?.profileDirectory?{workspace_id:this.active.metadata.workspace_id,profile_directory:this.active.profileDirectory}:undefined;}
   async readWorkspace(origin,token){
-    const response=await this.deps.fetch(origin+'/v1/workspace',{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(2000)});
-    if(!response.ok)throw new Error('Cannot verify the local native workspace.');return workspaceMetadata(await response.json(),this.deps.platform);
+    const signal=AbortSignal.timeout(2000);
+    let response,metadata;
+    try{
+      response=await this.deps.fetch(origin+'/v1/workspace',{headers:{Authorization:'Bearer '+token},redirect:'error',signal});
+      if(response.ok)metadata=await response.json();
+    }catch(error){
+      const timeout=signal.aborted||error?.name==='TimeoutError';
+      if(response&&!timeout)throw new Error('The local xMind server returned an invalid workspace response.');
+      throw Object.assign(new Error(timeout?'The local xMind server took too long to respond.':'Could not reach the local xMind server.'),
+        {code:timeout?'workspace_timeout':'workspace_offline'});
+    }
+    if(response.status===401)throw Object.assign(new Error('The local xMind server rejected the server token.'),{code:'workspace_auth'});
+    if(!response.ok)throw new Error('Cannot verify the local native workspace.');
+    return workspaceMetadata(metadata,this.deps.platform);
   }
   async importProviders(origin,token,providerConfig){
     this.providerImportPending=false;

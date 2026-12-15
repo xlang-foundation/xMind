@@ -160,7 +160,7 @@ function harness(options={}) {
     ViewColumn:{Beside:2},
     commands:{registerCommand:(name,callback)=>{commands.set(name,callback);return {dispose(){}};},
       executeCommand:async (name,...args)=>{if(name==='vscode.diff'){comparisons.push(args);return;}if(['workbench.view.extension.xmind','workbench.view.explorer'].includes(name))return;if(commands.has(name))return await commands.get(name)(...args);assert.equal(name,'xmind.workspace.focus');if(options.clearEditorOnSidebar)vscode.window.activeTextEditor=undefined;sidebarProvider.resolveWebviewView(makeView());}},
-    window:{activeTextEditor:options.editor,showOpenDialog:async()=>options.selectedFiles||[],showQuickPick:async(items,settings)=>{pickers.push({items,settings});const label=options.quickPickLabels?.length?options.quickPickLabels.shift():(options.quickPickLabel??options.modelInput);return items.find(item=>item.label===label);},showInputBox:async prompt=>{inputPrompts.push(prompt);if(prompt.title==='xMind: OpenAI API key'){assert.equal(prompt.password,true);return options.keyInput;}if(prompt.title==='xMind: Git base reference'){assert.notEqual(prompt.password,true);return options.baseInput;}assert.equal(prompt.password,true);return token;},showTextDocument:async(document,settings)=>{shownDocuments.push({document,settings});return {};},showErrorMessage:message=>{errors.push(message);return options.errorChoice;},showInformationMessage:message=>{information.push(message);return undefined;},showWarningMessage:async(message,...choices)=>{warnings.push({message,choices});return typeof options.cancelChoice==='function'?await options.cancelChoice():options.cancelChoice;},
+    window:{activeTextEditor:options.editor,showOpenDialog:async()=>options.selectedFiles||[],showQuickPick:async(items,settings)=>{pickers.push({items,settings});const label=options.quickPickLabels?.length?options.quickPickLabels.shift():(options.quickPickLabel??options.modelInput);return items.find(item=>item.label===label);},showInputBox:async prompt=>{inputPrompts.push(prompt);if(options.cancelToken)return undefined;if(prompt.title==='xMind: OpenAI API key'){assert.equal(prompt.password,true);return options.keyInput;}if(prompt.title==='xMind: Git base reference'){assert.notEqual(prompt.password,true);return options.baseInput;}assert.equal(prompt.password,true);return token;},showTextDocument:async(document,settings)=>{shownDocuments.push({document,settings});return {};},showErrorMessage:message=>{errors.push(message);return options.errorChoice;},showInformationMessage:message=>{information.push(message);return undefined;},showWarningMessage:async(message,...choices)=>{warnings.push({message,choices});return typeof options.cancelChoice==='function'?await options.cancelChoice():options.cancelChoice;},
       registerWebviewViewProvider:(id,provider)=>{assert.equal(id,'xmind.workspace');sidebarProvider=provider;return {dispose(){}};},
       registerTreeDataProvider:(id,provider)=>{assert.equal(id,'xmind.gitChanges');gitTreeProvider=provider;return{dispose(){}};}}
   };
@@ -201,7 +201,7 @@ function harness(options={}) {
   const sandbox={module:{exports:{}},URL,require:name=>name==='vscode'?vscode:name==='./client'?{BackendClient:TestClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection}:name==='./webview'?require('../webview'):requireExtension(name),
     setTimeout:(callback,delay)=>{bootstrapTasks.push(callback);scheduledTasks.push({callback,delay});return scheduledTasks.length;},clearTimeout(){},setInterval:callback=>{const id=++intervalID;intervals.set(id,callback);return id;},clearInterval:id=>intervals.delete(id)};
   if(options.bootstrap)sandbox.process={env:{XMIND_UI_BACKEND_ORIGIN:'http://localhost:8765',XMIND_UI_BOOTSTRAP_TOKEN:token,XMIND_UI_READY_FILE:'labeled-fixture-marker'}};
-  const originalRequire=sandbox.require;sandbox.require=name=>name==='./workspace-backend'?{WorkspaceBackend:TestWorkspaceBackend,machineSetting:(_,key)=>key==='backendUrl'?'http://localhost:8765':key==='openOnStartup'&&options.openOnStartup===true?true:undefined}:name==='./language-server-editor'?{LanguageServerEditor:TestLanguageServerEditor}:name==='./native-runtime'?{resolveNativeRuntime:async()=>{throw new Error('No actual runtime in mocked host');}}:name==='./editor-selection'?{captureEditorSelection:options.captureSelection??require('../editor-selection').captureEditorSelection}:name==='./browser-view'?require('../browser-view'):name==='./terminal'?require('../terminal'):name==='./patch-review'?require('../patch-review'):name==='./edit-review'?require('../edit-review'):name==='./git-changes-tree'?require('../git-changes-tree'):name==='node:fs'?{writeFileSync:(file,data)=>{const value=JSON.parse(data);if(file==='labeled-fixture-marker')ready.push(value);else previewFailures.push(value);}}:originalRequire(name);
+  const originalRequire=sandbox.require;sandbox.require=name=>name==='./workspace-backend'?{WorkspaceBackend:TestWorkspaceBackend,machineSetting:(_,key)=>key==='backendMode'&&options.external?'external':key==='backendUrl'?'http://localhost:8765':key==='openOnStartup'&&options.openOnStartup===true?true:undefined}:name==='./language-server-editor'?{LanguageServerEditor:TestLanguageServerEditor}:name==='./native-runtime'?{resolveNativeRuntime:async()=>{throw new Error('No actual runtime in mocked host');}}:name==='./editor-selection'?{captureEditorSelection:options.captureSelection??require('../editor-selection').captureEditorSelection}:name==='./browser-view'?require('../browser-view'):name==='./terminal'?require('../terminal'):name==='./patch-review'?require('../patch-review'):name==='./edit-review'?require('../edit-review'):name==='./git-changes-tree'?require('../git-changes-tree'):name==='node:fs'?{writeFileSync:(file,data)=>{const value=JSON.parse(data);if(file==='labeled-fixture-marker')ready.push(value);else previewFailures.push(value);}}:originalRequire(name);
   if(options.now)sandbox.Date=class extends Date{static now(){return options.now();}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension.js'),'utf8'),sandbox,{filename:'extension.js'});
   const activation=sandbox.module.exports.activate(context);
@@ -1323,4 +1323,27 @@ test('returning to a background run preserves its observed quiet time until a ne
   await h.streams.at(-1).options.onEvent({...event,seq:3,kind:'model.text',data:{text:'New'}});
   assert.equal(last().lastObservedMs,40000);
  }finally{view.close();}
+});
+
+test('cancelled external authentication leaves a retry path without starting any work',async()=>{
+ const options={external:true,cancelToken:true},h=harness(options);await h.activation;
+ await h.commands.get('agentflow.open')();
+ const view=h.views[0];
+ assert.match(view.webview.html,/Connection cancelled.*Open Workspace/);
+ assert.equal(h.connectCalls.length,0);assert.equal(h.secrets.size,0);
+ options.cancelToken=false;
+ await h.commands.get('agentflow.open')();
+ assert.equal(h.connectCalls.length,1);assert.doesNotMatch(view.webview.html,/Connection cancelled/);
+ view.close();
+});
+
+for(const [code,expected] of [['workspace_auth',/Configure Server Token/],['workspace_offline',/agentflow.backendUrl/],['workspace_timeout',/too long/]])
+test('sidebar keeps safe recovery instructions for '+code,async()=>{
+ const h=harness({external:true,beforeConnect:async()=>{throw Object.assign(new Error('private fixture'),{code});}});
+ await h.activation;
+ const view=h.resolveSidebarView();
+ await until(()=>h.errors.length>0);
+ assert.match(view.webview.html,expected);
+ assert.match(view.webview.html,/Open Workspace/);
+ assert.doesNotMatch(view.webview.html,/private fixture/);
 });
