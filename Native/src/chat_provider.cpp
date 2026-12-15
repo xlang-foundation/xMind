@@ -48,7 +48,7 @@ static ModelCompletion chat_request(const ChatProviderConfig& config,const Model
 ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,const ModelRequest& request,
     const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel,Exchange mode){
     const bool text_mode=mode!=Exchange::native_stream;
-    const auto wire=text_mode ? std::optional{cantorserve::text_actions(request,config.omit_plan_revision)} : std::nullopt;
+    const auto wire=text_mode ? std::optional{cantorserve::text_actions(request,config.omit_plan_revision,mode==Exchange::text_document)} : std::nullopt;
     const auto body=config.chat_dialect==ChatDialect::deepseek?serialize_deepseek_request(config,request):
         config.chat_dialect==ChatDialect::mistral?serialize_mistral_request(config,request):serialize_chat_request(config,wire ? *wire : request);
     if(!sink) throw std::invalid_argument("Model event sink is required");

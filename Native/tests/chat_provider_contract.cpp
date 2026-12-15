@@ -259,7 +259,12 @@ int main(int argc,char** argv) {
             cantorserve::retry_empty_stream(config,request,&secret,[](const ModelEvent&){},{});
             throw std::runtime_error("accepted unpinned retry endpoint");
         }catch(const std::invalid_argument&){}
-        for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed"}){
+        for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed","/recover-command"}){
+            auto input=request;
+            if(route=="/recover-command"){
+                input.messages.back().content="Run make check once.";
+                input.tools.push_back({"run_command","Run a command","{}"});
+            }
             using cantorserve::detail::Exchange;
             auto fixture=config;
             fixture.endpoint=base+route;
@@ -280,7 +285,7 @@ int main(int argc,char** argv) {
                 if(event.kind=="model.done")++done;
             };
             try{
-                cantorserve::detail::exchange(fixture,request,&secret,sink,{},Exchange::text_stream);
+                cantorserve::detail::exchange(fixture,input,&secret,sink,{},Exchange::text_stream);
                 throw std::runtime_error("empty stream accepted");
             }catch(const cantorserve::IncompleteAction& error){
                 std::stop_source stop;
@@ -293,8 +298,12 @@ int main(int argc,char** argv) {
                     fixture.deadline=2500ms;
                     fixture.idle_timeout=provider_idle_budget(300ms,fixture.deadline,retry.use_document());
                 }
-                auto reply=cantorserve::detail::exchange(fixture,request,&secret,sink,{},Exchange::text_document);
-                if(route=="/recover-ok" || route=="/recover-delayed"){
+                auto reply=cantorserve::detail::exchange(fixture,input,&secret,sink,{},Exchange::text_document);
+                if(route=="/recover-command"){
+                    require(reply.tool_calls.size()==1 && reply.tool_calls.front().name=="run_command" &&
+                        nlohmann::json::parse(reply.tool_calls.front().arguments_json)==
+                            nlohmann::json{{"executable","make"},{"arguments",{"check"}}},"wrong command recovery");
+                }else if(route=="/recover-ok" || route=="/recover-delayed"){
                     require(reply.tool_calls.size()==1&&reply.tool_calls[0].name=="read_file"&&
                         reply.tool_calls[0].arguments_json==R"({"path":"README"})","missing validated call");
                 }else require(route=="/recover-filter"&&reply.tool_calls.empty(),"unsafe completion promoted");

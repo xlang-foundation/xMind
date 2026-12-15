@@ -232,7 +232,14 @@ int main() {
         assert(text.starts_with(command.messages.back().content));
         assert(text.find("RUN [")!=std::string::npos && text.find("END_EDIT")==std::string::npos);
         assert(text.find("README.md")==std::string::npos);
+        const auto retry=cantorserve::text_actions(command,false,true);
+        assert(retry.messages.front().content.starts_with("Agent"));
+        assert(retry.messages.front().content.find("Available tools")==std::string::npos);
+        assert(retry.messages.back().content.starts_with(command.messages.back().content));
+        assert(retry.messages.back().content.find("RUN [")!=std::string::npos);
+        assert(retry.messages.back().content!=text && retry.tools.empty());
         restrict_source_inspection(command);
+        assert(cantorserve::text_actions(command,false,true).messages.back().content.find("RUN [")==std::string::npos);
         assert(cantorserve::text_actions(command).messages.back().content.find("RUN [")==std::string::npos);
     }
     for(auto name:{"edit_file","create_file"}){
