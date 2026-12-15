@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Application CLI and live Activity on macOS — 2026-12-15
+
+The [focused Mac receipt](evidence/20261215-mac-cli-activity.md) records two native contracts, 164 renderer and browser checks, and real Edge observations. The CLI discovery interface is partial. Full release and cross-platform qualification remain open.
+
 ## Simpler file tools for single-folder coding runs — 2026-12-01
 
 Native `1ebf7b00` presents relative paths and one-folder patch syntax to the model for fresh ordinary process-code runs with a single workspace folder. The native dispatcher keeps the existing scope and approval checks. The Chat REST peer verified the new schemas and exact later catalogues. Explicit primary and attached folder calls remained authorized by the existing native rules. Counted request schemas stayed exact. Both focused tests, 219 scripted REST requests, and the separate worker planning contract passed with all 36,893 frozen inputs exact.
