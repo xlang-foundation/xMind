@@ -389,6 +389,50 @@ test('browser refresh transfers unsent text once to the same workspace and conve
  }
 });
 
+test('reload restores only a scoped read-only run or queue check and never falls back to admission',async()=>{
+ const key='xmind.view.reloadCheck.v1',text='Check the previous answer';
+ const mutations=[];
+ const open=(saved,type='reload')=>fixture({withChat:true,beforeConnect(w){
+  w.performance.getEntriesByType=()=>[{type}];
+  if(saved)w.sessionStorage.setItem(key,JSON.stringify(saved));
+ },fetchReply:(url,init)=>{
+  if(url.pathname==='/v1/models')return {ok:true,status:200,json:async()=>({models:['test']})};
+  if(url.pathname==='/v1/health')return {ok:true,status:200,json:async()=>({agent_execution:true})};
+  if(init.method==='POST')mutations.push(url.pathname);
+ }});
+ const entry={scope:JSON.stringify(['windows-local-file-v1:synthetic','existing']),text,at:Date.now()};
+ const checkRun='a'.repeat(32),checkQueue='q_123';
+ for(const receipt of [{checkRun},{checkQueue}]){
+  const f=await open({...entry,...receipt});
+  try{
+   const w=f.window,label=receipt.checkRun?'Check run':'Check queue';
+   assert.equal(w.sessionStorage.getItem(key),null);
+   assert.equal(f.element('prompt').value,text);
+   assert.equal(f.element('send').textContent,label);
+   assert.equal(f.element('submission-notice').hidden,false);
+   assert.ok(!f.posted.some(m=>m.type==='send'));
+   mutations.length=0;
+   f.element('send').click();
+   assert.equal(f.element('send').textContent,'Checking…');
+   await until(()=>f.element('send').textContent===label);
+   assert.equal(f.element('prompt').value,text);
+   assert.deepEqual(mutations,[]);
+   w.dispatchEvent(new w.Event('pagehide'));
+   assert.equal(w.sessionStorage.getItem('xmind.view.reloadDraft.v1'),null);
+   const saved=JSON.parse(w.sessionStorage.getItem(key));
+   assert.deepEqual(saved,{...entry,at:saved.at,...receipt});
+  }finally{f.close();}
+ }
+ for(const [extra,type] of [[{checkRun},'navigate'],[{checkRun,checkQueue}],[{}],[{checkQueue:'../bad'}],
+  [{checkRun,scope:'another'}],[{checkRun,at:Date.now()-61000}]]){
+  const f=await open({...entry,...extra},type);
+  try{
+   assert.equal(f.element('prompt').value,'');
+   assert.equal(f.window.sessionStorage.getItem(key),null);
+  }finally{f.close();}
+ }
+});
+
 test('Edge pagehide without navigate skips attached files, page cache and unacknowledged submissions',async()=>{
  let complete;
  const f=await fixture({withChat:true});

@@ -1169,11 +1169,17 @@ let draftKey,renderedSession,renderedWorkspace,attachmentRevision;
 function browserReloadDraft(){
   if(!globalThis.xMindView)return;
   const key='xmind.view.reloadDraft.v1',maxAge=60000;
-  let saved,navigation;
+  // Keep receipt-bearing drafts separate so older pages never offer Send
+  // for a prompt whose original admission is still unresolved.
+  const recoveryKey='xmind.view.reloadCheck.v1';
+  let saved,navigation,recovery=false;
   // Consume before connecting. Never restore a duplicated tab, history
   // traversal, stale entry or a prompt from a different selection.
   try{
-    const value=sessionStorage.getItem(key);
+    const pending=sessionStorage.getItem(recoveryKey);
+    recovery=pending!==null;
+    const value=pending??sessionStorage.getItem(key);
+    sessionStorage.removeItem(recoveryKey);
     sessionStorage.removeItem(key);
     if(value&&value.length<=1600000&&performance.getEntriesByType('navigation')[0]?.type==='reload')
       saved=JSON.parse(value);
@@ -1186,10 +1192,18 @@ function browserReloadDraft(){
     // event. Require positive reload evidence on the receiving page.
     if((navigation&&(navigation.type!=='reload'||navigation.signal?.aborted))||
        event.persisted||!renderedWorkspace||!renderedSession||
-       pendingSelection||pendingSend||checkReceipt||!submissionNotice.hidden||promptFiles.length)return;
+       pendingSelection||pendingSend||promptFiles.length)return;
+    const receipt=receiptToCheck();
+    if(!receipt&&(checkReceipt||!submissionNotice.hidden))return;
     const text=byId('prompt').value;
     if(!text.trim()||text.length>262144)return;
-    try{sessionStorage.setItem(key,JSON.stringify({scope:draftKey,at:Date.now(),text}));}catch{}
+    const entry={scope:draftKey,at:Date.now(),text};
+    if(receipt){
+      if(receipt.checkRun)entry.checkRun=receipt.checkRun;
+      else if(receipt.checkQueue)entry.checkQueue=receipt.checkQueue;
+      else return;
+    }
+    try{sessionStorage.setItem(receipt?recoveryKey:key,JSON.stringify(entry));}catch{}
   });
   return scope=>{
     const entry=saved;saved=undefined;
@@ -1198,6 +1212,16 @@ function browserReloadDraft(){
        !Number.isSafeInteger(entry.at)||entry.at>Date.now()||Date.now()-entry.at>maxAge||
        typeof entry.text!=='string'||entry.text.length>262144||!entry.text.trim()||
        prompt.value||promptFiles.length||pendingSend||checkReceipt)return;
+    if(recovery){
+      const {checkRun,checkQueue}=entry;
+      if(typeof checkRun==='string'&&/^[a-f0-9]{32}$/.test(checkRun)&&checkQueue===undefined)
+        checkReceipt={text:entry.text,checkRun};
+      else if(typeof checkQueue==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(checkQueue)&&checkRun===undefined)
+        checkReceipt={text:entry.text,checkQueue};
+      else return;
+      submissionNotice.textContent=receiptNotice(checkReceipt);
+      submissionNotice.hidden=false;
+    }
     prompt.value=entry.text;++draftRevision;resizePrompt();
   };
 }
@@ -1229,6 +1253,10 @@ function switchDraft(session,workspace){
   draftKey=next;renderedSession=session;renderedWorkspace=workspace;
   restoreReloadDraft?.(next);
   refreshSendControl();
+}
+function receiptNotice(receipt){
+  return receipt.checkQueue?'Queue unconfirmed. Use Check queue to look up the original prompt without sending another.'
+    :'Send unconfirmed. Use Check run to find the original request without sending another.';
 }
 function finishSend(message){
   if(!pendingSend||message.ticket!==pendingSend.ticket)return;
@@ -1264,8 +1292,7 @@ function finishSend(message){
         if(active)checkReceipt=draft.checkReceipt;
       }
       draft.notice=message.queueCancelled?'Queued prompt cancelled. Your draft is kept. Sending again starts a new request.'
-        :draft.checkReceipt?.checkQueue?'Queue unconfirmed. Use Check queue to look up the original prompt without sending another.'
-        :draft.checkReceipt?'Send unconfirmed. Use Check run to find the original request without sending another.'
+        :draft.checkReceipt?receiptNotice(draft.checkReceipt)
         :submitted.queue?'Queue unconfirmed. Check the queue and conversation before retrying.'
         :'Send unconfirmed. Check the conversation before retrying.';
       if(active){submissionNotice.textContent=draft.notice;submissionNotice.hidden=false;}

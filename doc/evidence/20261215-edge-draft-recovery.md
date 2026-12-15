@@ -115,3 +115,33 @@ All 746 tests passed with no skips. A test initially attempted to submit
 after pagehide disposed its controller. Separate fixtures fixed that test.
 The staged renderer and connection test also passed 60 checks using
 local dependencies. No Windows, Linux or installed editor result is inferred.
+
+## Retaining Check run and Check queue across reload
+
+With the updated renderer, repeat the suite above. All 751 tests passed
+without skips in `.agentflow/macos-web-capability/layout-389.log`.
+The connection fixture supplies a pending lookup ID and a matching draft
+for each button. Reload consumes the entry, restores the button and displays
+the warning. With the backend receipt missing, clicking Check returns to
+that same lookup and produces zero POST requests. Page exit saves the
+original ID with the prompt again. The test rejects ambiguous, expired,
+invalid, unrelated and non-reload entries. It does not simulate a live
+network interruption in Edge.
+
+The updated integrated chat.js SHA-256 was
+`234c2e5b3535f9212f85c9b81cd7c120abf0798b239672149df2d9a87bbc637c`.
+After the local asset replacement, the first script fetch still returned
+the old snapshot. Loading the UI root and fetching again matched the new
+script. No runtime restart was needed.
+
+In external Edge reload the C++ session above with an empty composer, then
+enter the following two lines and reload again without sending.
+
+```text
+Review intervals_test.cpp
+检查边界条件
+```
+
+The entire draft matched including the line break. Clear the test text.
+The benchmark journal had 484 completed, 38 cancelled and 86 failed runs
+both before and after. The existing Cinema preview still matched its file.
