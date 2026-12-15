@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Session accounting on macOS — 2026-12-15
+
+[Edge and independent journal checks](evidence/20261215-session-metrics.md) matched on 80 turns, 53 requests, 5 failed turns and 6 retries. Only 52 requests reported usage. The panel retained partial totals after reload.
+
 ## Editor recovery and background timing on macOS — 2026-12-15
 
 [Live Edge and VS Code checks](evidence/20261215-editor-recovery.md) verified the active-turn shortcut, scoped retry notice and quiet time on replay. An incorrect suggested assertion was corrected on follow-up and verified independently.

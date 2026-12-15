@@ -2284,7 +2284,7 @@ ModelCallReservation Repository::start_model_call(const std::string& root,const 
     if(!std::holds_alternative<std::nullptr_t>(rows[0][3])){
         const auto step=inference_step(text(rows[0][3]));const auto member=db.execute("SELECT binding_json,head_revision,source_watermark FROM inference_attempt_members WHERE step_id=? AND attempt_id=? AND outcome IS NULL",{step.id,attempt}).rows;if(member.empty())throw Conflict("Inference member is already retired");const auto binding=decode_context_binding(text(member[0][0]));const auto source=read_context_snapshot(db,step.scope,binding,{});if(source.head.revision!=integer(member[0][1])||source.source_watermark!=integer(member[0][2]))throw ContextSourceChanged("Approved inference projection changed before dispatch");changed_one(db.execute("UPDATE inference_steps SET state='started' WHERE id=? AND state='reserved'",{step.id}));
     }
-    impl_->event(owner,"budget.model_call.started",Json{{"root_run_id",root},{"attempt_id",attempt},{"role",call_role(role)}}.dump());transaction.commit();return {root,attempt,owner,role,"started",ModelCallPurpose::inference,std::holds_alternative<std::nullptr_t>(rows[0][3])?std::string{}:text(rows[0][3])};
+    impl_->event(owner,"budget.model_call.started",Json{{"root_run_id",root},{"at_ms",now_ms()},{"attempt_id",attempt},{"role",call_role(role)}}.dump());transaction.commit();return {root,attempt,owner,role,"started",ModelCallPurpose::inference,std::holds_alternative<std::nullptr_t>(rows[0][3])?std::string{}:text(rows[0][3])};
 }
 ModelCallReservation Repository::finish_model_call(const std::string& root,const std::string& owner,const std::string& attempt,std::optional<std::string> actual_assistant_json,const AgentWorkerLeaseSpec* worker){
     if(actual_assistant_json)(void)object_json(*actual_assistant_json,8*1024*1024);
@@ -2296,7 +2296,7 @@ ModelCallReservation Repository::finish_model_call(const std::string& root,const
     if(state!="reserved"&&state!="started")throw Conflict("Interrupted attempt cannot be adopted");
     if(actual_assistant_json){if(state!="started")throw Conflict("Undispatched reservation cannot acquire a response");changed_one(db.execute("UPDATE agent_model_call_reservations SET state='finished',actual_assistant_json=? WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? AND state='started'",{*actual_assistant_json,root,attempt,owner}));}
     else changed_one(db.execute("UPDATE agent_model_call_reservations SET state='finished' WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? AND state=?",{root,attempt,owner,state}));
-    impl_->event(owner,"budget.model_call.finished",Json{{"root_run_id",root},{"attempt_id",attempt},{"role",call_role(role)},{"was_started",state=="started"}}.dump());transaction.commit();return {root,attempt,owner,role,"finished",ModelCallPurpose::inference,text(rows[0][3]),actual_assistant_json.value_or("")};
+    impl_->event(owner,"budget.model_call.finished",Json{{"root_run_id",root},{"at_ms",now_ms()},{"attempt_id",attempt},{"role",call_role(role)},{"was_started",state=="started"}}.dump());transaction.commit();return {root,attempt,owner,role,"finished",ModelCallPurpose::inference,text(rows[0][3]),actual_assistant_json.value_or("")};
 }
 DelegationBatchRecord Repository::delegation_batch(const std::string& id){
     const auto rows=impl_->database.execute("SELECT parent_run_id,root_run_id,provider_tool_call_id,arguments_json,parent_assistant_json,preset_id,preset_revision,state,COALESCE(result_json,'') FROM delegation_batches WHERE id=?",{id}).rows;
@@ -2876,7 +2876,7 @@ Run Repository::transition(const std::string& id,RunState expected,RunState next
     changed_one(changed);
     if(child_plan)changed_one(db.execute("UPDATE dynamic_plans SET state='completed',state_sequence=state_sequence+1 WHERE id=? AND state='active' AND EXISTS(SELECT 1 FROM dynamic_plan_owners WHERE plan_id=dynamic_plans.id AND owner_run_id=?)",{child_plan->id,id}));
     if(terminal(next)) impl_->cancel_waiting(id);
-    impl_->event(id,"run."+state_name(next),json);
+    impl_->event(id,"run."+state_name(next),next==RunState::running && expected==RunState::queued && json=="{}" ? Json{{"started_ms",now_ms()}}.dump() : json);
     if(worker&&worker->root_run_id!=worker->owner_run_id)impl_->event(id,"agent.delegation.preset",Json{{"preset_id","workspace.inspect"},{"preset_revision",1},{"root_run_id",worker->root_run_id},{"tool_policy","read_only"}}.dump());
     transaction.commit(); result.state=next; return result;
 }
@@ -3070,13 +3070,109 @@ std::vector<Message> Repository::history(const std::string& id) {
         result.push_back({integer(row[0]),text(row[1]),text(row[2])});
     return result;
 }
+namespace {
+// One user message owns one turn. Read the entire session independently of
+// transcript paging. Project only counters, never prompts or tool arguments.
+Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
+    const auto rows=db.execute(R"SQL(
+        WITH turns AS (
+            SELECT t.run_id, min(m.seq) AS first_seq, max(m.seq) AS last_seq
+            FROM messages m JOIN task_messages t ON t.message_seq=m.seq
+            WHERE m.session_id=? AND m.execution_run_id IS NULL
+            GROUP BY t.run_id HAVING sum(m.role='user')>0
+        )
+        SELECT t.first_seq,t.last_seq,r.state,c.updated_ms,e.kind,
+               COALESCE(json_extract(e.payload,'$.at_ms'),json_extract(e.payload,'$.started_ms')),
+               json_extract(a.actual_assistant_json,'$.elapsed_ms'),
+               json_extract(a.actual_assistant_json,'$.first_token_ms'),
+               CASE WHEN e.kind='model.usage' THEN e.payload ELSE json_extract(a.actual_assistant_json,'$.usage') END,
+               CASE WHEN json_array_length(a.actual_assistant_json,'$.tool_calls')>0 THEN 'tool'
+                    WHEN a.actual_assistant_json IS NOT NULL THEN 'reply' ELSE 'attempt' END,
+               json_extract(a.actual_assistant_json,'$.model'),
+               json_extract(b.provider_identity_json,'$.model_id'),a.state
+        FROM turns t JOIN runs r ON r.id=t.run_id
+        JOIN run_status_clock c ON c.run_id=t.run_id
+        JOIN events e ON e.run_id=t.run_id AND e.kind IN
+            ('run.queued','run.running','budget.model_call.started','budget.model_call.finished',
+             'model.usage','agent.incomplete_action_retry','agent.provider_context_retry',
+             'agent.browser_evidence_required','agent.file_continuation')
+        LEFT JOIN agent_model_call_reservations a ON e.kind='budget.model_call.started'
+             AND a.root_run_id=t.run_id AND a.attempt_id=json_extract(e.payload,'$.attempt_id')
+        LEFT JOIN agent_execution_budgets b ON b.root_run_id=a.root_run_id
+        ORDER BY t.first_seq,e.seq
+    )SQL",{session_id}).rows;
+    Json turns=Json::array();
+    std::int64_t first=0,started=0;
+    bool active=false;
+    for(const auto& row:rows){
+        if(first!=integer(row[0])){
+            first=integer(row[0]); active=false;
+            turns.push_back({{"first",first},{"last",integer(row[1])},{"state",text(row[2])},{"requests",Json::array()}});
+        }
+        auto& turn=turns.back();
+        auto& calls=turn["requests"];
+        const auto& kind=text(row[4]);
+        const auto stamp=std::get_if<std::int64_t>(&row[5]);
+        if(kind=="run.running" && stamp && (text(row[2])=="completed" || text(row[2])=="failed" || text(row[2])=="cancelled") && integer(row[3])>=*stamp)
+            turn["elapsed_ms"]=integer(row[3])-*stamp;
+        if(kind=="budget.model_call.started"){
+            started=stamp?*stamp:0; active=true;
+            calls.push_back({{"kind",text(row[9])}});
+            auto& request=calls.back();
+            const auto state=std::get_if<std::string>(&row[12]);
+            request["status"]=text(row[9])!="attempt"?"completed":
+                state&&*state=="started"&&text(row[2])=="running"?"running":"unconfirmed";
+            // The budget identifies the requested model. Never substitute it
+            // for a missing response or forward arbitrary provider metadata.
+            for(const auto index:{10,11}){
+                const auto model=std::get_if<std::string>(&row[index]);
+                if(model&&!model->empty()&&model->size()<=256&&!model->starts_with("sk-")&&
+                   model->find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:/-")==std::string::npos)
+                    request[index==10?"model":"requested_model"]=*model;
+            }
+            if(auto ms=std::get_if<std::int64_t>(&row[6])) calls.back()["ms"]=*ms;
+            if(auto ms=std::get_if<std::int64_t>(&row[7])) calls.back()["ttft"]=*ms;
+        }
+        if(calls.empty()) continue;
+        auto& call=calls.back();
+        if(kind=="budget.model_call.finished" && active){
+            if(!call.contains("ms") && started && stamp && *stamp>=started)call["ms"]=*stamp-started;
+            active=false;
+        }
+        if(kind=="agent.incomplete_action_retry" || kind=="agent.provider_context_retry" || kind=="agent.browser_evidence_required"){
+            call["kind"]="retry";call["status"]="retried";
+        }
+        if(kind=="agent.file_continuation")call["status"]="continued";
+        if(!active || !std::holds_alternative<std::string>(row[8]))continue;
+        // The receipt and the streaming event can describe the same call.
+        // Replace cumulative values by field instead of charging them twice.
+        const auto usage=Json::parse(text(row[8]),nullptr,false);
+        if(!usage.is_object())continue;
+        const auto counter=[&](const char* field,const char* path){
+            const Json::json_pointer pointer(path);
+            if(usage.contains(pointer) && usage.at(pointer).is_number_integer() && usage.at(pointer)>=0)
+                call[field]=usage.at(pointer);
+        };
+        counter("input","/input_tokens");counter("input","/prompt_tokens");
+        counter("output","/output_tokens");counter("output","/completion_tokens");
+        counter("cache","/cache_read_input_tokens");counter("cache","/prompt_cache_hit_tokens");
+        counter("cache","/input_tokens_details/cached_tokens");counter("cache","/prompt_tokens_details/cached_tokens");
+        counter("total","/total_tokens");
+    }
+    return turns;
+}
+}
+
 MessagePage Repository::history_page(const std::string& id,std::optional<std::int64_t> before_sequence,std::size_t count) {
     if(count<1||count>1000)throw std::invalid_argument("Message page size must be between 1 and 1000");
     session(id);if(before_sequence)message(id,*before_sequence);
     const auto rows=before_sequence
         ?impl_->database.execute("SELECT seq,role,payload FROM messages WHERE session_id=? AND execution_run_id IS NULL AND seq<? ORDER BY seq DESC LIMIT ?",{id,*before_sequence,static_cast<std::int64_t>(count+1)}).rows
         :impl_->database.execute("SELECT seq,role,payload FROM messages WHERE session_id=? AND execution_run_id IS NULL ORDER BY seq DESC LIMIT ?",{id,static_cast<std::int64_t>(count+1)}).rows;
-    MessagePage page;const bool more=rows.size()>count;const auto included=std::min(rows.size(),count);
+    MessagePage page;
+    // A separate UI projection keeps accounting out of model history and message hashes.
+    if(!before_sequence && !rows.empty()) page.turn_metrics_json=session_turn_metrics(impl_->database,id).dump();
+    const bool more=rows.size()>count;const auto included=std::min(rows.size(),count);
     page.messages.reserve(included);
     for(std::size_t i=0;i<included;++i)page.messages.push_back({integer(rows[i][0]),text(rows[i][1]),text(rows[i][2])});
     if(more&&!page.messages.empty())page.next_before_sequence=page.messages.back().sequence;

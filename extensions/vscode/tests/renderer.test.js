@@ -1605,3 +1605,76 @@ test('CLI run IDs retain timeout evidence only for canonical application identit
   }
  }finally{r.dom.window.close();}
 });
+
+test('session metrics count failed turns and retries and expose per-request model, timing and disposition',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const panel=doc.createElement('section');panel.id='inspector-metrics';doc.body.append(panel);
+  const history=[{role:'user',seq:1,data:{content:'Check'}}];
+  const requests=[{kind:'retry',status:'retried',requested_model:'scheduled-v1',input:20},
+    {kind:'tool',status:'completed',model:'actual-v2',ttft:1250,ms:2500,input:24,output:3,cache:0},
+    {kind:'attempt',status:'unconfirmed',model:'<img src=x>',requested_model:'sk-PRIVATE'}];
+  r.send({type:'history',history,turnMetrics:[{first:1,last:1,state:'failed',requests},
+    {first:2,last:2,state:'completed',requests:[]},{first:3,last:3,state:'cancelled',requests:[]}]});
+  const totals=Object.fromEntries([...panel.querySelectorAll('dt')].map(el=>[el.textContent,el.nextElementSibling.textContent]));
+  assert.equal(totals['Failed turns'],'1');assert.equal(totals.Retries,'1');
+  for(const root of [panel,doc.getElementById('history')]){
+   const rows=root.querySelectorAll('.request-meta');
+   assert.equal(rows.length,3);
+   assert.match(rows[0].textContent,/Retried.*Requested scheduled-v1/);
+   assert.match(rows[1].textContent,/Completed.*actual-v2/);
+   assert.match(rows[2].textContent,/Unconfirmed.*Model —/);
+   assert.doesNotMatch(rows[2].textContent,/PRIVATE|img/);
+   assert.match(root.textContent,/1.25s/);
+  }
+ }finally{r.dom.window.close();}
+});
+
+test('a checked local page stays visible when the agent has no final message',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const url='http://127.0.0.1:5173/example';
+  const show=(overrides={},id='one')=>r.send({type:'history',history:[
+   {role:'assistant',data:{tool_calls:[{id:'one',name:'dev_server',arguments:JSON.stringify({action:'status',port:5173})}]}},
+   {role:'tool',data:{tool_call_id:id,content:JSON.stringify({url,http_status:200,state:'ready',port:5173,...overrides})}}
+  ]});
+  for(const invalid of [{http_status:404},{state:'starting'},{url:'http://127.0.0.1:5173@evil.test/'},{port:8080},{url:'http://127.0.0.1:5173/../foo'}]){
+   show(invalid);assert.equal(doc.querySelector('.server-receipt'),null);
+  }
+  show({},'unrelated');assert.equal(doc.querySelector('.server-receipt'),null);
+  show();const link=doc.querySelector('#history>.server-receipt a');assert.equal(link.href,url);
+  link.click();assert.equal(r.posted.at(-1).type,'openLink');assert.equal(r.posted.at(-1).url,url);
+ }finally{r.dom.window.close();}
+});
+
+test('CantorServe distinguishes missing cache usage from a measured zero',()=>{
+  const r=renderer();
+  try{
+    for(const cached_tokens of [undefined,0,5]){
+      const usage={prompt_tokens:10,completion_tokens:2,total_tokens:12,prompt_tokens_details:{cached_tokens}};
+      r.send({type:'history',history:[{role:'assistant',data:{content:'Usage test',provider_context:{provider:'cantorserve'},usage}}]});
+      const metrics=r.dom.window.document.querySelector('#history .metrics');
+      assert.deepEqual([...metrics.children].slice(0,4).map(el=>el.textContent),['In 10','Out 2','Tok 12','Cache '+(cached_tokens??'—')]);
+      if(cached_tokens===undefined)assert.match(metrics.children[3].title,/did not report cached input tokens/);
+    }
+  }finally{r.dom.window.close();}
+});
+
+test('turn totals include retries, preserve reported cache zero and expand per request',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const panel=doc.createElement('section');panel.id='inspector-metrics';doc.body.append(panel);
+  const history=[{role:'user',seq:292,data:{content:'Check CLI'}},{role:'assistant',seq:295,data:{content:'Passed',elapsed_ms:31985,usage:{prompt_tokens:4705,completion_tokens:48}}}];
+  const turnMetrics=[{first:292,last:295,state:'completed',requests:[{kind:'retry',input:5039,output:183,cache:4744},{kind:'tool',input:5093,output:181,cache:0,ms:44262},{kind:'reply',input:4705,output:48,cache:0,ms:31985}]}];
+  r.send({type:'history',history,turnMetrics});
+  const detail=doc.querySelector('#history .turn-usage');assert.ok(detail);assert.equal(detail.open,false);
+  assert.deepEqual([...detail.querySelectorAll('.turn-counts span')].map(n=>n.textContent),['In 14,837','Out 412','Cache 4,744','Total 15,249','Model ≥1m 16.2s']);
+  detail.querySelector('summary').click();assert.ok(detail.open);assert.equal(detail.querySelectorAll('tbody tr').length,3);
+  assert.equal(detail.querySelector('tbody tr:last-child td:nth-child(4)').textContent,'0');
+  assert.match(panel.textContent,/15,249/);assert.match(panel.textContent,/32.0%/);
+  turnMetrics[0].elapsed_ms=121000;
+  r.send({type:'transcript',history,turnMetrics});assert.ok(doc.querySelector('#history .turn-usage').open);
+  assert.match(panel.textContent,/2m 1.0s/);
+  r.send({type:'history',history:[]});assert.ok(!panel.textContent.includes('15,249'));
+ }finally{r.dom.window.close();}
+});

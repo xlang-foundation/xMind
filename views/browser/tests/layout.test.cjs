@@ -162,6 +162,19 @@ test('MCP rows resolve native opaque aliases and animate only while calling',()=
  }finally{win.close();}
 });
 
+test('Metrics is keyboard accessible and cycles back to Files',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const key=(id,key)=>doc.getElementById('details-'+id).dispatchEvent(new win.KeyboardEvent('keydown',{key,bubbles:true}));
+  key('files','End');assert.equal(doc.activeElement.id,'details-metrics');
+  assert.equal(doc.getElementById('inspector-metrics').hidden,false);
+  assert.equal(doc.getElementById('inspector-activity').hidden,true);
+  key('metrics','ArrowRight');assert.equal(doc.activeElement.id,'details-files');
+  key('files','ArrowLeft');assert.equal(doc.activeElement.id,'details-metrics');
+ }finally{win.close();}
+});
+
 test('direct agent reports live targets without copying drafts or secrets into Activity',()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
  try{

@@ -729,6 +729,19 @@ test('snapshot host dispatches explicit actions only, fences stale responses and
  await handleRemoteSnapshotInspection({resetRemoteSnapshot:async()=>{throw Error('private-snapshot-upstream');}},{...message,action:'reset',snapshot:f.state},v=>posted.push(v),()=>true);assert.match(posted.at(-1).error,/not confirmed/);assert.ok(!JSON.stringify(posted).includes('private-snapshot-upstream'));
 });
 
+test('session usage spans history pages and clears on conversation changes',async()=>{
+ const turn_metrics=[{first:1,last:2,state:'completed',requests:[{input:12,output:4,cache:0}]}];
+ const pager=new SessionHistoryPager({historyPage:async(session,limit,before)=>{
+  if(session==='empty')return {messages:[],has_more:false,next_before:null};
+  if(before)return {messages:[{seq:1,id:'msg_1'}],has_more:false,next_before:null};
+  return {messages:[{seq:2,id:'msg_2'}],has_more:true,next_before:'msg_2',turn_metrics};
+ }},1);
+ assert.deepEqual((await pager.select('full')).turnMetrics,turn_metrics);
+ assert.deepEqual((await pager.older()).turnMetrics,turn_metrics);
+ assert.equal((await pager.refresh()).turnMetrics.length,1);
+ assert.equal((await pager.select('empty')).turnMetrics,undefined);
+});
+
 test('POSIX folder membership binds only matching native identities and absolute paths',async()=>{
  const workspace={configured:true,root:'/tmp/Project 雪',workspace_id:'posix-local-file-v1:42:1',authority_id:'a'.repeat(32)};
  const group={workspace_id:workspace.workspace_id,revision:1,primary_folder_id:workspace.workspace_id,folders:[{folder_id:workspace.workspace_id,root:workspace.root}]};

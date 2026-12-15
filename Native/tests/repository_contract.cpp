@@ -2,6 +2,7 @@
 #include "agentflow/backend_lease.hpp"
 #include "agentflow/xlang_sqlite.hpp"
 #include "graph_schema_fixture.hpp"
+#include "../third_party/nlohmann/json.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
@@ -181,6 +182,36 @@ int main(int argc,char** argv) {
             const auto remaining_sessions=reopened.sessions();
             require(std::none_of(remaining_sessions.begin(),remaining_sessions.end(),[](const auto& value){return value.id=="delete-context";}),"Deleted sessions disappear from the shared catalog");
             require(faults.execute("PRAGMA foreign_key_check").rows.empty(),"Session removal must leave no dangling repository foreign keys");
+        }
+        {
+            Repository store(path,roots);
+            store.create_session("metrics","Request accounting");
+            const RootBudgetSpec budget{"native.direct-agent",1,"test-workspace",
+                R"({"wire":"chat-completions","model_id":"scheduled-model"})",0,0,8,600000};
+            store.start_prompt_run("metrics-run","metrics",R"({"content":"Check counts"})",budget);
+            store.transition("metrics-run",RunState::queued,RunState::running);
+            const auto start=[&](const std::string& attempt){
+                store.reserve_model_call("metrics-run","metrics-run",attempt,ModelCallRole::parent);
+                store.start_model_call("metrics-run","metrics-run",attempt);
+            };
+            const auto calls=[&]{
+                return nlohmann::json::parse(store.history_page("metrics",{},10).turn_metrics_json).at(0).at("requests");
+            };
+            start("first-call");
+            require(calls()[0].value("status","")=="running","Expected an active request");
+            store.append_event("metrics-run","model.usage",R"({"prompt_tokens":11,"completion_tokens":2})");
+            store.finish_model_call("metrics-run","metrics-run","first-call");
+            store.append_event("metrics-run","agent.incomplete_action_retry","{}");
+            start("second-call");
+            store.finish_model_call("metrics-run","metrics-run","second-call",
+                R"({"content":"PRIVATE","model":"receipt-model","elapsed_ms":80,"first_token_ms":3,"usage":{"prompt_tokens":16,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":0}}})");
+            const auto recorded=calls();
+            require(recorded.size()==2 && recorded[0]["status"]=="retried" && recorded[0]["requested_model"]=="scheduled-model" &&
+                    !recorded[0].contains("model") && !recorded[0].contains("cache") && recorded[0]["input"]==11,
+                    "A retried request must preserve partial usage and the requested model only");
+            require(recorded[1]["model"]=="receipt-model" && recorded[1]["status"]=="completed" &&
+                    recorded[1]["ttft"]==3 && recorded[1]["cache"]==0 && recorded.dump().find("PRIVATE")==std::string::npos,
+                    "Receipt model, timing and reported zero must survive without the answer");
         }
         std::cout<<"xlang3-backed repository contracts passed\n";return 0;
     } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}

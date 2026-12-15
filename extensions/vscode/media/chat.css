@@ -129,9 +129,30 @@ html,body{overflow-x:hidden}
 .message-fork>span{display:none}
 
 /* Secondary telemetry: one compact identifier per value, quiet until inspected. */
-.response-metrics .metric-label{display:none}
+.response-metrics .metric-label{display:inline}
+.message-footer .response-metrics{flex-wrap:wrap;column-gap:9px;font-size:11px}
 .response-metrics{opacity:.62}
 .response-metrics:hover,.message:focus-within .response-metrics{opacity:.85}
+
+/* Turn accounting is separate from the model identity and individual tool receipts. */
+.turn-usage{margin:10px 0 5px;min-width:0;max-width:100%;font-size:12px;font-variant-numeric:tabular-nums;color:var(--vscode-descriptionForeground,inherit)}
+.turn-usage>summary{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;list-style:none;cursor:pointer;padding:5px 0}
+.turn-usage>summary::-webkit-details-marker{display:none}
+.usage-toggle{display:inline-flex;align-items:center;gap:7px;color:var(--vscode-textLink-foreground,#91bafa)}
+.usage-toggle:before{content:'';width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+.turn-usage[open]>summary .usage-toggle:before{transform:rotate(45deg)}
+.turn-counts{display:flex;flex-wrap:wrap;gap:4px 12px}
+.turn-counts span{white-space:nowrap}
+.usage-body{padding:8px 0;border-top:1px solid var(--vscode-panel-border,#ffffff20)}
+.usage-caption{font-size:11px;line-height:1.5;opacity:.82;overflow-wrap:anywhere}
+.usage-table-wrap{overflow-x:auto;margin:7px 0}
+.usage-table-wrap table{width:100%;border-collapse:collapse;font:inherit;color:inherit}
+.usage-table-wrap :is(td,th){text-align:right;white-space:nowrap;padding:5px 6px;font-weight:400}
+.usage-table-wrap tr>:first-child{text-align:left;padding-left:0}
+.usage-table-wrap tr>:last-child{padding-right:0}
+.usage-table-wrap thead{opacity:.8}
+.usage-table-wrap tbody tr,.usage-table-wrap tfoot{border-top:1px solid var(--vscode-panel-border,#ffffff17)}
+.usage-table-wrap tfoot :is(td,th){font-weight:600}
 
 #turn-clock{font-size:11px;line-height:1.5;color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums;padding-bottom:6px}
 
