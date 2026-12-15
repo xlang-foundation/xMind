@@ -599,10 +599,12 @@ std::string queued_input_id(){
 // Application observers issue only authenticated reads. stdout backpressure
 // blocks this observer, never the executing agent or another subscriber.
 int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& headers,
-                const std::string& run,std::int64_t cursor,std::string session={},std::string request_id={}){
+                const std::string& run,std::int64_t cursor,std::string session={},std::string request_id={},
+                bool stop_on_input=false){
     namespace protocol=agentflow::watch_protocol;
     using Json=nlohmann::json;
     const bool submission=!request_id.empty();
+    bool check_saved=stop_on_input&&cursor>0;
     const auto fail=[&](int code,const char* reason){
         std::cerr<<reason<<" (run "<<run<<", after "<<cursor<<")\n";
         return code;
@@ -655,9 +657,10 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
                 if(!std::cout)return fail(5,"watch_output_closed");
                 cursor=seq.get<std::int64_t>();
                 if(terminal)return state=="completed"?0:state=="cancelled"?130:1;
-                if(submission&&!finished&&kind=="operation.awaiting_approval"){
+                if((submission||stop_on_input)&&!finished&&kind=="operation.awaiting_approval"){
                     const auto operation=record.at("payload").at("operation_id").get<std::string>();
                     const auto current=client.Get("/v1/operations/"+operation,headers);
+                    if(current&&(current->status==401||current->status==403))return fail(3,"watch_access_denied");
                     if(!current||current->status!=200)return fail(5,"approval_check_unavailable");
                     const auto status=Json::parse(current->body);
                     if(status.at("id")!=operation||status.at("run_id")!=run)return fail(5,"invalid_approval_identity");
@@ -669,7 +672,24 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
             }
             if(events.size()==protocol::page_size&&!raced)continue;
             if(finished)return fail(5,"missing_terminal_event");
-            if(submission&&state=="paused")return fail(4,"input_required");
+            if((submission||stop_on_input)&&state=="paused")return fail(4,"input_required");
+            // The saved cursor can already include the proposal. Check once
+            // after draining replay, without repeating a decision or emitting
+            // private operation arguments. New proposals arrive via events.
+            if(check_saved){
+                check_saved=false;
+                const auto response_ops=client.Get("/v1/runs/"+run+"/operations",headers);
+                if(!response_ops)return fail(5,"approval_check_unavailable");
+                if(response_ops->status==401||response_ops->status==403)return fail(3,"watch_access_denied");
+                if(response_ops->status!=200)return fail(5,"approval_check_unavailable");
+                const auto operations=Json::parse(response_ops->body);
+                if(!operations.is_array())return fail(5,"invalid_operations");
+                for(const auto& operation:operations){
+                    if(operation.at("run_id")!=run||!protocol::identity(operation.at("id").get<std::string>())||
+                       !operation.at("state").is_string())return fail(5,"invalid_approval_identity");
+                    if(operation.at("state")=="awaiting_approval")return fail(4,"approval_required");
+                }
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(250));
         }
     }catch(const std::exception&){
@@ -1838,11 +1858,12 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         }
         const bool discovery=command=="capabilities";
         const bool stream_json=command=="watch" && (argc>5||(argc>=4&&std::string_view(argv[argc-1])=="--jsonl"));
+        const bool stop_on_input=stream_json&&argc==8&&std::string_view(argv[7])=="--stop-on-input";
         if(stream_json){
-            if(argc!=7||std::string_view(argv[4])!="--after"||std::string_view(argv[6])!="--jsonl"||
+            if((argc!=7&&!stop_on_input)||std::string_view(argv[4])!="--after"||std::string_view(argv[6])!="--jsonl"||
                !agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'||
                std::string_view(argv[5]).find_first_not_of("0123456789")!=std::string_view::npos){
-                std::cerr<<"Usage: watch RUN --after SEQ --jsonl\n";return 2;
+                std::cerr<<"Usage: watch RUN --after SEQ --jsonl [--stop-on-input]\n";return 2;
             }
             try{watch_cursor=event_cursor(argv[5]);}
             catch(const std::invalid_argument&){std::cerr<<"Invalid event cursor\n";return 2;}
@@ -2050,7 +2071,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
         if(review||decision)return application_decision(client,headers,argv[3],argv[4],body);
         if(application)return application_exec(client,headers,std::move(body));
-        if(stream_json)return watch_jsonl(client,headers,path,watch_cursor);
+        if(stream_json)return watch_jsonl(client,headers,path,watch_cursor,{},{},stop_on_input);
         if(command=="cancel" && json_flag){
             // Pin all reads and the single mutation to the caller's literal ID.
             // HTTP 202 only acknowledges dispatch. A status read is authoritative.
@@ -2124,6 +2145,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 if(health.contains(key)&&health.at(key).is_boolean())features[key]=health.at(key);
             Json streams=Json::array();
             if(health.value("watch_jsonl",false)){
+                features["watch_stop_on_input"]=true;
                 streams.push_back("watch");
                 if(health.value("exec_jsonl",false))streams.push_back("exec");
             }

@@ -48,9 +48,9 @@ async function invoke(program,port,token,args,input,consume,signal){
   }
 }
 
-export async function followTurn({program,port,token,validate,commit,workspace,input,checkpoint,recover,signal}){
+export async function followTurn({program,port,token,validate,commit,workspace,input,checkpoint,recover,signal,stopOnInput=false}){
   if(!isAbsolute(program)||!Number.isInteger(port)||port<1||port>65535||
-     !token||typeof validate!=='function'||typeof commit!=='function')
+     !token||typeof validate!=='function'||typeof commit!=='function'||typeof stopOnInput!=='boolean')
     throw Error('Invalid application connection');
   const resume=input===undefined;
   const source=checkpoint??recover??input;
@@ -75,9 +75,10 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
   });
   if(discovery!==0||caps?.schema_version!==1||caps.backend_api!=='v1'||
      !Array.isArray(caps.jsonl_commands)||!caps.jsonl_commands.includes('watch')||
+     (resume&&stopOnInput&&caps.features?.watch_stop_on_input!==true)||
      (!resume&&!caps.jsonl_commands.includes('exec')))throw Error('Required CLI protocol unavailable');
   const scope=workspace?['--workspace',workspace]:[];
-  const args=resume?[...scope,'watch',run_id,'--after',String(seq),'--jsonl']:
+  const args=resume?[...scope,'watch',run_id,'--after',String(seq),'--jsonl',...(stopOnInput?['--stop-on-input']:[])]:
     ['exec','--workspace',workspace,'--stdin','--jsonl','--protocol','1'];
   let cursor={request_id,session_id,run_id,seq},terminal;
   const code=await call(args,body,async record=>{

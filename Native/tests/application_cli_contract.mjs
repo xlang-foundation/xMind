@@ -64,6 +64,8 @@ try{
   assert.equal(caps.backend_api,'v1');
   assert.equal(caps.status,'ok');
   assert.equal(caps.features.agent_execution,false);
+  assert.equal(caps.features.watch_stop_on_input,true);
+  invoke(['watch','selected','--after','0','--jsonl','--unknown'],2);
   assert.deepEqual(caps.jsonl_commands,['watch']);
   for(const bad of ['-1','1.2','9007199254740992',''])invoke(['watch','selected','--after',bad,'--jsonl'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl'],1);
@@ -143,6 +145,12 @@ const observer=createServer((req,res)=>{
  const url=new URL(req.url,'http://localhost');
  if(url.pathname==='/v1/health')return res.end(JSON.stringify({api_version:'v1',status:'ok',watch_jsonl:true}));
  if(url.pathname==='/v1/info')return res.end(JSON.stringify({version:'test'}));
+ if(url.pathname==='/v1/operations/op'||url.pathname==='/v1/runs/selected/operations'){
+  const op={run_id:mode==='approvalWrong'?'foreign':'selected',id:'op',arguments_json:token,
+    state:mode==='approvalResolved'?'ready':'awaiting_approval'};
+  if(mode==='approvalDenied'){res.writeHead(403);return res.end(token);}
+  return res.end(JSON.stringify(url.pathname.endsWith('/operations')?[op]:op));
+ }
  assert.equal(url.pathname,'/v1/runs/selected/event-page');
  const after=Number(url.searchParams.get('after'));
  seen.push(after);
@@ -155,6 +163,10 @@ const observer=createServer((req,res)=>{
  if(mode==='disconnect'&&after){res.destroy();return;}
  if(mode==='expired'){res.writeHead(409);res.end('{}');return;}
  const page={schema_version:1,run_id:'selected',session_id:'session',after,after_terminal:after===19,state:'completed',events:saved.filter(e=>e.seq>after)};
+ if(mode.startsWith('approval')&&seen.length===1){
+  page.state=mode==='approvalPaused'?'paused':'running';
+  page.events=after===11?[row(12,'operation.awaiting_approval',{operation_id:'op',tool:'create_file',arguments:token})]:[];
+ }
  if(mode==='disconnect'){page.state='running';page.events=saved.slice(0,4);}
  if(mode==='race'&&seen.length===1)page.state='running';
  if(mode==='owner')page.session_id='';
@@ -230,6 +242,32 @@ try{
   console.log('Abort detached a waiting observer and preserved the last transaction without cancelling the run');
  }
  assert.deepEqual(empty.checkpoint,finished.checkpoint);assert.equal(events.length,saved.length);
+ {
+  const committed=[];
+  const reconnect=(scenario,seq,stopOnInput=true)=>{
+   mode=scenario;seen=[];
+   return followTurn({program:resolve(program),port:observer.address().port,token,stopOnInput,
+    checkpoint:{...detached.checkpoint,seq},validate:validate??fixtureRecord,
+    signal:AbortSignal.timeout(5000),commit:record=>{
+      assert.ok(!JSON.stringify(record).includes(token));committed.push(record.seq);
+    }});
+  };
+  const pending=await reconnect('approval',11);
+  assert.equal(pending.code,4);assert.equal(pending.checkpoint.seq,12);
+  assert.deepEqual(seen,[11]);
+  for(const [name,exit] of [['approval',4],['approvalPaused',4],['approvalWrong',5],['approvalDenied',3]]){
+   const again=await reconnect(name,12);
+   assert.equal(again.code,exit);assert.deepEqual(again.checkpoint,pending.checkpoint);
+   assert.deepEqual(seen,[12]);assert.deepEqual(committed,[12]);
+  }
+  assert.equal((await reconnect('approvalResolved',11)).terminal,'run.completed');
+  assert.deepEqual(seen,[11,12]);
+  assert.equal((await reconnect('approval',12,false)).terminal,'run.completed');
+  assert.deepEqual(seen,[12,12]);
+  assert.equal((await reconnect('approvalDenied',11)).code,3);
+  assert.deepEqual(seen,[11]);
+  console.log('Approval replay, saved proposal, pause, identity, denial and continuous watch passed');
+ }
  console.log('Versioned caller detached on transport loss, resumed Unicode and usage, and kept the terminal cursor');
  assert.deepEqual(partial.records.map(r=>r.seq),[4,8,10,11]);
  assert.equal(partial.records.at(-1).kind,'progress');
@@ -269,11 +307,15 @@ if(process.platform!=='win32'){
   const send=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
   if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,exec_jsonl:scenario!=='readonly'});
   if(req.url==='/v1/info')return send({version:'test'});
-  if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,authority_id});
+  if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,
+   authority_id:scenario==='changedApproval'&&calls.includes('GET '+recoveryPath)?'b'.repeat(32):authority_id});
   if(req.url==='/v1/workspace/membership')return send({workspace_id,revision:1});
   if(req.url===recoveryPath){
    assert.equal(req.method,'GET');
    if(scenario==='missing')return send({},404);
+   if(['recoverApproval','changedApproval'].includes(scenario))return send({schema_version:1,run_id:recoveredRun,session_id,
+    request_id,after:0,after_terminal:false,state:'running',
+    events:[{run_id:recoveredRun,seq:1,kind:'operation.awaiting_approval',payload:{operation_id:'op'}}]});
    return send({schema_version:1,run_id:recoveredRun,session_id,
     request_id:scenario==='unrelated'?'other':request_id,after:0,after_terminal:false,state:'completed',
     events:['run.queued','run.completed'].map((kind,i)=>({run_id:recoveredRun,seq:i+1,kind,payload:{}}))});
@@ -287,7 +329,7 @@ if(process.platform!=='win32'){
    if(scenario==='conflict')return send({detail:token},409);
    return send({schema_version:1,run_id,session_id,request_id:scenario==='mismatch'?'different':request_id,workspace_id,workspace_revision:1},202);
   }
-  if(req.url==='/v1/operations/op')return send({run_id,id:'op',state:'awaiting_approval',arguments_json:token});
+  if(req.url==='/v1/operations/op')return send({run_id:scenario==='recoverApproval'?recoveredRun:run_id,id:'op',state:'awaiting_approval',arguments_json:token});
   if(req.url==='/v1/runs/'+run_id+'/event-page?after=9'){
    assert.equal(req.method,'GET');
    return send({schema_version:1,run_id,session_id,request_id:scenario==='foreign'?'other':request_id,
@@ -388,6 +430,14 @@ if(process.platform!=='win32'){
    assert.equal(wrong.unconfirmed,true);assert.equal(wrong.checkpoint,undefined);
    assert.equal(calls.some(c=>c.includes('event-page')),false);
    assert.deepEqual(recovered,[1,2]);assert.equal(writes,1);
+   scenario='recoverApproval';calls=[];
+   const waiting=await lookup({request_id,session_id},{stopOnInput:true,signal:AbortSignal.timeout(5000)});
+   assert.equal(waiting.code,4);assert.equal(waiting.checkpoint.seq,1);assert.equal(writes,1);
+   const untilReview=['GET /v1/health','GET /v1/info','GET /v1/workspace','GET '+recoveryPath,'GET /v1/workspace'];
+   assert.deepEqual(calls,[...untilReview,'GET /v1/operations/op']);
+   scenario='changedApproval';calls=[];
+   const changed=await lookup({request_id,session_id},{stopOnInput:true,signal:AbortSignal.timeout(5000)});
+   assert.equal(changed.code,5);assert.deepEqual(calls,untilReview);assert.equal(writes,1);
    console.log('Lost admission recovered by request ID without a second submission');
    writes=0;scenario='approval';
    const pending=await start();

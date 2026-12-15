@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Application reconnect during approval — 2026-12-15
+
+[Mac CLI checks](evidence/20261215-watch-input.md) verified opt-in return on pending input, including a saved approval cursor and a changed backend authority. Live approval handoff remains open.
+
 ## Relocated macOS arm64 runtime — 2026-12-15
 
 The [development package](evidence/20261215-macos-package.md) passed the application CLI contract and a CLI-to-Edge session handoff after restart. R11 remains open.

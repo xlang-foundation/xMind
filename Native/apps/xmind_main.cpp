@@ -25,7 +25,7 @@ namespace {
 void help(){
     std::cout<<"xMind Runtime, Coding Harness and AI Model Gateway\n"
         "Usage:\n"
-        "  xmind [connection options] watch RUN --after SEQ --jsonl\n"
+        "  xmind [connection options] watch RUN --after SEQ --jsonl [--stop-on-input]\n"
         "  xmind [connection options] exec --workspace DIR --stdin --jsonl --protocol 1\n"
         "  xmind [connection options] review RUN OP --json\n"
         "  xmind [connection options] decide RUN OP --stdin --json\n"

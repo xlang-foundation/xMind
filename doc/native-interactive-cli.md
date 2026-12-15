@@ -563,6 +563,7 @@ import Ajv from 'ajv';
 const schema = JSON.parse(await readFile('doc/watch-v1.schema.json', 'utf8'));
 const options = {
   program, port, token, workspace,
+  stopOnInput: true,
   validate: new Ajv({strict: false}).compile(schema),
   commit: (event, checkpoint) => store.saveBoth(event, checkpoint)
 };
@@ -596,6 +597,11 @@ Aborting stops the local CLI subprocess. The backend can keep running,
 including after a submission whose response never arrived. An in-flight
 commit must settle before the caller returns. Reload the stored checkpoint
 on restart. Use the explicit cancel command only when cancellation is intended.
+
+With `stopOnInput: true`, recovery and resume require
+`features.watch_stop_on_input` in discovery. The caller fails before watching
+if support is missing. Omit the option for a continuous observer. Initial
+submission always stops for required input.
 
 The result contains the CLI exit code, the last checkpoint when available and
 the terminal event kind if observed. Exit 4 requires user input. Exit 5 may
@@ -652,6 +658,22 @@ sequence. Gaps are normal since other runs share the journal. The server checks
 cursor ownership and reads up to 32 new events per page. A slow pipe stalls
 only this observer. Closing it leaves backend work running. Use cancel to stop
 the work. An observer never approves a tool or resubmits a prompt.
+
+### Return control to a parent application
+
+When discovery advertises `features.watch_stop_on_input`, append
+`--stop-on-input` after `--jsonl`. Exit 4 means the run needs input.
+Watch checks the current operation before stopping on a replayed approval
+request. It also checks outstanding operations once when caught up from a
+nonzero cursor. A saved proposal can therefore produce exit 4 with no new
+records. A paused run can require other input.
+
+Keep the proposal's operation ID alongside the checkpoint. On exit 4, check
+the saved activity and fetch the current review before presenting a decision.
+If the proposal arrived during the check and has no saved event yet, read
+from the same cursor again. For other input, open the session in xMind.
+After the user responds, resume from the last committed cursor. Never infer
+consent or repeat a decision from the exit code.
 
 Each [JSONL record](watch-v1.schema.json) contains schema_version 1, run_id, session_id, request_id, seq,
 observed_ms, kind and payload. For runs created by exec, request_id retains
