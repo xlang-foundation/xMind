@@ -11,6 +11,8 @@ exports.run=async()=>{
   delete process.env.XMIND_UI_TOKEN_PIPE;
   const origin=process.env.XMIND_UI_BACKEND_ORIGIN;
   const ready=process.env.XMIND_UI_READY_FILE;
+  const installed=process.env.XMIND_UI_INSTALLED_PATH;
+  delete process.env.XMIND_UI_INSTALLED_PATH;
   if(!origin || !ready) throw new Error('UI bootstrap configuration is missing.');
   if(!vscode.workspace.isTrusted)throw new Error('Trust the benchmark workspace before connecting.');
   if(pipe){
@@ -20,9 +22,19 @@ exports.run=async()=>{
   const token=pipe?(await fs.promises.readFile(pipe,'utf8')).trim():process.env.XMIND_UI_BOOTSTRAP_TOKEN;
   delete process.env.XMIND_UI_BOOTSTRAP_TOKEN;
   if(!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(origin)||new URL(origin).origin!==origin)throw new Error('Expected local backend origin.');
+  const extension=vscode.extensions.getExtension('agentflow-local.agentflow');
+  if(!extension)throw new Error('xMind is unavailable in this editor profile.');
+  const settings=vscode.workspace.getConfiguration('agentflow');
+  if(installed){
+    if(fs.realpathSync(extension.extensionPath)!==fs.realpathSync(installed)||
+        fs.existsSync(require('node:path').join(installed,'native-runtime')))
+      throw new Error('Expected the installed external xMind client.');
+    await settings.update('backendMode',undefined,vscode.ConfigurationTarget.Global);
+    if(vscode.workspace.getConfiguration('agentflow').inspect('backendMode')?.defaultValue!=='external')
+      throw new Error('Installed client does not default to external attachment.');
+  }else await settings.update('backendMode','external',vscode.ConfigurationTarget.Global);
   await vscode.workspace.getConfiguration('agentflow').update('backendUrl',origin,vscode.ConfigurationTarget.Global);
-  await vscode.workspace.getConfiguration('agentflow').update('backendMode','external',vscode.ConfigurationTarget.Global);
-  const api=await vscode.extensions.getExtension('agentflow-local.agentflow').activate();
+  const api=await extension.activate();
   if(token) await vscode.commands.executeCommand('agentflow.configureToken',token);
   for(const group of vscode.window.tabGroups.all) for(const tab of group.tabs) {
     if(tab.label==='xMind' && tab.input instanceof vscode.TabInputWebview) await vscode.window.tabGroups.close(tab);
@@ -31,6 +43,7 @@ exports.run=async()=>{
   const actual=await api.workspaceStatus();
   if(!actual.configured||actual.origin!==origin||!vscode.workspace.workspaceFolders.some(folder=>
     fs.realpathSync(folder.uri.fsPath)===fs.realpathSync(actual.root)))throw new Error('The selected native workspace was not verified.');
-  fs.writeFileSync(ready,JSON.stringify({opened:true,location:'sidebar',origin,time:new Date().toISOString(),scope:'Actual VS Code sidebar provider opened; no live model configured or rendered screenshot verified'})+'\n');
+  const packageCheck=installed?{installed:true,version:extension.packageJSON.version,defaultMode:'external'}:{};
+  fs.writeFileSync(ready,JSON.stringify({opened:true,location:'sidebar',origin,time:new Date().toISOString(),...packageCheck,scope:'Actual VS Code sidebar provider opened; no live model configured or rendered screenshot verified'})+'\n');
   await new Promise(()=>{});
 };

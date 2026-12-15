@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Installed VS Code client on Apple Silicon — 2026-12-15
+
+[Package and live checks](evidence/20261215-installed-external-vsix.md) cover 614 passing extension tests, four verified archives and two CantorServe turns shared by Edge, installed VS Code and a CLI observer. Only the Apple Silicon client ran in VS Code. The C++ benchmark passed 1,005 checks. The follow-up contained one imprecise random bound.
+
 ## Check run in VS Code on macOS — 2026-12-15
 
 [Two real admissions with interrupted replies](evidence/20261215-vscode-lost-receipt.md) verified recovery in a VS Code development host. Edge and CLI observed one model request per turn. After the label fix, Check run reattached to the saved ID while the session was busy. The updated clients passed 635 tests twice.

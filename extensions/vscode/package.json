@@ -195,7 +195,8 @@
   "scripts": {
     "vscode:prepublish": "node ../../views/browser/build.mjs browser-runtime/assets && node scripts/package-native-runtime.mjs --verify-web",
     "test": "node --test tests/*.test.js",
-    "package": "vsce package --allow-missing-repository"
+    "package": "vsce package --allow-missing-repository",
+    "package:external": "node scripts/package-external.mjs"
   },
   "devDependencies": {
     "@vscode/vsce": "^3.6.0",

@@ -23,6 +23,26 @@ command/event API. VS Code 1.140 or newer is required.
 
 ## Opened folders and backend ownership
 
+The macOS and Linux client VSIX connects to a separately running local
+xMind server. It defaults to external mode. If you previously selected
+managed mode, change that user setting to external. The bundled runtime
+and managed setup instructions below apply to the Windows x64 package.
+
+To build a client package from `extensions/vscode`, install the locked
+dependencies with `npm ci`, then run the following with a fresh output path
+in an existing directory.
+
+```sh
+npm run package:external -- darwin-arm64 /path/to/xmind-darwin-arm64.vsix
+```
+
+The builder accepts `darwin-arm64`, `darwin-x64`, `linux-arm64` and
+`linux-x64`. It checks the target and archive contents before writing.
+Packaging for a target does not verify execution on that platform.
+Install with **Extensions: Install from VSIX** and follow the connection
+instructions below. Use the API origin for the opened folder, which can
+differ from the browser UI port.
+
 Open a local folder and run **xMind: Open Workspace**. Managed mode uses the
 actual VS Code `workspaceFolders` and extension-host environment. A single
 folder is selected automatically; no `.code-workspace` file, separate server
