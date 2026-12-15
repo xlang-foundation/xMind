@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Check run in VS Code on macOS — 2026-12-15
+
+[Two real admissions with interrupted replies](evidence/20261215-vscode-lost-receipt.md) verified recovery in a VS Code development host. Edge and CLI observed one model request per turn. After the label fix, Check run reattached to the saved ID while the session was busy. The updated clients passed 635 tests twice.
+
 ## Send recovery before queue routing — 2026-12-15
 
 [Recovery tests and Edge reload](evidence/20261215-send-observation.md) cover a lost admission response in controlled tests and a real reload after admission on macOS. The original Vue turn completed with one search and one CantorServe request.

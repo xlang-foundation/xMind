@@ -28,9 +28,13 @@ test('retry after lost Send observes its original active run before queue or gra
   assert.equal(records.size,1);assert.equal(selected.length,0);
   assert.match(posted.at(-1).text,/Could not confirm/);
   visible=true;
-  await view.handle({type:'send',prompt,ticket:'confirmed'});
+  assert.equal(posted.find(m=>m.type==='submission-result').checkRun,run.id);
+  await view.handle({type:'send',prompt,ticket:'confirmed',checkRun:run.id});
   assert.deepEqual(selected,[['saved',run.id]]);assert.equal(records.size,0);
   assert.deepEqual(posted.filter(m=>m.type==='submission-result').map(m=>m.accepted),[false,true]);
+  await view.handle({type:'send',prompt,ticket:'expired',checkRun:run.id});
+  assert.match(posted.at(-1).text,/original receipt is unavailable/);
+  assert.equal(posted.find(m=>m.ticket==='expired').accepted,false);
   assert.equal(posted.filter(m=>m.type==='user').length,0);
   assert.deepEqual(calls,['POST /v1/runs',...Array(3).fill('GET /v1/runs/'+run.id)]);
  }finally{view.dispose();}

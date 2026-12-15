@@ -249,12 +249,12 @@ class BackendClient {
     const {previous}=await this.#pendingTurn(this.#turnStore,this.baseUrl,session,prompt);
     if(previous!=null)throw new Error('This prompt has an unconfirmed run. Check the active turn before sending it again. Nothing was queued.');
   }
-  async recoverSubmittedTurn(session_id,prompt,files=[],expectedWorkspaceRevision){
+  async recoverSubmittedTurn(session_id,prompt,files=[],expectedWorkspaceRevision,checkRun){
     if(!session_id||!this.#turnStore)return;
     return this.#oncePerPrompt(session_id,prompt,()=>this.#submitTurn(
-      {session_id,prompt,files},{observeOnly:true,expectedWorkspaceRevision}));
+      {session_id,prompt,files},{observeOnly:true,expectedWorkspaceRevision,checkRun}));
   }
-  async #submitTurn(body,{observeOnly=false,expectedWorkspaceRevision}={}){
+  async #submitTurn(body,{observeOnly=false,expectedWorkspaceRevision,checkRun}={}){
     const bound=this.#turnStore,{store}=bound,origin=this.baseUrl;
     const current=()=>this.#turnStore===bound&&this.baseUrl===origin&&!this.#connectionClosed&&(!store.current||store.current());
     if(!observeOnly&&await store.get(await this.#queueKey(bound,body.session_id,body.prompt)))
@@ -262,6 +262,9 @@ class BackendClient {
     const {key,previous}=await this.#pendingTurn(bound,origin,body.session_id,body.prompt);
     if(observeOnly){
       if(!current())throw new Error('Workspace changed while checking the earlier submission.');
+      if(checkRun!==undefined && (typeof checkRun!=='string'||!/^[a-f0-9]{32}$/.test(checkRun)||
+         typeof previous!=='string'||previous.split('.')[0]!==checkRun))
+        throw new Error('The original receipt is unavailable. Check the conversation history. Nothing was sent.');
       if(previous==null)return;
       if(body.files.length)body={...body,...await this.#attachmentFields(body.files,expectedWorkspaceRevision)};
     }

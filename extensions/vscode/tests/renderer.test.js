@@ -1479,6 +1479,30 @@ test('polling preserves focused cancellation and run menu entries across unchang
   r.send({...runs,selected:'old'});assert.equal(picker.value,'old');
  }finally{r.dom.window.close();}
 });
+test('an unconfirmed Send checks its original ID even after the session becomes busy',()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
+ try{
+  const sessions=[{id:'s',title:'Session'},{id:'other',title:'Other'}],id='f'.repeat(32);
+  const select=selected=>r.send({type:'sessions',sessions,selected});
+  select('s');
+  r.send({type:'capabilities',execution:true,models:[{id:'fixture'}],model:'fixture'});
+  prompt.value='Inspect the source';button.click();
+  const sent=r.posted.at(-1);assert.equal(sent.type,'send');
+  r.send({type:'submission-result',ticket:sent.ticket,accepted:false,checkRun:id});
+  r.send({type:'runs',selected:id,runs:[{id,state:'running'}],busy:true});
+  assert.equal(button.textContent,'Check run');
+  select('other');assert.notEqual(button.textContent,'Check run');
+  select('s');assert.equal(prompt.value,'Inspect the source');
+  assert.equal(button.textContent,'Check run');
+  button.click();const check=r.posted.at(-1);
+  assert.equal(check.checkRun,id);assert.equal(button.textContent,'Checking…');assert.ok(button.disabled);
+  r.send({type:'submission-result',ticket:check.ticket,accepted:false});
+  assert.equal(button.textContent,'Check run');assert.equal(prompt.value,'Inspect the source');
+  button.click();r.send({type:'submission-result',ticket:r.posted.at(-1).ticket,accepted:true});
+  assert.equal(prompt.value,'');assert.notEqual(button.textContent,'Check run');
+ }finally{r.dom.window.close();}
+});
+
 test('a missing queue acknowledgement stays visible beside the draft across status polls',()=>{
  const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
  try{

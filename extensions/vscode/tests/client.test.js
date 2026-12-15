@@ -775,6 +775,8 @@ test('observation never creates a turn and preserves attachment and workspace ch
  await assert.rejects(client.run('saved','Review',undefined,undefined,undefined,files,7,true),/Could not confirm/);
  ready=true;
  await assert.rejects(observe(6),/membership changed/);assert.equal(store.records.size,1);
+ await assert.rejects(client.recoverSubmittedTurn('saved','Review',files,7,'b'.repeat(32)),/original receipt is unavailable/);
+ assert.equal(store.records.size,1);
  assert.equal(await client.recoverSubmittedTurn('other','Review'),undefined);
  assert.deepEqual(await observe(7),run);assert.equal(store.records.size,0);
  assert.equal(await observe(7),undefined);assert.deepEqual(calls,['POST','GET','GET']);

@@ -381,15 +381,18 @@ class BrowserController {
     if(message?.type==='cancel')return this.cancelSelected(message.run_id);
     if(['new','select','select-run','refresh','model','select-provider'].includes(message?.type)){this.contextController?.invalidate();if(['new','select','select-run','refresh'].includes(message?.type)){this.stop();this.operations.clear();}}if(message?.type==='saveProviderKey'){const key=message.key;delete message.key;message={type:message.type,key,profile:message.profile,route:message.route};}this.queue=this.queue.then(async()=>{const presentationOnly=message?.type==='sidebar-session-action'&&(message.action!=='delete'||message.id!==this.session);
       let ticket=message?.type==='send'?message.ticket:undefined;
-      const acknowledge=accepted=>{
+      const acknowledge=(accepted,checkRun)=>{
         if(typeof ticket!=='string')return;
-        this.post({type:'submission-result',ticket,accepted});ticket=undefined;
+        this.post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{})});ticket=undefined;
       };
       try{
         if(sendOwner&&(sendOwner.generation!==this.generation||sendOwner.session!==this.session||
            (message.expectedSession!==undefined&&message.expectedSession!==(this.session??null))))
           throw new Error('Conversation changed before Send. Review your draft in the intended conversation.');
         await this.command(message,acknowledge);
+      }catch(error){
+        if(error.code==='unconfirmed_run')acknowledge(false,error.admissionId);
+        throw error;
       }finally{acknowledge(false);}
       if(!presentationOnly)await this.readContext();}).catch(error=>this.post(message?.type==='process-output'?{type:'process-output-error',id:message.id,channel:message.channel,text:error.message}:{type:'error',text:error.message}));return this.queue;}
   async admit(graph,prompt,binding,version,slashCommand,files=[],workspaceRevision,track=false){
@@ -547,7 +550,9 @@ class BrowserController {
     if(message.type==='send'){if(typeof message.prompt!=='string'||!message.prompt.trim())return;const files=message.files===undefined?[]:message.files;if(!Array.isArray(files)||files.length>32||files.some(file=>!file||typeof file!=='object'||Array.isArray(file)||Object.keys(file).some(key=>!['path','folder_id','name'].includes(key))||typeof file.path!=='string'||!file.path||file.path.length>4096||file.path.startsWith('/')||/^[A-Za-z]:/.test(file.path)||file.path.includes('\\')||file.path.split('/').some(part=>!part||part==='.'||part==='..')||typeof file.folder_id!=='string'||!file.folder_id||file.folder_id.length>256||file.name!==undefined&&(typeof file.name!=='string'||file.name.length>255)))throw new Error('Choose valid files from the current workspace.');
       // A lost admission reply can leave the original turn running. Resolve
       // its receipt before deciding whether this message belongs in the queue.
-      const submitted=await this.client.recoverSubmittedTurn?.(this.session,message.prompt,files);
+      const submitted=await this.client.recoverSubmittedTurn?.(this.session,message.prompt,files,undefined,message.checkRun);
+      if(message.checkRun!==undefined&&(!submitted||submitted.id!==message.checkRun))
+        throw new Error('Unable to confirm the original run. Nothing was sent.');
       if(submitted){
         acknowledge(true);
         if(this.current(version))await this.select(this.session,submitted.id);

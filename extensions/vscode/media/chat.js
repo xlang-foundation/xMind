@@ -978,7 +978,10 @@ function panelTarget(input){
   const value=input.trimEnd();
   return panelCommands.has(value)?byId('details-'+value.slice(1)):null;
 }
-let pendingSend,draftRevision=0;
+let pendingSend,checkReceipt,draftRevision=0;
+function runToCheck(){
+  return checkReceipt?.text===byId('prompt').value?checkReceipt.id:undefined;
+}
 const submissionNotice=node('div');
 submissionNotice.id='submission-notice';submissionNotice.hidden=true;
 submissionNotice.setAttribute('role','alert');
@@ -1007,11 +1010,12 @@ function switchDraft(session,workspace){
   // First admission creates a session for the current unassigned draft.
   if(draftKey!==undefined&&(renderedWorkspace!==workspace||renderedSession!=null)){
     if(prompt.value||promptFiles.length)drafts.set(draftKey,{text:prompt.value,files:promptFiles.slice(),
-      revision:draftRevision,attachmentRevision,notice:submissionNotice.hidden?'':submissionNotice.textContent});
+      revision:draftRevision,attachmentRevision,checkReceipt,notice:submissionNotice.hidden?'':submissionNotice.textContent});
     else drafts.delete(draftKey);
     const saved=drafts.get(next);
     drafts.delete(next);
     prompt.value=saved?.text??'';draftRevision=saved?.revision??0;
+    checkReceipt=saved?.checkReceipt;
     const updateFiles=promptFiles.length||saved?.files.length;
     promptFiles=saved?.files??[];attachmentRevision=saved?.attachmentRevision;
     if(updateFiles)syncDraftFiles();
@@ -1019,6 +1023,7 @@ function switchDraft(session,workspace){
     commandMenu.close();resizePrompt();
   }else if(pendingSend)pendingSend.key=next;
   draftKey=next;renderedSession=session;renderedWorkspace=workspace;
+  refreshSendControl();
 }
 function finishSend(message){
   if(!pendingSend||message.ticket!==pendingSend.ticket)return;
@@ -1029,6 +1034,8 @@ function finishSend(message){
   if(draft){
     const unchanged=draft.revision===submitted.revision&&draft.text===submitted.prompt;
     if(message.accepted===true){
+      if(active)checkReceipt=undefined;
+      else draft.checkReceipt=undefined;
       if(unchanged){
         draft.text='';
         if(active){prompt.value='';commandMenu.close();resizePrompt();}
@@ -1039,7 +1046,13 @@ function finishSend(message){
       }
       if(!active&&!draft.text&&!draft.files.length)drafts.delete(submitted.key);
     }else if(unchanged){
-      draft.notice=submitted.queue?'Queue unconfirmed. Check the queue and conversation before retrying.'
+      const id=submitted.checkRun??message.checkRun;
+      if(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)){
+        draft.checkReceipt={text:submitted.prompt,id};
+        if(active)checkReceipt=draft.checkReceipt;
+      }
+      draft.notice=draft.checkReceipt?'Send unconfirmed. Use Check run to find the original request without sending another.'
+        :submitted.queue?'Queue unconfirmed. Check the queue and conversation before retrying.'
         :'Send unconfirmed. Check the conversation before retrying.';
       if(active){submissionNotice.textContent=draft.notice;submissionNotice.hidden=false;}
     }
@@ -1055,7 +1068,9 @@ const refreshSendControl=()=>{
     button.disabled=disabled;
   };
   if(target)return show('Open →','Open '+target.textContent+' without a model request',false);
+  if(pendingSend?.checkRun)return show('Checking…','Looking up the original run',true);
   if(pendingSend)return show('Sending…','Waiting for xMind to accept this prompt',true);
+  if(runToCheck())return show('Check run','Check the original submission without sending or queuing another prompt',false);
   if(activeRun||sessionBusy)return show('Queue ↑','Queue this prompt after the active turn',!byId('sessions').value);
   show('Send ↑',!byId('workflow').value&&needsModelSelection()?'Choose a model in the sidebar footer':'Send · Enter',!canExecute());
 };
@@ -1115,12 +1130,13 @@ function send(){
     commandMenu.close();target.click();prompt.value='';resizePrompt();refreshSendControl();prompt.focus();return;
   }
   if(pendingSend||!prompt.value.trim())return;
-  if(activeRun||sessionBusy?!!byId('sessions').value:canExecute()){
+  const checkRun=runToCheck();
+  if(checkRun||(activeRun||sessionBusy?!!byId('sessions').value:canExecute())){
     const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
     submissionNotice.hidden=true;
-    pendingSend={ticket,queue:activeRun||sessionBusy,key:draftKey,prompt:prompt.value,files:promptFiles.slice(),revision:draftRevision};
+    pendingSend={ticket,checkRun,queue:activeRun||sessionBusy,key:draftKey,prompt:prompt.value,files:promptFiles.slice(),revision:draftRevision};
     refreshSendControl();
-    try{api.postMessage({type:'send',ticket,expectedSession:renderedSession??null,prompt:prompt.value,files:pendingSend.files});}
+    try{api.postMessage({type:'send',ticket,expectedSession:renderedSession??null,prompt:prompt.value,files:pendingSend.files,...(checkRun?{checkRun}:{})});}
     catch{finishSend({ticket});byId('status').textContent='Could not contact xMind. Your draft is kept.';}
   }else if(!byId('workflow').value&&needsModelSelection()){byId('status').textContent='Choose a model in the sidebar footer before sending. Your prompt is kept.';byId(byId('model').disabled?'footer-provider':'model').focus();}}
 for(const type of ['new','refresh'])byId(type).onclick=()=>api.postMessage({type});
@@ -1229,7 +1245,7 @@ const commandMenu=(()=>{
   prompt.addEventListener('compositionend',()=>{composing=false;render();});
   prompt.addEventListener('blur',close);
   window.addEventListener('resize',place);
-  prompt.oninput=()=>{submissionNotice.hidden=true;++draftRevision;resizePrompt();refreshSendControl();render();};
+  prompt.oninput=()=>{submissionNotice.hidden=true;checkReceipt=undefined;++draftRevision;resizePrompt();refreshSendControl();render();};
   prompt.onkeydown=event=>{
     if(event.isComposing||composing||event.keyCode===229)return;
     if(!menu.hidden){
@@ -1398,7 +1414,7 @@ window.addEventListener('message',event=>{
   if(m.type==='workspace-clear'||m.type==='reset-run'){refreshActiveTurn();selectRecoveryRun();}
   if(m.type==='event')observeRecovery(m.event);
   if(['workspace-clear','user','queued-input','draft','graphs','history'].includes(m.type))commandMenu.close();
-  if(m.type==='workspace-clear'){drafts.clear();draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
+  if(m.type==='workspace-clear'){drafts.clear();checkReceipt=undefined;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
   else if(m.type==='workspace-clear'){stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;attachmentRevision=m.revision;showPromptFiles();}}

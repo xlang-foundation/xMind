@@ -654,9 +654,9 @@ async function activate(context) {
       const sendOwner=message?.type==='send'?{session:sessionId,generation}:undefined;
       messages = messages.then(async () => {
         let ticket=message?.type==='send'?message.ticket:undefined;
-        const acknowledge=accepted=>{
+        const acknowledge=(accepted,checkRun)=>{
           if(typeof ticket!=='string'||panel!==view||workspaceBackend.epoch!==workspaceEpoch)return;
-          post({type:'submission-result',ticket,accepted});ticket=undefined;
+          post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{})});ticket=undefined;
         };
         try {
         if (panel !== view||workspaceBackend.epoch!==workspaceEpoch) return;
@@ -911,7 +911,9 @@ async function activate(context) {
         } else if (message.type === 'send' && typeof message.prompt === 'string' && message.prompt.trim()) {
           const files=promptFiles;if(files.length>32)throw new Error('A prompt can include up to 32 workspace files.');
           const receiptClient=client,receiptVersion=generation;
-          const submitted=await receiptClient?.recoverSubmittedTurn?.(sessionId,message.prompt,files,promptWorkspaceRevision||undefined);
+          const submitted=await receiptClient?.recoverSubmittedTurn?.(sessionId,message.prompt,files,promptWorkspaceRevision||undefined,message.checkRun);
+          if(message.checkRun!==undefined&&(!submitted||submitted.id!==message.checkRun))
+            throw new Error('Unable to confirm the original run. Nothing was sent.');
           if(submitted){
             acknowledge(true);
             if(panel!==view||client!==receiptClient||generation!==receiptVersion)return;
@@ -1093,7 +1095,10 @@ async function activate(context) {
           if(sessionApproval){sessionPermissionRequests.delete(decided.id);publishOperations();await refreshSessionPermissions(client,sessionId,version);}else publishOperations();
           await poll();
         }
-      } catch (error) { if (panel === view&&workspaceBackend.epoch===workspaceEpoch) post(message?.type==='process-output'?{type:'process-output-error',id:message.id,channel:message.channel,text:error.message}:{type:'error',text:error.message}); }
+      } catch (error) {
+        if(error.code==='unconfirmed_run')acknowledge(false,error.admissionId);
+        if (panel === view&&workspaceBackend.epoch===workspaceEpoch) post(message?.type==='process-output'?{type:'process-output-error',id:message.id,channel:message.channel,text:error.message}:{type:'error',text:error.message});
+      }
         finally{acknowledge(false);if(panel===view&&workspaceBackend.epoch===workspaceEpoch)await readContext().catch(error=>{if(workspaceBackend.epoch===workspaceEpoch)post({type:'error',text:error.message});});} });
     }, null, context.subscriptions);
   }
