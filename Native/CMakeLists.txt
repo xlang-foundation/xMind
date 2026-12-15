@@ -370,7 +370,8 @@ endif()
 target_include_directories(xmind PRIVATE include third_party/cpp-httplib third_party)
 target_link_libraries(xmind PRIVATE agentflow_secrets agentflow_console_transport agentflow_http agentflow_instruction_configuration agentflow_json_schema agentflow_mcp_wire Threads::Threads)
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_sources(xmind PRIVATE apps/posix_web.cpp src/posix_workspace_files.cpp src/approved_workspace_edit.cpp)
+  target_sources(xmind PRIVATE apps/posix_web.cpp src/posix_workspace_files.cpp src/approved_workspace_edit.cpp
+      src/path_ignore.cpp src/path_glob.cpp)
   target_link_libraries(xmind PRIVATE agentflow_xlang3 agentflow_policy)
 endif()
 if(APPLE)
@@ -474,7 +475,7 @@ if(BUILD_TESTING)
   endif()
   if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(xmind_posix_commands_contract tests/posix_commands_contract.cpp apps/posix_validation.cpp
-      src/posix_workspace_files.cpp src/approved_workspace_edit.cpp)
+      src/posix_workspace_files.cpp src/approved_workspace_edit.cpp src/path_ignore.cpp src/path_glob.cpp)
     target_include_directories(xmind_posix_commands_contract PRIVATE include third_party)
     target_link_libraries(xmind_posix_commands_contract PRIVATE agentflow_core agentflow_policy agentflow_xlang3 CURL::libcurl)
     add_test(NAME native_posix_commands_contract COMMAND xmind_posix_commands_contract

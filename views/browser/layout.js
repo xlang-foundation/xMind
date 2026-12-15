@@ -336,7 +336,7 @@
     const detail=make('pre'),output=make('pre',undefined,'activity-output'),duration=make('small');
     const target=isMcp?'MCP tool':(args.path||args.executable?resource.split(/[\\/]/).pop():resource)||toolLabel(data.name);
     const action=['start','stop','restart','status','snapshot','click','open','navigate','type','scroll'].includes(args.action)?args.action:'';
-    label.append(make('strong',target));
+    label.append(make('strong',data.name==='search_files'&&target==='.'?'Workspace':target));
     if(resource&&resource!==target&&!isMcp)label.append(make('small',resource));
     if(action)label.append(make('small',action));
     label.append(duration);
@@ -373,6 +373,15 @@
     }
     const evidence={tool:row.isMcp?'MCP':row.name,target:row.resource,state};
     if(Number.isInteger(result?.exit_code))evidence.exit_code=result.exit_code;
+    if(row.name==='search_files'&&state==='completed'&&Number.isSafeInteger(result?.matches)&&result.matches>=0&&
+       Number.isSafeInteger(result.scanned_files)&&result.scanned_files>=0&&typeof result.truncated==='boolean'){
+      const {matches,scanned_files,truncated}=result;
+      const skipped=Number.isSafeInteger(result.skipped_entries)&&result.skipped_entries>0?result.skipped_entries:0;
+      const report=matches+(matches===1?' match':' matches')+' · '+scanned_files+(scanned_files===1?' file':' files')+
+        (skipped?' · '+skipped+' skipped':'')+(truncated?' · Partial results':'');
+      row.duration.before(make('small',report));
+      Object.assign(evidence,{matches,scanned_files,truncated,skipped_entries:skipped});
+    }
     row.evidence=evidence;row.detail.textContent=JSON.stringify(evidence,null,2);
   };
   const trimActivity=()=>{while(activityRows.size>100){const oldest=[...activityRows].find(([,row])=>row.state!=='running');if(!oldest)break;oldest[1].card.remove();activityRows.delete(oldest[0]);}};

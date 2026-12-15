@@ -4,6 +4,31 @@
 #include <string_view>
 
 namespace agentflow {
+// Anchor both the directory and quoted literal to the current user instruction.
+// Free-form searches remain model selected. Never infer a query from file data.
+struct RequestedSearch { std::string path, query; };
+inline std::optional<RequestedSearch> requested_search(std::string_view prompt) {
+    if (!prompt.starts_with("Search ") && !prompt.starts_with("search ")) return {};
+    prompt.remove_prefix(7);
+    const auto split = prompt.find(" for ");
+    if (!split || split == prompt.npos || split > 4096) return {};
+    const auto path = prompt.substr(0, split);
+    if (path != "." && (path.starts_with('/') || path.starts_with('.') ||
+        path.find("/.") != path.npos || path.find("//") != path.npos ||
+        path.find_first_of(" :?#*|<>\\\"'\x60") != path.npos)) return {};
+    for (unsigned char c : path) if (c < 32 || c == 127) return {};
+    prompt.remove_prefix(split + 5);
+    for (const auto prefix : {"the ", "literal ", "text "})
+        if (prompt.starts_with(prefix)) prompt.remove_prefix(std::string_view(prefix).size());
+    if (prompt.empty() || (prompt.front()!='\x60' && prompt.front()!='"' && prompt.front()!='\'')) return {};
+    const auto end = prompt.find(prompt.front(), 1);
+    if (end == prompt.npos || end <= 1 || end > 257 || prompt[end-1]=='\\') return {};
+    const auto query = prompt.substr(1, end-1);
+    for (unsigned char c : query) if (c < 32 || c == 127) return {};
+    if (end+1 < prompt.size() && std::string_view(" .,;?!\n").find(prompt[end+1]) == prompt.npos) return {};
+    return RequestedSearch{std::string(path),std::string(query)};
+}
+
 // Recognize only an initial, explicit source read. Never scan conversation
 // history, tool output, arbitrary mentions, URLs or filesystem candidates.
 inline std::optional<std::string> requested_source(std::string_view prompt) {

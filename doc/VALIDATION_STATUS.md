@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Workspace search on macOS — 2026-12-15
+
+[Edge and CLI search checks](evidence/20261215-native-source-search.md) verified an explicit Vue source search against independent results. A conversational follow-up returned two empty responses before any tool ran.
+
 ## Application failure diagnostics on macOS — 2026-12-15
 
 [CLI failure replay](evidence/20261215-cli-diagnostics.md) verified optional diagnostics against five preserved failures and tested controlled HTTP errors and timeouts. Existing clients keep the original JSONL format.

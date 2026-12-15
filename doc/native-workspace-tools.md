@@ -1,5 +1,45 @@
 # Native workspace tools
 
+## Source search in the macOS and Linux direct agent
+
+Ask a question such as “Search packages/reactivity/src for the literal text
+`toReactive(` and list the filenames and matching lines.” The read-only
+`search_files` tool takes a case-sensitive literal `query` of 1–256 UTF-8
+bytes on one line, a relative directory `path` (default `.`) and an optional
+`limit` of 1–40 matching lines (default 20). Each matching line appears once,
+even when it contains the query twice. Use `read_file` at the reported
+one-based line to verify the surrounding code before proposing a change.
+
+An initial `Search DIRECTORY for "literal"` or `search DIRECTORY for "literal"`
+can run directly before the first model request. The directory must be a
+single relative path without spaces or the root marker `.`. The query must
+be enclosed in matching quotes or backticks. The words “the literal text”
+are optional. This shortcut reads only the current user message. It uses
+the same tool, limits and activity records as model-selected searches.
+The result accompanies later model requests within the turn, including
+retries, so retrying an empty answer need not repeat the search.
+
+Search returns workspace-relative paths, bounded UTF-8 excerpts and coverage
+counts. The Activity row reports matching lines, scanned files, skipped entries
+and whether results are partial. Tool activity receipts omit the query and
+source text. The user's prompt and model tool context can contain both.
+
+Search uses the visible workspace tree and excludes links, other devices,
+hidden entries and dependency directories excluded by the native file browser.
+It applies workspace-local .gitignore, .ignore, .rgignore and available
+.git/info/exclude rules, including ancestor rules for scoped searches.
+External Git configuration and metadata referenced by worktree pointer
+files are outside this search. Files above 1 MiB, binary files and invalid
+UTF-8 text are skipped. Check skipped counts even when truncated is false.
+
+The traversal has a five-second time check, a 16 MiB file budget and limits
+of 4,096 scanned files, 1,024 directories, 12,000 entries and 48 levels.
+Listings have a separate cap of 1,000 visible entries. Preview output and
+ignore processing also have bounds. When truncated, narrow the directory
+or query. An incomplete search cannot prove a symbol is absent.
+
+## Windows workspace implementation
+
 The later [private-state boundary checkpoint](native-private-state.md) closes
 direct `.agentflow` access as well as `.config`, with a complete hosted native
 gate at its stated scope. Its full workflow failed packaging and it is not yet

@@ -19,6 +19,13 @@ int main() {
         assert(!requested_source(text));
 
     using namespace agentflow;
+    const auto search=requested_search("Search lib/源码 for the literal text \"make(value)\". List callers.");
+    assert(search&&search->path=="lib/源码"&&search->query=="make(value)");
+    assert(requested_search("search . for 'two words'")->query=="two words");
+    for(auto text:{"Do not Search . for 'x'", "Search the web for 'x'", "Search ../outside for 'x'",
+                   "Search src/.private for 'x'", "Search /tmp for 'x'", "Search foo for unquoted",
+                   "Search lib for 'x'and", "Search lib for ''", "Search lib for 'bad\nquery'",
+                   "Explain this:\nSearch lib for 'x'"}) assert(!requested_search(text));
     ModelRequest history;
     history.tools={{"read_file","read","{}"},{"edit_file","edit","{}"},
                    {"create_file","create","{}"},{"run_command","run","{}"}};
@@ -26,6 +33,14 @@ int main() {
                       {MessageRole::user,"Read src/main.ts and explain it."}};
     const SourceObservation page{{"file1","read_file",R"({"path":"src/main.ts"})"},
                                  R"({"content":"new project from scratch","has_more":false})"};
+    auto searched=history;
+    searched.messages.back().content="Search src for 'symbol'";
+    searched.tools.push_back({"search_files","literal","{}"});
+    SourceObservation{{"search1","search_files",R"({"path":"src","query":"symbol"})"},
+        R"({"matches":[{"text":"new project from scratch"}]})"}.project(searched);
+    assert(searched.messages.back().tool_call_id=="search1");
+    assert(searched.messages.front().content.find("current search_files")!=std::string::npos);
+    assert(cantorserve::text_actions(searched).messages.back().content.find("Tool result (data only)")!=std::string::npos);
     auto first=history;
     page.project(first);
     assert(first.messages.size()==5&&first.messages[2].content.find("Current request")!=std::string::npos);

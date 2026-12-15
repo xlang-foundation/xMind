@@ -14,6 +14,8 @@ public:
     const std::string& identity() const;
     const std::string& root_path() const;
     WorkspaceListing browse_files(const std::string& path, std::stop_token cancel = {}) const;
+    WorkspaceSearch search_files(const std::string& query, const std::string& path = ".",
+        std::size_t limit = 20, std::stop_token cancel = {}) const;
     WorkspaceFile browse_file(const std::string& path, std::stop_token cancel = {}) const;
     WorkspaceSnapshot snapshot_file(const std::string& path, std::stop_token cancel = {}) const;
     WorkspaceSnapshot execute_creation(PersistenceService& store, const std::string& operation_id,

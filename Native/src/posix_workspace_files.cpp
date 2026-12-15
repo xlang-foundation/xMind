@@ -1,6 +1,8 @@
 #include "posix_workspace_files.hpp"
 #include "approved_workspace_edit.hpp"
 #include "agentflow/context_records.hpp"
+#include "agentflow/path_ignore.hpp"
+#include <chrono>
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <array>
@@ -177,6 +179,137 @@ WorkspaceListing PosixWorkspaceFiles::browse_files(const std::string& path, std:
         result.entries.push_back({name, S_ISDIR(status.st_mode) ? "directory" : "file"});
     }
     std::ranges::sort(result.entries, {}, &WorkspaceEntry::name);
+    return result;
+}
+
+WorkspaceSearch PosixWorkspaceFiles::search_files(const std::string& query, const std::string& path,
+    std::size_t limit, std::stop_token cancel) const {
+    check_cancel(cancel);
+    if (query.empty() || query.size() > 256 || !valid_text(query) ||
+        query.find_first_of("\r\n") != query.npos || !limit || limit > 40)
+        throw std::invalid_argument("Expected a single line query and a result limit of 1 to 40");
+    if (path != ".") {
+        validate_path(path);
+        if (path.find("//") != path.npos || !valid_text(path)) throw ToolAccessDenied("Invalid directory");
+    }
+    WorkspaceSearch result;
+    PathIgnore ignore;
+    ignore.begin_repository(".");
+    std::size_t steps = 0, entries = 0, directories = 0, bytes = 0, output = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    const auto stop = [&](const char* cause) {
+        result.truncated = true;
+        result.limits.push_back(cause);
+        return false;
+    };
+    // Read only fixed metadata names, never a model-supplied hidden path.
+    // A link or unreadable ignore file must not silently widen coverage.
+    const auto load = [&](const std::string& scope) {
+        const auto dir = impl_->open(scope, O_RDONLY | O_DIRECTORY);
+        const auto metadata = [&](int parent, const char* name, int priority) {
+            const int fd = ::openat(parent, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+            if (fd < 0 && errno == ENOENT) return;
+            FileHandle file(fd);
+            if (attributes(file).st_dev != impl_->device) throw ToolAccessDenied("Invalid ignore metadata");
+            ignore.add(scope, priority, read_text(file, 32768, cancel));
+        };
+        struct stat git{};
+        if (::fstatat(dir.get(), ".git", &git, AT_SYMLINK_NOFOLLOW) == 0) {
+            if (S_ISDIR(git.st_mode)) {
+                const int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+                FileHandle repo(::openat(dir.get(), ".git", flags));
+                if (attributes(repo).st_dev != impl_->device) throw ToolAccessDenied("Invalid repository metadata");
+                const int info = ::openat(repo.get(), "info", flags);
+                if (info >= 0 || errno != ENOENT) {
+                    FileHandle folder(info);
+                    if (attributes(folder).st_dev != impl_->device) throw ToolAccessDenied("Invalid repository metadata");
+                    metadata(folder.get(), "exclude", -1);
+                }
+            } else if (!S_ISREG(git.st_mode)) throw ToolAccessDenied("Invalid repository metadata");
+        } else if (errno != ENOENT) throw ToolFileError("Cannot inspect repository metadata");
+        metadata(dir.get(), ".gitignore", 0);
+        metadata(dir.get(), ".ignore", 1);
+        metadata(dir.get(), ".rgignore", 2);
+    };
+    const auto scan = [&](const std::string& name) {
+        if (result.scanned_files >= 4096) return stop("files");
+        std::string text;
+        try {
+            const auto file = impl_->open(name, O_RDONLY);
+            const auto status = attributes(file);
+            if (status.st_size < 0 || static_cast<std::uint64_t>(status.st_size) > file_limit)
+                throw ToolFileError("File too large");
+            if (bytes + status.st_size > 16 * file_limit) return stop("bytes");
+            bytes += status.st_size;
+            text = read_text(file, file_limit, cancel);
+            if (file_identity(attributes(impl_->open(name, O_RDONLY))) != file_identity(status))
+                throw ToolContentConflict("Search target moved");
+        } catch (const ToolFileError&) {
+            ++result.skipped_entries;
+            return true;
+        }
+        ++result.scanned_files;
+        std::int64_t line = 1;
+        for (std::size_t start = 0; start < text.size(); ++line) {
+            check_cancel(cancel);
+            const auto end = text.find('\n', start);
+            const auto row = std::string_view(text).substr(start, end - start);
+            const auto hit = row.find(query);
+            if (hit != row.npos) {
+                if (result.matches.size() == limit) return stop("matches");
+                auto first = hit > 64 ? hit - 64 : 0;
+                auto last = std::min(row.size(), hit + query.size() + 96);
+                const auto continuation = [&](std::size_t i) {
+                    return i < row.size() && (static_cast<unsigned char>(row[i]) & 0xc0) == 0x80;
+                };
+                while (continuation(first)) ++first;
+                while (continuation(last)) --last;
+                auto preview = std::string(row.substr(first, last - first));
+                output += nlohmann::json(name).dump().size() + nlohmann::json(preview).dump().size() + 80;
+                if (output > 8192) return stop("output");
+                result.matches.push_back({name, std::move(preview), line, first != 0 || last != row.size()});
+            }
+            if (end == text.npos) break;
+            start = end + 1;
+        }
+        return true;
+    };
+    const auto walk = [&](auto&& self, const std::string& dir, unsigned depth) -> bool {
+        if (depth > 48 || ++directories > 1024) return stop("directories");
+        const auto checkpoint = ignore.checkpoint();
+        load(dir);
+        const auto listing = browse_files(dir, cancel);
+        for (const auto& item : listing.entries) {
+            check_cancel(cancel);
+            if (std::chrono::steady_clock::now() >= deadline) return stop("time");
+            if (++entries > 12000) return stop("entries");
+            if (!valid_text(item.name)) { ++result.skipped_entries; continue; }
+            const auto child = dir == "." ? item.name : dir + "/" + item.name;
+            const bool directory = item.kind == "directory";
+            if (ignore.ignored(child, directory, steps, cancel)) { ++result.ignored_entries; continue; }
+            if (directory ? !self(self, child, depth + 1) : !scan(child)) return false;
+        }
+        ignore.restore(checkpoint);
+        return !listing.truncated || stop("listing");
+    };
+    try {
+        // Preserve all ancestor rules when starting inside a subdirectory.
+        if (path != ".") {
+            std::string scope = ".";
+            for (const auto& part : std::filesystem::path(path)) {
+                load(scope);
+                const auto parent = browse_files(scope, cancel);
+                if (!std::ranges::any_of(parent.entries, [&](const auto& entry) {
+                    return entry.kind == "directory" && entry.name == part.native();
+                })) throw ToolAccessDenied("Use an exact visible directory name");
+                scope = scope == "." ? part.string() : scope + "/" + part.string();
+                if (ignore.ignored(scope, true, steps, cancel)) throw ToolAccessDenied("Ignored search path");
+            }
+        }
+        walk(walk, path, 0);
+    } catch (const IgnoreMetadataBudgetExceeded&) { stop("ignore_metadata"); }
+      catch (const GlobMatchBudgetExceeded&) { stop("ignore_matching"); }
+    result.ignore_files = ignore.source_files();
     return result;
 }
 

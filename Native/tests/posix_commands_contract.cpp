@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <future>
+#include <fstream>
 #include <iostream>
 #include <unistd.h>
 #include <csignal>
@@ -24,6 +25,44 @@ using namespace std::chrono_literals;
 using Json=nlohmann::json;
 namespace {
 void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
+void search_contract(const std::string& root) {
+    namespace fs=std::filesystem;
+    auto pattern=root+"/search-XXXXXX";
+    require(::mkdtemp(pattern.data())!=nullptr,"create isolated search fixture");
+    struct Clean { fs::path dir; ~Clean(){std::error_code ec;fs::remove_all(dir,ec);} } clean{pattern};
+    const auto dir=clean.dir;
+    const auto write=[&](const char* name,const std::string& data){
+        std::ofstream out(dir/name,std::ios::binary);
+        out<<data;out.close();require(out.good(),"write search fixture");
+    };
+    write("visible.ts","unrelated\nfoo.bar foo.bar\nfooXbar\nfoo.bar\n");
+    write("名字.ts",std::string(7,'x')+std::string(90,'y')+"字foo.bar"+std::string(120,'z'));
+    write("ignored.ts","foo.bar");write(".hidden.ts","foo.bar");
+    write(".gitignore","ignored.ts\n*.old\n!keep.old\n");
+    write("keep.old","foo.bar");write("skip.old","foo.bar");
+    write("binary",std::string("foo.bar\0",8));
+    write("large",std::string(1048577,'x')+"foo.bar");
+    write("linked","foo.bar");fs::create_hard_link(dir/"linked",dir/"alias");
+    fs::create_symlink(dir/".hidden.ts",dir/"link.ts");
+    PosixWorkspaceFiles files(pattern);
+    const auto hits=files.search_files("foo.bar");
+    const auto scoped=PosixWorkspaceFiles(root).search_files("foo.bar",dir.filename().string());
+    require(scoped.matches.size()==4&&scoped.matches[0].path==dir.filename().string()+"/keep.old","scoped search");
+    require(hits.matches.size()==4&&!hits.truncated&&hits.skipped_entries==2&&hits.ignored_entries==2,"literal and ignored coverage");
+    require(hits.matches[0].path=="keep.old"&&hits.matches[1].line==2&&hits.matches[2].line==4,"match order and lines");
+    require(hits.matches[3].text_truncated&&hits.matches[3].text.find("字foo.bar")!=std::string::npos,"Unicode search preview");
+    require(files.search_files("FOO.BAR").matches.empty(),"case-sensitive search");
+    const auto page=files.search_files("foo.bar",".",2);
+    require(page.matches.size()==2&&page.truncated&&page.limits.at(0)=="matches","explicit truncation");
+    for(const auto* invalid:{"",".\n."}){
+        try{files.search_files(invalid);throw std::runtime_error("invalid query accepted");}catch(const std::invalid_argument&){}
+    }
+    try{files.search_files("x","..");throw std::runtime_error("path escape accepted");}catch(const ToolAccessDenied&){}
+    std::stop_source stop;stop.request_stop();
+    try{files.search_files("x",".",20,stop.get_token());throw std::runtime_error("cancel ignored");}catch(const ToolCancelled&){}
+    fs::create_symlink(dir/"visible.ts",dir/".ignore");
+    try{files.search_files("x");throw std::runtime_error("linked ignore accepted");}catch(const ToolFileError&){}
+}
 int listener(int port){
     int fd=::socket(AF_INET,SOCK_STREAM,0);
     sockaddr_in a{};
@@ -82,6 +121,7 @@ int main(int argc,char** argv){
     if(argc!=4&&argc!=5)return 2;
     try{
         const auto root=std::filesystem::canonical(argv[1]).string();
+        if(argc==4)search_contract(root);
         const auto exe=std::filesystem::canonical(argv[0]).string();
         const bool crash=argc==5&&std::string_view(argv[4])=="--owner-loss";
         const auto db=root+"/command-contract-"+std::to_string(getpid())+".sqlite";
