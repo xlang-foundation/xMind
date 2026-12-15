@@ -338,3 +338,39 @@ test('Review opens the matching pending operation without deciding or guessing b
   assert.equal(row.open,true);assert.equal(decisions,0);
  }finally{win.close();}
 });
+
+test('bound activity follows confirmed operation phases across delayed snapshots and denied edits',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  const emit=(seq,kind,id,data={})=>send({type:'event',event:{run_id:'root',seq,kind,data:{operation_id:id,...data}}});
+  const tool=id=>({activity_id:'call-'+id,name:'edit_file',arguments:{path:'src/check.cpp'}});
+  const snapshot=(id,state)=>send({type:'operations',operations:[{id,state,run_id:'root',tool:'replace_file',arguments_json:'{"path":"src/check.cpp"}'}]});
+  const label=()=>doc.querySelector('#activity-running .activity-tool-state')?.textContent;
+  const now=doc.getElementById('activity-now');
+  emit(1,'tool.started','a',tool('a'));
+  emit(2,'operation.awaiting_approval','a');
+  assert.equal(label(),'Review');assert.equal(now.textContent,'Waiting for approval · 1');
+  snapshot('a','awaiting_approval');assert.equal(now.textContent,'Waiting for approval · 1');
+  emit(5,'operation.executing','a');emit(4,'operation.ready','a');
+  snapshot('a','awaiting_approval');
+  assert.equal(label(),'Writing');assert.doesNotMatch(now.textContent,/approval/);
+  emit(6,'operation.succeeded','a');
+  assert.equal(label(),'Finishing');
+  emit(7,'tool.completed','a',tool('a'));
+  emit(8,'tool.started','b',tool('b'));
+  emit(9,'operation.awaiting_approval','b');
+  emit(10,'operation.denied','b');emit(11,'tool.failed','b',{...tool('b'),data:{elapsed_ms:3309}});
+  snapshot('b','awaiting_approval');
+  emit(12,'run.cancelled','b');
+  const rows=doc.querySelectorAll('#activity-finished .activity-item');
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].querySelector('.activity-tool-state').textContent,'Edited');
+  assert.equal(rows[1].querySelector('.activity-tool-state').textContent,'Denied');
+  assert.match(rows[1].querySelector('summary').getAttribute('aria-label'),/denied/i);
+  assert.equal(JSON.parse(rows[1].lastElementChild.textContent).state,'denied');
+  assert.match(rows[1].textContent,/3309 ms/);assert.equal(now.textContent,'Cancelled');
+ }finally{win.close();}
+});

@@ -280,37 +280,59 @@
     }
   }
   const operationStates=new Map();let pendingMcpOperations=new Set();
-  const syncOperationRows=()=>{for(const row of activityRows.values()){
+  // Snapshot refresh and the event stream can arrive in either order.
+  // Only exact operation identities can advance a row past review.
+  const operationRank={prepared:1,awaiting_approval:2,ready:3,executing:4,succeeded:5,failed:5,denied:5,cancelled:5,uncertain:5};
+  function advanceOperation(row,state){
+    if(!Object.hasOwn(operationRank,state)||operationRank[state]<=(operationRank[row.operationPhase]||0))return;
+    row.operationPhase=state;
+    row.updated=Date.now();
+  }
+  const syncOperationRows=()=>{
+    const approvals=new Set([...operationStates.values()].filter(item=>item.state==='awaiting_approval').map(item=>item.id));
+    for(const row of activityRows.values()){
     const matches=[...operationStates.values()].filter(item=>item.run===row.scope&&(row.boundId?item.id===row.boundId:row.isMcp?item.tool==='mcp_tool'&&item.alias===row.name:item.tool===(row.name==='edit_file'?'replace_file':row.name)&&item.path===row.args.path&&(!row.args.folder_id||item.folder===row.args.folder_id)&&(!item.profile||!row.args.profile||item.profile===row.args.profile))),prepared=matches.filter(item=>['awaiting_approval','executing','prepared'].includes(item.state)).at(-1),binding=matches.at(-1);
     if(row.isMcp){row.card.querySelector('strong').textContent=binding?.peerTool?(binding.peerTool+(binding.server?' · '+binding.server:'')):'MCP tool';}
+    if(row.boundId){
+      advanceOperation(row,binding?.state);
+      if(row.state==='running'&&row.operationPhase==='awaiting_approval')approvals.add(row.boundId);
+      else approvals.delete(row.boundId);
+    }
+    const operation=row.operationPhase;
     const stopped=row.evidence?.state==='cancelled'||(row.boundId&&binding?.cancelled&&row.state!=='running');
-    const phase=stopped?'cancelled':row.state==='running'?(prepared?.state==='awaiting_approval'||(!prepared&&row.awaiting)?'waiting':prepared&&pendingMcpOperations.has(prepared.id)?'input':activityPhase==='paused'?'paused':'working'):row.state;
+    const outcome=stopped?'cancelled':['denied','cancelled','uncertain','failed'].includes(operation)?operation:undefined;
+    const awaiting=row.boundId?operation==='awaiting_approval':prepared?.state==='awaiting_approval';
+    const phase=outcome||(row.state==='running'?(operation==='succeeded'?'finishing':awaiting?'waiting':prepared&&pendingMcpOperations.has(prepared.id)?'input':activityPhase==='paused'?'paused':'working'):row.state);
     if(row.card.dataset.phase!==phase)row.updated=Date.now();
     row.card.dataset.phase=phase;
     const pending=phase==='waiting'?matches.filter(item=>item.state==='awaiting_approval'):[];
     row.reviewId=pending.length===1?pending[0].id:undefined;
-    if(stopped&&row.evidence&&row.evidence.state!=='cancelled'){
-      row.card.dataset.state='interrupted';
-      row.evidence.state='cancelled';row.detail.textContent=JSON.stringify(row.evidence,null,2);
+    if(outcome&&row.evidence&&row.evidence.state!==outcome){
+      row.card.dataset.state=outcome==='cancelled'?'interrupted':'failed';
+      row.evidence.state=outcome;row.detail.textContent=JSON.stringify(row.evidence,null,2);
     }
     const verbs={run_command:['Running','Ran'],run_validation:['Testing','Tested'],dev_server:['Checking','Checked'],browser_use:['Browsing','Browsed'],browser_check:['Checking','Checked'],download:['Downloading','Downloaded'],read_file:['Reading','Read'],list_files:['Listing','Listed'],search_files:['Searching','Searched'],create_file:['Creating','Created'],replace_file:['Updating','Updated'],patch_file:['Editing','Edited'],edit_file:['Editing','Edited'],run_process:['Running','Ran'],delete_file:['Deleting','Deleted']};
     const verb=(row.isMcp?['Calling','Called']:verbs[row.name]||[row.label,row.label])[row.state==='running'?0:1];row.stateLabel.textContent=phase==='cancelled'?'Cancelled':phase==='waiting'?'Review':phase==='input'?'Input':phase==='paused'?'Paused':row.state==='failed'?'Failed':row.state==='interrupted'?'Interrupted':verb;
     if(row.state==='running'&&phase==='working'&&row.boundId){
-      if(row.kind==='write')row.stateLabel.textContent=prepared?.state==='executing'||row.executing?'Writing':'Preparing';
-      if(row.kind==='command')row.stateLabel.textContent=prepared?.state==='executing'||row.executing?'Running':'Preparing';
+      if(row.kind==='write')row.stateLabel.textContent=operation==='executing'?'Writing':'Preparing';
+      if(row.kind==='command')row.stateLabel.textContent=operation==='executing'?'Running':'Preparing';
     }
+    if(outcome||phase==='finishing')row.stateLabel.textContent=phase[0].toUpperCase()+phase.slice(1);
     row.summary.title=(row.isMcp?row.card.querySelector('strong').textContent:row.label)+(row.resource?' · '+row.resource:'')+' · '+(phase==='waiting'?'Waiting for approval':phase==='input'?'Waiting for input':phase);
     row.summary.setAttribute('aria-label',row.summary.title);row.card.classList.toggle('needs-review',phase==='waiting');
-  }};
+    }
+    activityApprovals=approvals.size;
+  };
   let stoppingRun;
   const activePhase=()=>['queued','running','paused'].includes(activityPhase);
   const syncActivity=()=>{
+    syncOperationRows();
     const executing=[...activityRows.values()].find(row=>row.state==='running'),activeCount=[...activityRows.values()].filter(row=>row.state==='running').length,busy=activePhase()||!!executing;
     if(!activePhase()||activityRun!==stoppingRun)stoppingRun=undefined;
     const label=stoppingRun?'Cancelling…':activityApprovals?'Waiting for approval · '+activityApprovals:pendingMcpOperations.size?'Waiting for input · '+pendingMcpOperations.size:activityPhase==='paused'?'Paused':executing?'Working'+(activeCount>1?' · '+activeCount:'…'):activityStage||(activityPhase==='running'?'Working…':activityPhase==='queued'?'Starting…':activityPhase==='paused'?'Paused':activityPhase==='completed'?'Completed':activityPhase==='failed'?'Run failed':activityPhase==='cancelled'?'Cancelled':'Ready');
     if(nowText.textContent!==label)nowText.textContent=label;now.dataset.state=activityApprovals||pendingMcpOperations.size||activityPhase==='paused'?'waiting':busy?'running':activityPhase==='failed'?'failed':'idle';
     byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||activityRows.size>0;finished.hidden=finishedList.children.length===0;finishedLabel.textContent='Finished · '+finishedList.children.length;
-    syncOperationRows();monitorActivity(busy);
+    monitorActivity(busy);
   };
   const clearActivity=()=>{clearRecovery();monitorActivity(false);requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
@@ -410,9 +432,9 @@
       activityStage='';syncActivity();return;
     }
     if(kind.startsWith('operation.')&&data.operation_id){
-      const row=activityRows.get(scope+':'+data.operation_id);
-      if(row&&row.state==='running'){
-        row.executing=kind==='operation.executing';row.awaiting=kind==='operation.awaiting_approval';row.updated=lastUpdate;syncActivity();
+      const row=[...activityRows.values()].find(item=>item.scope===scope&&item.boundId===data.operation_id);
+      if(row){
+        advanceOperation(row,kind.slice('operation.'.length));syncActivity();
       }
       return;
     }
