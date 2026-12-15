@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Search integration and CLI handoff on macOS — 2026-12-15
+
+[Live CLI-to-Edge verification](evidence/20261215-cli-page.md) covers an uninterrupted CLI edit, review, status and replay. Edge queued a follow-up during the CLI turn. Two Edge corrections resolved the failing module integration cases. The six search and gender combinations passed against the running page and a separate instrumented test.
+
 ## File edits across Edge and the CLI on macOS — 2026-12-15
 
 [File approval and replay](evidence/20261215-cli-file-edit.md) covers a generated module in a Unicode path, two failed attempts, one reviewed replacement, 1,601 passing checks and a restart. The UI and CLI showed the same proposal. The module was tested separately from the page. The evidence distinguishes the initial caller error from the subsequent replay check.
