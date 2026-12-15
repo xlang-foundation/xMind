@@ -2,10 +2,8 @@
 #include "agentflow/program_entries.hpp"
 #if defined(XMIND_UNIFIED_EXECUTABLE) && (defined(__APPLE__) || defined(__linux__))
 #include "posix_web.hpp"
-#if defined(__APPLE__)
 #include "posix_provider_setup.hpp"
 #include "posix_agent.hpp"
-#endif
 #define XMIND_POSIX_WEB 1
 #endif
 #if defined(_WIN32)
@@ -271,7 +269,7 @@ int run_server(int argc,char** argv) {
             agentflow::GraphCatalogStore(persistence).apply(source);
         }
 #endif
-#if defined(XMIND_POSIX_WEB) && defined(__APPLE__)
+#if defined(XMIND_POSIX_WEB)
         std::unique_ptr<agentflow::PosixProviderSetup> posix_provider_setup;
 #endif
         std::unique_ptr<agentflow::RunExecutor> executor;
@@ -400,6 +398,7 @@ int run_server(int argc,char** argv) {
                 if(dialect==agentflow::ChatDialect::deepseek)tools=agentflow::deepseek_documented_tool_policy();
                 routes.push_back(route);policies.push_back({std::move(route),std::move(configuration),agentflow::ProviderCataloguePolicy{std::move(catalogue),format},std::move(tools)});
             };
+            add("cantorserve.chat","cantorserve","https://serve.cantorai.com/v1/chat/completions",agentflow::ProviderWire::chat_completions,"https://serve.cantorai.com/v1/models",agentflow::ProviderCatalogueFormat::openai);
             add("openai.chat","openai","https://api.openai.com/v1/chat/completions",agentflow::ProviderWire::chat_completions,"https://api.openai.com/v1/models",agentflow::ProviderCatalogueFormat::openai);
             policies.back().model_capabilities=agentflow::documented_openai_model_policy(agentflow::ProviderWire::chat_completions);
             add("openai.responses","openai","https://api.openai.com/v1/responses",agentflow::ProviderWire::responses,"https://api.openai.com/v1/models",agentflow::ProviderCatalogueFormat::openai);
@@ -459,13 +458,8 @@ int run_server(int argc,char** argv) {
         if(options.contains("--web-assets")){
             if(!options.contains("--workspace")||!options.contains("--web-module-dir"))
                 throw std::invalid_argument("Embedded browser requires --workspace and --web-module-dir");
-#if defined(__APPLE__)
             if(options.contains("--workspace-edits")&&!options.contains("--web-provider-base"))
-                throw std::invalid_argument("Approved agent edits require an enrolled web provider");
-#else
-            if(options.contains("--workspace-edits"))
-                throw std::invalid_argument("Approved agent edits are unavailable on this platform");
-#endif
+                options.emplace("--web-provider-base","https://serve.cantorai.com/v1");
         }
         // A CLI or editor can attach without starting the browser listener.
         // Publish the same physical workspace and per-process authority while
@@ -473,7 +467,7 @@ int run_server(int argc,char** argv) {
         if(options.contains("--workspace"))
             executor=agentflow::open_web_workspace(options.at("--workspace"));
 #endif
-#if defined(XMIND_POSIX_WEB) && defined(__APPLE__)
+#if defined(XMIND_POSIX_WEB)
         if(options.contains("--web-validation-config")&&!options.contains("--web-provider-base"))
             throw std::invalid_argument("Validation profiles require the local web provider");
         if(options.contains("--web-provider-base")){

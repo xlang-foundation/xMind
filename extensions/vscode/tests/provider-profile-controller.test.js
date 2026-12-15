@@ -21,6 +21,24 @@ test('empty provider startup gives setup guidance without discovery or an implic
  }finally{controller.dispose();}
 });
 
+test('new discovery prefers an available CantorServe chat route without replacing a saved or explicit route',async()=>{
+ for(const route of ['cantorserve.chat','openai.compatible']){
+  const state=registry(),calls=[];
+  state.routes.unshift({id:'disabled.chat',provider:'cantorserve',wire:'chat-completions',discovery:false});
+  state.routes.push({id:route,provider:'cantorserve',wire:'chat-completions',discovery:true});
+  const controller=new ProviderProfileController({providerProfiles:async()=>state,
+    discoverProfileModels:async(id,route,key)=>{calls.push([route,key!==undefined]);return {models:[{id:'fixture'}]};}},()=>{});
+  try{
+   await controller.discover();
+   await controller.discover('synthetic-new-key','');
+   await controller.discover('synthetic-other-key','','anthropic.messages');
+   assert.deepEqual(calls,[['openai.responses',false],[route,true],['anthropic.messages',true]]);
+   assert.equal(controller.state.active,'openai');
+   assert.equal(controller.state.profiles[0].model,'fixture-openai');
+  }finally{controller.dispose();}
+ }
+});
+
 test('an unconfigured backend omits provider admission until a profile is selected',async()=>{
  const state={revision:0,active:'',profiles:[],routes:registry().routes},controller=new ProviderProfileController({providerProfiles:async()=>state},()=>{});
  try{await controller.refresh();assert.equal(await controller.admission(),undefined);}finally{controller.dispose();}

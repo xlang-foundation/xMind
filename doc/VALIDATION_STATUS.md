@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Provider defaults and credential restart on Apple Silicon — 2026-12-15
+
+[The provider check](evidence/20261215-default-provider.md) verified a fresh CantorServe route, an explicit endpoint override and a saved CLI selection after restart. The Mac key-file regression now rejects changes to either half of the key for new records. The staged UI passed 621 extension and 215 browser controller tests.
+
 ## Staged browser and extension inputs on Apple Silicon — 2026-12-15
 
 [The staged source check](evidence/20261215-view-inventory.md) passed 619 extension, 215 browser controller and 39 embedded transport and planning tests with freshly built assets. Two inventory tests passed separately. Hosted jobs have yet to run.

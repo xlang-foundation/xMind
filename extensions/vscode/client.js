@@ -1715,7 +1715,10 @@ class ProviderProfileController {
       id=id===undefined?this.state.active:id;
       const saved=this.state.profiles.find(value=>value.id===id);
       if(id&&!saved)throw new Error('Choose a saved profile or Add profile');
-      route_id=route_id||saved?.route_id||this.state.routes.find(value=>value.id==='openai.responses')?.id||this.state.routes[0].id;
+      const available=this.state.routes.filter(value=>value.discovery);
+      route_id=route_id||saved?.route_id||
+        available.find(value=>value.provider==='cantorserve'&&value.wire==='chat-completions')?.id||
+        available.find(value=>value.id==='openai.responses')?.id||available[0]?.id;
       const route=this.state.routes.find(value=>value.id===route_id&&value.discovery);
       if(!route||saved&&saved.provider!==route.provider)throw new Error('Choose an available route for this provider');
       if(!saved){if(!key)throw new Error('Enter a key for the new provider profile');id=route.provider+'-'+globalThis.crypto.randomUUID();}

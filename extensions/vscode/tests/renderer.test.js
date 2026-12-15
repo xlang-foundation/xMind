@@ -193,6 +193,31 @@ test('effective backend root uses plain text and folder switch clears the old dr
  try{r.send({type:'workspace',root:'D:\\<img onerror=malicious>\\TestProj',roots:[{},{}],backendChangePending:true});const label=doc.getElementById('workspace-root');assert.equal(label.hidden,false);assert.equal(label.querySelector('img'),null);assert.ok(label.textContent.includes('active root from 2 workspace folders'));assert.ok(label.textContent.includes('Backend changes pending; using saved backend'));r.send({type:'workspace',root:'D:\\TestProj',roots:[{}],backendChangePending:'<img onerror=unsafe>'});assert.ok(!label.textContent.includes('pending'));assert.equal(label.querySelector('img'),null);doc.getElementById('prompt').value='old workspace draft';r.send({type:'workspace-clear'});assert.equal(label.hidden,true);assert.equal(doc.getElementById('prompt').value,'');}finally{r.dom.window.close();}
 });
 
+test('new settings prefer CantorServe and preserve an explicit draft route during refresh',()=>{
+ for(const id of ['cantorserve.chat','openai.compatible']){
+  const r=renderer(),doc=r.dom.window.document;
+  try{
+   const routes=[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true},
+     {id,provider:'cantorserve',wire:'chat-completions',discovery:true}];
+   const profiles=[{id:'saved',route_id:'openai.responses',provider:'openai',model:'original',revision:3}];
+   const update=()=>r.send({type:'provider-profiles',profiles,routes,active:'saved'});
+   update();
+   const choice=doc.getElementById('provider-name'),profile=doc.getElementById('provider-profile');
+   assert.equal(choice.value,'openai.responses');
+   doc.getElementById('settings').click();
+   profile.value='';profile.dispatchEvent(new r.dom.window.Event('change'));
+   assert.equal(choice.value,id);
+   assert.equal(choice.selectedOptions[0].textContent,'CantorServe · Chat Completions');
+   choice.value='openai.responses';choice.dispatchEvent(new r.dom.window.Event('change'));
+   const key=doc.getElementById('provider-key');key.value='synthetic-draft';
+   update();
+   assert.equal(choice.value,'openai.responses');assert.equal(key.value,'synthetic-draft');
+   assert.equal(doc.getElementById('footer-provider').value,'saved');
+   assert.equal(r.posted.some(m=>['select-provider','model','save-provider'].includes(m.type)),false);
+  }finally{r.dom.window.close();}
+ }
+});
+
 test('CantorServe saved connections show their product name while preserving connection identity and model selection',()=>{
  const r=renderer(),doc=r.dom.window.document;
  const profiles=[{id:'cantorserve',route_id:'openai.compatible',provider:'openai-compatible',model:'qualified-local'}];

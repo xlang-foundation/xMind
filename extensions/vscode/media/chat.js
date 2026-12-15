@@ -1318,7 +1318,11 @@ function profileRoutes(previous){
   const retained=previous&&previous.profile===byId('provider-profile').value&&previous.saved?.revision===selected?.revision&&previous.saved?.provider===selected?.provider&&previous.saved?.route_id===selected?.route_id&&routes.find(route=>route.id===previous.route?.id&&route.provider===previous.route.provider&&route.wire===previous.route.wire);
   if(previous&&!retained){if(byId('provider-key').value)byId('settings-status').textContent='Provider settings changed. Review the provider and enter its key again.';byId('provider-key').value='';}
   const choose=byId('provider-name');choose.replaceChildren();for(const route of routes){const option=node('option',providerLabel(route.provider,selected?.id)+' · '+providerWireLabels[route.wire]);option.value=route.id;choose.append(option);}
-  if(retained)choose.value=retained.id;else if(selected)choose.value=selected.route_id;else if(routes.some(value=>value.id==='openai.responses'))choose.value='openai.responses';
+  // POSIX retains its original route ID for encrypted profiles. Use the
+  // backend's public provider identity on every platform.
+  const preferred=routes.find(route=>route.provider==='cantorserve'&&route.wire==='chat-completions')||
+    routes.find(route=>route.id==='openai.responses')||routes[0];
+  choose.value=retained?.id??selected?.route_id??preferred?.id??'';
   byId('provider-key').required=!selected;byId('provider-key-label').textContent=selected?'API key (optional)':'API key';byId('provider-key-help').textContent=selected?'Leave blank to use the saved key. Enter a new key only to replace it.':'Enter the key for this new profile, then choose a model below after fetching.';
   const keyStatus=byId('provider-key-status');keyStatus.hidden=!selected;keyStatus.textContent=selected?'Saved provider key is configured on this xMind backend and will be used automatically. You do not need to enter it here.':'';
   choose.disabled=!routes.length;byId('profile-use').disabled=!selected||selected.id===profileState.active;

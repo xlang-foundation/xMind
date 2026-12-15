@@ -1,15 +1,21 @@
+#include "posix_key_file.hpp"
 #include "agentflow/secret_protection.hpp"
 #include <CommonCrypto/CommonCryptor.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <CommonCrypto/CommonHMAC.h>
 #include <Security/Security.h>
 #include <array>
+#include <cerrno>
+#include <cstdlib>
+#include <fcntl.h>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
+#include <sys/stat.h>
 #include <type_traits>
 #include <utility>
+#include <unistd.h>
 
 namespace agentflow {
 namespace {
@@ -18,6 +24,8 @@ constexpr std::size_t nonce_size = kCCBlockSizeAES128;
 constexpr std::size_t tag_size = CC_SHA256_DIGEST_LENGTH;
 constexpr std::size_t max_secret_size = 1024 * 1024;
 constexpr std::string_view protection = "macos-keychain-aes256-hmac-v1";
+constexpr std::string_view legacy_file_protection = "macos-keyfile-aes256-hmac-v1";
+constexpr std::string_view file_protection = "macos-keyfile-aes256-hmac-v2";
 
 struct CFReleaseObject {
     void operator()(CFTypeRef object) const { CFRelease(object); }
@@ -87,15 +95,19 @@ void check_context(const std::string& context) {
 }
 
 std::array<std::uint8_t, tag_size> authenticate(std::span<const std::uint8_t> key,
-    const std::string& context, std::span<const std::uint8_t> encrypted) {
+    std::string_view scheme, const std::string& context, std::span<const std::uint8_t> encrypted) {
     // Domain separation and the explicit context length bind the bytes to a
     // single repository scope, record ID, purpose and revision.
     const std::array<std::uint8_t, 4> length{
         static_cast<std::uint8_t>(context.size() >> 24), static_cast<std::uint8_t>(context.size() >> 16),
         static_cast<std::uint8_t>(context.size() >> 8), static_cast<std::uint8_t>(context.size())};
     CCHmacContext state{};
-    CCHmacInit(&state, kCCHmacAlgSHA256, key.data(), key.size());
-    CCHmacUpdate(&state, protection.data(), protection.size());
+    const auto signing_key=key.subspan(key_size);
+    CCHmacInit(&state, kCCHmacAlgSHA256, signing_key.data(), signing_key.size());
+    CCHmacUpdate(&state, scheme.data(), scheme.size());
+    // Bind the encryption half too. Replacing it alone must fail before
+    // decryption, even if the resulting bytes happen to have valid padding.
+    if(scheme==file_protection)CCHmacUpdate(&state,key.data(),key_size);
     CCHmacUpdate(&state, length.data(), length.size());
     CCHmacUpdate(&state, context.data(), context.size());
     CCHmacUpdate(&state, encrypted.data(), encrypted.size());
@@ -122,30 +134,35 @@ ProtectedSecret protect_secret(const SecretBytes& secret, const std::string& con
     check_context(context);
     if (secret.view().empty()) throw std::invalid_argument("Secret must not be empty");
     if (secret.view().size() > max_secret_size) throw std::length_error("Secret payload exceeds its size limit");
-    const auto key = repository_key(true);
+    const auto* path = std::getenv("XMIND_CREDENTIAL_KEY_FILE");
+    const auto scheme = path ? file_protection : protection;
+    const auto key = path ? read_key_file(path) : repository_key(true);
     std::vector<std::uint8_t> payload(nonce_size + secret.view().size() + kCCBlockSizeAES128);
     checked(SecRandomCopyBytes(kSecRandomDefault, nonce_size, payload.data()), "Cannot generate credential nonce");
     const auto bytes = std::span(payload);
     const auto size = cipher(kCCEncrypt, key.view().first(key_size), bytes.first(nonce_size),
         secret.view(), bytes.subspan(nonce_size));
     payload.resize(nonce_size + size);
-    const auto tag = authenticate(key.view().subspan(key_size), context, payload);
+    const auto tag = authenticate(key.view(), scheme, context, payload);
     payload.insert(payload.end(), tag.begin(), tag.end());
-    return {std::string(protection), std::move(payload)};
+    return {std::string(scheme), std::move(payload)};
 }
 
 SecretBytes reveal_secret(const ProtectedSecret& secret, const std::string& context) {
     check_context(context);
     const auto size = secret.ciphertext.size();
-    if (secret.protection != protection) throw std::invalid_argument("Unsupported secret protection");
+    const auto* path = std::getenv("XMIND_CREDENTIAL_KEY_FILE");
+    const std::string_view scheme = secret.protection;
+    if (path ? (scheme != file_protection && scheme != legacy_file_protection) : scheme != protection)
+        throw std::invalid_argument("The saved credential uses another storage mode. Re-enter the API key in Settings.");
     if (size < nonce_size + kCCBlockSizeAES128 + tag_size ||
         size > nonce_size + max_secret_size + kCCBlockSizeAES128 + tag_size ||
         (size - nonce_size - tag_size) % kCCBlockSizeAES128)
         throw std::invalid_argument("Invalid encrypted secret size");
-    const auto key = repository_key(false);
+    const auto key = path ? read_key_file(path) : repository_key(false);
     const auto bytes = std::span(secret.ciphertext);
     const auto encrypted = bytes.first(size - tag_size);
-    const auto expected = authenticate(key.view().subspan(key_size), context, encrypted);
+    const auto expected = authenticate(key.view(), scheme, context, encrypted);
     const auto actual = bytes.last(tag_size);
     unsigned difference = 0;
     for (std::size_t index = 0; index < tag_size; ++index) difference |= expected[index] ^ actual[index];

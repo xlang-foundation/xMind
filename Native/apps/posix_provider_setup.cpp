@@ -23,10 +23,14 @@ class StoredPosixProviderSetup final : public PosixProviderSetup {
     const ProviderCataloguePolicy catalogue_;
     ProviderProfiles profiles_;
 
+    std::string public_provider() const {
+        return catalogue_.endpoint == "https://serve.cantorai.com/v1/models" ? "cantorserve" : route_.provider;
+    }
+
     ProviderProfileRuntimeMetadata public_metadata(const ProviderProfileSnapshot& state) const {
         ProviderProfileRuntimeMetadata result{state.revision, state.active, {}};
         for (const auto& profile : state.profiles)
-            result.profiles.push_back({profile.id, profile.route_id, route_.provider, profile.model, profile.revision});
+            result.profiles.push_back({profile.id, profile.route_id, public_provider(), profile.model, profile.revision});
         return result;
     }
 public:
@@ -50,14 +54,20 @@ public:
         if (profiles_.snapshot().revision != state.revision) throw Conflict("Provider profile changed before run admission");
         ChatProviderConfig provider{route_.endpoint, active->model};
         provider.tools = Capability::supported;
+        if (public_provider() == "cantorserve") {
+            provider.stream_usage = Capability::supported;
+            // A streamed source edit can outlast the default two minutes.
+            // The agent still caps each call at the remaining run budget.
+            provider.deadline = std::chrono::minutes(5);
+        }
         if (catalogue_.endpoint == "https://serve.cantorai.com/v1/models" && active->model == "Qwen3.8-27B-INT4-GPU-4K")
             provider.model_input_limits.emplace(active->model, 4096);
         return {std::move(provider), std::move(key),
-            {active->id, route_.id, route_.provider, active->model, active->revision}};
+            {active->id, route_.id, public_provider(), active->model, active->revision}};
     }
 
     std::vector<ProviderProfileRouteMetadata> profile_routes() const override {
-        return {{route_.id, route_.provider, route_.wire, true}};
+        return {{route_.id, public_provider(), route_.wire, true}};
     }
 
     std::vector<std::string> discover_models(std::string id, std::string route, SecretBytes key,

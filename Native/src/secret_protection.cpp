@@ -21,7 +21,7 @@ void SecretBytes::clear() noexcept {
     for(std::size_t i=0;i<bytes_.size();++i) bytes[i]=0;
     bytes_.clear();
 }
-#if !defined(__APPLE__)
+#if !defined(__APPLE__) && !defined(XMIND_OPENSSL_SECRETS)
 #if defined(_WIN32)
 namespace {
 constexpr std::size_t max_secret_size=1024*1024;
