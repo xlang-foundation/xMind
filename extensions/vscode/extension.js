@@ -178,10 +178,16 @@ async function activate(context) {
   const clearGraph=()=>{pendingTreeEvents=false;planReadConflicts=0;pendingPlanRead=false;planSnapshot=undefined;post({type:'plan-clear'});graphSnapshot=undefined;graphOwners.clear();graphChildren.clear();childHistory.clear();graphPaths.clear();post({type:'graph-clear'});post({type:'owned-clear'});};
   let inboxDispatching=false;
   const inboxSelection=new QueuedRunSelection();
-  async function refreshInbox(target=client,session=sessionId,version=generation){
+  let inboxRead,inboxSignature;
+  async function refreshInbox(target=client,session=sessionId,version=generation,background=false){
     if(!target||!session)return [];
+    const read=inboxRead={};
     const observed=await target.sessionInbox(session);if(target!==client||session!==sessionId||version!==generation||!panel)return [];
     if(!observed||!Array.isArray(observed.items)||observed.items.length>128||observed.items.some(item=>!item||item.session_id!==session||typeof item.id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(item.id)||typeof item.content!=='string'||!['queued','claimed'].includes(item.state)))throw new Error('Invalid native session inbox.');
+    if(background&&(read!==inboxRead||!busySession()))return [];
+    const signature=JSON.stringify([session,version,observed.items]);
+    if(background&&inboxSignature===signature)return observed.items;
+    inboxSignature=signature;
     inboxSelection.observe(observed.items,session,version,runId);
     post({type:'inbox',items:observed.items});scheduleInboxObservation(target,session,version,observed.items);return observed.items;
   }
@@ -499,6 +505,11 @@ async function activate(context) {
     if(reconcileRuns&&busySession()&&eventSubscription?.snapshotFallback&&
        eventSubscription.pin&&streamCurrent(eventSubscription.pin)){
       await poll();
+      return;
+    }
+    // CLI queue updates do not appear in the active run's event stream.
+    if(reconcileRuns&&busySession()&&health?.session_inbox_dispatch===true){
+      await refreshInbox(client,sessionId,version,true);
       return;
     }
     // A different client can admit and even finish a turn while this view is

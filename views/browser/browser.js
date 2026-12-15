@@ -233,6 +233,11 @@ class BrowserController {
       await this.poll();
       return;
     }
+    // A CLI enqueue changes the inbox without generating a run event.
+    if(this.busy()&&this.health?.session_inbox_dispatch===true){
+      await this.refreshInbox(true);
+      return;
+    }
     // Discover turns admitted by another client, including turns that finish
     // between catalogue refreshes. Keep the user's inspected run selected.
     if(this.health?.active_session_map===true&&this.session&&!this.busy()){
@@ -258,7 +263,22 @@ class BrowserController {
   }
   async refreshSessionPermissions(version=this.generation){if(!this.session||typeof this.client.sessionPermissions!=='function')return;const session=this.session,result=await this.client.sessionPermissions(session);if(!this.current(version)||session!==this.session)return;if(!result||result.session_id!==session||!Array.isArray(result.requests)||result.requests.length>256||result.requests.some(item=>!item||typeof item.id!=='string'||typeof item.run_id!=='string'||item.state!=='awaiting_approval'||!Number.isSafeInteger(item.expires_unix_ms)))throw new Error('Invalid session permission request list');this.sessionPermissionRequests=new Map(result.requests.map(item=>[item.id,item]));this.sessionPermissionsLoaded=true;this.publishOperations();}
   schedulePermissionRefresh(version=this.generation){clearTimeout(this.permissionTimer);this.permissionTimer=setTimeout(async()=>{this.permissionTimer=undefined;if(!this.current(version)||!this.session)return;try{await this.refreshSessionPermissions(version);}catch(error){if(this.current(version))this.post({type:'error',text:error.message});}if(this.current(version))this.schedulePermissionRefresh(version);},2500);}
-  async refreshInbox(){if(!this.session)return [];const version=this.generation,session=this.session;const observed=await this.client.sessionInbox(session);if(!this.current(version)||this.session!==session)return [];if(!observed||!Array.isArray(observed.items)||observed.items.some(item=>!item||item.session_id!==session||typeof item.id!=='string'||typeof item.content!=='string'||!['queued','claimed'].includes(item.state)))throw new Error('Invalid native session inbox');this.inbox=observed.items;this.inboxSelection.observe(this.inbox,session,version,this.runId);this.post({type:'inbox',items:this.inbox});this.scheduleInboxObservation(version,session);return this.inbox;}
+  async refreshInbox(background=false){
+    if(!this.session)return [];
+    const version=this.generation,session=this.session,target=this.client;
+    const read=this.inboxRead={};
+    const observed=await target.sessionInbox(session);
+    if(!this.current(version)||this.session!==session||target!==this.client)return [];
+    // A newer read or local cancellation supersedes a slow catalogue tick.
+    if(background&&(read!==this.inboxRead||!this.busy()))return this.inbox;
+    if(!observed||!Array.isArray(observed.items)||observed.items.some(item=>!item||item.session_id!==session||typeof item.id!=='string'||typeof item.content!=='string'||!['queued','claimed'].includes(item.state)))throw new Error('Invalid native session inbox');
+    if(background&&JSON.stringify(this.inbox)===JSON.stringify(observed.items))return this.inbox;
+    this.inbox=observed.items;
+    this.inboxSelection.observe(this.inbox,session,version,this.runId);
+    this.post({type:'inbox',items:this.inbox});
+    this.scheduleInboxObservation(version,session);
+    return this.inbox;
+  }
   scheduleInboxObservation(version,session){
     clearTimeout(this.inboxObservationTimer);this.inboxObservationTimer=undefined;
     if(this.health?.session_inbox_dispatch!==true||!this.current(version)||session!==this.session)return;

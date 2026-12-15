@@ -1415,3 +1415,23 @@ for(const reason of ['interrupted','reauthenticate','invalid-cursor']){
   }finally{view.close();}
  });
 }
+
+test('busy editor discovers CLI queue additions and cancellations without a second dispatch',async()=>{
+ const inboxItems=[],h=harness({health:{agent_execution:true,active_session_map:true,session_inbox_dispatch:true},runs:[{id:'active',state:'running'}],inboxItems});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});
+  const tick=()=>h.scheduledTasks.findLast(task=>task.delay===5000);
+  await until(()=>h.streams.length===1&&tick());
+  const updates=()=>view.posted.filter(m=>m.type==='inbox');
+  inboxItems.push({id:'app1',session_id:'saved',content:'Read intervals.cpp',state:'queued',created_ms:1});
+  await tick().callback();
+  assert.equal(updates().at(-1).items[0].id,'app1');
+  const count=updates().length;
+  await tick().callback();assert.equal(updates().length,count);
+  inboxItems.length=0;await tick().callback();
+  assert.equal(updates().at(-1).items.length,0);
+  assert.equal(h.streams.length,1);
+  assert.ok(!h.requests.includes('/v1/runs'));
+ }finally{view.close();}
+});

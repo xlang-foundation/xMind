@@ -908,3 +908,27 @@ test('browser recovers a busy turn from the last delivered event after a stream 
   assert.equal(posted.findLast(m=>m.type==='status').text,'completed');
  }finally{view.dispose();}
 });
+
+test('busy browser observes external queue changes without replaying a stale cancellation or switching runs',async()=>{
+ const posted=[],item={id:'app1',session_id:'saved',content:'Read intervals.cpp',state:'queued',created_ms:1};
+ let items=[item],release;
+ const client={sessions:async()=>[{id:'saved'}],sessionInbox:async()=>({items})};
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.runId='active';view.runs=[{id:'active',state:'running'}];
+ view.health={active_session_map:true,session_inbox_dispatch:true};
+ try{
+  await view.refreshSessions();await view.refreshSessions();
+  assert.deepEqual(posted.filter(m=>m.type==='inbox').map(m=>m.items),[[item]]);
+  client.sessionInbox=()=>new Promise(resolve=>{release=resolve;});
+  const slow=view.refreshSessions();await new Promise(resolve=>setImmediate(resolve));
+  client.sessionInbox=async()=>({items:[]});
+  await view.refreshInbox();
+  release({items:[item]});await slow;
+  assert.deepEqual(view.inbox,[]);
+  client.sessionInbox=async()=>({items:[item]});await view.refreshSessions();
+  client.sessionInbox=async()=>({items:[]});await view.refreshSessions();
+  assert.deepEqual(posted.filter(m=>m.type==='inbox').map(m=>m.items),[[item],[],[item],[]]);
+  assert.equal(view.runId,'active');
+  assert.ok(!posted.some(m=>m.type==='queued-started'));
+ }finally{view.dispose();}
+});
