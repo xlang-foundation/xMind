@@ -557,6 +557,7 @@ test('failure review stays outside transcript scrolling and navigates without re
 
 for(const [reason,explanation] of [
  ['agent_timeout',/run reached its time limit/],
+ ['server_restart',/backend restarted before this turn finished.*Pending approvals were cancelled.*may have changed files or started services/],
  ['deadline',/A time limit was reached before this run completed/],
  ['dispatch_error',/worker request failed before this run could finish/],
  ['process_effect_uncertain',/command ended without a confirmed outcome/]

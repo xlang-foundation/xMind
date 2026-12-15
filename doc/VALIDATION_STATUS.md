@@ -1,12 +1,15 @@
 # xMind validation status
 
+## Interrupted approvals on macOS — 2026-12-15
+
+[Backend restart and Edge checks](evidence/20261215-approval-restart.md) confirmed cancellation, rejection of stale approvals and a fresh decision for the next turn.
 ## Live approval handoff and Activity review — 2026-12-15
 
 [Mac CLI and Edge](evidence/20261215-live-input-handoff.md) recovered one CantorServe proposal across processes, verified one creation and passed eight benchmark tests. Activity now opens the matching proposal.
 
 ## Application reconnect during approval — 2026-12-15
 
-[Mac CLI checks](evidence/20261215-watch-input.md) verified opt-in return on pending input, including a saved approval cursor and a changed backend authority. Live approval handoff remains open.
+[Mac CLI checks](evidence/20261215-watch-input.md) verified opt-in return on pending input, including a saved approval cursor and a changed backend authority. The subsequent live test is recorded above.
 
 ## Relocated macOS arm64 runtime — 2026-12-15
 

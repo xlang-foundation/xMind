@@ -586,6 +586,8 @@ function runFailure(data,runId){
     ?'The model provider did not respond within the configured time limit. This run stopped; review recorded tool outcomes before trying again.'
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='chat_provider_error_event'
     ?'The model provider returned a stream error or an invalid response. This run stopped; review recorded tool outcomes before trying again.'
+    :data?.reason==='server_restart'
+    ?'The xMind backend restarted before this turn finished. Pending approvals were cancelled. Earlier actions may have changed files or started services. Review the recorded results in Activity before continuing.'
     :data?.reason==='incompatible_provider_history'
     ?'xMind stopped this request before contacting the provider: this conversation contains provider-specific history that the selected model cannot use. The saved provider key was not the cause. Start a new conversation to use this model, or switch back to the model used for this history. The recorded history is preserved.'
     :data?.reason==='context_binding_changed'
