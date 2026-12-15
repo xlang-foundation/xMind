@@ -68,6 +68,39 @@ Typing `/` at the start of the composer opens a searchable list immediately, wit
 - Target command groups include help, session and context, model selection, permissions, plan, review, diff, test, server, browser, MCP, skills, usage and cancel. Define which are local, invoke a model or request effects. Disable unsupported actions with a reason. Validate all arguments and permissions again in the backend.
 - Test keyboard-only and pointer selection, an empty catalogue, an unknown command, duplicates, stale discovery, access changes and a busy session. Verify zero unintended model calls or tool effects. The CLI should expose equivalent help and completion.
 
+## CLI for developers and embedding applications · R2, R5, R7, R11
+
+Ship one `xmind` executable on PATH for macOS, Linux and Windows. Support both interactive developers and applications launching a subprocess with pipes. Both paths use the same authenticated backend, workspace identity, session journal, model, tools, approvals and usage records as the UI. Never start a parallel agent loop or open SQLite from the client.
+
+**Current integration.** The [native console](native-interactive-cli.md) already distinguishes a terminal from piped output and emits JSON events, session IDs, operation reviews and turn results. [VS Code](../extensions/vscode/workspace-backend.js) launches `xmind view` to discover or start the backend and uses the backend client. The [browser](../views/browser/browser.js) uses HTTP and event streams. Keep these working. The following public interface is a release target, not a claim that the current binary implements each flag.
+
+### Interactive use
+
+- Running `xmind` inside a project opens a conversation there. Show the resolved workspace, Git branch, provider, model, permission mode and any ongoing run. Support explicit workspace selection, session listing and resume.
+- Provide multiline input, history, slash completion, file references, plans, readable diffs, approval prompts, live operation targets, elapsed time, usage and a final verification summary. Support keyboard-only operation, plain output, narrow terminals, Unicode and redirected output.
+- Distinguish cancelling a turn from detaching. Confirm which background jobs remain alive. Restore sessions across CLI, Edge and VS Code without resubmitting prompts or granting permissions.
+
+### Subprocess contract
+
+The examples below define the proposed v1 surface. A calling app passes a literal argument vector, writes UTF-8 to stdin and reads stdout and stderr concurrently. It must never need a shell, PTY, GUI, database path or provider key in argv.
+
+| Invocation | Contract |
+| --- | --- |
+| `xmind capabilities --json` | Return product and protocol versions, available commands, tools, workspace, permission capabilities and supported event types without inference. |
+| `xmind exec --workspace DIR --stdin --jsonl --protocol 1` | Accept one bounded JSON envelope with request ID, prompt, optional session ID and workspace revision. Validate before admission. Stream one JSON object per line with no styling or banner. |
+| `xmind sessions --json` and `xmind status RUN --json` | Inspect authorized sessions, pending decisions and durable run status without starting work. |
+| `xmind watch RUN --after SEQ --jsonl` | Replay events strictly after the last acknowledged cursor and follow live events. Report expired cursors explicitly. Never restart inference on reconnect. |
+| `xmind decide RUN OP --stdin --json` | Accept an explicit decision bound to the operation, target, revision and authorized caller. Reject stale, mismatched and repeated approvals. |
+| `xmind cancel RUN --json` | Idempotently request cancellation and report confirmed versus pending outcomes. Closing stdout detaches the observer. |
+
+Every streamed record carries a schema version, request ID, event kind, sequence, timestamp and typed payload. Include session and run IDs after admission, plus child, request-attempt and operation IDs as applicable. Preserve ordering within the run. Reusing a request ID with the same payload returns the existing run. A different payload under that ID is a conflict. Scope IDs to the authenticated workspace and caller.
+
+Stream admission, progress, safe text deltas, proposed actions, approvals, command outcomes, usage and one terminal result. Distinguish observation errors from backend failures. A terminal result includes final text, changed paths, verification outcomes, token counts, duration, retryability and unresolved effects. Keep raw requests, hidden reasoning, credentials and sensitive tool data out of the public stream. Send diagnostics to stderr. Flush promptly, bound queues, support slow readers and document schema evolution. Reject unsupported major versions before any effect.
+
+For v1 reserve exit codes 0 for verified command success, 1 for failed work, 2 for invalid input, 3 for authentication or policy denial, 4 for input or approval required, 5 for unavailable transport, 6 for timeout, 7 for unresolved effects and 130 for interruption. A detached or approval-pending observation must report the run ID and how to reconnect. Never block on a hidden interactive prompt or auto-approve when stdin closes. A process exit alone cannot establish the outcome of a detached run.
+
+**Acceptance.** Run an independent parent application on each OS using only public commands and pipes. Test capability discovery, a Unicode prompt and spaced path, an edit requiring approval, denied and allowed decisions, dropped output, duplicate submission, a resumed turn, a failing test, cancellation, slow readers and a backend restart. Validate every line against the published schema and reconcile final files, effects, status and usage with Edge. Verify no duplicate effects, no terminal escapes, no secret disclosure and no orphan client process. Retain a minimal versioned example caller and compatibility tests for the previous supported client.
+
 ## Project coverage and remaining engineering work
 
 Treat support as a per-workflow claim. Discover the repository's instructions, manifests, lockfiles, scripts, CI and tool versions before choosing commands. Build a reviewable project profile per root with working directories, dependencies, build order, format, lint, type checking, tests, launch, debug, packaging, environment variable names and cleanup. Show where each choice came from. Repository configuration is untrusted until execution is authorized. Allow a user override and invalidate stale profiles after branch or manifest changes.
