@@ -1052,7 +1052,7 @@ function parseWorkspaceCommand(input,catalogue){
   if(typeof input!=='string'||!input.startsWith('/'))return undefined;
   const match=/^\/([A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)(?:[ \t]+([\s\S]*))?$/.exec(input);
   if(!match)throw new Error('Use /command-name followed by optional arguments.');
-  if(/^(help|server|activity|metrics|files|changes)$/i.test(match[1]))
+  if(/^(help|server|activity|metrics|files|changes|skills|mcp)$/i.test(match[1]))
     throw new Error('This name is reserved for a built-in command. Use /help to see available actions.');
   if(!catalogue||!Array.isArray(catalogue.commands)||catalogue.commands.length>128)throw new Error('The native workspace command catalogue is invalid.');
   const command=catalogue.commands.find(item=>item?.id===match[1]);if(!command)throw new Error(`Workspace command /${match[1]} was not found.`);

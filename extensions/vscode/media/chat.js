@@ -1013,6 +1013,17 @@ function panelTarget(input){
   const value=input.trimEnd();
   return panelCommands.has(value)?byId('details-'+value.slice(1)):null;
 }
+const skillShortcut=input=>/^\/skills(?:[ \t]+([^\r\n]+))?$/i.exec(input.trimEnd());
+function guideAvailable(){
+  return !!skillSnapshot&&!skillPending&&!skillSnapshot.catalogueError&&!byId('skills-view').hidden;
+}
+function reviewShortcut(input){
+  if(input.trimEnd()==='/mcp')return 'MCP settings';
+  if(skillShortcut(input))return 'workspace skills';
+}
+function revealSection(section){
+  for(let parent=section;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
+}
 let pendingSend,checkReceipt,draftRevision=0;
 function runToCheck(){
   return checkReceipt?.text===byId('prompt').value?checkReceipt.id:undefined;
@@ -1114,6 +1125,8 @@ const refreshSendControl=()=>{
     }
   };
   if(byId('prompt').value.trimEnd()==='/help')return show('Open →','Open command help without a model request',false);
+  const review=reviewShortcut(byId('prompt').value);
+  if(review)return show('Open →','Open '+review+' without a model request',false);
   if(target)return show('Open →','Open '+target.textContent+' without a model request',false);
   if(pendingSend?.checkRun)return show('Checking…','Looking up the original run',true);
   if(pendingSend)return show('Sending…','Waiting for xMind to accept this prompt',true);
@@ -1174,6 +1187,26 @@ function showPromptFiles(){const list=byId('prompt-files');list.replaceChildren(
 function send(){
   const prompt=byId('prompt'),target=panelTarget(prompt.value);
   if(prompt.value.trimEnd()==='/help'){commandMenu.help();return;}
+  if(reviewShortcut(prompt.value)){
+    commandMenu.close();
+    const match=skillShortcut(prompt.value);
+    if(match){
+      const selected=match[1]&&skillRows.get(match[1]);
+      if(!guideAvailable()||(match[1]&&!selected)){
+        byId('status').textContent='This skill selection is unavailable. Check the current workspace and refresh Skills. Your draft is kept.';
+        return;
+      }
+      byId('details-activity')?.click();
+      const pane=byId('skills-view');
+      revealSection(pane);
+      const focus=selected?selected.element:byId('skills-summary');
+      if(selected)focus.tabIndex=-1;
+      focus.focus();focus.scrollIntoView?.({block:'nearest'});
+    }else{
+      openSettings(byId('mcp-settings'));
+    }
+    prompt.value='';resizePrompt();refreshSendControl();return;
+  }
   if(target){
     commandMenu.close();target.click();prompt.value='';resizePrompt();refreshSendControl();prompt.focus();return;
   }
@@ -1234,7 +1267,7 @@ const commandMenu=(()=>{
   let guideTicket;
   guide.addEventListener('close',()=>{guideTicket=undefined;body.replaceChildren();prompt.focus();});
   function workspaceEntries(commands){
-    const seen=new Set(['help','server',...[...panelCommands.keys()].map(name=>name.slice(1))]);
+    const seen=new Set(['help','server','skills','mcp',...[...panelCommands.keys()].map(name=>name.slice(1))]);
     const entries=[];
     if(!Array.isArray(commands)||commands.length>128)return entries;
     for(const command of commands){
@@ -1260,6 +1293,8 @@ const commandMenu=(()=>{
     };
     body.append(node('h4','Local shortcuts · no model request'));
     for(const [value,description] of panelCommands)if(panelTarget(value))add(value,'',description);
+    add('/mcp','','Inspect MCP settings. Listing resources requires a separate action.');
+    if(guideAvailable())add('/skills','[guide ID]','Review available guides. Attach or remove a guide separately.');
     body.append(node('p','Type / to search. Use ↑ or ↓ to choose, Tab or Enter to fill, and Escape to close.'));
     if(activeRun||sessionBusy)body.append(node('p','Wait for the current turn to finish before submitting server or workspace commands.'));
     if(m.servers===true){
@@ -1298,13 +1333,14 @@ const commandMenu=(()=>{
   }
   function choose(i){
     const option=items[i];if(!option)return;
-    prompt.value=option.value+(panelTarget(option.value)||option.value==='/help'?'':' ');prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length);
+    prompt.value=option.value+(panelTarget(option.value)||option.value==='/help'||reviewShortcut(option.value)?'':' ');prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length);
     resizePrompt();refreshSendControl();
     if(option.value==='/server'){index=0;render();}else close();
   }
   function render(){
     const input=prompt.value,sub=/^\/server[ \t]+([a-z]*)$/i.exec(input);
-    if(composing||(!sub&&!/^\/[a-z0-9_-]*(?:\/[a-z0-9_-]+)*$/i.test(input)))return close();
+    const skills=/^\/skills[ \t]+[^\r\n]*$/i.test(input);
+    if(composing||(!skills&&!sub&&!/^\/[a-z0-9_-]*(?:\/[a-z0-9_-]+)*$/i.test(input)))return close();
     if(!options){
       options={pending:true};
       api.postMessage({type:'discover-commands',ticket:++ticket});
@@ -1332,10 +1368,20 @@ const commandMenu=(()=>{
     }
     if(!sub){
       offer('/help','','Show available commands and examples','View');
+      offer('/mcp','','Review MCP server settings','View');
+      if(guideAvailable()){
+        offer('/skills','[guide ID]','Review workspace guides','View');
+        if(skills)for(const skill of skillSnapshot.catalogue.skills){
+          if(!/^[\p{L}\p{N}_.-]+$/u.test(skill.id))continue;
+          const name=skill.name.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').slice(0,120);
+          const attached=skillSnapshot.selection?.ids.includes(skill.id);
+          offer('/skills '+skill.id,'',name+(attached?' · Attached':' · Review before attaching'),'Skill');
+        }
+      }
       for(const [value,description] of workspaceEntries(options.commands))offer(value,'[arguments]',description,'Workspace');
     }
     let note=items.length?'↑ ↓ choose · Tab or Enter fills · Esc closes':options.pending?'Loading commands…':options.unavailable?'Workspace commands unavailable':'No matching commands';
-    if((activeRun||sessionBusy)&&items.length&&!items.some(item=>item.value==='/help'||panelTarget(item.value)))note='Wait for the current turn to finish before sending commands.';
+    if((activeRun||sessionBusy)&&items.length&&!items.some(item=>item.value==='/help'||reviewShortcut(item.value)||panelTarget(item.value)))note='Wait for the current turn to finish before sending commands.';
     menu.append(node('div',note,'command-hint'));menu.hidden=false;prompt.setAttribute('aria-expanded','true');place();
     focusOption(Math.max(0,items.findIndex(item=>item.value===selected)));
   }
@@ -1359,7 +1405,10 @@ const commandMenu=(()=>{
     }
     if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();if(!event.repeat)send();}
   };
-  return {close(){close();if(guide.open)guide.close();},help,receive(m){
+  return {close(){close();if(guide.open)guide.close();},help,skillsChanged(){
+    if(!menu.hidden)render();
+    if(guide.open)guide.close();
+  },receive(m){
     if(guide.open&&guideTicket!==undefined&&m.ticket===guideTicket){renderHelp(m);return;}
     if(!options||ticket!==m.ticket)return;
     options={servers:m.servers===true,checks:m.checks===true,pending:m.pending===true,unavailable:m.unavailable===true,
@@ -1414,7 +1463,15 @@ byId('provider-profile').onchange=()=>{settingsProfileSelection=byId('provider-p
 byId('provider-name').onchange=()=>{byId('provider-key').value='';api.postMessage({type:'discardProviderKey'});};
 byId('profile-use').onclick=()=>{byId('provider-key').value='';api.postMessage({type:'select-provider',id:byId('provider-profile').value});};
 settings.addEventListener('close',()=>{settingsProfileSelection=undefined;});
-byId('settings').onclick=()=>{settingsProfileSelection=profileState?.active||'';byId('provider-key').value='';byId('settings-status').textContent='';settings.showModal();byId('provider-key').focus();api.postMessage({type:'mcp-refresh'});api.postMessage({type:'connections-refresh'});};
+function openSettings(section){
+  settingsProfileSelection=profileState?.active||'';byId('provider-key').value='';byId('settings-status').textContent='';
+  if(section){revealSection(section);section.tabIndex=-1;}
+  settings.showModal();
+  if(section){section.focus();section.scrollIntoView?.({block:'start'});}
+  else byId('provider-key').focus();
+  api.postMessage({type:'mcp-refresh'});api.postMessage({type:'connections-refresh'});
+}
+byId('settings').onclick=()=>openSettings();
 byId('mcp-refresh').onclick=()=>api.postMessage({type:'mcp-refresh'});
 byId('mcp-resources-refresh').onclick=()=>api.postMessage({type:'mcp-resources-refresh'});
 function appendConnectionAuthentication(row,profile){
@@ -1525,9 +1582,9 @@ window.addEventListener('message',event=>{
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;attachmentRevision=m.revision;showPromptFiles();}}
   else if(m.type==='graphs'){const select=byId('workflow');select.replaceChildren();const single=node('option','Agent (default)');single.value='';select.append(single);for(const graph of m.graphs){const option=node('option',graph.id+' · '+graph.node_count+' nodes'+(graph.executable?'':' · unavailable'));option.value=graph.id;option.disabled=!graph.executable;option.dataset.executable=graph.executable?'true':'';option.selected=graph.id===m.selected;select.append(option);}if(!m.selected)select.value='';workflowExecutable=!!m.graphs.find(g=>g.id===m.selected&&g.executable);byId('workflow-picker').hidden=!m.graphs.length;refreshSendControl();}
   else if(m.type==='graph-clear')clearGraph();
-  else if(m.type==='skills')renderSkills(m);
-  else if(m.type==='skills-clear')clearSkills();
-  else if(m.type==='skills-error')skillError(m.text);
+  else if(m.type==='skills'){renderSkills(m);commandMenu.skillsChanged();}
+  else if(m.type==='skills-clear'){clearSkills();commandMenu.skillsChanged();}
+  else if(m.type==='skills-error'){skillError(m.text);commandMenu.skillsChanged();}
   else if(m.type==='agent-selection')renderAgentSelection(m);
   else if(m.type==='agent-selection-clear')clearAgentSelection();
   else if(m.type==='agent-selection-error'){agentPending=false;agentControls();byId('agent-status').textContent=m.text;}

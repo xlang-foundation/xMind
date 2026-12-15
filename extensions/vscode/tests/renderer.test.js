@@ -1619,6 +1619,43 @@ test('the composer changes before delayed history or session metadata arrives',(
  }finally{r.dom.window.close();}
 });
 
+test('skill shortcuts only inspect the current catalogue and never attach or send',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),list=d.getElementById('command-suggestions');
+ const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};
+ const enter=()=>p.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',cancelable:true}));
+ const skills=[{id:'review.v2',name:'<img>Review',model_invocable:false},{id:'other',name:'Other',model_invocable:true}];
+ try{
+  p.focus();type('/ski');
+  r.send({type:'command-options',ticket:r.posted.at(-1).ticket,commands:[{id:'SKILLS',description:'shadow'}]});
+  assert.equal(list.querySelectorAll('[role=option]').length,0);
+  r.send({type:'skills',catalogue:{skills},selection:{ids:['other'],editable:true}});
+  assert.match(list.textContent,/Review workspace guides/);assert.doesNotMatch(list.textContent,/shadow/);
+  type('/skills ');assert.match(list.textContent,/Other · Attached/);
+  type('/skills rev');assert.equal(list.querySelectorAll('[role=option]').length,1);assert.equal(list.querySelector('img'),null);
+  enter();assert.equal(p.value,'/skills review.v2');assert.equal(d.getElementById('skills-view').open,false);
+  r.send({type:'skills-clear'});enter();assert.equal(p.value,'/skills review.v2');assert.match(d.getElementById('status').textContent,/unavailable/);
+  r.send({type:'skills',catalogue:{skills},selection:{ids:[],editable:true}});
+  enter();assert.equal(p.value,'');assert.ok(d.getElementById('skills-view').open);
+  assert.equal(d.activeElement,d.querySelector('.skill-row'));
+  assert.equal(r.posted.some(m=>['send','skills-change','skills-refresh'].includes(m.type)),false);
+ }finally{w.close();}
+});
+test('MCP shortcut opens settings without peer calls or model submission',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt');
+ try{
+  const advanced=d.createElement('details');d.getElementById('provider-settings').append(advanced);
+  advanced.append(d.getElementById('mcp-settings'));
+  let keyFocus=0;d.getElementById('provider-key').addEventListener('focus',()=>keyFocus++);
+  p.focus();p.value='/mc';p.dispatchEvent(new w.Event('input'));
+  r.send({type:'command-options',ticket:r.posted.at(-1).ticket,commands:[{id:'MCP',description:'shadow'}]});
+  const options=d.querySelectorAll('#command-suggestions [role=option]');assert.equal(options.length,1);
+  options[0].click();assert.equal(p.value,'/mcp');assert.equal(d.getElementById('provider-settings').open,false);
+  const count=r.posted.length;
+  d.getElementById('send').click();assert.equal(advanced.open,true);assert.equal(keyFocus,0);
+  assert.equal(d.activeElement,d.getElementById('mcp-settings'));
+  assert.equal(p.value,'');assert.deepEqual(r.posted.slice(count).map(m=>m.type),['mcp-refresh','connections-refresh']);
+ }finally{w.close();}
+});
 test('local help lists only available actions, rejects shadowing and inserts without sending',()=>{
  const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),guide=d.getElementById('command-help');
  const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};
@@ -1652,7 +1689,7 @@ test('slash menu filters, inserts without sending and ignores a stale response o
   p.focus();type('/');const ticket=r.posted.at(-1).ticket;assert.equal(r.posted.at(-1).type,'discover-commands');
   press('Enter');assert.equal(p.value,'/');
   r.send({type:'command-options',ticket,servers:true,commands:[{id:'server'},{id:'review/security',description:'<img onerror=bad>'},{id:'review/security'},{id:'bad space'}]});
-  assert.equal(list.querySelectorAll('[role=option]').length,3);assert.equal(list.querySelector('img'),null);
+  assert.equal(list.querySelectorAll('[role=option]').length,4);assert.equal(list.querySelector('img'),null);
   type('/ser');press('Enter');assert.equal(p.value,'/server ');assert.equal(list.querySelectorAll('[role=option]').length,4);
   press('ArrowDown');press('Tab');assert.equal(p.value,'/server status ');assert.equal(list.hidden,true);
   press('Enter',{isComposing:true});assert.equal(r.posted.some(m=>m.type==='send'),false);

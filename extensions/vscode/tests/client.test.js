@@ -22,7 +22,7 @@ test('workspace slash commands resolve exact catalogue IDs and preserve raw argu
  assert.throws(()=>parseWorkspaceCommand('/review/missing now',catalogue),/not found/);
  assert.throws(()=>parseWorkspaceCommand('/review//security',catalogue),/Use \/command/);
  assert.throws(()=>parseWorkspaceCommand('/review',{}),/catalogue is invalid/);
- for(const id of ['help','HELP','Activity','metrics','files','changes','server','SERVER'])
+ for(const id of ['help','HELP','Activity','metrics','files','changes','server','SERVER','MCP','skills'])
   assert.throws(()=>parseWorkspaceCommand('/'+id+' argument',{commands:[{id}]}),/reserved/);
 });
 test('restore eligibility accepts only successful, receipt-bound native file changes',()=>{
