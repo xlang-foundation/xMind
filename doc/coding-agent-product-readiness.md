@@ -74,6 +74,10 @@ Ship one `xmind` executable on PATH for macOS, Linux and Windows. Support both i
 
 **Current integration.** The [native console](native-interactive-cli.md) already distinguishes a terminal from piped output and emits JSON events, session IDs, operation reviews and turn results. Check the installed binary's capabilities before relying on any proposed flag below.
 
+**Calling xMind from a host app.** Start with the [Node subprocess example](../Tools/application-client-v1.mjs). Its `followTurn` function launches xMind without a shell, writes input to stdin and consumes JSON lines from stdout. Supply a validator for the [versioned event schema](watch-v1.schema.json). The [host storage example](../Tools/application-store-v1.mjs) saves the request identity before dispatch and uses the last committed event as the resume cursor in the app's own database. After a disconnect, recover the existing run before considering another submission.
+
+The [VS Code launcher](../extensions/vscode/workspace-backend.js) can start the native backend. Its [session client](../extensions/vscode/client.js) talks to that backend over HTTP. Verify the subprocess path independently with the [application CLI contract](../Native/tests/application_cli_contract.mjs).
+
 ### Interactive use
 
 - Running `xmind` inside a project opens a conversation there. Show the resolved workspace, Git branch, provider, model, permission mode and any ongoing run. Support explicit workspace selection, session listing and resume.

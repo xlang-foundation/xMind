@@ -448,12 +448,15 @@ function normalizeTurns(records){
   });
 }
 const requestStates=new Map([['retried','Retried'],['completed','Completed'],['running','Running'],
-  ['continued','Continued'],['unconfirmed','Unconfirmed'],['interrupted','Interrupted']]);
+  ['continued','Continued'],['unconfirmed','Unconfirmed'],['interrupted','Interrupted'],['failed','Failed']]);
+const requestFailures=new Map([['provider_incomplete_action','Incomplete reply'],['provider_timeout','Provider timeout'],
+  ['provider_http_error','Provider HTTP error'],['provider_protocol_error','Invalid provider response']]);
 function requestMetadata(r,i,sidebar){
   const model=value=>typeof value==='string'&&/^(?!sk-)[a-zA-Z0-9_.:/-]{1,256}$/.test(value);
   const label=model(r.model)?r.model:model(r.requested_model)?'Requested '+r.requested_model:'Model —';
   const status=requestStates.get(r.status)??(r.kind==='retry'?'Retried':'Status —');
-  const text='#'+(i+1)+' · '+status+' · '+label+(sidebar?' · TTFT '+duration(r.ttft):'');
+  const failure=r.status==='failed'&&requestFailures.get(r.failure);
+  const text='#'+(i+1)+' · '+status+(failure?' · '+failure:'')+' · '+label+(sidebar?' · TTFT '+duration(r.ttft):'');
   return node('div',text,'request-meta usage-caption');
 }
 function requestBreakdown(turn,sidebar=false){
@@ -490,7 +493,7 @@ function requestBreakdown(turn,sidebar=false){
     table.createTHead().append(heading);
     const rows=table.createTBody();
     requests.forEach((r,i)=>{
-      const tr=node('tr'),kind=r.status==='interrupted'?'Interrupted':({tool:'Tool',reply:'Reply',retry:'Retried',attempt:'Attempt'})[r.kind]||'Request';
+      const tr=node('tr'),kind=r.status==='failed'?'Failed':r.status==='interrupted'?'Interrupted':({tool:'Tool',reply:'Reply',retry:'Retried',attempt:'Attempt'})[r.kind]||'Request';
       const first=node('th',sidebar?String(i+1):(i+1)+' · '+kind);first.scope='row';first.title=kind;tr.append(first);
       for(const val of [count(r.input),count(r.output),count(r.cache),...(sidebar?[]:[count(r.total),duration(r.ttft)]),duration(r.ms)])tr.append(node('td',val));
       rows.append(tr);

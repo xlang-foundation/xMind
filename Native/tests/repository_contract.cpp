@@ -212,6 +212,35 @@ int main(int argc,char** argv) {
             require(recorded[1]["model"]=="receipt-model" && recorded[1]["status"]=="completed" &&
                     recorded[1]["ttft"]==3 && recorded[1]["cache"]==0 && recorded.dump().find("PRIVATE")==std::string::npos,
                     "Receipt model, timing and reported zero must survive without the answer");
+            store.transition("metrics-run",RunState::running,RunState::failed,R"({"reason":"provider_timeout"})");
+            require(calls()==recorded,"A failed turn must not overwrite a completed response");
+            const auto failed=[&](std::string id,std::string reason,bool intervening=false){
+                store.create_session(id,id);
+                store.start_prompt_run(id,id,R"({"content":"Check failure"})",budget);
+                store.transition(id,RunState::queued,RunState::running);
+                for(const auto suffix:{"-first","-last"}){
+                    const auto attempt=id+suffix;
+                    store.reserve_model_call(id,id,attempt,ModelCallRole::parent);
+                    store.start_model_call(id,id,attempt);
+                    store.append_event(id,"model.usage",R"({"prompt_tokens":10,"completion_tokens":2})");
+                    store.finish_model_call(id,id,attempt);
+                    if(attempt==id+"-first")store.append_event(id,"agent.incomplete_action_retry","{}");
+                }
+                if(intervening)store.append_event(id,"tool.started",R"({"name":"read_file"})");
+                store.transition(id,RunState::running,RunState::failed,
+                    nlohmann::json{{"reason",reason},{"message","PRIVATE"}}.dump());
+                const auto requests=nlohmann::json::parse(store.history_page(id,{},10).turn_metrics_json).at(0).at("requests");
+                require(requests.size()==2 && requests[0]["status"]=="retried" && requests[1]["input"]==10 &&
+                    !requests[1].contains("ttft") && !requests[1].contains("cache") &&
+                    requests.dump().find("PRIVATE")==std::string::npos,"Keep retry and partial counts without provider text");
+                return requests.at(1);
+            };
+            for(const std::string reason:{"provider_incomplete_action","provider_timeout","provider_protocol_error","provider_http_error"}){
+                const auto last=failed(reason,reason);
+                require(last.at("status")=="failed" && last.at("failure")==reason,"Expected confirmed provider failure");
+            }
+            require(failed("unknown","PRIVATE").at("status")=="unconfirmed","Never expose unknown failure reasons");
+            require(failed("later","provider_timeout",true).at("status")=="unconfirmed","Intervening work breaks attribution");
         }
         std::cout<<"xlang3-backed repository contracts passed\n";return 0;
     } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}

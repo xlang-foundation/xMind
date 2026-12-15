@@ -1695,6 +1695,28 @@ test('CLI run IDs retain timeout evidence only for canonical application identit
  }finally{r.dom.window.close();}
 });
 
+test('confirmed provider failures retain usage and expose only recognized reasons in both metrics views',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const panel=doc.createElement('section');panel.id='inspector-metrics';doc.body.append(panel);
+  for(const [failure,label] of [['provider_incomplete_action','Incomplete reply'],['provider_timeout','Provider timeout'],
+      ['provider_http_error','Provider HTTP error'],['provider_protocol_error','Invalid provider response'],['PRIVATE','']]){
+   const requests=[{kind:'retry',status:'retried',input:1459,output:41,cache:0},
+     {kind:'attempt',status:'failed',failure,input:1570,output:39,cache:0,ms:26964}];
+   r.send({type:'history',history:[{role:'user',seq:1,data:{content:'Check'}}],
+     turnMetrics:[{first:1,last:1,state:'failed',requests}]});
+   for(const root of [panel,doc.getElementById('history')]){
+    const rows=root.querySelectorAll('.request-meta');
+    assert.match(rows[0].textContent,/Retried/);
+    assert.ok(rows[1].textContent.includes('Failed · '+label));
+    assert.doesNotMatch(root.textContent,/PRIVATE|Unconfirmed/);
+    assert.equal(root.querySelector('tbody tr:last-child th').title,'Failed');
+    assert.match(root.textContent,/3,109/);
+   }
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('interrupted model requests keep missing usage unknown in the transcript and session metrics',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

@@ -3089,11 +3089,19 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                CASE WHEN json_array_length(a.actual_assistant_json,'$.tool_calls')>0 THEN 'tool'
                     WHEN a.actual_assistant_json IS NOT NULL THEN 'reply' ELSE 'attempt' END,
                json_extract(a.actual_assistant_json,'$.model'),
-               json_extract(b.provider_identity_json,'$.model_id'),a.state
+               json_extract(b.provider_identity_json,'$.model_id'),a.state,
+               CASE WHEN e.kind='budget.model_call.started' AND b.policy_id='native.direct-agent'
+                         AND a.state='finished' THEN a.attempt_id
+                    WHEN e.kind='budget.model_call.finished' AND json_extract(e.payload,'$.was_started')=1
+                         THEN json_extract(e.payload,'$.attempt_id') END,
+               CASE WHEN e.kind='run.failed' THEN json_extract(e.payload,'$.reason') END,
+               CASE WHEN e.kind='run.failed' THEN
+                   (SELECT max(prev.seq) FROM events prev WHERE prev.run_id=e.run_id AND prev.seq<e.seq)
+                   ELSE e.seq END
         FROM turns t JOIN runs r ON r.id=t.run_id
         JOIN run_status_clock c ON c.run_id=t.run_id
         JOIN events e ON e.run_id=t.run_id AND e.kind IN
-            ('run.queued','run.running','budget.model_call.started','budget.model_call.finished',
+            ('run.queued','run.running','run.failed','budget.model_call.started','budget.model_call.finished',
              'model.usage','agent.incomplete_action_retry','agent.provider_context_retry',
              'agent.browser_evidence_required','agent.file_continuation')
         LEFT JOIN agent_model_call_reservations a ON e.kind='budget.model_call.started'
@@ -3102,7 +3110,8 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         ORDER BY t.first_seq,e.seq
     )SQL",{session_id}).rows;
     Json turns=Json::array();
-    std::int64_t first=0,started=0;
+    std::int64_t first=0,started=0,finished_seq=0;
+    std::string direct_attempt;
     bool active=false;
     for(const auto& row:rows){
         if(first!=integer(row[0])){
@@ -3117,6 +3126,9 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
             turn["elapsed_ms"]=integer(row[3])-*stamp;
         if(kind=="budget.model_call.started"){
             started=stamp?*stamp:0; active=true;
+            finished_seq=0;
+            const auto attempt=std::get_if<std::string>(&row[13]);
+            direct_attempt=attempt?*attempt:"";
             calls.push_back({{"kind",text(row[9])}});
             auto& request=calls.back();
             const auto state=std::get_if<std::string>(&row[12]);
@@ -3137,8 +3149,22 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         if(calls.empty()) continue;
         auto& call=calls.back();
         if(kind=="budget.model_call.finished" && active){
+            const auto attempt=std::get_if<std::string>(&row[13]);
+            if(attempt && !direct_attempt.empty() && *attempt==direct_attempt)finished_seq=integer(row[15]);
             if(!call.contains("ms") && started && stamp && *stamp>=started)call["ms"]=*stamp-started;
             active=false;
+        }
+        // A direct executor closes the attempt just before recording a provider
+        // failure. Do not attribute later tool errors or unrelated failures to it.
+        if(kind=="run.failed" && finished_seq && text(row[2])=="failed" &&
+           call["status"]=="unconfirmed" && std::get_if<std::int64_t>(&row[15]) &&
+           integer(row[15])==finished_seq){
+            const auto reason=std::get_if<std::string>(&row[14]);
+            if(reason && (*reason=="provider_incomplete_action" || *reason=="provider_timeout" ||
+                          *reason=="provider_http_error" || *reason=="provider_protocol_error")){
+                call["status"]="failed";
+                call["failure"]=*reason;
+            }
         }
         if(kind=="agent.incomplete_action_retry" || kind=="agent.provider_context_retry" || kind=="agent.browser_evidence_required"){
             call["kind"]="retry";call["status"]="retried";

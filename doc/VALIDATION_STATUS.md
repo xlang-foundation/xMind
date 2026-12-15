@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Request failure metrics on Apple Silicon — 2026-12-15
+
+[Edge showed both attempts](evidence/20261215-request-failure-metrics.md) for a saved CLI turn. The second request now shows the confirmed incomplete reply. Total usage and elapsed time stayed unchanged.
+
 ## Read-only comparisons on Apple Silicon — 2026-12-15
 
 [The Edge comparison](evidence/20261215-source-comparisons.md) completed the previously failing follow-up with one fresh read before inference. Three turns used one request each. The explicit source quotation matched the two Makefile lines exactly. Explanatory snippets still mixed Makefile and shell syntax.
