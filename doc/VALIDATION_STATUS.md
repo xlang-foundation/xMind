@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Parent application receipt loss on Apple Silicon — 2026-12-15
+
+[The Node caller](evidence/20261215-host-store.md#first-response-loss-in-the-node-caller) now flags uncertain initial submissions. A controlled peer counted one submission and two read-only lookups. The updated caller separately recovered 57 events from an existing live C++ run across interrupted host writes.
+
 ## Live CantorServe interruption on Apple Silicon — 2026-12-15
 
 [Edge and CLI recovery](evidence/20261215-live-model-interruption.md) preserved 11 fragments across a restart. The CLI reported the interrupted attempt before failure. The next model turn completed. Edge exposed the correct Send action after command approval with the updated browser renderer. The extension suite passed 625 tests and the focused browser suite passed 83.

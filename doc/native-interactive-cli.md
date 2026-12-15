@@ -632,8 +632,11 @@ backend and workspace. Keep the original session ID if one was supplied.
 The Node caller derives the v1 lookup key from the original request ID,
 then uses workspace-scoped `watch` from sequence zero. The CLI checks the
 workspace and the caller validates event identities before committing.
-The lookup key alone proves nothing about admission. If the result has
-`unconfirmed: true`, retain the journal and offer another status check.
+The lookup key alone proves nothing about admission. Check for
+`unconfirmed: true` on both initial submission and recovery. The caller sets
+it on exit 7 or 5 before the first submission event, and on a recovery
+lookup that returns no events. Retain the journal and offer another status
+check. If exit 5 follows a committed event, use its checkpoint instead.
 A missing event stream can mean that admission is still in progress.
 Never interpret it as permission to submit again. If discovery, validation
 or a transaction throws, keep the last durable state and surface the error.

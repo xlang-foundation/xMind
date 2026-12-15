@@ -519,8 +519,18 @@ if(process.platform!=='win32'){
    assert.equal(result.checkpoint.seq,14);assert.deepEqual(received,[9,14]);
    assert.deepEqual(calls,['GET /v1/health','GET /v1/info','GET /v1/runs/app_run/event-page?after=9']);
    assert.equal(writes,1);
+   for(const [fault,exit] of [['mismatch',7],['foreign_stream',5],['conflict',1],['stale',3]]){
+    scenario=fault;writes=0;
+    const result=await followTurn({...connection,workspace:root,
+     input:fault==='stale'?{...input,workspace_revision:2}:input,commit:()=>assert.fail('Unexpected event')});
+    assert.equal(result.code,exit,fault);
+    assert.equal(result.unconfirmed,exit===7||exit===5?true:undefined,fault);
+    assert.equal(result.checkpoint,undefined);
+    assert.equal(writes,fault==='stale'?0:1);
+   }
    writes=0;scenario='lost';
    const uncertain=await start();
+   assert.equal(uncertain.unconfirmed,true);
    assert.equal(uncertain.code,7);assert.equal(uncertain.checkpoint,undefined);
    assert.equal(uncertain.terminal,undefined);assert.equal(writes,1);
    const recovered=[];
@@ -554,6 +564,32 @@ if(process.platform!=='win32'){
    const changed=await lookup({request_id,session_id},{stopOnInput:true,signal:AbortSignal.timeout(5000)});
    assert.equal(changed.code,5);assert.deepEqual(calls,untilReview);assert.equal(writes,1);
    console.log('Lost admission recovered by request ID without a second submission');
+   // Exercise the host's public restart path with a real CLI and a lost
+   // response. The optional host example requires Node's SQLite API.
+   if(process.getBuiltinModule?.('node:sqlite')?.DatabaseSync){
+    const {DatabaseSync}=process.getBuiltinModule('node:sqlite');
+    const {applicationStore}=await import('../../Tools/application-store-v1.mjs');
+    const db=new DatabaseSync(':memory:');
+    try{
+     if(db.isTransaction===false){
+      const open=()=>applicationStore(db,{backend:'fixture',caller:'parent',workspace:root,validate:connection.validate});
+      scenario='lost';calls=[];writes=0;
+      assert.deepEqual(await open().start(connection,input),{code:7,unconfirmed:true});
+      assert.equal(writes,1);
+      assert.deepEqual(open().state(request_id),{recover:{request_id,session_id}});
+      calls=[];scenario='missing';
+      assert.equal((await open().resume(connection,request_id)).unconfirmed,true);
+      scenario='readonly';
+      const result=await open().resume(connection,request_id);
+      assert.equal(result.terminal,'run.completed');
+      assert.deepEqual(await open().resume({},request_id),result);
+      assert.equal(calls.filter(c=>c==='GET '+recoveryPath).length,2);
+      assert.ok(calls.every(c=>c.startsWith('GET ')));
+      assert.equal(writes,1);
+      console.log('Host reconciled a lost receipt through two read-only lookups and offline replay');
+     }
+    }finally{db.close();}
+   }
    writes=0;scenario='approval';
    const pending=await start();
    assert.equal(pending.code,4);assert.equal(pending.terminal,undefined);

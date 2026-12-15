@@ -95,7 +95,10 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
     if(terminalCodes.has(kind))terminal=kind;
   });
   if(terminal&&terminalCodes.get(terminal)!==code)throw Error('CLI result disagrees with terminal event');
-  // A derived ID alone cannot prove that the backend accepted the turn.
-  if(recover&&cursor.seq===0)return {code,unconfirmed:true};
+  // A lookup key is not a receipt. An exec can also lose the receipt (7)
+  // or fail to observe the first event after admission (5). Without a
+  // committed event the only safe next step is read-only reconciliation.
+  if(cursor.seq===0&&(recover||(!resume&&(code===7||code===5))))
+    return {code,unconfirmed:true};
   return {code,terminal,checkpoint:cursor.run_id?cursor:undefined};
 }
