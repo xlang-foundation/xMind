@@ -41,7 +41,7 @@ inline Json capabilities(bool diagnostics,bool retries){
     return result;
 }
 // Project at the backend and again at the application boundary.
-inline Json project(std::string kind,const Json& data,bool diagnostics=false){
+inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false){
     Json payload=Json::object();
     const bool diagnostic=diagnostics&&std::ranges::find(diagnostic_types,kind)!=std::end(diagnostic_types);
     const bool interrupted=diagnostic&&kind=="budget.model_call.interrupted";
@@ -79,6 +79,23 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false){
         const auto& value=data.at(key).get_ref<const std::string&>();
         return std::ranges::find(options,value)!=options.end();
     };
+    // Both the HTTP adapter and CLI project these records. Keep the same
+    // bounded shape on replay. Never copy arbitrary tool output or arguments.
+    if(tool_receipts&&(kind=="tool.completed"||kind=="tool.failed")&&
+       data.contains("data")&&data.at("data").is_object()){
+        const auto& receipt=data.at("data");
+        Json summary=Json::object();
+        const auto number=[&](const char* key,std::int64_t low,std::int64_t high){
+            if(!receipt.contains(key))return;
+            const auto& n=receipt.at(key);
+            if(n.is_number_unsigned()){
+                if(n.get<std::uint64_t>()<=static_cast<std::uint64_t>(high))summary[key]=n;
+            }else if(n.is_number_integer()&&n>=low&&n<=high)summary[key]=n;
+        };
+        number("elapsed_ms",0,max_cursor);
+        if(matches("name",{"run_command","run_validation"}))number("exit_code",-2147483648LL,4294967295LL);
+        if(!summary.empty())payload["data"]=std::move(summary);
+    }
     if(retry){
         copy_id("rejected_attempt");
         if(!payload.contains("rejected_attempt")||

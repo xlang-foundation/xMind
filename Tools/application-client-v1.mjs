@@ -48,9 +48,9 @@ async function invoke(program,port,token,args,input,consume,signal){
   }
 }
 
-export async function followTurn({program,port,token,validate,commit,workspace,input,checkpoint,recover,signal,stopOnInput=false,diagnostics=false,beforeExec}){
+export async function followTurn({program,port,token,validate,commit,workspace,input,checkpoint,recover,signal,stopOnInput=false,diagnostics=false,toolReceipts=false,beforeExec}){
   if(!isAbsolute(program)||!Number.isInteger(port)||port<1||port>65535||
-     !token||typeof validate!=='function'||typeof commit!=='function'||typeof stopOnInput!=='boolean'||typeof diagnostics!=='boolean')
+     !token||typeof validate!=='function'||typeof commit!=='function'||typeof stopOnInput!=='boolean'||typeof diagnostics!=='boolean'||typeof toolReceipts!=='boolean')
     throw Error('Invalid application connection');
   const resume=input===undefined;
   const source=checkpoint??recover??input;
@@ -75,6 +75,7 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
   });
   if(discovery!==0||caps?.schema_version!==1||caps.backend_api!=='v1'||
      !Array.isArray(caps.jsonl_commands)||!caps.jsonl_commands.includes('watch')||
+     (toolReceipts&&caps.features?.watch_tool_receipts!==true)||
      (diagnostics&&caps.features?.watch_diagnostics!==true)||
      (resume&&stopOnInput&&caps.features?.watch_stop_on_input!==true)||
      (!resume&&!caps.jsonl_commands.includes('exec')))throw Error('Required CLI protocol unavailable');
@@ -82,6 +83,7 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
   const args=resume?[...scope,'watch',run_id,'--after',String(seq),'--jsonl',...(stopOnInput?['--stop-on-input']:[])]:
     ['exec','--workspace',workspace,'--stdin','--jsonl','--protocol','1'];
   if(diagnostics)args.push('--diagnostics');
+  if(toolReceipts)args.push('--tool-receipts');
   let cursor={request_id,session_id,run_id,seq},terminal;
   // Discovery is read-only. Let a durable host claim the exact submission
   // only at the boundary where execution becomes possible.

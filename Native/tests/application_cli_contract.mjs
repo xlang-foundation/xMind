@@ -67,6 +67,7 @@ try{
   assert.equal(caps.features.agent_execution,false);
   assert.equal(caps.features.watch_stop_on_input,true);
   assert.equal(caps.features.watch_diagnostics,true);
+  assert.equal(caps.features.watch_tool_receipts,true);
   assert.equal(caps.workspace,undefined);
   const schema=JSON.parse(await readFile(new URL('../../doc/watch-v1.schema.json',import.meta.url),'utf8'));
   const kinds=schema.oneOf.flatMap(({properties:{kind}})=>kind.enum??[kind.const]);
@@ -331,7 +332,7 @@ const observer=createServer((req,res)=>{
  assert.equal(req.method,'GET');
  assert.equal(req.headers.authorization,'Bearer '+token);
  const url=new URL(req.url,'http://localhost');
- if(url.pathname==='/v1/health')return res.end(JSON.stringify({api_version:'v1',status:'ok',watch_jsonl:true}));
+ if(url.pathname==='/v1/health')return res.end(JSON.stringify({api_version:'v1',status:'ok',watch_jsonl:true,watch_tool_receipts:mode!=='receiptUnsupported'}));
  if(url.pathname==='/v1/info')return res.end(JSON.stringify({version:'test'}));
  if(url.pathname==='/v1/operations/op'||url.pathname==='/v1/runs/selected/operations'){
   const op={run_id:mode==='approvalWrong'?'foreign':'selected',id:'op',arguments_json:token,
@@ -412,6 +413,18 @@ const observer=createServer((req,res)=>{
   page.events=[{}, {rejected_attempt:token},{action_error:token},{retry_format:token},{retry_format:'json'}]
     .map((override,i)=>row(i+1,'agent.incomplete_action_retry',{...retry,...override}));
   page.events.push(row(6,'agent.incomplete_action_retry',{rejected_attempt:retry.rejected_attempt,action_error:'empty'}),row(19,'run.completed'));
+ }
+ if(mode==='receipt'||mode==='receiptDefault'){
+  assert.equal(req.headers['x-xmind-watch-tool-receipts'],mode==='receipt'?'1':undefined);
+  const data={exit_code:2,elapsed_ms:93,stdout:token,stderr:token};
+  page.events=[
+   row(12,'tool.failed',{name:'run_validation',data}),
+   row(13,'tool.started',{name:'run_command',data}),
+   row(14,'tool.completed',{name:'read_file',data}),
+   row(15,'tool.failed',{name:'run_command',data:{exit_code:4294967296,elapsed_ms:-1}}),
+   row(16,'tool.completed',{name:'run_command',data:{exit_code:0,elapsed_ms:0}}),
+   row(19,'run.completed')
+  ].filter(e=>e.seq>after);
  }
  if(mode==='malformed'){res.end('invalid '+token);return;}
  if(mode==='slow'){
@@ -560,6 +573,20 @@ try{
  const race=await observe('race',0,0);assert.deepEqual(seen,[0,16]);assert.deepEqual(race.records.map(r=>r.seq),saved.map(r=>r.seq));
  assert.equal((await observe('cancelled',0,130)).records[0].kind,'run.cancelled');
  assert.equal((await observe('failed',0,1)).records[0].kind,'run.failed');
+ await observe('receiptUnsupported',11,5,['--tool-receipts']);assert.deepEqual(seen,[]);
+ const plain=await observe('receiptDefault',11,0,['--diagnostics']);
+ assert.ok(plain.records.every(r=>!r.payload.data));
+ const observed=await observe('receipt',11,0,['--stop-on-input','--diagnostics','--tool-receipts']);
+ assert.deepEqual(observed.records.map(r=>r.payload.data),[
+  {exit_code:2,elapsed_ms:93},undefined,{elapsed_ms:93},undefined,{exit_code:0,elapsed_ms:0},undefined
+ ]);
+ if(validate){
+  const failed=observed.records[0];
+  assert.equal(validate({...failed,kind:'tool.started'}),false);
+  assert.equal(validate({...failed,payload:{...failed.payload,name:'read_file'}}),false);
+ }
+ const later=await observe('receipt',14,0,['--tool-receipts']);
+ assert.deepEqual(later.records.map(r=>r.payload),observed.records.slice(3).map(r=>r.payload));
  const basic=await observe('diagnosticDefault',11,1);
  assert.deepEqual(basic.records.map(r=>r.kind),['progress','progress','progress','run.failed']);
  assert.deepEqual(basic.records.at(-1).payload,{state:'failed'});
@@ -617,7 +644,7 @@ if(process.platform!=='win32'){
    await new Promise(resolve=>hold(resolve));
   }
   if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,application_inbox:scenario.startsWith('queue'),
-   watch_diagnostics:['diagnostic','hostApproval','hostRestart'].includes(scenario),exec_jsonl:scenario!=='readonly'});
+   watch_tool_receipts:['diagnostic','hostApproval','hostRestart'].includes(scenario),watch_diagnostics:['diagnostic','hostApproval','hostRestart'].includes(scenario),exec_jsonl:scenario!=='readonly'});
   if(req.url==='/v1/info')return send({version:'test'});
   if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,
    authority_id:scenario==='changedApproval'&&calls.includes('GET '+recoveryPath)?'b'.repeat(32):authority_id});
@@ -674,6 +701,7 @@ if(process.platform!=='win32'){
   }
   if(req.url==='/v1/operations/op')return send({run_id:scenario==='recoverApproval'?recoveredRun:run_id,id:'op',state:'awaiting_approval',arguments_json:token});
   if(req.url==='/v1/runs/'+run_id+'/event-page?after=12'&&scenario==='hostRestart'){
+   assert.equal(req.headers['x-xmind-watch-tool-receipts'],'1');
    assert.equal(req.method,'GET');
    return send({schema_version:1,run_id,session_id,request_id,after:12,after_terminal:false,state:'failed',
     events:[{run_id,seq:13,kind:'budget.model_call.interrupted',payload:{attempt_id:'attempt',was_started:true,reason:'server_restart',body:token}},
@@ -686,6 +714,7 @@ if(process.platform!=='win32'){
   }
   assert.equal(req.method,'GET');assert.equal(req.url,'/v1/runs/'+run_id+'/event-page?after=0');
   if(scenario==='diagnostic'){
+   assert.equal(req.headers['x-xmind-watch-tool-receipts'],'1');
    assert.equal(req.headers['x-xmind-watch-diagnostics'],'1');
    return send({schema_version:1,run_id,session_id,request_id,after:0,after_terminal:false,state:'failed',
     events:[{run_id,seq:9,kind:'run.failed',payload:{...limited,message:token}}]});
@@ -700,6 +729,7 @@ if(process.platform!=='win32'){
  async function submit(name,expected,body=input,protocol='1'){
   scenario=name;calls=[];writes=0;
   const args=['--port',String(backend.address().port),'exec','--workspace',root,'--stdin','--jsonl','--protocol',protocol];
+  if(name==='noReceipts')args.push('--tool-receipts');
   const child=spawn(program,args,{env,stdio:['pipe','pipe','pipe']});
   const done=once(child,'close');let out='',err='';
   child.stdout.on('data',chunk=>out+=chunk);child.stderr.on('data',chunk=>err+=chunk);
@@ -708,7 +738,7 @@ if(process.platform!=='win32'){
   assert.equal(code,expected,name+' '+err);
   assert.ok(!(out+err).includes(token)&&!(out+err).includes('年 度.ts'));
   if(name==='invalid')assert.deepEqual(calls,[]);
-  assert.equal(writes,['invalid','stale','wrong'].includes(name)?0:1);
+  assert.equal(writes,['invalid','stale','wrong','noReceipts'].includes(name)?0:1);
   if(!['approval','accepted'].includes(name)){assert.equal(out,'');return;}
   const rows=out.trimEnd().split('\n').map(x=>JSON.parse(x));
   assert.equal(rows.length,2);
@@ -767,13 +797,14 @@ if(process.platform!=='win32'){
   await submit('busy',8);
   for(const fault of ['Generic','Duplicate','Foreign','Workspace','Revision','Extra','Admitted','Type','Reason'])
     await submit('busy'+fault,7);
+  await submit('noReceipts',5);
   await submit('foreign_stream',5);
   await submit('approval',4);
   await submit('accepted',0);
   {
    const connection={program:resolve(program),port:backend.address().port,token,validate:validate??fixtureRecord};
    const diagnostics=[];
-   const monitor=()=>followTurn({...connection,workspace:root,input,diagnostics:true,commit:r=>diagnostics.push(r)});
+   const monitor=()=>followTurn({...connection,workspace:root,input,diagnostics:true,toolReceipts:true,commit:r=>diagnostics.push(r)});
    scenario='unsupported';writes=0;
    await assert.rejects(monitor(),/protocol unavailable/);
    assert.equal(writes,0);
@@ -867,6 +898,7 @@ if(process.platform!=='win32'){
        assert.deepEqual(host().state(request_id),rejected);
        assert.deepEqual(host().events(request_id),[]);
        await assert.rejects(host().retryBusy({...connection,onCommit:true},request_id),/Invalid commit observer/);
+       await assert.rejects(host().retryBusy({...connection,toolReceipts:true},request_id),/Tool receipt mode/);
        await assert.rejects(host().retryBusy({...connection,diagnostics:true},request_id),/Diagnostics mode/);
        assert.deepEqual(await host().resume({},request_id),rejected);
        await assert.rejects(host('other').retryBusy(connection,request_id),/Unknown request/);
@@ -1027,7 +1059,7 @@ if(process.platform!=='win32'){
         assert.equal(records[0].seq,cursor.seq);
         observed.push(cursor.seq);
        };
-       const paused=await reopen().start({...connection,diagnostics:true,onCommit},input);
+       const paused=await reopen().start({...connection,diagnostics:true,toolReceipts:true,onCommit},input);
        assert.equal(paused.code,4);
        assert.equal(paused.checkpoint.seq,12);
        assert.equal(observed.at(-1),12);
@@ -1035,6 +1067,7 @@ if(process.platform!=='win32'){
        for(const options of [{limit:0},{limit:101},{after:-1},{after:1.5},{after:2**53}])
         assert.throws(()=>store.events(request_id,options),/Invalid event page/);
        calls=[];scenario='unsupported';
+       await assert.rejects(reopen().resume({...connection,toolReceipts:false},request_id),/Tool receipt mode/);
        await assert.rejects(reopen().resume({...connection,diagnostics:false},request_id),/Diagnostics mode/);
        assert.deepEqual(calls,[]);
        await assert.rejects(reopen().resume(connection,request_id),/protocol unavailable/);

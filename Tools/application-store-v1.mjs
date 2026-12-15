@@ -36,12 +36,17 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
       request_id TEXT PRIMARY KEY NOT NULL REFERENCES host_requests_v1(request_id) ON DELETE CASCADE,
       diagnostics INTEGER NOT NULL CHECK(diagnostics IN (0,1))
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS host_tool_receipts_v1 (
+      request_id TEXT PRIMARY KEY NOT NULL REFERENCES host_requests_v1(request_id) ON DELETE CASCADE
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS host_busy_v1 (
       request_id TEXT PRIMARY KEY NOT NULL REFERENCES host_requests_v1(request_id) ON DELETE CASCADE
     ) STRICT;
   `);
   const insert = db.prepare('INSERT INTO host_requests_v1 VALUES (?, ?, ?, ?, ?)');
   const remember = db.prepare('INSERT INTO host_observation_v1 VALUES (?, ?)');
+  const enableReceipts = db.prepare('INSERT INTO host_tool_receipts_v1 VALUES (?)');
+  const receipts = db.prepare('SELECT 1 FROM host_tool_receipts_v1 WHERE request_id=?');
   const observation = db.prepare('SELECT diagnostics FROM host_observation_v1 WHERE request_id=?');
   const request = db.prepare(`SELECT envelope FROM host_requests_v1
     WHERE request_id=? AND backend=? AND caller=? AND workspace=?`);
@@ -60,7 +65,8 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
   const claim = db.prepare(`DELETE FROM host_busy_v1 WHERE request_id=? AND rowid=?
     AND NOT EXISTS (SELECT 1 FROM host_events_v1 WHERE request_id=?)`);
 
-  function reserve(input, {diagnostics = false} = {}) {
+  function reserve(input, {diagnostics = false, toolReceipts = false} = {}) {
+    if (typeof toolReceipts !== 'boolean') throw Error('Invalid tool receipt mode');
     if (typeof diagnostics !== 'boolean') throw Error('Invalid diagnostics mode');
     const envelope = JSON.stringify(input);
     const saved = JSON.parse(envelope);
@@ -78,6 +84,7 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
     try {
       insert.run(saved.request_id, backend, caller, workspace, envelope);
       remember.run(saved.request_id, Number(diagnostics));
+      if (toolReceipts) enableReceipts.run(saved.request_id);
       db.exec('COMMIT');
     } catch (error) {
       if (db.isTransaction) db.exec('ROLLBACK');
@@ -161,10 +168,17 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
     return diagnostics;
   }
 
-  function follow({program, port, token, signal, stopOnInput = true, diagnostics, onCommit}, source, beforeExec) {
+  function savedToolReceipts(id, requested) {
+    const enabled = !!receipts.get(id);
+    if (requested !== undefined && requested !== enabled)
+      throw Error('Tool receipt mode differs from saved request');
+    return enabled;
+  }
+
+  function follow({program, port, token, signal, stopOnInput = true, diagnostics, toolReceipts, onCommit}, source, beforeExec) {
     const id = (source.input ?? source.recover ?? source.checkpoint).request_id;
     diagnostics = savedDiagnostics(id, diagnostics);
-    return followTurn({program, port, token, signal, stopOnInput, diagnostics, workspace, validate,
+    return followTurn({program, port, token, signal, stopOnInput, diagnostics, toolReceipts: savedToolReceipts(id, toolReceipts), workspace, validate,
       ...source, beforeExec, commit: async (event, cursor) => {
         commit(id, event);
         // Each observer may notify independently. Never hold a write lock
@@ -202,6 +216,7 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
       const input = JSON.parse(row.envelope);
       // A local mode mismatch cannot have dispatched anything.
       savedDiagnostics(id, connection.diagnostics);
+      savedToolReceipts(id, connection.toolReceipts);
       const rejection = busy.get(id);
       if (input.request_id !== id || !rejection)
         throw Error('No confirmed capacity rejection');

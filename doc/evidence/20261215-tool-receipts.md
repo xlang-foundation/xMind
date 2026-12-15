@@ -1,0 +1,42 @@
+# Command outcomes in CLI applications on macOS arm64
+
+A real benchmark turn recorded operation.succeeded at 34728 followed by tool.failed at 34729. A parent that reports process success on the first event would hide the failing command. The new [opt-in CLI fields](../native-interactive-cli.md#observe-tool-outcomes-in-a-parent-application) let the parent display the actual command outcome and retain earlier attempts.
+
+## Reproduction
+
+Use the existing local benchmark database with the corresponding backend, workspace and owner credentials. This run belongs to session `f84b85946b719d3ff77b4cf2f167dbd6`. On a fresh database, substitute a saved turn and its own journal cursors. Watch never starts a new turn.
+
+```sh
+run=069c306609f94ba2bfb7efee3250ef8e
+xmind --port "$PORT" --workspace "$DIR" capabilities --json
+xmind --port "$PORT" --workspace "$DIR" watch "$run" --after 34728 --jsonl
+xmind --port "$PORT" --workspace "$DIR" watch "$run" --after 34728 --jsonl --tool-receipts
+xmind --port "$PORT" --workspace "$DIR" watch "$run" --after 34729 --jsonl --tool-receipts
+```
+
+For an independent developer check, query the journal read-only. A shipping parent uses the public commands above.
+
+```sql
+SELECT seq, kind, json_extract(payload,'$.data.exit_code'),
+       json_extract(payload,'$.data.elapsed_ms')
+FROM events
+WHERE run_id='069c306609f94ba2bfb7efee3250ef8e'
+  AND kind IN ('tool.completed','tool.failed')
+  AND json_extract(payload,'$.name')='run_command'
+ORDER BY seq
+```
+
+| Sequence | Event | Exit | Elapsed ms |
+| --- | --- | ---: | ---: |
+| 34729 | tool.failed | 2 | 12007 |
+| 34860 | tool.completed | 0 | 8742 |
+
+Trial 308 validated each line against the published schema. Default and opt-in streams had the same 391 sequences ending at run.completed 35119. Only the opt-in stream reported these two numeric command receipts. Resume emitted 390 records and only the second command receipt. The journal maximum stayed at 38773. No new inference, edit or build was needed for replay.
+
+## Integration checks
+
+* Trial 304 ran the [full editor and embedded browser suite](20261215-mac-asgi-fixture.md) before the CLI edits. All 919 tests passed with zero skips. The source, runtime module, asset and dependency inventory remained `b52e48e774741495f6cfb1c4934a70ec11dc938b6c0014fbf1e3cb528330f782`.
+* Trials 305 and 306 built xmind and xmind_posix_commands_contract, checked the binary signature, ran native_posix_commands_contract and ran [application_cli_contract.mjs](../../Native/tests/application_cli_contract.mjs) with AJV. Both passed. Trial 306 also verified pre-admission refusal against an unsupported peer, schema rejection of invalid tool kinds and durable mode recovery across host restart. The integrated input inventory remained `7a66272b4faa7949feed58c55737f6d048165dc11723f0314ef6ca887d4840cd`. Compiler warnings remained.
+* Trial 307 deployed SHA-256 `bc713822c8849ea3e3d25fda27aabe49a6870668db187c685e5f72f70bfc3d27` after checking for idle work. The restored preview matched Cinema HTML and the three served scripts matched disk. Edge showed the selected model and enabled Send after restart.
+
+These tests used the integrated checkout with existing changes. Only the Mac producer was verified on live history. This does not certify Windows or Linux, prove that every tool emits a timing field, or establish a fresh model-driven repair on this build.

@@ -967,11 +967,35 @@ run. Graph children require separate observation.
 | conversation.assistant | Committed content, elapsed_ms, first_token_ms and usage when supplied |
 | progress | Empty object for private or unrecognized events |
 
+### Observe tool outcomes in a parent application
+
+Check for `features.watch_tool_receipts` and the relevant command in
+`jsonl_commands`. Append `--tool-receipts` last, after any diagnostics flag.
+Use the updated [watch schema](watch-v1.schema.json) with this option.
+
+```sh
+xmind --port "$PORT" exec --workspace "$DIR" --stdin --jsonl --protocol 1 --tool-receipts
+xmind --port "$PORT" --workspace "$DIR" watch "$RUN_ID" --after "$SEQ" --jsonl --stop-on-input --diagnostics --tool-receipts
+```
+
+A CLI that supports this option checks backend support before submission.
+An unavailable feature returns 5 before admission. The Node client accepts
+`toolReceipts: true`. The example SQLite host saves the option with the
+request and restores it on resume. Omit the flag for the original v1 shape.
+
+On `tool.completed` and `tool.failed`, read optional `payload.data.elapsed_ms`
+and, for run_command or run_validation, optional `payload.data.exit_code`.
+These fields depend on the producer. Missing means unknown. Zero is valid.
+No tool arguments, stdout or stderr are added to this receipt. Treat
+`operation.succeeded` as an operation result. A process can still return a
+nonzero exit code. Keep failed attempts even when the agent later fixes the
+code and completes the turn. See the [Mac replay](evidence/20261215-tool-receipts.md).
+
 ### Opt in to failure diagnostics
 
 First check that `capabilities --json` advertises
 `features.watch_diagnostics` and the desired JSONL command. Use the current
-[record schema](watch-v1.schema.json). Append `--diagnostics` last on each
+[record schema](watch-v1.schema.json). Append `--diagnostics` before any `--tool-receipts` flag on each
 invocation. Both commands below are examples for different stages of one task.
 
 ```sh
