@@ -277,6 +277,24 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                         work_task=latest->content;
                 }
     }
+    // A failed or cancelled turn may leave adjacent user messages.
+    // Separate them before tool receipts become user messages. The status
+    // is wire-only and makes no claim about earlier tool effects.
+    const auto adjacent=[](const auto& a,const auto& b){
+        return a.role==MessageRole::user && b.role==MessageRole::user;
+    };
+    if(std::adjacent_find(wire.messages.begin(),wire.messages.end(),adjacent)!=wire.messages.end()){
+        std::vector<ModelMessage> separated;
+        separated.reserve(wire.messages.size()+1);
+        for(auto& m:wire.messages){
+            if(!separated.empty() && adjacent(separated.back(),m))
+                separated.push_back({MessageRole::assistant,
+                    "[xMind turn status: No reply was recorded. This earlier request is no longer pending.]"});
+            separated.push_back(std::move(m));
+        }
+        wire.messages=std::move(separated);
+        wire.messages.front().content+="\nAnswer only the current user request. Use unanswered earlier requests as context only. Never resume their actions unless explicitly requested.";
+    }
     const bool starting_project=project_mode && wire.messages.back().role==MessageRole::user;
     for (auto& m : wire.messages) {
         if (m.role == MessageRole::tool) {

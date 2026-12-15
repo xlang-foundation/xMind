@@ -22,3 +22,17 @@ XMIND_BROWSER_TEST_ASSETS="$PWD/.agentflow/macos-web-capability/ui" node --test 
 ```
 
 This run covers Edge and a Node host on macOS. Installed VS Code and other platform builds remain unverified.
+
+## CantorServe follow-up scope
+
+The first fix combined adjacent user prompts into one message. Trial 365 failed the requested-source contract because that changed the command prefix. Trial 366 retains the original prompt and inserts a fixed assistant-role status only on the text-action wire between adjacent user messages, before projecting any tool results. The system instruction treats unanswered requests as context. This introduces no saved answer and grants no authority. The [projection contract](../../Native/tests/posix_commands_contract.cpp) covers multiple unanswered prompts, an earlier completed exchange, exact current prompt preservation and a tool receipt followed by Continue.
+
+The requested-source, POSIX commands, chat provider and repository CTest contracts passed on the Mac. The Node application CLI contract with Ajv also passed. The deployed executable SHA-256 was `9d1919982f6503f1e331924826d6af2171a715ff644f2834e79a789ac6e5d753`.
+
+In the same Edge session send the ten-example prompt again, then press Stop while waiting for generation. Confirm cancellation and send a different calculation.
+
+> For the half-open intervals [-5, 1), [-2, 4) and [8, 12), what is the union length? Give just the number and a short calculation. No tools or file changes.
+
+Run `5d558383931e4577a3db50bb90079404` was cancelled. Run `9906b4cdbf614b6f9d4375776395d1a7` started with adjacent stored user messages 1417 and 1418. This reproduces the competing prompts with Stop instead of a second backend restart. An independent check counts the unique integers from start inclusive to end exclusive in each pair, giving 13.
+
+Edge displayed “13 (merged [-5,4) length 9 plus [8,12) length 4)” without resuming the examples. The CLI observed one request, no tool or operation events and run.completed at 41575. Watching from that cursor returned nothing and exit 0. Edge and CLI agreed on 4,336 input, 101 output, zero cached and 4,437 total tokens. The CLI recorded 141,013 ms to first token and 143,732 ms total. Slow first-token delivery remains unresolved. This is one live result, not a guarantee of provider adherence.

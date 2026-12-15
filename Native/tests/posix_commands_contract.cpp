@@ -30,6 +30,27 @@ using namespace std::chrono_literals;
 using Json=nlohmann::json;
 namespace {
 void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
+void unanswered_history_contract(){
+    ModelRequest original;
+    original.messages={{MessageRole::system,"rules"},{MessageRole::user,"Earlier question"},
+        {MessageRole::assistant,"Earlier answer"},{MessageRole::user,"Give ten examples."},
+        {MessageRole::user,"Run a command.\nDo it now."},{MessageRole::user,"Just calculate the length. No tools."}};
+    auto wire=cantorserve::text_actions(original);
+    require(wire.messages.size()==8 && wire.messages[2].content=="Earlier answer" &&
+        wire.messages[3].content=="Give ten examples." && wire.messages[4].role==MessageRole::assistant &&
+        wire.messages[4].content.find("no longer pending")!=std::string::npos &&
+        wire.messages[5].content==original.messages[4].content && wire.messages[6].role==MessageRole::assistant &&
+        wire.messages.back().role==MessageRole::user && wire.messages.back().content==original.messages.back().content,
+        "interrupted prompts competing with latest request");
+    require(original.messages.size()==6 && original.messages.back().content=="Just calculate the length. No tools.",
+        "rewrote canonical prompts");
+    original.messages.push_back({MessageRole::assistant,"",{{"id","read_file","{}"}}});
+    original.messages.push_back({MessageRole::tool,"receipt",{},"id"});
+    original.messages.push_back({MessageRole::user,"Continue"});
+    wire=cantorserve::text_actions(original);
+    require(wire.messages.size()==11 && wire.messages[9].content.find("receipt")!=std::string::npos &&
+        wire.messages.back().content=="Continue","tool receipt treated as an unanswered prompt");
+}
 void command_replay_contract(){
     namespace watch=agentflow::watch_protocol;
     const std::string kind="agent.command_repeat_skipped";
@@ -250,6 +271,7 @@ int main(int argc,char** argv){
         require(std::string_view(provider_timeout_phase(TransportTimeoutPhase::request_send))=="request_send" &&
             std::string_view(provider_timeout_phase(TransportTimeoutPhase::response_headers))=="response_headers" &&
             std::string_view(provider_timeout_phase(TransportTimeoutPhase::response_body))=="response_body","lost timeout phase");
+        unanswered_history_contract();
         command_replay_contract();
         if(argc==4)search_contract(root);
         const auto exe=std::filesystem::canonical(argv[0]).string();
