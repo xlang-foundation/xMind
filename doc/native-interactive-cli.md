@@ -986,6 +986,9 @@ request and restores it on resume. Omit the flag for the original v1 shape.
 On `tool.completed` and `tool.failed`, read optional `payload.data.elapsed_ms`
 and, for run_command or run_validation, optional `payload.data.exit_code`.
 These fields depend on the producer. Missing means unknown. Zero is valid.
+Tool elapsed time can include the wait for approval and dispatch. A process
+receipt measures the command separately. Never treat their difference as
+an exact measurement of review time.
 No tool arguments, stdout or stderr are added to this receipt. Treat
 `operation.succeeded` as an operation result. A process can still return a
 nonzero exit code. Keep failed attempts even when the agent later fixes the

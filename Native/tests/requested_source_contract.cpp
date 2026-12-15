@@ -16,6 +16,18 @@ int main() {
     assert(requested_source("edit `src/名字 filter.mjs` and test")=="src/名字 filter.mjs");
     assert(requested_source("Update src/app.ts. Run tests.")=="src/app.ts");
     assert(requested_source("Edit checks.mk to run regression tests.")=="checks.mk");
+    assert(requested_source("Refactor covered() in intervals.hpp so it sorts in place.")=="intervals.hpp");
+    assert(requested_source("Please optimize the method Parser::parse in `src/My Parser.cpp`.")=="src/My Parser.cpp");
+    assert(requested_source("Update method `View.render` in ui/Panel.tsx and test.")=="ui/Panel.tsx");
+    assert(requested_source("Fix function parse in src/parser.py")=="src/parser.py");
+    assert(requested_source("Refactor src/Widget.swift in place.")=="src/Widget.swift");
+    for(auto text:{"Refactor the algorithm in a.cpp","Fix broken() in ../secret.cpp",
+                   "Refactor x() in https://host/a.js","Optimize x() in a.ts. Do not open it.",
+                   "Refactor x() in .private/a.hpp","Refactor `x; y` in main.rs",
+                   "Fix class 9Test in app.java","Edit method a:: in app.h",
+                   "Update x() in a.ts without reading it","Refactor x() in a.ts.bak",
+                   "Please do not refactor foo() in a.cpp","Explain: refactor x() in a.cpp"})
+        assert(!requested_source(text));
     assert(requested_source("Read src/test.cmake")=="src/test.cmake");
     assert(requested_source("Add the missing regression test in intervals.mk for a standalone plus sign.")=="intervals.mk");
     assert(requested_source("Please add a guard to src/Parser.ts. Run tests.")=="src/Parser.ts");

@@ -339,6 +339,28 @@ test('Review opens the matching pending operation without deciding or guessing b
  }finally{win.close();}
 });
 
+test('failed run keeps confirmed edits visible without counting denied or unrelated changes',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const select=id=>send({type:'runs',selected:id,runs:[{id,state:'running'}]});
+  const summary=()=>doc.querySelector('#activity-finished summary').textContent;
+  select('root');
+  let seq=0;
+  for(const [run_id,id,state] of [['root','a','succeeded'],['root','b','denied'],['child','a','succeeded']]){
+   const data={activity_id:id,operation_id:id,name:'edit_file',arguments:{path:'same.cpp'}};
+   for(const kind of ['tool.started','operation.'+state,state==='denied'?'tool.failed':'tool.completed'])
+    send({type:'event',event:{run_id,seq:++seq,kind,data}});
+  }
+  assert.doesNotMatch(summary(),/applied/);
+  send({type:'event',event:{run_id:'root',seq:++seq,kind:'run.failed',data:{reason:'provider_timeout'}}});
+  assert.match(summary(),/· 1 edit applied$/);
+  select('next');
+  assert.doesNotMatch(summary(),/applied/);
+ }finally{win.close();}
+});
+
 test('bound activity follows confirmed operation phases across delayed snapshots and denied edits',()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
  try{
@@ -460,6 +482,15 @@ test('command activity joins exact process receipts in either order and exposes 
   operations();
   assert.match(rows()[0].textContent,/Exit 2.*Failed/);
   assert.match(rows()[2].textContent,/Timed out/);
+  tool('d','tool.started');tool('d','tool.completed',{elapsed_ms:13578,exit_code:0});
+  assert.match(rows()[3].textContent,/Exit 0 · 13578 ms total/);
+  const timed=receipt('d',0);
+  timed.result_json=JSON.stringify({...JSON.parse(timed.result_json),elapsed_ms:1175});
+  operations(timed);
+  assert.match(rows()[3].textContent,/Exit 0 · 1175 ms process/);
+  assert.match(rows()[3].getAttribute('aria-label'),/1175 ms process · 13578 ms total/);
+  const detail=JSON.parse(rows()[3].parentElement.querySelector('pre:not(.activity-output)').textContent);
+  assert.equal(detail.process_elapsed_ms,1175);assert.equal(detail.tool_elapsed_ms,13578);
   operations(receipt('b',9));
   assert.match(rows()[1].textContent,/Conflicting exits.*Failed/);
   assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/PRIVATE/);

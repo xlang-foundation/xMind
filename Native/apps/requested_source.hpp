@@ -38,8 +38,10 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
     else {
         // Supply current source before the first proposed replacement. This
         // only selects a read through the normal workspace tool and policy.
+        if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
         bool edit=false;
-        for(auto verb:{"Fix "sv,"fix "sv,"Edit "sv,"edit "sv,"Update "sv,"update "sv}){
+        for(auto verb:{"Fix "sv,"fix "sv,"Edit "sv,"edit "sv,"Update "sv,"update "sv,
+                       "Refactor "sv,"refactor "sv,"Optimize "sv,"optimize "sv}){
             if(!prompt.starts_with(verb))continue;
             prompt.remove_prefix(verb.size());
             edit=true;
@@ -50,6 +52,41 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
         for(auto term:{"do not read","don't read","without reading","no tools","without tools","do not use tools",
                        "don't use tools","from memory","without opening","do not open","don't open"})
             if(lower.find(term)!=lower.npos)return {};
+        if(edit){
+            // A function target can precede the path. Require an explicit
+            // function spelling or a declaration kind, never arbitrary prose.
+            const auto split=lower.find(" in ");
+            if(split!=lower.npos&&split>0&&split<=256){
+                auto symbol=std::string_view(lower).substr(0,split);
+                if(symbol.starts_with("the "))symbol.remove_prefix(4);
+                bool named=false;
+                for(auto kind:{"function "sv,"method "sv,"class "sv,"struct "sv}){
+                    if(!symbol.starts_with(kind))continue;
+                    named=true;
+                    symbol.remove_prefix(kind.size());
+                    break;
+                }
+                if(symbol.size()>1&&symbol.front()=='`'&&symbol.back()=='`'){
+                    symbol.remove_prefix(1);symbol.remove_suffix(1);
+                    named=named||symbol.find('.')==symbol.npos;
+                }
+                if(symbol.ends_with("()")){symbol.remove_suffix(2);named=true;}
+                const auto identifier=[](std::string_view value){
+                    return !value.empty()&&!(value.front()>='0'&&value.front()<='9')&&
+                        value.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")==value.npos;
+                };
+                while(named){
+                    const auto sep=symbol.find_first_of(".:");
+                    if(!identifier(symbol.substr(0,sep))){named=false;break;}
+                    if(sep==symbol.npos)break;
+                    symbol.remove_prefix(sep);
+                    if(symbol.starts_with("::"))symbol.remove_prefix(2);
+                    else if(symbol.front()=='.')symbol.remove_prefix(1);
+                    else {named=false;break;}
+                }
+                if(named)prompt.remove_prefix(split+4);
+            }
+        }
         if(!edit){
             // "Add a check to src/main.cc". Stop at the first preposition.
             // Don't skip past punctuation, examples or a different target.

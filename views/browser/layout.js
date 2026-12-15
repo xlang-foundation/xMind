@@ -310,7 +310,8 @@
     if(!item.id||result?.operation_id!==item.id||result.process_tree_retired!==true||
        !['cancelled','timed_out','exited'].includes(result.termination))return;
     // Never retain stdout, stderr or the command line in the activity cache.
-    return {termination:result.termination,exit:validExit(result.exit_code)?result.exit_code:undefined};
+    return {termination:result.termination,exit:validExit(result.exit_code)?result.exit_code:undefined,
+      elapsed:Number.isSafeInteger(result.elapsed_ms)&&result.elapsed_ms>=0?result.elapsed_ms:undefined};
   }
   const syncOperationRows=()=>{
     const approvals=new Set([...operationStates.values()].filter(item=>item.state==='awaiting_approval').map(item=>operationKey(item.run,item.id)));
@@ -360,14 +361,20 @@
     }
     if(outcome||phase==='finishing')row.stateLabel.textContent=phase[0].toUpperCase()+phase.slice(1);
     if(phase==='timed_out')row.stateLabel.textContent='Timed out';
-    if(outcome||code!==undefined){
+    // Tool wall time includes review and dispatch. The process timer starts
+    // later, so its value must come from the exact process receipt.
+    const processMs=command?receipt?.elapsed:undefined;
+    if(processMs!==undefined)row.evidence.process_elapsed_ms=processMs;
+    if(outcome||code!==undefined||processMs!==undefined){
       const detail=JSON.stringify(row.evidence,null,2);
       if(row.detail.textContent!==detail)row.detail.textContent=detail;
     }
     const exit=conflict?'Conflicting exits':code===undefined?'':'Exit '+code;
-    if(command)row.duration.textContent=[exit,row.elapsed].filter(Boolean).join(' · ');
+    const toolTime=command&&row.elapsed?row.elapsed+' total':'';
+    const processTime=processMs===undefined?'':processMs+' ms process';
+    if(command)row.duration.textContent=[exit,processTime||toolTime].filter(Boolean).join(' · ');
     row.summary.title=(row.isMcp?row.card.querySelector('strong').textContent:row.label)+(row.resource?' · '+row.resource:'')+' · '+(phase==='waiting'?'Waiting for approval':phase==='input'?'Waiting for input':phase==='timed_out'?'timed out':phase);
-    if(exit)row.summary.title+=' · '+exit;
+    for(const field of [exit,processTime,toolTime])if(field)row.summary.title+=' · '+field;
     row.summary.setAttribute('aria-label',row.summary.title);row.card.classList.toggle('needs-review',phase==='waiting');
     }
     activityApprovals=approvals.size;
@@ -382,6 +389,14 @@
     const label=stoppingRun?'Cancelling…':activityApprovals?'Waiting for approval · '+activityApprovals:pendingMcpOperations.size?'Waiting for input · '+pendingMcpOperations.size:activityPhase==='paused'?'Paused':executing?'Working'+(activeCount>1?' · '+activeCount:'…'):activityStage||(activityPhase==='running'?'Working…':activityPhase==='queued'?'Starting…':activityPhase==='paused'?'Paused':activityPhase==='completed'?'Completed':activityPhase==='failed'?'Run failed':activityPhase==='cancelled'?'Cancelled':'Ready');
     if(nowText.textContent!==label)nowText.textContent=label;now.dataset.state=activityApprovals||pendingMcpOperations.size||activityPhase==='paused'?'waiting':busy?'running':activityPhase==='failed'?'failed':'idle';
     byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||activityRows.size>0;finished.hidden=finishedList.children.length===0;finishedLabel.textContent='Finished · '+finishedList.children.length;
+    if(activityPhase==='failed'){
+      const edits=new Set();
+      for(const row of activityRows.values()){
+        if(row.scope===activityRun&&row.boundId&&row.operationPhase==='succeeded'&&
+           ['edit_file','replace_file','create_file'].includes(row.name))edits.add(row.boundId);
+      }
+      if(edits.size)finishedLabel.textContent+=' · '+edits.size+(edits.size===1?' edit applied':' edits applied');
+    }
     monitorActivity(busy);
   };
   const clearActivity=()=>{clearRecovery();monitorActivity(false);requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
@@ -455,6 +470,7 @@
       finishedList.append(row.card);
     }
     const evidence={tool:row.isMcp?'MCP':row.name,target:row.resource,state};
+    if(row.kind==='command'&&row.elapsed)evidence.tool_elapsed_ms=result.elapsed_ms;
     if(row.kind==='command'&&validExit(result?.exit_code))evidence.exit_code=result.exit_code;
     if(row.name==='search_files'&&state==='completed'&&Number.isSafeInteger(result?.matches)&&result.matches>=0&&
        Number.isSafeInteger(result.scanned_files)&&result.scanned_files>=0&&typeof result.truncated==='boolean'){
