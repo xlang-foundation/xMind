@@ -932,3 +932,24 @@ test('busy browser observes external queue changes without replaying a stale can
   assert.ok(!posted.some(m=>m.type==='queued-started'));
  }finally{view.dispose();}
 });
+
+test('a CLI queue claim keeps the older inspected browser run selected',async()=>{
+ const old={id:'old',session_id:'saved',state:'completed',parent_id:''};
+ const active={...old,id:'active',state:'running'},next={...active,id:'next'};
+ const item={id:'external',session_id:'saved',content:'Read intervals.hpp',state:'queued'};
+ const posted=[],client={sessions:async()=>[{id:'saved'}],sessionInbox:async()=>({items:[{...item}]}),
+  status:async()=>next,runs:async()=>[old,{...active,state:'cancelled'},next]};
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.runId=old.id;view.runs=[old,active];
+ view.health={active_session_map:true,session_inbox_dispatch:true};
+ try{
+  await view.refreshSessions();
+  assert.equal(posted.findLast(m=>m.type==='inbox').items[0].id,item.id);
+  Object.assign(item,{state:'claimed',run_id:next.id});
+  view.runs=await client.runs();
+  await view.refreshInbox();
+  await new Promise(resolve=>setTimeout(resolve,350));
+  assert.equal(view.runId,old.id);
+  assert.ok(!posted.some(m=>m.type==='queued-started'));
+ }finally{view.dispose();}
+});

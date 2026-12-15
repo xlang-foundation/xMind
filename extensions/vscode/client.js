@@ -14,13 +14,19 @@ class QueuedRunSelection {
     this.observed.set(item.id,{session,epoch});
     while(this.observed.size>128)this.observed.delete(this.observed.keys().next().value);
   }
-  observe(items,session,epoch,selected){
+  observe(items,session,epoch,selected,runs=[]){
+    // Seeing another client's queued prompt while inspecting an earlier
+    // turn is not a request to switch to it. Local sends already called
+    // remember(), and the selection epoch still guards later navigation.
+    const inspecting=selected!==undefined&&runs.some(run=>run.id!==selected&&
+      ['queued','running','paused'].includes(run.state))&&
+      !runs.some(run=>run.id===selected&&['queued','running','paused'].includes(run.state));
     for(const item of items)if(item.state==='queued'){
       const prior=this.observed.get(item.id);
       // Initial session restoration can invalidate metadata before choosing any
       // run. There is no inspected root to retain in that case.
       if(selected===undefined&&prior?.session===session)prior.epoch=epoch;
-      else this.remember(item,session,epoch);
+      else this.remember(item,session,inspecting?null:epoch);
     }
   }
   next(items,runs,selected,session,epoch){

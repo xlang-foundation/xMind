@@ -51,3 +51,23 @@ The running service cached the older script until restart. After restart, the se
 The revised question asked for the error message and exit code on an odd integer count. CLI watch exited 0 at sequence 38310. Edge showed the same answer, `invalid input` and exit status 2, with one request, 2579 input, 83 output and 0 cached. Independently running the existing intervals_demo with `3 8 10` and `1 2 3` produced that stderr line, empty stdout and status 2. The valid control `3 8` printed 5 with empty stderr and status 0. The binary and source hashes stayed unchanged. The live inventory remained `3013a60631fe8a0958ecfe1f2f73c8fb6e2f3c12b4c5cff870e21e16b0789933`.
 
 Both stopped operations were cancelled. No listener was present on 5174 at the final check. Each claimed prompt occurred once in user history. Both cancelled prompts had no run ID and zero user messages. The successful turn used a fresh question and one streamed response. It did not exercise JSON recovery.
+
+## Three-client queue and inspected history
+
+Use the same Mac session in the Edge page and the actual VS Code development sidebar. The isolated host ran with the existing editor profile, volatile credentials from a private pipe and workspace trust disabled only for that test host. The bootstrap checked the native workspace root. The editor initially inspected the completed run `b52ce0c24d3d09abc688b65a0b1ba5ef`.
+
+1. Start the 5174 proposal in Edge. Without changing the editor selection, enqueue two CLI prompts. VS Code and Edge showed both. Cancel the second from the editor and verify its disappearance in Edge and its cancelled receipt in the CLI.
+2. Click Queue once in VS Code with a different question. Watch that row appear after the first prompt in Edge. Cancel it in Edge. Verify only the first row remains in VS Code. Neither client needed reloading.
+3. Stop the pending proposal in Edge. Observe the claim through the original CLI submission ID, then compare the transcript, metrics and selected run across clients.
+
+In trial 287 both cancellations persisted. Neither `app287_cancel` nor `inbox_b355126b99f1ce9d23d8f01a4abd5f24` acquired a run ID or user message. Proposal `d798cb547d0a4bd6bc250983aed81e7c` was cancelled. Submission `app287_read` produced a single user message and run `c677688a854d21e97400212c89514ed2`. The watch stream reported one read and completed at sequence 38450. Both clients showed 2494 input, 263 output, 0 cached and 2757 total. The benchmark executable independently returned 8 for input `8 3 1 6 4 9`, matching the answer. The integrated inventory stayed at `d73e74d7044fea5fb706a6aedb203d577624179827b376e328f0dae5cd45fafc`. Closing the waiting bootstrap returned 1. The editor log recorded extension host exit 0.
+
+The editor correctly showed the new answer but switched the inspector to the claimed run without a click. Trial 288 reproduced the unexpected selection in both controller tests. The shared selection tracker now distinguishes passively observed queue entries while inspecting history from prompts queued by that view. To reproduce from the repository root with dependencies installed, run the following command.
+
+```sh
+node --test extensions/vscode/tests/{client,renderer,extension-host}.test.js views/browser/tests/{layout,controller,classic-script}.test.cjs
+```
+
+Trial 289 passed 613 tests with zero skips. The before and after digest was `0d41a2402f57f7cd796ad734182342031db7c596f26bc6d5d699d79f42e41d31`. After restarting the local service, both served scripts matched the integrated working tree. The restored 5173 preview matched the local page.
+
+In trial 291 both updated clients initially displayed the prior result. The Mac locked after the Edge proposal and CLI submissions, before observing selection at claim. CLI cancellation of `app291_cancel` left no run ID or history entry. CLI cancellation of proposal `ca332e4e372844269c932fc59a675aae` returned pending and a later status read confirmed cancelled. Run `13504e9fbae87b3acfb1de99fe22f6f7` claimed `app291_read` once. Watch recorded the file read, 2678 input, 331 output, zero cached and completion at sequence 38629. The answer correctly described the cast before subtraction and matched the independent executable output of 4294967295 for endpoints -2147483648 and 2147483647. The integrated digest remained `e9a0d35956fa59bc25f00629588dba7f6f6a18ddacf00316695812105432cd1b` through completion. Post-fix selection in the actual editor remains unverified.

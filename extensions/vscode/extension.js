@@ -188,7 +188,7 @@ async function activate(context) {
     const signature=JSON.stringify([session,version,observed.items]);
     if(background&&inboxSignature===signature)return observed.items;
     inboxSignature=signature;
-    inboxSelection.observe(observed.items,session,version,runId);
+    inboxSelection.observe(observed.items,session,version,runId,sessionRuns);
     post({type:'inbox',items:observed.items});scheduleInboxObservation(target,session,version,observed.items);return observed.items;
   }
   function scheduleInboxObservation(target,session,version,items){

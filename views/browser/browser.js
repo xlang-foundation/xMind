@@ -274,7 +274,7 @@ class BrowserController {
     if(!observed||!Array.isArray(observed.items)||observed.items.some(item=>!item||item.session_id!==session||typeof item.id!=='string'||typeof item.content!=='string'||!['queued','claimed'].includes(item.state)))throw new Error('Invalid native session inbox');
     if(background&&JSON.stringify(this.inbox)===JSON.stringify(observed.items))return this.inbox;
     this.inbox=observed.items;
-    this.inboxSelection.observe(this.inbox,session,version,this.runId);
+    this.inboxSelection.observe(this.inbox,session,version,this.runId,this.runs);
     this.post({type:'inbox',items:this.inbox});
     this.scheduleInboxObservation(version,session);
     return this.inbox;

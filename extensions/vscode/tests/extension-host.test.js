@@ -1435,3 +1435,27 @@ test('busy editor discovers CLI queue additions and cancellations without a seco
   assert.ok(!h.requests.includes('/v1/runs'));
  }finally{view.close();}
 });
+
+test('an external queue claim does not replace the earlier run inspected in VS Code',async()=>{
+ const old={id:'old',session_id:'saved',state:'completed',parent_id:'',graph_root:false};
+ const active={...old,id:'active',state:'running'},next={...active,id:'next'};
+ const options={health:{agent_execution:true,active_session_map:true,session_inbox_dispatch:true},runs:[old],inboxItems:[]};
+ const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+  const tick=()=>h.scheduledTasks.findLast(task=>task.delay===5000).callback();
+  options.runs=[old,active];options.activeSessions={saved:{type:'running'}};await tick();
+  const latest=()=>view.posted.findLast(m=>m.type==='runs');
+  assert.equal(latest().selected,old.id);assert.equal(latest().busy,true);
+  options.inboxItems.push({id:'external',session_id:'saved',content:'Read intervals.hpp',state:'queued',created_ms:1});
+  await tick();
+  assert.equal(view.posted.findLast(m=>m.type==='inbox').items[0].id,'external');
+  const observe=h.scheduledTasks.findLast(task=>task.delay===250);
+  options.runs=[old,{...active,state:'cancelled'},next];
+  Object.assign(options.inboxItems[0],{state:'claimed',run_id:next.id});
+  await observe.callback();
+  assert.equal(latest().selected,old.id);
+  assert.ok(!view.posted.some(m=>m.type==='queued-started'));
+  assert.ok(!h.requests.includes('/v1/runs'));
+ }finally{view.close();}
+});
