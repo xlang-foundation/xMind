@@ -252,7 +252,7 @@
     ['agent.provider_context_retry','The provider rejected the input length. xMind retried with less context.'],
     ['agent.file_continuation','The model reached its output limit. xMind requested the rest of the file.'],
     ['agent.browser_evidence_required','xMind requested a browser check before reporting success.'],
-    ['agent.command_repeat_skipped','Skipped a duplicate command. The previous command already exited successfully.']
+    ['agent.command_repeat_skipped','Skipped a duplicate command. Review the earlier result in Activity.']
   ]);
   const clearRecovery=()=>{recoveryNote.hidden=true;recoveryNote.textContent='';};
   const activityRows=new Map(),seenEvents=new Set();let activityRun,activityPhase='Ready',activityStage='',activityCounter=0,activityApprovals=0,outputFrame;
@@ -519,7 +519,9 @@
       requestNumber++;fragments=0;activityStage='Waiting for model…';syncActivity();return;
     }
     if(!child&&recoveryReasons.has(kind)&&(!activityRun||!event.run_id||event.run_id===activityRun)){
-      recoveryNote.textContent=recoveryReasons.get(kind);recoveryNote.hidden=false;return;
+      const code=data?.previous_exit_code;
+      recoveryNote.textContent=kind==='agent.command_repeat_skipped'&&Number.isInteger(code)&&code>=0&&code<=255
+        ?'Skipped a duplicate command. Previous exit code '+code+'.' : recoveryReasons.get(kind);recoveryNote.hidden=false;return;
     }
     if(!kind.startsWith('tool.')&&kind!=='process.output'){
       if(['run.queued','run.running','run.paused','run.completed','run.failed','run.cancelled'].includes(kind)){

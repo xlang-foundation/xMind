@@ -17,7 +17,15 @@ async function fixture(options={}){
  window.eval(fs.readFileSync(path.resolve('extensions/vscode/patch-review.js'),'utf8'));window.eval(fs.readFileSync(path.resolve('views/browser/browser.js'),'utf8'));if(options.withChat){window.TextEncoder=TextEncoder;window.TextDecoder=TextDecoder;for(const item of window.document.querySelectorAll('dialog')){item.showModal=()=>{item.open=true;};item.close=()=>{item.open=false;item.dispatchEvent(new window.Event('close'));};}for(const file of ['extensions/vscode/node_modules/marked/lib/marked.umd.js','extensions/vscode/node_modules/dompurify/dist/purify.min.js','extensions/vscode/media/chat.js'])window.eval(fs.readFileSync(path.resolve(file),'utf8'));}else window.xMindView.postMessage({type:'ready'});
  try{await until(()=>options.connectionError?window.document.getElementById('connection-error').textContent:posted.some(m=>m.type==='history'));}catch(error){window.dispatchEvent(new window.Event('pagehide'));window.close();throw new Error(`${error.message}; requests=${requests.join(',')}; messages=${JSON.stringify(posted)}`);}return {dom,window,dialog,divider,posted,requests,finderRequests,vcsRequests,vcsInitBodies,sessionAuthorizations,gitConfirmations,element:id=>window.document.getElementById(id),close:()=>{window.dispatchEvent(new window.Event('pagehide'));window.close();}};
 }
-async function until(predicate){for(let i=0;i<100;i++){if(predicate())return;await new Promise(resolve=>setImmediate(resolve));}throw new Error('Browser connection fixture deadline');}
+async function until(predicate){
+ // DOM messages arrive on timers. A fixed count of immediates can expire
+ // before the next timer tick, especially during parallel native builds.
+ const end=performance.now()+2000;
+ while(!predicate()){
+  if(performance.now()>=end)throw new Error('Browser connection fixture deadline');
+  await new Promise(resolve=>setTimeout(resolve,1));
+ }
+}
 
 for(const detail of ['Browser view session is no longer active','Open this browser view from local xMind','A browser session is required','Valid browser session required'])test('reconnects and keeps the draft without sending on 401 – '+detail,async()=>{
  let armed=false,lost=0;const writes=[];

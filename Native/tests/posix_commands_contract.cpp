@@ -86,13 +86,35 @@ void command_replay_contract(){
     call.name="edit_file";invoke();call.name="run_command";invoke();
     require(runs==4,"intervening edit did not reset guard");
     invoke(false);invoke();require(runs==6,"batch treated as a standalone retry");
-    for(const auto& bad:{Json{{"error","denied"}},Json{{"exit_code",1}},Json{{"termination","timed_out"}},
+    for(const auto& bad:{Json{{"error","denied"}},Json{{"exit_code",-1}},Json{{"exit_code",256}},Json{{"termination","timed_out"}},
                         Json{{"process_tree_retired",false}},Json{{"operation_id",""}}}){
         guard=CommandReplay{};
         auto original=result;result.update(bad);
         const int before=runs;
         invoke();invoke();require(runs==before+2,"failed command recorded as success");
         result=original;
+    }
+    for(const auto& failed:{call,ModelToolCall{"v","run_validation",R"({"profile_id":"check"})"}}){
+        guard=CommandReplay{};skips=0;runs=0;
+        result["exit_code"]=2;
+        call=failed;
+        require(invoke(false)==result,"initial batch failure missing");
+        for(const auto* name:{"read_command_output","read_file","list_files","search_files"}){
+            call.name=name;
+            invoke();
+        }
+        call=failed;
+        const auto skip=invoke();
+        require(skip.at("previous_exit_code")==2 && skip.at("executed")==false &&
+                !skip.contains("exit_code") && skip.dump().find("PRIVATE")==std::string::npos &&
+                skip.dump().find("succeeded")==std::string::npos && runs==5 && skips==1,
+                "failed operation reran or reported success");
+        invoke(false);
+        require(skips==2 && runs==5,"batch bypassed failed command guard");
+        call.name="edit_file";invoke();call=failed;invoke();
+        require(runs==7 && !guard.repeated(),"edit did not permit repaired command");
+        guard=CommandReplay{};invoke();
+        require(runs==8,"new user turn could not retry");
     }
 }
 void search_contract(const std::string& root) {

@@ -1860,6 +1860,11 @@ test('editor explains recovery on the selected CLI turn and ignores stale and fo
   emit('agent.provider_context_retry',7);assert.match(notice.textContent,/less context/);
   emit('agent.browser_evidence_required',8);assert.match(notice.textContent,/browser check/);
   emit('agent.command_repeat_skipped',9);assert.match(notice.textContent,/Skipped a duplicate command/);
+  assert.doesNotMatch(notice.textContent,/success/);
+  const skipped=(seq,previous_exit_code)=>r.send({type:'event',event:{seq,kind:'agent.command_repeat_skipped',run_id:run,data:{previous_exit_code,text:'PRIVATE'}}});
+  skipped(10,2);assert.match(notice.textContent,/Previous exit code 2/);
+  skipped(11,0);assert.match(notice.textContent,/Previous exit code 0/);
+  skipped(12,'PRIVATE');assert.doesNotMatch(notice.textContent,/exit code|success/);
   assert.doesNotMatch(notice.textContent,/PRIVATE/);
   select(other);assert.equal(notice.hidden,true);assert.equal(notice.textContent,'');
   emit('agent.incomplete_action_retry',9);assert.equal(notice.hidden,true);

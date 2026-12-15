@@ -27,7 +27,7 @@ const recoveryLabels=new Map([
   ['agent.provider_context_retry','The provider rejected the input length. xMind retried with less context.'],
   ['agent.file_continuation','The model reached its output limit. xMind requested the rest of the file.'],
   ['agent.browser_evidence_required','xMind requested a browser check before reporting success.'],
-  ['agent.command_repeat_skipped','Skipped a duplicate command. The previous command already exited successfully.']
+  ['agent.command_repeat_skipped','Skipped a duplicate command. Review the earlier result in Activity.']
 ]);
 let recoveryOwner,recoverySequence=0;
 function selectRecoveryRun(id){
@@ -41,7 +41,9 @@ function observeRecovery(event){
   const label=recoveryLabels.get(event.kind);
   if(!label)return;
   recoverySequence=event.seq;
-  turnRecovery.textContent=label;turnRecovery.hidden=false;
+  const code=event.data?.previous_exit_code;
+  turnRecovery.textContent=event.kind==='agent.command_repeat_skipped'&&Number.isInteger(code)&&code>=0&&code<=255
+    ?'Skipped a duplicate command. Previous exit code '+code+'.' : label;turnRecovery.hidden=false;
 }
 let turnTimer,turnOwner,turnStart,turnUpdate,turnRequests=0,turnSequence=0,turnStage='',hasStart=false;
 function tickTurn(){
@@ -755,7 +757,7 @@ function runFailure(data,runId){
     :data?.reason==='file_version_conflict'
     ?'The file changed or was busy. xMind stopped before applying this edit and skipped the remaining actions. Check earlier changes in Activity, then ask xMind to reread the current file before editing.'
     :data?.reason==='repeated_command'
-    ?'The model kept requesting the same successful command. xMind skipped the repeats and stopped. Review the previous output in Activity. To run it again, send a new request.'
+    ?'The model kept requesting the same command. xMind skipped the repeats and stopped. Review the previous output in Activity. To run it again, send a new request.'
     :data?.reason==='requested_source_unavailable'
     ?'xMind could not read the requested source file. Check the relative path, file size and workspace access. No model request was sent.'
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_output_token_limit'

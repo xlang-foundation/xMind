@@ -432,8 +432,8 @@ class PosixAgent final : public RunExecutor {
                 if(answer_only)restrict_to_answer(request);
                 request.messages.front().content+=attached;
                 if(command_replay.repeated())request.messages.front().content+=
-                    " The last command proposal duplicated a successful command and was skipped. "
-                    "Use the earlier command receipt. Do not propose it again. Report any work still incomplete.";
+                    " The last command proposal duplicated an earlier command and was skipped. "
+                    "Use the earlier command receipt. If it failed, fix the cause before retrying. Report any work still incomplete.";
                 for (const auto& message : store_.run_history(id).get()) {
                     auto projected=model_message_from_history(message);
                     protect_server_history(projected);
@@ -602,11 +602,11 @@ class PosixAgent final : public RunExecutor {
                             [&](const std::string& prior,bool repeated){
                                 repeat_limit=repeated;
                                 (void)store_.append_event(id,"agent.command_repeat_skipped",
-                                    Json{{"previous_operation_id",prior}}.dump()).get();
+                                    Json{{"previous_operation_id",prior},{"previous_exit_code",command_replay.previous_exit_code()}}.dump()).get();
                             });
                     if(call.name=="edit_file" && observation.contains("error") &&
                        observation.at("error").value("code","")=="file_version_conflict")stale_edit=true;
-                    if(call.name=="run_command" && (observation.contains("error") ||
+                    if((call.name=="run_command" || call.name=="run_validation") && (observation.contains("error") ||
                         observation.value("exit_code",-1)!=0 || observation.value("termination","")!="exited"))
                         command_failed=true;
                     if (observation.contains("error") && observation.at("error").value("code","")=="permission_denied")

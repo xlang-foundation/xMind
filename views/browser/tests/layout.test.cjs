@@ -284,6 +284,11 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   emit(6,'agent.file_continuation');assert.match(note.textContent,/rest of the file/);
   emit(7,'agent.browser_evidence_required');assert.match(note.textContent,/browser check/);
   emit(8,'agent.command_repeat_skipped');assert.match(note.textContent,/Skipped a duplicate command/);
+  assert.doesNotMatch(note.textContent,/success/);
+  const skipped=(seq,previous_exit_code)=>send({type:'event',event:{seq,kind:'agent.command_repeat_skipped',run_id:'app_one',data:{previous_exit_code,text:'PRIVATE'}}});
+  skipped(10,2);assert.match(note.textContent,/Previous exit code 2/);
+  skipped(11,0);assert.match(note.textContent,/Previous exit code 0/);
+  skipped(12,'PRIVATE');assert.doesNotMatch(note.textContent,/exit code|success/);
   assert.doesNotMatch(note.textContent,/PRIVATE/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
  }finally{win.close();}

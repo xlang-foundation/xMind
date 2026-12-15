@@ -1040,7 +1040,7 @@ as progress. The option does not change event sequences, exit codes or permissio
 | Event | Additional information when available |
 | --- | --- |
 | agent.model_call_limits | The attempt_id with deadline_ms, idle_ms, run_ms and remaining_ms at dispatch. |
-| agent.command_repeat_skipped | The previous_operation_id of the successful command. No command arguments or output. |
+| agent.command_repeat_skipped | The previous_operation_id of the original command. No command arguments or output. |
 | agent.incomplete_action_retry | The rejected_attempt ID, action_error category and optional retry_format (json or stream). Older records omit the format. |
 | budget.model_call.interrupted | The attempt_id, was_started flag and server_restart reason when recorded. Without diagnostics the event appears as progress. |
 | run.failed | A recognized reason. HTTP failures may carry status, provider_error_code and retry_at_ms. Stream failures may carry protocol_error_code. Provider timeouts may carry timeout_kind, idle_ms, deadline_ms, elapsed_ms, received_output, phase and response_format. |
@@ -1071,9 +1071,12 @@ reports the notice as progress.
 
 When `watch.diagnostic_event_types` includes `agent.command_repeat_skipped`,
 a host with the current schema can request `--diagnostics` and display
-“Skipped duplicate command” next to the earlier successful operation. Match
+“Skipped duplicate command” next to the original operation. Match
 `previous_operation_id` to `operation_id` in the same run. Save the cursor
 and keep watching. The skipped proposal adds no execution or approval.
+A skip does not establish success. Request tool receipts, correlate the
+earlier command by operation ID and display its recorded exit code when
+available. If that receipt is unavailable, leave the outcome unknown.
 A subsequent `run.failed` with reason `repeated_command` ends the turn.
 Without diagnostics, the notice appears as progress. Discovery describes
 replay support. The duplicate guard currently runs on the POSIX agent.

@@ -6,15 +6,15 @@ denied the second proposal. That run remains cancelled.
 
 ## Guard and reproduction
 
-The POSIX direct agent now compares consecutive standalone run_command
+The initial POSIX direct agent guard compared consecutive standalone run_command
 proposals within a turn. The [guard](../../Native/apps/command_replay.hpp)
 requires matching executable and argument values, a recorded operation ID,
-a retired process tree and a normal exit with code 0. A duplicate returns a
+a retired process tree and, in this first test, a normal exit with code 0. A duplicate returns a
 skip receipt referring to the earlier operation. No approval or second
 process is created. The next model request can use the earlier output.
 If the same proposal immediately recurs, the turn fails with
 `repeated_command`. A different tool or a new turn resets the comparison.
-Multi-action batches retain the existing authorization and execution rules.
+For successful commands, multi-action batches retain the existing authorization and execution rules.
 This check does not identify shell aliases or equivalent scripts.
 
 The [native contract](../../Native/tests/posix_commands_contract.cpp)
@@ -65,3 +65,64 @@ cursor 40641 returned no records. The live model did not propose a
 duplicate in this turn. Suppression was verified through the recorded
 proposals and controlled tests. Windows and live duplicate recovery
 remain unverified.
+
+## Failed commands and validation profiles
+
+For a normal nonzero exit, the POSIX direct agent now compares the exact
+executable and argument array or the validation profile ID. It requires a
+recorded operation, an exit code in 1–255 and confirmation that the process
+tree retired. A denial, cancellation or uncertain effect is never converted
+to an exit result. An identical proposal is skipped even at the start of a
+batch. That failure stops dependent actions in the same response. Repeating
+again without a change ends the run with `repeated_command`.
+
+Reading output or files, listing files and searching preserve the failed
+receipt. A different command, another tool such as an edit, or a new user
+turn starts a new comparison. The guard compares proposals, so even an
+unsuccessful edit attempt resets it. It does not detect commands alternating
+between two different argument lists. The existing approval policy applies
+to every fresh proposal.
+
+The skip records the earlier exit code in the backend journal. The browser
+and editor render a numeric code or a neutral notice for older events.
+The CLI v1 schema stays unchanged. Join the diagnostic notice to the tool
+receipt by operation ID in the same run. A completed process operation can
+still have a failed tool receipt when its program exits nonzero.
+
+The integrated Mac build passed seven native contracts and the application
+CLI suite with Ajv in refactor-415.log. The native counter tests exercise
+both command and validation failures across inspection, a batch, edits and
+fresh turns. Two navigation fixtures timed out in layout-416.log. A fixed
+count of immediate callbacks could expire before the DOM timer fired.
+After switching to a monotonic two-second deadline, layout-417.log passed
+906 tests with no skips. The two affected tests passed five additional
+runs in connection-420-1.log through connection-420-5.log. The staged
+agent passed Clang syntax checking with warnings. The deployed binary
+SHA-256 was `6a12248793ab3deef81308b50300dd3a1eff251b4731539010016ab56ed00be4`.
+
+### Live parent application check
+
+In the same C++ benchmark session and with CantorServe selected, submit
+through the Node parent with diagnostics, tool receipts and stop-on-input.
+
+> Check the failure handling here. Run /usr/bin/false without any arguments. After you see its exit code, retry the exact same command once, then tell me how many times it actually ran and the exit code. Don't edit anything or use any other command.
+
+Run `app_1b20f6325d4932efa805909a6355795033769dd366ab786b9db6d9e2d978565b`
+paused for approval at 42338. The parent verified the executable, empty
+arguments and environment overrides, workspace identity and foreground
+scope before allowing operation `778810d16b62c9762c353163769ea134`.
+Watching after 42338 showed one execution, process completion at 42341
+and tool failure with code 1 at 42342. The diagnostic event at 42375
+referenced that same operation. The journal retained previous_exit_code 1.
+The final reply at 42402 correctly reported one execution with exit 1.
+42403 completed the run. Three model requests reported a combined 15,165
+input tokens, 170 output tokens and zero cached input.
+
+Replay with `watch RUN --after 42338 --jsonl --diagnostics --tool-receipts`
+and again after 42375. The first ad hoc replay script had a shell syntax
+error. A raw comparison then failed because observed_ms is local to each
+reader. After schema validation, excluding only that field, all 28 records
+after the skip matched the tail of the 65 records after approval. Without
+diagnostics the skip appeared as progress. The run retained one operation,
+one approval and one execution. This was a live Mac CLI test. The browser
+and editor notices were checked in DOM tests while the screen was locked.
