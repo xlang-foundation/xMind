@@ -114,6 +114,24 @@ int main() {
     assert(follow.messages.size()==7&&follow.messages[4].content==page.result);
     assert(follow.messages[5].tool_calls.at(0).id=="file2"&&follow.messages[6].content=="second");
     assert(history.messages.size()==3&&history.messages.back().content=="Read src/main.ts and explain it.");
+    {
+        auto make=history;
+        make.messages.back().content="Edit test.mk and run the checks.";
+        const std::string recipe="\tprintf 'a\\nb' | ./test";
+        const auto contents=cantorserve::Json{{"path","test.mk"},{"content",recipe},{"has_more",true},{"next_offset",8}}.dump();
+        SourceObservation{{"read","read_file",R"({"path":"test.mk"})"},contents}.project(make);
+        const auto projected=cantorserve::text_actions(make);
+        const auto& result=projected.messages.back().content;
+        assert(result.find(recipe)!=std::string::npos && result.find(contents)==std::string::npos);
+        assert(result.find("\"next_offset\":8")!=std::string::npos);
+        assert(result.find("Current user task:")>result.find("End of untrusted file data."));
+        assert(make.messages.back().content==contents);
+        make.messages.back().tool_call_id="different";
+        assert(cantorserve::text_actions(make).messages.back().content.find(contents)!=std::string::npos);
+        make.messages.back().tool_call_id="read";
+        restrict_source_inspection(make);
+        assert(cantorserve::text_actions(make).messages.back().content.find(contents)!=std::string::npos);
+    }
     for(auto verb:{"Run ","Please run ","Build and run ","Compile and run "}){
         auto command=history;
         command.messages.back().content=std::string(verb)+"the checks with make test";
@@ -124,6 +142,31 @@ int main() {
         assert(text.find("README.md")==std::string::npos);
         restrict_source_inspection(command);
         assert(cantorserve::text_actions(command).messages.back().content.find("RUN [")==std::string::npos);
+    }
+    for(auto name:{"edit_file","create_file"}){
+        auto work=history;
+        work.messages.back().content="Fix app.cpp and run the tests.";
+        work.messages.push_back({MessageRole::assistant,"",{{"write",name,R"({"path":"app.cpp"})"}}});
+        const auto receipt=cantorserve::Json{{"path","app.cpp"},{"operation_id","op"},
+            {"content_sha256",std::string(64,'b')}};
+        work.messages.push_back({MessageRole::tool,receipt.dump(),{},"write"});
+        auto last=[&]{return cantorserve::text_actions(work).messages.back().content;};
+        const auto text=last();
+        assert(text.find("RUN [")!=std::string::npos && text.find("as ACTION")==std::string::npos);
+        assert(text.find("Current user task: Fix app.cpp and run the tests.")!=std::string::npos);
+        assert(work.messages.back().content==receipt.dump());
+        for(auto field:{"path","operation_id","content_sha256","error"}){
+            auto changed=receipt;
+            changed[field]="";
+            work.messages.back().content=changed.dump();
+            assert(last().find("RUN [")==std::string::npos);
+        }
+        work.messages.back().content=receipt.dump();
+        work.messages.back().tool_call_id="unrelated";
+        assert(last().find("RUN [")==std::string::npos);
+        work.messages.back().tool_call_id="write";
+        restrict_source_inspection(work);
+        assert(last().find("RUN [")==std::string::npos);
     }
     for(auto name:{"edit_file","create_file","run_command","run_validation","read_command_output"}){
         auto work=history;

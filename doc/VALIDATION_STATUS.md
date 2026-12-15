@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Edit and verify in Edge on Apple Silicon — 2026-12-15
+
+[The boundary regression](evidence/20261215-post-edit-verification.md) exercised a failed build, repair and rerun within one turn. Independent checks exposed a false positive. After two follow-ups and one denied edit, the rebuilt benchmark passed 1,005 checks and 28 independent cases. The final Edge and CLI usage totals matched. Autonomous correctness remains open.
+
 ## C++ repair and build in Edge on Apple Silicon — 2026-12-15
 
 [The interval CLI repair](evidence/20261215-interval-repair.md) required follow-ups and one rejected test edit. The final natural-language build ran once under Default access and reported exit 0, demo output 8 and 1,005 passing checks. The rebuilt program passed 28 independent input cases. Empty provider replies during multi-step work remain open.
