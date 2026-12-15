@@ -43,6 +43,8 @@ struct ModelRequest {
     std::optional<ResponsesCanonicalWindow> canonical_window;
     // Backend-owned, one-request restriction for a native coding recovery.
     std::optional<ModelRecoveryRead> recovery_read;
+    // In-memory draft for the CantorServe text adapter only. Never dispatch it.
+    std::string unfinished_file;
 };
 // Reject a provider completion that fails a backend-owned read restriction.
 void validate_model_recovery_read(const ModelRequest&,const ModelCompletion&);

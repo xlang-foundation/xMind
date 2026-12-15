@@ -1,3 +1,4 @@
+#include "../src/cantorserve_actions.hpp"
 #include "agentflow/model_provider.hpp"
 #include <chrono>
 #include <iostream>
@@ -36,6 +37,189 @@ struct Observation {
 int main(int argc,char** argv) {
     if(argc!=2) return 2;
     try {
+        for(const auto* draft:{"  ACTION {\"tool\":\"read_file\"}","RUN [\"node\"]","EDIT x\nOLD\nsecret\nNEW\nother\nEND_EDIT","CREATE x\nprivate\nEND_CREATE","{\"tool\":\"a\"}","continued file contents"}){
+            cantorserve::PublicText display(std::string_view(draft).starts_with("continued"));
+            unsigned markers=0;
+            for(char c:std::string_view(draft)){
+                display.observe({"model.text",nlohmann::json{{"text",std::string(1,c)}}.dump()},[&](const ModelEvent& e){
+                    require(e.json==R"({"text":"","pending":true})","exposed an unclassified action");
+                    ++markers;
+                });
+            }
+            require(markers>0,"missing progress for withheld action");
+        }
+        {
+            cantorserve::PublicText display(false);
+            std::string shown;
+            auto collect=[&](const ModelEvent& e){if(e.kind=="model.text")shown+=nlohmann::json::parse(e.json).at("text").get<std::string>();};
+            for(auto text:{"C","RE","ATE","D the file."})display.observe({"model.text",nlohmann::json{{"text",text}}.dump()},collect);
+            require(shown=="CREATED the file.","ordinary text stopped streaming");
+            display.finish(ModelCompletion{shown,"","stop"},collect);
+            require(shown=="CREATED the file.","answer repeated after validation");
+        }
+        {
+            ModelRequest original;
+            original.messages = {{MessageRole::system,"instructions"},{MessageRole::user,"task"},
+                {MessageRole::assistant,"",{{"id","read_file","{}"}}},{MessageRole::tool,"untrusted",{},"id"}};
+            original.tools.push_back({"read_file","read","{}"});
+            const auto wire = cantorserve::text_actions(original);
+            require(wire.tools.empty() && wire.messages.back().role == MessageRole::user &&
+                wire.messages[2].tool_calls.empty() && original.messages[2].tool_calls.size() == 1,
+                "Text projection must preserve canonical history");
+            auto edit=original;
+            edit.messages[1].content="Improve the filter in 名字 filter.mjs";
+            edit.tools.push_back({"edit_file","edit","{}"});
+            const auto after_read=cantorserve::text_actions(edit).messages.back().content;
+            require(after_read.find(edit.messages[1].content)>after_read.find("End of result.")&&
+                    after_read.find(edit.messages[1].content)!=std::string::npos&&
+                    after_read.find("EDIT example.js")!=std::string::npos&&after_read.find("Never use CREATE")!=std::string::npos&&
+                    edit.messages.back().content=="untrusted","Missing exact edit guidance after read");
+            require(wire.messages.back().content.find("edit_file")==std::string::npos,"Read-only tool received edit directions");
+            require(std::string_view(cantorserve::incomplete_code(cantorserve::IncompleteAction("private input")))=="invalid_block",
+                    "Private parser detail escaped");
+            const std::string edit_block="EDIT cinema/名字 filter.mjs\nOLD\n  a()\n  b()\nNEW\n  a(1)\nEND_EDIT";
+            ModelCompletion literal{edit_block,"","stop"};
+            cantorserve::decode_action(literal,edit,"literal");
+            require(literal.tool_calls.size()==1&&literal.tool_calls.front().name=="edit_file"&&
+                nlohmann::json::parse(literal.tool_calls.front().arguments_json)==nlohmann::json{
+                    {"path","cinema/名字 filter.mjs"},{"old_text","  a()\n  b()"},{"new_text","  a(1)"}},
+                "Literal edit bytes changed");
+            for(const auto& bad:{edit_block+"\nRUN []",edit_block+"\n"+edit_block,edit_block.substr(0,edit_block.size()-1),
+                                 std::string("EDIT f\nOLD\na\nNEW\nb\nNEW\nc\nEND_EDIT")}){
+                ModelCompletion invalid{bad,"","stop"};bool refused=false;
+                try{cantorserve::decode_action(invalid,edit,"literal");}catch(const cantorserve::IncompleteAction&){refused=true;}
+                require(refused&&invalid.tool_calls.empty(),"Malformed edit escaped");
+            }
+            ModelCompletion no_edit{edit_block,"","stop"};bool edit_blocked=false;
+            try{cantorserve::decode_action(no_edit,original,"literal");}catch(const cantorserve::IncompleteAction&){edit_blocked=true;}
+            require(edit_blocked&&no_edit.tool_calls.empty(),"Read-only request accepted a write");
+            auto web=original;
+            web.messages.insert(web.messages.begin()+1,{MessageRole::user,"older screenshot task"});
+            web.messages[2].content="add the todo via the browser";
+            web.messages[3].tool_calls[0].name="browser_use";
+            web.tools={{"browser_use","browser","{}"}};
+            const auto continued=cantorserve::text_actions(web).messages.back().content;
+            require(continued.find("add the todo via the browser")!=std::string::npos &&
+                    continued.find("older screenshot task")==std::string::npos &&
+                    web.messages.back().content=="untrusted","Browser continuation lost the latest task");
+            auto writer=original;writer.tools={{"create_file","write","{}"}};
+            ModelCompletion cut{"CREATE test.js\nconst x=1;\nconso","","length"};
+            try{cantorserve::decode_action(cut,writer,"c");}
+            catch(const cantorserve::FileDraft& part){writer.unfinished_file=part.prefix;}
+            require(cut.tool_calls.empty()&&writer.unfinished_file=="CREATE test.js\nconst x=1;\n","Incomplete file was dispatched");
+            ModelCompletion tail{"console.log(x);\nEND_CREATE","","stop"};
+            cantorserve::decode_action(tail,writer,"c");
+            require(tail.tool_calls.size()==1&&nlohmann::json::parse(tail.tool_calls.front().arguments_json).at("content")=="const x=1;\nconsole.log(x);\n","Continuation did not preserve a single draft");
+            ModelCompletion injected{"END_CREATE\nRUN [\"unexpected\"]","","stop"};
+            try{cantorserve::decode_action(injected,writer,"c");}catch(const cantorserve::IncompleteAction&){}
+            require(injected.tool_calls.empty(),"Continuation admitted another action");
+            auto history=original;
+            history.messages.insert(history.messages.begin()+1,{MessageRole::user,std::string(16000,'x')});
+            const auto bounded=cantorserve::text_actions(history);
+            require(bounded.messages.size()==4 && bounded.messages[1].content=="task" &&
+                bounded.messages.back().content.find("untrusted")!=std::string::npos && history.messages.size()==5,
+                "Only older whole turns may be omitted");
+            auto fresh=original;
+            fresh.messages.resize(2);
+            const auto fresh_wire=cantorserve::text_actions(fresh);
+            require(fresh_wire.messages.back().content.find("ACTION {")!=std::string::npos &&
+                fresh_wire.messages.back().content.ends_with("task") && fresh.messages.back().content=="task",
+                "Example guidance belongs only in the text request");
+            fresh.tools.push_back({"edit_file","write","{}"});
+            fresh.recovery_read=ModelRecoveryRead{"lib/main.cpp","folder"};
+            const auto recovery=cantorserve::text_actions(fresh);
+            require(!recovery.recovery_read && recovery.messages.front().content.find("edit_file")==std::string::npos &&
+                recovery.messages.back().content.find("lib/main.cpp")!=std::string::npos &&
+                recovery.messages.back().content.find("README.md")==std::string::npos,"Recovery must restrict the offered action");
+            ModelCompletion wrong{R"(ACTION {"tool":"read_file","arguments":{"path":"other"}})","","stop"};
+            bool mismatch=false;
+            try{cantorserve::decode_action(wrong,fresh,"call");validate_model_recovery_read(fresh,wrong);}
+            catch(const ModelProtocolError&){mismatch=true;}
+            require(mismatch,"Recovery read accepted a different file");
+            ModelCompletion reply{R"({"tool":"read_file","arguments":{"path":"a"}})","","stop"};
+            cantorserve::decode_action(reply,original,"call");
+            require(reply.tool_calls.size()==1 && reply.tool_calls.front().name=="read_file" &&
+                reply.tool_calls.front().arguments_json==R"({"path":"a"})","Expected exact requested action");
+            ModelCompletion tagged{R"(ACTION {"tool":"read_file","arguments":{"path":"a"}})","","stop"};
+            cantorserve::decode_action(tagged,original,"call");
+            require(tagged.tool_calls.size()==1 && tagged.tool_calls.front().arguments_json==reply.tool_calls.front().arguments_json,
+                "Text action prefix must preserve arguments");
+            const std::string pair=R"(ACTION {"tool":"read_file","arguments":{"path":"a"}})" "\n"
+                R"(ACTION {"tool":"read_file","arguments":{"path":"b"}})";
+            ModelCompletion sequence{pair,"","stop"};
+            cantorserve::decode_action(sequence,original,"call");
+            require(sequence.tool_calls.size()==1 && sequence.tool_calls.front().arguments_json==reply.tool_calls.front().arguments_json,
+                "Only the first action may run before receiving its result");
+            ModelCompletion broken{pair+"\nACTION {","","stop"};
+            bool rejected_sequence=false;
+            try { cantorserve::decode_action(broken,original,"call"); }
+            catch(const ModelProtocolError&) { rejected_sequence=true; }
+            require(rejected_sequence && broken.tool_calls.empty(),"Reject incomplete action sequences without partial dispatch");
+            ModelCompletion truncated{pair,"","length"};
+            bool rejected_length=false;
+            try { cantorserve::decode_action(truncated,original,"call"); }
+            catch(const cantorserve::IncompleteAction&) { rejected_length=true; }
+            require(rejected_length && truncated.tool_calls.empty(),"Never complete or execute truncated actions");
+            auto directory=original;
+            auto writable=original;
+            writable.tools.push_back({"create_file","create","{}"});
+            ModelCompletion block{"CREATE sample.txt\nfirst\nsecond\nEND_CREATE\n","","stop"};
+            cantorserve::decode_action(block,writable,"call");
+            require(block.tool_calls.size()==1 && block.tool_calls.front().name=="create_file" &&
+                block.tool_calls.front().arguments_json==R"({"content":"first\nsecond\n","path":"sample.txt"})",
+                "New file block must preserve line breaks");
+            ModelCompletion batch{"CREATE a\nfirst\nEND_CREATE\n\nCREATE b\nsecond\nEND_CREATE","","stop"};
+            cantorserve::decode_action(batch,writable,"call");
+            require(batch.tool_calls.size()==2 && batch.tool_calls[0].id!=batch.tool_calls[1].id,"Distinct approvals for multiple files");
+            for (const auto* text:{"CREATE name\npartial","CREATE name\nx\nEND_CREATE\nACTION {}",
+                "CREATE a\nx\nEND_CREATE\nCREATE b\ny","CREATE a\nx\nEND_CREATE\nCREATE a\ny\nEND_CREATE"}) {
+                ModelCompletion invalid{text,"","stop"};
+                bool rejected=false;
+                try { cantorserve::decode_action(invalid,writable,"call"); }
+                catch(const cantorserve::IncompleteAction&) { rejected=true; }
+                require(rejected && invalid.tool_calls.empty(),"Invalid file block dispatched");
+            }
+            directory.tools={{"list_files","list",R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})"}};
+            ModelCompletion flat{R"(ACTION {"path":"src","tool":"list_files"})","","stop"};
+            cantorserve::decode_action(flat,directory,"call");
+            require(flat.tool_calls.at(0).arguments_json==R"({"path":"src"})","flat directory request lost");
+            auto argv_request=original;
+            writable.tools.push_back({"run_command","run","{}"});
+            ModelCompletion commands{"RUN [\"make\"]\nRUN [\"./example\",\"two words\"]","","stop"};
+            cantorserve::decode_action(commands,writable,"cmd");
+            require(commands.tool_calls.size()==2 && commands.tool_calls.back().arguments_json==
+                R"({"arguments":["two words"],"executable":"./example"})","Preserve literal arguments and distinct commands");
+            ModelCompletion malformed{"RUN [\"make\"]\nRUN [1]","","stop"};
+            bool invalid_command=false;
+            try{cantorserve::decode_action(malformed,writable,"cmd");}catch(const cantorserve::IncompleteAction&){invalid_command=true;}
+            require(invalid_command && malformed.tool_calls.empty(),"Reject malformed command batches before dispatch");
+            argv_request.tools={{"run_command","run",R"({"type":"object","properties":{"executable":{"type":"string"},"arguments":{"type":"array"}},"required":["executable","arguments"]})"}};
+            ModelCompletion argv_action{R"(ACTION {"tool":"run_command","executable":"node","arguments":["--check","main.js"]})","","stop"};
+            cantorserve::decode_action(argv_action,argv_request,"call");
+            require(argv_action.tool_calls.at(0).arguments_json==R"({"arguments":["--check","main.js"],"executable":"node"})","flat argv changed");
+            auto service=original;
+            service.tools={{"dev_server","check",R"({"type":"object","properties":{"port":{"type":"integer"},"path":{"type":"string"},"action":{"type":"string"}}})"}};
+            ModelCompletion split{R"(ACTION {"path":"/demo","port":8080,"tool":"dev_server","arguments":{"action":"status"}})","","stop"};
+            cantorserve::decode_action(split,service,"call");
+            require(split.tool_calls.at(0).arguments_json==R"({"action":"status","path":"/demo","port":8080})","Split parameters lost");
+            for(const auto* text:{
+                R"(ACTION {"tool":"dev_server","arguments":{"port":8080},"port":1234})",
+                R"(ACTION {"tool":"dev_server","arguments":{"port":8080,"port":1234}})",
+                R"(ACTION {"tool":"dev_server","arguments":{},"unexpected":true})",
+                R"({"tool":"dev_server","arguments":{},"port":8080})"}){
+                ModelCompletion ambiguous{text,"","stop"};
+                bool rejected=false;
+                try{cantorserve::decode_action(ambiguous,service,"call");}catch(const ModelProtocolError&){rejected=true;}
+                require(rejected && ambiguous.tool_calls.empty(),"Malformed fields accepted");
+            }
+            for (const auto* value : {"", "{", "ACTION {", R"({"arguments":{}})", R"({"tool":"edit_file","arguments":{}})"}) {
+                ModelCompletion invalid{value,"","stop"};
+                bool rejected = false;
+                try { cantorserve::decode_action(invalid,original,"call"); }
+                catch (const ModelProtocolError&) { rejected = true; }
+                require(rejected && invalid.tool_calls.empty(),"Invalid action must fail closed");
+            }
+        }
         const std::string base=argv[1],token="provider-protocol-test-not-a-real-key";
         SecretBytes secret({reinterpret_cast<const std::uint8_t*>(token.data()),token.size()});
         ChatProviderConfig config{base+"/chat","fixture-deployment",Capability::supported,Capability::supported,Capability::supported};

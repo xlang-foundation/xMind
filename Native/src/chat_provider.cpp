@@ -5,6 +5,7 @@
 #include "agentflow/gemini_history.hpp"
 #include "agentflow/deepseek_provider.hpp"
 #include "provider_response_observer.hpp"
+#include "cantorserve_actions.hpp"
 #include "nlohmann/json.hpp"
 #include <random>
 #include <sstream>
@@ -36,11 +37,18 @@ std::string anthropic_model_usage(const std::string& source){
 }
 ModelCompletion complete_chat(const ChatProviderConfig& config,const ModelRequest& request,
     const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel) {
+    const bool text_mode=!request.tools.empty() && config.tools==Capability::supported &&
+        config.endpoint=="https://serve.cantorai.com/v1/chat/completions" && config.model=="gpt-oss-120b-4080x2";
+    const auto wire=text_mode ? std::optional{cantorserve::text_actions(request,config.omit_plan_revision)} : std::nullopt;
     const auto body=config.chat_dialect==ChatDialect::deepseek?serialize_deepseek_request(config,request):
-        config.chat_dialect==ChatDialect::mistral?serialize_mistral_request(config,request):serialize_chat_request(config,request);
+        config.chat_dialect==ChatDialect::mistral?serialize_mistral_request(config,request):serialize_chat_request(config,wire ? *wire : request);
     if(!sink) throw std::invalid_argument("Model event sink is required");
     if(config.chat_dialect==ChatDialect::deepseek&&!bearer)throw std::invalid_argument("DeepSeek requires a backend credential");
-    ChatCompletionStream stream([&](const ModelEvent& event){if(event.kind!="model.done") sink(event);},config.chat_dialect,config.model);
+    cantorserve::PublicText display(!request.unfinished_file.empty());
+    ChatCompletionStream stream([&](const ModelEvent& event){
+        if(text_mode)display.observe(event,sink);
+        else if(event.kind!="model.done")sink(event);
+    },config.chat_dialect,config.model);
     bool received_body=false;
     post_event_stream(observed_provider_request({config.endpoint,body,config.deadline,config.idle_timeout},sink),bearer,
         [&](std::string_view bytes){
@@ -60,11 +68,19 @@ ModelCompletion complete_chat(const ChatProviderConfig& config,const ModelReques
         if(!receipt.at(0).at("message").contains("reasoning_content"))
             throw ModelProtocolError("DeepSeek thinking continuation is missing");
     }
+    if(text_mode){
+        std::random_device source;
+        std::ostringstream id;
+        id<<std::hex<<std::setfill('0');
+        for(int i=0;i<4;++i)id<<std::setw(8)<<static_cast<std::uint32_t>(source());
+        cantorserve::decode_action(result,request,id.str(),config.omit_plan_revision);
+    }
     validate_model_recovery_read(request,result);
     if(!request.recovery_read){
         std::set<std::string> names;for(const auto& tool:request.tools) names.insert(tool.name);
         for(const auto& call:result.tool_calls) if(!names.contains(call.name)) throw ModelProtocolError("Provider requested a tool outside this request");
     }
+    if(text_mode)display.finish(result,sink);
     sink({"model.done","{}"});
     // The agent/tool layer must validate each argument against its schema and
     // authorize execution. This provider adapter never invokes a tool.
