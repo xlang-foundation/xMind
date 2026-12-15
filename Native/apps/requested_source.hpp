@@ -45,11 +45,34 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
             edit=true;
             break;
         }
-        if(!edit)return {};
         std::string lower(prompt);
         for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
-        for(auto term:{"do not read","don't read","without reading","no tools","without tools","do not use tools"})
+        for(auto term:{"do not read","don't read","without reading","no tools","without tools","do not use tools",
+                       "don't use tools","from memory","without opening","do not open","don't open"})
             if(lower.find(term)!=lower.npos)return {};
+        if(!edit){
+            // "Add a check to src/main.cc". Stop at the first preposition.
+            // Don't skip past punctuation, examples or a different target.
+            std::string_view phrase(lower);
+            if(phrase.starts_with("please "))phrase.remove_prefix(7);
+            if(phrase.starts_with("add "))phrase.remove_prefix(4);
+            else if(phrase.starts_with("insert "))phrase.remove_prefix(7);
+            else return {};
+            unsigned words=0;
+            for(;;){
+                const auto space=phrase.find(' ');
+                if(!space || space==phrase.npos || space>48)return {};
+                const auto word=phrase.substr(0,space);
+                phrase.remove_prefix(space+1);
+                if(word=="in" || word=="to" || word=="into"){
+                    if(!words)return {};
+                    prompt=prompt.substr(prompt.size()-phrase.size());
+                    break;
+                }
+                if(++words>12 || word=="not" || word=="except" || word=="without" ||
+                   word.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=word.npos)return {};
+            }
+        }
     }
     if (prompt.empty()) return {};
     const char quote=prompt.front();

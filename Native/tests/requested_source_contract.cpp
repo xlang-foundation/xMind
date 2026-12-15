@@ -17,6 +17,15 @@ int main() {
     assert(requested_source("Update src/app.ts. Run tests.")=="src/app.ts");
     assert(requested_source("Edit checks.mk to run regression tests.")=="checks.mk");
     assert(requested_source("Read src/test.cmake")=="src/test.cmake");
+    assert(requested_source("Add the missing regression test in intervals.mk for a standalone plus sign.")=="intervals.mk");
+    assert(requested_source("Please add a guard to src/Parser.ts. Run tests.")=="src/Parser.ts");
+    assert(requested_source("Insert a check into `src/My file.cc` and verify.")=="src/My file.cc");
+    for(auto text:{"Add a case in ../secret.ts","Add a case in https://host/a.js",
+                   "Add a case in a.ts. Don't use tools.","Add a case without reading in a.js",
+                   "Add a test to the suite in a.ts","Add this:\nexample in a.ts",
+                   "Add 'example in a.ts here' to b.js","Add a test in .hidden/a.js",
+                   "Add a case in a.js from memory","Add nothing except in a.js"})
+        assert(!requested_source(text));
     for(auto text:{"Fix the bug in a.cpp","Fix ../foo.cpp","Fix .env","Update /src/a.ts",
                    "Edit src/.local/a.ts","Fix `src/a.ts`/../b.ts","Fix src/a.ts.bak",
                    "Fix src/a.ts without reading it","Fix main.cpp. No tools.",
