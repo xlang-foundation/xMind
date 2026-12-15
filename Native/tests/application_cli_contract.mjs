@@ -420,6 +420,11 @@ const observer=createServer((req,res)=>{
    row(19,'run.completed')].filter(e=>e.seq>after);
   if(mode==='skipPage'){page.state='running';page.events=page.events.slice(0,2);}
  }
+ if(mode==='scope'||mode==='scopeBasic'){
+  const usage={input_tokens_scope:'uncached',input_tokens:2,cache_creation_input_tokens:13,cache_read_input_tokens:21,raw:token};
+  page.events=[row(1,'model.usage',usage),row(2,'conversation.assistant',{content:'ok',usage}),
+    row(3,'model.usage',{input_tokens_scope:token,prompt_tokens:1}),row(19,'run.completed')];
+ }
  if(mode==='limits'||mode==='limitsBasic'){
   const limits={attempt_id:'a'.repeat(32),deadline_ms:10000,idle_ms:90000,remaining_ms:10000,run_ms:600000,raw:token};
   page.events=[{}, {deadline_ms:10001},{remaining_ms:600001},{idle_ms:0},{run_ms:1.2},{attempt_id:token}]
@@ -476,6 +481,11 @@ async function observe(scenario,after,exit,extra=[]){
  return {records,err};
 }
 try{
+ const splitUsage=await observe('scope',0,0,['--diagnostics']);
+ assert.deepEqual(splitUsage.records[0].payload,{input_tokens_scope:'uncached',input_tokens:2,cache_creation_input_tokens:13,cache_read_input_tokens:21});
+ assert.deepEqual(splitUsage.records[1].payload.usage,splitUsage.records[0].payload);
+ assert.deepEqual(splitUsage.records[2].payload,{prompt_tokens:1});
+ assert.equal((await observe('scopeBasic',0,0)).records[0].payload.input_tokens_scope,undefined);
  const limits=await observe('limits',0,0,['--diagnostics']);
  assert.deepEqual(limits.records.map(e=>e.kind),['agent.model_call_limits',...Array(5).fill('progress'),'run.completed']);
  assert.deepEqual(limits.records[0].payload,{attempt_id:'a'.repeat(32),deadline_ms:10000,idle_ms:90000,remaining_ms:10000,run_ms:600000});

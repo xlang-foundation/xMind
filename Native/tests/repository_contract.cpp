@@ -231,6 +231,29 @@ int main(int argc,char** argv) {
                     "Receipt model, timing and reported zero must survive without the answer");
             store.transition("metrics-run",RunState::running,RunState::failed,R"({"reason":"provider_timeout"})");
             require(calls()==recorded,"A failed turn must not overwrite a completed response");
+            store.create_session("cache-metrics","Separate input counters");
+            store.start_prompt_run("cache-run","cache-metrics",R"({"content":"Check input"})",budget);
+            store.transition("cache-run",RunState::queued,RunState::running);
+            const auto charge=[&](const std::string& id,const std::string& usage){
+                store.reserve_model_call("cache-run","cache-run",id,ModelCallRole::parent);
+                store.start_model_call("cache-run","cache-run",id);
+                store.append_event("cache-run","model.usage",usage);
+                store.finish_model_call("cache-run","cache-run",id,
+                    nlohmann::json{{"content","PRIVATE"},{"usage",nlohmann::json::parse(usage)}}.dump());
+            };
+            charge("split",R"({"input_tokens_scope":"uncached","input_tokens":2,"prompt_tokens":2,"output_tokens":5,"cache_creation_input_tokens":13,"cache_read_input_tokens":21,"prompt_tokens_details":{"cached_tokens":21}})");
+            charge("partial",R"({"input_tokens_scope":"uncached","input_tokens":2,"cache_read_input_tokens":21})");
+            charge("zero",R"({"input_tokens_scope":"uncached","input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0})");
+            charge("inclusive",R"({"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":80}})");
+            charge("overflow",R"({"input_tokens_scope":"uncached","input_tokens":9007199254740991,"cache_read_input_tokens":1,"cache_creation_input_tokens":0})");
+            const auto split=nlohmann::json::parse(store.history_page("cache-metrics",{},10).turn_metrics_json).at(0).at("requests");
+            require(split.size()==5 && split[0]["input"]==36 && split[0]["cache"]==21 && split[0]["uncached"]==2 &&
+                split[0]["cache_write"]==13 && !split[0].contains("input_partial"),"split counts duplicated or omitted");
+            require(split[1]["input"]==23 && split[1]["input_partial"]==true && !split[1].contains("cache_write"),
+                "missing writes charged as known zero");
+            require(split[2]["input"]==0 && !split[2].contains("input_partial") && split[3]["input"]==100 &&
+                !split[4].contains("input") && split.dump().find("PRIVATE")==std::string::npos,"input scope or range lost");
+            store.transition("cache-run",RunState::running,RunState::failed);
             const auto failed=[&](std::string id,std::string reason,bool intervening=false){
                 store.create_session(id,id);
                 store.start_prompt_run(id,id,R"({"content":"Check failure"})",budget);

@@ -2029,6 +2029,30 @@ test('CantorServe distinguishes missing cache usage from a measured zero',()=>{
   }finally{r.dom.window.close();}
 });
 
+test('split cache counters keep lower bounds out of the hit rate and preserve inclusive totals',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  r.send({type:'history',history:[{role:'user',seq:1,data:{content:'Test'}}],
+    turnMetrics:[{first:1,last:1,state:'completed',requests:[
+      {input:36,uncached:2,cache_write:13,cache:21,output:5},
+      {input:23,uncached:2,input_partial:true,cache:21,output:3},
+      {input:100,cache:80,output:1}]}]});
+  for(const root of [doc.getElementById('history'),doc.getElementById('inspector-metrics')]){
+    const rows=root.querySelectorAll('tbody tr');
+    assert.equal(rows[0].cells[1].textContent,'36');
+    assert.equal(rows[1].cells[1].textContent,'≥23');
+    assert.equal(rows[2].cells[1].textContent,'100');
+    assert.match(root.textContent,/Uncached 2 · Cache write 13 · Cache read 21/);
+    assert.match(root.textContent,/Uncached 2 · Cache write — · Cache read 21/);
+    assert.ok(root.textContent.includes('≥159')&&root.textContent.includes('≥168'));
+    assert.ok(root.textContent.includes('74.3%')&&root.textContent.includes('2 of 3 requests'));
+  }
+  const rows=doc.querySelectorAll('#history tbody tr');
+  assert.equal(rows[0].cells[4].textContent,'41');
+  assert.equal(rows[1].cells[4].textContent,'≥26');
+ }finally{r.dom.window.close();}
+});
+
 test('request limits stay on the correct attempt through retries in both metrics views',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

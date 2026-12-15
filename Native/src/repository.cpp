@@ -3232,11 +3232,35 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
             if(usage.contains(pointer) && usage.at(pointer).is_number_integer() && usage.at(pointer)>=0)
                 call[field]=usage.at(pointer);
         };
+        if(usage.contains("input_tokens_scope") && usage.at("input_tokens_scope")=="uncached")
+            call["input_scope"]="uncached";
+        counter("cache_write","/cache_creation_input_tokens");
         counter("input","/input_tokens");counter("input","/prompt_tokens");
         counter("output","/output_tokens");counter("output","/completion_tokens");
         counter("cache","/cache_read_input_tokens");counter("cache","/prompt_cache_hit_tokens");
         counter("cache","/input_tokens_details/cached_tokens");counter("cache","/prompt_tokens_details/cached_tokens");
         counter("total","/total_tokens");
+    }
+    // Some providers exclude cache reads and writes from the reported input.
+    // Sum the final snapshot once. Never add them to inclusive prompt counts.
+    for(auto& turn:turns)for(auto& call:turn.at("requests")){
+        if(!call.contains("input_scope"))continue;
+        call.erase("input_scope");
+        if(call.contains("input")){
+            call["uncached"]=call.at("input");
+            call.erase("input");
+        }
+        std::int64_t sum=0;
+        int known=0;
+        for(auto key:{"uncached","cache","cache_write"}){
+            if(!call.contains(key))continue;
+            const auto& n=call.at(key);
+            if(n>watch_protocol::max_cursor-sum){known=0;break;}
+            sum+=n.get<std::int64_t>();
+            ++known;
+        }
+        if(known)call["input"]=sum;
+        if(known!=3)call["input_partial"]=true;
     }
     return turns;
 }

@@ -567,6 +567,7 @@
     "usage": {
       "type": "object",
       "properties": {
+        "input_tokens_scope": { "const": "uncached" },
         "input_tokens": {
           "$ref": "#/definitions/number"
         },

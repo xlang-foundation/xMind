@@ -57,7 +57,13 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
         if(data.contains(key)&&data.at(key).is_string()&&identity(data.at(key).get_ref<const std::string&>()))
             payload[key]=data.at(key);
     };
-    if(kind=="model.usage")payload=connection_values::public_usage(data);
+    const auto usage=[&](const Json& source){
+        auto counts=connection_values::public_usage(source);
+        if(diagnostics && source.contains("input_tokens_scope") && source.at("input_tokens_scope")=="uncached")
+            counts["input_tokens_scope"]="uncached";
+        return counts;
+    };
+    if(kind=="model.usage")payload=usage(data);
     if(kind=="model.text"||kind=="model.refusal"){
         if(data.value("pending",false))payload["pending"]=true;
         else if(data.contains("text")&&data.at("text").is_string())payload["text"]=data.at("text");
@@ -67,7 +73,7 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
         for(auto key:{"elapsed_ms","first_token_ms"})
             if(data.contains(key)&&data.at(key).is_number_integer()&&data.at(key)>=0&&data.at(key)<=max_cursor)
                 payload[key]=data.at(key);
-        if(data.contains("usage"))payload["usage"]=connection_values::public_usage(data.at("usage"));
+        if(data.contains("usage"))payload["usage"]=usage(data.at("usage"));
     }
     if(kind.starts_with("budget.model_call."))copy_id("attempt_id");
     if(kind.starts_with("tool.")||kind.starts_with("operation.")){

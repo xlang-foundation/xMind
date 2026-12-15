@@ -454,7 +454,7 @@ const validCount=n=>Number.isSafeInteger(n)&&n>=0;
 function measuredSum(list,key){
   const values=list.map(item=>item[key]).filter(validCount);
   const sum=values.reduce((a,b)=>a+b,0);
-  return {value:values.length&&validCount(sum)?sum:null,partial:values.length<list.length};
+  return {value:values.length&&validCount(sum)?sum:null,partial:values.length<list.length||list.some(item=>item[key+"_partial"]===true)};
 }
 function duration(ms){
   if(!validCount(ms))return '—';
@@ -463,12 +463,12 @@ function duration(ms){
   const ticks=Math.round(ms/100);return Math.floor(ticks/600)+"m "+((ticks%600)/10).toFixed(1)+"s";
 }
 function measuredText(sum,format=count){
-  return (sum.partial&&sum.value!==null?'≥':'')+format(sum.value);
+  return (sum.partial&&validCount(sum.value)?'≥':'')+format(sum.value);
 }
 function usageTotals(requests){
   const totals={};
   for(const key of ['input','output','total','cache','ms'])totals[key]=measuredSum(requests,key);
-  const paired=requests.filter(r=>validCount(r.cache)&&validCount(r.input)&&r.cache<=r.input);
+  const paired=requests.filter(r=>!r.input_partial&&validCount(r.cache)&&validCount(r.input)&&r.cache<=r.input);
   const denominator=measuredSum(paired,'input').value;
   totals.rate=denominator?(100*measuredSum(paired,'cache').value/denominator).toFixed(1)+'%':'—';
   totals.coverage=paired.length&&paired.length<requests.length?'Cache rate based on '+paired.length+' of '+requests.length+' requests.':'';
@@ -479,7 +479,8 @@ function normalizeTurns(records){
   return records.filter(t=>t&&validCount(t.first)&&validCount(t.last)&&Array.isArray(t.requests)).map((t,i)=>{
     const requests=t.requests.filter(r=>r&&typeof r==='object').map(r=>({
       ...r,cache:validCount(r.cache)&&(!validCount(r.input)||r.cache<=r.input)?r.cache:null,
-      total:validCount(r.total)?r.total:validCount(r.input)&&validCount(r.output)?r.input+r.output:null
+      total:validCount(r.total)?r.total:validCount(r.input)&&validCount(r.output)?r.input+r.output:null,
+      total_partial:!validCount(r.total)&&r.input_partial===true
     }));
     return {...t,number:i+1,requests,totals:usageTotals(requests)};
   });
@@ -525,7 +526,9 @@ function requestMetadata(r,i,sidebar){
   const status=requestStates.get(r.status)??(r.kind==='retry'?'Retried':'Status —');
   const failure=r.status==='failed'&&requestFailures.get(r.failure);
   const text='#'+(i+1)+' · '+status+(failure?' · '+failure:'')+' · '+label+(sidebar?' · TTFT '+duration(r.ttft):'');
-  return node('div',text+requestLimits(r.limits)+requestFailureDetails(r),'request-meta usage-caption');
+  const split=validCount(r.uncached)||validCount(r.cache_write)
+    ?' · Uncached '+count(r.uncached)+' · Cache write '+count(r.cache_write)+' · Cache read '+count(r.cache):'';
+  return node('div',text+split+requestLimits(r.limits)+requestFailureDetails(r),'request-meta usage-caption');
 }
 function requestBreakdown(turn,sidebar=false){
   const details=node('details',undefined,'turn-usage'),summary=node('summary');
@@ -563,7 +566,7 @@ function requestBreakdown(turn,sidebar=false){
     requests.forEach((r,i)=>{
       const tr=node('tr'),kind=r.status==='failed'?'Failed':r.status==='interrupted'?'Interrupted':({tool:'Tool',reply:'Reply',retry:'Retried',attempt:'Attempt'})[r.kind]||'Request';
       const first=node('th',sidebar?String(i+1):(i+1)+' · '+kind);first.scope='row';first.title=kind;tr.append(first);
-      for(const val of [count(r.input),count(r.output),count(r.cache),...(sidebar?[]:[count(r.total),duration(r.ttft)]),duration(r.ms)])tr.append(node('td',val));
+      for(const val of [measuredText({value:r.input,partial:r.input_partial}),count(r.output),count(r.cache),...(sidebar?[]:[measuredText({value:r.total,partial:r.total_partial}),duration(r.ttft)]),duration(r.ms)])tr.append(node('td',val));
       rows.append(tr);
     });
     const foot=node('tr');foot.append(node('th','All'));
@@ -597,7 +600,7 @@ function renderSessionMetrics(turns){
   tile('Cache hit rate',stats.rate);tile('Model time',measuredText(stats.ms,duration));
   const wall=measuredSum(turns,'elapsed_ms');
   panel.append(grid,node('p','Total turn time '+measuredText(wall,duration),'usage-wall'),
-    node('p','Turn time includes tools and approval waits. Cache rate uses requests reporting both input and cache counts.','usage-caption'));
+    node('p','Turn time includes tools and approval waits. Cache rate uses requests with complete input and cache counts.','usage-caption'));
   if(stats.coverage)panel.append(node('p',stats.coverage,'usage-caption'));
   if(wall.partial||Object.values(stats).some(s=>s.partial))panel.append(node('p','— unavailable · ≥ partial total','usage-caption'));
   panel.append(node('h4','Turns · newest first'));

@@ -1066,6 +1066,17 @@ attempt even if it failed. Count each request once, including after reconnect.
 Do not add the assistant message's copy of the same usage. A missing cache
 count stays unknown. A reported zero stays zero.
 
+For applications calculating input totals, update strict validators to the
+[current watch schema](watch-v1.schema.json) and enable `--diagnostics`.
+Both `model.usage` and the assistant's nested `usage` can then include
+`input_tokens_scope: "uncached"`. For these requests, merge cumulative
+snapshots by field and add the final uncached input, cache creation and
+cache read counts once. If any component is missing, label the sum of known
+components as a lower bound. Exclude incomplete pairs from cache hit rates.
+For inclusive prompt counts such as CantorServe's, cached tokens already
+belong to the input total. Older streams without scope information may be
+ambiguous. See the [Edge and CLI checks](evidence/20261215-cache-accounting.md).
+
 An HTTP 200 response can still end with a provider error. For
 `provider_protocol_error` or `model_protocol_error`, the optional
 `protocol_error_code` identifies a fixed category from the current schema.
