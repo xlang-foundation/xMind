@@ -18,20 +18,33 @@ inline bool identity(std::string_view id){
 inline bool terminal(std::string_view state){
     return state=="completed" || state=="cancelled" || state=="failed";
 }
-// Project at the backend and again at the application boundary. Adding a new
-// internal event must never implicitly publish its payload to subprocesses.
-inline Json project(std::string kind,const Json& data,bool diagnostics=false){
-    static constexpr std::string_view allowed[]={
+// Discovery and projection share the public vocabulary. Unknown internal
+// events collapse to progress without exposing their names or payloads.
+inline constexpr std::string_view event_types[]={
+        "progress",
         "run.queued","run.running","run.paused","run.completed","run.cancelled","run.failed",
         "budget.model_call.started","budget.model_call.finished","model.text","model.refusal","model.usage",
         "conversation.assistant","tool.started","tool.completed","tool.failed",
         "operation.awaiting_approval","operation.approved","operation.ready","operation.expired","operation.denied","operation.executing",
         "operation.succeeded","operation.failed","operation.cancelled","operation.uncertain"
-    };
+};
+inline constexpr std::string_view diagnostic_types[]={
+    "worker.model.provider_error","worker.model.request_timeout","budget.model_call.interrupted"
+};
+inline Json capabilities(bool diagnostics){
+    Json result={{"schema_version",1},{"page_size",page_size},{"max_cursor",max_cursor},
+                 {"event_types",Json::array()},{"diagnostic_event_types",Json::array()}};
+    for(auto name:event_types)result["event_types"].push_back(std::string(name));
+    if(diagnostics)for(auto name:diagnostic_types)result["diagnostic_event_types"].push_back(std::string(name));
+    return result;
+}
+// Project at the backend and again at the application boundary.
+inline Json project(std::string kind,const Json& data,bool diagnostics=false){
     Json payload=Json::object();
-    const bool worker=diagnostics&&(kind=="worker.model.provider_error"||kind=="worker.model.request_timeout");
-    const bool interrupted=diagnostics&&kind=="budget.model_call.interrupted";
-    if(!worker&&!interrupted&&std::ranges::find(allowed,kind)==std::end(allowed))kind="progress";
+    const bool diagnostic=diagnostics&&std::ranges::find(diagnostic_types,kind)!=std::end(diagnostic_types);
+    const bool interrupted=diagnostic&&kind=="budget.model_call.interrupted";
+    const bool worker=diagnostic&&!interrupted;
+    if(!diagnostic&&std::ranges::find(event_types,kind)==std::end(event_types))kind="progress";
     if(!data.is_object() && kind!="progress")throw std::runtime_error("Invalid event payload");
     const auto copy_id=[&](const char* key){
         if(data.contains(key)&&data.at(key).is_string()&&identity(data.at(key).get_ref<const std::string&>()))

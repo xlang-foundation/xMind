@@ -66,6 +66,16 @@ try{
   assert.equal(caps.features.agent_execution,false);
   assert.equal(caps.features.watch_stop_on_input,true);
   assert.equal(caps.features.watch_diagnostics,true);
+  assert.equal(caps.workspace,undefined);
+  const schema=JSON.parse(await readFile(new URL('../../doc/watch-v1.schema.json',import.meta.url),'utf8'));
+  const kinds=schema.oneOf.flatMap(({properties:{kind}})=>kind.enum??[kind.const]);
+  assert.equal(caps.watch.schema_version,1);
+  assert.equal(caps.watch.page_size,32);
+  assert.equal(caps.watch.max_cursor,Number.MAX_SAFE_INTEGER);
+  assert.deepEqual([...caps.watch.event_types,...caps.watch.diagnostic_event_types].sort(),kinds.sort());
+  assert.deepEqual([...caps.watch.diagnostic_event_types].sort(),[
+    'budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
+  ]);
   invoke(['watch','selected','--after','0','--jsonl','--diagnostics','--diagnostics'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl','--stop-on-input','--diagnostics'],1);
   invoke(['watch','selected','--after','0','--jsonl','--unknown'],2);
@@ -143,6 +153,13 @@ async function checkHeadlessRestart(folder){
       authority=metadata.authority_id;
       const cli=(...args)=>JSON.parse(spawnSync(program,['--port',String(port),...args],{env,encoding:'utf8',timeout:5000}).stdout);
       assert.equal(cli('capabilities','--json').features.agent_execution,false);
+      const scoped=cli('--workspace',root,'capabilities','--json');
+      assert.deepEqual(scoped.workspace,{workspace_id:metadata.workspace_id,workspace_revision:membership.revision});
+      assert.ok(!JSON.stringify(scoped).includes(metadata.authority_id));
+      const denied=spawnSync(program,['--port',String(port),'--workspace',resolve(root,'..'),'capabilities','--json'],
+        {env,encoding:'utf8',timeout:5000});
+      assert.equal(denied.status,3);assert.equal(denied.stdout,'');
+      assert.ok(!denied.stderr.includes(root)&&!denied.stderr.includes(token));
       const session=cli('sessions','--json')[0];
       assert.equal(session.title,'Terminal caller 雪');
       const commands=cli('capabilities','--json').json_commands;

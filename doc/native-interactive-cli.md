@@ -533,12 +533,30 @@ xmind --port "$PORT" status "$RUN_ID" --json
 The capabilities response has schema_version 1, backend_api, backend_version,
 status, features, json_commands and jsonl_commands. Missing feature fields mean unreported.
 Only use a feature when explicitly enabled. The backend version comes from
-the info endpoint. Discovery uses two authenticated reads and starts no inference.
+the info endpoint. Unscoped discovery uses two authenticated reads and starts no inference.
 An invalid discovery invocation exits 2 and an access rejection exits 3.
 The existing sessions and status commands retain their original response shapes.
 Treat any nonzero exit as a failed observation and keep stderr separate.
 Check the command lists before invoking additional protocols. The discovery schema
 version alone does not imply support for the exec protocol.
+
+When the server supports event replay, `watch.event_types` lists the public
+event kinds. `watch.diagnostic_event_types` lists additional kinds available
+with `--diagnostics`. The report also gives the watch schema version, page
+size and maximum cursor. Older clients can omit the entire `watch` object.
+
+To obtain the same workspace scope used by a submission, supply the directory
+before the command.
+
+```sh
+xmind --port "$PORT" --workspace "$DIR" capabilities --json
+```
+
+On backends advertising the application inbox, scoped discovery verifies
+the directory and reads membership. Save `workspace.workspace_id` and
+`workspace.workspace_revision` with the intent. A mismatch exits 3 with no
+JSON. An absent workspace object gives no assurance about workspace identity.
+Recheck the saved scope on reconnect before acting on a queued prompt.
 
 ### Queue a follow-up from an application
 

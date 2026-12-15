@@ -2269,13 +2269,15 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             // The public envelope exposes only known typed fields. Never forward
             // raw health responses, connection metadata or backend error bodies.
             const auto read=[&](const char* route){
-                const auto response=client.Get(route,headers);
-                if(!response)throw std::runtime_error("Cannot connect to local xMind");
-                if(response->status==401||response->status==403)return Json(nullptr);
-                if(response->status!=200)throw std::runtime_error("Backend discovery unavailable");
-                auto data=Json::parse(response->body,nullptr,false);
-                if(!data.is_object())throw std::runtime_error("Invalid discovery response");
-                return data;
+                try{
+                    const auto response=client.Get(route,headers);
+                    if(!response)throw std::runtime_error("Cannot connect to local xMind");
+                    if(response->status==401||response->status==403)return Json(nullptr);
+                    if(response->status!=200)throw std::runtime_error("Backend discovery unavailable");
+                    auto data=Json::parse(response->body,nullptr,false);
+                    if(!data.is_object())throw std::runtime_error("Invalid discovery response");
+                    return data;
+                }catch(const agentflow::ConsoleScopeDenied&){return Json(nullptr);}
             };
             const auto health=read("/v1/health");
             if(health.is_null()){std::cerr<<"Backend access denied\n";return 3;}
@@ -2302,10 +2304,24 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 commands.push_back("enqueue");commands.push_back("inbox");commands.push_back("cancel-input");
             }
             if(health.value("application_decisions",false)){commands.push_back("review");commands.push_back("decide");}
-            const Json result={{"schema_version",1},{"backend_api","v1"},{"backend_version",info.at("version")},
+            Json result={{"schema_version",1},{"backend_api","v1"},{"backend_version",info.at("version")},
                 {"status",health.at("status")},{"features",features},
                 {"jsonl_commands",streams},
                 {"json_commands",commands}};
+            if(health.value("watch_jsonl",false))
+                result["watch"]=agentflow::watch_protocol::capabilities(health.value("watch_diagnostics",false));
+            // ConsoleTransport verifies the directory and owner on every
+            // scoped request. Never copy roots, folder lists or credentials.
+            if(!client.workspace_id().empty()&&health.value("application_inbox",false)){
+                const auto membership=read("/v1/workspace/membership");
+                if(membership.is_null()||membership.value("workspace_id","")!=client.workspace_id()){
+                    std::cerr<<"Workspace access denied\n";return 3;
+                }
+                const auto& revision=membership.at("revision");
+                if(!revision.is_number_integer()||revision<1||revision>agentflow::watch_protocol::max_cursor)
+                    throw std::runtime_error("Invalid workspace revision");
+                result["workspace"]={{"workspace_id",client.workspace_id()},{"workspace_revision",revision}};
+            }
             std::cout<<result.dump()<<'\n'<<std::flush;
             if(!std::cout)throw std::runtime_error("Cannot write capability report");
             return 0;
