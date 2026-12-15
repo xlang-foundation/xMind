@@ -1,5 +1,9 @@
 # xMind validation status
 
+## File edits across Edge and the CLI on macOS — 2026-12-15
+
+[File approval and replay](evidence/20261215-cli-file-edit.md) covers a generated module in a Unicode path, two failed attempts, one reviewed replacement, 1,601 passing checks and a restart. The UI and CLI showed the same proposal. The module was tested separately from the page. The evidence distinguishes the initial caller error from the subsequent replay check.
+
 ## CLI operation decisions on macOS — 2026-12-15
 
 [Review and decision checks](evidence/20261215-cli-decision.md) exercised denial, approval, replay rejection and verified service shutdown under Default permissions. Edge restored both outcomes. File edit approval through this interface and native Windows and Linux runs remain open.
