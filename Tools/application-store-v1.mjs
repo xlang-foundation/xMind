@@ -121,6 +121,10 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
       throw Error('Invalid event page');
     const {checkpoint} = state(id);
     if (!checkpoint) return [];
+    return readPage(id, after, limit, checkpoint);
+  }
+
+  function readPage(id, after, limit, checkpoint) {
     return page.all(id, after, checkpoint.seq, limit).map(row => {
       const event = JSON.parse(row.event);
       if (validate(event) !== true || event.request_id !== id || event.seq !== row.seq ||
@@ -129,6 +133,74 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
         throw Error('Invalid stored event');
       return event;
     });
+  }
+
+  // Bound every page to the same committed cursor, even if another window
+  // is still watching the run. No additional writes or backend calls.
+  function usage(id) {
+    const {checkpoint, terminal} = state(id);
+    if (!savedDiagnostics(id)) throw Error('Usage requires diagnostics');
+    const requests = [];
+    let after = 0, current;
+    while (checkpoint && after < checkpoint.seq) {
+      const rows = readPage(id, after, 100, checkpoint);
+      if (!rows.length) throw Error('Missing saved events');
+      for (const {kind, payload, seq} of rows) {
+        after = seq;
+        if (kind === 'budget.model_call.started') {
+          if (current) throw Error('Overlapping model calls');
+          current = {seq, attempt_id: payload.attempt_id};
+          requests.push(current);
+        } else if (kind === 'budget.model_call.finished' || kind === 'budget.model_call.interrupted') {
+          if (current && payload.attempt_id && current.attempt_id && current.attempt_id !== payload.attempt_id)
+            throw Error('Mismatched model call');
+          current = undefined;
+        } else if (kind === 'model.usage' || kind === 'conversation.assistant') {
+          const u = kind === 'model.usage' ? payload : payload.usage;
+          if (!u || !Object.keys(u).length) continue;
+          // The final assistant message can mirror a finished request. It
+          // cannot update any later attempt or count as another request.
+          if (!current && kind === 'conversation.assistant') continue;
+          if (!current) throw Error('Unattributed model usage');
+          if (u.input_tokens_scope === 'uncached') current.split = true;
+          const fields = {
+            input: u.prompt_tokens ?? u.input_tokens,
+            output: u.completion_tokens ?? u.output_tokens,
+            cache: u.prompt_tokens_details?.cached_tokens ?? u.input_tokens_details?.cached_tokens ?? u.cache_read_input_tokens,
+            cache_write: u.cache_creation_input_tokens,
+            total: u.total_tokens
+          };
+          for (const [key, value] of Object.entries(fields))
+            if (value !== undefined) current[key] = value;
+        }
+      }
+    }
+    const sum = values => {
+      const known = values.filter(v => v != null);
+      if (!known.length) return null;
+      const n = known.reduce((a,b) => a+b, 0);
+      if (!Number.isSafeInteger(n)) throw Error('Usage exceeds safe integer range');
+      return n;
+    };
+    for (const r of requests) {
+      if (r.split) {
+        delete r.split;
+        r.uncached = r.input;
+        const parts = [r.uncached, r.cache, r.cache_write];
+        r.input = sum(parts);
+        if (parts.includes(undefined)) r.input_partial = true;
+      }
+      if (r.total === undefined && r.input != null && r.output != null) {
+        r.total = sum([r.input, r.output]);
+        if (r.input_partial) r.total_partial = true;
+      }
+    }
+    const totals = {};
+    for (const key of ['input', 'output', 'cache', 'total']) {
+      totals[key] = sum(requests.map(r => r[key]));
+      if (requests.some(r => r[key] == null || r[key + '_partial'])) totals[key + '_partial'] = true;
+    }
+    return {seq: checkpoint?.seq ?? 0, terminal, requests, totals};
   }
 
   function commit(id, event) {
@@ -201,7 +273,7 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
   }
 
   return {
-    reserve, state, events,
+    reserve, state, events, usage,
     async start(connection, input) {
       checkObserver(connection);
       return submit(connection, reserve(input, connection));

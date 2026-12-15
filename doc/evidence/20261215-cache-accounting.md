@@ -40,3 +40,27 @@ Local logs are `refactor-383.log` and `layout-384.log` under
 `.agentflow/macos-web-capability`. The integrated Mac build included existing
 workspace edits. Live Claude receipts, installed VS Code, Linux and Windows
 remain unverified by this check.
+
+## Offline host snapshots
+
+Run the [application CLI contract](../../Native/tests/application_cli_contract.mjs)
+with Node 26, SQLite and Ajv as in the [CLI procedure](20261215-command-replay-cli.md).
+The first fixture sent 110 events in a single response. The CLI rejected it
+with code 5. The corrected fixture serves 32, 32, 32 and 14 events. The Mac
+suite passed with this change. Both logs remain in the existing capability
+directory as `usage-host-387.log` and `usage-host-388.log`.
+
+The host starts one request, receives a cumulative update across the host's
+100-row page boundary and sees a retry. The second attempt starts with
+partial totals. At completion the two requests each have 12 input, 4 output
+and 6 cached. The [store](../../Tools/application-store-v1.mjs) returns
+24 input, 8 output, 12 cached and 32 total. Reopening and reading again
+makes no backend call. A different caller cannot read the snapshot.
+Controlled changes to the second saved receipt exercise missing writes,
+complete split counters and overflow.
+
+For a separate replay, load the validated CLI records from the server status
+turn above into an in-memory host store with diagnostics enabled. Reading
+`store.usage(request_id)` twice returned the same two attempts and 9,358
+total tokens at sequence 29424, including a reported zero on the second
+cache read. This replay used existing Edge history and no new model call.

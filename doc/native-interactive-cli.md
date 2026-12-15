@@ -775,6 +775,31 @@ Existing requests created before this feature use the caller's supplied
 mode, defaulting to false. An offline terminal result needs no connection.
 Direct users of `followTurn` must retain and pass the mode themselves.
 
+For a turn saved with diagnostics enabled, read its usage from the host
+database at a committed cursor. This works offline, including after restart.
+
+```js
+const snapshot = store.usage(request_id);
+const {seq, terminal, requests, totals} = snapshot;
+function display(key) {
+  if (totals[key] == null) return '—';
+  return (totals[key + '_partial'] ? '≥' : '') + totals[key];
+}
+console.log(seq, terminal, requests.length, display('input'), display('output'),
+            display('cache'), display('total'));
+```
+
+Replace the previous snapshot on refresh. Each entry in `requests` represents
+one started model call, including retries. Its `seq` identifies the start,
+and `attempt_id` identifies the provider attempt when available. A missing
+request counter or null aggregate means unknown. Zero is a measured count.
+A total can be partial even after a terminal event. Refresh on usage and
+attempt boundaries or when opening the panel, since each snapshot scans the
+turn's saved events. No prompt or backend connection is needed for this read.
+The helper rejects unscoped reads, overlapping attempts, arithmetic overflow
+and usage events outside a call. Use a current backend for split cache counts.
+See [host usage checks](evidence/20261215-cache-accounting.md).
+
 The host commits the envelope before spawning. A crash with no event leaves a
 read-only lookup by request ID. If the result has `unconfirmed: true`, show
 “Submission unconfirmed” and offer a status check via reconnect. With events,

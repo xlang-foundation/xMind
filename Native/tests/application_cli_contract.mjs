@@ -687,7 +687,7 @@ if(process.platform!=='win32'){
    await new Promise(resolve=>hold(resolve));
   }
   if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,application_inbox:scenario.startsWith('queue'),
-   watch_tool_receipts:['diagnostic','hostApproval','hostRestart'].includes(scenario),watch_diagnostics:['diagnostic','hostApproval','hostRestart'].includes(scenario),exec_jsonl:scenario!=='readonly'});
+   watch_tool_receipts:['diagnostic','hostApproval','hostRestart'].includes(scenario),watch_diagnostics:['diagnostic','hostApproval','hostRestart','hostUsage'].includes(scenario),exec_jsonl:scenario!=='readonly'});
   if(req.url==='/v1/info')return send({version:'test'});
   if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,
    authority_id:scenario==='changedApproval'&&calls.includes('GET '+recoveryPath)?'b'.repeat(32):authority_id});
@@ -754,6 +754,30 @@ if(process.platform!=='win32'){
    assert.equal(req.method,'GET');
    return send({schema_version:1,run_id,session_id,request_id:scenario==='foreign'?'other':request_id,
     after:9,after_terminal:false,state:'completed',events:[{run_id,seq:14,kind:'run.completed',payload:{}}]});
+  }
+
+  if(scenario==='hostUsage'){
+   assert.equal(req.headers['x-xmind-watch-diagnostics'],'1');
+   const events=[], first={attempt_id:'first'},second={attempt_id:'second'};
+   const add=(kind,payload)=>events.push({run_id,seq:events.length+1,kind,payload});
+   const usage={prompt_tokens:12,completion_tokens:4,prompt_tokens_details:{cached_tokens:6}};
+   add('budget.model_call.started',first);
+   add('model.usage',{...usage,completion_tokens:1});
+   for(let n=0;n<100;n++)add('model.text',{text:'x'});
+   add('model.usage',usage);
+   add('budget.model_call.finished',first);
+   add('agent.incomplete_action_retry',{rejected_attempt:'first',action_error:'empty',retry_format:'json'});
+   add('budget.model_call.started',second);
+   add('model.usage',usage);
+   add('budget.model_call.finished',second);
+   add('conversation.assistant',{content:'Recovered',usage});
+   add('run.completed',{});
+   const after=Number(new URL(req.url,'http://localhost').searchParams.get('after'));
+   assert.ok([0,32,64,96].includes(after));
+   assert.equal(req.method,'GET');
+   assert.equal(req.url,'/v1/runs/'+run_id+'/event-page?after='+after);
+   return send({schema_version:1,request_id,run_id,session_id,after,after_terminal:false,
+    state:after===96?'completed':'running',events:events.slice(after,after+32)});
   }
   assert.equal(req.method,'GET');assert.equal(req.url,'/v1/runs/'+run_id+'/event-page?after=0');
   if(scenario==='diagnostic'){
@@ -932,6 +956,39 @@ if(process.platform!=='win32'){
     try{
      if(db.isTransaction===false){
       const open=()=>applicationStore(db,{backend:'fixture',caller:'parent',workspace:root,validate:connection.validate});
+      const usageDb=new DatabaseSync(':memory:');
+      try{
+       const host=(caller='parent')=>applicationStore(usageDb,{backend:'fixture',caller,workspace:root,validate:connection.validate});
+       scenario='hostUsage';writes=0;
+       const observed=[];
+       const result=await host().start({...connection,diagnostics:true,onCommit:cursor=>{
+        if([2,105,106].includes(cursor.seq))observed.push(host().usage(request_id));
+       }},input);
+       assert.equal(result.code,0);
+       assert.equal(observed[0].totals.output,1);
+       assert.deepEqual(observed[1].totals,{input:12,output:4,cache:6,total:16});
+       assert.equal(observed[2].totals.input_partial,true);
+       assert.equal(observed[2].totals.input,12);
+       const saved=host().usage(request_id);
+       assert.deepEqual(saved.requests.map(r=>r.attempt_id),['first','second']);
+       assert.deepEqual(saved.totals,{input:24,output:8,cache:12,total:32});
+       assert.equal(saved.terminal,'run.completed');
+       assert.throws(()=>host('foreign').usage(request_id),/Unknown request/);
+       calls=[];
+       await host().resume({},request_id);
+       assert.deepEqual(host().usage(request_id),saved);
+       assert.deepEqual(calls,[]);
+       assert.equal(writes,1);
+       const replace=usageDb.prepare("UPDATE host_events_v1 SET event=json_set(event,'$.payload',json(?)) WHERE seq=107");
+       const split={input_tokens_scope:'uncached',input_tokens:2,cache_read_input_tokens:21,output_tokens:5};
+       replace.run(JSON.stringify(split));
+       assert.deepEqual(host().usage(request_id).totals,{input:35,input_partial:true,output:9,cache:27,total:44,total_partial:true});
+       replace.run(JSON.stringify({...split,cache_creation_input_tokens:13}));
+       assert.deepEqual(host().usage(request_id).totals,{input:48,output:9,cache:27,total:57});
+       replace.run(JSON.stringify({prompt_tokens:Number.MAX_SAFE_INTEGER}));
+       assert.throws(()=>host().usage(request_id),/safe integer range/);
+       console.log('Host usage reconciled paged retries, cumulative counters, split cache receipts and offline replay');
+      }finally{usageDb.close();}
       const busyDb=new DatabaseSync(':memory:');
       try{
        const host=(caller='parent')=>applicationStore(busyDb,{backend:'fixture',caller,workspace:root,validate:connection.validate});
@@ -939,6 +996,7 @@ if(process.platform!=='win32'){
        writes=0;scenario='busy';
        assert.deepEqual(await host().start(connection,input),rejected);
        assert.deepEqual(host().state(request_id),rejected);
+       assert.throws(()=>host().usage(request_id),/requires diagnostics/);
        assert.deepEqual(host().events(request_id),[]);
        await assert.rejects(host().retryBusy({...connection,onCommit:true},request_id),/Invalid commit observer/);
        await assert.rejects(host().retryBusy({...connection,toolReceipts:true},request_id),/Tool receipt mode/);
