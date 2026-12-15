@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Application submission on macOS — 2026-12-15
+
+[CLI submission and Edge follow-up](evidence/20261215-cli-exec.md) cover a real CantorServe turn, replay before and after restart, conflicting input and stale workspace rejection. Edge continued the same conversation. The five focused contracts passed. CLI decisions and other platforms remain open.
+
 ## Application watch on macOS — 2026-12-15
 
 [CLI replay and listener checks](evidence/20261215-cli-watch.md) cover an Edge turn followed by a separate parent application. Reconnecting after the first event returned 49 further events and one terminal result. The shared browser and API listener was tested with authorized and unauthorized clients.

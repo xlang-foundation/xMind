@@ -2,15 +2,18 @@
 #include "httplib.h"
 #include <memory>
 #include <string>
+#include <stdexcept>
 #if defined(_WIN32)
 #include "agentflow/workspace_tools.hpp"
 #endif
 namespace agentflow {
+struct ConsoleScopeDenied:std::runtime_error{using std::runtime_error::runtime_error;};
 // Client-side connection pinning. The backend still owns admission and effects.
 // No persistence or agent execution occurs in this transport.
 class ConsoleTransport {
 public:
     ConsoleTransport(int port,const std::string& workspace);
+    const std::string& workspace_id()const{return workspace_id_;}
     httplib::Result Get(const std::string& route,const httplib::Headers& headers);
     httplib::Result Post(const std::string& route,const httplib::Headers& headers,
         const std::string& body,const std::string& content_type);

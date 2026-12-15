@@ -195,3 +195,77 @@ try{
 }finally{await new Promise(resolve=>observer.close(resolve));}
 console.log('Read-only JSONL replay, disconnect, projection, terminal races and backpressure passed');
 if(validate)console.log('Validated emitted JSONL records against watch-v1.schema.json');
+
+// Simulate a pinned local backend without a model. The real converter,
+// workspace checks, stdin parser and subprocess protocol run in the binary.
+if(process.platform!=='win32'){
+ const {realpathSync,statSync}=await import('node:fs');
+ const root=realpathSync(workspace||process.cwd()),folder=statSync(root,{bigint:true});
+ const workspace_id='posix-local-file-v1:'+folder.dev+':'+folder.ino,authority_id='a'.repeat(32);
+ const request_id='app_test',session_id='selected',run_id='app_run',prompt='Read src/年 度.ts\nReturn only the name';
+ const input={request_id,session_id,prompt,workspace_revision:1};
+ let scenario,calls=[],writes=0;
+ const backend=createServer(async(req,res)=>{
+  calls.push(req.method+' '+req.url);
+  assert.ok(req.headers.authorization==='Bearer '+token);
+  const send=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
+  if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,authority_id});
+  if(req.url==='/v1/workspace/membership')return send({workspace_id,revision:1});
+  if(req.url==='/v1/application-runs'){
+   assert.equal(req.method,'POST');writes++;
+   let raw='';req.setEncoding('utf8');for await(const chunk of req)raw+=chunk;
+   assert.deepEqual(JSON.parse(raw),{request_id,session_id,prompt,protocol:1,expected_workspace_id:workspace_id,
+    expected_workspace_authority_id:authority_id,expected_workspace_revision:1});
+   if(scenario==='lost'){res.destroy();return;}
+   if(scenario==='conflict')return send({detail:token},409);
+   return send({schema_version:1,run_id,session_id,request_id:scenario==='mismatch'?'different':request_id,workspace_id,workspace_revision:1},202);
+  }
+  if(req.url==='/v1/operations/op')return send({run_id,id:'op',state:'awaiting_approval',arguments_json:token});
+  assert.equal(req.method,'GET');assert.equal(req.url,'/v1/runs/'+run_id+'/event-page?after=0');
+  const approval=scenario==='approval';
+  send({schema_version:1,request_id:scenario==='foreign_stream'?'other':request_id,run_id,session_id,after:0,after_terminal:false,
+   state:approval?'running':'completed',events:[{run_id,seq:9,kind:'run.queued',payload:{}},approval?
+    {run_id,seq:12,kind:'operation.awaiting_approval',payload:{operation_id:'op',tool:'create_file',arguments:token}}:
+    {run_id,seq:14,kind:'run.completed',payload:{secret:token}}]});
+ });
+ await new Promise(resolve=>backend.listen(0,'127.0.0.1',resolve));
+ async function submit(name,expected,body=input,protocol='1'){
+  scenario=name;calls=[];writes=0;
+  const args=['--port',String(backend.address().port),'exec','--workspace',root,'--stdin','--jsonl','--protocol',protocol];
+  const child=spawn(program,args,{env,stdio:['pipe','pipe','pipe']});
+  const done=once(child,'close');let out='',err='';
+  child.stdout.on('data',chunk=>out+=chunk);child.stderr.on('data',chunk=>err+=chunk);
+  child.stdin.end(typeof body==='string'?body:JSON.stringify(body));
+  const [code]=await done;
+  assert.equal(code,expected,name+' '+err);
+  assert.ok(!(out+err).includes(token)&&!(out+err).includes('年 度.ts'));
+  if(name==='invalid')assert.deepEqual(calls,[]);
+  assert.equal(writes,['invalid','stale','wrong'].includes(name)?0:1);
+  if(!['approval','accepted'].includes(name)){assert.equal(out,'');return;}
+  const rows=out.trimEnd().split('\n').map(x=>JSON.parse(x));
+  assert.equal(rows.length,2);
+  for(const record of rows){
+   if(validate)assert.ok(validate(record),JSON.stringify(validate.errors));
+   assert.equal(record.request_id,request_id);assert.equal(record.session_id,session_id);assert.equal(record.run_id,run_id);
+  }
+  if(name==='approval'){
+   assert.match(err,/watch app_run --after 12 --jsonl/);
+   assert.equal(rows.at(-1).kind,'operation.awaiting_approval');
+  }else assert.equal(rows.at(-1).kind,'run.completed');
+ }
+ try{
+  for(const invalid of ['','{','{}{}','{"request_id":"app","prompt":"x","prompt":"y"}',{...input,prompt:' '},
+     {...input,workspace_revision:1.1},{...input,request_id:'a/b'},{...input,permission:'full'},{...input,prompt:{text:token}}])
+   await submit('invalid',2,invalid);
+  await submit('invalid',2,input,'2');
+  await submit('stale',3,{...input,workspace_revision:2});
+  await submit('wrong',3);
+  await submit('lost',7);
+  await submit('mismatch',7);
+  await submit('conflict',1);
+  await submit('foreign_stream',5);
+  await submit('approval',4);
+  await submit('accepted',0);
+ }finally{await new Promise(resolve=>backend.close(resolve));}
+ console.log('Application exec input, scope, single dispatch, approval and receipt identity passed');
+}

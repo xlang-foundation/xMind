@@ -26,6 +26,7 @@ void help(){
     std::cout<<"xMind Runtime, Coding Harness and AI Model Gateway\n"
         "Usage:\n"
         "  xmind [connection options] watch RUN --after SEQ --jsonl\n"
+        "  xmind [connection options] exec --workspace DIR --stdin --jsonl --protocol 1\n"
         "  xmind [connection options] capabilities --json\n"
         "  xmind [connection options] sessions --json | status RUN --json | cancel RUN --json\n"
         "  xmind ipc --endpoint lrpc:PORT host | connections list | connections save REV JSON_ARRAY | connections select ID REV | connections open ID REV | connections session-create ID REV SESSION TITLE | connections session-open ID REV SESSION | connections messages ID REV SESSION BEFORE_SEQUENCE COUNT | connections run-submit ID REV JSON_OBJECT | connections run-start ID REV RUN SESSION PROMPT | connections run-open ID REV RUN | connections run-cancel ID REV RUN | connections operations ID REV SESSION RUN | connections operation ID REV SESSION RUN OPERATION | connections operation-decide ID REV SESSION RUN OPERATION allow|deny | connections graphs ID REV | connections graph-children ID REV ROOT | connections graph-open ID REV ROOT | connections graph-submit ID REV JSON_OBJECT | connections graph-input ID REV ROOT NODE JSON_INPUT CHECKPOINT_REV | connections graph-tree-input ID REV ROOT OWNER NODE JSON_INPUT ROOT_REV OWNER_REV | connections graph-resume ID REV ROOT CHECKPOINT_REV | connections events ID REV SESSION RUN JSON_CURSOR | session create ID TITLE | session open ID | run open ID | run start ID SESSION PROMPT | run cancel ID\n"
@@ -159,6 +160,12 @@ int dispatch(int argc,char** argv){
         else options.graphs_config=value;
     }
     if(named_port&&(!options.profile_root.empty()||!options.provider_config.empty()||!options.graphs_config.empty()||!options.python_tools_config.empty()||!options.language_server_config.empty()||!options.process_config.empty()||!options.mcp_config.empty()||options.approved_edits||options.agent_execution||options.upgrade_backend))throw std::invalid_argument("Local profile launch options cannot change an explicitly selected backend");
+    if(first<argc&&std::string_view(argv[first])=="exec"){
+        if(first+7!=argc||!workspace.empty()||std::string_view(argv[first+1])!="--workspace"||!*argv[first+2]){
+            std::cerr<<"Usage: exec --workspace DIR --stdin --jsonl --protocol 1\n";return 2;
+        }
+        workspace=argv[first+2];options.workspace=workspace;
+    }
     std::function<agentflow::LocalProfileConnection()> profile;
 #if defined(_WIN32)
     if(!named_port)profile=[options]{return agentflow::connect_local_profile(options);};

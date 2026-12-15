@@ -510,6 +510,42 @@ Treat any nonzero exit as a failed observation and keep stderr separate.
 Check the command lists before invoking additional protocols. The discovery schema
 version alone does not imply support for the proposed exec protocol.
 
+### Submit a turn from an application
+
+Check for `exec` in `capabilities --json` under `jsonl_commands` on the
+authenticated backend. Launch the executable with separate arguments.
+
+```sh
+xmind --port "$PORT" exec --workspace "$DIR" --stdin --jsonl --protocol 1
+```
+
+Write one UTF-8 JSON object to stdin, then close it. Drain stdout and stderr
+concurrently. Keep the local backend credential in the child environment.
+
+```json
+{"request_id":"turn-8a4259","prompt":"Which file defines the build target?","workspace_revision":1}
+```
+
+Generate a unique ID for each intended turn. IDs accept 1 to 128 ASCII letters,
+digits, underscores or hyphens. Supply `session_id` to continue an existing
+conversation. Omitting it creates a session. Supply the observed positive
+`workspace_revision` to reject a stale selection. Otherwise the CLI captures
+the current revision before submission. It checks the local directory against
+the backend workspace. The limit including whitespace is 1,046,528 bytes.
+Unknown or duplicate fields and blank prompts are invalid.
+
+Save the original envelope and workspace before launching. An exact retry
+on the same backend database replays the existing run from sequence zero.
+Keep omitted fields omitted. A different prompt, session or workspace binding
+under the same ID conflicts. After receiving a run ID, use watch with the
+last processed sequence. Never switch IDs to recover a lost receipt.
+
+Use the watch stream and exit codes below. A submission conflict exits 1,
+invalid input exits 2 and a stale local workspace check exits 3. Exit 4
+indicates pending approval or input. Inspect the operation in the UI and
+resume observation with watch. Exit 7 means admission could not be confirmed.
+Check the backend before retrying. The CLI makes one submission attempt.
+
 ### Follow a run from an application
 
 Use this command when jsonl_commands includes watch. The API port printed by
@@ -528,7 +564,8 @@ only this observer. Closing it leaves backend work running. Use cancel to stop
 the work. An observer never approves a tool or resubmits a prompt.
 
 Each [JSONL record](watch-v1.schema.json) contains schema_version 1, run_id, session_id, request_id, seq,
-observed_ms, kind and payload. For an attached run, request_id is the run ID.
+observed_ms, kind and payload. For runs created by exec, request_id retains
+the caller's ID on reconnect. Other runs use the run ID.
 observed_ms is the local Unix time of observation in milliseconds and changes
 on replay. Deduplicate by backend, run ID and sequence. The stream follows one
 run. Graph children require separate observation.

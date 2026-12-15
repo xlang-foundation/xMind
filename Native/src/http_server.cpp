@@ -2,6 +2,7 @@
 #include "connection_run_input.hpp"
 #include "agentflow/http_server.hpp"
 #include "agentflow/watch_protocol.hpp"
+#include "agentflow/context_records.hpp"
 #include "agentflow/session_inbox.hpp"
 #include <initializer_list>
 #include <functional>
@@ -318,6 +319,7 @@ struct HttpServer::Impl {
     ProviderSetup* provider_setup=nullptr;
     ProviderProfileSetup* provider_profiles=nullptr;
     std::shared_ptr<SessionInboxService> inbox_service;bool owns_inbox=false;
+    std::mutex application_admission_mutex;
     std::mutex vcs_initialization_mutex;
     std::atomic<std::size_t> active_streams=0;
     struct StreamLease {
@@ -604,6 +606,7 @@ struct HttpServer::Impl {
             const auto models=executor?executor->models():std::vector<std::string>{};
             auto health=Json{{"status",executor && !executor->healthy()?"degraded":"ok"},{"api_version","v1"},{"core","C++"},{"storage","xlang3-sqlite"},{"session_access_modes",executor!=nullptr},{"session_rename",true},{"session_fork",true},{"active_session_map",true},{"session_inbox_dispatch",executor!=nullptr},{ "skill_controls",executor&&executor->supports_session_skills()},{"agent_selection",executor&&executor->supports_agent_selection()},{"session_model_selection",executor&&executor->supports_session_models()},{"file_edit_proposals",executor&&executor->supports_file_edit_proposals()},{"backend_owner_control",owner_control!=nullptr},{"agent_execution",owner_admission_open() && executor && executor->available()},{"model",models.empty()?"":models.front()},{"provider_profile_admission",executor&&executor->supports_profile_admission()},{"graph_provider_profile_admission",graphs&&graphs->supports_graph_profile_admission()},{"graph_tree_human_input",graphs&&graphs->supports_graph_tree_human_input()},{"owned_child_observation",true},{"agent_delegation",executor&&executor->supports_delegation()},{"agent_planning",executor&&executor->supports_dynamic_planning()},{"context_controls",executor&&executor->supports_context()},{"mcp_elicitation",true}};
             health["watch_jsonl"]=true;
+            health["exec_jsonl"]=health.at("agent_execution");
             if(provider_profiles&&!health.at("provider_profile_admission").get<bool>())health["provider_profile_setup"]=true;
 #if defined(_WIN32)
             health["local_connection_admission"]=1;
@@ -1474,6 +1477,76 @@ struct HttpServer::Impl {
             reply(response,result);
         }));
         server.Get(R"(/v1/runs/([A-Za-z0-9_-]+)/events)",guarded([this](const Request& request,Response& response) {reply(response,encode_all(persistence.events(identifier(request.matches[1]),cursor(request)).get()));}));
+        server.Post("/v1/application-runs",guarded([this](const Request& request,Response& response){
+            if(request.target.find('?')!=std::string::npos||!request.params.empty())
+                throw std::invalid_argument("Application submission does not accept query parameters");
+            const auto value=body(request,{"protocol","request_id","session_id","prompt","expected_workspace_id",
+                                           "expected_workspace_authority_id","expected_workspace_revision"});
+            if(!value.contains("protocol")||!value["protocol"].is_number_integer()||value["protocol"]!=1)
+                throw std::invalid_argument("Unsupported application protocol");
+            const auto request_id=identifier(string_field(value,"request_id",128));
+            const auto prompt=string_field(value,"prompt",1024*1024);
+            if(prompt.find_first_not_of(" \t\r\n")==std::string::npos)throw std::invalid_argument("Empty prompt");
+            const auto supplied=value.contains("session_id")?identifier(string_field(value,"session_id",128)):std::string{};
+            const auto target=workspace_admission(value);
+            if(!target||target->revision<1)throw std::invalid_argument("Application submission requires a workspace revision");
+            if(!executor)throw RunUnavailable("Agent execution unavailable");
+            std::lock_guard lock(application_admission_mutex);
+            validate_workspace_admission(*target,executor->execution_workspace());
+            const auto membership=executor->workspace_membership_snapshot();
+            if(membership.workspace_id!=target->workspace_id||membership.revision!=target->revision)
+                throw Conflict("Application workspace membership changed");
+
+            // A local backend has one authenticated owner. Keep only a digest
+            // and the generated session identity outside ordinary run history.
+            const auto id="app_"+context_digest("xmind.exec.v1/"+request_id);
+            const auto digest=context_digest(Json::array({target->workspace_id,target->revision,supplied,prompt}).dump());
+            auto session=supplied;
+            Json receipt;
+            try{receipt=Json::parse(persistence.information("application-run-v1",id).get());}
+            catch(const NotFound&){}
+            if(!receipt.is_null()){
+                if(receipt.at("digest")!=digest||receipt.at("request_id")!=request_id)
+                    throw Conflict("Application request ID has different input");
+                session=identifier(receipt.at("session_id").get<std::string>());
+            }
+            std::optional<Run> run;
+            try{run=persistence.run(id).get();}catch(const NotFound&){}
+            if(run){
+                if(receipt.is_null()||run->session_id!=session||!run->parent_id.empty()||run->graph_root)
+                    throw Conflict("Application request identity is already in use");
+                (void)persistence.session(session).get();
+            }else{
+                if(!executor->healthy()||!executor->available())throw RunUnavailable("Agent execution unavailable");
+                std::optional<ProviderProfileAdmission> profile;
+                std::string model;
+                if(executor->supports_profile_admission()){
+                    if(!provider_profiles)throw RunUnavailable("Provider profiles unavailable");
+                    const auto current=provider_profiles->configuration();
+                    if(current.active.empty())throw RunUnavailable("Select a provider");
+                    profile=ProviderProfileAdmission{current.active,current.revision};
+                }else if(provider_setup){
+                    const auto current=provider_setup->configuration();
+                    if(!current.configured)throw RunUnavailable("Configure a provider");
+                    model=current.model;
+                }
+                if(!supplied.empty())(void)persistence.session(session).get();
+                if(receipt.is_null()){
+                    if(session.empty())session=new_id();
+                    receipt={{"request_id",request_id},{"session_id",session},{"digest",digest},{"workspace_id",target->workspace_id}};
+                    persistence.compare_information("application-run-v1",id,receipt.dump(),{}).get();
+                }
+                if(supplied.empty()){
+                    try{(void)persistence.session(session).get();}
+                    catch(const NotFound&){(void)persistence.create_session(session,"CLI session").get();}
+                }
+                run=executor->submit_workspace(id,session,prompt,model,*target,profile);
+                if(run->id!=id||run->session_id!=session||!run->parent_id.empty()||run->graph_root)
+                    throw Conflict("Application run identity changed during admission");
+            }
+            reply(response,{{"schema_version",1},{"request_id",request_id},{"run_id",id},{"session_id",session},
+                {"workspace_id",target->workspace_id},{"workspace_revision",target->revision}},202);
+        }));
         server.Get(R"(/v1/runs/([A-Za-z0-9_-]+)/event-page)",guarded([this](const Request& request,Response& response){
             const auto id=identifier(request.matches[1]);
             const auto after=cursor(request);
@@ -1482,6 +1555,15 @@ struct HttpServer::Impl {
             // Read state first. A transition racing this read can add events to
             // this page but a terminal state always has its committed receipt.
             const auto run=persistence.run(id).get();
+            auto request_id=id;
+            if(id.starts_with("app_")){
+                try{
+                    const auto receipt=Json::parse(persistence.information("application-run-v1",id).get());
+                    if(!executor||receipt.at("workspace_id")!=executor->execution_workspace().workspace_id||
+                       receipt.at("session_id")!=run.session_id)throw Conflict("Application watch scope changed");
+                    request_id=identifier(receipt.at("request_id").get<std::string>());
+                }catch(const NotFound&){/* An ordinary client may also use an app_ prefix. */}
+            }
             const auto rows=persistence.event_batch(id,after?after-1:0,watch_protocol::page_size+(after?1:0)).get();
             if(after&&(rows.empty()||rows.front().sequence!=after)){
                 reply(response,{{"code","cursor_unavailable"}},409);return;
@@ -1495,7 +1577,7 @@ struct HttpServer::Impl {
                 events.push_back(std::move(event));
             }
             reply(response,{{"schema_version",1},{"run_id",run.id},{"session_id",run.session_id},
-                {"state",to_string(run.state)},{"after",after},{"after_terminal",after&&watch_protocol::terminal(to_string(run.state))&&rows.front().kind=="run."+to_string(run.state)},
+                {"request_id",request_id},{"state",to_string(run.state)},{"after",after},{"after_terminal",after&&watch_protocol::terminal(to_string(run.state))&&rows.front().kind=="run."+to_string(run.state)},
                 {"events",std::move(events)}});
         }));
         server.Get(R"(/v1/runs/([A-Za-z0-9_-]+)/mcp-inputs)",guarded([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("MCP input listing does not accept query parameters");Json items=Json::array();for(const auto& pending:persistence.mcp_input_requests(identifier(request.matches[1])).get())items.push_back(encode(pending));reply(response,{{"requests",std::move(items)}});}));
