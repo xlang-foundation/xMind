@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Application recovery before the first checkpoint on macOS — 2026-12-15
+
+[Read-only recovery and detach](evidence/20261215-application-recovery.md) passed both focused CLI configurations and replayed two real CantorServe turns. Lost admission during a live edit remains open.
+
 ## Send ownership and application replay on macOS — 2026-12-15
 
 [Edge, VS Code and Node CLI replay](evidence/20261215-send-ownership.md) matched on one CantorServe turn. Switching conversations isolated drafts. Lost admission recovery remains a separate release check.

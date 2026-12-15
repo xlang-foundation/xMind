@@ -1,14 +1,16 @@
 // Example embedding client for Node. Supply a compiled watch-v1.schema.json
 // validator and commit each record and its checkpoint in one transaction.
 import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {isAbsolute} from 'node:path';
 
 const id=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const terminalCodes=new Map([['run.completed',0],['run.failed',1],['run.cancelled',130]]);
 
-async function invoke(program,port,token,args,input,consume){
+async function invoke(program,port,token,args,input,consume,signal){
+  signal?.throwIfAborted();
   const child=spawn(program,['--port',String(port),...args],{
-    shell:false,windowsHide:true,env:{...process.env,XMIND_AUTH_TOKEN:token}
+    signal,shell:false,windowsHide:true,env:{...process.env,XMIND_AUTH_TOKEN:token}
   });
   const closed=new Promise(resolve=>child.once('close',resolve));
   let failed=false;
@@ -27,12 +29,16 @@ async function invoke(program,port,token,args,input,consume){
         if(i===parts.length-1)break;
         let record;
         try{record=JSON.parse(line);}catch{throw Error('Invalid CLI record');}
+        signal?.throwIfAborted();
         await consume(record);
+        signal?.throwIfAborted();
         line='';
       }
     }
+    signal?.throwIfAborted();
     if(line||decoder.decode())throw Error('Truncated CLI record');
     const code=await closed;
+    signal?.throwIfAborted();
     if(failed||!Number.isInteger(code)||code<0)throw Error('CLI transport failed');
     return code;
   }finally{
@@ -42,19 +48,26 @@ async function invoke(program,port,token,args,input,consume){
   }
 }
 
-export async function followTurn({program,port,token,validate,commit,workspace,input,checkpoint}){
+export async function followTurn({program,port,token,validate,commit,workspace,input,checkpoint,recover,signal}){
   if(!isAbsolute(program)||!Number.isInteger(port)||port<1||port>65535||
      !token||typeof validate!=='function'||typeof commit!=='function')
     throw Error('Invalid application connection');
-  const resume=checkpoint!==undefined;
-  if(resume?(!checkpoint||input!==undefined||!id(checkpoint.run_id)||!id(checkpoint.session_id)||
-      !id(checkpoint.request_id)||!Number.isSafeInteger(checkpoint.seq)||checkpoint.seq<0):
-      (!workspace||!isAbsolute(workspace)||!id(input?.request_id)||
-       (input.session_id!==undefined&&!id(input.session_id))))
-    throw Error('Supply one submission or one saved checkpoint');
-  const {request_id,session_id,run_id,seq=0}=resume?checkpoint:input;
+  const resume=input===undefined;
+  const source=checkpoint??recover??input;
+  if([input,checkpoint,recover].filter(v=>v!==undefined).length!==1||
+     !id(source?.request_id)||(source.session_id!==undefined&&!id(source.session_id))||
+     ((workspace!==undefined||checkpoint===undefined)&&(typeof workspace!=='string'||!isAbsolute(workspace)))||
+     (checkpoint!==undefined&&(!id(checkpoint.run_id)||!id(checkpoint.session_id)||
+       !Number.isSafeInteger(checkpoint.seq)||checkpoint.seq<0))||
+     (recover!==undefined&&Object.keys(recover).some(k=>k!=='request_id'&&k!=='session_id')))
+    throw Error('Supply one submission, saved checkpoint or recovery identity');
+  const {request_id,session_id}=source;
+  // Mirrors the native v1 admission key. This is a lookup hint only. Each
+  // event must still match the original request and any supplied session.
+  const run_id=recover?'app_'+createHash('sha256').update('xmind.exec.v1/'+request_id).digest('hex'):checkpoint?.run_id;
+  const seq=checkpoint?.seq??0;
   const body=resume?undefined:JSON.stringify(input);
-  const call=(args,data,consume)=>invoke(program,port,token,args,data,consume);
+  const call=(args,data,consume)=>invoke(program,port,token,args,data,consume,signal);
   let caps;
   const discovery=await call(['capabilities','--json'],undefined,value=>{
     if(caps!==undefined)throw Error('Duplicate CLI discovery');
@@ -63,7 +76,8 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
   if(discovery!==0||caps?.schema_version!==1||caps.backend_api!=='v1'||
      !Array.isArray(caps.jsonl_commands)||!caps.jsonl_commands.includes('watch')||
      (!resume&&!caps.jsonl_commands.includes('exec')))throw Error('Required CLI protocol unavailable');
-  const args=resume?['watch',run_id,'--after',String(seq),'--jsonl']:
+  const scope=workspace?['--workspace',workspace]:[];
+  const args=resume?[...scope,'watch',run_id,'--after',String(seq),'--jsonl']:
     ['exec','--workspace',workspace,'--stdin','--jsonl','--protocol','1'];
   let cursor={request_id,session_id,run_id,seq},terminal;
   const code=await call(args,body,async record=>{
@@ -78,5 +92,7 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
     if(terminalCodes.has(kind))terminal=kind;
   });
   if(terminal&&terminalCodes.get(terminal)!==code)throw Error('CLI result disagrees with terminal event');
+  // A derived ID alone cannot prove that the backend accepted the turn.
+  if(recover&&cursor.seq===0)return {code,unconfirmed:true};
   return {code,terminal,checkpoint:cursor.run_id?cursor:undefined};
 }

@@ -11,7 +11,7 @@ const [mode,program,api,workspace,session_id,ajv,journal,editorRun]=process.argv
 const Ajv=createRequire(import.meta.url)(ajv);
 const validate=new Ajv({strict:false}).compile(JSON.parse(readFileSync(new URL('../doc/watch-v1.schema.json',import.meta.url))));
 const token=process.env.XMIND_AUTH_TOKEN,port=Number(api);
-const options={program,port,token,validate};
+const options={program,port,token,validate,workspace};
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const digest=r=>hash(JSON.stringify([r.seq,r.kind,r.payload]));
 const moduleHash=hash(readFileSync(workspace+'/cinema/名字 filter.mjs'));
@@ -55,7 +55,9 @@ async function resume(){
  assert.equal(result.code,0);assert.equal(result.terminal,'run.completed');
  assert.equal(status(checkpoint.run_id),'completed');
  const replay=[],usage=[];let requests=0,answer,terminals=0;
- const again=await followTurn({...options,checkpoint:{...checkpoint,seq:0},commit:async record=>{
+ // Reconstruct the entire turn using only the pre-admission journal header.
+ const recover={request_id:header.input.request_id,session_id:header.input.session_id};
+ const again=await followTurn({...options,recover,commit:async record=>{
   replay.push(digest(record));
   if(record.kind==='budget.model_call.started')requests++;
   if(record.kind==='conversation.assistant')answer=record.payload.content;

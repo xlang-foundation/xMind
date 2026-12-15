@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {spawn,spawnSync} from 'node:child_process';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {readFile,rm} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -136,7 +136,7 @@ const saved=[
  row(16,'conversation.assistant',{content:'雪\nsecond line',provider_context:{secret:token},elapsed_ms:150}),
  row(19,'run.completed',{raw:token})
 ];
-let mode='disconnect',seen=[];
+let mode='disconnect',seen=[],detach;
 const observer=createServer((req,res)=>{
  assert.equal(req.method,'GET');
  assert.equal(req.headers.authorization,'Bearer '+token);
@@ -146,6 +146,12 @@ const observer=createServer((req,res)=>{
  assert.equal(url.pathname,'/v1/runs/selected/event-page');
  const after=Number(url.searchParams.get('after'));
  seen.push(after);
+ if(mode==='idle'){
+  detach.abort();
+  const timer=setTimeout(()=>res.destroy(),3000);
+  res.once('close',()=>clearTimeout(timer));
+  return;
+ }
  if(mode==='disconnect'&&after){res.destroy();return;}
  if(mode==='expired'){res.writeHead(409);res.end('{}');return;}
  const page={schema_version:1,run_id:'selected',session_id:'session',after,after_terminal:after===19,state:'completed',events:saved.filter(e=>e.seq>after)};
@@ -203,6 +209,26 @@ try{
  assert.equal(events.find(e=>e.kind==='model.usage').payload.prompt_tokens_details.cached_tokens,18);
  const empty=await follow(finished.checkpoint);
  assert.equal(empty.code,0);assert.equal(empty.terminal,undefined);
+ {
+  const connection={program:resolve(program),port:observer.address().port,token,
+   checkpoint:detached.checkpoint,validate:validate??fixtureRecord};
+  detach=new AbortController();mode='idle';seen=[];
+  const idle=()=>followTurn({...connection,signal:detach.signal,commit:()=>assert.fail()});
+  await assert.rejects(idle(),{name:'AbortError'});
+  await assert.rejects(idle(),{name:'AbortError'});
+  assert.deepEqual(seen,[11]);
+  mode='resume';seen=[];detach=new AbortController();
+  const committed=[];
+  await assert.rejects(followTurn({...connection,signal:detach.signal,commit:async(event,cursor)=>{
+   committed.push(cursor);detach.abort();
+  }}),{name:'AbortError'});
+  assert.deepEqual(committed.map(c=>c.seq),[12]);
+  const resumed=await followTurn({...connection,checkpoint:committed[0],commit:(_,c)=>committed.push(c)});
+  assert.equal(resumed.terminal,'run.completed');
+  assert.deepEqual(seen,[11,12]);
+  assert.deepEqual(committed.map(c=>c.seq),[12,13,14,16,19]);
+  console.log('Abort detached a waiting observer and preserved the last transaction without cancelling the run');
+ }
  assert.deepEqual(empty.checkpoint,finished.checkpoint);assert.equal(events.length,saved.length);
  console.log('Versioned caller detached on transport loss, resumed Unicode and usage, and kept the terminal cursor');
  assert.deepEqual(partial.records.map(r=>r.seq),[4,8,10,11]);
@@ -234,6 +260,8 @@ if(process.platform!=='win32'){
  const workspace_id='posix-local-file-v1:'+folder.dev+':'+folder.ino,authority_id='a'.repeat(32);
  const request_id='app_test',session_id='selected',run_id='app_run',prompt='Read src/年 度.ts\nReturn only the name';
  const input={request_id,session_id,prompt,workspace_revision:1};
+ const recoveredRun='app_'+createHash('sha256').update('xmind.exec.v1/'+request_id).digest('hex');
+ const recoveryPath='/v1/runs/'+recoveredRun+'/event-page?after=0';
  let scenario,calls=[],writes=0;
  const backend=createServer(async(req,res)=>{
   calls.push(req.method+' '+req.url);
@@ -243,6 +271,13 @@ if(process.platform!=='win32'){
   if(req.url==='/v1/info')return send({version:'test'});
   if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,authority_id});
   if(req.url==='/v1/workspace/membership')return send({workspace_id,revision:1});
+  if(req.url===recoveryPath){
+   assert.equal(req.method,'GET');
+   if(scenario==='missing')return send({},404);
+   return send({schema_version:1,run_id:recoveredRun,session_id,
+    request_id:scenario==='unrelated'?'other':request_id,after:0,after_terminal:false,state:'completed',
+    events:['run.queued','run.completed'].map((kind,i)=>({run_id:recoveredRun,seq:i+1,kind,payload:{}}))});
+  }
   if(req.url==='/v1/application-runs'){
    assert.equal(req.method,'POST');writes++;
    let raw='';req.setEncoding('utf8');for await(const chunk of req)raw+=chunk;
@@ -331,6 +366,29 @@ if(process.platform!=='win32'){
    const uncertain=await start();
    assert.equal(uncertain.code,7);assert.equal(uncertain.checkpoint,undefined);
    assert.equal(uncertain.terminal,undefined);assert.equal(writes,1);
+   const recovered=[];
+   const lookup=(recover,extra={})=>followTurn({...connection,workspace:root,recover,
+    commit:event=>recovered.push(event.seq),...extra});
+   calls=[];scenario='readonly';
+   await assert.rejects(lookup({request_id},{input}),/Supply one/);
+   await assert.rejects(lookup({request_id},{workspace:undefined}),/Supply one/);
+   await assert.rejects(lookup({request_id,prompt}),/Supply one/);
+   assert.deepEqual(calls,[]);
+   const found=await lookup({request_id,session_id});
+   assert.equal(found.terminal,'run.completed');
+   assert.deepEqual(found.checkpoint,{request_id,session_id,run_id:recoveredRun,seq:2});
+   assert.deepEqual(calls,['GET /v1/health','GET /v1/info','GET /v1/workspace','GET '+recoveryPath]);
+   await assert.rejects(lookup({request_id,session_id:'different'}),/event identity/);
+   scenario='unrelated';await assert.rejects(lookup({request_id}),/event identity/);
+   scenario='missing';
+   const absent=await lookup({request_id});
+   assert.equal(absent.unconfirmed,true);assert.equal(absent.checkpoint,undefined);
+   scenario='wrong';calls=[];
+   const wrong=await lookup({request_id});
+   assert.equal(wrong.unconfirmed,true);assert.equal(wrong.checkpoint,undefined);
+   assert.equal(calls.some(c=>c.includes('event-page')),false);
+   assert.deepEqual(recovered,[1,2]);assert.equal(writes,1);
+   console.log('Lost admission recovered by request ID without a second submission');
    writes=0;scenario='approval';
    const pending=await start();
    assert.equal(pending.code,4);assert.equal(pending.terminal,undefined);

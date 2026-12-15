@@ -534,7 +534,8 @@ the current revision before submission. It checks the local directory against
 the backend workspace. The limit including whitespace is 1,046,528 bytes.
 Unknown or duplicate fields and blank prompts are invalid.
 
-Save the original envelope and workspace before launching. An exact retry
+Save the original envelope and workspace before launching. If the receipt
+is lost, use the read-only recovery example below first. An exact retry
 on the same backend database replays the existing run from sequence zero.
 Keep omitted fields omitted. A different prompt, session or workspace binding
 under the same ID conflicts. After receiving a run ID, use watch with the
@@ -561,7 +562,7 @@ import Ajv from 'ajv';
 
 const schema = JSON.parse(await readFile('doc/watch-v1.schema.json', 'utf8'));
 const options = {
-  program, port, token,
+  program, port, token, workspace,
   validate: new Ajv({strict: false}).compile(schema),
   commit: (event, checkpoint) => store.saveBoth(event, checkpoint)
 };
@@ -569,13 +570,32 @@ const result = await followTurn({...options, workspace, input});
 // On reconnect, load the last committed checkpoint for this backend and turn.
 // Call this separately when observation needs to resume.
 const resume = checkpoint => followTurn({...options, checkpoint});
+// If the process stopped before the first checkpoint, use only the IDs
+// saved before launch. Never pass input to this observation.
+const recover = ({request_id, session_id}) =>
+  followTurn({...options, recover: {request_id, session_id}});
 ```
 
 Implement `saveBoth` as one transaction scoped to the authenticated backend,
 workspace and caller. Deduplicate by run and sequence. Return a promise that
 resolves only when durable. If it rejects, the client stops its own observer
 and propagates the error. Reload the previous checkpoint before reconnecting.
-Without a checkpoint, reconcile the original request ID on the same backend.
+Without a checkpoint, call `recover(savedInput)` on the same authenticated
+backend and workspace. Keep the original session ID if one was supplied.
+The Node caller derives the v1 lookup key from the original request ID,
+then uses workspace-scoped `watch` from sequence zero. The CLI checks the
+workspace and the caller validates event identities before committing.
+The lookup key alone proves nothing about admission. If the result has
+`unconfirmed: true`, retain the journal and offer another status check.
+A missing event stream can mean that admission is still in progress.
+Never interpret it as permission to submit again. If discovery, validation
+or a transaction throws, keep the last durable state and surface the error.
+
+Pass an optional `signal` from an AbortController to bound observation.
+Aborting stops the local CLI subprocess. The backend can keep running,
+including after a submission whose response never arrived. An in-flight
+commit must settle before the caller returns. Reload the stored checkpoint
+on restart. Use the explicit cancel command only when cancellation is intended.
 
 The result contains the CLI exit code, the last checkpoint when available and
 the terminal event kind if observed. Exit 4 requires user input. Exit 5 may
