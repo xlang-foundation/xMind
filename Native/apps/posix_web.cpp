@@ -46,6 +46,9 @@ public:
     ExecutionWorkspaceMetadata execution_workspace() const override {
         return {true, files_.root_path(), files_.identity(), authority_};
     }
+    WorkspaceMembershipSnapshot workspace_membership_snapshot() const override {
+        return {files_.identity(), 1, {{files_.identity(), files_.root_path()}}};
+    }
     bool supports_workspace_browsing() const override { return true; }
     WorkspaceListing browse_workspace_files(const std::string& path) const override { return files_.browse_files(path); }
     WorkspaceFile browse_workspace_file(const std::string& path) const override { return files_.browse_file(path); }

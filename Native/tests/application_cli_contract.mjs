@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {spawn,spawnSync} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
 import {once} from 'node:events';
-import {readFile,rm} from 'node:fs/promises';
+import {readFile,realpath,rm,stat} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
@@ -89,10 +89,66 @@ try{
   invoke(['cancel','no-such-run','--json'],3,randomBytes(32).toString('hex'));
   assert.deepEqual(invoke(['runs',session.id]),[]);
   console.log('Application CLI discovery, access denial and session isolation passed');
+  if(['darwin','linux'].includes(process.platform)){
+    server.kill();
+    await closed;
+    await checkHeadlessRestart(workspace||process.cwd());
+  }
 }finally{
   if(server.exitCode===null&&server.signalCode===null)server.kill();
   await closed;
   for(const suffix of ['','-wal','-shm','.key','-journal','.backend-lock'])await rm(db+suffix,{force:true});
+}
+
+async function checkHeadlessRestart(folder){
+  const root=await realpath(folder),info=await stat(root,{bigint:true});
+  let port=0,authority;
+  for(let attempt=0;attempt<2;attempt++){
+    const child=spawn(program,['serve','--db',db,'--modules',modules,'--stdlib',stdlib,
+      '--workspace',root,'--port',String(port)],{env,stdio:['ignore','pipe','ignore']});
+    const done=once(child,'close');
+    try{
+      let text='';
+      const bound=await new Promise((accept,reject)=>{
+        const timeout=setTimeout(()=>reject(Error('Headless startup timed out')),12000);
+        done.then(()=>{clearTimeout(timeout);reject(Error('Headless server exited'));},reject);
+        child.stdout.on('data',chunk=>{
+          text+=chunk;
+          const match=text.match(/Server listening on http:\/\/127\.0\.0\.1:(\d+)/);
+          if(match){clearTimeout(timeout);accept(Number(match[1]));}
+        });
+      });
+      if(port)assert.equal(bound,port);
+      port=bound;
+      const url='http://127.0.0.1:'+port+'/v1/workspace';
+      assert.equal((await fetch(url,{signal:AbortSignal.timeout(5000)})).status,401);
+      const response=await fetch(url,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(5000)});
+      assert.equal(response.status,200);
+      const metadata=await response.json();
+      assert.equal(metadata.configured,true,'headless --workspace must be bound');
+      assert.equal(metadata.root,root);
+      assert.equal(metadata.workspace_id,'posix-local-file-v1:'+info.dev+':'+info.ino);
+      const listing=await fetch(url+'/membership',{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(5000)});
+      assert.equal(listing.status,200,'the editor needs membership even without a provider');
+      const membership=await listing.json();
+      assert.equal(membership.primary_folder_id,metadata.workspace_id);
+      assert.equal(membership.workspace_id,metadata.workspace_id);
+      assert.equal(membership.revision,1);
+      assert.equal(membership.folders.length,1);
+      assert.equal(membership.folders[0].root,root);
+      assert.match(metadata.authority_id,/^[a-f0-9]{32}$/);
+      assert.notEqual(metadata.authority_id,authority);
+      authority=metadata.authority_id;
+      const cli=(...args)=>JSON.parse(spawnSync(program,['--port',String(port),...args],{env,encoding:'utf8',timeout:5000}).stdout);
+      assert.equal(cli('capabilities','--json').features.agent_execution,false);
+      assert.equal(cli('sessions','--json')[0].title,'Terminal caller 雪');
+      assert.doesNotMatch(text,/Browser listening/);
+    }finally{
+      if(child.exitCode===null&&child.signalCode===null)child.kill();
+      await done;
+    }
+  }
+  console.log('Headless workspace identity, authority rotation and persisted session passed');
 }
 
 // Control the exact race between receipt and observation on a loopback peer.

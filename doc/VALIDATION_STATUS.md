@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Headless workspace and same-address restart on Apple Silicon — 2026-12-15
+
+[Native and rendered editor checks](evidence/20261215-headless-restart.md) cover the authenticated headless workspace, session persistence, an idle server restart and draft isolation in installed VS Code 0.1.91. The application CLI contract and 623 extension tests passed. The primary server stayed online.
+
 ## Offline attachment recovery on Apple Silicon — 2026-12-15
 
 [Installed 0.1.89](evidence/20261215-installed-external-vsix.md#offline-attachment-and-retry) recovered from a refused connection to the live benchmark on a different port. The CLI and extension agreed on the run records. All 621 extension tests passed, including simulated sidebar recovery. Same-origin restart in a rendered editor remains open.

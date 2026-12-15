@@ -466,8 +466,12 @@ int run_server(int argc,char** argv) {
             if(options.contains("--workspace-edits"))
                 throw std::invalid_argument("Approved agent edits are unavailable on this platform");
 #endif
-            executor=agentflow::open_web_workspace(options.at("--workspace"));
         }
+        // A CLI or editor can attach without starting the browser listener.
+        // Publish the same physical workspace and per-process authority while
+        // keeping execution unavailable until a provider is configured.
+        if(options.contains("--workspace"))
+            executor=agentflow::open_web_workspace(options.at("--workspace"));
 #endif
 #if defined(XMIND_POSIX_WEB) && defined(__APPLE__)
         if(options.contains("--web-validation-config")&&!options.contains("--web-provider-base"))

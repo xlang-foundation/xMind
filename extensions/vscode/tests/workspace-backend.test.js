@@ -240,6 +240,18 @@ for(const platform of ['darwin','linux'])test(platform+' external attachment pin
  const owner=await h.manager.attach(origin,token);
  assert.equal(owner.canonical,root);assert.equal(h.launches.length,0);
  assert.deepEqual((await h.manager.prepare()).fields,{expected_workspace_id:metadata.workspace_id,expected_workspace_authority_id:metadata.authority_id});
+ const ticket=await h.manager.prepare();
+ metadata.authority_id='d'.repeat(32);
+ await assert.rejects(h.manager.prepare(),/Refresh history/);
+ await assert.rejects(h.manager.status(),/owner changed/);
+ ino++;
+ await assert.rejects(h.manager.refreshAuthority(),/identity/);
+ assert.equal(owner.metadata.authority_id,ticket.authority);
+ ino--;
+ assert.equal(await h.manager.refreshAuthority(),true);
+ assert.equal(await h.manager.refreshAuthority(),false);
+ assert.throws(()=>h.manager.assert(ticket),/owner changed/);
+ assert.equal((await h.manager.prepare()).fields.expected_workspace_authority_id,metadata.authority_id);
  ino++;await assert.rejects(h.manager.prepare(),/identity|owner changed/);ino--;
  metadata.root='/projects/演示 space';await assert.rejects(h.manager.attach(origin,token),/differs/);
  metadata.root=root;metadata.workspace_id='windows-local-file-v1:27:123';await assert.rejects(h.manager.attach(origin,token),/identity/);

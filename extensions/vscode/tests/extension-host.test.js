@@ -187,6 +187,7 @@ function harness(options={}) {
     stateFields(){return options.stateScope;}
     async connect(){connectCalls.push(this.epoch);const root=vscode.workspace.workspaceFolders[0].uri.fsPath,epoch=this.epoch;if(options.startupProgress)this.progress?.({elapsedMs:options.startupProgress,root,processId:1234});await options.beforeConnect?.(root);if(epoch!==this.epoch)throw new Error('Workspace changed while preparing its backend');let owner=backendOwners.find(value=>value.metadata.root===root);if(!owner){owner={origin:'http://127.0.0.1:'+(8765+backendOwners.length),metadata:{configured:true,root,workspace_id:(root.startsWith('/')?'posix':'windows')+'-local-file-v1:1:'+backendOwners.length,authority_id:'b'.repeat(32)}};backendOwners.push(owner);await context.secrets.store('xmind.auth:'+owner.origin,token);}this.active={...owner,canonical:root,roots:vscode.workspace.workspaceFolders.map(value=>({name:value.name,fsPath:value.uri.fsPath})),epoch:this.epoch,backendChangePending:options.backendChangePending===true};return this.active;}
     async attach(){return this.connect();}
+    async refreshAuthority(){return options.refreshAuthority?.(this.active)??false;}
     async prepare(){if(!this.active)throw new Error('Workspace disconnected');return {origin:this.active.origin,epoch:this.epoch,fields:{expected_workspace_id:this.active.metadata.workspace_id,expected_workspace_authority_id:this.active.metadata.authority_id}};}
     assert(ticket){if(!this.active||ticket.epoch!==this.epoch||ticket.origin!==this.active.origin)throw new Error('Workspace changed');}
   }
@@ -1041,6 +1042,47 @@ test('creation comparison opens absent-to-proposed snapshots without creating a 
   const proposal={...pendingEdit,tool:'create_file',arguments_json:JSON.stringify({path:'new.cpp',before_exists:false,before_content:'',after_content:'proposed new source\n'})};
   const h=harness({running:true,operations:[proposal]});await h.commands.get('agentflow.open')();const view=h.views[0];view.receive({type:'ready'});await until(()=>view.posted.some(message=>message.type==='operations'&&message.operations.length));
   view.receive({type:'review',id:'edit'});await until(()=>h.comparisons.length===1);const [before,after,title]=h.comparisons[0];assert.equal(h.reviewText(before),'');assert.equal(h.reviewText(after),'proposed new source\n');assert.equal(title,'xMind proposed new file: new.cpp');assert.equal(h.decisions.length,0);view.close();
+});
+
+test('offline refresh suppresses automatic access reads until the server returns',async()=>{
+  let offline=true;
+  const h=harness({external:true,health:{agent_execution:false,session_access_modes:true},refreshAuthority:async()=>{
+    if(offline)throw Object.assign(new Error('fetch failed'),{code:'workspace_offline'});
+    return false;
+  }});
+  await h.commands.get('agentflow.open')();
+  const view=h.views[0];view.receive({type:'ready'});
+  await until(()=>view.posted.some(m=>m.type==='transcript'));
+  view.receive({type:'refresh'});
+  await until(()=>view.posted.some(m=>m.type==='error'&&/Start the local server.*Refresh history/.test(m.text)));
+  const latest=()=>view.posted.filter(m=>m.type==='capabilities').at(-1);
+  assert.equal(latest().sessionAccessModes,false);
+  assert.equal(latest().sessionDeletion,false);
+  offline=false;view.receive({type:'refresh'});
+  await until(()=>latest().sessionAccessModes===true);
+  assert.equal(latest().sessionDeletion,true);
+  view.close();
+});
+
+test('an external restart fences queued sends and retains the webview for the draft',async()=>{
+  let arrived,release;
+  const started=new Promise(resolve=>arrived=resolve),resume=new Promise(resolve=>release=resolve);
+  const h=harness({external:true,refreshAuthority:async owner=>{
+    arrived();await resume;owner.metadata={...owner.metadata,authority_id:'d'.repeat(32)};return true;
+  }});
+  await h.commands.get('agentflow.open')();
+  const view=h.views[0],html=view.webview.html;
+  view.receive({type:'ready'});
+  await until(()=>view.posted.some(m=>m.type==='transcript'));
+  view.receive({type:'refresh'});await started;
+  view.receive({type:'send',ticket:'stale',prompt:'Do not replay this'});
+  release();
+  await until(()=>view.posted.some(m=>m.type==='submission-result'&&m.ticket==='stale'&&!m.accepted));
+  assert.ok(view.posted.some(m=>m.type==='error'&&/server restarted/.test(m.text)));
+  assert.equal(view.webview.html,html);
+  assert.ok(!view.posted.some(m=>m.type==='workspace-clear'));
+  assert.ok(!h.requests.includes('/v1/runs'));
+  view.close();
 });
 
 test('refresh reloads backend execution capabilities and history without submitting a run',async()=>{

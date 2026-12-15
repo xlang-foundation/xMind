@@ -107,7 +107,14 @@ async function activate(context) {
       const lastObservedMs=observedAt(message.event);
       if(lastObservedMs!==undefined)message={...message,lastObservedMs};
     }
-    return panel?.webview.postMessage(message.type==='capabilities'?{...message,sessionAccessModes:!!client&&health?.session_access_modes===true,fileEditProposals:client?health?.file_edit_proposals:undefined,sessionDeletion:!!client}:message);
+    // Advertising access modes triggers an immediate read in the webview.
+    // Keep it from replacing an offline notice during a reconnect.
+    if(message.type==='capabilities'){
+      const connected=!!client&&!message.reconnecting;
+      return panel?.webview.postMessage({...message,sessionAccessModes:connected&&health?.session_access_modes===true,
+        fileEditProposals:connected?health?.file_edit_proposals:undefined,sessionDeletion:connected});
+    }
+    return panel?.webview.postMessage(message);
   };
   async function readSkills(){
     if(!panel||!client)return;const target=client,version=generation;
@@ -654,8 +661,10 @@ async function activate(context) {
       // Serialize view commands so overlapping selections/submissions cannot
       // overwrite the observed session or display one session's response in another.
       const sendOwner=message?.type==='send'?{session:sessionId,generation}:undefined;
+      const queuedAuthority=connection.metadata.authority_id;
       messages = messages.then(async () => {
         let ticket=message?.type==='send'?message.ticket:undefined;
+        let refreshFailed=false;
         const acknowledge=(accepted,checkRun)=>{
           if(typeof ticket!=='string'||panel!==view||workspaceBackend.epoch!==workspaceEpoch)return;
           post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{})});ticket=undefined;
@@ -663,6 +672,8 @@ async function activate(context) {
         try {
         if (panel !== view||workspaceBackend.epoch!==workspaceEpoch) return;
         if (!message || typeof message.type !== 'string') return;
+        if(queuedAuthority!==connection.metadata.authority_id)
+          throw new Error('The server restarted. Review the action and try again.');
         if(sendOwner&&(sendOwner.generation!==generation||sendOwner.session!==sessionId||
            (message.expectedSession!==undefined&&message.expectedSession!==(sessionId??null))))
           throw new Error('Conversation changed before Send. Review your draft in the intended conversation.');
@@ -776,8 +787,16 @@ async function activate(context) {
         } else if (message.type === 'refresh') {
           providerSelection=undefined;
           const version=generation;
-          post({type:'capabilities',execution:false,models:[],model:undefined});
+          post({type:'capabilities',reconnecting:true,execution:false,models:[],model:undefined});
           post({type:'status',text:'Reconnecting to xMind…'});
+          if(externalMode&&await workspaceBackend.refreshAuthority()){
+            sessionPermissionRequests.clear();sessionPermissionsLoaded=false;sessionModelState=undefined;
+            promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});
+            for(const terminal of [...terminalBridges])terminal.dispose();
+            terminalBridges.clear();
+            await languageServerEditor.connect(client);
+          }
+          if(panel!==view||version!==generation||workspaceBackend.epoch!==workspaceEpoch)return;
           const current=await capabilities();
           if(panel!==view || version!==generation) return;
           health=current.health;modelCatalogue=current.catalogue;
@@ -1099,9 +1118,17 @@ async function activate(context) {
         }
       } catch (error) {
         if(error.code==='unconfirmed_run')acknowledge(false,error.admissionId);
+        if(message?.type==='refresh'){
+          refreshFailed=true;
+          if(panel===view&&workspaceBackend.epoch===workspaceEpoch){
+            const unavailable=error.code==='workspace_offline'||error.message==='fetch failed';
+            post({type:'error',text:unavailable?'Could not reach xMind. Start the local server, then use Refresh history.':error.message});
+          }
+          return;
+        }
         if (panel === view&&workspaceBackend.epoch===workspaceEpoch) post(message?.type==='process-output'?{type:'process-output-error',id:message.id,channel:message.channel,text:error.message}:{type:'error',text:error.message});
       }
-        finally{acknowledge(false);if(panel===view&&workspaceBackend.epoch===workspaceEpoch)await readContext().catch(error=>{if(workspaceBackend.epoch===workspaceEpoch)post({type:'error',text:error.message});});} });
+        finally{acknowledge(false);if(!refreshFailed&&panel===view&&workspaceBackend.epoch===workspaceEpoch)await readContext().catch(error=>{if(workspaceBackend.epoch===workspaceEpoch)post({type:'error',text:error.message});});} });
     }, null, context.subscriptions);
   }
   function open() {

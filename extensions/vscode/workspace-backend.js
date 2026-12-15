@@ -326,21 +326,38 @@ class WorkspaceBackend {
     const scope=crypto.createHash('sha256').update(posixHost(this.deps.platform)?canonical:keyPath(canonical)).digest('hex');
     this.active={origin,canonical,selectedPath,scope,metadata:actual,epoch,signature:selection.signature,roots:selection.roots};return this.active;
   }
-  async observe(owner){
+  async observe(owner,allowRestart=false){
     const token=await this.context.secrets.get(`xmind.auth:${owner.origin}`);
     if(typeof token!=='string'||!/^[\x21-\x7e]{32,256}$/.test(token))throw new Error('Local workspace authentication is unavailable.');
     const actual=await this.readWorkspace(owner.origin,token);
-    if(!actual.configured||actual.workspace_id!==owner.metadata.workspace_id||actual.authority_id!==owner.metadata.authority_id||(!posixHost(this.deps.platform)&&keyPath(actual.root)!==keyPath(owner.canonical)))throw new Error('The local native workspace owner changed.');
+    if(!actual.configured||actual.workspace_id!==owner.metadata.workspace_id||(!posixHost(this.deps.platform)&&keyPath(actual.root)!==keyPath(owner.canonical)))throw new Error('The local native workspace owner changed.');
     if(posixHost(this.deps.platform))await this.verifyFolder(owner.canonical,actual,owner.selectedPath);
+    if(!allowRestart&&actual.authority_id!==owner.metadata.authority_id)
+      throw new Error('The local native workspace owner changed.'+(posixHost(this.deps.platform)?' Use Refresh history to verify the restarted server.':''));
     return actual;
+  }
+  // Only an explicit user refresh can accept a new server for the same
+  // authenticated POSIX folder. Background reads and writes stay pinned.
+  async refreshAuthority(){
+    const active=this.active;
+    if(!active||active.profileDirectory||!posixHost(this.deps.platform))return false;
+    const ticket={owner:active.scope,epoch:this.epoch,origin:active.origin,signature:active.signature,authority:active.metadata.authority_id};
+    this.assert(ticket);
+    const actual=await this.observe(active,true);
+    this.assert(ticket);
+    if(this.active!==active)throw new Error('Workspace changed during refresh.');
+    if(ticket.authority===actual.authority_id)return false;
+    active.metadata=actual;
+    return true;
   }
   assert(ticket){
     const active=this.active;
+    if(ticket.authority&&ticket.authority!==active?.metadata.authority_id)throw new Error('The local native workspace owner changed.');
     if(this.upgrading||this.disposed||!this.vscode.workspace.isTrusted||!isLocalHostConnection(this.vscode.env?.remoteName)||!active||ticket.owner!==active.scope||ticket.epoch!==this.epoch||ticket.origin!==active.origin||ticket.signature!==this.signature())throw new Error('The selected workspace changed before admission.');
   }
   async prepare(){
     const active=this.active;if(!active)throw new Error('Connect the opened workspace before submitting work.');
-    const ticket={owner:active.scope,epoch:this.epoch,origin:active.origin,signature:active.signature};
+    const ticket={owner:active.scope,epoch:this.epoch,origin:active.origin,signature:active.signature,authority:active.metadata.authority_id};
     this.assert(ticket);const actual=await this.observe(active);this.assert(ticket);
     return {...ticket,fields:{expected_workspace_id:actual.workspace_id,expected_workspace_authority_id:actual.authority_id}};
   }
