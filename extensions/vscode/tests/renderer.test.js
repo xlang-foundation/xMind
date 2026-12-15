@@ -2069,3 +2069,18 @@ test('Check queue keeps its identity across sessions and idle, then releases the
   assert.match(doc.getElementById('submission-notice').textContent,/cancelled.*new request/i);
  }finally{r.dom.window.close();}
 });
+
+test('duplicate editor titles use visible IDs and preserve selection and original names',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const title='Edit intervals.mk to add one more regression check that a negati';
+  const sessions=['12345678aa','12345678bb','abcdef0123'].map(id=>({id,title}));
+  sessions[1].active=true;
+  r.send({type:'sessions',sessions,selected:sessions[1].id});
+  const picker=doc.getElementById('sessions');
+  assert.deepEqual([...picker.options].map(o=>o.textContent),
+    ['12345678aa · '+title,'12345678bb · ● Running · '+title,'abcdef01 · '+title]);
+  assert.equal(picker.value,'12345678bb');
+  assert.equal(picker.selectedOptions[0].dataset.sessionTitle,title);
+ }finally{r.dom.window.close();}
+});

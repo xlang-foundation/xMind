@@ -119,7 +119,7 @@
     if(!target)return;
     if(action==='archive'||action==='restore'){sendSessionAction(target,action);return;}
     actionDialog.dataset.action=action;actionDialog.dataset.sessionId=target.id;actionDialog.dataset.expectedTitle=target.title;
-    actionHeading.textContent=action==='rename'?'Rename session':'Delete session?';actionLabel.hidden=actionInput.hidden=action!=='rename';actionDescription.hidden=action==='rename';actionDescription.textContent='Delete “'+target.title+'”? You won’t be able to restore it from the app.';actionInput.value=target.title;actionInput.disabled=false;actionError.hidden=true;actionError.textContent='';actionSave.textContent=action==='rename'?'Save':'Delete';actionSave.classList.toggle('danger',action==='delete');actionSave.disabled=actionCancel.disabled=actionClose.disabled=false;actionDialog.showModal();(action==='rename'?actionInput:actionCancel).focus();
+    actionHeading.textContent=action==='rename'?'Rename session':'Delete session?';actionLabel.hidden=actionInput.hidden=action!=='rename';actionDescription.hidden=action==='rename';actionDescription.textContent='Delete “'+(target.displayTitle||target.title)+'”? You won’t be able to restore it from the app.';actionInput.value=target.title;actionInput.disabled=false;actionError.hidden=true;actionError.textContent='';actionSave.textContent=action==='rename'?'Save':'Delete';actionSave.classList.toggle('danger',action==='delete');actionSave.disabled=actionCancel.disabled=actionClose.disabled=false;actionDialog.showModal();(action==='rename'?actionInput:actionCancel).focus();
   };
   actionForm.onsubmit=event=>{event.preventDefault();if(pendingAction)return;const action=actionDialog.dataset.action,title=actionInput.value.trim();if(action==='rename'&&!title){actionError.hidden=false;actionError.textContent='Enter a session name.';return;}sendSessionAction({id:actionDialog.dataset.sessionId,title:actionDialog.dataset.expectedTitle},action,title);};
   window.addEventListener('message',event=>{
@@ -180,20 +180,28 @@
         const catalogue=sessionCatalogues.get(option.value),hiddenForSwitch=switching&&option.value===active,workspaceArchived=catalogue?.archived||new Set(),showWorkspaceArchived=option.value===active&&showArchived;
         if(hiddenForSwitch||catalogue?.loading)sessions.append(make('p','Loading sessions…','empty-session-list'));
         if(catalogue?.error)sessions.append(make('p',catalogue.error,'empty-session-list'));
-        for(const session of hiddenForSwitch?[]:catalogue?.options||[])if(session.dataset.sessionId&&workspaceArchived.has(session.value)===showWorkspaceArchived){
+        const visible=hiddenForSwitch?[]:Array.from(catalogue?.options||[]).filter(s=>s.dataset.sessionId&&workspaceArchived.has(s.value)===showWorkspaceArchived);
+        const titles=new Map(),prefixes=new Map();
+        for(const s of visible){
+          const title=s.dataset.sessionTitle||s.textContent,prefix=s.value.slice(0,8);
+          titles.set(title,(titles.get(title)||0)+1);
+          prefixes.set(prefix,(prefixes.get(prefix)||0)+1);
+        }
+        for(const session of visible){
           const row=make('div',undefined,'session-row'),button=make('button',session.textContent,'conversation-link'),toolbar=make('div',undefined,'session-toolbar hover-toolbar'),current=option.value===active&&session.value===originalSessions.value;row.dataset.sessionId=session.value;row.dataset.workspaceId=option.value;row.classList.toggle('selected',current);button.type='button';button.disabled=switching;button.title=session.dataset.sessionTitle||session.textContent;button.classList.toggle('selected',current);if(current)button.setAttribute('aria-current','page');button.onclick=()=>{if(option.value!==active){window.xMindView.postMessage({type:'workspace-session-select',workspace_id:option.value,id:session.value});return;}originalSessions.value=session.value;originalSessions.dispatchEvent(new Event('change',{bubbles:true}));};
           // Match the identifier shown to a parent application. Keep the
           // original title for rename comparisons and persisted history.
-          if(button.title==='CLI session'){
-            const prefix=session.value.slice(0,8);
-            const collision=catalogue.options.some(other=>other.value!==session.value&&other.value.startsWith(prefix));
-            button.textContent+=' · '+(collision?session.value:prefix);
+          if(button.title==='CLI session'||titles.get(button.title)>1){
+            const prefix=session.value.slice(0,8),tag=prefixes.get(prefix)>1?session.value:prefix;
+            // Put the identifier before a long generated title so ellipsis cannot hide it.
+            button.textContent=button.title==='CLI session'?button.textContent+' · '+tag:tag+' · '+button.textContent;
             button.title+=' · '+session.value;
+            if(current){sessionLabel.textContent=tag+' · '+sessionLabel.textContent;sessionContext.title=button.title;}
           }
           toolbar.setAttribute('role','toolbar');toolbar.setAttribute('aria-label','Session actions for '+button.title);
           for(const [action,label]of [['rename','Rename'],[workspaceArchived.has(session.value)?'restore':'archive',workspaceArchived.has(session.value)?'Restore':'Archive'],['delete','Delete']]){
             const control=make('button',undefined,'session-inline-action'+(action==='delete'?' danger':''));control.type='button';control.dataset.sessionActionId=session.value;control.dataset.action=action;control.title=label;control.setAttribute('aria-label',label+' '+button.title);control.append(actionIcon(action));
-            control.disabled=option.value!==active||switching||!!pendingAction||byId('workspace-config-open').disabled||(action==='rename'&&byId('rename').hidden)||(['archive','restore'].includes(action)&&catalogue?.archiveAvailable!==true)||(['archive','delete'].includes(action)&&session.dataset.sessionActive==='true');control.onclick=event=>{event.stopPropagation();chooseSessionAction({id:session.value,title:session.dataset.sessionTitle||session.textContent},action);};toolbar.append(control);
+            control.disabled=option.value!==active||switching||!!pendingAction||byId('workspace-config-open').disabled||(action==='rename'&&byId('rename').hidden)||(['archive','restore'].includes(action)&&catalogue?.archiveAvailable!==true)||(['archive','delete'].includes(action)&&session.dataset.sessionActive==='true');control.onclick=event=>{event.stopPropagation();chooseSessionAction({id:session.value,title:session.dataset.sessionTitle||session.textContent,displayTitle:button.title},action);};toolbar.append(control);
           }
           row.append(button,toolbar);sessions.append(row);
         }

@@ -465,3 +465,29 @@ test('command activity joins exact process receipts in either order and exposes 
   assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/PRIVATE/);
  }finally{win.close();}
 });
+
+test('duplicate long session titles keep a visible identity through selection and delete review',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/'}),win=dom.window,doc=win.document;
+ try{
+  const sent=[];win.xMindView={postMessage:m=>sent.push(m)};
+  doc.getElementById("workspace-config-open").disabled=false;
+  doc.getElementById('workspace-picker').append(new win.Option('Workspace','workspace'));
+  const source=doc.getElementById('sessions'),title='Edit intervals.mk to add one more regression check that a negati';
+  for(const id of ['9560b6ffc5','f84b85946b','other']){
+   const text=id==='other'?'Unique':title,option=new win.Option(text,id);
+   option.dataset.sessionId=id;option.dataset.sessionTitle=text;source.append(option);
+  }
+  source.value='f84b85946b';
+  win.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const buttons=[...doc.querySelectorAll('.conversation-link')];
+  assert.deepEqual(buttons.map(b=>b.textContent),['9560b6ff · '+title,'f84b8594 · '+title,'Unique']);
+  assert.equal(doc.getElementById('current-session').textContent.trim(),'f84b8594 · '+title);
+  assert.equal(source.selectedOptions[0].dataset.sessionTitle,title);
+  const remove=buttons[1].parentElement.querySelector('[data-action="delete"]');
+  assert.match(remove.getAttribute('aria-label'),/f84b85946b/);
+  remove.click();
+  assert.match(doc.getElementById('session-action-dialog').textContent,/f84b85946b/);
+  assert.equal(sent.filter(m=>m.action==='delete').length,0);
+ }finally{win.close();}
+});

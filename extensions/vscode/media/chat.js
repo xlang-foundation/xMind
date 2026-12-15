@@ -1632,12 +1632,18 @@ window.addEventListener('message',event=>{
     accessState=value;accessPending=false;refreshAccess();
   }
   else if(m.type==='access-error'){accessPending=false;refreshAccess();byId('status').textContent=m.text||'Could not change permissions.';}
-  else if(m.type==='sessions'){switchDraft(m.selected,m.workspace_id);const priorSession=byId('sessions').selectedOptions[0]?.dataset.sessionId;byId('sessions').replaceChildren();if(!m.sessions.length)byId('sessions').append(node('option','No sessions yet'));for(const session of m.sessions){
-    const option=node('option',session.active?'● Running · '+session.title:session.title);
-    if(byId('editor-metrics')&&session.title==='CLI session'){
+  else if(m.type==='sessions'){switchDraft(m.selected,m.workspace_id);const priorSession=byId('sessions').selectedOptions[0]?.dataset.sessionId;byId('sessions').replaceChildren();if(!m.sessions.length)byId('sessions').append(node('option','No sessions yet'));
+    const titles=new Map(),prefixes=new Map();
+    if(byId('editor-metrics'))for(const session of m.sessions){
       const prefix=session.id.slice(0,8);
-      const collision=m.sessions.some(other=>other.id!==session.id&&other.id.startsWith(prefix));
-      option.textContent+=' · '+(collision?session.id:prefix);
+      titles.set(session.title,(titles.get(session.title)||0)+1);
+      prefixes.set(prefix,(prefixes.get(prefix)||0)+1);
+    }
+    for(const session of m.sessions){
+    const option=node('option',session.active?'● Running · '+session.title:session.title);
+    if(byId('editor-metrics')&&(session.title==='CLI session'||titles.get(session.title)>1)){
+      const prefix=session.id.slice(0,8),tag=prefixes.get(prefix)>1?session.id:prefix;
+      option.textContent=session.title==='CLI session'?option.textContent+' · '+tag:tag+' · '+option.textContent;
     }
     option.value=session.id;option.dataset.sessionId=session.id;option.dataset.sessionTitle=session.title;option.dataset.sessionActive=session.active?'true':'false';option.title=session.active?'A run is active in this conversation':session.title;option.selected=session.id===m.selected;byId('sessions').append(option);}if(priorSession!==m.selected){accessState=undefined;accessPending=false;refreshAccess();}if(accessAvailable&&m.selected)api.postMessage({type:'access-load',session:m.selected});forkPending=false;deletePending=false;refreshRename();refreshForkControls();refreshDeleteControls();}
   else if(m.type==='session-exported'){if(!m.archive||m.archive.format!=='xmind.session'){byId('status').textContent='The backend returned an invalid session archive.';return;}const blob=new Blob([JSON.stringify(m.archive,null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),link=node('a');link.href=url;link.download='xmind-session-'+byId('sessions').value+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),0);byId('status').textContent='Conversation archive downloaded.';}
