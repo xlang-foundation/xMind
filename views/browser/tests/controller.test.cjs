@@ -661,3 +661,24 @@ test('browser request preserves empty-error status and never repeats an unconfir
  const calls=[];let errorMode=true;const client=new BrowserSessionClient('http://localhost:8765',{requestSignal:()=>undefined,fetchImpl:async(url,options)=>{calls.push({url,method:options.method});return new Response('',{status:errorMode?503:200,headers:{'Content-Type':'application/json'}});}});
  await assert.rejects(client.request('/v1/sessions/active'),error=>error.status===503&&!/Unexpected end/.test(error.message));errorMode=false;await assert.rejects(client.request('/v1/runs',{session_id:'session',prompt:'synthetic'}),error=>error.code==='invalid_backend_json'&&/Refresh saved status/.test(error.message));assert.equal(calls.length,2);assert.deepEqual(calls.map(c=>c.method),['GET','POST']);
 });
+
+test('reload keeps observed activity time without retaining payloads or sharing workspace cursors',()=>{
+ const {activityReceipts}=require('../browser.js');
+ const records=new Map(),storage={getItem:key=>records.get(key),setItem:(key,value)=>records.set(key,value)};
+ let time=10000;
+ const open=(workspace='work')=>activityReceipts(storage,workspace,()=>time);
+ const message=(seq,run_id='current')=>({type:'event',event:{seq,run_id,kind:'model.text',data:{text:'SECRET'}}});
+ let tracker=open();
+ tracker.stamp(message(1));time+=200;tracker.stamp(message(4));tracker.flush();
+ time+=20000;tracker=open();
+ assert.equal(tracker.stamp(message(1)).lastObservedMs,10200);
+ assert.equal(tracker.stamp(message(4)).lastObservedMs,10200);
+ assert.equal(open('other').stamp(message(4)).lastObservedMs,time);
+ assert.equal(tracker.stamp(message(5)).lastObservedMs,time);
+ assert.equal(tracker.stamp(message(1,'different')).lastObservedMs,time);
+ for(let i=0;i<30;i++)tracker.stamp(message(6+i,'id'+i));
+ tracker.flush();assert.equal(JSON.parse([...records.values()][0]).length,12);
+ assert.doesNotMatch(JSON.stringify([...records]),/SECRET|model.text/);
+ const denied=()=>{throw Error('disabled');};
+ assert.equal(activityReceipts({getItem:denied,setItem:denied},'work',()=>time).stamp(message(1)).lastObservedMs,time);
+});

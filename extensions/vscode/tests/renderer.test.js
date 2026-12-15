@@ -1323,3 +1323,31 @@ test('unavailable requested source explains the stopped read without exposing fi
   assert.doesNotMatch(card.textContent,/private source/);
  }finally{r.dom.window.close();}
 });
+
+test('inline progress survives polling and restores elapsed time without replaying private text',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  let now=90000,tick;
+  win.Date.now=()=>now;win.setInterval=(fn,ms)=>{assert.ok(ms<=2000);tick=fn;return 1;};win.clearInterval=()=>{tick=undefined;};
+  const run=(id,state)=>r.send({type:'runs',selected:id,runs:[{id,state}]});
+  const event=(seq,kind,data={},run_id='a')=>r.send({type:'event',event:{seq,kind,run_id,data}});
+  const label=()=>doc.getElementById('turn-progress-text').textContent;
+  run('a','running');event(1,'run.running',{started_ms:30000});event(2,'budget.model_call.started');
+  event(3,'model.http_response',{status:200});event(4,'model.http_first_body');
+  run('a','running');r.send({type:'status',text:'running'});
+  assert.equal(label(),'Waiting for first token…');
+  const clock=doc.getElementById('turn-clock');
+  assert.equal(clock.closest('[role=status]'),null);
+  now+=4000;event(4,'model.http_first_body');event(5,'model.reasoning',{text:'SECRET'},'old');tick();
+  assert.equal(clock.textContent,'Elapsed 64s · Last update 4s ago');
+  event(5,'model.reasoning',{text:'SECRET'});assert.equal(label(),'Thinking…');
+  event(6,'model.tool_delta',{arguments:'SECRET'});assert.equal(label(),'Preparing tools…');
+  event(7,'tool.started',{name:'read_file'});assert.equal(label(),'Running tool…');
+  event(8,'tool.completed');event(9,'budget.model_call.started');
+  event(10,'model.text',{pending:true,text:'SECRET'});assert.equal(label(),'Receiving model output…');
+  assert.doesNotMatch(doc.getElementById('turn-progress').textContent,/SECRET/);
+  run('b','running');assert.equal(label(),'Working…');assert.match(clock.textContent,/Observed 0s/);
+  event(11,'run.running',{started_ms:now+200},'b');tick();assert.match(clock.textContent,/Observed 0s/);
+  run('b','completed');assert.equal(clock.hidden,true);assert.equal(tick,undefined);
+ }finally{win.close();}
+});

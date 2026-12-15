@@ -243,8 +243,28 @@ body select option:disabled{color:#9ea9ba}
 .activity-item[data-state=completed] .activity-dot{color:#789c8c}
 .activity-item[data-state=failed] .activity-dot{color:#c68d93}
 .activity-item[data-phase=waiting] .activity-dot,.activity-item[data-phase=paused] .activity-dot{color:#c1aa80}
-.activity-item[data-phase=working] .activity-dot::after{content:'';position:absolute;left:2px;right:2px;top:3px;height:5px;background:linear-gradient(transparent,#a2c3ed66);border-bottom:1px solid #9fbfe5;animation:activity-file-glint 1.8s ease-in-out infinite}
-@keyframes activity-file-glint{0%,100%{transform:translateY(0);opacity:.35}50%{transform:translateY(9px);opacity:1}}
 @media(prefers-reduced-motion:reduce){.activity-item .activity-dot::after{display:none!important;animation:none!important}}
 
 .activity-item[data-phase=input] .activity-dot{color:#c1aa80}
+
+.activity-time{margin:-6px 0 12px;font-size:11px;color:#9facbf;font-variant-numeric:tabular-nums}
+.activity-now[data-stalled=true] .activity-dot{animation:none;background:#d2b47c}
+#activity-running{max-height:42vh;overflow:auto}
+#activity-running .activity-item .activity-dot{width:23px;height:23px;color:#94c8ef}
+#activity-running .activity-item[data-kind=write] .activity-dot{color:#dbb586}
+#activity-running .activity-item[data-kind=delete] .activity-dot{color:#f4a6a6}
+.activity-item .activity-dot svg{display:block;width:100%;height:100%}
+.activity-item[data-stalled=true] .activity-tool-label small:last-child{color:#e0ba86}
+@media(prefers-reduced-motion:no-preference){
+  #activity-running [data-phase=working]:not([data-stalled=true]) .activity-dot path:last-child{animation:var(--action-motion,activity-breathe) 1.65s ease-in-out infinite}
+  [data-kind=read]{--action-motion:activity-scan}
+  [data-kind=write]{--action-motion:activity-pencil}
+  [data-kind=command]{--action-motion:activity-caret}
+  [data-kind=browser],[data-kind=peer]{--action-motion:activity-pointer}
+  [data-kind=download]{--action-motion:activity-drop}
+}
+@keyframes activity-scan{0%,100%{transform:translateY(-2px)}50%{transform:translateY(3px)}}
+@keyframes activity-pencil{0%,100%{transform:translate(-3px,3px)}60%{transform:translate(1px,1px)}}
+@keyframes activity-pointer{0%,100%{transform:translate(2px,1px)}50%{transform:translate(-1px,-1px)}}
+@keyframes activity-caret{0%,100%{opacity:1}50%{opacity:.12}}
+@keyframes activity-drop{0%{transform:translateY(-3px);opacity:.2}65%,100%{transform:translateY(2px);opacity:1}}

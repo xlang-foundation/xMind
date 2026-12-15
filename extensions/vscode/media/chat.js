@@ -3,13 +3,78 @@ const api=globalThis.xMindView||acquireVsCodeApi(),byId=id=>document.getElementB
 const patchReview=globalThis.XMindPatchReview.patchReview;
 const canRestoreFileOperation=globalThis.XMindPatchReview.canRestoreFileOperation;
 let execution=false,activeRun=false,sessionBusy=false,live,streamText='',streamUsage=null,promptFiles=[],historySignature;
-function showRunStatus(text){byId('status').textContent=text;activeRun=['queued','running','paused'].includes(text);progress(text==='paused'?'Waiting for input…':text==='queued'?'Starting…':'Working…');syncOperationActivity();skillControls();agentControls();refreshSendControl();byId('cancel').hidden=!activeRun;}
+let cancellingRun;
+function stopPending(id){
+  cancellingRun=id;
+  const button=byId('cancel');
+  button.disabled=!!id;button.textContent=id?'Cancelling…':'Stop';
+  byId('operation-activity').inert=!!id;
+  if(id){byId('status').textContent='Cancelling…';progress('Cancelling…');}
+}
+// Keep the ticking clock outside the live region. Polling status is not
+// evidence of new model output and must not reset the current stage.
+const turnClock=document.createElement('div');
+turnClock.id='turn-clock';turnClock.hidden=true;
+byId('turn-progress').after(turnClock);
+let turnTimer,turnOwner,turnStart,turnUpdate,turnSequence=0,turnStage='',hasStart=false;
+function tickTurn(){
+  const now=Date.now(),seconds=stamp=>Math.max(0,Math.floor((now-stamp)/1000))+'s';
+  const quiet=now-turnUpdate;
+  turnClock.textContent=(hasStart?'Elapsed ':'Observed ')+seconds(turnStart)+' · '+
+    (quiet>=15000&&!operationProgress&&!cancellingRun?'No update for '+seconds(turnUpdate):'Last update '+seconds(turnUpdate)+' ago');
+}
+function resetTurn(){
+  window.clearInterval(turnTimer);turnTimer=undefined;turnOwner=undefined;
+  hasStart=false;turnSequence=0;turnStage='';turnClock.hidden=true;turnClock.textContent='';
+}
+function monitorTurn(){
+  const selected=byId('runs').value;
+  if(!activeRun||selected!==turnOwner)resetTurn();
+  if(!activeRun||turnTimer!==undefined)return;
+  turnOwner=selected;turnStart=turnUpdate=Date.now();
+  turnClock.hidden=false;tickTurn();turnTimer=window.setInterval(tickTurn,1000);
+}
+function observeTurn(event,lastObservedMs){
+  if(!activeRun||(event.run_id&&event.run_id!==turnOwner))return;
+  if(Number.isSafeInteger(event.seq)){
+    if(event.seq<=turnSequence)return;
+    turnSequence=event.seq;
+  }
+  const now=Date.now();
+  turnUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=now?lastObservedMs:now;
+  const data=event.data||{};
+  switch(event.kind){
+    case 'run.running':
+      if(!hasStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=now){
+        hasStart=true;turnStart=data.started_ms;
+      }
+      tickTurn();return;
+    case 'budget.model_call.started':turnStage='Waiting for model…';break;
+    case 'model.http_response':
+      if(!(data.status>=200&&data.status<300))return;
+      // fall through
+    case 'model.http_first_body':turnStage='Waiting for first token…';break;
+    case 'model.reasoning':turnStage='Thinking…';break;
+    case 'model.tool_delta':turnStage='Preparing tools…';break;
+    case 'model.text':case 'model.refusal':turnStage=data.pending?'Receiving model output…':'Writing response…';break;
+    case 'tool.started':turnStage='Running tool…';break;
+    case 'process.output':turnStage='Running command…';break;
+    case 'tool.completed':case 'tool.failed':case 'budget.model_call.finished':turnStage='Working…';break;
+    default:return;
+  }
+  if(!operationProgress&&byId('turn-progress-text').textContent!==turnStage)progress(turnStage);
+}
+function showRunStatus(text){
+  activeRun=['queued','running','paused'].includes(text);
+  monitorTurn();
+  if(cancellingRun&&(!activeRun||cancellingRun!==byId('runs').value))stopPending();
+  byId('status').textContent=cancellingRun?'Cancelling…':text;progress(text==='paused'?'Waiting for input…':text==='queued'?'Starting…':turnStage||'Working…');syncOperationActivity();skillControls();agentControls();refreshSendControl();byId('cancel').hidden=!activeRun;}
 let renameCapability=false,forkCapability=false,deleteCapability=false,deletePending=false,forkPending=false,renameSnapshot;
 const forkButtons=new Set();
 let currentWorkspaceRoot;
 let accessState,accessAvailable=false,accessPending=false,streamHasTools=false;
 function refreshAccess(){const control=byId('access-mode');control.hidden=!accessAvailable;control.disabled=!accessAvailable||accessPending;control.value=accessState?.mode||'default';control.classList.toggle('full-access',accessState?.mode==='full');const note=byId('file-mode');if(accessAvailable){note.hidden=false;note.textContent=accessState?.mode==='full'?' · Full access':' · Default permissions';}}
-function progress(label){const view=byId('turn-progress');view.hidden=!activeRun;if(label)byId('turn-progress-text').textContent=label;}
+function progress(label){const view=byId('turn-progress');view.hidden=!activeRun;if(label)byId('turn-progress-text').textContent=cancellingRun?'Cancelling…':label;}
 byId('access-mode').onchange=()=>{const mode=byId('access-mode').value;accessPending=true;refreshAccess();api.postMessage({type:'access-change',session:byId('sessions').selectedOptions[0]?.dataset.sessionId||'',mode,revision:accessState?.revision||0,workspace:accessState?.workspace_id});};
 const operationSections=new Map();
 const operationRows=new Map();
@@ -27,16 +92,25 @@ const modelRequestTimeoutPhaseMessages=new Map([
 ]);
 let currentOperations=[];
 let pendingOperations=[];
-let operationActivityPhase;
+let operationProgress;
 function syncOperationActivity(){
   const activity=byId('operation-activity');
   const empty=currentOperations.length===0&&processStreams.size===0;
   activity.hidden=empty;
   const review=currentOperations.some(item=>['awaiting_approval','uncertain','failed'].includes(item.state));
-  const phase=empty?'empty':review?'review':activeRun?'running':'settled';
   const summary=byId('operation-activity-summary'),label=(currentOperations.length?'Tools and changes · '+currentOperations.length:'Command output · '+processStreams.size)+(review?' · review needed':'');
   if(summary.textContent!==label)summary.textContent=label;
-  operationActivityPhase=phase;const pending=currentOperations.find(item=>item.state==='awaiting_approval'),running=currentOperations.find(item=>item.state==='executing');if(pending)progress('Waiting for approval…');else if(running)progress(running.tool==='run_process'?'Running command…':'Applying changes…');
+  // Session-wide review cards may include older runs. Only the selected
+  // run and its graph children own the inline progress indicator.
+  const selected=byId('runs').value;
+  const relevant=currentOperations.filter(item=>!item.run_id||item.run_id===selected||item.node_id);
+  const pending=relevant.find(item=>item.state==='awaiting_approval');
+  const running=relevant.find(item=>item.state==='executing');
+  const previous=operationProgress;
+  operationProgress=pending?'Waiting for approval…':running?
+    (running.tool==='run_process'?'Running command…':running.tool==='mcp_tool'?'Running external tool…':'Applying changes…'):undefined;
+  if(activeRun&&operationProgress)progress(operationProgress);
+  else if(activeRun&&previous&&byId('turn-progress-text').textContent===previous)progress('Working…');
 }
 function pendingApprovals(){return pendingOperations.filter(item=>Date.now()<item.expires_unix_ms&&operationRows.get(item.id)?.section.isConnected);}
 function refreshPendingApprovals(){
@@ -871,7 +945,7 @@ window.addEventListener('message',event=>{
   if(globalThis.xMindView&&(event.source!==window||event.origin!==location.origin))return;
   const m=event.data;if(!m||typeof m.type!=='string')return;
   const scroll=byId('scroll'),follow=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80,priorHeight=scroll.scrollHeight,priorTop=scroll.scrollTop;
-  if(m.type==='workspace-clear')historySignature=undefined;
+  if(m.type==='workspace-clear'){resetTurn();activeRun=false;progress();historySignature=undefined;}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
   else if(m.type==='workspace-clear'){modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;showPromptFiles();}}
@@ -915,13 +989,13 @@ window.addEventListener('message',event=>{
     for(const run of m.runs){const option=node('option',run.state+' · '+run.id);option.value=run.id;option.selected=run.id===m.selected;options.append(option);}
     picker.replaceChildren(options);
     const selected=m.runs.find(run=>run.id===m.selected);
-    if(!selected)picker.selectedIndex=-1;
+    if(!selected){picker.selectedIndex=-1;resetTurn();activeRun=false;progress();}
     renderRunContext(selected);
     if(typeof selected?.state==='string')showRunStatus(selected.state);
     if(displayedPlan&&displayedPlan.run.id!==m.selected)clearPlan();planControls();if(displayedGraph&&displayedGraph.run.id!==m.selected)clearGraph();
     refreshSendControl();
   }
-  else if(m.type==='reset-run'){operations([]);clearPlan();clearMcpInputs();resetLive();resetFailure();resetProcessStreams();clearRunActivity();renderRunContext();}
+  else if(m.type==='reset-run'){resetTurn();activeRun=false;progress();operations([]);clearPlan();clearMcpInputs();resetLive();resetFailure();resetProcessStreams();clearRunActivity();renderRunContext();}
   else if(m.type==='history'||m.type==='transcript'){
     const signature=JSON.stringify(m.history),changed=m.type==='history'||signature!==historySignature;
     if(changed){renderTranscript(m.history);historySignature=signature;}
@@ -963,7 +1037,7 @@ window.addEventListener('message',event=>{
   else if(m.type==='mcp-inputs'){renderMcpInputs(m.requests);}
   else if(m.type==='mcp-error'){byId('mcp-status').textContent=m.text;}
   else if(m.type==='capabilities'){execution=m.execution;if(typeof m.sessionAccessModes==='boolean'){accessAvailable=m.sessionAccessModes;refreshAccess();if(accessAvailable&&byId('sessions').selectedOptions[0]?.dataset.sessionId)api.postMessage({type:'access-load',session:byId('sessions').value});}renameCapability=m.renameSessions===true;forkCapability=m.forkSessions===true;deleteCapability=m.sessionDeletion===true;refreshRename();refreshForkControls();refreshDeleteControls();if(m.agentSelection!==true)clearAgentSelection();const mode=byId('file-mode');if(mode){mode.hidden=typeof m.fileEditProposals!=='boolean';mode.textContent=m.fileEditProposals===true?' · File changes require approval':m.fileEditProposals===false?' · Read only: file changes disabled':'';}refreshAccess();refreshSendControl();renderModels(m.models||[],m.model);if(!execution)byId('status').textContent='Backend connected · configure a model to run an agent';}
-  else if(m.type==='user'){activeRun=true;progress('Starting…');historySignature=undefined;const card=entry('user',{content:m.text});if(Array.isArray(m.files)&&m.files.length){const list=node('div',undefined,'message-files');for(const file of m.files)if(typeof file.path==='string')list.append(node('span',file.path,'prompt-file'));card.append(list);}resetLive();resetFailure();resetProcessStreams();byId('prompt').value='';resizePrompt();clearRunActivity();}
+  else if(m.type==='user'){resetTurn();activeRun=true;progress('Starting…');historySignature=undefined;const card=entry('user',{content:m.text});if(Array.isArray(m.files)&&m.files.length){const list=node('div',undefined,'message-files');for(const file of m.files)if(typeof file.path==='string')list.append(node('span',file.path,'prompt-file'));card.append(list);}resetLive();resetFailure();resetProcessStreams();byId('prompt').value='';resizePrompt();clearRunActivity();}
   else if(m.type==='draft'){byId('prompt').value=m.text;resizePrompt();}
   else if(m.type==='append-context'){
     if(!currentWorkspaceRoot||m.root!==currentWorkspaceRoot||typeof m.text!=='string'||!m.text||m.text.length>49152)return;
@@ -971,7 +1045,7 @@ window.addEventListener('message',event=>{
     if(combined.length>262144){byId('status').textContent='Context was not added: the draft is too large. Select a smaller range.';return;}
     prompt.value=combined;resizePrompt();prompt.focus();
   }
-  else if(m.type==='event'){const event=m.event;appendRunActivity(event);if(event.kind==='run.failed')runFailure(event.data,event.run_id);else if(event.kind==='process.output'){progress('Running command…');processOutput(event.data);}else if(event.kind==='model.text'||event.kind==='model.refusal'){progress('Thinking…');stream(event.data.text);}else if(event.kind==='model.usage'){streamUsage=event.data;if(!live)stream('');metrics(live.querySelector('.metrics'),{usage:streamUsage});}else if(event.kind==='model.tool_delta'){streamHasTools=true;progress('Preparing tools…');}else if(event.kind==='model.finish'){streamHasTools=event.data.reason==='tool_calls';}else if(event.kind==='model.done'){if(live){live.hidden=streamHasTools;flushMarkdown(live.querySelector('.message-body'));live.classList.remove('streaming');}}else if(event.kind==='conversation.assistant'||event.kind==='conversation.tool_turn')resetLive();}
+  else if(m.type==='event'){const event=m.event;appendRunActivity(event);observeTurn(event,m.lastObservedMs);if(event.kind==='run.failed')runFailure(event.data,event.run_id);else if(event.kind==='process.output'){processOutput(event.data);}else if((event.kind==='model.text'||event.kind==='model.refusal')&&!event.data.pending){stream(event.data.text);}else if(event.kind==='model.usage'){streamUsage=event.data;if(!live)stream('');metrics(live.querySelector('.metrics'),{usage:streamUsage});}else if(event.kind==='model.tool_delta'){streamHasTools=true;}else if(event.kind==='model.finish'){streamHasTools=event.data.reason==='tool_calls';}else if(event.kind==='model.done'){if(live){live.hidden=streamHasTools;flushMarkdown(live.querySelector('.message-body'));live.classList.remove('streaming');}}else if(event.kind==='conversation.assistant'||event.kind==='conversation.tool_turn')resetLive();}
   else if(m.type==='operations'){
     operations(m.operations);
   }

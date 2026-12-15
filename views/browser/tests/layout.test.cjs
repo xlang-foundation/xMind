@@ -146,7 +146,7 @@ test('compact rows pause native edit aliases for approval and preserve failed ou
   send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});tool(1,'tool.started',{call_id:'edit',name:'edit_file',arguments:{path:'src/app.vue',folder_id:'folder'}});
   const row=doc.querySelector('.activity-item'),op={id:'prepared',run_id:'root',tool:'replace_file',state:'awaiting_approval',arguments_json:JSON.stringify({path:'src/app.vue',folder_id:'folder',before_content:'old',after_content:'new'})};send({type:'operations',operations:[op]});assert.equal(row.dataset.phase,'waiting');assert.equal(row.querySelector('.activity-tool-state').textContent,'Review');assert.match(row.querySelector('summary').getAttribute('aria-label'),/Waiting for approval/);assert.equal(row.open,false);
   send({type:'operations',operations:[{...op,state:'executing'}]});assert.equal(row.dataset.phase,'working');tool(2,'tool.completed',{call_id:'edit',name:'edit_file',data:{operation_id:'prepared'}});assert.equal(row.dataset.phase,'completed');assert.equal(row.querySelector('.activity-tool-state').textContent,'Edited');assert.equal(doc.getElementById('activity-finished').open,false);
-  tool(3,'tool.started',{call_id:'fail',name:'create_file',arguments:{path:'failed.md'}});tool(4,'tool.failed',{call_id:'fail',name:'create_file',data:{error:'Native failure fixture'}});assert.equal(doc.querySelector('#activity-running .activity-tool-state').textContent,'Failed');send({type:'reset-run'});assert.equal(doc.querySelectorAll('.activity-item').length,0);
+  tool(3,'tool.started',{call_id:'fail',name:'create_file',arguments:{path:'failed.md'}});tool(4,'tool.failed',{call_id:'fail',name:'create_file',data:{error:'Native failure fixture'}});assert.equal(doc.querySelector('#activity-finished [data-state=failed] .activity-tool-state').textContent,'Failed');send({type:'reset-run'});assert.equal(doc.querySelectorAll('.activity-item').length,0);
  }finally{win.close();}
 });
 
@@ -159,6 +159,59 @@ test('MCP rows resolve native opaque aliases and animate only while calling',()=
   const op={id:'external',run_id:'root',tool:'mcp_tool',state:'awaiting_approval',arguments_json:JSON.stringify({alias,server_config_id:'search-service',peer_tool:'web_search',arguments_json:'{"query":"example query"}'})};send({type:'operations',operations:[op]});assert.equal(row.querySelector('strong').textContent,'web_search · search-service');assert.equal(row.dataset.phase,'waiting');
   send({type:'operations',operations:[{...op,state:'executing'}]});assert.equal(row.dataset.phase,'working');send({type:'mcp-inputs',requests:[{operation_id:'external'}]});assert.equal(row.dataset.phase,'input');assert.equal(row.querySelector('.activity-tool-state').textContent,'Input');send({type:'mcp-inputs',requests:[]});assert.equal(row.dataset.phase,'working');
   send({type:'event',event:{run_id:'root',seq:2,kind:'tool.completed',data:{call_id:'mcp-call',name:alias,data:{content:[]}}}});send({type:'operations',operations:[{...op,state:'executed'}]});assert.equal(row.dataset.phase,'completed');assert.equal(row.querySelector('.activity-tool-state').textContent,'Called');assert.equal(row.querySelector('strong').textContent,'web_search · search-service');assert.equal(row.open,false);
+ }finally{win.close();}
+});
+
+test('direct agent reports live targets without copying drafts or secrets into Activity',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  let tick,now=500;win.Date.now=()=>now;win.setInterval=fn=>{tick=fn;return 1;};win.clearInterval=()=>{tick=undefined;};
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const emit=(seq,kind,data={})=>send({type:'event',event:{run_id:'root',seq,kind,data}});
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  emit(1,'budget.model_call.started');emit(1,'budget.model_call.started');send({type:'status',text:'running'});
+  assert.equal(doc.getElementById('activity-now').textContent,'Waiting for model…');
+  emit(undefined,'model.text',{pending:true,text:''});
+  assert.equal(doc.getElementById('activity-now').textContent,'Receiving model output…');
+  emit(2,'model.text',{text:'SECRET'});
+  now+=17000;tick();
+  assert.match(doc.querySelector('.activity-time').textContent,/Request 1 · 1 chunk · No update for 17s/);
+  const file={name:'edit_file',operation_id:'a',activity_id:'a',arguments:{path:'src/a.cpp',new_text:'SECRET'}};
+  const cmd={name:'run_command',activity_id:'b',operation_id:'b',arguments:{executable:'ctest',arguments:['SECRET']}};
+  emit(3,'tool.started',file);emit(4,'tool.started',cmd);
+  send({type:'cancelling',run_id:'root'});send({type:'status',text:'running'});
+  assert.equal(doc.getElementById('activity-now').textContent,'Cancelling…');
+  send({type:'cancel-error',run_id:'root'});
+  assert.notEqual(doc.getElementById('activity-now').textContent,'Cancelling…');
+  const current=doc.getElementById('activity-running'),history=doc.getElementById('activity-finished');
+  assert.equal(current.children.length,2);assert.match(current.textContent,/src\/a.cpp/);
+  assert.match(current.textContent,/Preparing/);assert.doesNotMatch(current.textContent,/Writing/);
+  emit(5,'operation.executing',{operation_id:'a'});assert.match(current.textContent,/Writing/);
+  emit(6,'tool.completed',{...cmd,data:{exit_code:1,elapsed_ms:109,stderr:'SECRET'}});
+  emit(7,'tool.completed',{...file,data:{elapsed_ms:24}});
+  emit(3,'tool.started',file);emit(8,'tool.started',file);emit(9,'run.completed');
+  assert.equal(current.children.length,0);assert.equal(history.querySelectorAll('.activity-item').length,2);
+  assert.match(history.textContent,/Failed/);assert.match(history.textContent,/24 ms/);
+  assert.doesNotMatch(doc.querySelector('.live-activity').textContent,/SECRET/);assert.equal(tick,undefined);
+ }finally{win.close();}
+});
+
+test('activity links a cancelled service receipt to its own row and preserves other failures',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  for(const id of ['first','second'])for(const kind of ['tool.started','tool.failed']){
+   send({type:'event',event:{run_id:'root',kind,data:{activity_id:id,operation_id:id,name:'dev_server',arguments:{action:'start',port:5174}}}});
+  }
+  send({type:'operations',operations:[{id:'second',state:'succeeded',run_id:'root',tool:'run_process',
+    result_json:JSON.stringify({operation_id:'second',termination:'cancelled',process_tree_retired:true})}]});
+  send({type:'status',text:'cancelled'});
+  const rows=doc.querySelectorAll('#activity-finished .activity-item');
+  assert.match(rows[0].textContent,/Failed/);assert.match(rows[1].textContent,/Cancelled/);
+  assert.doesNotMatch(rows[1].textContent,/Failed/);
  }finally{win.close();}
 });
 
@@ -179,5 +232,29 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   emit(7,'agent.browser_evidence_required');assert.match(note.textContent,/browser check/);
   assert.doesNotMatch(note.textContent,/PRIVATE/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
+ }finally{win.close();}
+});
+
+test('Activity separates connection from first token and restores the backend start time',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  let tick,now=71000;win.Date.now=()=>now;win.setInterval=fn=>{tick=fn;return 1;};win.clearInterval=()=>{tick=undefined;};
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const emit=(seq,kind,data={})=>send({type:'event',event:{run_id:'current',seq,kind,data}});
+  const phase=()=>doc.getElementById('activity-now').textContent;
+  const clock=()=>doc.querySelector('.activity-time').textContent;
+  send({type:'runs',selected:'current',runs:[{id:'current',state:'running'}]});
+  emit(1,'run.running',{started_ms:11000});emit(2,'budget.model_call.started');
+  emit(3,'model.http_response',{status:200,request_id:'SECRET'});emit(4,'model.http_first_body');
+  now+=3000;emit(4,'model.http_first_body');tick();
+  assert.equal(phase(),'Waiting for first token…');
+  assert.equal(clock(),'Elapsed 63s · Request 1 · Last update 3s ago');
+  emit(5,'model.reasoning',{text:'SECRET'});assert.equal(phase(),'Thinking…');
+  emit(6,'model.text',{pending:true});assert.equal(phase(),'Receiving model output…');
+  now+=18000;tick();assert.match(clock(),/No update for 18s/);
+  emit(7,'model.usage');tick();assert.match(clock(),/Last update 0s ago/);
+  assert.doesNotMatch(doc.querySelector('.live-activity').textContent,/SECRET/);
+  emit(8,'run.completed');assert.equal(tick,undefined);
  }finally{win.close();}
 });

@@ -515,7 +515,38 @@ class BrowserController {
     }
   }
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={BrowserController,BrowserSessionClient};
+// Only store local receipt times. A replay after reload is not new progress.
+// The native sequence is shared by all runs in this workspace.
+function activityReceipts(storage,workspace,now=Date.now){
+  const key='xmind.activity.clock:'+workspace,seen=new Map();
+  let dirty=false,written;
+  try{
+    const rows=JSON.parse(storage.getItem(key));
+    if(Array.isArray(rows))for(const row of rows.slice(-12)){
+      if(Array.isArray(row)&&row.length===3&&typeof row[0]==='string'&&row[0].length<=128&&
+         Number.isSafeInteger(row[1])&&row[1]>0&&Number.isSafeInteger(row[2])&&row[2]>0&&row[2]<=now())
+        seen.set(row[0],row);
+    }
+  }catch{/* Storage may be unavailable. */}
+  function flush(){
+    if(!dirty)return;
+    try{storage.setItem(key,JSON.stringify([...seen.values()]));}catch{}
+    dirty=false;written=now();
+  }
+  function stamp(message){
+    if(!['event','owned-event','graph-event'].includes(message.type))return message;
+    const {run_id:id,seq}=message.event||{};
+    if(typeof id!=='string'||!id||id.length>128||!Number.isSafeInteger(seq)||seq<=0)return message;
+    const time=now(),previous=seen.get(id);
+    if(previous&&seq<=previous[1]&&previous[2]<=time)return {...message,lastObservedMs:previous[2]};
+    seen.delete(id);seen.set(id,[id,seq,time]);dirty=true;
+    if(seen.size>12)seen.delete(seen.keys().next().value);
+    if(written===undefined||time-written>=1000)flush();
+    return {...message,lastObservedMs:time};
+  }
+  return {stamp,flush};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={BrowserController,BrowserSessionClient,activityReceipts};
 else {
   let controller,connectionAttempt,connectionGeneration=0,workspaceBusy=false,selectedWorkspaceId,browserTerminal,terminalGeneration=0,terminalToggle;const element=id=>document.getElementById(id),dialog=element('connection');
   const post=data=>{if(data?.type==='sessions'){const source=element('sessions');source.dataset.archivedSessionIds=JSON.stringify(data.sessions.filter(item=>item.archived===true).map(item=>item.id));source.dataset.archiveAvailable=String(data.archive_capability===true);}if(data?.type==='sessions'&&terminalToggle)terminalToggle.disabled=typeof data.selected!=='string';window.dispatchEvent(new MessageEvent('message',{data,origin:location.origin,source:window}));};
@@ -639,9 +670,13 @@ else {
       sessions.value=id;sessions.dispatchEvent(new Event('change',{bubbles:true}));
     }catch(error){post({type:'error',text:'Could not open conversation · '+error.message});}
   }
+  let receiptClock;
+  window.addEventListener('pagehide',()=>receiptClock?.flush());
   function makeController(client,generation,pending,workspaceId){
+    receiptClock?.flush();
+    const receipts=receiptClock=activityReceipts(sessionStorage,workspaceId);
     let published=false;
-    const scopedPost=data=>{if(generation!==connectionGeneration||published&&(client!==activeWorkspaceClient||workspaceBusy&&picker.value!==workspaceId))return;if(data.type==='sessions'){workspaceSessionVersions.set(workspaceId,(workspaceSessionVersions.get(workspaceId)||0)+1);data={...data,workspace_id:workspaceId};}if(published)post(data);else pending.push(data);};
+    const scopedPost=data=>{if(generation!==connectionGeneration||published&&(client!==activeWorkspaceClient||workspaceBusy&&picker.value!==workspaceId))return;if(data.type==='sessions'){workspaceSessionVersions.set(workspaceId,(workspaceSessionVersions.get(workspaceId)||0)+1);data={...data,workspace_id:workspaceId};}data=receipts.stamp(data);if(published)post(data);else pending.push(data);};
     const next=new BrowserController(client,scopedPost,{workspaceChanged:operations=>{if(published&&generation===connectionGeneration&&client===activeWorkspaceClient&&operations.some(item=>item.workspace_id===activeWorkspaceId))scheduleWorkspaceRefresh(client,generation);},save:value=>{if(generation===connectionGeneration)sessionStorage.setItem('xmind.view.selection:'+workspaceId,JSON.stringify(value));},copy:text=>navigator.clipboard.writeText(text),link:url=>window.open(url,'_blank','noopener,noreferrer'),confirm:message=>window.confirm(message),clearReview:()=>{element('browser-review').hidden=true;element('review-title').textContent='Change comparison';element('review-before-label').textContent='Before';element('review-after-label').textContent='After';element('review-before').textContent='';element('review-after').textContent='';},review:plan=>{element('browser-review').hidden=false;element('review-title').textContent='Proposed '+(plan.action||'file change')+': '+plan.path+(plan.destination_path?' → '+plan.destination_path:'');element('review-before-label').textContent=plan.before_exists===false?'Before · absent':'Before';element('review-after-label').textContent=plan.after_exists===false?'After · absent':'After';element('review-before').textContent=plan.before_content;element('review-after').textContent=plan.after_content;}});return {next,publish(){published=true;pending.forEach(post);}};
   }
   function savedWorkspacePreference(){try{const id=localStorage.getItem('xmind.view.workspace');return typeof id==='string'&&/^(?:windows|posix)-local-file-v1:[A-Za-z0-9:._-]{1,200}$/.test(id)?id:undefined;}catch{return undefined;}}

@@ -132,3 +132,5 @@ html,body{overflow-x:hidden}
 .response-metrics .metric-label{display:none}
 .response-metrics{opacity:.62}
 .response-metrics:hover,.message:focus-within .response-metrics{opacity:.85}
+
+#turn-clock{font-size:11px;line-height:1.5;color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums;padding-bottom:6px}

@@ -1,4 +1,9 @@
 #include "../apps/requested_source.hpp"
+#include "../apps/source_observation.hpp"
+#include "../src/cantorserve_actions.hpp"
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 
 int main() {
@@ -12,4 +17,30 @@ int main() {
                    "Do not read src/app.js","Read this text: foo.cpp","Read `src/file.js",
                    "Summarize this message:\nRead src/test.c","Read the output of foo.js"})
         assert(!requested_source(text));
+
+    using namespace agentflow;
+    ModelRequest history;
+    history.tools={{"read_file","read","{}"},{"edit_file","edit","{}"},
+                   {"create_file","create","{}"},{"run_command","run","{}"}};
+    history.messages={{MessageRole::system,"Agent"},{MessageRole::user,"Read missing.ts"},
+                      {MessageRole::user,"Read src/main.ts and explain it."}};
+    const SourceObservation page{{"file1","read_file",R"({"path":"src/main.ts"})"},
+                                 R"({"content":"new project from scratch","has_more":false})"};
+    auto first=history;
+    page.project(first);
+    assert(first.messages.size()==5&&first.messages[2].content.find("Current request")!=std::string::npos);
+    assert(first.messages[3].tool_calls.at(0).id=="file1"&&first.messages[4].tool_call_id=="file1");
+    assert(first.messages[4].role==MessageRole::tool&&first.messages[4].content==page.result);
+    const auto wire=cantorserve::text_actions(first);
+    assert(wire.messages.back().content.find("Current user task:")!=std::string::npos);
+    assert(wire.messages.back().content.find("missing.ts")==std::string::npos);
+    assert(wire.messages.back().content.find("Read src/main.ts and explain it.")!=std::string::npos);
+    assert(wire.messages.back().content.find("Builder receipt")==std::string::npos);
+    auto follow=history;
+    follow.messages.push_back({MessageRole::assistant,"",{{"file2","read_file","{}"}}});
+    follow.messages.push_back({MessageRole::tool,"second",{},"file2"});
+    page.project(follow);
+    assert(follow.messages.size()==7&&follow.messages[4].content==page.result);
+    assert(follow.messages[5].tool_calls.at(0).id=="file2"&&follow.messages[6].content=="second");
+    assert(history.messages.size()==3&&history.messages.back().content=="Read src/main.ts and explain it.");
 }

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Live progress and source context on macOS — 2026-12-15
+
+[External Edge checks](evidence/20261215-progress-time.md) cover timers across reload, cancellation during a model wait, and a successful source question after a failed file read.
+
 ## Live CLI recovery and explicit source reads on macOS — 2026-12-15
 
 [Two-process CantorServe replay](evidence/20261215-live-reconnect.md) covers an incorrect answer, a bounded source read, agreement between Edge and the recovered CLI turn, a busy workspace retry and a missing file that stopped before inference.

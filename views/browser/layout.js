@@ -238,69 +238,189 @@
   ]);
   const clearRecovery=()=>{recoveryNote.hidden=true;recoveryNote.textContent='';};
   const activityRows=new Map(),seenEvents=new Set();let activityRun,activityPhase='Ready',activityStage='',activityCounter=0,activityApprovals=0,outputFrame;
+  // Keep ticking metadata outside the live region so screen readers announce phase changes only.
+  const clockLine=make('div',undefined,'activity-time');
+  clockLine.hidden=true;now.after(clockLine);
+  let startedAt,lastUpdate,ticker,requestNumber=0,fragments=0,backendStart;
+  const seconds=ms=>Math.max(0,Math.floor(ms/1000))+'s';
+  function tickActivity(){
+    const time=Date.now(),quiet=time-lastUpdate;
+    const stalled=quiet>=15000 && now.dataset.state==='running';
+    now.dataset.stalled=String(stalled);
+    const parts=[backendStart?'Elapsed '+seconds(time-backendStart):'Observed '+seconds(time-startedAt)];
+    if(requestNumber)parts.push('Request '+requestNumber);
+    if(fragments)parts.push(fragments+(fragments===1?' chunk':' chunks'));
+    parts.push(stalled?'No update for '+seconds(quiet):'Last update '+seconds(quiet)+' ago');
+    clockLine.textContent=parts.join(' · ');
+    for(const row of activityRows.values())if(row.state==='running'){
+      const silent=time-row.updated;
+      row.card.dataset.stalled=String(silent>=15000);
+      row.duration.textContent=seconds(time-row.started)+(silent>=15000 && row.card.dataset.phase==='working'?' · No update for '+seconds(silent):'');
+    }
+  }
+  function monitorActivity(busy){
+    if(busy){
+      if(ticker===undefined){
+        startedAt=lastUpdate=Date.now();
+        ticker=window.setInterval(tickActivity,1000);
+      }
+      clockLine.hidden=false;tickActivity();
+    }else{
+      window.clearInterval(ticker);ticker=backendStart=undefined;clockLine.hidden=true;
+      clockLine.textContent='';now.dataset.stalled='false';
+    }
+  }
   const operationStates=new Map();let pendingMcpOperations=new Set();
   const syncOperationRows=()=>{for(const row of activityRows.values()){
-    const matches=[...operationStates.values()].filter(item=>item.run===row.scope&&(row.isMcp?item.tool==='mcp_tool'&&item.alias===row.name:item.tool===(row.name==='edit_file'?'replace_file':row.name)&&item.path===row.args.path&&(!row.args.folder_id||item.folder===row.args.folder_id)&&(!item.profile||!row.args.profile||item.profile===row.args.profile))),prepared=matches.filter(item=>['awaiting_approval','executing','prepared'].includes(item.state)).at(-1),binding=matches.at(-1);
+    const matches=[...operationStates.values()].filter(item=>item.run===row.scope&&(row.boundId?item.id===row.boundId:row.isMcp?item.tool==='mcp_tool'&&item.alias===row.name:item.tool===(row.name==='edit_file'?'replace_file':row.name)&&item.path===row.args.path&&(!row.args.folder_id||item.folder===row.args.folder_id)&&(!item.profile||!row.args.profile||item.profile===row.args.profile))),prepared=matches.filter(item=>['awaiting_approval','executing','prepared'].includes(item.state)).at(-1),binding=matches.at(-1);
     if(row.isMcp){row.card.querySelector('strong').textContent=binding?.peerTool?(binding.peerTool+(binding.server?' · '+binding.server:'')):'MCP tool';}
-    const phase=row.state==='running'?(prepared?.state==='awaiting_approval'?'waiting':prepared&&pendingMcpOperations.has(prepared.id)?'input':activityPhase==='paused'?'paused':'working'):row.state;
+    const stopped=row.evidence?.state==='cancelled'||(row.boundId&&binding?.cancelled&&row.state!=='running');
+    const phase=stopped?'cancelled':row.state==='running'?(prepared?.state==='awaiting_approval'||(!prepared&&row.awaiting)?'waiting':prepared&&pendingMcpOperations.has(prepared.id)?'input':activityPhase==='paused'?'paused':'working'):row.state;
+    if(row.card.dataset.phase!==phase)row.updated=Date.now();
     row.card.dataset.phase=phase;
-    const verbs={read_file:['Reading','Read'],list_files:['Listing','Listed'],search_files:['Searching','Searched'],create_file:['Creating','Created'],replace_file:['Updating','Updated'],patch_file:['Editing','Edited'],edit_file:['Editing','Edited'],run_process:['Running','Ran'],delete_file:['Deleting','Deleted']};
-    const verb=(row.isMcp?['Calling','Called']:verbs[row.name]||[row.label,row.label])[row.state==='running'?0:1];row.stateLabel.textContent=phase==='waiting'?'Review':phase==='input'?'Input':phase==='paused'?'Paused':row.state==='failed'?'Failed':row.state==='interrupted'?'Interrupted':verb;
+    if(stopped&&row.evidence&&row.evidence.state!=='cancelled'){
+      row.card.dataset.state='interrupted';
+      row.evidence.state='cancelled';row.detail.textContent=JSON.stringify(row.evidence,null,2);
+    }
+    const verbs={run_command:['Running','Ran'],run_validation:['Testing','Tested'],dev_server:['Checking','Checked'],browser_use:['Browsing','Browsed'],browser_check:['Checking','Checked'],download:['Downloading','Downloaded'],read_file:['Reading','Read'],list_files:['Listing','Listed'],search_files:['Searching','Searched'],create_file:['Creating','Created'],replace_file:['Updating','Updated'],patch_file:['Editing','Edited'],edit_file:['Editing','Edited'],run_process:['Running','Ran'],delete_file:['Deleting','Deleted']};
+    const verb=(row.isMcp?['Calling','Called']:verbs[row.name]||[row.label,row.label])[row.state==='running'?0:1];row.stateLabel.textContent=phase==='cancelled'?'Cancelled':phase==='waiting'?'Review':phase==='input'?'Input':phase==='paused'?'Paused':row.state==='failed'?'Failed':row.state==='interrupted'?'Interrupted':verb;
+    if(row.state==='running'&&phase==='working'&&row.boundId){
+      if(row.kind==='write')row.stateLabel.textContent=prepared?.state==='executing'||row.executing?'Writing':'Preparing';
+      if(row.kind==='command')row.stateLabel.textContent=prepared?.state==='executing'||row.executing?'Running':'Preparing';
+    }
     row.summary.title=(row.isMcp?row.card.querySelector('strong').textContent:row.label)+(row.resource?' · '+row.resource:'')+' · '+(phase==='waiting'?'Waiting for approval':phase==='input'?'Waiting for input':phase);
     row.summary.setAttribute('aria-label',row.summary.title);row.card.classList.toggle('needs-review',phase==='waiting');
   }};
+  let stoppingRun;
   const activePhase=()=>['queued','running','paused'].includes(activityPhase);
   const syncActivity=()=>{
     const executing=[...activityRows.values()].find(row=>row.state==='running'),activeCount=[...activityRows.values()].filter(row=>row.state==='running').length,busy=activePhase()||!!executing;
-    const label=activityApprovals?'Waiting for approval · '+activityApprovals:pendingMcpOperations.size?'Waiting for input · '+pendingMcpOperations.size:activityPhase==='paused'?'Paused':executing?'Working'+(activeCount>1?' · '+activeCount:'…'):activityStage||(activityPhase==='running'?'Working…':activityPhase==='queued'?'Starting…':activityPhase==='paused'?'Paused':activityPhase==='completed'?'Completed':activityPhase==='failed'?'Run failed':activityPhase==='cancelled'?'Cancelled':'Ready');
+    if(!activePhase()||activityRun!==stoppingRun)stoppingRun=undefined;
+    const label=stoppingRun?'Cancelling…':activityApprovals?'Waiting for approval · '+activityApprovals:pendingMcpOperations.size?'Waiting for input · '+pendingMcpOperations.size:activityPhase==='paused'?'Paused':executing?'Working'+(activeCount>1?' · '+activeCount:'…'):activityStage||(activityPhase==='running'?'Working…':activityPhase==='queued'?'Starting…':activityPhase==='paused'?'Paused':activityPhase==='completed'?'Completed':activityPhase==='failed'?'Run failed':activityPhase==='cancelled'?'Cancelled':'Ready');
     if(nowText.textContent!==label)nowText.textContent=label;now.dataset.state=activityApprovals||pendingMcpOperations.size||activityPhase==='paused'?'waiting':busy?'running':activityPhase==='failed'?'failed':'idle';
-    byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=activityRows.size>0;finished.hidden=finishedList.children.length===0;finishedLabel.textContent='Finished · '+finishedList.children.length;
-    syncOperationRows();
+    byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||activityRows.size>0;finished.hidden=finishedList.children.length===0;finishedLabel.textContent='Finished · '+finishedList.children.length;
+    syncOperationRows();monitorActivity(busy);
   };
-  const clearActivity=()=>{clearRecovery();activityRows.clear();seenEvents.clear();operationStates.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
+  const clearActivity=()=>{clearRecovery();monitorActivity(false);requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
   const toolLabel=name=>({'read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
-  const resourceLabel=args=>{const command=typeof args.profile==='string'?[args.profile,...(Array.isArray(args.arguments)?args.arguments.slice(0,8).filter(value=>typeof value==='string').map(value=>value.slice(0,500)):[])].join(' · '):undefined,value=args.path||args.file_path||args.resource||args.uri||args.url||args.query||args.command||args.executable||command||args.working_directory||args.workdir;return typeof value==='string'?value.slice(0,300):'';};
+  const cleanTarget=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').split(/[?#]/)[0].slice(0,4096):'';
+  const resourceLabel=args=>{
+    if(args.port && Number.isInteger(args.port))return 'localhost:'+args.port;
+    if(args.url||args.uri){try{const u=new URL(args.url||args.uri);return /^https?:$/.test(u.protocol)?u.origin:'';}catch{return '';}}
+    const label=cleanTarget(args.path||args.file_path||args.executable||args.profile||args.profile_id);
+    return label.includes('://')?'':label;
+  };
+  const visualFor=name=>({
+    read_file:'read',list_files:'read',search_files:'read',edit_file:'write',replace_file:'write',
+    patch_file:'write',create_file:'write',delete_file:'delete',run_process:'command',run_command:'command',
+    run_validation:'command',browser_use:'browser',browser_check:'browser',dev_server:'browser',download:'download'
+  })[name]||'peer';
+  const icons={
+    read:['M4 2h10l4 4v14H4Z M14 2v5h4','M7 10h8m-8 4h6'],
+    write:['M4 3h9M4 3v17h15v-7M7 17h5','M9 13l1-4 8-8 3 3-8 8Z'],
+    command:['M2 4h20v16H2Z M6 9l3 3-3 3','M12 15h5'],
+    browser:['M2 4h20v16H2Z M2 8h20','M10 10v7l2-2 3 3 1-1-3-3 3-1Z'],
+    download:['M3 15v5h18v-5','M12 2v12m-5-5 5 5 5-5'],
+    delete:['M5 7h14l-1 14H6Z','M3 4h18M9 2h6'],
+    peer:['M2 6h5v12H2ZM17 6h5v12h-5Z','M9 12h6m-3-3 3 3-3 3']
+  };
+  function makeActivityRow(scope,data){
+    const args=parseArguments(data.arguments||data.arguments_json)||{},resource=resourceLabel(args);
+    const isMcp=/^mcp_[0-9a-f]{48}$/.test(data.name),kind=visualFor(data.name);
+    const card=make('details',undefined,'activity-item'),summary=make('summary'),dot=make('span',undefined,'activity-dot');
+    const label=make('span',undefined,'activity-tool-label'),stateLabel=make('span',undefined,'activity-tool-state');
+    const detail=make('pre'),output=make('pre',undefined,'activity-output'),duration=make('small');
+    const target=isMcp?'MCP tool':(args.path||args.executable?resource.split(/[\\/]/).pop():resource)||toolLabel(data.name);
+    const action=['start','stop','restart','status','snapshot','click','open','navigate','type','scroll'].includes(args.action)?args.action:'';
+    label.append(make('strong',target));
+    if(resource&&resource!==target&&!isMcp)label.append(make('small',resource));
+    if(action)label.append(make('small',action));
+    label.append(duration);
+    dot.setAttribute('aria-hidden','true');
+    const paths=icons[kind];
+    dot.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[0]+'"/><path d="'+paths[1]+'"/></svg>';
+    card.dataset.kind=kind;output.hidden=true;summary.append(dot,label,stateLabel);card.append(summary,output,detail);
+    return {scope,name:data.name,isMcp,args,card,summary,detail,output,stateLabel,kind,duration,
+      started:Date.now(),updated:Date.now(),boundId:data.operation_id,operationId:data.operation_id,
+      label:toolLabel(data.name),resource,state:'running',tail:''};
+  }
   const renderActivityRow=(row,state,result)=>{
     const prior=row.state;row.state=state;row.card.dataset.state=state;row.stateLabel.textContent=state==='running'?'Running':state==='completed'?'Done':state==='failed'?'Failed':'Interrupted';
     if(state!=='running'&&prior==='running')row.card.open=false;
-    if(state==='failed'||state==='interrupted'){runningList.append(row.card);}else if(state==='completed')finishedList.append(row.card);else runningList.append(row.card);
-    row.detail.textContent=JSON.stringify(result===undefined?{tool:row.name,arguments:row.args}:{tool:row.name,arguments:row.args,result},null,2).slice(0,6000);
+    if(state==='running')runningList.append(row.card);
+    else{
+      row.duration.textContent=Number.isFinite(result?.elapsed_ms)?result.elapsed_ms+' ms':'';
+      finishedList.append(row.card);
+    }
+    const evidence={tool:row.isMcp?'MCP':row.name,target:row.resource,state};
+    if(Number.isInteger(result?.exit_code))evidence.exit_code=result.exit_code;
+    row.evidence=evidence;row.detail.textContent=JSON.stringify(evidence,null,2);
   };
   const trimActivity=()=>{while(activityRows.size>100){const oldest=[...activityRows].find(([,row])=>row.state!=='running');if(!oldest)break;oldest[1].card.remove();activityRows.delete(oldest[0]);}};
   const flushOutput=()=>{outputFrame=undefined;for(const row of activityRows.values())if(row.outputDirty){row.outputDirty=false;const follow=row.output.scrollHeight-row.output.scrollTop-row.output.clientHeight<24;row.output.hidden=false;row.output.textContent=row.tail;if(follow)row.output.scrollTop=row.output.scrollHeight;}};
-  const handleActivityEvent=(event,child)=>{
+  const handleActivityEvent=(event,child,lastObservedMs)=>{
     if(!event||typeof event.kind!=='string')return;
     const kind=event.kind,data=event.data||{},scope=child||event.run_id||activityRun||'root';
+    if(!child && activityRun && event.run_id && event.run_id!==activityRun)return;
+    const receipt=Number.isSafeInteger(event.seq)?scope+':'+event.seq:undefined;if(receipt&&seenEvents.has(receipt))return;if(receipt){seenEvents.add(receipt);if(seenEvents.size>4096)seenEvents.delete(seenEvents.values().next().value);}
+    const received=Date.now();
+    lastUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=received?lastObservedMs:received;
+    if(!child&&kind==='run.running'&&!backendStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=received)
+      backendStart=data.started_ms;
+    if(!child&&(kind==='model.http_first_body'||(kind==='model.http_response'&&data.status>=200&&data.status<300))){
+      activityStage='Waiting for first token…';syncActivity();return;
+    }
+    if(!child&&kind==='budget.model_call.finished'){
+      activityStage='';syncActivity();return;
+    }
+    if(kind.startsWith('operation.')&&data.operation_id){
+      const row=activityRows.get(scope+':'+data.operation_id);
+      if(row&&row.state==='running'){
+        row.executing=kind==='operation.executing';row.awaiting=kind==='operation.awaiting_approval';row.updated=lastUpdate;syncActivity();
+      }
+      return;
+    }
+    if(!child && kind==='budget.model_call.started'){
+      requestNumber++;fragments=0;activityStage='Waiting for model…';syncActivity();return;
+    }
     if(!child&&recoveryReasons.has(kind)&&(!activityRun||!event.run_id||event.run_id===activityRun)){
       recoveryNote.textContent=recoveryReasons.get(kind);recoveryNote.hidden=false;return;
     }
     if(!kind.startsWith('tool.')&&kind!=='process.output'){
-      if(['run.queued','run.running','run.paused','run.completed','run.failed','run.cancelled'].includes(kind)){const phase=kind.slice(4);if(!child){activityPhase=phase;activityStage='';}if(['completed','failed','cancelled'].includes(phase))for(const row of activityRows.values())if(row.scope===scope&&row.state==='running')renderActivityRow(row,'interrupted');syncActivity();}
-      else if(!child&&(kind==='model.text'||kind==='model.reasoning'||kind==='model.tool_delta')){const stage=kind==='model.tool_delta'?'Preparing tools…':kind==='model.text'?'Writing response…':'Thinking…';if(activityStage!==stage){activityStage=stage;syncActivity();}}
+      if(['run.queued','run.running','run.paused','run.completed','run.failed','run.cancelled'].includes(kind)){const phase=kind.slice(4);if(!child){activityPhase=phase;if(!activePhase())activityStage='';}if(['completed','failed','cancelled'].includes(phase))for(const row of activityRows.values())if(row.scope===scope&&row.state==='running')renderActivityRow(row,'interrupted');syncActivity();}
+      else if(!child&&(kind==='model.text'||kind==='model.reasoning'||kind==='model.tool_delta')){if(kind==='model.text'&&!data.pending)fragments++;const stage=kind==='model.text'&&data.pending?'Receiving model output…':kind==='model.tool_delta'?'Preparing tools…':kind==='model.text'?'Writing response…':'Thinking…';if(activityStage!==stage){activityStage=stage;syncActivity();}}
       return;
     }
-    const receipt=Number.isSafeInteger(event.seq)?scope+':'+event.seq:undefined;if(receipt&&seenEvents.has(receipt))return;if(receipt){seenEvents.add(receipt);if(seenEvents.size>4096)seenEvents.delete(seenEvents.values().next().value);}
     if(kind==='process.output'){
-      const stream=[...byId('process-streams').children].find(card=>card.dataset.operationId===data.operation_id),candidates=[...activityRows.values()].filter(row=>row.scope===scope&&row.name==='run_process'&&row.state==='running'&&(!row.operationId||row.operationId===data.operation_id));
+      const stream=[...byId('process-streams').children].find(card=>card.dataset.operationId===data.operation_id),candidates=[...activityRows.values()].filter(row=>row.scope===scope&&['run_process','run_command','run_validation'].includes(row.name)&&row.state==='running'&&(!row.operationId||row.operationId===data.operation_id));
       // Reuse the shared renderer's validated, offset-aware UTF-8 output.
-      if(stream&&candidates.length===1){const row=candidates[0];row.operationId=data.operation_id;row.tail=[...stream.querySelectorAll('.process-output')].map(part=>part.querySelector('summary').textContent+'\n'+part.querySelector('pre').textContent).join('\n').slice(-4000);row.outputDirty=true;if(outputFrame===undefined)outputFrame=window.requestAnimationFrame?window.requestAnimationFrame(flushOutput):setTimeout(flushOutput,16);}
+      if(stream&&candidates.length===1){const row=candidates[0];row.updated=lastUpdate;row.operationId=data.operation_id;row.tail=[...stream.querySelectorAll('.process-output')].map(part=>part.querySelector('summary').textContent+'\n'+part.querySelector('pre').textContent).join('\n').slice(-4000);row.outputDirty=true;if(outputFrame===undefined)outputFrame=window.requestAnimationFrame?window.requestAnimationFrame(flushOutput):setTimeout(flushOutput,16);}
       return;
     }
     if(!['tool.started','tool.completed','tool.failed'].includes(kind))return;
     const identity=data.activity_id||data.call_id||data.plan_node_id;let key=identity?scope+':'+identity:undefined,row=key&&activityRows.get(key);
     if(!row&&kind!=='tool.started'&&!identity){const candidates=[...activityRows].filter(([,item])=>item.scope===scope&&item.name===data.name&&item.state==='running');if(candidates.length===1){key=candidates[0][0];row=candidates[0][1];}}
-    if(!row){key=key||scope+':display-'+(++activityCounter);const args=parseArguments(data.arguments||data.arguments_json),card=make('details',undefined,'activity-item'),summary=make('summary'),dot=make('span',undefined,'activity-dot'),label=make('span',undefined,'activity-tool-label'),name=make('strong',/^mcp_[0-9a-f]{48}$/.test(data.name)?'MCP tool':typeof args.path==='string'?args.path.split(/[\\/]/).pop():data.name==='run_process'?args.profile||'Command':resourceLabel(args)||toolLabel(data.name)),stateLabel=make('span',undefined,'activity-tool-state'),detail=make('pre'),output=make('pre',undefined,'activity-output');dot.setAttribute('aria-hidden','true');dot.innerHTML='<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M5 2h6l4 4v12H5Z M11 2v5h4 M7 10h6m-6 3h5"/></svg>';output.hidden=true;label.append(name);summary.append(dot,label,stateLabel);card.append(summary,output,detail);card.open=false;row={scope,name:data.name,isMcp:/^mcp_[0-9a-f]{48}$/.test(data.name),args,card,summary,detail,output,stateLabel,label:toolLabel(data.name),resource:resourceLabel(args),state:'running',tail:''};activityRows.set(key,row);}
-    renderActivityRow(row,kind==='tool.started'?'running':kind==='tool.failed'?'failed':'completed',kind==='tool.started'?undefined:data.data);trimActivity();activityStage='';syncActivity();
+    if(row && (row.state!=='running'||kind==='tool.started'))return;
+    if(!row){key=key||scope+':display-'+(++activityCounter);row=makeActivityRow(scope,data);activityRows.set(key,row);}
+    renderActivityRow(row,kind==='tool.started'?'running':kind==='tool.failed'||data.data?.error||(Number.isInteger(data.data?.exit_code)&&data.data.exit_code!==0)?'failed':'completed',kind==='tool.started'?undefined:data.data);trimActivity();activityStage='';syncActivity();
   };
   window.addEventListener('message',event=>{
     if(event.source!==window||event.origin!==location.origin)return;const message=event.data;if(!message||typeof message!=='object')return;
-    if(message.type==='history'||message.type==='reset-run'||message.type==='user'){clearActivity();if(message.type==='user'){activityRun=undefined;activityPhase='queued';syncActivity();}}
+    if(message.type==='cancelling'&&message.run_id===activityRun){stoppingRun=activityRun;syncActivity();}
+    else if(message.type==='cancel-error'&&message.run_id===stoppingRun){stoppingRun=undefined;syncActivity();}
+    else if(message.type==='history'||message.type==='reset-run'||message.type==='user'){clearActivity();if(message.type==='user'){activityRun=undefined;activityPhase='queued';syncActivity();}}
     else if(message.type==='runs'){if(activityRun!==message.selected){clearActivity();activityRun=message.selected;}activityPhase=message.runs?.find(run=>run.id===message.selected)?.state||'Ready';syncActivity();}
-    else if(message.type==='status'&&['Ready','queued','running','paused','completed','failed','cancelled'].includes(message.text)){activityPhase=message.text;activityStage='';syncActivity();}
-    else if(message.type==='operations'){const items=message.operations||[],ids=new Set(items.map(item=>item.id));for(const id of operationStates.keys())if(!ids.has(id))operationStates.delete(id);for(const item of items){const old=operationStates.get(item.id);if(old){old.state=item.state;continue;}const args=parseArguments(item.arguments_json);operationStates.set(item.id,{id:item.id,alias:args.alias,peerTool:args.peer_tool||args.peer_name,server:args.server_config_id,run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}activityApprovals=items.filter(item=>item.state==='awaiting_approval').length;syncActivity();}
+    else if(message.type==='status'&&['Ready','queued','running','paused','completed','failed','cancelled'].includes(message.text)){activityPhase=message.text;if(!activePhase())activityStage='';syncActivity();}
+    else if(message.type==='operations'){const items=message.operations||[],ids=new Set(items.map(item=>item.id));for(const id of operationStates.keys())if(!ids.has(id))operationStates.delete(id);for(const item of items){
+      const old=operationStates.get(item.id);
+      const result=item.tool==='run_process'&&item.result_json?parseArguments(item.result_json):{};
+      const cancelled=item.state==='cancelled'||(item.state==='succeeded'&&result?.operation_id===item.id&&
+        result.termination==='cancelled'&&result.process_tree_retired===true);
+      if(old){old.state=item.state;old.cancelled=cancelled;continue;}
+      const args=parseArguments(item.arguments_json);operationStates.set(item.id,{id:item.id,cancelled,alias:args.alias,peerTool:args.peer_tool||args.peer_name,server:args.server_config_id,run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}activityApprovals=items.filter(item=>item.state==='awaiting_approval').length;syncActivity();}
     else if(message.type==='mcp-inputs'){pendingMcpOperations=new Set((message.requests||[]).map(item=>item.operation_id));syncActivity();}
-    else if(['event','owned-event','graph-event'].includes(message.type))handleActivityEvent(message.event,message.type==='event'?undefined:message.child_id||message.event?.run_id||'child');
+    else if(['event','owned-event','graph-event'].includes(message.type))handleActivityEvent(message.event,message.type==='event'?undefined:message.child_id||message.event?.run_id||'child',message.lastObservedMs);
   });
   syncActivity();
   // Native comparison controls stay in Changes; terminal remains independent.
