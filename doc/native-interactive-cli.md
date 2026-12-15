@@ -547,6 +547,14 @@ indicates pending approval or input. Review pending operations through an author
 or the commands below and resume observation with watch. Exit 7 means admission could not be confirmed.
 Check the backend before retrying. The CLI makes one submission attempt.
 
+Exit 8 means all workers were occupied and the backend confirmed that this
+request had no run at the admission check. The backend reserves the request
+ID and input digest. Offer an explicit retry with the identical envelope
+and workspace. Changing the prompt under that ID conflicts. A generic 503,
+a mismatched receipt or a lost connection after submission remains unconfirmed.
+Older clients can report 7 for a capacity rejection. Never infer a capacity
+rejection from a timeout, a missing run or the text of an error.
+
 ### Durable parent application
 
 The [host store example](../Tools/application-store-v1.mjs) uses a dedicated
@@ -603,6 +611,14 @@ input. Review the proposed action separately before resuming. A stored terminal
 event can be read offline. A storage or transport error should leave the task
 available for reconnect. Never call start to repair it.
 
+For a confirmed capacity rejection the host saves
+`{code: 8, busy: true, admitted: false}`. Calling `resume` returns that
+saved result offline. A user retry can call
+`await store.retryBusy(connection, request_id)` in the original caller
+scope. The store consumes the retry permission before launching the CLI.
+Only a new confirmed rejection enables another retry. After an interruption
+use read-only recovery. Keep a single host store for each request.
+
 See the [forced exit and replay check](evidence/20261215-host-store.md).
 
 ### Node application example
@@ -612,8 +628,8 @@ unique request ID. Save the returned session, run and event cursor per turn.
 Use the selected turn's identifiers for review and cancellation. The browser
 shows a short session ID beside the default CLI session title. Use the full
 identifier for commands. The POSIX agent has two workers and permits one
-active root per session. Applications must handle unconfirmed admission when
-both workers are occupied. Reconcile by request ID before taking further action.
+active root per session. Handle a confirmed capacity rejection separately
+from unconfirmed admission. Reconcile ambiguous attempts by request ID.
 
 The [two-window exercise](evidence/20261215-two-application-windows.md)
 covers denial, cancellation and a separate Edge approval. Its

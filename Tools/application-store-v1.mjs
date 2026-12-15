@@ -30,6 +30,9 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
       request_id TEXT PRIMARY KEY NOT NULL REFERENCES host_requests_v1(request_id) ON DELETE CASCADE,
       diagnostics INTEGER NOT NULL CHECK(diagnostics IN (0,1))
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS host_busy_v1 (
+      request_id TEXT PRIMARY KEY NOT NULL REFERENCES host_requests_v1(request_id) ON DELETE CASCADE
+    ) STRICT;
   `);
   const insert = db.prepare('INSERT INTO host_requests_v1 VALUES (?, ?, ?, ?, ?)');
   const remember = db.prepare('INSERT INTO host_observation_v1 VALUES (?, ?)');
@@ -39,6 +42,11 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
   const latest = db.prepare('SELECT seq,event FROM host_events_v1 WHERE request_id=? ORDER BY seq DESC LIMIT 1');
   const append = db.prepare('INSERT INTO host_events_v1 VALUES (?, ?, ?)');
   const previous = db.prepare('SELECT event FROM host_events_v1 WHERE request_id=? AND seq=?');
+  const markBusy = db.prepare(`INSERT OR IGNORE INTO host_busy_v1
+    SELECT ? WHERE NOT EXISTS (SELECT 1 FROM host_events_v1 WHERE request_id=?)`);
+  const busy = db.prepare('SELECT 1 FROM host_busy_v1 WHERE request_id=?');
+  const claim = db.prepare(`DELETE FROM host_busy_v1 WHERE request_id=?
+    AND NOT EXISTS (SELECT 1 FROM host_events_v1 WHERE request_id=?)`);
 
   function reserve(input, {diagnostics = false} = {}) {
     if (typeof diagnostics !== 'boolean') throw Error('Invalid diagnostics mode');
@@ -73,7 +81,10 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
     const input = JSON.parse(row.envelope);
     if (input.request_id !== id) throw Error('Invalid saved identity');
     const last = latest.get(id);
-    if (!last) return {recover: {request_id: id, session_id: input.session_id}};
+    if (!last) {
+      if (busy.get(id)) return {code:8, busy:true, admitted:false};
+      return {recover: {request_id: id, session_id: input.session_id}};
+    }
     const event = JSON.parse(last.event);
     if (!validate(event) || event.request_id !== id || event.seq !== last.seq ||
         (input.session_id !== undefined && event.session_id !== input.session_id))
@@ -122,14 +133,34 @@ export function applicationStore(db, {backend, caller, workspace, validate}) {
       ...source, commit: event => commit(id, event)});
   }
 
+  async function submit(connection, input) {
+    const result = await follow(connection, {input});
+    if (result.busy) {
+      autocommit();
+      markBusy.run(input.request_id, input.request_id);
+    }
+    return result;
+  }
+
   return {
     reserve, state,
     async start(connection, input) {
-      return follow(connection, {input: reserve(input, connection)});
+      return submit(connection, reserve(input, connection));
+    },
+    async retryBusy(connection, id) {
+      // Consume the confirmed rejection before dispatch. If this process dies
+      // or the receipt is lost, only read-only reconciliation is available.
+      autocommit();
+      const row = request.get(id, backend, caller, workspace);
+      if (!row) throw Error('Unknown request in this host scope');
+      const input = JSON.parse(row.envelope);
+      if (input.request_id !== id || claim.run(id,id).changes !== 1)
+        throw Error('No confirmed capacity rejection');
+      return submit(connection, input);
     },
     async resume(connection, id) {
       const saved = state(id);
-      if (saved.terminal) return saved;
+      if (saved.terminal || saved.busy) return saved;
       // No call path from resume to exec, even when admission is unknown.
       return follow(connection, saved);
     }

@@ -428,6 +428,18 @@ if(process.platform!=='win32'){
     expected_workspace_authority_id:authority_id,expected_workspace_revision:1});
    if(scenario==='lost'){res.destroy();return;}
    if(scenario==='conflict')return send({detail:token},409);
+   if(scenario.startsWith('busy')){
+    const rejection={schema_version:1,request_id,workspace_id,workspace_revision:1,admitted:false,reason:'capacity_full'};
+    if(scenario==='busyDuplicate'){
+     res.writeHead(503,{'Content-Type':'application/json'});
+     return res.end(JSON.stringify(rejection).replace('{','{"admitted":true,'));
+    }
+    if(scenario==='busyGeneric')return send({detail:token},503);
+    const changes={busyForeign:{request_id:'other'},busyWorkspace:{workspace_id:'foreign'},
+      busyRevision:{workspace_revision:2},busyExtra:{extra:token},busyAdmitted:{admitted:true},
+      busyType:{admitted:0},busyReason:{reason:'unavailable'}};
+    return send({...rejection,...changes[scenario]},503);
+   }
    return send({schema_version:1,run_id,session_id,request_id:scenario==='mismatch'?'different':request_id,workspace_id,workspace_revision:1},202);
   }
   if(req.url==='/v1/operations/op')return send({run_id:scenario==='recoverApproval'?recoveredRun:run_id,id:'op',state:'awaiting_approval',arguments_json:token});
@@ -489,6 +501,9 @@ if(process.platform!=='win32'){
   await submit('lost',7);
   await submit('mismatch',7);
   await submit('conflict',1);
+  await submit('busy',8);
+  for(const fault of ['Generic','Duplicate','Foreign','Workspace','Revision','Extra','Admitted','Type','Reason'])
+    await submit('busy'+fault,7);
   await submit('foreign_stream',5);
   await submit('approval',4);
   await submit('accepted',0);
@@ -580,6 +595,27 @@ if(process.platform!=='win32'){
     try{
      if(db.isTransaction===false){
       const open=()=>applicationStore(db,{backend:'fixture',caller:'parent',workspace:root,validate:connection.validate});
+      const busyDb=new DatabaseSync(':memory:');
+      try{
+       const host=(caller='parent')=>applicationStore(busyDb,{backend:'fixture',caller,workspace:root,validate:connection.validate});
+       const rejected={code:8,busy:true,admitted:false};
+       writes=0;scenario='busy';
+       assert.deepEqual(await host().start(connection,input),rejected);
+       assert.deepEqual(host().state(request_id),rejected);
+       assert.deepEqual(await host().resume({},request_id),rejected);
+       await assert.rejects(host('other').retryBusy(connection,request_id),/Unknown request/);
+       assert.equal(writes,1);
+       assert.deepEqual(await host().retryBusy(connection,request_id),rejected);
+       scenario='lost';
+       const attempt=host().retryBusy(connection,request_id);
+       await assert.rejects(host().retryBusy(connection,request_id),/No confirmed/);
+       assert.deepEqual(await attempt,{code:7,unconfirmed:true});
+       await assert.rejects(host().retryBusy(connection,request_id),/No confirmed/);
+       scenario='readonly';
+       assert.equal((await host().resume(connection,request_id)).terminal,'run.completed');
+       assert.equal(writes,3);
+       console.log('Confirmed capacity rejection, scoped retry, concurrent claim and lost reply passed');
+      }finally{busyDb.close();}
       scenario='lost';calls=[];writes=0;
       assert.deepEqual(await open().start(connection,input),{code:7,unconfirmed:true});
       assert.equal(writes,1);

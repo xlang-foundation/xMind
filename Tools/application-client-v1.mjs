@@ -95,6 +95,10 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
     if(terminalCodes.has(kind))terminal=kind;
   });
   if(terminal&&terminalCodes.get(terminal)!==code)throw Error('CLI result disagrees with terminal event');
+  if(code===8){
+    if(resume||cursor.seq!==0)throw Error('Unexpected capacity response after admission');
+    return {code,busy:true,admitted:false};
+  }
   // A lookup key is not a receipt. An exec can also lose the receipt (7)
   // or fail to observe the first event after admission (5). Without a
   // committed event the only safe next step is read-only reconciliation.

@@ -699,17 +699,8 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
         return fail(5,"invalid_watch_response");
     }
 }
-// Read one envelope to EOF before opening a managed backend or sending any
-// requests. Keep diagnostics independent of prompt text and parser excerpts.
-nlohmann::json flat_input(std::size_t limit,const std::set<std::string>& allowed){
+nlohmann::json flat_object(const std::string& bytes,const std::set<std::string>& allowed){
     using Json=nlohmann::json;
-    std::string bytes;
-    char next;
-    while(std::cin.get(next)){
-        if(bytes.size()>=limit)throw std::invalid_argument("Input too large");
-        bytes.push_back(next);
-    }
-    if(!std::cin.eof())throw std::invalid_argument("Input read failed");
     std::set<std::string> fields;
     auto value=Json::parse(bytes,[&](int depth,Json::parse_event_t event,Json& field){
         if(depth>1||event==Json::parse_event_t::array_start)throw std::invalid_argument("Unexpected nested input");
@@ -722,6 +713,19 @@ nlohmann::json flat_input(std::size_t limit,const std::set<std::string>& allowed
     });
     if(!value.is_object())throw std::invalid_argument("Expected an object");
     return value;
+}
+
+// Read one envelope to EOF before opening a managed backend or sending any
+// requests. Keep diagnostics independent of prompt text and parser excerpts.
+nlohmann::json flat_input(std::size_t limit,const std::set<std::string>& allowed){
+    std::string bytes;
+    char next;
+    while(std::cin.get(next)){
+        if(bytes.size()>=limit)throw std::invalid_argument("Input too large");
+        bytes.push_back(next);
+    }
+    if(!std::cin.eof())throw std::invalid_argument("Input read failed");
+    return flat_object(bytes,allowed);
 }
 
 bool review_identity(const nlohmann::json& id){
@@ -810,6 +814,16 @@ int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers&
         if(receipt->status==409)return fail(1,"submission_conflict");
         if(receipt->status==400||receipt->status==413||receipt->status==422)return fail(2,"invalid_submission");
         if(receipt->status==404)return fail(1,"session_or_command_unavailable");
+        if(receipt->status==503 && receipt->body.size()<=4096){
+            const auto busy=flat_object(receipt->body,{"schema_version","request_id","workspace_id",
+                "workspace_revision","admitted","reason"});
+            if(busy.at("schema_version").is_number_integer() && busy.at("schema_version")==1 &&
+               busy.at("workspace_revision").is_number_integer() && busy.at("workspace_revision")==revision &&
+               busy.at("workspace_id")==client.workspace_id() && busy.at("request_id")==request_id &&
+               busy.at("admitted").is_boolean() && busy.at("admitted")==false &&
+               busy.at("reason")=="capacity_full")
+                return fail(8,"capacity_full_not_admitted");
+        }
         if(receipt->status!=202)return fail(7,"admission_unconfirmed_retry_same_request");
         const auto accepted=Json::parse(receipt->body);
         const auto id=accepted.at("run_id").get<std::string>();

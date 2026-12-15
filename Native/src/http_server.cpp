@@ -1589,11 +1589,26 @@ struct HttpServer::Impl {
                     receipt={{"request_id",request_id},{"session_id",session},{"digest",digest},{"workspace_id",target->workspace_id}};
                     persistence.compare_information("application-run-v1",id,receipt.dump(),{}).get();
                 }
+                // Keep the request binding for an exact retry, but do not
+                // create an empty conversation while all workers are busy.
+                const auto busy=[&]{
+                    reply(response,{{"schema_version",1},{"request_id",request_id},
+                        {"workspace_id",target->workspace_id},{"workspace_revision",target->revision},
+                        {"admitted",false},{"reason","capacity_full"}},503);
+                };
+                if(executor->admission_full())return busy();
                 if(supplied.empty()){
                     try{(void)persistence.session(session).get();}
                     catch(const NotFound&){(void)persistence.create_session(session,"CLI session").get();}
                 }
-                run=executor->submit_workspace(id,session,prompt,model,*target,profile);
+                try{run=executor->submit_workspace(id,session,prompt,model,*target,profile);}
+                catch(const RunBusy&){
+                    // Another client can take the slot after the preflight.
+                    // Never promise non-admission if a run may exist.
+                    try{(void)persistence.run(id).get();}
+                    catch(const NotFound&){return busy();}
+                    throw;
+                }
                 if(run->id!=id||run->session_id!=session||!run->parent_id.empty()||run->graph_root)
                     throw Conflict("Application run identity changed during admission");
             }

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Application admission under load on Apple Silicon — 2026-12-15
+
+[The full-worker test](evidence/20261215-application-capacity.md) returned CLI exit 8 twice without an extra session. Changed input conflicted. An explicit retry after cancelling a waiting run created one session and one model request. Edge continued the same session. The first comparison failed with incomplete output and a subsequent explicit read succeeded.
+
 ## Concurrent CLI sessions on Apple Silicon — 2026-12-15
 
 [Two application callers](evidence/20261215-two-application-windows.md) reached independent edit reviews in one workspace. Crossed decisions failed. Denial and cancellation preserved the other proposal, which ran once after Edge approval. The CLI recovered all three histories after restart. Admission beyond two active workers remains open.

@@ -102,5 +102,8 @@ public:
     // Unknown execution owners cannot authorize runtime quiescence.
     virtual bool idle()const{return false;}
     virtual bool available() const {return true;}
+    // An early capacity check can avoid creating an empty session. The
+    // executing owner must still reserve its slot atomically at submission.
+    virtual bool admission_full() const {return false;}
 };
 }

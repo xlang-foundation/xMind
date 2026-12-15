@@ -519,6 +519,10 @@ public:
     bool supports_profile_admission() const override { return true; }
     bool supports_file_edit_proposals() const override { return approved_edits_; }
     bool supports_workspace_browsing() const override { return true; }
+    bool admission_full() const override {
+        std::lock_guard guard(admission_);
+        return std::ranges::all_of(workers_,[](const Worker& worker){return worker.active.load();});
+    }
     bool idle() const override {
         std::lock_guard guard(admission_);
         return std::ranges::none_of(workers_,[](const Worker& worker){return worker.active.load();});
