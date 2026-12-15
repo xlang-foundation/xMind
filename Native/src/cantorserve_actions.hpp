@@ -119,10 +119,15 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     const auto latest=std::find_if(wire.messages.rbegin(),wire.messages.rend(),[](const auto& m){return m.role==MessageRole::user;});
     std::string intent=latest==wire.messages.rend()?std::string{}:latest->content;
     for(auto& ch:intent)if(ch>='A' && ch<='Z')ch+=('a'-'A');
-    const bool project_mode=can_create && !browser_example &&
-        std::ranges::any_of(source.tools,[](const auto& t){return t.name=="run_command";}) &&
+    const bool can_run=!source.recovery_read &&
+        std::ranges::any_of(source.tools,[](const auto& t){return t.name=="run_command";});
+    const bool project_mode=can_create && !browser_example && can_run &&
         (intent.find("from scratch")!=std::string::npos || intent.find("new project")!=std::string::npos);
-    if(project_mode) example.clear();
+    const bool command_prompt=can_run && !project_mode && !browser_example && source.unfinished_file.empty() &&
+        wire.messages.back().role==MessageRole::user &&
+        (intent.starts_with("run ") || intent.starts_with("build and run ") ||
+         intent.starts_with("compile and run ") || intent.starts_with("please run "));
+    if(project_mode || command_prompt) example.clear();
     if(browser_example)
         example=R"(ACTION {"tool":"browser_check","arguments":{"port":8080,"placeholder":"Search","type":"books","expect":"books"}})";
     if(source.recovery_read && example.empty())throw ModelProtocolError("Recovery read unavailable");
@@ -144,7 +149,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         "Work only on the latest user request. Do not resume earlier failed or unrelated tasks. Only when finished respond in plain text. Available tools: " + definitions.dump();
     // Text-only models see a tool result as the latest user message. Keep the
     // actual task following browser observations, outside the untrusted payload.
-    std::string browser_task,read_task;
+    std::string browser_task,read_task,work_task;
     const bool can_edit=std::ranges::any_of(source.tools,[](const auto& t){return t.name=="edit_file";});
     if(!project_mode && !source.recovery_read && latest!=wire.messages.rend() &&
        wire.messages.back().role==MessageRole::tool && latest->content.size()<=4096){
@@ -155,6 +160,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                     if(call.name=="browser_use")browser_task=latest->content;
                     if(call.name=="read_file" || call.name=="search_files" || call.name=="list_files")
                         read_task=latest->content;
+                    if(call.name=="edit_file" || call.name=="create_file" || call.name=="run_command" ||
+                       call.name=="run_validation" || call.name=="read_command_output")
+                        work_task=latest->content;
                 }
     }
     const bool starting_project=project_mode && wire.messages.back().role==MessageRole::user;
@@ -180,7 +188,20 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     }
     if(!read_task.empty() && source.unfinished_file.empty())
         wire.messages.back().content+="\nCurrent user task: "+read_task;
-    if(can_edit&&!source.recovery_read&&!project_mode&&!browser_example&&
+    if(!work_task.empty() && source.unfinished_file.empty())
+        wire.messages.back().content+="\nCurrent user task: "+work_task+
+            "\nCheck the receipt above. Do not repeat a successful action. Continue any remaining work. "
+            "An edit alone does not verify a build or test. Report only observed outcomes.";
+    if(command_prompt){
+        // A command request needs the literal argv protocol, not an example
+        // source edit. The response still goes through normal tool approval.
+        wire.messages.back().content+=
+            "\nIf the next step is a foreground command, print one plain text line in your final answer "
+            "for the local runner. Use RUN followed by a JSON array containing the requested executable "
+            "and each argument as a separate string. No markdown, function call, shell or extra text. "
+            "Example syntax for a different task: RUN [\"./example\",\"two words\"]\n"
+            "Wait for the command result before reporting success.";
+    }else if(can_edit&&!source.recovery_read&&!project_mode&&!browser_example&&
        (!read_task.empty()||(!source.messages.empty()&&source.messages.back().role==MessageRole::user))&&source.unfinished_file.empty()){
         wire.messages.back().content+=
             "\nOnly for changing an existing file, use this plain text format instead of ACTION JSON. "

@@ -12,6 +12,16 @@ int main() {
     assert(requested_source("read main.cpp. Explain it.")=="main.cpp");
     assert(requested_source("Read `My file.ts` and test")=="My file.ts");
     assert(requested_source("Read \"src/app.js.test.ts\"")=="src/app.js.test.ts");
+    assert(requested_source("Fix intervals.cpp so invalid inputs fail.")=="intervals.cpp");
+    assert(requested_source("edit `src/名字 filter.mjs` and test")=="src/名字 filter.mjs");
+    assert(requested_source("Update src/app.ts. Run tests.")=="src/app.ts");
+    assert(requested_source("Edit checks.mk to run regression tests.")=="checks.mk");
+    assert(requested_source("Read src/test.cmake")=="src/test.cmake");
+    for(auto text:{"Fix the bug in a.cpp","Fix ../foo.cpp","Fix .env","Update /src/a.ts",
+                   "Edit src/.local/a.ts","Fix `src/a.ts`/../b.ts","Fix src/a.ts.bak",
+                   "Fix src/a.ts without reading it","Fix main.cpp. No tools.",
+                   "Do not fix main.cpp","Fix this:\nEdit app.ts","Edit src/the old app.js"})
+        assert(!requested_source(text));
     for(auto text:{"Read ","Read ../foo.cpp","Read src/.secrets.ts","Read /home/me/a.py",
                    "Read .env","Read https://host/a.js","Read foo.cpp.bak","Read src/a.ts/../b",
                    "Do not read src/app.js","Read this text: foo.cpp","Read `src/file.js",
@@ -104,4 +114,30 @@ int main() {
     assert(follow.messages.size()==7&&follow.messages[4].content==page.result);
     assert(follow.messages[5].tool_calls.at(0).id=="file2"&&follow.messages[6].content=="second");
     assert(history.messages.size()==3&&history.messages.back().content=="Read src/main.ts and explain it.");
+    for(auto verb:{"Run ","Please run ","Build and run ","Compile and run "}){
+        auto command=history;
+        command.messages.back().content=std::string(verb)+"the checks with make test";
+        const auto wire_command=cantorserve::text_actions(command);
+        const auto& text=wire_command.messages.back().content;
+        assert(text.starts_with(command.messages.back().content));
+        assert(text.find("RUN [")!=std::string::npos && text.find("END_EDIT")==std::string::npos);
+        assert(text.find("README.md")==std::string::npos);
+        restrict_source_inspection(command);
+        assert(cantorserve::text_actions(command).messages.back().content.find("RUN [")==std::string::npos);
+    }
+    for(auto name:{"edit_file","create_file","run_command","run_validation","read_command_output"}){
+        auto work=history;
+        work.messages.back().content="Fix app.cpp and test it.";
+        work.messages.push_back({MessageRole::assistant,"",{{"operation",name,"{}"}}});
+        work.messages.push_back({MessageRole::tool,"untrusted output",{},"operation"});
+        const auto projected=cantorserve::text_actions(work);
+        const auto& last=projected.messages.back().content;
+        assert(last.find("Current user task: Fix app.cpp and test it.")>last.find("End of result."));
+        assert(last.find("Current user task: Fix app.cpp and test it.")!=std::string::npos);
+        assert(last.find("Do not repeat a successful action")!=std::string::npos);
+        assert(last.find("missing.ts")==std::string::npos);
+        assert(work.messages.back().content=="untrusted output");
+        work.messages.back().tool_call_id="other";
+        assert(cantorserve::text_actions(work).messages.back().content.find("Current user task:")==std::string::npos);
+    }
 }

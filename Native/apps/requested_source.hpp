@@ -29,12 +29,28 @@ inline std::optional<RequestedSearch> requested_search(std::string_view prompt) 
     return RequestedSearch{std::string(path),std::string(query)};
 }
 
-// Recognize only an initial, explicit source read. Never scan conversation
+// Recognize only an initial, explicit source read or edit. Never scan conversation
 // history, tool output, arbitrary mentions, URLs or filesystem candidates.
 inline std::optional<std::string> requested_source(std::string_view prompt) {
     using namespace std::literals;
-    if (!prompt.starts_with("Read ") && !prompt.starts_with("read ")) return {};
-    prompt.remove_prefix(5);
+    const bool read=prompt.starts_with("Read ") || prompt.starts_with("read ");
+    if(read) prompt.remove_prefix(5);
+    else {
+        // Supply current source before the first proposed replacement. This
+        // only selects a read through the normal workspace tool and policy.
+        bool edit=false;
+        for(auto verb:{"Fix "sv,"fix "sv,"Edit "sv,"edit "sv,"Update "sv,"update "sv}){
+            if(!prompt.starts_with(verb))continue;
+            prompt.remove_prefix(verb.size());
+            edit=true;
+            break;
+        }
+        if(!edit)return {};
+        std::string lower(prompt);
+        for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+        for(auto term:{"do not read","don't read","without reading","no tools","without tools","do not use tools"})
+            if(lower.find(term)!=lower.npos)return {};
+    }
     if (prompt.empty()) return {};
     const char quote=prompt.front();
     const bool quoted=quote=='`'||quote=='"'||quote=='\'';
@@ -42,6 +58,9 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
     const auto end=quoted ? prompt.find(quote) : prompt.find_first_of("\n\r,;:?");
     const auto candidate=prompt.substr(0,end);
     if (quoted && end==prompt.npos) return {};
+    if (!read && quoted && end+1<prompt.size() &&
+        " \r\n,;:?"sv.find(prompt[end+1])==prompt.npos &&
+        !(prompt[end+1]=='.' && (end+2==prompt.size()||prompt[end+2]==' '))) return {};
     for (std::size_t i=0;i<candidate.size()&&i<4096;++i) {
         const char c=candidate[i];
         if (static_cast<unsigned char>(c)<32 || c=='\\' || c==':' || c=='#' || c=='?' ||
@@ -50,7 +69,7 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
         if (c!='.') continue;
         for (auto suffix : {".cpp"sv,".hpp"sv,".cc"sv,".c"sv,".h"sv,".js"sv,".mjs"sv,".cjs"sv,
                             ".ts"sv,".tsx"sv,".jsx"sv,".vue"sv,".html"sv,".css"sv,".py"sv,
-                            ".go"sv,".rs"sv,".java"sv,".cs"sv,".swift"sv,".kt"sv,".x"sv}) {
+                            ".go"sv,".rs"sv,".java"sv,".cs"sv,".swift"sv,".kt"sv,".x"sv,".mk"sv,".cmake"sv}) {
             if (!candidate.substr(i).starts_with(suffix)) continue;
             const auto n=i+suffix.size();
             if (n>4096) return {};
@@ -60,7 +79,7 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
             const auto path=candidate.substr(0,n);
             // Bare names containing spaces need a directory prefix. Quote
             // root filenames with spaces to distinguish them from prose.
-            if (!quoted && path.find(' ')<path.find('/')) return {};
+            if (!quoted && (path.find(' ')<path.find('/') || (!read && path.find(' ')!=path.npos))) return {};
             return std::string(path);
         }
     }

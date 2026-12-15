@@ -1,5 +1,9 @@
 # xMind validation status
 
+## C++ repair and build in Edge on Apple Silicon — 2026-12-15
+
+[The interval CLI repair](evidence/20261215-interval-repair.md) required follow-ups and one rejected test edit. The final natural-language build ran once under Default access and reported exit 0, demo output 8 and 1,005 passing checks. The rebuilt program passed 28 independent input cases. Empty provider replies during multi-step work remain open.
+
 ## Live cancellation across Edge and CLI on Apple Silicon — 2026-12-15
 
 [CLI cancellation of a streaming Edge turn](evidence/20261215-cancellation.md#live-cli-cancellation-during-edge-streaming) settled locally within 224 ms. Updated Edge summaries distinguish cancelled and failed turns. Totals matched the CLI across 127 turns. The extension suite passed 626 tests and the focused browser suites passed 83.
