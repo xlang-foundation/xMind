@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Provider limits and CLI recovery on macOS — 2026-12-15
+
+[Provider retry diagnostics](evidence/20261215-provider-retry.md) covers 429 and 503 responses, absolute retry times and the Mac runtime refresh. [Edge and CLI handoff](evidence/20261215-edge-node-cli.md) verifies real CantorServe usage and approved command execution. [Parent app recovery](evidence/20261215-host-store.md) verifies interrupted checkpoint writes against the completed turn. Cross-platform qualification remains open.
+
 ## Foreground command owner loss on macOS — 2026-12-15
 
 [Native crash and cancellation checks](evidence/20261215-foreground-owner-loss.md) verified process group retirement and preservation of uncertain effects. Background services retain their separate lifecycle.

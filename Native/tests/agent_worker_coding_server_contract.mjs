@@ -562,6 +562,8 @@ const validationRepairCase={wire:[],results:[]};
 let validationProviderRequests=0;
 
 const capabilityCases=new Map([
+ ['Report a temporary provider limit.',{status:429,code:'rate_limit_exceeded',classified:true,retry:true}],
+ ['Report model unavailability.',{status:503,code:'model_unavailable',classified:true,retry:true}],
  ['Reject a required capability before assigning a request ID.',{status:501,code:'unsupported_capability',classified:true}],
  ['Report an unclassified HTTP 501.',{status:501,code:'unrecognized_provider_code',requestId:'1'.repeat(32)}],
  ['Report HTTP 502 with an unrelated capability code.',{status:502,code:'unsupported_capability',requestId:'2'.repeat(32)}]
@@ -1593,6 +1595,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   assert.deepEqual(body.messages.map(message=>message.role),['system','user']);
   assert(body.tools.some(tool=>tool.function.name==='edit_file'));
   const headers={'content-type':'application/json'};
+  if(capability.retry)headers['Retry-After']='Sun, 06 Nov 1994 08:49:37 GMT';
   if(capability.requestId)headers['x-request-id']=capability.requestId;
   response.writeHead(capability.status,headers);
   response.end(JSON.stringify({error:{message:privateMarker,type:capability.code,param:null,code:capability.code}}));
@@ -2197,7 +2200,7 @@ try{
  }
  const client=await startCodingServer('state.sqlite',['--model','coding-server-fixture','--model-endpoint',`http://127.0.0.1:${provider.address().port}`,'--model-tools','supported','--model-stream-usage','supported'],env);
  const health=await client.health();assert.equal(health.agent_planning,true);assert.equal(health.file_edit_proposals,true);assert.equal(health.agent_delegation,true);
- for(const [prompt,{status,code,classified,requestId}] of capabilityCases){
+ for(const [prompt,{status,code,classified,requestId,retry}] of capabilityCases){
   const session=await client.createSession('Provider capability diagnostic');
   const run=await client.run(session.id,prompt,'coding-server-fixture');
   let state;
@@ -2221,8 +2224,8 @@ try{
   assert.equal(terminal[0].data.reason,'provider_failure');
   const diagnostics=events.filter(event=>event.kind==='worker.model.provider_error');
   assert.deepEqual(diagnostics.map(event=>event.data),classified?[{
-   status,code,attempt_id:uncertain[0].data.attempt_id,generation:uncertain[0].data.generation
-  }]:[],'Only the exact capability rejection must produce a structured diagnostic');
+   status,code,attempt_id:uncertain[0].data.attempt_id,generation:uncertain[0].data.generation,...(retry?{retry_at_ms:784111777000}:{})
+  }]:[],'Only recognized provider diagnostics should be recorded');
   if(classified)assert(uncertain[0].seq<diagnostics[0].seq&&diagnostics[0].seq<terminal[0].seq);
   const responses=events.filter(event=>event.kind==='model.http_response');
   assert.deepEqual(responses.map(event=>[event.data.status,event.data.request_id]),requestId?[[status,requestId]]:[]);

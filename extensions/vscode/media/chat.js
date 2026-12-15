@@ -163,6 +163,8 @@ function appendRunActivity(event){
     }else if(event.kind==='worker.model.provider_error'&&workerBinding&&
       ((status===400&&detail.code==='context_length_exceeded')||(status===501&&detail.code==='unsupported_capability'))){
       fact={status,providerErrorCode:detail.code};
+    }else if(event.kind==='worker.model.provider_error'&&workerBinding&&(status===429||status===503)){
+      fact={status,providerErrorCode:detail.code,retryAtMs:detail.retry_at_ms,availability:true};
     }else if(event.kind==='worker.model.request_timeout'&&workerBinding){
       const phaseMessage=(detail.source==='native_operation'||detail.source==='deadline')
         ?modelRequestTimeoutPhaseMessages.get(detail.phase):undefined;
@@ -582,11 +584,27 @@ function runFailure(data,runId){
   const card=byId('run-failure');card.replaceChildren();card.hidden=false;byId('empty').hidden=true;
   byId('failure-notice').hidden=false;
   card.append(node('h4','Selected run failed'));
-  const status=data?.status,observed=modelRequestFacts.get(runId);
+  const observed=modelRequestFacts.get(runId);
+  if(data?.reason==='provider_failure'&&observed?.availability)
+    data={reason:'provider_http_error',status:observed.status,provider_error_code:observed.providerErrorCode,retry_at_ms:observed.retryAtMs};
+  const status=data?.status;
   card.append(node('p',data?.reason==='provider_http_error'&&status===404
     ?'The model provider could not find the selected model or endpoint (HTTP 404). Choose another discovered model or check the provider route.'
+    :data?.reason==='provider_http_error'&&status===503&&data.provider_error_code==='model_unavailable'
+    ?'The selected model is unavailable (HTTP 503). Check provider readiness or select a different model.'
+    :data?.reason==='provider_http_error'&&status===501&&data.provider_error_code==='unsupported_capability'
+    ?'This model lacks a requested capability (HTTP 501). Check support for streaming and tool calls.'
     :data?.reason==='provider_http_error'&&status===429&&data.provider_error_code==='insufficient_quota'
     ?'The model provider refused this request because its quota is exhausted (HTTP 429). Check the provider account quota or budget before starting another run. Recorded tool outcomes are preserved.'
+    :data?.reason==='provider_http_error'&&status===401
+    ?'Provider authentication failed (HTTP 401). Check the selected provider and its key in Settings.'
+    :data?.reason==='provider_http_error'&&status===403
+    ?'The provider denied access (HTTP 403). Check project and model permissions.'
+    :data?.reason==='provider_http_error'&&status===429
+    ?'The model provider returned HTTP 429. '+(data.provider_error_code==='rate_limit_exceeded'
+      ?'A rate limit was reached.':'Check provider limits for this project.')+' Review earlier tool outcomes before retrying.'
+    :data?.reason==='provider_http_error'&&status===503
+    ?'Model service unavailable (HTTP 503). Check provider readiness and earlier tool outcomes before retrying.'
     :data?.reason==='provider_http_error'&&Number.isInteger(status)&&status>=100&&status<=599
     ?'The model provider returned HTTP '+status+'. This run stopped before completing its response.'
     :data?.reason==='provider_transport_error'
@@ -648,6 +666,12 @@ function runFailure(data,runId){
     const detail=node('details');detail.append(node('summary','Recorded model protocol diagnostic'),node('pre',data.protocol_error_code));card.append(detail);
   }
   if(data?.reason==='provider_http_error'){
+    const retry=data.retry_at_ms;
+    if((status===429||status===503)&&data.provider_error_code!=='insufficient_quota'&&
+        Number.isSafeInteger(retry)&&retry>0&&retry<=253402300799999){
+      const earliest=new Date(Math.ceil(retry/1000)*1000);
+      card.append(node('p','Retry after '+earliest.toLocaleString()+' (local time), as requested by the provider. No automatic retry is scheduled.'));
+    }
     const fields=[
       ['Type','provider_error_type',['invalid_request_error','authentication_error','permission_error','rate_limit_error','server_error','insufficient_quota']],
       ['Code','provider_error_code',['unsupported_parameter','unsupported_value','invalid_value','missing_required_parameter','model_not_found','invalid_api_key','insufficient_quota','context_length_exceeded','rate_limit_exceeded','NOT_FOUND','PERMISSION_DENIED','INVALID_ARGUMENT','UNAUTHENTICATED','RESOURCE_EXHAUSTED','FAILED_PRECONDITION','UNAVAILABLE','DEADLINE_EXCEEDED']],

@@ -245,6 +245,22 @@ int main(int argc,char** argv) {
         require(http_error&&observed.status==429&&observed.events==std::vector<std::string>{"model.http_response"},
             "HTTP failure must retain request correlation without a model first-body or completion event");
 
+        for(const std::string route:{"/delay","/date","/duplicate","/invalid","/overflow","/unrelated","/bad-date"}) {
+            config.endpoint=base+route;observed={};bool failed=false;
+            const auto now=[] {return std::chrono::ceil<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();};
+            const auto start=now();
+            try {complete_chat(config,request,&secret,observe);}
+            catch(const ProviderHttpError& error) {
+                failed=true;
+                if(route=="/delay")require(error.status==429&&error.retry_at_ms&&
+                    *error.retry_at_ms>=start+60000&&*error.retry_at_ms<=now()+60000,"Lost Retry-After delay");
+                else if(route=="/date")require(error.status==503&&error.retry_at_ms==784111777000LL,
+                    "Lost Retry-After HTTP date");
+                else require(!error.retry_at_ms,"Invalid or unrelated retry hint survived");
+            }
+            require(failed&&!observed.done,"HTTP retry hints must not initiate another request");
+        }
         config.deadline=3s;
         config.idle_timeout=300ms;
         for(const std::string route:{"/header-stall","/partial-body-stall"}) {

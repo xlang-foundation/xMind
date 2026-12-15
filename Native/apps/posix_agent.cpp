@@ -183,6 +183,9 @@ class PosixAgent final : public RunExecutor {
         struct Clear { std::atomic_bool& active; ~Clear(){active=false;} } clear{active_};
         auto state = RunState::queued;
         std::string failure = "agent_execution_failed";
+        std::optional<int> provider_status;
+        std::optional<std::int64_t> retry_at_ms;
+        std::string provider_error_code;
         try {
             if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
             (void)store_.transition(id, state, RunState::running).get();
@@ -280,7 +283,12 @@ class PosixAgent final : public RunExecutor {
         } catch (const ToolMutationUncertain&) {
             failure = "file_effect_uncertain";
         } catch (const ProviderHttpError& error) {
-            failure = "provider_http_" + std::to_string(error.status);
+            failure = "provider_http_error";
+            provider_status = error.status;
+            retry_at_ms = error.retry_at_ms;
+            if (error.code == "insufficient_quota" || error.code == "rate_limit_exceeded" ||
+                error.code == "model_unavailable" || error.code == "unsupported_capability")
+                provider_error_code = error.code;
         } catch (const TransportTimeout&) {
             failure = "provider_timeout";
         } catch (const RootBudgetExhausted&) {
@@ -291,8 +299,12 @@ class PosixAgent final : public RunExecutor {
             if (cancel.stop_requested()) failure = "cancelled";
         }
         try {
+            Json detail{{"reason", failure}};
+            if (provider_status) detail["status"] = *provider_status;
+            if (retry_at_ms) detail["retry_at_ms"] = *retry_at_ms;
+            if (!provider_error_code.empty()) detail["provider_error_code"] = provider_error_code;
             (void)store_.transition(id, state, cancel.stop_requested() ? RunState::cancelled : RunState::failed,
-                Json{{"reason",failure}}.dump()).get();
+                detail.dump()).get();
         } catch (...) {
             fault_ = true;
         }

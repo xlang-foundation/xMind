@@ -36,6 +36,7 @@ struct ProviderHttpError : TransportError {
     bool a2a_version_not_supported=false,a2a_supports_legacy_03=false;
     std::string type,code,param;
     std::optional<ProviderInputLimitDetails> input_limit;
+    std::optional<std::int64_t> retry_at_ms;
     explicit ProviderHttpError(int code):TransportError("Provider returned HTTP "+std::to_string(code)),status(code) {}
 };
 // Backend-selected credential placement; callers cannot supply arbitrary headers.

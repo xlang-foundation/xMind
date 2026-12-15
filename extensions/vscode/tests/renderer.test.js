@@ -627,6 +627,37 @@ test('transport failures distinguish connection reset without exposing exception
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'provider_transport_error',native_error:'private-fixture-key'}}});
   assert.ok(!card.textContent.includes('private-fixture-key'));assert.match(card.textContent,/connection to the model provider failed/i);
 });
+test('provider retry guidance distinguishes causes and preserves absolute time across replay',()=>{
+  const r=renderer(),card=r.dom.window.document.getElementById('run-failure');
+  const show=(status,provider_error_code,retry_at_ms)=> {
+    r.send({type:'event',event:{kind:'run.failed',data:{reason:'provider_http_error',status,provider_error_code,retry_at_ms}}});
+    return card.textContent;
+  };
+  const time=Date.UTC(2032,2,4,5,6,7);
+  assert.match(show(429,'rate_limit_exceeded',time),/rate limit/);
+  assert.ok(card.textContent.includes(new Date(time).toLocaleString()));
+  const original=card.textContent;
+  assert.equal(show(429,'rate_limit_exceeded',time),original);
+  assert.match(show(503,undefined,time),/service unavailable/i);
+  assert.ok(card.textContent.includes('Retry after'));
+  assert.match(show(429,undefined),/Check provider limits/);
+  assert.doesNotMatch(card.textContent,/quota is exhausted|Retry after/);
+  for(const bad of ['private-value',-1,1.5,Number.MAX_SAFE_INTEGER])
+    assert.doesNotMatch(show(503,undefined,bad),/Retry after|Invalid Date|private-value/);
+  assert.match(show(401,undefined,time),/authentication/i);
+  assert.doesNotMatch(card.textContent,/Retry after/);
+  assert.match(show(403),/permission/i);
+  assert.doesNotMatch(show(429,'insufficient_quota',time),/Retry after/);
+  const run_id='a'.repeat(32),binding={attempt_id:'b'.repeat(32),generation:'c'.repeat(32)};
+  const send=(kind,data)=>r.send({type:'event',event:{kind,data,run_id}});
+  send('worker.model.provider_error',{...binding,status:429,code:'rate_limit_exceeded',retry_at_ms:time});
+  send('run.failed',{reason:'provider_failure'});
+  assert.equal(card.textContent,original);
+  send('worker.model.dispatching',{...binding,attempt_id:'d'.repeat(32)});
+  send('run.failed',{reason:'provider_failure'});
+  assert.doesNotMatch(card.textContent,/Retry after|rate limit/);
+  r.dom.window.close();
+});
 test('recorded provider identifiers render without raw error messages or unknown fields',()=>{
   const r=renderer(),doc=r.dom.window.document;
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'provider_http_error',status:400,provider_error_type:'invalid_request_error',provider_error_code:'unsupported_parameter',provider_error_param:'n',message:'private-fixture-key'}}});

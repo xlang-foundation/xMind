@@ -1,4 +1,5 @@
 #include "agentflow/http_stream_transport.hpp"
+#include "provider_retry_after.hpp"
 #include "agentflow/mcp_http_transport.hpp"
 #include "nlohmann/json.hpp"
 #define NOMINMAX
@@ -296,6 +297,21 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
         // OAuth errors may echo authorization codes/verifiers. Do not parse or
         // retain their bodies as provider diagnostics.
         if(formMode)throw failure;
+        if(status==429 || status==503) {
+            std::array<wchar_t,33> field{}, extra{};
+            DWORD index=0, bytes=sizeof(field), more=sizeof(extra);
+            if(WinHttpQueryHeaders(request.value,WINHTTP_QUERY_CUSTOM,L"Retry-After",field.data(),&bytes,&index) &&
+               bytes<sizeof(field) && bytes%sizeof(wchar_t)==0 &&
+               !WinHttpQueryHeaders(request.value,WINHTTP_QUERY_CUSTOM,L"Retry-After",extra.data(),&more,&index) &&
+               GetLastError()==ERROR_WINHTTP_HEADER_NOT_FOUND) {
+                const std::wstring_view text(field.data(),bytes/sizeof(wchar_t));
+                if(std::all_of(text.begin(),text.end(),[](wchar_t c){return c<=127;})) {
+                    std::array<char,33> ascii{};
+                    std::transform(text.begin(),text.end(),ascii.begin(),[](wchar_t c){return static_cast<char>(c);});
+                    failure.retry_at_ms=provider_retry_at_ms({ascii.data(),text.size()});
+                }
+            }
+        }
         // Error bodies can contain credentials or user content. Retain only
         // exact protocol identifiers and validated counts; never retain messages or raw JSON.
         if(status>=400) try {
@@ -343,6 +359,7 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
                     if(status==400&&input.protocol==ProviderHttpProtocol::generic&&failure.code=="context_length_exceeded")
                         if(const auto message=error.find("message");message!=error.end()&&message->is_string())
                             failure.input_limit=input_limit_details(message->get_ref<const std::string&>());
+                    if(status==503&&failure.code.empty())failure.code=allowed("code",{"model_unavailable"});
                     if(status==501&&failure.code.empty())failure.code=allowed("code",{"unsupported_capability"});
                     if(failure.code.empty())failure.code=allowed("status",{"NOT_FOUND","PERMISSION_DENIED","INVALID_ARGUMENT","UNAUTHENTICATED","RESOURCE_EXHAUSTED","FAILED_PRECONDITION","UNAVAILABLE","DEADLINE_EXCEEDED"});
                     failure.param=allowed("param",{"model","messages","tools","tool_choice","n","stream","stream_options","stream_options.include_usage","max_completion_tokens","max_tokens","temperature","top_p","reasoning_effort","response_format","input","instructions","max_output_tokens"});

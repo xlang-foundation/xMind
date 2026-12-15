@@ -46,7 +46,7 @@ public:
     std::future<AgentWorkerModelClaimRecord> claim_agent_worker_model(AgentWorkerModelClaimSpec);
     std::future<AgentWorkerModelClaimRecord> interrupt_agent_worker_model(AgentWorkerModelClaimSpec,
         AgentWorkerModelFailure=AgentWorkerModelFailure::unknown,std::optional<TransportTimeoutDetails> timeout={},
-        std::optional<ProviderInputLimitDetails> input_limit={});
+        std::optional<ProviderInputLimitDetails> input_limit={},std::optional<ProviderAvailability> availability={});
     std::future<AgentWorkerModelClaimRecord> agent_worker_model_claim(std::string root,std::string attempt);
     std::future<AgentWorkerModelClaimRecord> record_agent_worker_model_response(AgentWorkerModelClaimSpec,std::string actual_response_json,std::string actual_assistant_json={});
     std::future<AgentWorkerReadClaimRecord> claim_agent_worker_read(AgentWorkerLeaseSpec,AgentWorkspaceInvocation,std::chrono::steady_clock::time_point,std::stop_token owner_cancel={},std::stop_token caller_cancel={});

@@ -16,6 +16,18 @@ const server=createServer((request,response)=>{
       assert.equal(body.tools[0].function.name,'read_file');assert.equal(body.tools[0].function.parameters.required[0],'path');
       assert.equal(body.stream_options.include_usage,true);assert.equal(body.max_completion_tokens,64);
       assert.ok(!source.includes('provider-protocol-test-not-a-real-key'),'Credential must not enter model request body');
+      const hints = {
+        '/delay':[429,'60'], '/date':[503,'Sun, 06 Nov 1994 08:49:37 GMT'],
+        '/duplicate':[429,['5','30']], '/invalid':[503,'private-provider-text'],
+        '/overflow':[429,'9999999999999999999999999999'], '/unrelated':[401,'60'],
+        '/bad-date':[503,'Sun, 31 Feb 2025 00:00:00 GMT']
+      };
+      if (Object.hasOwn(hints, request.url)) {
+        const [status,value]=hints[request.url];
+        response.writeHead(status, {'Retry-After':value});
+        response.end();
+        return;
+      }
       if(request.url==='/http-error'){response.writeHead(429,{'Content-Type':'application/json','X-Request-Id':'0123456789abcdef0123456789abcdef'});response.end('{}');return;}
       const stall=request.url==='/header-stall'||request.url==='/partial-body-stall';
       const correlated=request.url==='/chat'||stall;
@@ -45,6 +57,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/chat','/unknown','/incomplete','/http-error','/header-stall','/partial-body-stall']);
+  assert.deepEqual(routes,['/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

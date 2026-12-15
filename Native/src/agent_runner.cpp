@@ -1126,6 +1126,7 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
       catch(const ToolCancelled&) {return terminate(timed_out?RunState::failed:RunState::cancelled,{{"reason",timed_out?"agent_timeout":"cancelled"}});}
       catch(const ProviderHttpError& error) {
           Json detail={{"reason","provider_http_error"},{"status",error.status}};
+          if(error.retry_at_ms) detail["retry_at_ms"]=*error.retry_at_ms;
           if(!error.type.empty()) detail["provider_error_type"]=error.type;
           if(!error.code.empty()) detail["provider_error_code"]=error.code;
           if(!error.param.empty()) detail["provider_error_param"]=error.param;

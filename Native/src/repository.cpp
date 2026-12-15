@@ -3907,7 +3907,16 @@ AgentWorkerModelClaimRecord Repository::claim_agent_worker_model(const AgentWork
 }
 
 AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const AgentWorkerModelClaimSpec& spec,
-    AgentWorkerModelFailure failure,std::optional<TransportTimeoutDetails> timeout,std::optional<ProviderInputLimitDetails> input_limit){
+    AgentWorkerModelFailure failure,std::optional<TransportTimeoutDetails> timeout,std::optional<ProviderInputLimitDetails> input_limit,
+    std::optional<ProviderAvailability> availability){
+    if(availability){
+        const auto& a=*availability;
+        const bool valid=(a.status==429&&(a.code.empty()||a.code=="insufficient_quota"||a.code=="rate_limit_exceeded"))||
+            (a.status==503&&(a.code.empty()||a.code=="model_unavailable"));
+        if(failure!=AgentWorkerModelFailure::provider_failure||!valid||
+           (a.retry_at_ms&&(*a.retry_at_ms<0||*a.retry_at_ms>253402300799999LL)))
+            throw std::invalid_argument("Invalid provider availability diagnostic");
+    }
     const char* timeout_source=nullptr;
     const char* timeout_phase=nullptr;
     if(timeout){
@@ -3973,6 +3982,12 @@ AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const Agent
     // The backend observed this fixed provider fact. Keep it separate from
     // the interruption state and its stricter counted-context rebuild proof.
     if(failure==AgentWorkerModelFailure::provider_input_limit)input_limit_receipt();
+    if(availability){
+        auto receipt=Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"status",availability->status}};
+        if(!availability->code.empty())receipt["code"]=availability->code;
+        if(availability->retry_at_ms)receipt["retry_at_ms"]=*availability->retry_at_ms;
+        impl_->event(spec.owner_run_id,"worker.model.provider_error",receipt.dump());
+    }
     if(failure==AgentWorkerModelFailure::provider_unsupported_capability)
         impl_->event(spec.owner_run_id,"worker.model.provider_error",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"status",501},{"code","unsupported_capability"}}.dump());
     if(failure==AgentWorkerModelFailure::provider_request_timeout){

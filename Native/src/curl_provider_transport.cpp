@@ -1,4 +1,5 @@
 #include "agentflow/http_stream_transport.hpp"
+#include "provider_retry_after.hpp"
 #include "nlohmann/json.hpp"
 #include <curl/curl.h>
 #include <algorithm>
@@ -146,6 +147,8 @@ struct Response {
     std::size_t limit, received = 0;
     int status = 0;
     bool headers_complete = false, duplicate_id = false, diagnostic_overflow = false;
+    bool saw_retry = false;
+    std::optional<std::int64_t> retry_at_ms;
     std::string media, request_id, diagnostic;
     std::exception_ptr failure;
     Clock::time_point activity = Clock::now();
@@ -169,6 +172,8 @@ struct Response {
             wipe(request_id.data(), request_id.size());
             request_id.clear();
             duplicate_id = false;
+            saw_retry = false;
+            retry_at_ms.reset();
             return;
         }
         if (trim(line).empty()) {
@@ -190,6 +195,10 @@ struct Response {
         if (name == "content-type") {
             if (!media.empty() || field.size() > 255) throw TransportError("Invalid provider response content type");
             media = lower(trim(field.substr(0, field.find(';'))));
+        }
+        if (name == "retry-after" && (status == 429 || status == 503)) {
+            retry_at_ms = saw_retry ? std::nullopt : provider_retry_at_ms(field);
+            saw_retry = true;
         }
         if (name == "x-request-id") {
             if (!request_id.empty() || field.size() > 64 || field.empty()) duplicate_id = true;
@@ -213,6 +222,7 @@ struct Response {
     }
     ProviderHttpError http_failure() const {
         ProviderHttpError error(status);
+        error.retry_at_ms = retry_at_ms;
         if (diagnostic_overflow || diagnostic.empty()) return error;
         const auto envelope = Json::parse(diagnostic, nullptr, false);
         if (!envelope.is_object() || !envelope.contains("error") || !envelope.at("error").is_object()) return error;
@@ -227,7 +237,7 @@ struct Response {
                                       "rate_limit_error", "server_error", "insufficient_quota"});
         error.code = allowed("code", {"context_length_exceeded", "unsupported_capability", "model_not_found",
             "invalid_api_key", "unsupported_parameter", "unsupported_value", "rate_limit_exceeded",
-            "invalid_value", "missing_required_parameter", "insufficient_quota"});
+            "invalid_value", "missing_required_parameter", "insufficient_quota", "model_unavailable"});
         error.param = allowed("param", {"model", "messages", "tools", "tool_choice", "n", "stream",
             "stream_options", "stream_options.include_usage", "max_completion_tokens", "max_tokens",
             "temperature", "top_p", "reasoning_effort", "response_format", "input", "instructions", "max_output_tokens"});

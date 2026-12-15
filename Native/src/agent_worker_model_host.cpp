@@ -130,6 +130,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     }catch(...){const auto failure=std::current_exception();AgentWorkerModelFailure code=AgentWorkerModelFailure::dispatch_error;
         std::optional<TransportTimeoutDetails> timeout;
         std::optional<ProviderInputLimitDetails> input_limit_details;
+        std::optional<ProviderAvailability> availability;
         try{std::rethrow_exception(failure);}
         catch(const TransportCancelled&){code=std::chrono::steady_clock::now()>=deadline_?AgentWorkerModelFailure::deadline:AgentWorkerModelFailure::cancelled;}
         catch(const AgentWorkerAuthorityCancelled&){code=AgentWorkerModelFailure::cancelled;}
@@ -145,6 +146,11 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         }
         catch(const AgentWorkerAuthorityExpired&){code=AgentWorkerModelFailure::deadline;}
         catch(const ProviderHttpError& error){
+            if(error.status==429||error.status==503){
+                const bool known=error.status==429?(error.code=="rate_limit_exceeded"||error.code=="insufficient_quota")
+                    :error.code=="model_unavailable";
+                availability=ProviderAvailability{error.status,known?error.code:std::string{},error.retry_at_ms};
+            }
             const bool input_limit=error.status==400&&error.code=="context_length_exceeded";
             code=input_limit?AgentWorkerModelFailure::provider_input_limit:AgentWorkerModelFailure::provider_failure;
             if(error.status==501&&error.code=="unsupported_capability")
@@ -174,7 +180,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         catch(const TransportError&){code=AgentWorkerModelFailure::provider_failure;}
         catch(...){}
         bool rejected=false;
-        try{rejected=store_.interrupt_agent_worker_model(claim,code,timeout,input_limit_details).get().state=="rejected";}
+        try{rejected=store_.interrupt_agent_worker_model(claim,code,timeout,input_limit_details,availability).get().state=="rejected";}
         catch(...){throw AgentWorkerModelOutcomeUnrecorded("Worker model dispatch outcome could not be recorded");}
         if(code==AgentWorkerModelFailure::recoverable_chat_input_limit&&rejected)throw AgentWorkerChatInputRetry();
         std::rethrow_exception(failure);
