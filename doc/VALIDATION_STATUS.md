@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Queued prompts on macOS — 2026-12-15
+
+[Workspace and queue checks](evidence/20261215-workspace-queue.md) cover two live Edge reloads and CantorServe follow-ups, a cancelled prompt, and a corrected approval indicator. The native test reopened a database with different workspace identities and revisions. Live cross-project switching remains open.
+
 ## Cancellation on macOS — 2026-12-15
 
 [Edge cancellation and CLI checks](evidence/20261215-cancellation.md) cover Stop before and after process launch, a queued CantorServe question, process-group retirement, and application-readable cancellation outcomes. Cross-workspace dispatch and cross-platform acceptance remain open.

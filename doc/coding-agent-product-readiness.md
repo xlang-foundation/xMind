@@ -80,6 +80,12 @@ Ship one `xmind` executable on PATH for macOS, Linux and Windows. Support both i
 - Provide multiline input, history, slash completion, file references, plans, readable diffs, approval prompts, live operation targets, elapsed time, usage and a final verification summary. Support keyboard-only operation, plain output, narrow terminals, Unicode and redirected output.
 - Distinguish cancelling a turn from detaching. Confirm which background jobs remain alive. Restore sessions across CLI, Edge and VS Code without resubmitting prompts or granting permissions.
 
+### Calling from another application
+
+On macOS, the [application CLI test](../Native/tests/application_cli_contract.mjs) launches the executable with pipes and checks four JSON commands against an authenticated local backend. The caller supplies the backend port and passes its local token through the child environment. Check `capabilities --json` before enabling a command. The current commands cover discovery, session listing, status and cancellation. Continue to use the authenticated backend for prompt submission until the executable advertises the required submission protocol.
+
+A caller that queues a turn must retain the original submission ID and workspace identity across reconnects. Show held prompts with a reason and a cancellation action. A new workspace must never inherit a queued edit. If the first prompt is held, preserve the order of subsequent prompts until the user resolves it. Keep a cancelled prompt out of model history.
+
 ### Subprocess contract
 
 The examples below define the proposed v1 surface. A calling app passes a literal argument vector, writes UTF-8 to stdin and reads stdout and stderr concurrently. It must never need a shell, PTY, GUI, database path or provider key in argv.
