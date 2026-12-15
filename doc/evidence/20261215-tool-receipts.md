@@ -40,3 +40,16 @@ Trial 308 validated each line against the published schema. Default and opt-in s
 * Trial 307 deployed SHA-256 `bc713822c8849ea3e3d25fda27aabe49a6870668db187c685e5f72f70bfc3d27` after checking for idle work. The restored preview matched Cinema HTML and the three served scripts matched disk. Edge showed the selected model and enabled Send after restart.
 
 These tests used the integrated checkout with existing changes. Only the Mac producer was verified on live history. This does not certify Windows or Linux, prove that every tool emits a timing field, or establish a fresh model-driven repair on this build.
+
+## Browser and editor command display
+
+Trial 309 initially counted the Finished disclosure as a command row. The corrected selector counts only activity item summaries. Trial 310 ran the full embedded browser and VS Code command documented in [the fixture instructions](20261215-mac-asgi-fixture.md). All 920 tests passed without skips. The input digest remained `7ec41e411e869b4bb2afde736129a3fbcfcb580dc8b6963fb9e4aecdab223234`. Cases include late process results, other runs reusing an operation ID, a mismatched result ID, missing and conflicting exits, timeout, cancellation and uncertain operations. The editor renderer retains the uncertain state and marks a missing process result as unavailable.
+
+Trial 311 refreshed the integrated Mac service while idle. The browser scripts matched disk and Cinema was restored on 5173. In external Edge on this Mac, open vue-benchmark, select the session above, choose Activity, select the first completed run ending in 0ef8e and expand Finished. Two sessions had the same title beginning with “Edit intervals.mk”. The visible row's session attribute identified the intended session. The five collapsed tool rows included these two make attempts.
+
+| Row | Visible result | Accessible name |
+| --- | --- | --- |
+| First make | Exit 2 · 12007 ms · Failed | run command · make · failed · Exit 2 |
+| Second make | Exit 0 · 8742 ms · Ran | run command · make · completed · Exit 0 |
+
+Repeating the CLI and SQLite comparison yielded the same 391 records and 390 resumed records, with journal maximum unchanged at 38789 during observation. The Edge check used existing history. Timeout and conflict display were tested with fixtures. No new live VS Code or cross-platform run was performed here.

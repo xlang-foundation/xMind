@@ -738,7 +738,21 @@ function operations(items){
       sections.push(previous.section);continue;
     }
     if(previous)previous.section.remove();operationSections.delete(item.id);
-    const section=node('section',undefined,'operation');section.dataset.operationId=item.id;section.append(node('h4',(item.node_id?'Node '+item.node_id+' · ':'')+(item.tool==='run_process'?'Command':item.tool)+' · '+item.state+(item.run_id?' · run '+item.run_id:'')));
+    let outcome,displayState=item.state;
+    if(item.tool==='run_process'){
+      try{
+        const result=processOutcome(JSON.parse(item.result_json));
+        if(result?.operation_id===item.id)outcome=result;
+      }catch{/* Retain malformed receipts only as raw evidence. */}
+      // A successful process dispatch can have a failing or interrupted command.
+      // Preserve an uncertain operation's quarantine and reconciliation controls.
+      if(item.state==='failed'&&outcome?.termination==='timed_out')displayState='timed out';
+      if(item.state==='succeeded'){
+        displayState=!outcome?'outcome unavailable':outcome.termination==='cancelled'?'cancelled':
+          outcome.termination==='timed_out'?'timed out':outcome.exit_code!==0?'failed · exit '+outcome.exit_code:'succeeded';
+      }
+    }
+    const section=node('section',undefined,'operation');section.dataset.operationId=item.id;section.append(node('h4',(item.node_id?'Node '+item.node_id+' · ':'')+(item.tool==='run_process'?'Command':item.tool)+' · '+displayState+(item.run_id?' · run '+item.run_id:'')));
     const fileReviewActions=['replace_file','create_file','patch_file'].includes(item.tool)?node('div',undefined,'operation-actions'):null;
     const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+(item.decision_actor||'Awaiting decision')),node('pre',item.arguments_json));section.append(meta);
     let reviewable=true;
@@ -795,7 +809,7 @@ function operations(items){
         grant.onclick=()=>{for(const control of section.querySelectorAll('button'))control.disabled=true;api.postMessage({type:'decide',id:item.id,decision:'allow',grantResource:true});};(fileReviewActions||section).append(grant);
       }
     }else{
-      if(item.tool==='run_process'){let result;try{result=processOutcome(JSON.parse(item.result_json));}catch{}if(result)renderProcessOutcome(section,result);}
+      if(outcome)renderProcessOutcome(section,outcome);
       const detail=node('details');detail.append(node('summary','Outcome'),node('pre',item.result_json));section.append(detail);
       if(typeof canRestoreFileOperation==='function'&&canRestoreFileOperation(item)){const restore=node('button','Restore saved change','operation-restore');restore.title='Start a native restore run using this conversation’s permissions';restore.onclick=()=>{restore.disabled=true;api.postMessage({type:'restore-operation',id:item.id});};section.append(restore);}
     }

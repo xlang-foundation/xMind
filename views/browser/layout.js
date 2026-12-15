@@ -295,6 +295,15 @@
     row.operationPhase=state;
     row.updated=Date.now();
   }
+  const validExit=code=>Number.isSafeInteger(code)&&code>=-2147483648&&code<=4294967295;
+  function processReceipt(item){
+    if(item.tool!=='run_process'||!['succeeded','failed'].includes(item.state))return;
+    const result=parseArguments(item.result_json);
+    if(!item.id||result?.operation_id!==item.id||result.process_tree_retired!==true||
+       !['cancelled','timed_out','exited'].includes(result.termination))return;
+    // Never retain stdout, stderr or the command line in the activity cache.
+    return {termination:result.termination,exit:validExit(result.exit_code)?result.exit_code:undefined};
+  }
   const syncOperationRows=()=>{
     const approvals=new Set([...operationStates.values()].filter(item=>item.state==='awaiting_approval').map(item=>operationKey(item.run,item.id)));
     for(const row of activityRows.values()){
@@ -311,17 +320,29 @@
       else approvals.delete(key);
     }
     const operation=row.operationPhase;
-    const stopped=row.evidence?.state==='cancelled'||(row.boundId&&binding?.cancelled&&row.state!=='running');
-    const outcome=stopped?'cancelled':['denied','cancelled','uncertain','failed'].includes(operation)?operation:undefined;
+    // A process receipt may arrive before or after the tool event. Only
+    // associate it by exact run and operation, never by executable or profile.
+    if(row.boundId&&binding?.receipt&&!row.receipt)row.receipt=binding.receipt;
+    const receipt=row.receipt;
+    const finished=row.state!=='running';
+    const command=finished&&row.kind==='command';
+    const code=command?(row.evidence?.exit_code??receipt?.exit):undefined;
+    const conflict=command&&receipt?.exit!==undefined&&code!==receipt.exit;
+    const outcome=['denied','cancelled','uncertain'].includes(operation)?operation:
+      finished&&receipt?.termination==='cancelled'?'cancelled':
+      command&&receipt?.termination==='timed_out'?'timed_out':
+      operation==='failed'||conflict||(code!==undefined&&code!==0)?'failed':undefined;
     const awaiting=row.boundId?operation==='awaiting_approval':prepared?.state==='awaiting_approval';
     const phase=outcome||(row.state==='running'?(operation==='succeeded'?'finishing':awaiting?'waiting':prepared&&pendingMcpOperations.has(prepared.id)?'input':activityPhase==='paused'?'paused':'working'):row.state);
     if(row.card.dataset.phase!==phase)row.updated=Date.now();
     row.card.dataset.phase=phase;
     const pending=phase==='waiting'?matches.filter(item=>item.state==='awaiting_approval'):[];
     row.reviewId=pending.length===1?pending[0].id:undefined;
+    if(code!==undefined)row.evidence.exit_code=code;
+    if(conflict)row.evidence.process_exit_code=receipt.exit;
     if(outcome&&row.evidence&&row.evidence.state!==outcome){
       row.card.dataset.state=outcome==='cancelled'?'interrupted':'failed';
-      row.evidence.state=outcome;row.detail.textContent=JSON.stringify(row.evidence,null,2);
+      row.evidence.state=outcome;
     }
     const verbs={run_command:['Running','Ran'],run_validation:['Testing','Tested'],dev_server:['Checking','Checked'],browser_use:['Browsing','Browsed'],browser_check:['Checking','Checked'],download:['Downloading','Downloaded'],read_file:['Reading','Read'],list_files:['Listing','Listed'],search_files:['Searching','Searched'],create_file:['Creating','Created'],replace_file:['Updating','Updated'],patch_file:['Editing','Edited'],edit_file:['Editing','Edited'],run_process:['Running','Ran'],delete_file:['Deleting','Deleted']};
     const verb=(row.isMcp?['Calling','Called']:verbs[row.name]||[row.label,row.label])[row.state==='running'?0:1];row.stateLabel.textContent=phase==='cancelled'?'Cancelled':phase==='waiting'?'Review':phase==='input'?'Input':phase==='paused'?'Paused':row.state==='failed'?'Failed':row.state==='interrupted'?'Interrupted':verb;
@@ -330,7 +351,15 @@
       if(row.kind==='command')row.stateLabel.textContent=operation==='executing'?'Running':'Preparing';
     }
     if(outcome||phase==='finishing')row.stateLabel.textContent=phase[0].toUpperCase()+phase.slice(1);
-    row.summary.title=(row.isMcp?row.card.querySelector('strong').textContent:row.label)+(row.resource?' · '+row.resource:'')+' · '+(phase==='waiting'?'Waiting for approval':phase==='input'?'Waiting for input':phase);
+    if(phase==='timed_out')row.stateLabel.textContent='Timed out';
+    if(outcome||code!==undefined){
+      const detail=JSON.stringify(row.evidence,null,2);
+      if(row.detail.textContent!==detail)row.detail.textContent=detail;
+    }
+    const exit=conflict?'Conflicting exits':code===undefined?'':'Exit '+code;
+    if(command)row.duration.textContent=[exit,row.elapsed].filter(Boolean).join(' · ');
+    row.summary.title=(row.isMcp?row.card.querySelector('strong').textContent:row.label)+(row.resource?' · '+row.resource:'')+' · '+(phase==='waiting'?'Waiting for approval':phase==='input'?'Waiting for input':phase==='timed_out'?'timed out':phase);
+    if(exit)row.summary.title+=' · '+exit;
     row.summary.setAttribute('aria-label',row.summary.title);row.card.classList.toggle('needs-review',phase==='waiting');
     }
     activityApprovals=approvals.size;
@@ -412,11 +441,13 @@
     if(state!=='running'&&prior==='running')row.card.open=false;
     if(state==='running')runningList.append(row.card);
     else{
-      row.duration.textContent=Number.isFinite(result?.elapsed_ms)?result.elapsed_ms+' ms':'';
+      delete row.card.dataset.stalled;
+      row.elapsed=Number.isSafeInteger(result?.elapsed_ms)&&result.elapsed_ms>=0?result.elapsed_ms+' ms':'';
+      row.duration.textContent=row.elapsed;
       finishedList.append(row.card);
     }
     const evidence={tool:row.isMcp?'MCP':row.name,target:row.resource,state};
-    if(Number.isInteger(result?.exit_code))evidence.exit_code=result.exit_code;
+    if(row.kind==='command'&&validExit(result?.exit_code))evidence.exit_code=result.exit_code;
     if(row.name==='search_files'&&state==='completed'&&Number.isSafeInteger(result?.matches)&&result.matches>=0&&
        Number.isSafeInteger(result.scanned_files)&&result.scanned_files>=0&&typeof result.truncated==='boolean'){
       const {matches,scanned_files,truncated}=result;
@@ -502,11 +533,9 @@
     else if(message.type==='status'&&['Ready','queued','running','paused','completed','failed','cancelled'].includes(message.text)){activityPhase=message.text;if(!activePhase())activityStage='';syncActivity();}
     else if(message.type==='operations'){const items=message.operations||[],ids=new Set(items.map(item=>operationKey(item.run_id,item.id)));for(const id of operationStates.keys())if(!ids.has(id))operationStates.delete(id);for(const item of items){
       const key=operationKey(item.run_id,item.id),old=operationStates.get(key);
-      const result=item.tool==='run_process'&&item.result_json?parseArguments(item.result_json):{};
-      const cancelled=item.state==='cancelled'||(item.state==='succeeded'&&result?.operation_id===item.id&&
-        result.termination==='cancelled'&&result.process_tree_retired===true);
-      if(old){old.state=item.state;old.cancelled=cancelled;continue;}
-      const args=parseArguments(item.arguments_json);operationStates.set(key,{id:item.id,cancelled,alias:args.alias,peerTool:args.peer_tool||args.peer_name,server:args.server_config_id,run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
+      const receipt=processReceipt(item);
+      if(old){old.state=item.state;if(receipt)old.receipt=receipt;continue;}
+      const args=parseArguments(item.arguments_json)||{};operationStates.set(key,{id:item.id,receipt,alias:args.alias,peerTool:args.peer_tool||args.peer_name,server:args.server_config_id,run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
     else if(message.type==='mcp-inputs'){pendingMcpOperations=new Set((message.requests||[]).map(item=>item.operation_id));syncActivity();}
     else if(['event','owned-event','graph-event'].includes(message.type))handleActivityEvent(message.event,message.type==='event'?undefined:message.child_id||message.event?.run_id||'child',message.lastObservedMs,message.toolStartedMs);
   });

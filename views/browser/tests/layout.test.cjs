@@ -429,3 +429,39 @@ test('approval duration survives reload separately from the most recent run upda
   assert.equal(doc.querySelector('#activity-running .activity-tool-state').textContent,'Review');
  }finally{win.close();}
 });
+
+test('command activity joins exact process receipts in either order and exposes failures in collapsed rows',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  const tool=(id,kind,data)=>send({type:'event',event:{run_id:'root',kind,data:{
+   name:'run_command',activity_id:id,operation_id:id,arguments:{executable:'make'},data}}});
+  const receipt=(id,exit_code,termination='exited',operation_id=id,run_id='root')=>({
+   id,run_id,tool:'run_process',state:'succeeded',result_json:JSON.stringify({
+    operation_id,exit_code,termination,process_tree_retired:true,stdout:'PRIVATE',stderr:'PRIVATE'})});
+  const operations=(...operations)=>send({type:'operations',operations});
+  const rows=()=>doc.querySelectorAll('#activity-finished .activity-item > summary');
+  tool('a','tool.started');tool('b','tool.started');
+  operations(receipt('a',2),receipt('b',8,'exited','foreign'));
+  assert.equal(rows().length,0);
+  tool('a','tool.completed',{elapsed_ms:12007});
+  tool('b','tool.completed',{elapsed_ms:8742,exit_code:0});
+  assert.match(rows()[0].textContent,/Exit 2 · 12007 ms.*Failed/);
+  assert.match(rows()[0].getAttribute('aria-label'),/failed.*Exit 2/);
+  assert.match(rows()[1].textContent,/Exit 0 · 8742 ms.*Ran/);
+  operations(receipt('b',137,'timed_out','b','other'));
+  assert.match(rows()[1].textContent,/Exit 0.*Ran/);
+  tool('c','tool.started');tool('c','tool.failed',{exit_code:137});
+  operations(receipt('c',137,'timed_out'));
+  assert.match(rows()[2].textContent,/Exit 137.*Timed out/);
+  assert.match(rows()[2].getAttribute('aria-label'),/timed out.*Exit 137/);
+  operations();
+  assert.match(rows()[0].textContent,/Exit 2.*Failed/);
+  assert.match(rows()[2].textContent,/Timed out/);
+  operations(receipt('b',9));
+  assert.match(rows()[1].textContent,/Conflicting exits.*Failed/);
+  assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/PRIVATE/);
+ }finally{win.close();}
+});

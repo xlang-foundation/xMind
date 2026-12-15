@@ -1777,6 +1777,27 @@ test('Stop is immediate, bound to the selected run, and cannot be retargeted by 
  }finally{r.dom.window.close();}
 });
 
+test('command titles distinguish dispatch success from the process exit and match receipt identity',()=>{
+ const r=renderer(),doc=r.dom.window.document,operation=processProposalFixture();
+ try{
+  for(const [changes,title] of [[{},'failed · exit 7'],[{termination:'cancelled',exit_code:137},'cancelled'],[{termination:'timed_out'},'timed out'],[{exit_code:0},'succeeded'],[{operation_id:'another'},'outcome unavailable']]){
+   const result={...processOutcomeFixture(),...changes};
+   r.send({type:'operations',operations:[{...operation,state:'succeeded',result_json:JSON.stringify(result)}]});
+   assert.ok(doc.querySelector('#operations h4').textContent.startsWith('Command · '+title));
+   assert.equal(!!doc.querySelector('#operations .process-result'),result.operation_id===operation.id);
+  }
+  for(const result_json of [undefined,'','null','{']){
+   r.send({type:'operations',operations:[{...operation,state:'succeeded',result_json}]});
+   assert.match(doc.querySelector('#operations h4').textContent,/outcome unavailable/);
+  }
+  const timeout=JSON.stringify({...processOutcomeFixture(),termination:'timed_out',exit_code:137});
+  for(const [state,label] of [['failed','timed out'],['uncertain','uncertain']]){
+   r.send({type:'operations',operations:[{...operation,state,result_json:timeout}]});
+   assert.ok(doc.querySelector('#operations h4').textContent.startsWith('Command · '+label));
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('a turn started by another client is reachable from the composer without disturbing history',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
