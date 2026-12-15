@@ -76,7 +76,7 @@ try{
   assert.equal(caps.watch.max_cursor,Number.MAX_SAFE_INTEGER);
   assert.deepEqual([...caps.watch.event_types,...caps.watch.diagnostic_event_types].sort(),kinds.sort());
   assert.deepEqual([...caps.watch.diagnostic_event_types].sort(),[
-    'agent.incomplete_action_retry','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
+    'agent.command_repeat_skipped','agent.incomplete_action_retry','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
   ]);
   invoke(['watch','selected','--after','0','--jsonl','--diagnostics','--diagnostics'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl','--stop-on-input','--diagnostics'],1);
@@ -410,6 +410,16 @@ const observer=createServer((req,res)=>{
    row(9,'conversation.assistant',{content:'Recovered',usage}),row(19,'run.completed')].filter(e=>e.seq>after);
   if(mode==='retryPage'){page.state='running';page.events=page.events.slice(0,5);}
  }
+ if(mode==='skipPage'||mode==='skipResume'||mode==='skipBasic'){
+  assert.equal(req.headers['x-xmind-watch-diagnostics'],mode==='skipBasic'?undefined:'1');
+  if(mode==='skipPage'&&after){res.destroy();return;}
+  const id='ab'.repeat(16);
+  page.events=[row(1,'operation.succeeded',{operation_id:id}),
+   ...[id,id.toUpperCase(),id.slice(1),id+'0',null,42,undefined].map((previous_operation_id,i)=>
+    row(i+2,'agent.command_repeat_skipped',{previous_operation_id,arguments:[token],stdout:token,reason:'http_error'})),
+   row(19,'run.completed')].filter(e=>e.seq>after);
+  if(mode==='skipPage'){page.state='running';page.events=page.events.slice(0,2);}
+ }
  if(mode==='badRetry'){
   const retry={rejected_attempt:'1'.repeat(32),action_error:'invalid_action',retry_format:'stream',raw:token};
   page.events=[{}, {rejected_attempt:token},{action_error:token},{retry_format:token},{retry_format:'json'}]
@@ -460,6 +470,16 @@ async function observe(scenario,after,exit,extra=[]){
  return {records,err};
 }
 try{
+ const skipped=await observe('skipPage',0,5,['--diagnostics']);
+ const notice=skipped.records.at(-1);
+ assert.equal(notice.kind,'agent.command_repeat_skipped');
+ assert.deepEqual(notice.payload,{previous_operation_id:skipped.records[0].payload.operation_id});
+ const afterSkip=await observe('skipResume',notice.seq,0,['--diagnostics']);
+ assert.deepEqual(seen,[2]);
+ assert.deepEqual(afterSkip.records.map(e=>e.kind),[...Array(6).fill('progress'),'run.completed']);
+ assert.ok(afterSkip.records.slice(0,-1).every(e=>Object.keys(e.payload).length===0));
+ assert.equal((await observe('skipBasic',0,0)).records[1].kind,'progress');
+ console.log('Recovered after a skipped command without exposing command details or repeating the notice');
  const firstPage=await observe('retryPage',0,5,['--diagnostics']);
  const retry=firstPage.records.at(-1);
  assert.equal(retry.kind,'agent.incomplete_action_retry');

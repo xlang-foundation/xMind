@@ -1,6 +1,7 @@
 #include "../apps/posix_validation.hpp"
 #include "../apps/provider_timing.hpp"
 #include "../apps/command_replay.hpp"
+#include "agentflow/watch_protocol.hpp"
 #include "../apps/foreground_guard.hpp"
 #include "../src/posix_workspace_files.hpp"
 #include "../src/cantorserve_actions.hpp"
@@ -30,6 +31,18 @@ using Json=nlohmann::json;
 namespace {
 void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
 void command_replay_contract(){
+    namespace watch=agentflow::watch_protocol;
+    const std::string kind="agent.command_repeat_skipped";
+    const watch::Json reference={{"previous_operation_id",std::string(32,'b')}};
+    auto raw=reference;
+    raw["arguments"]="private";
+    const auto projected=watch::project(kind,raw,true);
+    require(projected.at("payload")==reference && watch::project(kind,projected.at("payload"),true)==projected,
+        "skipped command projection changed on replay");
+    for(bool enabled:{false,true}){
+        const auto types=watch::capabilities(true,true,enabled).at("diagnostic_event_types");
+        require((std::find(types.begin(),types.end(),kind)!=types.end())==enabled,"skip discovery mismatch");
+    }
     CommandReplay guard;
     int runs=0,skips=0;
     Json result={{"operation_id","op1"},{"process_tree_retired",true},{"termination","exited"},{"exit_code",0},{"stdout","PRIVATE"}};

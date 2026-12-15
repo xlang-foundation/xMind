@@ -30,14 +30,16 @@ inline constexpr std::string_view event_types[]={
 };
 inline constexpr std::string_view diagnostic_types[]={
     "worker.model.provider_error","worker.model.request_timeout","budget.model_call.interrupted",
-    "agent.incomplete_action_retry"
+    "agent.incomplete_action_retry","agent.command_repeat_skipped"
 };
-inline Json capabilities(bool diagnostics,bool retries){
+inline Json capabilities(bool diagnostics,bool retries,bool skipped_commands){
     Json result={{"schema_version",1},{"page_size",page_size},{"max_cursor",max_cursor},
                  {"event_types",Json::array()},{"diagnostic_event_types",Json::array()}};
     for(auto name:event_types)result["event_types"].push_back(std::string(name));
     if(diagnostics)for(auto name:diagnostic_types)
-        if(retries||name!="agent.incomplete_action_retry")result["diagnostic_event_types"].push_back(std::string(name));
+        if((retries||name!="agent.incomplete_action_retry")&&
+           (skipped_commands||name!="agent.command_repeat_skipped"))
+            result["diagnostic_event_types"].push_back(std::string(name));
     return result;
 }
 // Project at the backend and again at the application boundary.
@@ -46,7 +48,8 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
     const bool diagnostic=diagnostics&&std::ranges::find(diagnostic_types,kind)!=std::end(diagnostic_types);
     const bool interrupted=diagnostic&&kind=="budget.model_call.interrupted";
     const bool retry=diagnostic&&kind=="agent.incomplete_action_retry";
-    const bool worker=diagnostic&&!interrupted&&!retry;
+    const bool skipped=diagnostic&&kind=="agent.command_repeat_skipped";
+    const bool worker=diagnostic&&kind.starts_with("worker.model.");
     if(!diagnostic&&std::ranges::find(event_types,kind)==std::end(event_types))kind="progress";
     if(!data.is_object() && kind!="progress")throw std::runtime_error("Invalid event payload");
     const auto copy_id=[&](const char* key){
@@ -96,15 +99,18 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
         if(matches("name",{"run_command","run_validation"}))number("exit_code",-2147483648LL,4294967295LL);
         if(!summary.empty())payload["data"]=std::move(summary);
     }
+    if(retry||skipped){
+        const auto key=skipped?"previous_operation_id":"rejected_attempt";
+        copy_id(key);
+        if(!payload.contains(key))return {{"kind","progress"},{"payload",Json::object()}};
+        const auto& id=payload.at(key).get_ref<const std::string&>();
+        if(id.size()!=32||id.find_first_not_of("0123456789abcdef")!=std::string::npos)
+            return {{"kind","progress"},{"payload",Json::object()}};
+    }
     if(retry){
-        copy_id("rejected_attempt");
-        if(!payload.contains("rejected_attempt")||
-           !matches("action_error",{"empty","output_limit","invalid_action","invalid_sequence","missing_field","invalid_block"})||
+        if(!matches("action_error",{"empty","output_limit","invalid_action","invalid_sequence","missing_field","invalid_block"})||
            (data.contains("retry_format")&&(!matches("retry_format",{"json","stream"})||
              (data.at("retry_format")=="json")!=(data.at("action_error")=="empty"))))
-            return {{"kind","progress"},{"payload",Json::object()}};
-        const auto& id=payload.at("rejected_attempt").get_ref<const std::string&>();
-        if(id.size()!=32||id.find_first_not_of("0123456789abcdef")!=std::string::npos)
             return {{"kind","progress"},{"payload",Json::object()}};
         // Older journals did not record a wire format. Never infer one on replay.
         if(data.contains("retry_format"))payload["retry_format"]=data.at("retry_format");

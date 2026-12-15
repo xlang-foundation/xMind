@@ -2349,7 +2349,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 {"json_commands",commands}};
             if(health.value("watch_jsonl",false))
                 result["watch"]=agentflow::watch_protocol::capabilities(health.value("watch_diagnostics",false),
-                    health.value("watch_action_retries",false));
+                    health.value("watch_action_retries",false),health.value("watch_skipped_commands",false));
             // ConsoleTransport verifies the directory and owner on every
             // scoped request. Never copy roots, folder lists or credentials.
             if(!client.workspace_id().empty()&&health.value("application_inbox",false)){
