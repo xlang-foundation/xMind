@@ -2,6 +2,20 @@
 
 ## Source search in the macOS and Linux direct agent
 
+For a recognized source read, literal search or scoped definition lookup,
+end the prompt with a separate sentence such as “Read-only.”, “No edits or
+commands.” or “Do not edit files or run shell commands.” The direct agent
+then limits that turn to list_files, search_files and read_file, including
+later model calls. Requests that also require browser verification use the
+normal browser workflow. This is a convenience for explicit inspections.
+It does not change the session access setting or guarantee recognition of
+arbitrary wording. Use the normal access controls for workspace policy.
+
+Before dispatching a batch of model tools, the direct agent checks every
+tool name against the list offered for that request. A single unavailable
+name rejects the batch. Argument validation and approval still apply to
+each available tool. This check does not make multiple actions atomic.
+
 Ask a question such as “Search packages/reactivity/src for the literal text
 `toReactive(` and list the filenames and matching lines.” The read-only
 `search_files` tool takes a case-sensitive literal `query` of 1–256 UTF-8

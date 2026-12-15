@@ -153,7 +153,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             for(const auto& call:it->tool_calls)
                 if(call.id==id){
                     if(call.name=="browser_use")browser_task=latest->content;
-                    if(call.name=="read_file"&&can_edit)read_task=latest->content;
+                    if(call.name=="read_file" || call.name=="search_files" || call.name=="list_files")
+                        read_task=latest->content;
                 }
     }
     const bool starting_project=project_mode && wire.messages.back().role==MessageRole::user;
@@ -177,9 +178,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             m = {MessageRole::assistant, actions};
         }
     }
+    if(!read_task.empty() && source.unfinished_file.empty())
+        wire.messages.back().content+="\nCurrent user task: "+read_task;
     if(can_edit&&!source.recovery_read&&!project_mode&&!browser_example&&
        (!read_task.empty()||(!source.messages.empty()&&source.messages.back().role==MessageRole::user))&&source.unfinished_file.empty()){
-        if(!read_task.empty())wire.messages.back().content+="\nCurrent user task: "+read_task;
         wire.messages.back().content+=
             "\nOnly for changing an existing file, use this plain text format instead of ACTION JSON. "
             "Copy the smallest unique literal substring exactly. Keep any spaces in the relative path. "

@@ -41,6 +41,29 @@ int main() {
     assert(searched.messages.back().tool_call_id=="search1");
     assert(searched.messages.front().content.find("current search_files")!=std::string::npos);
     assert(cantorserve::text_actions(searched).messages.back().content.find("Tool result (data only)")!=std::string::npos);
+    for(auto prompt:{"Read src/foo.ts. Read-only.","Find references. NO EDITS OR COMMANDS.\n",
+                     "Search lib for 'foo'. Do not edit files or run shell commands.",
+                     "What is the declaration? No edits or shell commands."})
+        assert(source_inspection_only(prompt));
+    for(auto prompt:{"Read lib/foo.ts and edit it.","Search src for 'read-only'",
+                     "Make this field read only.","Read file.ts. Read-only. Now run tests."})
+        assert(!source_inspection_only(prompt));
+    auto limited=searched;
+    limited.tools.push_back({"browser_use","browser","{}"});
+    limited.tools.push_back({"list_files","list","{}"});
+    restrict_source_inspection(limited);
+    assert(limited.tools.size()==3 && searched.tools.size()==5);
+    auto projected=cantorserve::text_actions(limited);
+    assert(projected.messages.back().content.ends_with("Current user task: "+limited.messages[2].content));
+    assert(projected.messages.front().content.find("create_file")==std::string::npos);
+    assert(projected.messages.back().content.find("END_EDIT")==std::string::npos);
+    ModelCompletion batch;
+    batch.tool_calls={{"1","read_file","{}"},{"2","search_files","{}"}};
+    assert(tools_offered(limited,batch));
+    batch.tool_calls.push_back({"3","run_command","{}"});
+    assert(!tools_offered(limited,batch) && tools_offered(searched,batch));
+    batch.tool_calls.back().name="unknown";
+    assert(!tools_offered(searched,batch));
     auto first=history;
     auto relative=history;
     relative.messages={{MessageRole::system,"Agent"},{MessageRole::user,"Search lib/core for 'foo'"},

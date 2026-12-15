@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Read-only source questions on macOS — 2026-12-15
+
+[Edge and CLI replay](evidence/20261215-read-only-source-turns.md) verified both Vue questions in one request each with the reduced source tool set. The saved declaration, usage and two finished tools survived reload. This sample does not rule out future empty responses.
+
 ## Workspace search on macOS — 2026-12-15
 
 [Edge and CLI search checks](evidence/20261215-native-source-search.md) verified both a Vue search and a scoped definition follow-up after earlier empty replies. The first turn still needed a retry. Reloading the saved response verified the renderer preserves TypeScript generics.

@@ -256,6 +256,7 @@ class PosixAgent final : public RunExecutor {
             bool recovered_input_limit = false;
             std::optional<SourceObservation> requested_page;
             std::optional<SourceObservation> declaration_page;
+            bool inspection_only=false;
             for (int turn = 0; turn < max_calls; ++turn) {
                 if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
                 const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
@@ -308,6 +309,9 @@ class PosixAgent final : public RunExecutor {
                         }
                     }
                 }
+                if(turn==0 && requested_page)
+                    inspection_only=source_inspection_only(latest.content);
+                if(inspection_only)restrict_source_inspection(request);
                 // Each projection inserts immediately after the user message.
                 if(declaration_page)declaration_page->project(request);
                 if(requested_page)requested_page->project(request);
@@ -330,6 +334,8 @@ class PosixAgent final : public RunExecutor {
                             first_token = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
                         (void)store_.append_event(id, event.kind, event.json).get();
                     }, cancel);
+                    if(!tools_offered(request,completion))
+                        throw ModelProtocolError("Model requested an unavailable tool");
                 } catch (const ProviderHttpError& error) {
                     (void)store_.finish_model_call(id, id, attempt).get();
                     if (recovered_input_limit || first_token || cancel.stop_requested() || error.status != 400 ||
