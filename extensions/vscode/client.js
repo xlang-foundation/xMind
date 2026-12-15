@@ -283,6 +283,12 @@ class BackendClient {
       }catch(error){
         // A definitive rejection may be corrected and submitted again. A
         // timeout, lost body or server error may follow a committed write.
+        // Native RunBusy is issued before admission. Other 503s stay uncertain.
+        if(error.status===503&&error.message==='Agent queue is full'){
+          await clear();
+          error.message='The workspace is busy. Your draft is kept. Wait for the active run to finish, then send again.';
+          throw error;
+        }
         if(!dispatched||(error.status>=400&&error.status<500&&![408,425].includes(error.status))){
           await clear();throw error;
         }

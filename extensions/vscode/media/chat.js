@@ -342,6 +342,8 @@ function runFailure(data,runId){
     ?'A command ended without a confirmed outcome, so this run stopped. It may already have changed files or started a service. Review the recorded command outcome and check the workspace before running it again.'
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_server_error'
     ?'The model provider reported a server error. This run stopped before completing its response. Review recorded tool outcomes before trying again.'
+    :data?.reason==='requested_source_unavailable'
+    ?'xMind could not read the requested source file. Check the relative path, file size and workspace access. No model request was sent.'
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_output_token_limit'
     ?'The model provider reached its output token limit. This response is incomplete; partial tool requests were not executed.'
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_content_filter'

@@ -1313,3 +1313,13 @@ test('refreshing the run picker publishes one complete list and never falls back
   observer.disconnect();
  }finally{r.dom.window.close();}
 });
+
+test('unavailable requested source explains the stopped read without exposing file contents',()=>{
+ const r=renderer();
+ try{
+  r.send({type:'event',event:{kind:'run.failed',data:{reason:'requested_source_unavailable',message:'private source'}}});
+  const card=r.dom.window.document.getElementById('run-failure');
+  assert.match(card.textContent,/could not read the requested source file/);
+  assert.doesNotMatch(card.textContent,/private source/);
+ }finally{r.dom.window.close();}
+});

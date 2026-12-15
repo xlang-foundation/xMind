@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Live CLI recovery and explicit source reads on macOS — 2026-12-15
+
+[Two-process CantorServe replay](evidence/20261215-live-reconnect.md) covers an incorrect answer, a bounded source read, agreement between Edge and the recovered CLI turn, a busy workspace retry and a missing file that stopped before inference.
+
 ## Embedded CLI recovery on macOS — 2026-12-15
 
 The [v1 example caller](native-interactive-cli.md#node-application-example) passed the [native application contract](../Native/tests/application_cli_contract.mjs) in standalone and WebUI configurations. [Recovery evidence](evidence/20261215-embedded-caller.md) covers a dropped connection, a failed host transaction, an unconfirmed submission and an approval wait.

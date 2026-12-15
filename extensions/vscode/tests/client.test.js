@@ -907,3 +907,22 @@ test('a new loopback port reconciles a lost turn before queue or direct admissio
  ready=true;assert.deepEqual(await send(second,'private.ts'),run);
  assert.equal(posts,2);assert.equal(store.records.size,0);
 });
+
+test('only a definite queue rejection releases the prompt after HTTP 503',async()=>{
+ const store=submissionStore();let mode='full',posts=0;
+ const client=new BackendClient('http://localhost:8124',()=>token,async(url,options)=>{
+  if(options.method!=='POST')return new Response('{}',{status:404});
+  posts++;
+  const {id,session_id}=JSON.parse(options.body);
+  if(mode==='accepted')return Response.json({id,session_id,state:'queued',parent_id:'',node_id:'',graph_root:false});
+  return Response.json({detail:mode==='full'?'Agent queue is full':'Upstream unavailable'},{status:503});
+ });
+ client.bindTurnStore('workspace',store);
+ const send=()=>client.run('current','Run tests',undefined,undefined,undefined,[],undefined,true);
+ await assert.rejects(send(),/workspace is busy/i);
+ assert.equal(store.records.size,0);
+ mode='accepted';assert.equal((await send()).state,'queued');
+ mode='unknown';await assert.rejects(send(),/Could not confirm/);
+ mode='accepted';await assert.rejects(send(),/Could not confirm/);
+ assert.equal(posts,3);assert.equal(store.records.size,1);
+});
