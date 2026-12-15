@@ -16,16 +16,16 @@ function stopPending(id){
 const turnClock=document.createElement('div');
 turnClock.id='turn-clock';turnClock.hidden=true;
 byId('turn-progress').after(turnClock);
-let turnTimer,turnOwner,turnStart,turnUpdate,turnSequence=0,turnStage='',hasStart=false;
+let turnTimer,turnOwner,turnStart,turnUpdate,turnRequests=0,turnSequence=0,turnStage='',hasStart=false;
 function tickTurn(){
   const now=Date.now(),seconds=stamp=>Math.max(0,Math.floor((now-stamp)/1000))+'s';
   const quiet=now-turnUpdate;
-  turnClock.textContent=(hasStart?'Elapsed ':'Observed ')+seconds(turnStart)+' · '+
+  turnClock.textContent=(hasStart?'Elapsed ':'Observed ')+seconds(turnStart)+' · '+(turnRequests>1?'Request '+turnRequests+' · ':'')+
     (quiet>=15000&&!operationProgress&&!cancellingRun?'No update for '+seconds(turnUpdate):'Last update '+seconds(turnUpdate)+' ago');
 }
 function resetTurn(){
   window.clearInterval(turnTimer);turnTimer=undefined;turnOwner=undefined;
-  hasStart=false;turnSequence=0;turnStage='';turnClock.hidden=true;turnClock.textContent='';
+  hasStart=false;turnRequests=0;turnSequence=0;turnStage='';turnClock.hidden=true;turnClock.textContent='';
 }
 function monitorTurn(){
   const selected=byId('runs').value;
@@ -49,7 +49,7 @@ function observeTurn(event,lastObservedMs){
         hasStart=true;turnStart=data.started_ms;
       }
       tickTurn();return;
-    case 'budget.model_call.started':turnStage='Waiting for model…';break;
+    case 'budget.model_call.started':turnRequests++;tickTurn();turnStage='Waiting for model…';break;
     case 'model.http_response':
       if(!(data.status>=200&&data.status<300))return;
       // fall through
@@ -1043,7 +1043,7 @@ window.addEventListener('message',event=>{
   else if(m.type==='mcp-inputs'){renderMcpInputs(m.requests);}
   else if(m.type==='mcp-error'){byId('mcp-status').textContent=m.text;}
   else if(m.type==='capabilities'){execution=m.execution;if(typeof m.sessionAccessModes==='boolean'){accessAvailable=m.sessionAccessModes;refreshAccess();if(accessAvailable&&byId('sessions').selectedOptions[0]?.dataset.sessionId)api.postMessage({type:'access-load',session:byId('sessions').value});}renameCapability=m.renameSessions===true;forkCapability=m.forkSessions===true;deleteCapability=m.sessionDeletion===true;refreshRename();refreshForkControls();refreshDeleteControls();if(m.agentSelection!==true)clearAgentSelection();const mode=byId('file-mode');if(mode){mode.hidden=typeof m.fileEditProposals!=='boolean';mode.textContent=m.fileEditProposals===true?' · File changes require approval':m.fileEditProposals===false?' · Read only: file changes disabled':'';}refreshAccess();refreshSendControl();renderModels(m.models||[],m.model);if(!execution)byId('status').textContent='Backend connected · configure a model to run an agent';}
-  else if(m.type==='user'){resetTurn();activeRun=true;progress('Starting…');historySignature=undefined;const card=entry('user',{content:m.text});if(Array.isArray(m.files)&&m.files.length){const list=node('div',undefined,'message-files');for(const file of m.files)if(typeof file.path==='string')list.append(node('span',file.path,'prompt-file'));card.append(list);}resetLive();resetFailure();resetProcessStreams();byId('prompt').value='';resizePrompt();clearRunActivity();}
+  else if(m.type==='user'){resetTurn();activeRun=true;if(byId('runs').value)monitorTurn();progress('Starting…');historySignature=undefined;const card=entry('user',{content:m.text});if(Array.isArray(m.files)&&m.files.length){const list=node('div',undefined,'message-files');for(const file of m.files)if(typeof file.path==='string')list.append(node('span',file.path,'prompt-file'));card.append(list);}resetLive();resetFailure();resetProcessStreams();byId('prompt').value='';resizePrompt();clearRunActivity();}
   else if(m.type==='draft'){byId('prompt').value=m.text;resizePrompt();}
   else if(m.type==='append-context'){
     if(!currentWorkspaceRoot||m.root!==currentWorkspaceRoot||typeof m.text!=='string'||!m.text||m.text.length>49152)return;

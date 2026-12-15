@@ -590,6 +590,7 @@ test('provider failures remain visible through transcript refresh without invent
   assert.ok(!card.textContent.includes('private body'));assert.ok(!card.textContent.includes('API key'));assert.equal(card.querySelector('script'),null);
   r.send({type:'reset-run'});assert.equal(card.hidden,true);r.send(failure);r.send({type:'history',history:[]});assert.equal(card.hidden,true);
   r.send(failure);r.send({type:'user',text:'Fixture next request'});assert.equal(card.hidden,true);
+  r.dom.window.close();
 });
 test('incompatible provider history and unavailable saved context explain recovery without fabricating a reply',()=>{
   const r=renderer(),doc=r.dom.window.document;
@@ -668,6 +669,7 @@ test('recorded output survives transcript refresh and clears on run or conversat
   const r=renderer(),doc=r.dom.window.document;r.send(processOutputFixture('4142'));r.send({type:'transcript',preserveLive:true,history:[]});assert.equal(doc.querySelector('.process-stream pre').textContent,'AB');assert.equal(doc.getElementById('empty').hidden,true);
   r.send({type:'reset-run'});assert.equal(doc.querySelector('.process-stream'),null);r.send(processOutputFixture('43'));r.send({type:'history',history:[]});assert.equal(doc.querySelector('.process-stream'),null);assert.equal(doc.getElementById('empty').hidden,false);
   r.send(processOutputFixture('44'));r.send({type:'user',text:'New fixture request'});assert.equal(doc.querySelector('.process-stream'),null);
+  r.dom.window.close();
 });
 test('the sidebar bounds command stream cards and leaves excess output in recorded activity',()=>{
   const r=renderer(),doc=r.dom.window.document;for(let i=0;i<65;i++)r.send(processOutputFixture('41',0,'stdout','fixture-stream-'+i));assert.equal(doc.querySelectorAll('.process-stream').length,64);assert.ok(doc.getElementById('process-stream-limit').textContent.includes('recorded command results'));
@@ -1364,4 +1366,23 @@ test('history remains readable as inert text when Markdown assets fail',()=>{
       assert.equal(history.querySelector('img'),null);
     }finally{r.dom.window.close();}
   }
+});
+
+test('an accepted editor prompt binds the turn clock before initial status polling',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  win.Date.now=()=>90000;
+  r.send({type:'runs',selected:'new',runs:[{id:'new',state:'queued'}],busy:true});
+  r.send({type:'user',text:'Check the source'});
+  r.send({type:'event',event:{run_id:'new',seq:1,kind:'run.running',data:{started_ms:84000}}});
+  r.send({type:'event',event:{run_id:'new',seq:2,kind:'budget.model_call.started',data:{}}});
+  r.send({type:'status',text:'running'});
+  assert.match(doc.getElementById('turn-clock').textContent,/Elapsed 6s/);
+  assert.equal(doc.getElementById('turn-progress-text').textContent,'Waiting for model…');
+  const second={type:'event',event:{run_id:'new',seq:3,kind:'budget.model_call.started',data:{}}};
+  r.send(second);r.send(second);
+  assert.match(doc.getElementById('turn-clock').textContent,/Elapsed 6s · Request 2 ·/);
+  r.send({type:'runs',selected:'other',runs:[{id:'other',state:'running'}],busy:true});
+  assert.doesNotMatch(doc.getElementById('turn-clock').textContent,/Request/);
+ }finally{win.close();}
 });

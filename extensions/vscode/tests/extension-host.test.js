@@ -1164,3 +1164,22 @@ test('sidebar nested human input binds the validated child and both checkpoint r
 });
 
 test('sidebar conversation selection stays usable when saved-provider admission is explicitly unavailable',async()=>{let catalogReads=0;const h=harness({runs:[],health:{agent_execution:true,provider_profile_admission:false,graph_provider_profile_admission:false},profileRegistry:()=>{catalogReads++;throw new Error('Unavailable saved-provider catalogue');}});await h.commands.get('agentflow.open')();const view=h.views[0];try{view.receive({type:'ready'});await until(()=>view.posted.some(message=>message.type==='status'&&message.text==='Ready'));assert(view.posted.some(message=>message.type==='history'));assert(catalogReads<=1,'Selection must not repeat an unavailable saved-provider catalogue request');assert(!view.posted.some(message=>message.type==='error'&&message.text.includes('Unavailable saved-provider catalogue')));}finally{view.close();}});
+
+test('selecting an active external run binds the clock before its first replayed event',async()=>{
+  const active={id:'external',session_id:'saved',state:'running',parent_id:'',node_id:'',graph_root:false};
+  const h=harness({runs:[active,{...active,id:'old',state:'completed'}]});
+  await h.commands.get('agentflow.open')();const view=h.views[0];
+  try{
+    view.receive({type:'ready'});
+    await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+    const start=view.posted.length;
+    view.receive({type:'select-run',id:active.id});
+    await until(()=>view.posted.slice(start).some(m=>m.type==='event'&&m.event.kind==='run.running'));
+    const messages=view.posted.slice(start);
+    const replay=messages.findIndex(m=>m.type==='event');
+    const reset=messages.findIndex(m=>m.type==='reset-run');
+    assert.ok(reset>=0);
+    assert.ok(messages.slice(reset+1,replay).some(m=>m.type==='runs'&&m.selected===active.id&&m.busy),
+      'Reset the old run before binding the live selection so the renderer keeps replayed timestamps');
+  }finally{view.close();}
+});

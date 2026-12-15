@@ -7,7 +7,7 @@ import {readFileSync,openSync,writeFileSync,fsyncSync,closeSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 
-const [mode,program,api,workspace,session_id,ajv,journal]=process.argv.slice(2);
+const [mode,program,api,workspace,session_id,ajv,journal,editorRun]=process.argv.slice(2);
 const Ajv=createRequire(import.meta.url)(ajv);
 const validate=new Ajv({strict:false}).compile(JSON.parse(readFileSync(new URL('../doc/watch-v1.schema.json',import.meta.url))));
 const token=process.env.XMIND_AUTH_TOKEN,port=Number(api);
@@ -69,9 +69,41 @@ async function resume(){
  assert.deepEqual(JSON.parse(answer),[true,false,true,false]);
  console.log('Recovered response, usage, status and replay verified');
 }
+// A turn sent by the editor uses its run ID as the watch request ID.
+// Observe it without ever calling exec, even if its first replay is interrupted.
+async function checkEditor(){
+ const [header,...saved]=readFileSync(journal,'utf8').trimEnd().split('\n').map(line=>JSON.parse(line));
+ assert.equal(header.workspace,workspace);
+ assert.equal(header.input.session_id,session_id);
+ assert.equal(header.moduleHash,moduleHash);
+ assert.match(editorRun,/^[a-zA-Z0-9_-]{1,128}$/);
+ assert.notEqual(editorRun,saved.at(-1).checkpoint.run_id);
+ assert.equal(status(editorRun),'completed');
+ const checkpoint={request_id:editorRun,run_id:editorRun,session_id,seq:0};
+ const hashes=[],usage=[];
+ let answer,requests=0,reads=0;
+ const result=await followTurn({...options,checkpoint,commit:async record=>{
+  hashes.push(digest(record));
+  if(record.kind==='conversation.assistant')answer=record.payload.content;
+  if(record.kind==='budget.model_call.started')requests++;
+  if(record.kind==='model.usage')usage.push(record.payload);
+  if(record.kind==='tool.started')reads++;
+ }});
+ assert.equal(result.code,0);
+ assert.equal(result.terminal,'run.completed');
+ const replay=[];
+ const again=await followTurn({...options,checkpoint,commit:async record=>{replay.push(digest(record));}});
+ assert.deepEqual(again,result);
+ assert.deepEqual(replay,hashes);
+ console.log({editorRun,records:hashes.length,digest:hash(hashes.join('')),requests,toolStarts:reads,usage:JSON.stringify(usage)});
+ assert.ok(requests>0&&usage.length>0);
+ assert.equal(hash(readFileSync(workspace+'/cinema/名字 filter.mjs')),moduleHash);
+ assert.deepEqual(JSON.parse(answer),[false,true,false]);
+}
 try{
- assert.ok(token&&['start','resume'].includes(mode));
- await (mode==='start'?start():resume());
+ assert.ok(token&&['start','resume','editor'].includes(mode));
+ if(mode==='editor')await checkEditor();
+ else await (mode==='start'?start():resume());
 }catch(error){
  console.error('Reconnect check failed',mode,error.name,error.code??'',error.stack?.split('\n').find(s=>s.includes('at ')&&s.includes('reconnect.mjs:'))?.trim());
  process.exitCode=1;

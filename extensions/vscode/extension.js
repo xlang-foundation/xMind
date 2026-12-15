@@ -434,8 +434,9 @@ async function activate(context) {
     const runs=await client.runs(sessionId);
     if(version!==generation || !panel) return;
     if(!runs.some(run=>run.id===id)) throw new Error('Run does not belong to the selected conversation.');
-    clearGraph();sessionRuns=runs;runId=id;cursor=0;reviewed.clear();presentRuns();
-    post({type:'operations',operations:[]});post({type:'reset-run'});
+    clearGraph();sessionRuns=runs;runId=id;cursor=0;reviewed.clear();
+    // Bind the new clock after reset so replay starts with the selected owner.
+    post({type:'operations',operations:[]});post({type:'reset-run'});presentRuns();
     await context.workspaceState.update(runStateKey,{...connectionState(),session_id:sessionId,id});
     if(version!==generation || !panel) return;
     await poll();watch();

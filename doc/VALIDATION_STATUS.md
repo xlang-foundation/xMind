@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Three-client handoff on macOS — 2026-12-15
+
+[CLI, VS Code and Edge](evidence/20261215-three-client.md) agreed on two answers and usage across four provider requests. The follow-up required Enter after a missed Queue click. Two editor timing fixes passed 600 focused tests.
+
 ## Local VS Code attachment on macOS — 2026-12-15
 
 [Editor and Edge evidence](evidence/20261215-vscode-mac.md) records a shared CantorServe turn, restored request totals and 598 focused checks. Linux coverage is simulated.
