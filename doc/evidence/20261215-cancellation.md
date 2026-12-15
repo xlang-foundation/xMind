@@ -31,4 +31,32 @@ Use the six-suite Node command in [the composer checks](20261215-send-receipts.m
 
 The POSIX contract cancelled a pending command, then approved a separate command that created a child. It waited for the child's PID before requesting cancellation, verified retirement of both PIDs and the process group within five seconds, and checked that possible effects of the ordinary interrupted command remained uncertain.
 
-The [CLI contract](../../Native/tests/application_cli_contract.mjs) uses the actual executable with redirected pipes. A native backend covers discovery, missing runs and access failures. A controlled HTTP peer covers pending, cancelled, already terminal, completion racing Stop, dropped responses with and without confirmation, mismatched IDs and denial. A live CLI-to-Edge cross-client cancellation, packaged VS Code, Linux and Windows remain unverified.
+The [CLI contract](../../Native/tests/application_cli_contract.mjs) uses the actual executable with redirected pipes. A native backend covers discovery, missing runs and access failures. A controlled HTTP peer covers pending, cancelled, already terminal, completion racing Stop, dropped responses with and without confirmation, mismatched IDs and denial.
+
+## Live CLI cancellation during Edge streaming
+
+On macOS ARM64 under Default access in session `4359707cf1123cf6be73a58f3239e8af`, Edge submitted one turn to CantorServe gpt-oss-120b-4080x2. The existing Vue checkout was at 50aaa3c75d4caed0a73b85e870ed907a76f9ec44. The workspace fingerprint remained unchanged.
+
+> Describe twelve property-based checks for a C++ interval union function. Include a numerical example and expected result for each. Answer in chat only without using tools, running commands or changing files.
+
+For a fresh test, verify the session, exact prompt, new run ID, one started attempt, HTTP 200 and no tool calls or operations. After at least four model.text events, time a single CLI invocation and poll the same run until terminal. Supply local authorization via the environment. Do not target the historical run.
+
+```sh
+xmind --port "$PORT" cancel "$RUN" --json
+xmind --port "$PORT" status "$RUN" --json
+```
+
+Turn 125 was `8dc335e8069a4ae5bcc2066ab76bbdfb`. Edge showed the first-token wait at 26 seconds. Attempt `09368b98075612ddc732407d37f0f24c` produced five fragments through 31491. The CLI returned pending with confirmed false at 30 ms. Polling the session run list observed cancellation at 224 ms from invocation, including subprocess overhead. Event 31492 finished the budget reservation and 31493 recorded run.cancelled. There were zero operations and no model.usage event. The local result cannot establish remote billing or cancellation.
+
+Edge returned to Send and Activity showed Cancelled without a reload. The original collapsed transcript omitted this outcome. After updating the renderer and restarting while idle, Edge showed Cancelled · 1 request in chat and Metrics. The expanded row explained the unconfirmed provider outcome. The updated renderer also labels failed and cancelled turns without requests. The local preview was stopped in 8c9dec4f981f41f7a433678aedc0b9f3 and restored by reviewed command 5028d452b3034c45a4efdfcd8959613d. Edge displayed 1,593 entries and the served stars.json matched disk.
+
+At turn 127 the CLI session run list gave 108 completed, 11 cancelled and 8 failed. Counting budget.model_call.started and agent.incomplete_action_retry in every run's events gave 78 requests and 9 retries. Summing the 75 model.usage records gave 344,587 input, 8,888 output, 353,475 total and 33,688 cached. Edge matched all counts and displayed partial token totals.
+
+The extension npm test suite passed 626 tests. The browser classic-script, layout and connection suites passed 83 with XMIND_BROWSER_TEST_ASSETS set to the deployed ui directory. The combined inventory covered Git-listed tracked and nonignored untracked views/browser and extensions/vscode files, deployed UI, extension dependencies and Node. Packaged VS Code, Windows and Linux still require their own live cancellation checks.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Native executable | 6aae8f1c156e28768e925c60f5d3875e4e2cfd3d510c3e37ea11b9be52f3f514 |
+| Original chat.js | 108460f23075e3e4c0c1c326be780ad66de75a61b519401fef57e5ce5b25f5e2 |
+| Updated chat.js | 03b4fe3b53ca8f351b477ffb1f94b83fa22b5f584800a399566ce0421c6a5956 |
+| Matching pre/post suite inventory | 2332655e8ed6638e0e5aba0dcd05b39af4df66098598c3acf9428ed7e52d36da |

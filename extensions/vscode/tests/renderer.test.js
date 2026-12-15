@@ -1710,6 +1710,30 @@ test('interrupted model requests keep missing usage unknown in the transcript an
  }finally{r.dom.window.close();}
 });
 
+test('cancelled turns show local outcomes separately from provider receipts even without a request',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const panel=doc.createElement('section');panel.id='inspector-metrics';doc.body.append(panel);
+  const history=[1,2,3,4].map(seq=>({role:'user',seq,data:{content:'Check '+seq}}));
+  const turns=['cancelled','cancelled','failed','completed'].map((state,i)=>({
+   first:i+1,last:i+1,state,requests:i===0?[{kind:'attempt',status:'unconfirmed',ms:75500}]:[]
+  }));
+  r.send({type:'history',history,turnMetrics:turns});
+  for(const root of [panel,doc.getElementById('history')]){
+   const turn=i=>root.querySelector('details[data-turn="'+i+'"]');
+   assert.match(turn(1).querySelector('summary').textContent,/Cancelled · 1 request/);
+   assert.match(turn(1).textContent,/xMind stopped this turn.*provider did not confirm/);
+   assert.match(turn(1).querySelector('.request-meta').textContent,/Unconfirmed/);
+   assert.match(turn(2).querySelector('summary').textContent,/Cancelled · 0 requests/);
+   assert.doesNotMatch(turn(2).textContent,/provider did not confirm/);
+   assert.match(turn(3).querySelector('summary').textContent,/Failed · 0 requests/);
+  }
+  const counts=Object.fromEntries([...panel.querySelectorAll('dt')].map(el=>[el.textContent,el.nextElementSibling.textContent]));
+  assert.equal(counts['Cancelled turns'],'2');assert.equal(counts['Failed turns'],'1');
+  assert.equal(counts.Requests,'1');assert.equal(counts['Total tokens'],'—');
+ }finally{r.dom.window.close();}
+});
+
 test('Edge receives a fresh accessible action on Queue to Send without retaining a stale click handler',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

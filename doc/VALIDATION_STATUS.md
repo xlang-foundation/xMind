@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Live cancellation across Edge and CLI on Apple Silicon — 2026-12-15
+
+[CLI cancellation of a streaming Edge turn](evidence/20261215-cancellation.md#live-cli-cancellation-during-edge-streaming) settled locally within 224 ms. Updated Edge summaries distinguish cancelled and failed turns. Totals matched the CLI across 127 turns. The extension suite passed 626 tests and the focused browser suites passed 83.
+
 ## Parent application diagnostic recovery on Apple Silicon — 2026-12-15
 
 [The host store](evidence/20261215-host-store.md#diagnostic-recovery-across-host-restarts) retains each new request's diagnostic mode. The CLI contract reproduced and corrected lost interruption details after reconnect. The on-disk fixture recovered 57 events from the prior C++ run across process exits.

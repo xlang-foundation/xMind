@@ -468,7 +468,8 @@ function requestBreakdown(turn,sidebar=false){
       if(details.open&&details.isConnected)details.scrollIntoView?.({block:'nearest',inline:'nearest'});
     });
   });
-  summary.append(node('span',sidebar?'Turn '+turn.number+' · '+n:n,'usage-toggle'));
+  const outcome=turn.state==='cancelled'?'Cancelled · ':turn.state==='failed'?'Failed · ':'';
+  summary.append(node('span',(sidebar?'Turn '+turn.number+' · ':'')+outcome+n,'usage-toggle'));
   if(sidebar)summary.append(node('span',measuredText(totals.total)+' tok','usage-number'));
   else {
     const stats=node('span',undefined,'turn-counts');
@@ -479,6 +480,8 @@ function requestBreakdown(turn,sidebar=false){
   }
   const body=node('div',undefined,'usage-body');
   body.append(node('div','Turn '+turn.number+' · '+turn.state+' · Elapsed '+duration(turn.elapsed_ms)+' · Model '+measuredText(totals.ms,duration),'usage-caption'));
+  if(turn.state==='cancelled'&&requests.some(r=>r.status==='unconfirmed'))
+    body.append(node('div','xMind stopped this turn. The provider did not confirm the final outcome of every request.','usage-caption'));
   if(requests.length){
     const wrap=node('div',undefined,'usage-table-wrap'),table=node('table'),heading=node('tr');
     const labels=sidebar?['#','In','Out','Cache','Time']:['Request','Input','Output','Cache','Total','TTFT','Time'];
@@ -515,6 +518,7 @@ function renderSessionMetrics(turns){
   const tile=(label,value)=>{const cell=node('div');cell.append(node('dt',label),node('dd',value));grid.append(cell);};
   tile('Turns',count(turns.length));tile('Requests',count(requests.length));
   tile('Failed turns',count(turns.filter(turn=>turn.state==='failed').length));
+  tile('Cancelled turns',count(turns.filter(turn=>turn.state==='cancelled').length));
   tile('Retries',count(requests.filter(r=>r.kind==='retry').length));
   tile('Input',measuredText(stats.input));tile('Output',measuredText(stats.output));
   tile('Total tokens',measuredText(stats.total));tile('Cached input',measuredText(stats.cache));
@@ -534,7 +538,7 @@ function renderTranscript(history,records){
   const opened=new Set([...byId('history').querySelectorAll('.turn-usage[open]')].map(d=>d.dataset.turn));
   const appendTotals=(item,card)=>{
     const turn=byLast.get(item.seq);
-    if(!turn?.requests.length)return;
+    if(!turn||(!turn.requests.length&&turn.state!=='cancelled'&&turn.state!=='failed'))return;
     const detail=requestBreakdown(turn);detail.open=opened.has(detail.dataset.turn);
     if(card?.classList.contains('assistant')){
       const footer=card.querySelector('.message-footer'),info=footer?.querySelector('.response-metrics');
