@@ -861,6 +861,12 @@ cursor ownership and reads up to 32 new events per page. A slow pipe stalls
 only this observer. Closing it leaves backend work running. Use cancel to stop
 the work. An observer never approves a tool or resubmits a prompt.
 
+The native CLI uses a 15-second read timeout for event pages. If a page
+stalls halfway through, the CLI exits 5 without emitting its partial data.
+Keep the saved cursor and start a new `watch` process after that sequence.
+An observation failure alone leaves the run outcome unknown. See the
+[stalled page check](evidence/20261215-installed-silent-stream.md#parent-application).
+
 ### Return control to a parent application
 
 When discovery advertises `features.watch_stop_on_input`, append

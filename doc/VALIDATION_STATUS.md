@@ -1,8 +1,12 @@
 # xMind validation status
 
+## Installed editor and CLI recovery on Apple Silicon — 2026-12-15
+
+The [installed editor and CLI checks](evidence/20261215-installed-silent-stream.md) confirmed recovery after four silent event bodies during a live Edge turn. A separate CLI peer stalled in the middle of a page. A fresh process resumed from the last complete page without duplicating events.
+
 ## Interrupted event streams on Apple Silicon — 2026-12-15
 
-[The installed VS Code sidebar](evidence/20261215-stream-recovery.md) recovered an Edge turn after four dropped stream reads. It restored Send and matched Edge and CLI usage without resubmission. The subsequent [Edge silence test](evidence/20261215-edge-silent-stream.md) covered two real turns with stalled connections. The deployed Mac client also completed a normal 51.56-second response. The full integrated suite passed 894 tests. A silent stream in an installed editor still needs verification.
+[The installed VS Code sidebar](evidence/20261215-stream-recovery.md) recovered an Edge turn after four dropped stream reads. It restored Send and matched Edge and CLI usage without resubmission. The subsequent [Edge silence test](evidence/20261215-edge-silent-stream.md) covered two real turns with stalled connections. The deployed Mac client also completed a normal 51.56-second response. The full integrated suite passed 894 tests.
 
 ## Approved commands on Apple Silicon — 2026-12-15
 

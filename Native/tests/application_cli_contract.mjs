@@ -295,13 +295,24 @@ const observer=createServer((req,res)=>{
   return;
  }
  if(mode==='disconnect'&&after){res.destroy();return;}
+ if(mode==='silentPage'&&after){
+  // Leave the response open in the middle of a valid page. The CLI must
+  // time out before the peer's backstop and checkpoint only the prior page.
+  const body=JSON.stringify({schema_version:1,run_id:'selected',session_id:'session',
+   after,after_terminal:false,state:'completed',events:saved.filter(e=>e.seq>after)});
+  res.writeHead(200,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)});
+  res.write(body.slice(0,-1));
+  const timer=setTimeout(()=>res.destroy(),25000);
+  res.once('close',()=>clearTimeout(timer));
+  return;
+ }
  if(mode==='expired'){res.writeHead(409);res.end('{}');return;}
  const page={schema_version:1,run_id:'selected',session_id:'session',after,after_terminal:after===19,state:'completed',events:saved.filter(e=>e.seq>after)};
  if(mode.startsWith('approval')&&seen.length===1){
   page.state=mode==='approvalPaused'?'paused':'running';
   page.events=after===11?[row(12,'operation.awaiting_approval',{operation_id:'op',tool:'create_file',arguments:token})]:[];
  }
- if(mode==='disconnect'){page.state='running';page.events=saved.slice(0,4);}
+ if(mode==='disconnect'||mode==='silentPage'){page.state='running';page.events=saved.slice(0,4);}
  if(mode==='race'&&seen.length===1)page.state='running';
  if(mode==='owner')page.session_id='';
  if(mode==='foreign')page.events=[{...row(30,'model.text',{text:token}),run_id:'different'}];
@@ -375,6 +386,24 @@ try{
  assert.equal(events.find(e=>e.kind==='model.usage').payload.prompt_tokens_details.cached_tokens,18);
  const empty=await follow(finished.checkpoint);
  assert.equal(empty.code,0);assert.equal(empty.terminal,undefined);
+ {
+  mode='silentPage';seen=[];
+  const records=[];
+  const read=checkpoint=>followTurn({program:resolve(program),port:observer.address().port,token,
+   checkpoint,validate:validate??fixtureRecord,commit:record=>records.push(record)});
+  const start=performance.now();
+  const interrupted=await read({request_id:'selected',run_id:'selected',session_id:'session',seq:0});
+  const elapsed=performance.now()-start;
+  assert.ok(elapsed>=14000&&elapsed<24000,'Expected the 15-second CLI read timeout, observed '+elapsed+' ms');
+  assert.equal(interrupted.code,5);assert.equal(interrupted.terminal,undefined);
+  assert.deepEqual(interrupted.checkpoint,detached.checkpoint);
+  assert.deepEqual(seen,[0,11]);assert.deepEqual(records.map(e=>e.seq),[4,8,10,11]);
+  mode='resume';seen=[];
+  const recovered=await read(interrupted.checkpoint);
+  assert.equal(recovered.code,0);assert.equal(recovered.terminal,'run.completed');
+  assert.deepEqual(seen,[11]);assert.deepEqual(records.map(e=>e.seq),saved.map(e=>e.seq));
+  console.log('Silent event page detached after '+Math.round(elapsed)+' ms and resumed once from sequence 11');
+ }
  {
   const connection={program:resolve(program),port:observer.address().port,token,
    checkpoint:detached.checkpoint,validate:validate??fixtureRecord};

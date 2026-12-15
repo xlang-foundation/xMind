@@ -6,7 +6,8 @@ const path=require('node:path');
 
 exports.run=async()=>{
   const {XMIND_UI_INSTALLED_PATH:installed,XMIND_UI_BACKEND_ORIGIN:origin,
-    XMIND_UI_READY_FILE:ready,XMIND_TEST_SESSION:session}=process.env;
+    XMIND_UI_READY_FILE:ready,XMIND_TEST_SESSION:session,XMIND_TEST_STREAM_MODE:mode='drop'}=process.env;
+  if(!['drop','silent'].includes(mode))throw new Error('Expected drop or silent stream mode.');
   if(!installed||!ready||!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)||!/^[0-9a-f]{32}$/.test(session))
     throw new Error('Specify the installed test client, loopback origin, ready file and session.');
   const log=fs.openSync(ready+'.fault','wx',0o600);
@@ -23,13 +24,19 @@ exports.run=async()=>{
       this.openEventStream=async function(route,signal){
         const response=await open.call(this,route,signal);
         if(!response.ok||!route.includes('/runs/'+root+'/')||signal.aborted||drops>=4)return response;
-        await response.body.cancel();
-        fs.writeSync(log,JSON.stringify({root,drop:++drops,time:Date.now()})+'\n');
-        if(drops===4){
+        const drop=++drops,opened=Date.now();
+        if(drop===4){
           delete owner.openEventStream;
           prototype.eventStream=original;
-          fs.closeSync(log);
         }
+        const cancel=()=>{
+          fs.writeSync(log,JSON.stringify({root,drop,mode,opened,time:Date.now()})+'\n');
+          if(drop===4)fs.closeSync(log);
+          return response.body.cancel();
+        };
+        // Withhold the body until the installed client's read timeout fires.
+        if(mode==='silent')return new Response(new ReadableStream({cancel}),{headers:response.headers});
+        await cancel();
         return new Response(new Uint8Array(),{headers:response.headers});
       };
     }
