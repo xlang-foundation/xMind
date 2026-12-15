@@ -20,6 +20,23 @@ conversation. The draft stays in the composer. No failed command or message
 is resent automatically; review the draft and press Send after reconnection.
 [Recovery validation](evidence/browser-owner-session-recovery-20261029.json).
 
+### Unsent text during a browser reload
+
+The active composer can transfer a plain text draft across a full reload.
+On page exit, the browser may put one draft of up to 262,144 characters
+in this tab's session storage with the workspace, session and time.
+The next xMind page removes the entry before connecting. It restores the
+text only on a reload within 60 seconds, in the same workspace and
+conversation, with an empty composer. It never presses Send or Queue.
+The time limit controls restoration. If the next page cannot load, the
+entry can remain in tab storage until xMind loads again or the tab's
+session ends. Keep credentials in Settings.
+
+Drafts in other conversations stay in memory. Finish changing conversations
+and wait for the Send receipt before refreshing. Attached files, drafts with
+attachments, pending submissions and unresolved receipt checks do not transfer.
+If storage is unavailable, copy unsent work before reloading.
+
 On Windows, the embedded web server adds an xMind icon to the notification
 area (possibly inside the tray overflow). Clicking or right-clicking the icon
 opens its menu: **Open web UI**, **Open workspace**, and **Quit this xMind

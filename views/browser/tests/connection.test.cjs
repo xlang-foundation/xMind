@@ -6,6 +6,7 @@ const {handleRemoteSnapshotInspection,handleRemoteRunInspection,handleConnection
 async function fixture(options={}){
  const page=fs.readFileSync(path.resolve(process.env.XMIND_BROWSER_TEST_ASSETS||'.agentflow/browser-assets','index.html'),'utf8');
  const dom=new JSDOM(page,{url:'http://127.0.0.1:60405/ui/',runScripts:'outside-only'}),window=dom.window,posted=[],requests=[],finderRequests=[],vcsRequests=[],vcsInitBodies=[],sessionAuthorizations=[],gitConfirmations=[],profiles=options.workspaces||[{workspace_id:'windows-local-file-v1:synthetic',root:'D:\\Projects\\Example',name:'Example'},{workspace_id:'windows-local-file-v1:other',root:'D:\\Projects\\Other',name:'Other'}];let selectedWorkspaceId=profiles[0].workspace_id;window.confirm=message=>{gitConfirmations.push(message);return options.confirmGit!==false;};
+ options.beforeConnect?.(window);
  if(options.savedWorkspace!==undefined)window.localStorage.setItem('xmind.view.workspace',options.savedWorkspace);
  if(options.blockStorage)Object.defineProperty(window,'localStorage',{get(){throw new Error('Storage unavailable');}});
  if(options.rejectAbortSignalStatics){const Native=window.AbortSignal;Object.defineProperty(window,'AbortSignal',{configurable:true,value:new Proxy(Native,{get(target,key){if(['timeout','abort','any'].includes(key))throw new TypeError('Illegal invocation');return Reflect.get(target,key,target);}})});}
@@ -348,6 +349,76 @@ test('reauthentication into a different conversation cannot transplant an unsent
   assert.equal(f.element('prompt').value,'');
   assert.ok(!f.requests.includes('/v1/runs'));
  }finally{f.close();}
+});
+
+test('browser refresh transfers unsent text once to the same workspace and conversation without submitting',async()=>{
+ const key='xmind.view.reloadDraft.v1',text='Unsent follow-up\n检查边界';
+ const open=async(value,type='reload')=>fixture({withChat:true,beforeConnect(w){
+  w.performance.getEntriesByType=()=>[{type}];
+  Object.defineProperty(w,'navigation',{value:new w.EventTarget()});
+  if(value)w.sessionStorage.setItem(key,value);
+ }});
+ const leave=(w,type,signal=new w.AbortController().signal)=>{
+  w.navigation.dispatchEvent(Object.assign(new w.Event('navigate'),{navigationType:type,signal}));
+  w.dispatchEvent(new w.Event('pagehide'));
+  return w.sessionStorage.getItem(key);
+ };
+ const first=await open();
+ let saved;
+ try{
+  const w=first.window,prompt=first.element('prompt');
+  prompt.value=text;prompt.dispatchEvent(new w.Event('input'));
+  assert.equal(w.sessionStorage.getItem(key),null);
+  assert.equal(leave(w,'push'),null);
+  const aborted=new w.AbortController();aborted.abort();
+  assert.equal(leave(w,'reload',aborted.signal),null);
+  saved=leave(w,'reload');assert.equal(JSON.parse(saved).text,text);
+  assert.deepEqual(Object.keys(JSON.parse(saved)).sort(),['at','scope','text']);
+ }finally{first.close();}
+ const source=JSON.parse(saved),wrong=(fields)=>JSON.stringify({...source,...fields});
+ for(const [value,type,expected] of [[saved,'reload',text],[saved,'navigate',''],[wrong({at:Date.now()-61000}),'reload',''],
+   [wrong({scope:JSON.stringify(['windows-local-file-v1:other','existing'])}),'reload',''],
+   [wrong({scope:JSON.stringify(['windows-local-file-v1:synthetic','other'])}),'reload',''],['broken','reload','']]){
+  const next=await open(value,type);
+  try{
+   assert.equal(next.element('prompt').value,expected);
+   assert.equal(next.window.sessionStorage.getItem(key),null);
+   assert.ok(!next.requests.includes('/v1/runs'));
+   assert.ok(!next.posted.some(m=>m.type==='send'));
+  }finally{next.close();}
+ }
+});
+
+test('Edge pagehide without navigate skips attached files, page cache and unacknowledged submissions',async()=>{
+ let complete;
+ const f=await fixture({withChat:true});
+ const key='xmind.view.reloadDraft.v1',w=f.window;
+ const hide=(persisted=false)=>{
+  w.dispatchEvent(Object.assign(new w.Event('pagehide'),{persisted}));
+  const value=w.sessionStorage.getItem(key);w.sessionStorage.removeItem(key);return value;
+ };
+ const files=items=>w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+  data:{type:'prompt-files',files:items}}));
+ try{
+
+  f.element('prompt').value='Review the change';
+  assert.equal(hide(true),null);
+  assert.equal(JSON.parse(hide()).text,'Review the change');
+  files([{path:'notes.txt',folder_id:'root'}]);assert.equal(hide(),null);
+ }finally{f.close();}
+ const pending=await fixture({withChat:true,fetchReply:(url,init)=>{
+  if(url.pathname==='/v1/models')return {ok:true,status:200,json:async()=>({models:['test']})};
+  if(url.pathname==='/v1/health')return {ok:true,status:200,json:async()=>({agent_execution:true})};
+  if(url.pathname==='/v1/runs'&&init.method==='POST')return new Promise(resolve=>{complete=resolve;});
+ }});
+ try{
+  await until(()=>!pending.element('send').disabled&&pending.element('workspace-control').dataset.switching==='false');
+  pending.element('prompt').value='Check the result';
+  pending.element('send').click();await until(()=>complete);
+  pending.window.dispatchEvent(new pending.window.Event('pagehide'));
+  assert.equal(pending.window.sessionStorage.getItem(key),null);
+  complete({ok:false,status:401,json:async()=>({detail:'Open this browser view from local xMind'})});
+ }finally{pending.close();}
 });
 
 test('browser draft returns only to its own workspace even when session IDs match',async()=>{

@@ -1113,10 +1113,46 @@ function refreshActiveTurn(target){
   showActiveTurn.hidden=!target;
   showActiveTurn.onclick=target?()=>api.postMessage({type:'select-run',id:target.id}):null;
 }
-// Drafts live only in this view. Neither the prompt nor its attachments enter
-// browser storage. A late acknowledgement belongs to its original draft.
+// Ordinary draft switches stay in memory. A late acknowledgement belongs to
+// its original draft. Browser refresh can hand off one unsent text draft.
 const drafts=new Map();
 let draftKey,renderedSession,renderedWorkspace,attachmentRevision;
+function browserReloadDraft(){
+  if(!globalThis.xMindView)return;
+  const key='xmind.view.reloadDraft.v1',maxAge=60000;
+  let saved,navigation;
+  // Consume before connecting. Never restore a duplicated tab, history
+  // traversal, stale entry or a prompt from a different selection.
+  try{
+    const value=sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+    if(value&&value.length<=1600000&&performance.getEntriesByType('navigation')[0]?.type==='reload')
+      saved=JSON.parse(value);
+  }catch{}
+  window.navigation?.addEventListener('navigate',event=>{
+    navigation={type:event.navigationType,signal:event.signal};
+  });
+  window.addEventListener('pagehide',event=>{
+    // Browser-initiated reloads can deliver pagehide without a navigate
+    // event. Require positive reload evidence on the receiving page.
+    if((navigation&&(navigation.type!=='reload'||navigation.signal?.aborted))||
+       event.persisted||!renderedWorkspace||!renderedSession||
+       pendingSelection||pendingSend||checkReceipt||!submissionNotice.hidden||promptFiles.length)return;
+    const text=byId('prompt').value;
+    if(!text.trim()||text.length>262144)return;
+    try{sessionStorage.setItem(key,JSON.stringify({scope:draftKey,at:Date.now(),text}));}catch{}
+  });
+  return scope=>{
+    const entry=saved;saved=undefined;
+    const prompt=byId('prompt');
+    if(!entry||entry.scope!==scope||!renderedWorkspace||!renderedSession||
+       !Number.isSafeInteger(entry.at)||entry.at>Date.now()||Date.now()-entry.at>maxAge||
+       typeof entry.text!=='string'||entry.text.length>262144||!entry.text.trim()||
+       prompt.value||promptFiles.length||pendingSend||checkReceipt)return;
+    prompt.value=entry.text;++draftRevision;resizePrompt();
+  };
+}
+const restoreReloadDraft=browserReloadDraft();
 function syncDraftFiles(){
   showPromptFiles();
   api.postMessage({type:'prompt-files-change',files:promptFiles,revision:attachmentRevision});
@@ -1142,6 +1178,7 @@ function switchDraft(session,workspace){
     commandMenu.close();resizePrompt();
   }else if(pendingSend)pendingSend.key=next;
   draftKey=next;renderedSession=session;renderedWorkspace=workspace;
+  restoreReloadDraft?.(next);
   refreshSendControl();
 }
 function finishSend(message){
