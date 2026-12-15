@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Send recovery and run selection on macOS — 2026-12-15
+
+[Edge timing and recovery checks](evidence/20261215-port-recovery.md) cover 30 distinct completed local commands, a 514 ms acknowledgement p95 and a simulated lost reply across ports.
+
 ## Search integration and CLI handoff on macOS — 2026-12-15
 
 [Live CLI-to-Edge verification](evidence/20261215-cli-page.md) covers an uninterrupted CLI edit, review, status and replay. Edge queued a follow-up during the CLI turn. Two Edge corrections resolved the failing module integration cases. The six search and gender combinations passed against the running page and a separate instrumented test.

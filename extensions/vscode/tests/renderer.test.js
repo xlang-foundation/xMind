@@ -1298,3 +1298,18 @@ test('request timeout diagnostics stay scoped to valid current deadline records'
   timeout(run,headers);r.send({type:'history',history:[]});assert.match(failure(),neutral);
  }finally{r.dom.window.close();}
 });
+
+test('refreshing the run picker publishes one complete list and never falls back to an unrelated run',()=>{
+ const r=renderer(),picker=r.dom.window.document.getElementById('runs');
+ try{
+  const runs=[{id:'old',state:'completed'},{id:'current',state:'running'}];
+  const observer=new r.dom.window.MutationObserver(()=>{});
+  observer.observe(picker,{childList:true});
+  r.send({type:'runs',runs,selected:'current',busy:true});
+  assert.equal(observer.takeRecords().length,1);
+  assert.equal(picker.value,'current');
+  r.send({type:'runs',runs:runs.slice(0,1),selected:'current',busy:true});
+  assert.equal(picker.selectedIndex,-1);
+  observer.disconnect();
+ }finally{r.dom.window.close();}
+});

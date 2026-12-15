@@ -445,7 +445,7 @@ test('origin-scoped authentication and native request bodies', async () => {
   let current = token;
   const requests = [];
   const client = new BackendClient('http://localhost:8765', async () => current, async (url,options) => {
-    requests.push({url,options});return {ok:true,json:async()=>({state:'queued'})};
+    requests.push({url,options});return {ok:true,json:async()=>url.endsWith('/cancel')?{id:'run',cancellation_requested:true}:{state:'queued'}};
   });
   await client.run('session','Real prompt');
   assert.equal(requests[0].url,'http://127.0.0.1:8765/v1/runs');
@@ -657,7 +657,13 @@ test('captured context and skill protocols reject unsupported versions or missin
 test('captured inbox retains session input identity and never retries a refused enqueue',async()=>{
  const {client,requests,identity,handle}=capturedAdmissionFixture(),original=client.fetch;let wrong='',refuse=false,downgrade=false;const item={id:'input',session_id:'session',content:'Controlled queued prompt',state:'queued',created_ms:1};
  client.fetch=async(url,options)=>{const path=new URL(url).pathname;if(path==='/v1/health')return {ok:true,status:200,json:async()=>downgrade?{local_connection_admission:1}:{local_connection_admission:1,local_connection_inbox:1}};if(path.includes('/inbox')){requests.push({path,method:options.method,body:options.body&&JSON.parse(options.body)});if(refuse)return {ok:false,status:409,json:async()=>({detail:'queue identity conflict'})};const binding=wrong==='binding'?{...identity,backend_generation:'foreign'}:identity,session_id=wrong==='session'?'foreign':'session';return {ok:true,status:200,json:async()=>({binding,session_id,...(options.method==='DELETE'?{id:wrong==='input'?'other':'input',cancellation_requested:true}:options.method==='POST'?{item:{...item,id:wrong==='input'?'other':'input'}}:{items:[{...item,session_id}]})})};}return original(url,options);};
- await client.health();assert.equal((await client.sessionInbox('session')).items[0].id,'input');assert.equal((await client.enqueueSessionInput('session',item.content,'input')).id,'input');await client.cancelSessionInput('session','input');assert.equal(requests.at(-1).method,'DELETE');for(const state of ['binding','session']){wrong=state;await assert.rejects(client.sessionInbox('session'),/another connection or session/);}wrong='input';await assert.rejects(client.enqueueSessionInput('session',item.content,'input'),/another input/);await assert.rejects(client.cancelSessionInput('session','input'),/another input/);wrong='';refuse=true;const n=requests.length;await assert.rejects(client.enqueueSessionInput('session',item.content,'input'),/queue identity conflict/);assert.equal(requests.length,n+1);assert(requests.filter(r=>r.path.includes('/inbox')).every(r=>r.path.startsWith('/v1/connection-bindings/'+handle+'/')));downgrade=true;await assert.rejects(client.health(),/inbox protocol changed/);await client.closeConnection();await assert.rejects(client.sessionInbox('session'),/closed/);
+ await client.health();assert.equal((await client.sessionInbox('session')).items[0].id,'input');
+ item.hold_reason='workspace_changed';
+ assert.equal((await client.sessionInbox('session')).items[0].hold_reason,'workspace_changed');
+ item.hold_reason='unexpected';
+ await assert.rejects(client.sessionInbox('session'),/Invalid inbox hold reason/);
+ delete item.hold_reason;
+ assert.equal((await client.enqueueSessionInput('session',item.content,'input')).id,'input');await client.cancelSessionInput('session','input');assert.equal(requests.at(-1).method,'DELETE');for(const state of ['binding','session']){wrong=state;await assert.rejects(client.sessionInbox('session'),/another connection or session/);}wrong='input';await assert.rejects(client.enqueueSessionInput('session',item.content,'input'),/another input/);await assert.rejects(client.cancelSessionInput('session','input'),/another input/);wrong='';refuse=true;const n=requests.length;await assert.rejects(client.enqueueSessionInput('session',item.content,'input'),/queue identity conflict/);assert.equal(requests.length,n+1);assert(requests.filter(r=>r.path.includes('/inbox')).every(r=>r.path.startsWith('/v1/connection-bindings/'+handle+'/')));downgrade=true;await assert.rejects(client.health(),/inbox protocol changed/);await client.closeConnection();await assert.rejects(client.sessionInbox('session'),/closed/);
 });
 
 test('captured inbox negotiation rejects unsupported protocols and unbound admission',async()=>{for(const health of [{local_connection_admission:1,local_connection_inbox:0},{local_connection_admission:1,local_connection_inbox:2},{local_connection_admission:1,local_connection_inbox:'1'},{local_connection_inbox:1}]){const {client}=capturedAdmissionFixture();client.fetch=async()=>({ok:true,status:200,json:async()=>health});await assert.rejects(client.health(),/Unsupported captured inbox protocol/);}});
@@ -721,4 +727,183 @@ test('snapshot host dispatches explicit actions only, fences stale responses and
  await handleRemoteSnapshotInspection(f.client,message,v=>posted.push(v),()=>true);assert.deepEqual(posted.at(-1).result,f.baseline);assert.equal(f.calls.filter(c=>c.url.endsWith('scope-run-snapshot-read')||c.url.endsWith('scope-run-snapshot-reset')).length,0);
  let active=true,release;const work=handleRemoteSnapshotInspection({observeRemoteSnapshot:async()=>{await new Promise(r=>release=r);return f.state;}},{...message,action:'observe',baseline:f.baseline,snapshot_id:'snapshot:a'},v=>posted.push(v),()=>active);while(!release)await new Promise(r=>setImmediate(r));const count=posted.length;active=false;release();await work;assert.equal(posted.length,count);
  await handleRemoteSnapshotInspection({resetRemoteSnapshot:async()=>{throw Error('private-snapshot-upstream');}},{...message,action:'reset',snapshot:f.state},v=>posted.push(v),()=>true);assert.match(posted.at(-1).error,/not confirmed/);assert.ok(!JSON.stringify(posted).includes('private-snapshot-upstream'));
+});
+
+test('POSIX folder membership binds only matching native identities and absolute paths',async()=>{
+ const workspace={configured:true,root:'/tmp/Project 雪',workspace_id:'posix-local-file-v1:42:1',authority_id:'a'.repeat(32)};
+ const group={workspace_id:workspace.workspace_id,revision:1,primary_folder_id:workspace.workspace_id,folders:[{folder_id:workspace.workspace_id,root:workspace.root}]};
+ const client=new BackendClient('http://127.0.0.1:8765',()=> 'synthetic-client-token-32-bytes-long',async url=>({ok:true,json:async()=>url.endsWith('/v1/workspace')?workspace:group}));
+ assert.equal((await client.workspaceMembership()).folders[0].name,'Project 雪');
+ for(const [folder_id,root] of [['windows-local-file-v1:42:2','D:\\Other'],['posix-local-file-v1:42:2','../escape'],['posix-local-file-v1:42:2','/tmp/../escape'],['posix-local-file-v1:42:bad','/tmp/other']]){
+   group.folders[1]={folder_id,root};await assert.rejects(client.workspaceMembership(),/invalid workspace folder/i);
+ }
+});
+
+function submissionStore(){
+ const records=new Map();
+ return {records,get:key=>records.get(key),update:(key,value)=>value===undefined?records.delete(key):records.set(key,value)};
+}
+test('a committed turn survives a dropped HTTP response and a new client without replaying POST',async()=>{
+ const store=submissionStore(),calls=[];let run,mode='missing';
+ const server=http.createServer(async(req,res)=>{
+  calls.push(req.method+' '+req.url);
+  if(req.method==='POST'){
+   let raw='';for await(const bytes of req)raw+=bytes;
+   const {id,session_id}=JSON.parse(raw);
+   run={id,session_id,state:'completed',parent_id:'',node_id:'',graph_root:false};
+   res.destroy();return;
+  }
+  if(mode==='missing'){res.writeHead(404);res.end('{}');return;}
+  res.end(JSON.stringify(mode==='wrong'?{...run,session_id:'other'}:run));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ try{
+  function open(){
+   const client=new BackendClient('http://127.0.0.1:'+server.address().port,()=>token);
+   client.bindTurnStore('workspace',store);return client;
+  }
+  const prompt='Inspect order.ts with no changes',send=client=>client.run('saved',prompt,'model',undefined,undefined,[],undefined,true);
+  await assert.rejects(send(open()),error=>error.code==='unconfirmed_run'&&error.admissionId===run.id);
+  assert.match(run.id,/^[a-f0-9]{32}$/);assert.deepEqual([...store.records.values()],[run.id]);
+  assert.match([...store.records.keys()][0],/^xmind\.pendingTurn\.[0-9a-f]{64}$/);
+  await assert.rejects(open().checkBeforeQueue('saved',prompt),/Nothing was queued/);
+  mode='wrong';await assert.rejects(send(open()),/Could not confirm/);
+  mode='ready';assert.deepEqual(await send(open()),run);assert.equal(store.records.size,0);
+  assert.deepEqual(calls,['POST /v1/runs',...Array(3).fill('GET /v1/runs/'+run.id)]);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
+test('tracked admission preserves the captured binding and caller-generated run id',async()=>{
+ const {client,requests,handle}=capturedAdmissionFixture();await client.health();
+ const store=submissionStore();client.bindTurnStore('workspace',store);
+ const result=await client.run('session','Inspect',undefined,undefined,undefined,[],undefined,true);
+ assert.equal(requests.at(-1).input.id,result.id);assert.equal(requests.at(-1).path,'/v1/connection-bindings/'+handle+'/runs');
+ assert.equal(store.records.size,0);
+});
+test('failed workspace preparation and definitive admission rejection release the draft for correction',async()=>{
+ const store=submissionStore();let calls=0;
+ const client=new BackendClient('http://localhost:8765',()=>token,async()=>{calls++;return new Response('{"detail":"Select a model"}',{status:409});});
+ client.bindTurnStore('workspace',store);
+ const send=()=>client.run('saved','Build',undefined,undefined,undefined,[],undefined,true);
+ await assert.rejects(send(),/Select a model/);assert.equal(store.records.size,0);
+ client.bindWorkspace({prepare:async()=>{throw new Error('Workspace moved');},assert(){}});
+ await assert.rejects(send(),/Workspace moved/);assert.equal(store.records.size,0);assert.equal(calls,1);
+});
+
+test('Stop validates the acknowledgement against its selected run without replay',async()=>{
+ for(const ack of [{id:'wrong',cancellation_requested:true},{id:'root',cancellation_requested:false},{}]){
+  let requests=0;
+  const client=new BackendClient('http://localhost:8765',()=>token,async()=>{requests++;return new Response(JSON.stringify(ack));});
+  await assert.rejects(client.cancel('root'),/not acknowledged/);
+  assert.equal(requests,1);
+ }
+});
+
+test('queued text carries the observed workspace authority and rejects stale clients',async()=>{
+ const {client}=capturedAdmissionFixture(),calls=[];
+ const scope='posix-local-file-v1:3:4',authority='a'.repeat(32);
+ let current=true;
+ client.bindTurnStore(scope,{authority,current:()=>current,get(){},update(){}});
+ client.request=async(path,body)=>{calls.push({path,body});return {id:body.id,session_id:'session',state:'queued',content:body.content,workspace_id:scope,workspace_revision:1,created_ms:1};};
+ await client.enqueueSessionInput('session','Work here','queued');
+ assert.deepEqual(calls[0].body,{id:'queued',content:'Work here',expected_workspace_id:scope,expected_workspace_authority_id:authority});
+ current=false;
+ await assert.rejects(client.enqueueSessionInput('session','Another','other'),/Workspace changed/);
+ assert.equal(calls.length,1);
+});
+
+test('lost queue acknowledgement is recovered through a read after restart, even after a claim',async()=>{
+ const store=submissionStore(),scope='posix-local-file-v1:8:42',prompt='Review 年度.ts',calls=[];
+ let item,mode='missing';
+ const server=http.createServer(async(req,res)=>{
+  calls.push(req.method+' '+req.url);
+  if(req.method==='POST'){
+   let raw='';for await(const bytes of req)raw+=bytes;
+   const body=JSON.parse(raw);
+   item={id:body.id,content:body.content,session_id:'saved',state:'claimed',run_id:'turn',created_ms:1,workspace_id:scope,workspace_revision:1};
+   res.destroy();return;
+  }
+  const items=mode==='missing'?[]:mode==='other'?[{...item,workspace_id:'posix-local-file-v1:8:43'}]:mode==='files'?[{...item,files:[{path:'foreign',folder_id:'root',name:'foreign'}]}]:[item];
+  res.end(JSON.stringify({items}));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ try{
+  const open=()=>{const client=new BackendClient('http://127.0.0.1:'+server.address().port,()=>token);client.bindTurnStore(scope,store);return client;};
+  const uncertain=error=>error.code==='unconfirmed_queue'&&error.admissionId==='inbox_saved';
+  await assert.rejects(open().enqueueSessionInput('saved',prompt,'inbox_saved'),uncertain);
+  assert.deepEqual([...store.records.values()],['inbox_saved']);
+  assert.match([...store.records.keys()][0],/^xmind\.pendingQueue\.[a-f0-9]{64}$/);
+  await assert.rejects(open().run('saved',prompt,undefined,undefined,undefined,[],undefined,true),/unconfirmed queue receipt/);
+  mode='other';await assert.rejects(open().enqueueSessionInput('saved',prompt,'inbox_new'),uncertain);
+  mode='files';await assert.rejects(open().recoverQueuedInput('saved',prompt),uncertain);
+  mode='ready';assert.deepEqual(await open().recoverQueuedInput('saved',prompt),item);
+  assert.equal(store.records.size,0);
+  assert.deepEqual(calls,['POST /v1/sessions/saved/inbox',...Array(4).fill('GET /v1/sessions/saved/inbox')]);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+test('queue rejection releases its identity and confirmed cancellation clears only the matching receipt',async()=>{
+ const store=submissionStore(),scope='posix-local-file-v1:1:2';
+ let mode='refused';
+ const client=new BackendClient('http://localhost:8765',()=>token,async(url,options)=>{
+  if(options.method==='DELETE')return new Response('{}');
+  if(mode==='refused')return new Response('{"detail":"Queue full"}',{status:409});
+  throw Error('disconnected');
+ });
+ client.bindTurnStore(scope,store);
+ await assert.rejects(client.enqueueSessionInput('saved','Build','one'),/Queue full/);
+ assert.equal(store.records.size,0);
+ mode='lost';await assert.rejects(client.enqueueSessionInput('saved','Build','two'),/Could not confirm/);
+ const item={id:'two',session_id:'saved',content:'Build'};
+ await client.cancelSessionInput('saved','one',{...item,id:'one'});
+ assert.deepEqual([...store.records.values()],['two']);
+ await client.cancelSessionInput('saved','two',item);
+ assert.equal(store.records.size,0);
+});
+
+test('overlapping Queue and Send calls on a single client cannot both dispatch',async()=>{
+ const store=submissionStore(),scope='posix-local-file-v1:3:4';
+ let writes=0;
+ const client=new BackendClient('http://localhost:8765',()=>token,async(url,options)=>{
+  writes++;
+  const body=JSON.parse(options.body);
+  return new Response(JSON.stringify({id:body.id,session_id:'saved',content:body.content,state:'queued',created_ms:1,workspace_id:scope,workspace_revision:1}));
+ });
+ client.bindTurnStore(scope,store);
+ const queued=client.enqueueSessionInput('saved','Review');
+ await Promise.all([
+  assert.rejects(client.enqueueSessionInput('saved','Review'),/already being submitted/),
+  assert.rejects(client.run('saved','Review',undefined,undefined,undefined,[],undefined,true),/already being submitted/)
+ ]);
+ assert.match((await queued).id,/^inbox_[a-f0-9]{32}$/);
+ assert.equal(writes,1);assert.equal(store.records.size,0);
+});
+
+test('a new loopback port reconciles a lost turn before queue or direct admission',async()=>{
+ const store=submissionStore();let run,posts=0,ready=false;
+ function open(port){
+  const client=new BackendClient('http://localhost:'+port,()=>token,async(url,options)=>{
+   if(options.method==='POST'){
+    posts++;const {id,session_id}=JSON.parse(options.body);
+    run={id,session_id,state:'completed',parent_id:'',node_id:'',graph_root:false};
+    throw new Error('lost response');
+   }
+   return ready?Response.json(run):new Response('{}',{status:404});
+  });
+  client.bindTurnStore('workspace',store);
+  client.workspace=async()=>({configured:true,workspace_id:'workspace',authority_id:'local'});
+  client.workspaceMembership=async()=>({revision:7});
+  return client;
+ }
+ const send=(client,path)=>client.run('saved','Review',undefined,undefined,undefined,path?[{path}]:[],undefined,true);
+ const first=open(8123),second=open(8124);
+ await assert.rejects(send(first,'private.ts'),/Could not confirm/);
+ assert.equal(JSON.stringify([...store.records]).includes('private.ts'),false);
+ await assert.rejects(second.checkBeforeQueue('saved','Review'),/Nothing was queued/);
+ await assert.rejects(send(second,'other.ts'),/Could not confirm/);
+ ready=true;
+ await assert.rejects(send(second,undefined),/different attachments/);
+ assert.equal(store.records.size,0);assert.equal(posts,1);
+ ready=false;await assert.rejects(send(first,'private.ts'),/Could not confirm/);
+ ready=true;assert.deepEqual(await send(second,'private.ts'),run);
+ assert.equal(posts,2);assert.equal(store.records.size,0);
 });

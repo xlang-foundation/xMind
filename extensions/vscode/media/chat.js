@@ -908,9 +908,12 @@ window.addEventListener('message',event=>{
   else if(m.type==='queued-input-cancelled'){byId('status').textContent='Queued prompt cancelled.';}
   else if(m.type==='queued-started'){byId('status').textContent='Queued prompt started';}
   else if(m.type==='runs'){
-    sessionBusy=m.busy;refreshArchiveControls();refreshForkControls();refreshDeleteControls();skillControls();agentControls();byId('run-picker').hidden=!m.runs.length;byId('runs').replaceChildren();
-    for(const run of m.runs){const option=node('option',run.state+' · '+run.id);option.value=run.id;option.selected=run.id===m.selected;byId('runs').append(option);}
+    sessionBusy=m.busy;refreshArchiveControls();refreshForkControls();refreshDeleteControls();skillControls();agentControls();byId('run-picker').hidden=!m.runs.length;
+    const picker=byId('runs'),options=document.createDocumentFragment();
+    for(const run of m.runs){const option=node('option',run.state+' · '+run.id);option.value=run.id;option.selected=run.id===m.selected;options.append(option);}
+    picker.replaceChildren(options);
     const selected=m.runs.find(run=>run.id===m.selected);
+    if(!selected)picker.selectedIndex=-1;
     renderRunContext(selected);
     if(typeof selected?.state==='string')showRunStatus(selected.state);
     if(displayedPlan&&displayedPlan.run.id!==m.selected)clearPlan();planControls();if(displayedGraph&&displayedGraph.run.id!==m.selected)clearGraph();

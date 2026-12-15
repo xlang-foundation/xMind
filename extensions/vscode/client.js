@@ -127,14 +127,21 @@ class BackendClient {
     this.#workspaceGuard=guard;return this;
   }
 
-  async request(path, body, timeoutMs=15000, method) {
+  async request(path, body, timeoutMs=15000, method, beforeDispatch) {
     const ticket=body!==undefined&&this.#workspaceGuard?await this.#workspaceGuard.prepare():undefined;
     const token = validateToken(await this.#tokenProvider());
     if(ticket){
       if(ticket.origin!==this.baseUrl)throw new Error('The selected workspace backend changed before admission.');
       this.#workspaceGuard.assert(ticket);
+      if(/^\/v1\/(?:connection-bindings\/[a-f0-9]{32}\/)?sessions\/[A-Za-z0-9_-]+\/inbox$/.test(path)){
+        for(const [key,value] of Object.entries(ticket.fields)){
+          if(body[key]!==undefined&&body[key]!==value)throw new Error('Workspace changed before queuing.');
+        }
+        body={...body,...ticket.fields};
+      }
       if(path==='/v1/runs'||/^\/v1\/connection-bindings\/[a-f0-9]{32}\/runs$/.test(path)||path==='/v1/graph-runs'||/^\/v1\/sessions\/[A-Za-z0-9_-]+\/commands$/.test(path))body={...body,...ticket.fields};
     }
+    beforeDispatch?.();
     const response = await this.fetch(this.baseUrl + path, {
       method: method || (body === undefined ? 'GET' : 'POST'),
       headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
@@ -209,13 +216,100 @@ class BackendClient {
     })();}
     return this.#connectionCapture;
   }
-  async #admitConnection(resource,body){
-    if(!this.#connectionAdmissionSupported)return this.request('/v1/'+resource,body);
+  #turnStore;
+  #pendingSubmissions=new Set();
+  async #oncePerPrompt(session,prompt,action){
+    const key=JSON.stringify([session,prompt]);
+    if(this.#pendingSubmissions.has(key))throw new Error('This prompt is already being submitted.');
+    this.#pendingSubmissions.add(key);
+    try{return await action();}finally{this.#pendingSubmissions.delete(key);}
+  }
+  bindTurnStore(scope,store){
+    if(!scope||typeof store?.get!=='function'||typeof store?.update!=='function')throw new Error('Invalid submission store.');
+    this.#turnStore={scope,store};
+  }
+  async #receiptHash(fields){
+    const bytes=new TextEncoder().encode(JSON.stringify(fields));
+    const digest=await globalThis.crypto.subtle.digest('SHA-256',bytes);
+    return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+  }
+  async #pendingTurn(bound,origin,session,prompt){
+    // Managed loopback ports and selected models can change during recovery.
+    const fields=[bound.scope,session,prompt];
+    const key='xmind.pendingTurn.'+await this.#receiptHash(fields);
+    const previous=await bound.store.get(key);
+    if(previous!=null)return {key,previous};
+    // Previous clients keyed receipts by origin. Read them on the original port.
+    const legacy='xmind.pendingTurn.'+await this.#receiptHash([origin,...fields]);
+    const saved=await bound.store.get(legacy);
+    return saved==null?{key}:{key:legacy,previous:saved};
+  }
+  async checkBeforeQueue(session,prompt){
+    if(!this.#turnStore)return;
+    const {previous}=await this.#pendingTurn(this.#turnStore,this.baseUrl,session,prompt);
+    if(previous!=null)throw new Error('This prompt has an unconfirmed run. Check the active turn before sending it again. Nothing was queued.');
+  }
+  async #submitTurn(body){
+    const bound=this.#turnStore,{store}=bound,origin=this.baseUrl;
+    if(await store.get(await this.#queueKey(bound,body.session_id,body.prompt)))
+      throw new Error('This prompt has an unconfirmed queue receipt. Check the saved prompt before starting another run.');
+    const {key,previous}=await this.#pendingTurn(bound,origin,body.session_id,body.prompt);
+    const suffix=body.files?.length?'.'+await this.#receiptHash([
+      body.expected_workspace_id,body.expected_workspace_authority_id,body.expected_workspace_revision,
+      body.files.map(f=>[f.path,f.folder_id,f.name,f.description,f.mention])
+    ]):'';
+    const ticket=previous??(globalThis.crypto.randomUUID().replaceAll('-','')+suffix);
+    if(typeof ticket!=='string'||!/^[a-f0-9]{32}([.][a-f0-9]{64})?$/.test(ticket))throw new Error('Invalid saved submission ID. Inspect session history before retrying.');
+    const id=ticket.slice(0,32);
+    const verify=run=>{
+      validateRunDTO(run);
+      if(run.id!==id||run.session_id!==body.session_id||run.parent_id||run.node_id||run.graph_root)
+        throw new Error('Run acknowledgement did not match this submission.');
+      return run;
+    };
+    const clear=async()=>{try{if(await store.get(key)===ticket)await store.update(key,undefined);}catch{/* A retained ID only permits a status read. */}};
+    let dispatched=false;
+    const current=()=>this.#turnStore===bound&&this.baseUrl===origin&&!this.#connectionClosed&&(!store.current||store.current());
+    const beforeDispatch=()=>{
+      if(!current())throw new Error('Workspace changed before sending. Your draft is kept.');
+      dispatched=true;
+    };
+    if(!previous){
+      await store.update(key,ticket);
+      if(!current()){await clear();throw new Error('Connection changed before sending. Your draft is kept.');}
+      try{
+        const run=verify(await this.#admitConnection('runs',{...body,id},beforeDispatch));
+        await clear();return run;
+      }catch(error){
+        // A definitive rejection may be corrected and submitted again. A
+        // timeout, lost body or server error may follow a committed write.
+        if(!dispatched||(error.status>=400&&error.status<500&&![408,425].includes(error.status))){
+          await clear();throw error;
+        }
+      }
+    }
+    // A retry of an uncertain prompt is observation only, including after
+    // reload. Even a 404 can race a still-pending POST.
+    if(current()){
+      let run;
+      try{run=verify(await this.status(id));}
+      catch{/* Remain uncertain until this exact root is observable. */}
+      if(run&&current()){
+        await clear();
+        if(ticket!==id+suffix)throw new Error('Confirmed earlier run '+id+' with different attachments or workspace revision. Your draft is kept. Review that run before sending a new one.');
+        return run;
+      }
+    }
+    const error=new Error('Could not confirm run '+id+'. Your draft is kept. Sending it again checks that run without starting another.');
+    error.admissionId=id;error.code='unconfirmed_run';throw error;
+  }
+  async #admitConnection(resource,body,beforeDispatch){
+    if(!this.#connectionAdmissionSupported)return this.request('/v1/'+resource,body,undefined,undefined,beforeDispatch);
     if(resource==='sessions'&&body.title===undefined)body={...body,title:'New session'};
     const capture=await this.#captureConnection();if(this.#connectionClosed||this.baseUrl!==capture.origin)throw new Error('The captured connection changed before admission.');
-    const id=globalThis.crypto.randomUUID().replaceAll('-',''),kind=resource==='sessions'?'session':'run';
+    const id=body.id??globalThis.crypto.randomUUID().replaceAll('-',''),kind=resource==='sessions'?'session':'run';
     try{
-      const value=await this.request('/v1/connection-bindings/'+capture.id+'/'+resource,{...body,id});exactFields(value,['binding',kind]);validateConnectionBindingIdentity(value.binding);
+      const value=await this.request('/v1/connection-bindings/'+capture.id+'/'+resource,{...body,id},undefined,undefined,beforeDispatch);exactFields(value,['binding',kind]);validateConnectionBindingIdentity(value.binding);
       if(Object.keys(capture.identity).some(key=>value.binding[key]!==capture.identity[key]))throw new Error('Admission receipt belongs to another connection context.');
       const record=value[kind];if(!record||record.id!==id)throw new Error('Admission receipt does not match its request identity.');
       if(kind==='run'){validateRunDTO(record);if(record.session_id!==body.session_id)throw new Error('Run receipt belongs to another conversation.');if(resource==='graph-runs'&&(!record.graph_root||record.parent_id))throw new Error('Graph receipt is not its admitted root.');}
@@ -557,18 +651,103 @@ class BackendClient {
     return validateSessionModel(await this.#sessionModelRequest(id,{model_id:model,provider_profile_id:providerBinding.provider_profile_id,expected_provider_revision:providerBinding.expected_provider_revision,expected_revision:observed.revision}),id);
   }
   createSession(title) { return this.#admitConnection('sessions', { title }); }
-  async #inboxControl(session,body,cancel){
+  async #inboxControl(session,body,cancel,beforeDispatch){
     executionIdentity(session);if(cancel!==undefined)executionIdentity(cancel);if(body?.id!==undefined)executionIdentity(body.id);const path='/sessions/'+encodeURIComponent(session)+'/inbox'+(cancel===undefined?'':'/'+encodeURIComponent(cancel));
-    if(!this.#connectionInboxSupported)return this.request('/v1'+path,body,15000,cancel===undefined?undefined:'DELETE');
-    const capture=await this.#captureConnection();if(this.#connectionClosed||this.baseUrl!==capture.origin)throw new Error('The captured inbox connection changed.');const value=await this.request('/v1/connection-bindings/'+capture.id+path,body,15000,cancel===undefined?undefined:'DELETE');if(this.#connectionClosed||this.baseUrl!==capture.origin)throw new Error('The captured inbox connection changed.');
+    if(!this.#connectionInboxSupported)return this.request('/v1'+path,body,15000,cancel===undefined?undefined:'DELETE',beforeDispatch);
+    const capture=await this.#captureConnection();if(this.#connectionClosed||this.baseUrl!==capture.origin)throw new Error('The captured inbox connection changed.');const value=await this.request('/v1/connection-bindings/'+capture.id+path,body,15000,cancel===undefined?undefined:'DELETE',beforeDispatch);if(this.#connectionClosed||this.baseUrl!==capture.origin)throw new Error('The captured inbox connection changed.');
     exactFields(value,cancel!==undefined?['binding','session_id','id','cancellation_requested']:body?['binding','session_id','item']:['binding','session_id','items']);validateConnectionBindingIdentity(value.binding);if(Object.keys(capture.identity).some(key=>value.binding[key]!==capture.identity[key])||value.session_id!==session)throw new Error('Inbox response belongs to another connection or session.');
     if(cancel!==undefined){if(value.id!==cancel||value.cancellation_requested!==true)throw new Error('Inbox cancellation belongs to another input.');return;}
     if(body){const item=validateInboxItem(value.item,session);if(body.id!==undefined&&item.id!==body.id)throw new Error('Inbox receipt belongs to another input.');return item;}
     if(!Array.isArray(value.items)||value.items.length>128||new Set(value.items.map(item=>item?.id)).size!==value.items.length)throw new Error('Invalid backend inbox list.');for(const item of value.items)validateInboxItem(item,session);return {items:value.items};
   }
   sessionInbox(session_id) { return this.#inboxControl(session_id); }
-  async enqueueSessionInput(session_id,content,id,files=[],expectedWorkspaceRevision) { const value={...(id?{id}:{}),content};if(files.length){const workspace=await this.workspace();if(!workspace.configured||typeof workspace.workspace_id!=='string'||typeof workspace.authority_id!=='string')throw new Error('Queued file attachments require an opened workspace.');const membership=await this.workspaceMembership(workspace);if(expectedWorkspaceRevision!==undefined&&membership.revision!==expectedWorkspaceRevision)throw new Error('Workspace membership changed. Remove and reattach these files before queuing.');value.files=files;value.expected_workspace_id=workspace.workspace_id;value.expected_workspace_authority_id=workspace.authority_id;value.expected_workspace_revision=expectedWorkspaceRevision??membership.revision;}return this.#inboxControl(session_id,value); }
-  cancelSessionInput(session_id,input_id) { return this.#inboxControl(session_id,undefined,input_id); }
+  async enqueueSessionInput(session_id,content,id,files=[],expectedWorkspaceRevision) {
+    if(this.#turnStore&&!id)id='inbox_'+globalThis.crypto.randomUUID().replaceAll('-','');
+    const value={...(id?{id}:{}),content},bound=this.#turnStore;
+    if(bound?.store.authority){
+      value.expected_workspace_id=bound.scope;
+      value.expected_workspace_authority_id=bound.store.authority;
+    }
+    if(files.length){
+      const workspace=await this.workspace();
+      if(!workspace.configured||typeof workspace.workspace_id!=='string'||typeof workspace.authority_id!=='string')throw new Error('Queued file attachments require an opened workspace.');
+      if(bound?.store.authority&&(workspace.workspace_id!==bound.scope||workspace.authority_id!==bound.store.authority))throw new Error('Workspace changed before queuing.');
+      const membership=await this.workspaceMembership(workspace);
+      if(expectedWorkspaceRevision!==undefined&&membership.revision!==expectedWorkspaceRevision)throw new Error('Workspace membership changed. Remove and reattach these files before queuing.');
+      value.files=files;
+      value.expected_workspace_id=workspace.workspace_id;
+      value.expected_workspace_authority_id=workspace.authority_id;
+      value.expected_workspace_revision=expectedWorkspaceRevision??membership.revision;
+    }
+    if(bound!==this.#turnStore||bound?.store.current?.()===false)throw new Error('Workspace changed before queuing.');
+    if(!bound)return this.#inboxControl(session_id,value);
+    return this.#oncePerPrompt(session_id,content,()=>this.#queueReceipt(bound,session_id,content,files,value));
+  }
+  async #queueKey(bound,session,content){
+    // The same local workspace may acquire a new loopback port on restart.
+    return 'xmind.pendingQueue.'+await this.#receiptHash([bound.scope,session,content]);
+  }
+  async recoverQueuedInput(session,content,files=[]){
+    if(!this.#turnStore||!session)return;
+    return this.#oncePerPrompt(session,content,()=>this.#queueReceipt(this.#turnStore,session,content,files));
+  }
+  async #queueReceipt(bound,session,content,files,value){
+    const {store,scope}=bound,origin=this.baseUrl;
+    const key=await this.#queueKey(bound,session,content);
+    const previous=(await store.get(key))??undefined;
+    if(previous===undefined&&!value)return;
+    const id=executionIdentity(previous??value?.id);
+    const current=()=>this.#turnStore===bound&&this.baseUrl===origin&&!this.#connectionClosed&&(!store.current||store.current());
+    const clear=async()=>{try{if(await store.get(key)===id)await store.update(key,undefined);}catch{/* Keep retries read-only if local storage is unavailable. */}};
+    const verify=item=>{
+      validateInboxItem(item,session);
+      const attached=item.files??[];
+      if(!current()||item.id!==id||item.content!==content||item.workspace_id!==scope||
+         (value?.expected_workspace_revision!==undefined&&value.expected_workspace_revision!==item.workspace_revision)||
+         attached.length!==files.length||files.some((file,i)=>file.path!==attached[i].path||file.folder_id!==attached[i].folder_id||
+           (file.name??'')!==(attached[i].name??'')))throw new Error('Queued prompt receipt does not match this submission.');
+      return item;
+    };
+    if(previous===undefined){
+      await this.checkBeforeQueue(session,content);
+      let dispatched=false;
+      await store.update(key,id);
+      try{
+        const item=verify(await this.#inboxControl(session,value,undefined,()=>{
+          if(!current())throw new Error('Workspace changed before queuing.');
+          dispatched=true;
+        }));
+        await clear();return item;
+      }catch(error){
+        if(!dispatched||(error.status>=400&&error.status<500&&![408,425].includes(error.status))){
+          await clear();throw error;
+        }
+      }
+    }
+    // A lost acknowledgement can race a claim. A missing item is never
+    // permission to repeat the mutation, even after the session becomes idle.
+    if(current()){
+      try{
+        const {items}=await this.sessionInbox(session);
+        const matches=items.filter(item=>item.id===id);
+        if(matches.length===1){
+          const item=verify(matches[0]);
+          await clear();return item;
+        }
+      }catch{/* Preserve the durable ID until a matching receipt is observable. */}
+    }
+    const error=new Error('Could not confirm queued prompt '+id+'. Your draft is kept. Send again to check without submitting twice.');
+    error.admissionId=id;error.code='unconfirmed_queue';throw error;
+  }
+  async cancelSessionInput(session_id,input_id,item) {
+    const bound=this.#turnStore;
+    const result=await this.#inboxControl(session_id,undefined,input_id);
+    if(bound&&item?.id===input_id&&item.session_id===session_id){
+      const key=await this.#queueKey(bound,session_id,item.content);
+      if(await bound.store.get(key)===input_id)await bound.store.update(key,undefined);
+    }
+    return result;
+  }
   async terminals(session) {
     executionIdentity(session);
     const value=await this.request(`/v1/sessions/${encodeURIComponent(session)}/terminals`);
@@ -620,11 +799,11 @@ class BackendClient {
     if(this.#connectionHistorySupported){
       const capture=await this.#captureConnection();if(this.#connectionClosed||this.baseUrl!==capture.origin)throw new Error('The captured history connection changed.');
       const receipt=await this.request('/v1/connection-bindings/'+capture.id+'/sessions/'+encodeURIComponent(id)+'/messages',{before_sequence:before===undefined?0:Number(before.slice(4)),count:limit});
-      exactFields(receipt,['binding','session_id','messages','has_more','next_before']);validateConnectionBindingIdentity(receipt.binding);
+      exactFields(receipt,['binding','session_id','messages','has_more','next_before',...(Object.hasOwn(receipt,'turn_metrics')?['turn_metrics']:[])]);validateConnectionBindingIdentity(receipt.binding);
       if(Object.keys(capture.identity).some(key=>receipt.binding[key]!==capture.identity[key])||receipt.session_id!==id)throw new Error('History receipt belongs to another connection or conversation.');
-      value={messages:receipt.messages,has_more:receipt.has_more,next_before:receipt.next_before};
+      value={messages:receipt.messages,has_more:receipt.has_more,next_before:receipt.next_before,...(Object.hasOwn(receipt,'turn_metrics')?{turn_metrics:receipt.turn_metrics}:{})};
     }else value=await this.request(`/v1/sessions/${encodeURIComponent(id)}/messages?${query}`);
-    if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join(',')!=='has_more,messages,next_before'||!Array.isArray(value.messages)||value.messages.length>limit||typeof value.has_more!=='boolean'||(value.next_before!==null&&(typeof value.next_before!=='string'||!/^msg_[1-9][0-9]*$/.test(value.next_before)))||value.has_more!==(value.next_before!==null)||(value.has_more&&(!value.messages.length||value.next_before!==value.messages[0].id)))throw new Error('Invalid session history page');
+    if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).filter(k=>k!=='turn_metrics').sort().join(',')!=='has_more,messages,next_before'||(Object.hasOwn(value,'turn_metrics')&&!Array.isArray(value.turn_metrics))||!Array.isArray(value.messages)||value.messages.length>limit||typeof value.has_more!=='boolean'||(value.next_before!==null&&(typeof value.next_before!=='string'||!/^msg_[1-9][0-9]*$/.test(value.next_before)))||value.has_more!==(value.next_before!==null)||(value.has_more&&(!value.messages.length||value.next_before!==value.messages[0].id)))throw new Error('Invalid session history page');
     let prior=0;for(const item of value.messages){if(!item||typeof item!=='object'||!Number.isSafeInteger(item.seq)||item.seq<=prior||item.id!==`msg_${item.seq}`||typeof item.role!=='string'||!item.data||typeof item.data!=='object'||Array.isArray(item.data))throw new Error('Invalid session history message');prior=item.seq;}
     return value;
   }
@@ -635,17 +814,21 @@ class BackendClient {
     return value;
   }
   runs(id) { return this.request(`/v1/sessions/${encodeURIComponent(id)}/runs`); }
-  run(session_id, prompt, model_id,binding,inbox_id,files=[],expectedWorkspaceRevision) {
-    if(!Array.isArray(files)||files.length>32)throw new Error('Invalid workspace file attachments.');
-    if(!files.length)return this.#admitConnection('runs', { session_id, prompt,...(model_id ? {model_id} : {}),...(inbox_id?{inbox_id}:{}),...profileBindingFields(binding) });
-    return this.runWithAttachments(session_id,prompt,model_id,binding,inbox_id,files,expectedWorkspaceRevision);
+  #sendRun(body,track){
+    return track&&this.#turnStore&&!body.inbox_id?
+      this.#oncePerPrompt(body.session_id,body.prompt,()=>this.#submitTurn(body)):this.#admitConnection('runs',body);
   }
-  async runWithAttachments(session_id,prompt,model_id,binding,inbox_id,files,expectedWorkspaceRevision){
+  run(session_id, prompt, model_id,binding,inbox_id,files=[],expectedWorkspaceRevision,track=false) {
+    if(!Array.isArray(files)||files.length>32)throw new Error('Invalid workspace file attachments.');
+    if(!files.length)return this.#sendRun({ session_id, prompt,...(model_id ? {model_id} : {}),...(inbox_id?{inbox_id}:{}),...profileBindingFields(binding) },track);
+    return this.runWithAttachments(session_id,prompt,model_id,binding,inbox_id,files,expectedWorkspaceRevision,track);
+  }
+  async runWithAttachments(session_id,prompt,model_id,binding,inbox_id,files,expectedWorkspaceRevision,track=false){
     const workspace=await this.workspace();if(!workspace.configured||typeof workspace.workspace_id!=='string'||typeof workspace.authority_id!=='string')throw new Error('File attachments require an opened backend workspace.');const membership=await this.workspaceMembership(workspace);
     if(expectedWorkspaceRevision!==undefined&&membership.revision!==expectedWorkspaceRevision)throw new Error('Workspace membership changed. Remove and reattach these files before sending.');
     const workspaceFields={expected_workspace_id:workspace.workspace_id,expected_workspace_authority_id:workspace.authority_id,expected_workspace_revision:expectedWorkspaceRevision??membership.revision};
     for(const file of files)if(!file||typeof file!=='object'||Array.isArray(file)||Object.keys(file).some(key=>!['path','folder_id','name','description','mention'].includes(key))||typeof file.path!=='string'||!file.path||file.path.length>4096||file.path.startsWith('/')||/^[A-Za-z]:/.test(file.path)||file.path.includes('\\')||file.path.split('/').some(part=>!part||part==='.'||part==='..')||file.folder_id!==undefined&&(typeof file.folder_id!=='string'||file.folder_id.length>256))throw new Error('Invalid workspace file attachment.');
-    return this.#admitConnection('runs', { session_id, prompt,files,...workspaceFields,...(model_id ? {model_id} : {}),...(inbox_id?{inbox_id}:{}),...profileBindingFields(binding) });
+    return this.#sendRun({ session_id, prompt,files,...workspaceFields,...(model_id ? {model_id} : {}),...(inbox_id?{inbox_id}:{}),...profileBindingFields(binding) },track);
   }
   events(id, after) { return this.request(`/v1/runs/${encodeURIComponent(id)}/events?after=${after}`); }
   async openEventStream(path,signal){
@@ -692,7 +875,13 @@ class BackendClient {
     validateRunDTO(value.run);if(value.run.id!==id)throw new Error('Run receipt differs from its requested identity.');return value.run;
   }
   status(id) { return this.#connectionAdmissionSupported?this.#boundRun(id):this.request(`/v1/runs/${encodeURIComponent(id)}`); }
-  cancel(id) { return this.#connectionAdmissionSupported?this.#boundRun(id,true):this.request(`/v1/runs/${encodeURIComponent(id)}/cancel`, {}); }
+  async cancel(id) {
+    executionIdentity(id);
+    if(this.#connectionAdmissionSupported)return this.#boundRun(id,true);
+    const ack=await this.request('/v1/runs/'+encodeURIComponent(id)+'/cancel',{});
+    if(ack?.id!==id||ack?.cancellation_requested!==true)throw new Error('Stop was not acknowledged for the selected run.');
+    return ack;
+  }
   async #scopedOperations(run,session,id,decision){
     executionIdentity(run);executionIdentity(session);if(id!==undefined)executionIdentity(id);
     const capture=await this.#captureConnection();if(this.#connectionClosed||this.baseUrl!==capture.origin)throw new Error('The captured operation connection changed.');
@@ -834,7 +1023,13 @@ function validateWorkspaceMembership(value,workspace){
   const folders=value.folders.map((folder,ordinal)=>{
     const fields=['folder_id','root'],enriched=['folder_id','root','name','ordinal'];
     if(!folder||typeof folder!=='object'||Array.isArray(folder)||![fields,enriched].some(expected=>Object.keys(folder).length===expected.length&&expected.every(field=>Object.hasOwn(folder,field))))throw new Error('Invalid metadata field set');
-    if(typeof folder.folder_id!=='string'||!/^windows-local-file-v1:[A-Za-z0-9:._-]{1,200}$/.test(folder.folder_id)||ids.has(folder.folder_id)||typeof folder.root!=='string'||!folder.root||folder.root.length>32760||/[\x00-\x1f]/.test(folder.root)||(!/^[A-Za-z]:[\\/]/.test(folder.root)&&!/^\\\\[^\\/]+[\\/][^\\/]+(?:[\\/]|$)/.test(folder.root))||roots.has(folder.root))throw new Error('The native host returned an invalid workspace folder.');
+    const posix=workspace.workspace_id.startsWith('posix-local-file-v1:');
+    const idPattern=posix?/^posix-local-file-v1:[0-9]+:[0-9]+$/:/^windows-local-file-v1:[A-Za-z0-9:._-]{1,200}$/;
+    if(typeof folder.folder_id!=='string'||!idPattern.test(folder.folder_id)||ids.has(folder.folder_id)||
+       typeof folder.root!=='string'||!folder.root||folder.root.length>32760||/[\x00-\x1f]/.test(folder.root)||
+       (posix?(!folder.root.startsWith('/')||folder.root.split('/').some(part=>part==='.'||part==='..')):
+         (!/^[A-Za-z]:[\\/]/.test(folder.root)&&!/^\\\\[^\\/]+[\\/][^\\/]+(?:[\\/]|$)/.test(folder.root)))||
+       roots.has(folder.root))throw new Error('The native host returned an invalid workspace folder.');
     if(Object.hasOwn(folder,'name')&&(folder.name!==nameOf(folder.root)||folder.ordinal!==ordinal))throw new Error('The native host returned inconsistent workspace folder metadata.');
     ids.add(folder.folder_id);roots.add(folder.root);return {...folder,name:nameOf(folder.root),ordinal};
   });
@@ -920,10 +1115,11 @@ async function observeOwnedRun(client,run,session,after){
 function planFields(value,required,optional=[]){if(!value||typeof value!=='object'||Array.isArray(value)||required.some(field=>!Object.hasOwn(value,field))||Object.keys(value).some(field=>!required.includes(field)&&!optional.includes(field)))throw new Error('Invalid public planning metadata');}
 function skillIds(ids){if(!Array.isArray(ids)||ids.length>8||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!id||new TextEncoder().encode(id).length>256||id==='.'||id==='..'||/[\/\\:\x00]/.test(id)))throw new Error('Choose at most eight distinct catalogue skills.');return ids;}
 function validateInboxItem(value,session){
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!['id','session_id','content','state','created_ms','files','workspace_id','workspace_revision','run_id'].includes(key)))throw new Error('Invalid backend inbox item.');executionIdentity(value.id);if(value.session_id!==session||typeof value.content!=='string'||!value.content||new TextEncoder().encode(value.content).length>1048576||!['queued','claimed'].includes(value.state)||!Number.isSafeInteger(value.created_ms)||value.created_ms<0)throw new Error('Invalid backend inbox scope or state.');
+  if(value?.hold_reason!==undefined&&(value.state!=='queued'||!['workspace_unverified','workspace_changed','earlier_prompt'].includes(value.hold_reason)))throw new Error('Invalid inbox hold reason.');
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!['id','session_id','content','state','created_ms','files','workspace_id','workspace_revision','run_id','hold_reason'].includes(key)))throw new Error('Invalid backend inbox item.');executionIdentity(value.id);if(value.session_id!==session||typeof value.content!=='string'||!value.content||new TextEncoder().encode(value.content).length>1048576||!['queued','claimed'].includes(value.state)||!Number.isSafeInteger(value.created_ms)||value.created_ms<0)throw new Error('Invalid backend inbox scope or state.');
   if(value.run_id!==undefined)executionIdentity(value.run_id);if((value.state==='claimed')!==(value.run_id!==undefined))throw new Error('Invalid inbox claim receipt.');
   if(value.files!==undefined){if(!Array.isArray(value.files)||value.files.length>32)throw new Error('Invalid queued attachments.');for(const file of value.files){exactFields(file,['path','folder_id','name']);for(const [key,max]of [['path',4096],['folder_id',256],['name',512]])if(typeof file[key]!=='string'||new TextEncoder().encode(file[key]).length>max||file[key].includes('\0'))throw new Error('Invalid queued attachment metadata.');if(!file.path)throw new Error('Queued attachment path is empty.');}}
-  if(value.workspace_id!==undefined||value.workspace_revision!==undefined||value.files?.length){if(typeof value.workspace_id!=='string'||!/^windows-local-file-v1:[A-Za-z0-9:._-]{1,200}$/.test(value.workspace_id)||!Number.isSafeInteger(value.workspace_revision)||value.workspace_revision<1)throw new Error('Invalid queued workspace binding.');}return value;
+  if(value.workspace_id!==undefined||value.workspace_revision!==undefined||value.files?.length){if(typeof value.workspace_id!=='string'||!/^(?:windows-local-file-v1:[A-Za-z0-9:._-]{1,200}|posix-local-file-v1:[0-9]+:[0-9]+)$/.test(value.workspace_id)||!Number.isSafeInteger(value.workspace_revision)||value.workspace_revision<1)throw new Error('Invalid queued workspace binding.');}return value;
 }
 function validateSessionSkills(value,session){
   if(!value||typeof value!=='object'||Object.keys(value).length!==7||value.session_id!==session||typeof value.workspace_id!=='string'||!/^windows-local-file-v1:[A-Za-z0-9:._-]{1,200}$/.test(value.workspace_id)||typeof value.authority_id!=='string'||!/^[a-f0-9]{32}$/.test(value.authority_id)||!Number.isSafeInteger(value.revision)||value.revision<0||typeof value.editable!=='boolean')throw new Error('Invalid backend session skill scope.');
