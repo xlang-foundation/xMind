@@ -1016,9 +1016,17 @@ as progress. The option does not change event sequences, exit codes or permissio
 | --- | --- |
 | agent.incomplete_action_retry | The rejected_attempt ID, action_error category and optional retry_format (json or stream). Older records omit the format. |
 | budget.model_call.interrupted | The attempt_id, was_started flag and server_restart reason when recorded. Without diagnostics the event appears as progress. |
-| run.failed | A recognized reason. HTTP failures may carry status, provider_error_code and retry_at_ms. Stream failures may carry protocol_error_code. Timeouts may carry timeout_kind, idle_ms, deadline_ms, elapsed_ms and received_output. |
+| run.failed | A recognized reason. HTTP failures may carry status, provider_error_code and retry_at_ms. Stream failures may carry protocol_error_code. Provider timeouts may carry timeout_kind, idle_ms, deadline_ms, elapsed_ms, received_output, phase and response_format. |
 | worker.model.provider_error | The worker generation, attempt_id, HTTP status and optional code and retry_at_ms. |
 | worker.model.request_timeout | The worker generation, attempt_id and available source and phase. |
+
+For a provider timeout, `phase` identifies the last transport wait when known.
+It can be `request_send`, `response_headers` or `response_body`. The latter
+can occur before a single complete model event arrives. `response_format`
+is `stream` or `json` for the single-document fallback. Update strict validators
+to the current schema before requesting diagnostics. Older records can lack
+both fields. Keep them unknown and inspect earlier operation receipts
+before asking for a read-only verification of any applied change.
 
 Check `watch.diagnostic_event_types` for `agent.incomplete_action_retry` and update
 strict validators before enabling diagnostics. The event means xMind rejected

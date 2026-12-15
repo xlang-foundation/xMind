@@ -1,6 +1,7 @@
 #include "../src/cantorserve_actions.hpp"
 #include "posix_agent.hpp"
 #include "requested_source.hpp"
+#include "provider_timing.hpp"
 #include "source_observation.hpp"
 #include "posix_provider_setup.hpp"
 #include "posix_validation.hpp"
@@ -488,7 +489,6 @@ class PosixAgent final : public RunExecutor {
                 bound_historical_file_reads(request, nullptr, nullptr, small_context, small_context ? &scope : nullptr);
                 request.unfinished_file=draft;
                 auto provider = captured.provider;
-                provider.deadline = std::min(provider.deadline, remaining);
                 if(guidance.verify)guidance.verify(cancel);
                 const auto attempt = operation_id();
                 (void)store_.reserve_model_call(id, id, attempt, ModelCallRole::parent).get();
@@ -497,6 +497,10 @@ class PosixAgent final : public RunExecutor {
                 std::optional<std::int64_t> first_token;
                 ModelCompletion completion;
                 try {
+                    // Source reads, guidance and admission all consume the same run budget.
+                    if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                    provider.deadline=provider_call_budget(provider.deadline,deadline,started);
+                    if(provider.deadline.count()==0)throw RootBudgetExhausted("Run deadline reached");
                     const auto complete=repair.use_document()?cantorserve::retry_empty_stream:complete_model;
                     completion = complete(provider, request, &captured.key, [&](const ModelEvent& event) {
                         if (!first_token && (event.kind == "model.text" || event.kind == "model.refusal" ||
@@ -514,7 +518,9 @@ class PosixAgent final : public RunExecutor {
                         timeout.details.source==TransportTimeoutSource::native_operation?"idle":"unknown"},
                         {"received_output",first_token.has_value()},
                         {"elapsed_ms",std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count()},
-                        {"deadline_ms",provider.deadline.count()},{"idle_ms",provider.idle_timeout.count()}};
+                        {"deadline_ms",provider.deadline.count()},{"idle_ms",provider.idle_timeout.count()},
+                        {"response_format",repair.use_document()?"json":"stream"}};
+                    if(const auto phase=provider_timeout_phase(timeout.details.phase))timeout_details["phase"]=phase;
                     (void)store_.finish_model_call(id,id,attempt).get();
                     throw;
                 } catch (const cantorserve::FileDraft& partial) {

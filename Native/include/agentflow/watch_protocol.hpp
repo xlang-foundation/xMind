@@ -142,6 +142,8 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
                "chat_tool_truncated","chat_tool_invalid","chat_upstream_protocol_error","chat_rate_limit"}))
             payload["protocol_error_code"]=data.at("protocol_error_code");
         if(payload.at("reason")=="provider_timeout"){
+            if(matches("phase",{"request_send","response_headers","response_body"}))payload["phase"]=data.at("phase");
+            if(matches("response_format",{"json","stream"}))payload["response_format"]=data.at("response_format");
             if(matches("timeout_kind",{"idle","deadline","unknown"}))payload["timeout_kind"]=data.at("timeout_kind");
             for(const auto key:{"elapsed_ms","deadline_ms","idle_ms"})if(count(key))payload[key]=data.at(key);
             if(data.contains("received_output")&&data.at("received_output").is_boolean())payload["received_output"]=data.at("received_output");

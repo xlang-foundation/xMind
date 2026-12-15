@@ -1628,6 +1628,26 @@ test('the composer changes before delayed history or session metadata arrives',(
  }finally{r.dom.window.close();}
 });
 
+test('timeout distinguishes interrupted model output from silence without exposing provider text',()=>{
+ const r=renderer();
+ try{
+   const failure=data=>{
+     r.send({type:'event',event:{kind:'run.failed',data:{reason:'provider_timeout',message:'SECRET',...data}}});
+     const text=r.dom.window.document.getElementById('run-failure').textContent;
+     assert.doesNotMatch(text,/SECRET/);
+     return text;
+   };
+   assert.match(failure({timeout_kind:'deadline',received_output:true,deadline_ms:300000}),/time limit \(300s\).*partial output/);
+   assert.match(failure({timeout_kind:'idle',received_output:false,idle_ms:60000}),/stopped making progress \(60s\).*No model output/);
+   assert.match(failure({timeout_kind:'idle',idle_ms:60000,phase:'response_headers',response_format:'json',received_output:false}),
+     /waiting for response headers.*single JSON response.*No model output/);
+   assert.match(failure({phase:'response_body',received_output:true}),/reading the response body.*partial output/);
+   assert.match(failure({phase:'request_send'}),/sending the request/);
+   assert.doesNotMatch(failure({phase:'SECRET',response_format:['json']}),/single JSON|headers/);
+   assert.doesNotMatch(failure({}),/No model output|partial output/);
+ }finally{r.dom.window.close();}
+});
+
 test('read-only skill review hides attachments and keeps shortcuts local',()=>{
  const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt');
  try{

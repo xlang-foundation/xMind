@@ -655,7 +655,7 @@ function runFailure(data,runId){
     :data?.reason==='provider_transport_error'
     ?(data.native_error===12030?'The provider connection was reset while receiving the response (WinHTTP 12030).':data.native_error===12029?'xMind could not connect to the model provider (WinHTTP 12029).':'The connection to the model provider failed while sending or reading the response.')+' This run stopped. Review recorded tool outcomes before trying again.'
     :data?.reason==='provider_timeout'
-    ?'The model provider did not respond within the configured time limit. This run stopped; review recorded tool outcomes before trying again.'
+    ?providerTimeoutMessage(data)
     :data?.reason==='server_restart'
     ?'The xMind backend restarted before this turn finished. Pending approvals were cancelled. Earlier actions may have changed files or started services. Review the recorded results in Activity before continuing.'
     :data?.reason==='incompatible_provider_history'
@@ -725,6 +725,18 @@ function runFailure(data,runId){
   }
   card.append(node('p','This is a backend execution result. Select another run above to inspect its outcome.','inspection-note'));
   if(live){flushMarkdown(live.querySelector('.message-body'));live.classList.remove('streaming');}
+}
+function providerTimeoutMessage(data){
+  const idle=data.timeout_kind==='idle',deadline=data.timeout_kind==='deadline';
+  const ms=idle?data.idle_ms:deadline?data.deadline_ms:undefined;
+  const duration=Number.isSafeInteger(ms)&&ms>0?' ('+Math.ceil(ms/1000)+'s)':'';
+  const reason=idle?'The provider request stopped making progress':deadline?'The model request reached its time limit':'The model request timed out';
+  const result=data.received_output===true?' xMind received partial output and did not execute the unfinished reply.':data.received_output===false?' No model output arrived.':'';
+  const phase=data.phase==='request_send'?' while sending the request':
+    data.phase==='response_headers'?' while waiting for response headers':
+    data.phase==='response_body'?' while reading the response body':'';
+  const format=data.response_format==='json'?' The retry requested a single JSON response.':'';
+  return reason+duration+phase+'.'+format+result+' Check earlier tool results in Activity before retrying a smaller step.';
 }
 function stream(text){if(!live){live=node('article',undefined,'message assistant streaming');live.hidden=true;live.append(node('div',undefined,'message-body markdown'),node('div',undefined,'metrics response-metrics'));byId('live').append(live);byId('empty').hidden=true;}streamText+=text;queueMarkdown(live.querySelector('.message-body'),streamText);metrics(live.querySelector('.metrics'),{usage:streamUsage});}
 function operations(items){

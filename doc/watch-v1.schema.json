@@ -214,6 +214,12 @@
                 "chat_rate_limit"
               ]
             },
+            "phase": {
+              "enum": ["request_send", "response_headers", "response_body"]
+            },
+            "response_format": {
+              "enum": ["json", "stream"]
+            },
             "timeout_kind": {
               "enum": [
                 "idle",

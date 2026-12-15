@@ -11,6 +11,15 @@ const server=createServer((request,response)=>{
     try {
       assert.equal(request.method,'POST');assert.equal(request.headers.authorization,'Bearer provider-protocol-test-not-a-real-key');
       const body=JSON.parse(source);
+      if(request.url.startsWith('/json-stall-')){
+        assert.equal(body.stream,false);
+        assert.equal(body.stream_options,undefined);
+        if(request.url==='/json-stall-body'){
+          response.writeHead(200,{'Content-Type':'application/json'});
+          response.write('{"choices":[{"message":{"content":"ACTION private-marker');
+        }
+        return;
+      }
       if(request.url.startsWith('/recover-')){
         response.setHeader("X-Request-Id",body.stream?"0123456789abcdef0123456789abcdef":"1123456789abcdef0123456789abcdef");
         assert.equal(body.model,'fixture-deployment');
@@ -85,6 +94,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall']);
+  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

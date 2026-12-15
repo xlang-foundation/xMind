@@ -352,6 +352,21 @@ int main(int argc,char** argv) {
                 std::vector<std::string>{"model.http_response","model.http_first_body"};
             require(observed.events==expected,"Only bytes delivered from the body may emit the marker, even without a complete SSE frame");
         }
+        for(const auto phase:{TransportTimeoutPhase::response_headers,TransportTimeoutPhase::response_body}){
+            config.endpoint=base+(phase==TransportTimeoutPhase::response_headers?"/json-stall-headers":"/json-stall-body");
+            bool timed_out=false;
+            try{
+                cantorserve::detail::exchange(config,request,&secret,[](const ModelEvent& event){
+                    require(event.kind=="model.http_response" && event.json.find("private-marker")==std::string::npos,
+                        "partial document emitted content or completion");
+                },{},cantorserve::detail::Exchange::text_document);
+            }catch(const TransportTimeout& timeout){
+                timed_out=true;
+                require(timeout.details.source==TransportTimeoutSource::native_operation &&
+                    timeout.details.phase==phase,"document retry lost idle timeout phase");
+            }
+            require(timed_out,"stalled document accepted");
+        }
         config.endpoint=base+"/bad-feature";config.tools=Capability::unknown;
         bool rejected=false;
         try {complete_chat(config,request,&secret,[](const ModelEvent&){});}

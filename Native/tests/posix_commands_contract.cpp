@@ -1,4 +1,5 @@
 #include "../apps/posix_validation.hpp"
+#include "../apps/provider_timing.hpp"
 #include "../apps/foreground_guard.hpp"
 #include "../src/posix_workspace_files.hpp"
 #include "../src/cantorserve_actions.hpp"
@@ -194,6 +195,15 @@ int main(int argc,char** argv){
         }
         for(const auto* prompt:{"/server.js","/servers","Explain /server status",""," \n"})
             require(!local_server_prompt(prompt),"ordinary prompt became a local command");
+        const auto end=std::chrono::steady_clock::now()+600s;
+        require(provider_call_budget(300s,end,end-540s)==300s,"call limit extended");
+        require(provider_call_budget(300s,end,end-1250ms)==1250ms,"preparation time ignored");
+        require(provider_call_budget(300s,end,end-999us)==0ms,"fractional deadline rounded up");
+        require(provider_call_budget(300s,end,end+1s)==0ms,"expired call dispatched");
+        require(!provider_timeout_phase(TransportTimeoutPhase::unspecified),"invented timeout phase");
+        require(std::string_view(provider_timeout_phase(TransportTimeoutPhase::request_send))=="request_send" &&
+            std::string_view(provider_timeout_phase(TransportTimeoutPhase::response_headers))=="response_headers" &&
+            std::string_view(provider_timeout_phase(TransportTimeoutPhase::response_body))=="response_body","lost timeout phase");
         if(argc==4)search_contract(root);
         const auto exe=std::filesystem::canonical(argv[0]).string();
         const bool crash=argc==5&&std::string_view(argv[4])=="--owner-loss";
