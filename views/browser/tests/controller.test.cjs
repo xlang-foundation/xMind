@@ -879,3 +879,31 @@ test('a committed browser Send keeps its receipt when navigation overtakes the r
   assert.ok(!posted.some(m=>m.type==='user'||m.type==='runs'));
  }finally{view.dispose();}
 });
+
+test('browser recovers a busy turn from the last delivered event after a stream interruption',async()=>{
+ const run={id:'active',session_id:'session',state:'running',parent_id:'',node_id:'',graph_root:false};
+ const posted=[],after=[],streams=[];
+ const client={
+  baseUrl:'http://127.0.0.1:8765',sessions:async()=>[{id:'session',title:'Saved turn'}],
+  activeSessions:async()=>({data:{}}),runs:async()=>[run],status:async()=>run,
+  operations:async()=>[],history:async()=>[],sessionInbox:async()=>({items:[]}),
+  events:async(id,cursor)=>{after.push(cursor);return cursor===7?[{seq:8,run_id:id,kind:'run.completed',data:{}}]:[];},
+  eventStream:(id,options)=>new Promise(resolve=>streams.push({id,options,resolve}))
+ };
+ const view=new BrowserController(client,message=>posted.push(message));
+ view.session='session';view.runId=run.id;view.runs=[{...run}];view.health={active_session_map:true};
+ try{
+  view.watch();
+  const feed=streams[0];
+  await feed.options.onEvent({seq:7,run_id:run.id,kind:'model.text',data:{text:'Partial'}});
+  feed.resolve({reason:'interrupted',cursor:7});await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(view.busy(),true);
+  run.state='completed';
+  await view.refreshSessions();
+  assert.equal(view.busy(),false);
+  assert.deepEqual(after,[7,8]);
+  assert.deepEqual(posted.filter(m=>m.type==='event').map(m=>m.event.seq),[7,8]);
+  assert.equal(streams.length,1);
+  assert.equal(posted.findLast(m=>m.type==='status').text,'completed');
+ }finally{view.dispose();}
+});

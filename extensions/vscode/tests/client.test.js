@@ -964,3 +964,23 @@ test('only a definite queue rejection releases the prompt after HTTP 503',async(
  mode='accepted';await assert.rejects(send(),/Could not confirm/);
  assert.equal(posts,3);assert.equal(store.records.size,1);
 });
+
+test('only exhausted transport retries allow snapshot recovery for this binding',async()=>{
+ const cursors=[],h=subscriptionHarness(async(id,options)=>{
+  cursors.push(options.after);
+  if(cursors.length===1)await options.onEvent(streamEvent(9));
+  throw Object.assign(new Error('Transport disconnected'),{eventTransportUnavailable:true});
+ });
+ try{
+  h.subscription.watch(h.binding);await subscriptionTick();
+  for(const delay of [500,1000,2000]){
+   assert.equal(h.subscription.snapshotFallback,false);
+   const task=h.tasks.shift();assert.equal(task.delay,delay);task.callback();await subscriptionTick();
+  }
+  assert.deepEqual(cursors,[0,9,9,9]);
+  assert.equal(h.tasks.length,0);assert.equal(h.errors.length,1);
+  assert.equal(h.subscription.snapshotFallback,true);
+  h.subscription.stop();
+  assert.equal(h.subscription.snapshotFallback,false);
+ }finally{h.subscription.dispose();}
+});

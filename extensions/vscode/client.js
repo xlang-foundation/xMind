@@ -1278,7 +1278,7 @@ class EventStreamSubscription {
     this.stop();const pin=Object.freeze({...value,origin:backendOrigin(value.client.baseUrl),after:value.after??0});if(!this.current(pin))return;
     this.pin=pin;this.cursor=pin.after;this.failedAttempts=0;this.busyAttempts=0;this.finished=false;this.connect(pin,this.epoch);
   }
-  stop(){this.epoch++;this.unschedule(this.timer);this.timer=undefined;this.abort?.abort();this.abort=undefined;this.pin=undefined;}
+  stop(){this.epoch++;this.unschedule(this.timer);this.timer=undefined;this.abort?.abort();this.abort=undefined;this.pin=undefined;this.snapshotFallback=false;}
   dispose(){this.stop();this.disposed=true;}
   async connect(pin,epoch){
     if(!this.valid(pin,epoch)||this.finished)return;const abort=new AbortController();this.abort=abort;
@@ -1287,9 +1287,9 @@ class EventStreamSubscription {
       const result=await pin.client.eventStream(pin.root,{scope:pin.scope,session_id:pin.session,after:this.cursor,signal:abort.signal,onObservation:async value=>{if(!this.valid(pin,epoch))throw new Error('Event subscription retired');await consume(this.onObservation,value,pin);if(!this.valid(pin,epoch))throw new Error('Event subscription retired');this.busyAttempts=0;},onEvent:async event=>{if(!this.valid(pin,epoch))throw new Error('Event subscription retired');await consume(this.onEvent,event,pin);if(!this.valid(pin,epoch))throw new Error('Event subscription retired');this.cursor=event.seq;this.failedAttempts=0;this.busyAttempts=0;}});
       if(!this.valid(pin,epoch))return;
       if(!result||result.cursor!==this.cursor)throw new Error('Event subscription acknowledgement changed');
-      if(result.reason==='terminal'){this.finished=true;await this.onEnd?.(result,pin);return;}
+      if(result.reason==='terminal'){this.finished=true;this.snapshotFallback=true;await this.onEnd?.(result,pin);return;}
       if(result.reason==='reauthenticate'){this.finished=true;const error=new Error('Reconnect this profile to continue event observation');error.status=401;this.notifyError(error,pin);return;}
-      if(result.reason!=='reconnect'){this.finished=true;this.notifyError(new Error('Native event observation was interrupted; reconnect this profile'),pin);return;}
+      if(result.reason!=='reconnect'){this.finished=true;this.snapshotFallback=result.reason==='interrupted';this.notifyError(new Error('Native event observation was interrupted; reconnect this profile'),pin);return;}
       this.retry(pin,epoch,0);
     }catch(error){
       if(!this.valid(pin,epoch)||abort.signal.aborted)return;
@@ -1300,6 +1300,7 @@ class EventStreamSubscription {
       }
       if(!this.finished&&!error.eventConsumerFailure&&error.eventTransportUnavailable===true){
         this.failedAttempts++;if(this.failedAttempts<=3){this.retry(pin,epoch,Math.min(4000,500*2**(this.failedAttempts-1)));return;}
+        this.snapshotFallback=true;
       }
       this.finished=true;this.notifyError(error,pin);
     }finally{if(this.abort===abort)this.abort=undefined;}

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Interrupted event streams on Apple Silicon — 2026-12-15
+
+[The installed VS Code sidebar](evidence/20261215-stream-recovery.md) recovered an Edge turn after four dropped stream reads. It restored Send and matched Edge and CLI usage without resubmission. Browser recovery passed a controller test. A live interruption in Edge and silent stream stalls still need verification.
+
 ## Approved commands on Apple Silicon — 2026-12-15
 
 The [local command and CantorServe checks](evidence/20261215-mac-approved-commands.md) covered approval recovery, CLI preview launch and status in Edge. One live two-file turn returned the correct answer with identical usage in Edge and the CLI. Linux, Windows and installed VS Code parity still require separate verification.

@@ -204,7 +204,11 @@ class BrowserController {
         if(event.seq>this.cursor){const child=this.children.get(event.run_id);if(event.run_id!==this.runId&&!child)throw new Error('Refresh the owned child before displaying its event');this.post({type:event.run_id===this.runId?'event':pin.scope==='graph'?'graph-event':'owned-event',event,node_id:this.graphPaths.get(event.run_id)?.join('/')??child?.node_id,child_id:event.run_id});this.cursor=event.seq;}
       }
       if(eventRequiresSnapshot(event))this.scheduleSnapshot(pin);
-    },onEnd:async(result,pin)=>{if(!this.current(pin.generation))return;await this.poll();if(this.current(pin.generation))this.watch();},onError:(error,pin)=>{if(this.current(pin.generation))this.post({type:'error',text:error.message});}});
+    },onEnd:async(result,pin)=>{if(!this.current(pin.generation))return;await this.poll();if(this.current(pin.generation))this.watch();},onError:(error,pin)=>{
+      if(!this.current(pin.generation))return;
+      const fallback=this.subscription?.snapshotFallback&&this.health?.active_session_map===true;
+      this.post({type:'error',text:fallback?'Live updates interrupted. Checking saved run progress every five seconds.':error.message});
+    }});
     this.subscription.watch({client:this.client,root:run.id,session:this.session,scope:run.graph_root?'graph':this.health?.owned_child_observation===true?'tree':'run',generation:this.generation,after:run.id===this.runId?this.cursor:0});
   }
   scheduleSnapshot(pin){if(this.snapshotTimer||!this.current(pin.generation))return;this.snapshotTimer=setTimeout(()=>{this.snapshotTimer=undefined;if(this.current(pin.generation))this.poll().then(()=>{if(this.current(pin.generation))this.watch();});},100);}
@@ -223,6 +227,12 @@ class BrowserController {
   publishSessions(sessions){const signature=JSON.stringify([this.session,sessions.map(item=>[item.id,item.title,item.active===true,item.archived===true]),this.health?.session_archiving===true]);if(signature===this.sessionCatalogueSignature)return;this.sessionCatalogueSignature=signature;this.post({type:'sessions',sessions,selected:this.session,...(this.health?.session_archiving===true?{archive_capability:true}:{})});}
   async refreshSessions(){
     const version=this.generation,sessions=await this.sessionCatalog();if(!this.current(version))return;this.publishSessions(sessions);
+    const pin=this.subscription?.pin;
+    if(this.busy()&&this.subscription?.snapshotFallback&&pin&&pin.generation===version&&
+       pin.session===this.session&&pin.client===this.client&&pin.origin===this.client.baseUrl){
+      await this.poll();
+      return;
+    }
     // Discover turns admitted by another client, including turns that finish
     // between catalogue refreshes. Keep the user's inspected run selected.
     if(this.health?.active_session_map===true&&this.session&&!this.busy()){

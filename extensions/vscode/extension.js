@@ -147,7 +147,11 @@ async function activate(context) {
         if(event.seq>cursor){const child=graphChildren.get(event.run_id);if(event.run_id!==runId&&!child)throw new Error('Refresh the owned child before displaying its event');const accepted=await post({type:event.run_id===runId?'event':pin.scope==='graph'?'graph-event':'owned-event',event,node_id:graphPaths.get(event.run_id)?.join('/')??child?.node_id,child_id:event.run_id});if(!streamCurrent(pin))return;if(accepted===false)throw new Error('Sidebar did not accept the committed event');cursor=event.seq;}
       }
       if(!snapshotTimer&&eventRequiresSnapshot(event))snapshotTimer=setTimeout(()=>{snapshotTimer=undefined;if(streamCurrent(pin))poll().then(()=>{if(streamCurrent(pin))watch();});},100);
-    },onEnd:async(result,pin)=>{if(!streamCurrent(pin))return;await poll();if(streamCurrent(pin))watch();},onError:(error,pin)=>{if(streamCurrent(pin))post({type:'error',text:error.message});}});
+    },onEnd:async(result,pin)=>{if(!streamCurrent(pin))return;await poll();if(streamCurrent(pin))watch();},onError:(error,pin)=>{
+      if(!streamCurrent(pin))return;
+      const fallback=eventSubscription.snapshotFallback&&health?.active_session_map===true;
+      post({type:'error',text:fallback?'Live updates interrupted. Checking saved run progress every five seconds.':error.message});
+    }});
     eventSubscription.watch({client,root:run.id,session:sessionId,scope:run.graph_root?'graph':ownedObservation?'tree':'run',generation,view:panel,origin:client.baseUrl,after:run.id===runId?cursor:0});
   }
   async function readContext(){
@@ -489,6 +493,14 @@ async function activate(context) {
       if(version!==generation||!panel)return;
     }
     const signature=JSON.stringify([sessionId,sessions.map(item=>[item.id,item.title,item.active===true])]);if(signature!==sessionCatalogueSignature){sessionCatalogueSignature=signature;post({ type: 'sessions', sessions, selected: sessionId });}
+    // A broken stream can leave a cached busy run indefinitely. Reuse the
+    // session refresh timer and the selected run's committed event cursor.
+    // Authentication, identity and consumer errors require user intervention.
+    if(reconcileRuns&&busySession()&&eventSubscription?.snapshotFallback&&
+       eventSubscription.pin&&streamCurrent(eventSubscription.pin)){
+      await poll();
+      return;
+    }
     // A different client can admit and even finish a turn while this view is
     // idle. Reconcile its run list without replacing the user's inspected run.
     if(reconcileRuns&&health?.active_session_map===true&&sessionId&&!busySession()){

@@ -1389,3 +1389,29 @@ test('sidebar keeps safe recovery instructions for '+code,async()=>{
  assert.match(view.webview.html,/Open Workspace/);
  assert.doesNotMatch(view.webview.html,/private fixture/);
 });
+
+for(const reason of ['interrupted','reauthenticate','invalid-cursor']){
+ test('busy sidebar handles a stopped event stream without replaying Send: '+reason,async()=>{
+  const run={id:'latest',state:'running'};
+  const h=harness({health:{agent_execution:true,active_session_map:true,session_inbox_dispatch:true},runs:[run],inboxItems:[]});
+  await h.commands.get('agentflow.open')();const view=h.views[0];
+  try{
+   view.receive({type:'ready'});
+   const tick=()=>h.scheduledTasks.findLast(task=>task.delay===5000);
+   await until(()=>h.streams.length===1&&tick());
+   const feed=h.streams[0];
+   feed.resolve({reason:reason==='invalid-cursor'?'terminal':reason,cursor:feed.options.after+(reason==='invalid-cursor'?1:0)});
+   await until(()=>view.posted.some(m=>m.type==='error'));
+   await tick().callback();
+   assert.equal(view.posted.findLast(m=>m.type==='runs').busy,true);
+   h.configureRuns([{...run,state:'completed'}]);
+   await tick().callback();
+   const recovered=reason==='interrupted';
+   assert.equal(view.posted.findLast(m=>m.type==='runs').busy,!recovered);
+   if(recovered)assert.equal(view.posted.findLast(m=>m.type==='status').text,'completed');
+   assert.equal(h.streams.length,1);
+   assert.ok(!h.requests.includes('/v1/runs'));
+   assert.equal(h.decisions.length,0);
+  }finally{view.close();}
+ });
+}
