@@ -408,6 +408,51 @@ int main(int argc,char** argv){
         catch (const ToolEditObservationStale&) {}
         if (folded) versions.read(files.snapshot_file(alias));
         versions.advance();
+        // Simulate a save-by-rename with identical bytes. Hold the prior
+        // inode under a unique name so it cannot be reused by the filesystem.
+        {
+            const auto old = files.snapshot_file(filename);
+            PosixEditVersions saved;
+            saved.read(old);
+            saved.advance();
+            std::string pattern = root + "/contract-save-XXXXXX";
+            const int temp = ::mkstemp(pattern.data());
+            require(temp >= 0, "save fixture");
+            ::close(temp);
+            Cleanup backup{pattern};
+            std::filesystem::rename(root+"/"+filename, pattern);
+            try { (void)files.plan_replacement(filename,"sample","new",1,{},&saved);
+                  throw std::runtime_error("deleted observation did not stop edit"); }
+            catch (const ToolEditObservationStale&) {}
+            std::filesystem::copy_file(pattern, root+"/"+filename);
+            const auto target = folded ? alias : filename;
+            const auto replacement = files.snapshot_file(target);
+            require(old.file_id != replacement.file_id && old.content == replacement.content,
+                    "save did not replace identity");
+            const auto retry = [&] { return files.plan_replacement(target,"sample","new",1,{},&saved); };
+            try { (void)retry(); throw std::runtime_error("unseen spelling hid replacement"); }
+            catch (const ToolEditObservationStale&) {}
+            saved.read(replacement);
+            try { (void)retry(); throw std::runtime_error("pending read hid replacement"); }
+            catch (const ToolEditObservationStale&) {}
+            saved.advance();
+            require(retry().before.file_id == replacement.file_id,"fresh replacement read rejected");
+            std::filesystem::rename(pattern,root+"/"+filename);
+        }
+        auto unrelated = files.snapshot_file(filename);
+        unrelated.file_id += "-different";
+        unrelated.path = filename + "/removed.txt"; // Parent is now a regular file.
+        PosixEditVersions disappeared;
+        disappeared.read(unrelated);
+        disappeared.advance();
+        require(files.plan_replacement(filename,"sample","new",1,{},&disappeared).after_content=="new\ntwo\n",
+                "unrelated removed directory blocked edit");
+        unrelated.path = std::string(300, 'x') + "/source.txt"; // ENAMETOOLONG
+        disappeared.read(unrelated);
+        disappeared.advance();
+        try { (void)files.plan_replacement(filename,"sample","new",1,{},&disappeared);
+              throw std::runtime_error("indeterminate directory lookup bypassed guard"); }
+        catch (const ToolEditObservationStale&) {}
         const auto plan=propose();
         require(plan.after_content=="new\ntwo\n","fresh read did not allow new proposal");
         auto approve=[&](const std::string& id,const WorkspaceEditPlan& edit,bool race){

@@ -3,7 +3,7 @@
 import {followTurn} from './application-client-v1.mjs';
 import {createRequire} from 'node:module';
 import {randomUUID} from 'node:crypto';
-import {openSync,readFileSync,writeSync,closeSync,statSync,fstatSync,unlinkSync} from 'node:fs';
+import {openSync,readFileSync,writeSync,closeSync,statSync,fstatSync,unlinkSync,renameSync,lstatSync} from 'node:fs';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 const [program,api,workspace,session_id,ajv,mode]=process.argv.slice(2);
@@ -11,7 +11,7 @@ const require=createRequire(import.meta.url),Ajv=require(ajv);
 const validate=new Ajv({strict:false}).compile(require('../doc/watch-v1.schema.json'));
 const request_id=randomUUID().replaceAll('-','');
 const name='race_'+request_id.slice(0,10)+'.cpp',target=join(workspace,name);
-assert.ok(mode===undefined||mode==='--case-alias');
+assert.ok(mode===undefined||mode==='--case-alias'||mode==='--replace-alias');
 const alias='R'+name.slice(1);
 const instruction=mode ? ' In edit_file use the same filename with only the first letter capitalized (uppercase R). Use the first read.' : '';
 const prompt='Read '+name+' and change the return value of sample_count from 3 to 4 using a focused edit. Leave the comment alone. No commands.'+instruction;
@@ -19,9 +19,10 @@ const before='// revision one\nint sample_count() { return 3; }\n';
 const concurrent=before.replace('one','two');
 const fd=openSync(target,'wx+',0o600);
 const original=fstatSync(fd,{bigint:true});
+let expected=original;
 function verify(text){
- const now=statSync(target,{bigint:true});
- assert.ok(now.dev===original.dev&&now.ino===original.ino&&now.nlink===1n);
+ const now=lstatSync(target,{bigint:true});
+ assert.ok(now.isFile()&&now.dev===expected.dev&&now.ino===expected.ino&&now.nlink===1n);
  assert.ok(readFileSync(target,'utf8')===text,'Unexpected file contents. Keep for manual inspection.');
 }
 let changed=false;
@@ -44,7 +45,19 @@ try{
    rows.push(event);
    if(!changed&&kind==='tool.completed'&&payload.name==='read_file'){
     verify(before);
-    assert.equal(writeSync(fd,'two',before.indexOf('one'),'utf8'),3);
+    if(mode==='--replace-alias'){
+     const temp=target+'.save';
+     const save=openSync(temp,'wx+',0o600);
+     try{
+      assert.equal(writeSync(save,concurrent),Buffer.byteLength(concurrent));
+      const replacement=fstatSync(save,{bigint:true});
+      assert.notEqual(replacement.ino,original.ino);
+      verify(before);
+      renameSync(temp,target);
+      expected=replacement;
+      console.log('replaced original inode by rename');
+     }finally{closeSync(save);}
+    }else assert.equal(writeSync(fd,'two',before.indexOf('one'),'utf8'),3);
     verify(concurrent);
     changed=true;
     console.log('changed unrelated comment after read');

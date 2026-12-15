@@ -73,9 +73,9 @@ POSIX edit planning checks the relative filesystem path and also looks for
 the same workspace and file identity under other names. This catches an
 in-place change through a case alias on a case-insensitive Mac. Distinct
 files whose names differ only in case remain independent. Replacing a file
-at an observed path invalidates that path. A replacement with a different
-identity reached through a previously unseen spelling can still escape this
-check. The approval-time check still applies.
+at an observed path invalidates that path. The original identity check missed
+replacements reached through a previously unseen spelling. The follow-up
+check below covers save-by-rename. The approval-time check still applies.
 
 The native contract exercises a real alternate spelling when the volume
 supports it, plus synthetic same-identity and distinct-identity cases on
@@ -108,3 +108,42 @@ at 42214. The run stopped at 42217 with `file_version_conflict`. The CLI
 client verified the concurrent bytes, zero approval events and no duplicate
 actions before removing the fixture. Both runs used the parent application
 CLI in the existing benchmark session. The Mac screen was locked.
+
+## Save-by-rename and missing targets
+
+When neither the name nor identity matches an observation in a batch,
+edit planning checks whether an earlier name resolves to the proposed file
+today. It walks directories from the workspace descriptor and checks the
+last component with `fstatat` without following links. This costs at most
+one lookup per observed path per batch plus the directory walks. A pending
+read of the replacement cannot clear a conflict in the earlier batch.
+
+A deleted, inaccessible or unreadable target at an observed path now
+stops planning with the same conflict reason. Unrelated paths whose parent
+has disappeared are skipped. Unexpected lookup errors stop planning.
+These checks assume that an earlier name still resolves to the replacement
+for alias detection. They cannot associate two unrelated names and inodes
+after an arbitrary move. A stale spelling can require an explicit reread
+of that spelling.
+
+The native contract holds the old inode under a temporary name, checks
+deletion, recreates the same bytes, and verifies rejection both before and
+after a pending read. A subsequent response can propose a fresh edit.
+Separate cases cover a parent that became a file and a directory component
+that exceeds the filesystem length limit.
+
+On this Mac the seven native contracts and the application CLI suite passed
+with schema validation in refactor-412.log. The deployed integrated binary
+had SHA-256 `8daa08a49be5962b17390e1d82877b7f24a8c320d1672acaefa19648b827e59f`.
+The service and Cinema preview both passed the restart checks.
+
+Append `--replace-alias` to the live test command on case-insensitive
+storage. The client saves the concurrent change to a second exclusive file,
+checks its distinct identity, and renames it over the owned fixture.
+Run `app_3811db5bb584965447932af01a90788a770fc4b438151f8e6e66811d9cdc62b1`
+read `race_ece7a3c936.cpp` at 42236–42237. The one CantorServe request
+reported 5,390 input, 94 output and zero cached tokens at 42280. The attempted
+edit of `Race_ece7a3c936.cpp` at 42284 failed at 42285. Event 42287 reported
+`file_version_conflict`. The test verified the replacement identity and
+bytes, zero approvals and no repeated actions before removing the fixture.
+This was a parent CLI run. Edge remained unavailable while the Mac was locked.

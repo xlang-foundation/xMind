@@ -4,6 +4,7 @@
 #include <memory>
 #include <map>
 #include <filesystem>
+#include <functional>
 
 namespace agentflow {
 class PersistenceService;
@@ -42,14 +43,28 @@ public:
         for (const auto& [path, value] : pending_) remember(known_, value);
         pending_.clear();
     }
-    void verify(const WorkspaceSnapshot& current) const {
+    bool observed(const std::string& path) const {
+        return known_.contains(path) || pending_.contains(path);
+    }
+    void verify(const WorkspaceSnapshot& current,
+                const std::function<bool(const std::filesystem::path&)>& resolves_to_current = {}) const {
         const auto value = stamp(current);
         for (const auto* versions : {&known_, &pending_}) {
+            bool matched = false;
             for (const auto& [path, prior] : *versions) {
                 const bool same = same_file(prior, value);
                 if (!same && path != current.path) continue;
+                matched = true;
                 if (!same || prior.content_sha256 != value.content_sha256 || prior.size != value.size)
                     throw ToolEditObservationStale("Edit target differs from the observed file");
+            }
+            // An editor may have replaced the inode and the model may use
+            // another spelling. Check each batch separately so a pending
+            // read of the replacement cannot mask an earlier observation.
+            if (!matched && resolves_to_current) {
+                for (const auto& [path, prior] : *versions)
+                    if (prior.workspace_id == value.workspace_id && resolves_to_current(path))
+                        throw ToolEditObservationStale("Observed file was replaced");
             }
         }
     }

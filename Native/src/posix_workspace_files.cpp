@@ -24,6 +24,8 @@ void check_cancel(std::stop_token cancel) {
     if (cancel.stop_requested()) throw ToolCancelled("Workspace observation or edit cancelled");
 }
 
+struct MissingWorkspaceEntry : ToolFileError { using ToolFileError::ToolFileError; };
+
 class FileHandle {
     int descriptor_;
 public:
@@ -133,7 +135,10 @@ struct PosixWorkspaceFiles::Impl {
         validate_path(path);
         for (auto part = path.begin(); part != path.end(); ++part) {
             const int mode = std::next(part) == path.end() ? flags : O_RDONLY | O_DIRECTORY;
-            current = FileHandle(::openat(current.get(), part->c_str(), mode | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+            const int next = ::openat(current.get(), part->c_str(), mode | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+            if (next < 0 && (errno == ENOENT || errno == ENOTDIR || errno == ELOOP))
+                throw MissingWorkspaceEntry("Cannot open the workspace path");
+            current = FileHandle(next);
             if (attributes(current).st_dev != device) throw ToolAccessDenied("Mounted paths are outside workspace authority");
         }
         return current;
@@ -391,9 +396,44 @@ WorkspaceEditPlan PosixWorkspaceFiles::plan_replacement(const std::string& path,
         throw std::invalid_argument("Invalid edit replacement or occurrence count");
     if (old_text == new_text) throw ToolContentConflict("Replacement makes no change");
     const auto parent_path = std::filesystem::path(path).parent_path();
-    const auto parent = impl_->open(parent_path.empty() ? "." : parent_path, O_RDONLY | O_DIRECTORY);
-    auto before = snapshot_file(path, cancel);
-    if (versions) versions->verify(before);
+    auto [parent, before] = [&] {
+        try {
+            auto directory = impl_->open(parent_path.empty() ? "." : parent_path, O_RDONLY | O_DIRECTORY);
+            return std::pair{std::move(directory), snapshot_file(path, cancel)};
+        } catch (const ToolFileError&) {
+            if (!versions || !versions->observed(path)) throw;
+        } catch (const ToolAccessDenied&) {
+            if (!versions || !versions->observed(path)) throw;
+        } catch (const ToolContentConflict&) {
+            if (!versions || !versions->observed(path)) throw;
+        }
+        throw ToolEditObservationStale("Observed file is no longer available for editing");
+    }();
+    if (versions) versions->verify(before, [&](const std::filesystem::path& prior) {
+        check_cancel(cancel);
+        // Resolve directories through the workspace descriptor. Never open
+        // the former file, which could now be a device, FIFO or symlink.
+        const auto matches = [&](int dir) {
+            struct stat entry{};
+            if (::fstatat(dir, prior.filename().c_str(), &entry, AT_SYMLINK_NOFOLLOW) != 0) {
+                if (errno == ENOENT) return false;
+                throw ToolEditObservationStale("Cannot verify earlier workspace entry");
+            }
+            return S_ISREG(entry.st_mode) && file_identity(entry) == before.file_id;
+        };
+        if (prior.parent_path() == parent_path) return matches(parent.get());
+        try {
+            const auto directory = impl_->open(prior.has_parent_path() ? prior.parent_path() : ".",
+                                               O_RDONLY | O_DIRECTORY);
+            return matches(directory.get());
+        } catch (const MissingWorkspaceEntry&) {
+            return false;
+        } catch (const ToolFileError&) {
+            throw ToolEditObservationStale("Cannot verify earlier workspace directory");
+        } catch (const ToolAccessDenied&) {
+            throw ToolEditObservationStale("Earlier workspace directory became inaccessible");
+        }
+    });
     std::string after;
     std::size_t previous = 0, count = 0;
     for (auto match = before.content.find(old_text); match != std::string::npos;
