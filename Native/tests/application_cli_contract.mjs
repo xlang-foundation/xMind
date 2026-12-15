@@ -342,7 +342,9 @@ const observer=createServer((req,res)=>{
  if(mode.startsWith('diagnostic')){
   assert.equal(req.headers['x-xmind-watch-diagnostics'],mode==='diagnosticDefault'?undefined:'1');
   page.state='failed';
-  const failure=mode==='diagnosticUncertain'?{reason:'mcp_effect_uncertain',status:503,retry_at_ms:55}:
+  const failure=mode==='diagnosticStream'?{reason:'provider_protocol_error',protocol_error_code:'chat_tool_truncated',status:200}:
+   mode==='diagnosticPrivate'?{reason:'model_protocol_error',protocol_error_code:token}:
+   mode==='diagnosticUncertain'?{reason:'mcp_effect_uncertain',status:503,retry_at_ms:55,protocol_error_code:'chat_rate_limit'}:
    mode==='diagnosticTimeout'?{...stalled,...{status:429,retry_at_ms:55}}:
    mode==='diagnosticUnknown'?{reason:token,status:503,retry_at_ms:5}:
    mode==='diagnosticMalformed'?{...limited,provider_error_code:token,retry_at_ms:'60'}:limited;
@@ -502,7 +504,8 @@ try{
   {...binding,status:503,code:'model_unavailable',retry_at_ms:1000},
   {...binding,source:'native_operation',phase:'response_body'},{},{state:'failed',...limited}
  ]);
- for(const [name,fields] of [['Limit',limited],['Timeout',stalled],['Uncertain',{reason:'mcp_effect_uncertain'}],['Unknown',{}],['Malformed',{reason:'provider_http_error',status:429}]]){
+ for(const [name,fields] of [['Stream',{reason:'provider_protocol_error',protocol_error_code:'chat_tool_truncated'}],
+  ['Private',{reason:'model_protocol_error'}],['Limit',limited],['Timeout',stalled],['Uncertain',{reason:'mcp_effect_uncertain'}],['Unknown',{}],['Malformed',{reason:'provider_http_error',status:429}]]){
   const replay=await observe('diagnostic'+name,14,1,['--stop-on-input','--diagnostics']);
   assert.deepEqual(replay.records.map(r=>r.payload),[{state:'failed',...fields}]);
  }

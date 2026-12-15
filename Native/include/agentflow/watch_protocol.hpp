@@ -103,6 +103,10 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false){
         "no_server_in_session","port_in_use","already_started_use_status","invalid_page_path","server_http_error",
         "server_not_ready","server_exited","server_stop_unconfirmed","browser_check_failed","server_request_failed"})){
         payload["reason"]=data.at("reason");
+        if(matches("reason",{"provider_protocol_error","model_protocol_error"})&&
+           matches("protocol_error_code",{"chat_provider_error_event","chat_event_invalid","chat_stream_error",
+               "chat_tool_truncated","chat_tool_invalid","chat_upstream_protocol_error","chat_rate_limit"}))
+            payload["protocol_error_code"]=data.at("protocol_error_code");
         if(payload.at("reason")=="provider_timeout"){
             if(matches("timeout_kind",{"idle","deadline","unknown"}))payload["timeout_kind"]=data.at("timeout_kind");
             for(const auto key:{"elapsed_ms","deadline_ms","idle_ms"})if(count(key))payload[key]=data.at(key);

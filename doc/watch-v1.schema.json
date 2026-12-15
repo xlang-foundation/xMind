@@ -203,6 +203,17 @@
             "retry_at_ms": {
               "$ref": "#/definitions/retryTime"
             },
+            "protocol_error_code": {
+              "enum": [
+                "chat_provider_error_event",
+                "chat_event_invalid",
+                "chat_stream_error",
+                "chat_tool_truncated",
+                "chat_tool_invalid",
+                "chat_upstream_protocol_error",
+                "chat_rate_limit"
+              ]
+            },
             "timeout_kind": {
               "enum": [
                 "idle",

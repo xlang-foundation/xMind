@@ -37,6 +37,27 @@ int main() {
             catch(const ModelProtocolError& error){rejected=true;require(model_protocol_diagnostic(error)=="chat_tool_finish_reason_mismatch","A tool/finish mismatch must expose a fixed diagnostic without provider content");}
             require(rejected&&!completed,"An inconsistent tool finish must never become executable completion");
         }
+        for(const auto& [body,expected]:std::initializer_list<std::pair<std::string,std::string>>{
+            {"[]","chat_event_invalid"},
+            {R"({"error":{"code":"tool_call_truncated","message":"private"}})","chat_tool_truncated"},
+            {R"({"error":{"code":"invalid_tool_call"}})","chat_tool_invalid"},
+            {R"({"error":{"code":"provider_protocol_error"}})","chat_upstream_protocol_error"},
+            {R"({"error":{"code":"rate_limit_exceeded"}})","chat_rate_limit"},
+            {R"({"error":{"code":"private","message":"private"},"choices":[]})","chat_stream_error"},
+            {R"({"error":{"code":42}})","chat_stream_error"},
+            {R"({"error":null})","chat_stream_error"}}){
+            bool completed=false,rejected=false;
+            ChatCompletionStream stream([&](const ModelEvent& event){if(event.kind=="model.done")completed=true;});
+            stream.feed(R"(data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"read_file","arguments":"{}"}}]}}]})" "\n\n");
+            try{stream.feed(framed(body));}
+            catch(const ModelProtocolError& error){
+                rejected=true;
+                require(model_protocol_diagnostic(error)==expected,"Wrong stream error diagnostic");
+                require(std::string(error.what()).find("private")==std::string::npos,"Provider data escaped");
+            }
+            require(rejected&&!completed,"An error event cannot complete a tool call");
+            rejects([&]{stream.finish();});
+        }
         for(std::size_t boundary=0;boundary<=tools.size();++boundary) {
             std::vector<ModelEvent> events;ChatCompletionStream stream([&](const ModelEvent& event){events.push_back(event);});
             stream.feed(std::string_view(tools).substr(0,boundary));stream.feed(std::string_view(tools).substr(boundary));

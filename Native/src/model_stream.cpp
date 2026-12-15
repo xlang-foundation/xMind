@@ -105,6 +105,12 @@ std::string_view model_protocol_diagnostic(const ModelProtocolError& error) {
         {"Model data after end marker","chat_data_after_end"},
         {"Model end marker without a finish reason","chat_finish_reason_missing"},
         {"Provider returned an invalid or error event","chat_provider_error_event"},
+        {"Chat event is not an object","chat_event_invalid"},
+        {"Chat stream reported an error","chat_stream_error"},
+        {"Chat provider truncated a tool call","chat_tool_truncated"},
+        {"Chat provider rejected a tool call","chat_tool_invalid"},
+        {"Chat provider reported a protocol error","chat_upstream_protocol_error"},
+        {"Chat provider reported a rate limit","chat_rate_limit"},
         {"Invalid model usage","chat_usage_invalid"},
         {"Invalid model token count","chat_usage_invalid"},
         {"Choice data after its finish reason","chat_data_after_finish"},
@@ -220,7 +226,20 @@ struct ChatCompletionStream::Impl {
             done=true;emit("model.done",Json::object());return;
         }
         const auto object=protocol_json(value);
-        if(!object.is_object() || object.contains("error")) throw ModelProtocolError("Provider returned an invalid or error event");
+        if(!object.is_object()) throw ModelProtocolError("Chat event is not an object");
+        if(object.contains("error")){
+            // A provider can report failure after sending HTTP 200 and partial
+            // tool deltas. Reject the whole turn before processing any choices.
+            const auto& error=object.at("error");
+            if(error.is_object() && error.contains("code")){
+                const auto& code=error.at("code");
+                if(code=="tool_call_truncated")throw ModelProtocolError("Chat provider truncated a tool call");
+                if(code=="invalid_tool_call")throw ModelProtocolError("Chat provider rejected a tool call");
+                if(code=="provider_protocol_error")throw ModelProtocolError("Chat provider reported a protocol error");
+                if(code=="rate_limit_exceeded")throw ModelProtocolError("Chat provider reported a rate limit");
+            }
+            throw ModelProtocolError("Chat stream reported an error");
+        }
         if(dialect==ChatDialect::deepseek){
             if(finished||object.value("object",std::string{})!="chat.completion.chunk"||
                 optional_string(object,"id").empty()||optional_string(object,"id").size()>256||optional_string(object,"model")!=expected_model)

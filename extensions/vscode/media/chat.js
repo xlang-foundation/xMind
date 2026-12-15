@@ -574,7 +574,17 @@ function renderTranscript(history,records){
 }
 function resetLive(){streamHasTools=false;if(live)discardMarkdown(live);byId('live').replaceChildren();live=undefined;streamText='';streamUsage=null;}
 function resetFailure(){byId('run-failure').replaceChildren();byId('run-failure').hidden=true;byId('failure-notice').hidden=true;}
+const chatStreamMessages=new Map([
+  ['chat_provider_error_event','The model provider returned a stream error or an invalid response.'],
+  ['chat_event_invalid','The model stream contained an invalid event.'],
+  ['chat_stream_error','The provider reported an error in the response stream.'],
+  ['chat_tool_truncated','The provider cut off a tool call before it was complete.'],
+  ['chat_tool_invalid','The provider reported an invalid tool call.'],
+  ['chat_upstream_protocol_error','The provider reported a protocol error while generating the response.'],
+  ['chat_rate_limit','The provider reported a rate limit during streaming. Wait for capacity before retrying.']
+]);
 const protocolDiagnosticCodes=new Set([
+  ...chatStreamMessages.keys(),
   'responses_function_final_mismatch','responses_arguments_mismatch','responses_terminal_mismatch',
   'responses_event_unsupported','responses_item_unsupported','responses_reasoning_continuation_missing',
   'responses_reasoning_incomplete','responses_item_incomplete','responses_turn_incomplete',
@@ -587,7 +597,7 @@ const protocolDiagnosticCodes=new Set([
   'responses_usage_invalid','responses_limit_exceeded','chat_stream_incomplete','model_response_invalid',
   'chat_tool_finish_without_calls','chat_tool_identity_invalid','chat_tool_arguments_not_object',
   'chat_tool_finish_reason_mismatch','chat_data_after_end','chat_finish_reason_missing',
-  'chat_provider_error_event','chat_usage_invalid','chat_data_after_finish','chat_tool_identity_changed',
+  'chat_usage_invalid','chat_data_after_finish','chat_tool_identity_changed',
   'chat_finish_reason_unsupported','model_turn_incomplete',
   'anthropic_overloaded_error','anthropic_rate_limit_error','anthropic_server_error','anthropic_stream_error'
 ]);
@@ -615,7 +625,11 @@ function runFailure(data,runId){
   if(data?.reason==='provider_failure'&&observed?.availability)
     data={reason:'provider_http_error',status:observed.status,provider_error_code:observed.providerErrorCode,retry_at_ms:observed.retryAtMs};
   const status=data?.status;
-  card.append(node('p',localServerFailure(data)??(data?.reason==='provider_http_error'&&status===404
+  const protocolFailure=data?.reason==='model_protocol_error'||data?.reason==='provider_protocol_error';
+  const streamMessage=protocolFailure&&chatStreamMessages.get(data.protocol_error_code);
+  card.append(node('p',localServerFailure(data)??(streamMessage
+    ?streamMessage+' xMind discarded this response. Check earlier tool results before trying again.'
+    :data?.reason==='provider_http_error'&&status===404
     ?'The model provider could not find the selected model or endpoint (HTTP 404). Choose another discovered model or check the provider route.'
     :data?.reason==='provider_http_error'&&status===503&&data.provider_error_code==='model_unavailable'
     ?'The selected model is unavailable (HTTP 503). Check provider readiness or select a different model.'
@@ -638,8 +652,6 @@ function runFailure(data,runId){
     ?(data.native_error===12030?'The provider connection was reset while receiving the response (WinHTTP 12030).':data.native_error===12029?'xMind could not connect to the model provider (WinHTTP 12029).':'The connection to the model provider failed while sending or reading the response.')+' This run stopped. Review recorded tool outcomes before trying again.'
     :data?.reason==='provider_timeout'
     ?'The model provider did not respond within the configured time limit. This run stopped; review recorded tool outcomes before trying again.'
-    :data?.reason==='model_protocol_error'&&data.protocol_error_code==='chat_provider_error_event'
-    ?'The model provider returned a stream error or an invalid response. This run stopped; review recorded tool outcomes before trying again.'
     :data?.reason==='server_restart'
     ?'The xMind backend restarted before this turn finished. Pending approvals were cancelled. Earlier actions may have changed files or started services. Review the recorded results in Activity before continuing.'
     :data?.reason==='incompatible_provider_history'
@@ -689,7 +701,7 @@ function runFailure(data,runId){
   if((data?.reason==='provider_failure'&&observed?.providerErrorCode==='unsupported_capability')||
     (data?.reason==='provider_http_error'&&status===501&&data.provider_error_code==='unsupported_capability'))
     card.append(node('p','The model provider rejected a capability required for this run.'));
-  if(data?.reason==='model_protocol_error'&&protocolDiagnosticCodes.has(data.protocol_error_code)){
+  if(protocolFailure&&protocolDiagnosticCodes.has(data.protocol_error_code)){
     const detail=node('details');detail.append(node('summary','Recorded model protocol diagnostic'),node('pre',data.protocol_error_code));card.append(detail);
   }
   if(data?.reason==='provider_http_error'){

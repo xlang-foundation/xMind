@@ -957,9 +957,18 @@ as progress. The option does not change event sequences, exit codes or permissio
 | Event | Additional information when available |
 | --- | --- |
 | budget.model_call.interrupted | The attempt_id, was_started flag and server_restart reason when recorded. Without diagnostics the event appears as progress. |
-| run.failed | A recognized reason. HTTP failures may carry status, provider_error_code and retry_at_ms. Timeouts may carry timeout_kind, idle_ms, deadline_ms, elapsed_ms and received_output. |
+| run.failed | A recognized reason. HTTP failures may carry status, provider_error_code and retry_at_ms. Stream failures may carry protocol_error_code. Timeouts may carry timeout_kind, idle_ms, deadline_ms, elapsed_ms and received_output. |
 | worker.model.provider_error | The worker generation, attempt_id, HTTP status and optional code and retry_at_ms. |
 | worker.model.request_timeout | The worker generation, attempt_id and available source and phase. |
+
+An HTTP 200 response can still end with a provider error. For
+`provider_protocol_error` or `model_protocol_error`, the optional
+`protocol_error_code` identifies a fixed category from the current schema.
+Update strict diagnostic validators before using the new field.
+Older `chat_provider_error_event` records cannot distinguish a malformed
+event from an explicit error. Do not infer quota exhaustion or retry a
+command from this code. Check earlier tool receipts first.
+See the [stream diagnostic checks](evidence/20261215-stream-diagnostics.md).
 
 After a backend restart, resume observation from the last committed cursor.
 For newly recovered turns, interrupted model attempts precede the terminal

@@ -565,6 +565,24 @@ test('completed command cards page through full SQLite output and visibly escape
 });
 const processOutputFixture=(data,offset=0,channel='stdout',id='fixture-stream')=>({type:'event',event:{kind:'process.output',data:{operation_id:id,profile_id:'fixture-profile',channel,encoding:'hex',offset,retained_bytes:data.length/2,data}}});
 
+test('both native run paths explain stream failures without copying provider text',()=>{
+ const r=renderer(),doc=r.dom.window.document,card=doc.getElementById('run-failure');
+ try{
+  for(const reason of ['provider_protocol_error','model_protocol_error']){
+   for(const [protocol_error_code,expected] of [
+    ['chat_provider_error_event',/stream error or an invalid response/],
+    ['chat_event_invalid',/invalid event/],['chat_stream_error',/error in the response stream/],
+    ['chat_tool_truncated',/cut off a tool call/],['chat_tool_invalid',/invalid tool call/],
+    ['chat_upstream_protocol_error',/protocol error/],['chat_rate_limit',/rate limit/]]){
+    r.send({type:'event',event:{kind:'run.failed',data:{reason,protocol_error_code,message:'private provider text'}}});
+    assert.match(card.textContent,expected);assert.equal(card.querySelector('pre').textContent,protocol_error_code);
+    assert.doesNotMatch(card.textContent,/private provider text/);
+   }
+   r.send({type:'event',event:{kind:'run.failed',data:{reason,protocol_error_code:'private provider text'}}});
+   assert.equal(card.querySelector('details'),null);assert.doesNotMatch(card.textContent,/private provider text/);
+  }
+ }finally{r.dom.window.close();}
+});
 test('model protocol failure shows only recognized diagnostics and preserves conversation context',()=>{
   const r=renderer(),doc=r.dom.window.document,card=doc.getElementById('run-failure');
   doc.getElementById('prompt').value='Keep unsent request';
