@@ -1620,6 +1620,9 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         using Json=nlohmann::json;std::string path,chat_model,mcp_id,terminal_session,terminal_title="xMind CLI",connection_id,connection_name,connection_origin,transfer_file,deleted_session_id;Json body;bool post=false,watch=false,graph_watch=false,chat=false,terminal_attach_command=false,terminal_force_console=false,saved_provider_key=false,profile_operation=false,mcp_operation=false,a2a_operation=false,vcs_status=false,vcs_info=false,vcs_branches=false,vcs_base=false,vcs_diff=false,connection_operation=false,connection_save=false,connection_remove=false,session_export=false,session_delete=false;std::int64_t watch_cursor=0,connection_expected_revision=0;
         const bool discovery=command=="capabilities";
         const bool json_flag=argc>=4 && std::string_view(argv[argc-1])=="--json";
+        if(command=="cancel" && json_flag && (argc!=5 || std::string_view(argv[3]).starts_with("-"))){
+            std::cerr<<"Usage: cancel RUN --json\n";return 2;
+        }
         if(discovery){
             if(argc!=4 || !json_flag){std::cerr<<"Usage: capabilities --json\n";return 2;}
             path="/v1/health";
@@ -1784,7 +1787,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             }
             if(!files.empty())body["files"]=std::move(files);
         }
-        else if(command=="cancel" && argc==4) {path="/v1/runs/"+id(argv[3])+"/cancel";body=Json::object();post=true;}
+        else if(command=="cancel" && (argc==4 || (argc==5 && json_flag))) {path="/v1/runs/"+id(argv[3])+"/cancel";body=Json::object();post=true;}
         else if(command=="watch" && (argc==4 || argc==5)) {path=id(argv[3]);watch=true;watch_cursor=event_cursor(argc==5?argv[4]:"0");}
         else if(command=="graph-watch" && (argc==4 || argc==5)) {path=id(argv[3]);watch=true;graph_watch=true;watch_cursor=event_cursor(argc==5?argv[4]:"0");}
         else if(command=="events" && (argc==4 || argc==5)) {
@@ -1799,6 +1802,52 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         agentflow::ConsoleTransport client(port,selected);
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
+        if(command=="cancel" && json_flag){
+            // Pin all reads and the single mutation to the caller's literal ID.
+            // HTTP 202 only acknowledges dispatch. A status read is authoritative.
+            const auto target=id(argv[3]),route="/v1/runs/"+target;
+            const auto observe=[&](std::string& state)->int{
+                auto response=client.Get(route,headers);
+                if(!response)return 5;
+                if(response->status==401 || response->status==403)return 3;
+                if(response->status!=200)return 1;
+                const auto run=Json::parse(response->body,nullptr,false);
+                if(!run.is_object() || !run.contains("id") || run.at("id")!=target ||
+                   !run.contains("state") || !run.at("state").is_string())return 1;
+                const auto observed=run.at("state").get<std::string>();
+                if(observed!="queued" && observed!="running" && observed!="paused" &&
+                   observed!="completed" && observed!="failed" && observed!="cancelled")return 1;
+                state=observed;
+                return 0;
+            };
+            const auto emit=[&](const char* outcome,const std::string& state,int code){
+                const Json result={{"schema_version",1},{"run_id",target},{"outcome",outcome},
+                    {"state",state},{"confirmed",state=="cancelled"},{"status_command",Json::array({"status",target,"--json"})}};
+                std::cout<<result.dump()<<'\n'<<std::flush;
+                if(!std::cout)throw std::runtime_error("Cannot write cancellation report");
+                return code;
+            };
+            std::string state;
+            const auto settled=[&]{return state=="completed"||state=="failed"||state=="cancelled";};
+            if(const int code=observe(state)){
+                std::cerr<<"Could not verify the selected run. No cancellation was sent.\n";return code;
+            }
+            if(settled())return emit(state=="cancelled"?"cancelled":"already_terminal",state,0);
+            const auto response=client.Post(path,headers,"{}","application/json");
+            if(response && (response->status==401 || response->status==403)){
+                std::cerr<<"Cancellation denied.\n";return 3;
+            }
+            bool acknowledged=false;
+            if(response && response->status==202){
+                const auto ack=Json::parse(response->body,nullptr,false);
+                acknowledged=ack.is_object()&&ack.contains("id")&&ack.at("id")==target&&
+                    ack.contains("cancellation_requested")&&ack.at("cancellation_requested")==true;
+            }
+            state="unknown";
+            if(observe(state)==0 && settled())return emit(state=="cancelled"?"cancelled":"already_terminal",state,0);
+            if(acknowledged && state!="unknown")return emit("pending",state,0);
+            return emit("unconfirmed",state,7);
+        }
         if(discovery){
             // The public envelope exposes only known typed fields. Never forward
             // raw health responses, connection metadata or backend error bodies.
@@ -1826,7 +1875,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 if(health.contains(key)&&health.at(key).is_boolean())features[key]=health.at(key);
             const Json result={{"schema_version",1},{"backend_api","v1"},{"backend_version",info.at("version")},
                 {"status",health.at("status")},{"features",features},
-                {"json_commands",Json::array({"capabilities","sessions","status"})}};
+                {"json_commands",Json::array({"capabilities","sessions","status","cancel"})}};
             std::cout<<result.dump()<<'\n'<<std::flush;
             if(!std::cout)throw std::runtime_error("Cannot write capability report");
             return 0;

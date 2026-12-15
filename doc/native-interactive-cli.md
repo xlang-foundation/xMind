@@ -509,3 +509,22 @@ The existing sessions and status commands retain their original response shapes.
 Treat any nonzero exit as a failed observation and keep stderr separate.
 The future exec and watch protocol in the [release spec](coding-agent-product-readiness.md)
 is a separate interface. Do not infer support from this discovery schema version.
+
+### Cancel from an application
+
+```sh
+xmind --port "$PORT" cancel "$RUN_ID" --json
+```
+
+Use an explicit run ID from the selected backend. The client checks the ID and state before sending a cancellation. It sends at most one POST per invocation, skips terminal runs and reads status again after a lost reply. It never follows a change of selection. The unflagged legacy command retains its existing response.
+
+The single JSON object has schema_version 1, run_id, outcome, state, confirmed and status_command. The status_command array contains command arguments for the same executable and connection options. Keep the token out of arguments. A caller should inspect the outcome even after exit 0.
+
+| Outcome | Exit | Meaning |
+| --- | --- | --- |
+| cancelled | 0 | The backend recorded cancellation. Only this outcome sets confirmed to true. |
+| already_terminal | 0 | The run completed or failed before cancellation took effect. Inspect the final state. |
+| pending | 0 | The backend acknowledged the request and the run was still active at the status read. Observe status again. |
+| unconfirmed | 7 | The outcome could not be reconciled. Inspect status before taking further action. |
+
+A missing or mismatched initial run receipt exits 1 without cancelling anything. Missing target arguments exit 2. Access denial exits 3 and an unreachable initial status endpoint exits 5. No provider request is made. Cancellation does not undo earlier effects or cancel queued follow-ups. Inspect operation outcomes before retrying an interrupted command.
