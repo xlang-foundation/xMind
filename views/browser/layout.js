@@ -279,6 +279,8 @@
     const phase=stopped?'cancelled':row.state==='running'?(prepared?.state==='awaiting_approval'||(!prepared&&row.awaiting)?'waiting':prepared&&pendingMcpOperations.has(prepared.id)?'input':activityPhase==='paused'?'paused':'working'):row.state;
     if(row.card.dataset.phase!==phase)row.updated=Date.now();
     row.card.dataset.phase=phase;
+    const pending=phase==='waiting'?matches.filter(item=>item.state==='awaiting_approval'):[];
+    row.reviewId=pending.length===1?pending[0].id:undefined;
     if(stopped&&row.evidence&&row.evidence.state!=='cancelled'){
       row.card.dataset.state='interrupted';
       row.evidence.state='cancelled';row.detail.textContent=JSON.stringify(row.evidence,null,2);
@@ -342,9 +344,24 @@
     const paths=icons[kind];
     dot.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[0]+'"/><path d="'+paths[1]+'"/></svg>';
     card.dataset.kind=kind;output.hidden=true;summary.append(dot,label,stateLabel);card.append(summary,output,detail);
-    return {scope,name:data.name,isMcp,args,card,summary,detail,output,stateLabel,kind,duration,
+    const row={scope,name:data.name,isMcp,args,card,summary,detail,output,stateLabel,kind,duration,
       started:Date.now(),updated:Date.now(),boundId:data.operation_id,operationId:data.operation_id,
       label:toolLabel(data.name),resource,state:'running',tail:''};
+    summary.addEventListener('click',event=>{
+      if(card.dataset.phase!=='waiting')return;
+      event.preventDefault();
+      const list=byId('operation-activity');
+      // A tool name or path can match several operations. Never choose one
+      // arbitrarily or move focus to an Allow button.
+      const section=row.reviewId&&[...byId('operations').children].find(item=>item.dataset.operationId===row.reviewId);
+      byId('run-activity').open=true;
+      list.open=true;
+      const target=section||list.querySelector('summary');
+      if(section)section.tabIndex=-1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView?.({block:'start',behavior:'auto'});
+    });
+    return row;
   }
   const renderActivityRow=(row,state,result)=>{
     const prior=row.state;row.state=state;row.card.dataset.state=state;row.stateLabel.textContent=state==='running'?'Running':state==='completed'?'Done':state==='failed'?'Failed':'Interrupted';

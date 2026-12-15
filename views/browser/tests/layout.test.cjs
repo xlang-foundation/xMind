@@ -271,3 +271,30 @@ test('Activity separates connection from first token and restores the backend st
   emit(8,'run.completed');assert.equal(tick,undefined);
  }finally{win.close();}
 });
+
+test('Review opens the matching pending operation without deciding or guessing between similar paths',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  doc.getElementById('details-activity').click();
+  send({type:'event',event:{run_id:'root',seq:1,kind:'tool.started',data:{call_id:'edit',name:'create_file',arguments:{path:'a.js'}}}});
+  const list=doc.getElementById('operation-activity'),operations=doc.getElementById('operations');
+  let decisions=0,scrolled;
+  const ops=['other','correct','ambiguous'].map(id=>{
+   const section=doc.createElement('section'),allow=doc.createElement('button');
+   allow.onclick=()=>decisions++;section.append(allow);section.dataset.operationId=id;
+   section.scrollIntoView=()=>scrolled=id;operations.append(section);
+   return {id,run_id:id==='other'?'different':'root',tool:'create_file',state:'awaiting_approval',arguments_json:'{"path":"a.js"}'};
+  });
+  const row=doc.querySelector('.activity-item'),summary=row.querySelector('summary');
+  send({type:'operations',operations:ops.slice(0,2)});list.open=false;summary.click();
+  assert.equal(list.open,true);assert.equal(row.open,false);assert.equal(scrolled,'correct');
+  assert.equal(doc.activeElement,operations.children[1]);
+  send({type:'operations',operations:ops});scrolled=null;summary.click();
+  assert.equal(scrolled,null);assert.equal(doc.activeElement,list.querySelector('summary'));
+  send({type:'operations',operations:[]});summary.click();
+  assert.equal(row.open,true);assert.equal(decisions,0);
+ }finally{win.close();}
+});
