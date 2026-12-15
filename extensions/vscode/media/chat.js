@@ -1113,6 +1113,7 @@ const refreshSendControl=()=>{
       if(focused&&!disabled)control.focus({preventScroll:true});
     }
   };
+  if(byId('prompt').value.trimEnd()==='/help')return show('Open →','Open command help without a model request',false);
   if(target)return show('Open →','Open '+target.textContent+' without a model request',false);
   if(pendingSend?.checkRun)return show('Checking…','Looking up the original run',true);
   if(pendingSend)return show('Sending…','Waiting for xMind to accept this prompt',true);
@@ -1172,6 +1173,7 @@ byId('workflow').onchange=()=>{workflowExecutable=!!byId('workflow').selectedOpt
 function showPromptFiles(){const list=byId('prompt-files');list.replaceChildren();list.hidden=!promptFiles.length;for(const file of promptFiles){const item=node('span',file.path,'prompt-file');const remove=node('button','×');remove.type='button';remove.title='Remove '+file.path;remove.setAttribute('aria-label','Remove '+file.path);remove.onclick=()=>{promptFiles=promptFiles.filter(value=>value!==file);showPromptFiles();api.postMessage({type:'prompt-files-change',files:promptFiles});};item.append(remove);list.append(item);}}
 function send(){
   const prompt=byId('prompt'),target=panelTarget(prompt.value);
+  if(prompt.value.trimEnd()==='/help'){commandMenu.help();return;}
   if(target){
     commandMenu.close();target.click();prompt.value='';resizePrompt();refreshSendControl();prompt.focus();return;
   }
@@ -1223,6 +1225,57 @@ const commandMenu=(()=>{
     ['input','PORT PLACEHOLDER TEXT EXPECT','Fill a field and verify the result']
   ];
   let ticket=0,options,items=[],index=0,composing=false;
+  const guide=node('dialog'),heading=node('div',undefined,'settings-heading'),title=node('h3','Command help');
+  const dismiss=node('button','Close'),body=node('div');
+  guide.id='command-help';title.id='command-help-title';guide.setAttribute('aria-labelledby',title.id);
+  dismiss.type='button';dismiss.onclick=()=>guide.close();heading.append(title,dismiss);
+  guide.append(heading,node('p','Select a command to fill the composer. Submit separately to run it.'),body);
+  document.body.append(guide);
+  let guideTicket;
+  guide.addEventListener('close',()=>{guideTicket=undefined;body.replaceChildren();prompt.focus();});
+  function workspaceEntries(commands){
+    const seen=new Set(['help','server',...[...panelCommands.keys()].map(name=>name.slice(1))]);
+    const entries=[];
+    if(!Array.isArray(commands)||commands.length>128)return entries;
+    for(const command of commands){
+      const id=command?.id;
+      if(typeof id!=='string'||id.length>256||!/^([a-z0-9_-]+\/)*[a-z0-9_-]+$/i.test(id)||seen.has(id.toLowerCase()))continue;
+      seen.add(id.toLowerCase());
+      const description=typeof command.description==='string'?command.description.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').slice(0,180):'Run a workspace prompt';
+      entries.push(['/'+id,description]);
+    }
+    return entries;
+  }
+  function renderHelp(m){
+    body.replaceChildren();
+    const add=(value,args,description)=>{
+      const line=node('p'),button=node('button',value);
+      button.type='button';button.onclick=()=>{
+        if(!guide.open||guideTicket!==m.ticket||prompt.value.trimEnd()!=='/help')return;
+        guide.close();prompt.value=value+(panelTarget(value)?'':' ');
+        prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length);
+        prompt.dispatchEvent(new Event('input'));
+      };
+      line.append(button,node('code',args?' '+args:''),node('div',description));body.append(line);
+    };
+    body.append(node('h4','Local shortcuts · no model request'));
+    for(const [value,description] of panelCommands)if(panelTarget(value))add(value,'',description);
+    body.append(node('p','Type / to search. Use ↑ or ↓ to choose, Tab or Enter to fill, and Escape to close.'));
+    if(activeRun||sessionBusy)body.append(node('p','Wait for the current turn to finish before submitting server or workspace commands.'));
+    if(m.servers===true){
+      body.append(node('h4','Project servers · local actions'),node('p','Check a running server with /server status 5173.'));
+      for(const [name,args,description] of server.slice(0,m.checks===true?6:4))add('/server '+name,args,description);
+    }
+    const entries=workspaceEntries(m.commands);
+    if(entries.length)body.append(node('h4','Workspace prompts · may use the model and tools'));
+    for(const [value,description] of entries)add(value,'[arguments]',description);
+    if(m.pending===true||m.unavailable===true)body.append(node('p',m.pending?'Loading commands…':'Workspace commands unavailable'));
+  }
+  function help(){
+    close();guide.showModal();dismiss.focus();
+    guideTicket=++ticket;renderHelp({ticket:guideTicket,pending:true});
+    api.postMessage({type:'discover-commands',ticket:guideTicket});
+  }
   function close(){
     ticket++;options=undefined;items=[];index=0;menu.hidden=true;menu.replaceChildren();
     prompt.setAttribute('aria-expanded','false');prompt.removeAttribute('aria-activedescendant');
@@ -1245,7 +1298,7 @@ const commandMenu=(()=>{
   }
   function choose(i){
     const option=items[i];if(!option)return;
-    prompt.value=option.value+(panelTarget(option.value)?'':' ');prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length);
+    prompt.value=option.value+(panelTarget(option.value)||option.value==='/help'?'':' ');prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length);
     resizePrompt();refreshSendControl();
     if(option.value==='/server'){index=0;render();}else close();
   }
@@ -1277,13 +1330,12 @@ const commandMenu=(()=>{
           offer('/server '+name,args,description,'Local');
       }else offer('/server','action','Manage local project servers','Local');
     }
-    if(!sub)for(const command of options.commands||[]){
-      if(typeof command?.id!=='string'||command.id.length>256||!/^([a-z0-9_-]+\/)*[a-z0-9_-]+$/i.test(command.id)||command.id==='server')continue;
-      const description=typeof command.description==='string'?command.description.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').slice(0,180):'Run a workspace prompt';
-      offer('/'+command.id,'[arguments]',description,'Workspace');
+    if(!sub){
+      offer('/help','','Show available commands and examples','View');
+      for(const [value,description] of workspaceEntries(options.commands))offer(value,'[arguments]',description,'Workspace');
     }
     let note=items.length?'↑ ↓ choose · Tab or Enter fills · Esc closes':options.pending?'Loading commands…':options.unavailable?'Workspace commands unavailable':'No matching commands';
-    if((activeRun||sessionBusy)&&items.length&&!items.some(item=>panelTarget(item.value)))note='Wait for the current turn to finish before sending commands.';
+    if((activeRun||sessionBusy)&&items.length&&!items.some(item=>item.value==='/help'||panelTarget(item.value)))note='Wait for the current turn to finish before sending commands.';
     menu.append(node('div',note,'command-hint'));menu.hidden=false;prompt.setAttribute('aria-expanded','true');place();
     focusOption(Math.max(0,items.findIndex(item=>item.value===selected)));
   }
@@ -1300,12 +1352,15 @@ const commandMenu=(()=>{
         event.preventDefault();focusOption(index+(event.key==='ArrowDown'?1:-1));return;
       }
       if(!event.shiftKey&&(event.key==='Enter'||(event.key==='Tab'&&items.length))){
-        event.preventDefault();if(!event.repeat)choose(index);return;
+        event.preventDefault();
+        if(!event.repeat&&!(prompt.value==='/'&&options?.pending))choose(index);
+        return;
       }
     }
     if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();if(!event.repeat)send();}
   };
-  return {close,receive(m){
+  return {close(){close();if(guide.open)guide.close();},help,receive(m){
+    if(guide.open&&guideTicket!==undefined&&m.ticket===guideTicket){renderHelp(m);return;}
     if(!options||ticket!==m.ticket)return;
     options={servers:m.servers===true,checks:m.checks===true,pending:m.pending===true,unavailable:m.unavailable===true,
       commands:Array.isArray(m.commands)&&m.commands.length<=128?m.commands:[]};

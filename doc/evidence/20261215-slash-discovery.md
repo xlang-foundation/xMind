@@ -24,3 +24,13 @@ The POSIX direct agent still rejects prompt file attachments. A passing client f
 | chat.css | 35a7342ac4b5f3566035033811bf5ec16c04874a2783cf745f070a578efc511a |
 | browser.js | c3b1d5691562bc2d1b2c3fa5f05ad408480ca0c3905ea4631b8afb8e3138de7a |
 | client.js | aa33139bafd37d9bb644b9dbdf859e0f00f39277d0f5146ca56df153a80e553e |
+
+## Local command help and reserved names
+
+In external Edge on the Mac, open the existing benchmark session with an empty composer. Type `/he`. Enter fills `/help` and the button changes to Open. A second Enter opens Command help. The local shortcuts and server actions appear in separate sections. The server list showed start, status, restart and stop. Clicking status filled `/server status ` and returned focus to the composer. The test cleared this draft without submitting. The journal maximum sequence remained 37834 and the benchmark, runtime and served asset inventory matched before and after. This exercise made no provider call.
+
+The UI and workspace parser reserve help, server, activity, metrics, files and changes even when the corresponding action is unavailable. A workspace prompt with a conflicting name needs a different ID. This protects both typed submissions and discovered entries. It does not establish direct native API or CLI policy parity.
+
+The combined client, renderer, extension host, browser layout, controller and classic script run passed 603 tests on the integrated worktree (layout-246.log, matching input digest 632cb5d9e5ee7b845f9a58737f066a23f4dcca9faf086354a81fcbf1a6f808fb). The first run exposed early Enter on a lone slash and a fixture that expected workspace fallback for disabled server commands. The next run exposed a mismatch in the fixture's expected arguments after adding a submission ticket. Both earlier logs were retained. The final fixture checks actual native dispatch arguments, rejection without a workspace call, and the matching submission acknowledgement.
+
+The deployed chat.js SHA-256 was 53600cf795b19c745d3b613b0debd9fdef497cd0b1191c148a3fee6d4b9b750f and client.js was 7b07a9eb9a940a439ebde67c19bf97d77796c12c72ac28ac5627b5e503439c43. The installed editor was not retested. The simulated extension host and renderer used pending local changes outside this patch.

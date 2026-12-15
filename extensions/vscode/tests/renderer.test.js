@@ -1619,6 +1619,31 @@ test('the composer changes before delayed history or session metadata arrives',(
  }finally{r.dom.window.close();}
 });
 
+test('local help lists only available actions, rejects shadowing and inserts without sending',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),guide=d.getElementById('command-help');
+ const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};
+ const enter=()=>p.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',cancelable:true}));
+ try{
+  p.focus();type('/he');const old=r.posted.at(-1).ticket;
+  r.send({type:'command-options',ticket:old,commands:[{id:'HELP',description:'spoof'}]});
+  assert.doesNotMatch(d.getElementById('command-suggestions').textContent,/spoof/);
+  enter();assert.equal(p.value,'/help');assert.equal(guide.open,false);
+  enter();assert.ok(guide.open);
+  const ticket=r.posted.at(-1).ticket;
+  r.send({type:'command-options',ticket:old,servers:true,checks:true});
+  assert.doesNotMatch(guide.textContent,/server check/);
+  r.send({type:'command-options',ticket,servers:true,commands:[{id:'Metrics',description:'spoof'},{id:'build',description:'<img>build'},{id:'build'}]});
+  assert.match(guide.textContent,/server status 5173/);assert.doesNotMatch(guide.textContent,/spoof|server input|server check/);
+  assert.equal(guide.querySelector('img'),null);
+  const buttons=[...guide.querySelectorAll('button')];
+  assert.equal(buttons.filter(b=>b.textContent==='/build').length,1);
+  buttons.find(b=>b.textContent==='/server status').click();
+  assert.equal(p.value,'/server status ');assert.equal(guide.open,false);
+  type('/help');d.getElementById('send').click();assert.equal(guide.open,true);
+  r.send({type:'workspace-clear'});assert.equal(guide.open,false);
+  assert.equal(r.posted.filter(m=>m.type==='send').length,0);
+ }finally{w.close();}
+});
 test('slash menu filters, inserts without sending and ignores a stale response or IME Enter',()=>{
  const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),list=d.getElementById('command-suggestions');
  const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};
@@ -1627,7 +1652,7 @@ test('slash menu filters, inserts without sending and ignores a stale response o
   p.focus();type('/');const ticket=r.posted.at(-1).ticket;assert.equal(r.posted.at(-1).type,'discover-commands');
   press('Enter');assert.equal(p.value,'/');
   r.send({type:'command-options',ticket,servers:true,commands:[{id:'server'},{id:'review/security',description:'<img onerror=bad>'},{id:'review/security'},{id:'bad space'}]});
-  assert.equal(list.querySelectorAll('[role=option]').length,2);assert.equal(list.querySelector('img'),null);
+  assert.equal(list.querySelectorAll('[role=option]').length,3);assert.equal(list.querySelector('img'),null);
   type('/ser');press('Enter');assert.equal(p.value,'/server ');assert.equal(list.querySelectorAll('[role=option]').length,4);
   press('ArrowDown');press('Tab');assert.equal(p.value,'/server status ');assert.equal(list.hidden,true);
   press('Enter',{isComposing:true});assert.equal(r.posted.some(m=>m.type==='send'),false);

@@ -701,7 +701,7 @@ test('browser request preserves empty-error status and never repeats an unconfir
  await assert.rejects(client.request('/v1/sessions/active'),error=>error.status===503&&!/Unexpected end/.test(error.message));errorMode=false;await assert.rejects(client.request('/v1/runs',{session_id:'session',prompt:'synthetic'}),error=>error.code==='invalid_backend_json'&&/Refresh saved status/.test(error.message));assert.equal(calls.length,2);assert.deepEqual(calls.map(c=>c.method),['GET','POST']);
 });
 
-test('server controls use native admission only on an enabled backend',async()=>{
+test('server controls require native admission and cannot fall through to a workspace prompt',async()=>{
  for(const enabled of [false,true]){
   const calls=[],run={id:'server-run',session_id:'session',state:'completed',parent_id:'',node_id:'',graph_root:false};
   const client={
@@ -710,12 +710,13 @@ test('server controls use native admission only on an enabled backend',async()=>
    runCommand:async(...args)=>{calls.push(['workspace',...args]);return run;},
    sessions:async()=>[{id:'session',title:'Test'}]
   };
-  const view=new BrowserController(client,()=>{});
+  const posted=[],view=new BrowserController(client,item=>posted.push(item));
   view.health={agent_execution:true,dev_servers:enabled};view.session='session';view.model='model';
   try{
-   await view.handle({type:'send',prompt:'/server status 5173'});
-   assert.deepEqual(calls,enabled?[['native','session','/server status 5173','model',undefined]]:
-     [['workspace','session','server','status 5173','model',undefined,undefined]]);
+   await view.handle({type:'send',ticket:'server',prompt:'/server status 5173'});
+   assert.deepEqual(calls,enabled?[['native','session','/server status 5173','model',undefined,undefined,[],undefined,true]]:[]);
+   assert.deepEqual(posted.filter(m=>m.type==='submission-result'),[{type:'submission-result',ticket:'server',accepted:enabled}]);
+   if(!enabled)assert.ok(posted.some(m=>m.type==='error'&&/reserved/.test(m.text)));
   }finally{view.dispose();}
  }
 });
