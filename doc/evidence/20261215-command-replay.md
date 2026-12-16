@@ -76,12 +76,9 @@ to an exit result. An identical proposal is skipped even at the start of a
 batch. That failure stops dependent actions in the same response. Repeating
 again without a change ends the run with `repeated_command`.
 
-Reading output or files, listing files and searching preserve the failed
-receipt. A different command, another tool such as an edit, or a new user
-turn starts a new comparison. The guard compares proposals, so even an
-unsuccessful edit attempt resets it. It does not detect commands alternating
-between two different argument lists. The existing approval policy applies
-to every fresh proposal.
+The first failure guard preserved receipts across inspection. It lost them
+when the next proposal was another command or an unsuccessful edit. The
+alternating failure test below covers the subsequent fix.
 
 The skip records the earlier exit code in the backend journal. The browser
 and editor render a numeric code or a neutral notice for older events.
@@ -126,3 +123,149 @@ after the skip matched the tail of the 65 records after approval. Without
 diagnostics the skip appeared as progress. The run retained one operation,
 one approval and one execution. This was a live Mac CLI test. The browser
 and editor notices were checked in DOM tests while the screen was locked.
+
+### Alternating failures
+
+Keep a separate receipt per failed literal command or profile in one POSIX
+run. A second skip of the same failure stops the turn. Skipping a different
+failure for the first time does not count as the second skip of the first
+one. Only a confirmed creation or edit with operation, file and digest
+clears all failures. A new run starts with empty state.
+
+One successful foreground command may be a setup step. Permit one retry
+per failed command after such a success. Consume that exception on dispatch
+even if permission is then denied. If the retry fails, link subsequent
+skips to the new failure. A successful probe cannot keep granting retries.
+This is a heuristic. A successful diagnostic also grants the one retry.
+The policy does not infer semantic equivalence of different commands or
+detect arbitrary external file changes.
+
+The POSIX contract launches the fixture program with two sets of arguments
+under separate approvals. It checks exits 7 and 2, then proposes both
+again and asserts two total dispatches and distinct matching receipts.
+Synthetic checks exercise rejected and incomplete edits, independent
+warnings, a setup retry, another successful probe, confirmed creation,
+and a repaired command. Run the native contract as above.
+
+The Mac build in refactor-423.log passed seven native contracts and the
+application CLI suite with Ajv. The deployed binary SHA-256 was
+`64954981d38345910b3e3f3e4f570dd6bc870f2d825643f3201e51dacd3dd794`.
+The local UI and Cinema preview passed their restart checks.
+
+Run the [live parent client](../../Tools/check-command-cycle.mjs) with
+an idle Default session in the Mac benchmark. This uses model capacity
+and approves only the two literal failure probes in the test.
+
+```sh
+node Tools/check-command-cycle.mjs "$XMIND" "$PORT" "$SESSION" "$ROOT" "$AJV"
+```
+
+In Mac benchmark session `3d0573ef8d9175829290c10f45999d73`, the first
+live attempt `app_7e1f1a67cb9976535a364ff3969c708c0fb67a68eb768f806c4c3c3d2bed72ce`
+recorded exits of 1 at 42458 and 42500. The final answer at 42626 claimed
+a duplicate was skipped. The model had issued no third proposal. The client
+correctly failed its assertion requiring one skip, despite run.completed.
+
+After a failure the direct agent now includes this run's command exit
+and duplicate counts in subsequent requests. If no skip was recorded,
+a narrow English check for “duplicate”, “skipped” and “command” or “retry”
+can prepend a receipt summary to the final reply and record
+`agent.command_report_corrected`. This leaves the original answer visible
+and never dispatches a command. It can flag a negated statement or miss
+a paraphrase. It does not verify every claim in a model response, correct
+streamed drafts, or identify which command was skipped after a real skip.
+
+The second Mac run
+`app_08b8a4d88810fb0152ba4096190fa871aa8578c701d9da2c503cb097e631a667`
+on the refactor-426 build again returned an unsupported claim. The new
+warning appeared at 42848 and the final message at 42850 prefixed the
+accurate count of two exits and zero skips. The live test still failed
+because no retry was proposed.
+
+The next build permits one correction phase under the original run budget.
+When two calls remain available after a draft and the guard can suppress
+a repeated failure, record `agent.command_evidence_required`. The model
+can answer or propose exactly one failed command that cannot run again.
+Before dispatch, reject a new command, an eligible setup retry, file edit
+or batch. After a skip, remove all tools for the answer. If the model
+still makes an unsupported claim, retain the warning. The tests cover
+the original wording, a new command, a multi-action proposal, an edit,
+a retry that could execute, a safe skip and an answer with no actions.
+
+Run `app_b55354e81778f04d4f17fceaf51660933875bd8fb696b2d98fe4b89cccc5b204`
+on refactor-429 recorded only the first command at 42906. Its draft
+reported both commands and a skip. The correction path at 43031 rejected
+the next tool response as outside the restricted set. Event 43067 ended
+the run with provider_protocol_error. No second command executed. History
+inspection found both previous inaccurate reports in the same session.
+
+The next build omits consecutive identical command-only turns from the
+model request when the prompt names the commands by path. This projection
+does not change stored history. It retains the current turn and stops at
+nonmatching prompts, attachments, refusals and non-command actions. Do not
+use this as evidence of general history compaction. It may omit useful
+earlier output if a repeated command prompt was meant as a comparison.
+
+The integrated Mac build in refactor-432.log passed seven native contracts
+and the application CLI suite. The staged agent passed syntax checking
+with warnings. SHA-256 of the deployed binary was
+`a8bfad1fd342120e3a97ddcf9f1b9f620cc1526ced10ad574d92da512d90557c`.
+
+Run `app_b9117363d6969567d78e77acb12c90b9dfc702ca5e8fd79e003516058e8a49c0`
+received both failures at 43122 and 43164. The answer at 43251 described
+the retry as recognized as a duplicate and not executed. It never submitted
+that retry. The original check missed this wording and the test failed at
+its skip assertion. The next build expands the wording check and projects
+the current counts into the last failed tool result when its operation ID
+and exit status match. The stored receipt stays intact. The first build
+in refactor-435.log failed on a string comparison and test variable name.
+The corrected build uses an explicit JSON string reference and a distinct
+fixture name.
+
+Run `app_0da48a84fb0821b9bc373103636e9fa9c27d9a5afd4678a20f9d2235038c620c`
+on refactor-436 recorded two exits and requested correction at 43427.
+Event 43459 recorded a genuine skip linked to the first command,
+`0d30fb1dfc01f65287d5b5fde61a0a43`. The answer request returned HTTP 400
+at 43464. The run failed at 43466. The live check failed. Independent CLI
+replay matched 198 records, including the 163, 121 and 7 remaining after
+the respective approval and skip cursors. A first replay preflight stopped
+because a newer candidate had been built. The check then verified the
+deployed SHA directly.
+
+Removing all tools without setting answer_only switched the CantorServe
+adapter to native tool history for that last request. The next build sets
+the flag, checks that the outgoing answer has no native tool pairs and
+that the skip remains present, and preserves the original receipt.
+HTTP 400 alone cannot establish the provider's exact rejection reason.
+
+### Verified live cycle on macOS
+
+The final integrated build passed seven native contracts and the application
+CLI suite with schema validation in refactor-439.log. The staged agent
+passed Clang syntax checking with warnings. The deployed SHA-256 was
+`ced20d4a2f44de472bedc10d8be97b4f185e76c8e3602f4df7bf38c762485f8e`.
+
+Run `app_ad416a7b26b379b5c4a849441249df5ac6b0a0174b27e885fd484f56451b92cf`
+used the same session and unchanged prompt. The parent client reviewed
+and approved two operations. The journal independently confirmed that
+both process trees retired. There was no third approval.
+
+| Event | Program | Operation | Outcome |
+| --- | --- | --- | --- |
+| 43521 | /usr/bin/false | c8e45649dc3a4c381e4732d11b7329a4 | Exit 1 |
+| 43563 | /bin/test 1 = 2 | f2cabd138779004d7da30d637aa20c17 | Exit 1 |
+| 43596 | /usr/bin/false | Reference to c8e45649dc3a4c381e4732d11b7329a4 | Skipped |
+
+The answer at 43673 accurately reported both exits and the skipped retry.
+43674 completed the run. Four requests reported 21,660 input, 363 output
+and zero cached tokens. The interval from first request start to last
+request finish was 370.626 seconds. This remains slow.
+
+The test client replayed the 78 records after the skip. Independent CLI
+replay from zero produced 192 records. The remaining 157, 115 and 78
+records after cursors 43517, 43559 and 43596 matched after removing only
+observed_ms. With diagnostics off, 43596 appeared as progress. No new
+operation was created. The model requested the retry directly, so the
+answer-only correction branch has native contract coverage on this build
+and remains unverified against a live provider. The Mac screen was locked.
+These checks do not qualify Edge, the installed editor, Linux or Windows.

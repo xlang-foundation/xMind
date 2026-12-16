@@ -1,51 +1,229 @@
 #pragma once
 #include "agentflow/model_provider.hpp"
 #include "nlohmann/json.hpp"
+#include <algorithm>
+#include <map>
+#include <optional>
 
 namespace agentflow {
-// One run only. Compare literal argv or validation profiles, never shell
-// strings or output. A failed command stays failed across inspection tools.
+// One run only. Match literal argv or profile, ignoring model call IDs.
+// Only failed commands survive intervening proposals. Their number is bounded
+// by the run budget because a failure ends dispatch for that response.
 class CommandReplay {
-    using Json=nlohmann::json;
-    Json prior_;
-    std::string operation_, tool_;
-    int exit_=0;
-    bool warned_=false;
+    using Json = nlohmann::json;
+    struct Receipt {
+        std::string operation;
+        int code;
+        bool warned = false;
+        bool retry_available = false;
+        bool retried = false;
+    };
+    std::map<std::string, Receipt> failed_;
+    std::optional<std::pair<std::string, Receipt>> success_;
+    bool warned_ = false;
+    int exit_ = 0;
+    std::size_t finished_ = 0, skipped_ = 0;
+    bool saw_failure_ = false;
+
+    static bool text(const Json& result, const char* field) {
+        const auto it = result.find(field);
+        return it != result.end() && it->is_string() && !it->get_ref<const std::string&>().empty();
+    }
+    static std::string key(const ModelToolCall& call) {
+        if (call.name != "run_command" && call.name != "run_validation") return {};
+        auto args = Json::parse(call.arguments_json, nullptr, false);
+        if (!args.is_object()) return {};
+        if (call.name == "run_command") {
+            if (args.size()!=2 || !text(args,"executable") || !args.contains("arguments") ||
+                !args["arguments"].is_array()) return {};
+            for (const auto& arg : args["arguments"]) if (!arg.is_string()) return {};
+        } else if (args.size()!=1 || !text(args,"profile_id")) return {};
+        return call.name + args.dump();
+    }
+    static std::optional<int> exit_code(const Json& result) {
+        if (!result.is_object() || result.contains("error") || !text(result,"operation_id") ||
+            !result.contains("termination") || result.at("termination")!="exited" ||
+            !result.contains("process_tree_retired") || result.at("process_tree_retired")!=true ||
+            !result.contains("exit_code")) return {};
+        const auto& code = result.at("exit_code");
+        if (!code.is_number_integer() || code<0 || code>255) return {};
+        return code.get<int>();
+    }
 public:
-    bool repeated() const {return warned_;}
-    int previous_exit_code() const {return exit_;}
+    bool repeated() const { return warned_; }
+    int previous_exit_code() const { return exit_; }
+
+    // Scope only consecutive copies of a self-contained command request.
+    // Keep other history and the entire current turn, including tool pairs.
+    // This projection never changes stored messages or command permissions.
+    static void isolate_repeated_requests(ModelRequest& request) {
+        auto& messages = request.messages;
+        auto user_before = [&](std::size_t end) {
+            while (end && messages[end-1].role!=MessageRole::user) --end;
+            return end ? end-1 : messages.size();
+        };
+        const auto current = user_before(messages.size());
+        if (current==messages.size()) return;
+        const auto& prompt = messages[current].content;
+        if (prompt.find('/')==std::string::npos ||
+            prompt.find("Attached workspace file")!=std::string::npos) return;
+        auto begin = current;
+        while (begin) {
+            const auto prior = user_before(begin);
+            if (prior==messages.size() || messages[prior].content!=prompt) break;
+            bool saw_command=false, eligible=true;
+            for (auto i=prior+1; i<begin && eligible; ++i) {
+                const auto& message=messages[i];
+                if (message.role==MessageRole::tool) continue;
+                if (message.role!=MessageRole::assistant || !message.refusal.empty()) {
+                    eligible=false;
+                    break;
+                }
+                for (const auto& call : message.tool_calls) {
+                    if (call.name!="run_command") {eligible=false;break;}
+                    const auto args=Json::parse(call.arguments_json,nullptr,false);
+                    if (!text(args,"executable")) {eligible=false;break;}
+                    const auto& exe=args.at("executable").get_ref<const std::string&>();
+                    if ((!exe.starts_with("/") && !exe.starts_with("./")) ||
+                        prompt.find(exe)==std::string::npos) {eligible=false;break;}
+                    saw_command=true;
+                }
+            }
+            if (!eligible || !saw_command) break;
+            begin=prior;
+        }
+        if (begin==current) return;
+        messages.erase(messages.begin()+begin,messages.begin()+current);
+        messages.front().content+=" The user repeated a command request. Earlier copies are omitted. "
+            "Use only the current turn's tool results when reporting what ran.";
+    }
+
+    bool can_correct() const {
+        return skipped_==0 && std::ranges::any_of(failed_, [](const auto& entry) {
+            return !entry.second.retry_available;
+        });
+    }
+    void limit_correction(ModelRequest& request) const {
+        if (!can_correct()) {
+            // Keep CantorServe's text projection for prior tool pairs when
+            // disabling actions. An empty tool list alone switches the wire.
+            request.answer_only=true;
+            request.tools.clear();
+            request.messages.front().content+=" Report the recorded command results now. No further actions.";
+            return;
+        }
+        std::erase_if(request.tools,[](const auto& tool) {
+            return tool.name!="run_command" && tool.name!="run_validation";
+        });
+        request.messages.front().content+=
+            " Your draft claimed a duplicate skip that did not happen. Check the current user request. "
+            "If it explicitly requests an outstanding retry of a failed command, return only that exact tool call now. "
+            "Otherwise answer from recorded exits. No new action is permitted.";
+    }
+    bool safe_correction(const ModelCompletion& completion) const {
+        if (completion.tool_calls.empty()) return true;
+        if (completion.tool_calls.size()!=1 || !can_correct()) return false;
+        const auto prior=failed_.find(key(completion.tool_calls.front()));
+        return prior!=failed_.end() && !prior->second.retry_available;
+    }
+    // Project facts into a matching current-run tool reply only. Do not
+    // rewrite the stored receipt, a source observation or a prior turn.
+    void annotate_latest_exit(ModelRequest& request, bool correcting) const {
+        if (failed_.empty() || request.messages.empty()) return;
+        auto& last=request.messages.back();
+        if (last.role!=MessageRole::tool) return;
+        auto result=Json::parse(last.content,nullptr,false);
+        const auto code=exit_code(result);
+        if (!code || *code==0) return;
+        for (const auto& [id, receipt] : failed_) {
+            if (receipt.operation!=result.at("operation_id").get_ref<const std::string&>() || receipt.code!=*code) continue;
+            result["current_turn"]={{"recorded_exits",finished_},{"duplicate_proposals_skipped",skipped_}};
+            if (!skipped_) {
+                result["current_turn"]["status"]=correcting ?
+                    "No duplicate proposal was received. Correct the unsupported claim. Only an exact duplicate tool call or a factual answer is allowed." :
+                    "No duplicate proposal received. If a retry is still requested, submit the actual tool call before describing its outcome.";
+            }
+            last.content=result.dump();
+            return;
+        }
+    }
+    std::string guidance() const {
+        if (!saw_failure_) return {};
+        if (skipped_) return " Current turn only: " + std::to_string(finished_) +
+            " command or validation exits recorded, " + std::to_string(skipped_) +
+            " duplicate proposals skipped. A skipped proposal did not launch a process.";
+        return " Current turn only: " + std::to_string(finished_) +
+            " command or validation exits recorded, " + std::to_string(skipped_) +
+            " duplicate proposals skipped. Never infer an attempt or skip from earlier turns. "
+            "If the user explicitly requested a retry, propose that tool call and wait for its receipt before reporting it.";
+    }
+    // Keep the model response for inspection. Flag an unsupported duplicate
+    // claim separately and never dispatch a tool based on generated prose.
+    bool unverified_skip(std::string text) const {
+        if (!saw_failure_ || skipped_!=0) return false;
+        for (char& ch : text) if (ch>='A' && ch<='Z') ch+='a'-'A';
+        return text.find("duplicate")!=std::string::npos &&
+               (text.find("skipped")!=std::string::npos || text.find("recognized as a duplicate")!=std::string::npos ||
+                text.find("not executed")!=std::string::npos || text.find("did not run")!=std::string::npos) &&
+               (text.find("command")!=std::string::npos || text.find("retry")!=std::string::npos);
+    }
+    std::string correction() const {
+        return "**xMind command record** · " + std::to_string(finished_) +
+            " command or validation exits recorded. No duplicate command was skipped in this turn. "
+            "Any claim of a duplicate skip in the model reply below is unverified.\n\n";
+    }
+
     template<class Dispatch,class Notice>
-    Json invoke(const ModelToolCall& call,bool single,Dispatch dispatch,Notice notice){
-        const bool command=call.name=="run_command", validation=call.name=="run_validation";
-        if(exit_!=0 && (call.name=="read_command_output" || call.name=="read_file" ||
-                        call.name=="list_files" || call.name=="search_files"))
-            return dispatch();
-        auto args=command || validation ? Json::parse(call.arguments_json,nullptr,false) : Json{};
-        if(!operation_.empty() && (single || exit_!=0) && call.name==tool_ && args==prior_){
-            notice(operation_,warned_);
-            warned_=true;
+    Json invoke(const ModelToolCall& call, bool single, Dispatch dispatch, Notice notice) {
+        const auto id = key(call);
+        const auto prior = failed_.find(id);
+        Receipt* skip = nullptr;
+        if (prior != failed_.end() && !prior->second.retry_available) skip = &prior->second;
+        else if (single && success_ && success_->first == id) skip = &success_->second;
+        if (skip) {
+            exit_ = skip->code;
+            notice(skip->operation,skip->warned);
+            ++skipped_;
+            warned_ = skip->warned = true;
             return {{"skipped","duplicate_command"},{"executed",false},
-                    {"previous_operation_id",operation_},{"previous_exit_code",exit_},
+                    {"previous_operation_id",skip->operation},{"previous_exit_code",exit_},
                     {"message",exit_==0 ?
                         "The identical command already succeeded. Use its previous output. Report the result or continue with a different step." :
                         "The identical command failed. Inspect its earlier output and fix the cause before retrying, or report the failure."}};
         }
-        operation_.clear();warned_=false;exit_=0;
-        Json result=dispatch();
-        const bool valid=args.is_object() && (
-            (command && args.size()==2 && args.contains("arguments") && args["arguments"].is_array() &&
-             args.contains("executable") && args["executable"].is_string()) ||
-            (validation && args.size()==1 && args.contains("profile_id") && args["profile_id"].is_string()));
-        if(valid && result.is_object() && !result.contains("error") && result.contains("exit_code") &&
-           result.at("exit_code").is_number_integer() && result.at("exit_code")>=0 && result.at("exit_code")<=255 &&
-           result.contains("termination") && result.at("termination")=="exited" &&
-           result.contains("process_tree_retired") && result.at("process_tree_retired")==true &&
-           result.contains("operation_id") && result.at("operation_id").is_string() && !result.at("operation_id").get_ref<const std::string&>().empty() &&
-           (result.at("exit_code")!=0 || (single && command))){
-            prior_=std::move(args);
-            tool_=call.name;
-            exit_=result.at("exit_code").get<int>();
-            operation_=result.at("operation_id").get<std::string>();
+
+        success_.reset();
+        warned_ = false;
+        exit_ = 0;
+        if (prior != failed_.end()) {
+            prior->second.retry_available = false;
+            prior->second.retried = true;
+        }
+        Json result = dispatch();
+        if (id.empty()) {
+            if ((call.name=="edit_file" || call.name=="create_file") &&
+                !result.contains("error") && text(result,"operation_id") &&
+                text(result,"file_id") && text(result,"content_sha256"))
+                failed_.clear();
+            return result;
+        }
+        const auto code = exit_code(result);
+        if (!code) return result;
+        ++finished_;
+        Receipt receipt{result.at("operation_id").get<std::string>(),*code};
+        if (*code!=0) {
+            saw_failure_ = true;
+            receipt.retried = prior != failed_.end();
+            failed_.insert_or_assign(id,std::move(receipt));
+        } else {
+            failed_.erase(id);
+            // A successful setup step may repair a failed build. Bound this
+            // exception so alternating a failing test and a probe cannot loop.
+            if (call.name=="run_command") {
+                for (auto& [name, failure] : failed_)
+                    if (!failure.retried) failure.retry_available = true;
+                if (single) success_.emplace(id,std::move(receipt));
+            }
         }
         return result;
     }

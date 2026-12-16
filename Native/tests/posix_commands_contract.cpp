@@ -64,6 +64,30 @@ void command_replay_contract(){
         const auto types=watch::capabilities(true,true,enabled).at("diagnostic_event_types");
         require((std::find(types.begin(),types.end(),kind)!=types.end())==enabled,"skip discovery mismatch");
     }
+    const ModelMessage prompt{MessageRole::user,"Run /bin/test 1 = 2 and report the result."};
+    const ModelMessage command{MessageRole::assistant,"",{{"call","run_command",R"({"executable":"/bin/test","arguments":["1","=","2"]})"}}};
+    const ModelMessage observation{MessageRole::tool,"result",{},"call"};
+    ModelRequest repeated;
+    repeated.messages={{MessageRole::system,"system"},{MessageRole::user,"earlier"},
+        {MessageRole::assistant,"keep"},prompt,command,observation,{MessageRole::assistant,"obsolete"},
+        prompt,command,observation,prompt,command,observation};
+    const auto original=repeated.messages;
+    CommandReplay::isolate_repeated_requests(repeated);
+    require(repeated.messages.size()==6 && repeated.messages[2].content=="keep" &&
+            repeated.messages[3].content==prompt.content && repeated.messages[4].tool_calls.front().id=="call" &&
+            repeated.messages.back().tool_call_id=="call","incorrect repeated command context");
+    for (const auto* tool : {"edit_file","read_file","create_file"}) {
+        repeated.messages=original;
+        repeated.messages[8].tool_calls.front().name=tool;
+        CommandReplay::isolate_repeated_requests(repeated);
+        require(repeated.messages.size()==original.size(),"non-command history lost");
+    }
+    for(const auto* followup : {"Continue","Compare with /bin/other","Attached workspace file /bin/test"}) {
+        repeated.messages=original;
+        for (auto& m : repeated.messages) if(m.content==prompt.content)m.content=followup;
+        CommandReplay::isolate_repeated_requests(repeated);
+        require(repeated.messages.size()==original.size(),"followup history lost");
+    }
     CommandReplay guard;
     int runs=0,skips=0;
     Json result={{"operation_id","op1"},{"process_tree_retired",true},{"termination","exited"},{"exit_code",0},{"stdout","PRIVATE"}};
@@ -111,11 +135,99 @@ void command_replay_contract(){
                 "failed operation reran or reported success");
         invoke(false);
         require(skips==2 && runs==5,"batch bypassed failed command guard");
-        call.name="edit_file";invoke();call=failed;invoke();
+        call.name="edit_file";
+        const auto saved=result;
+        result=Json{{"operation_id","edit"},{"file_id","file"},{"content_sha256","digest"}};
+        invoke();call=failed;result=saved;invoke();
         require(runs==7 && !guard.repeated(),"edit did not permit repaired command");
         guard=CommandReplay{};invoke();
         require(runs==8,"new user turn could not retry");
     }
+    const ModelToolCall check{"test","run_command",R"({"executable":"make","arguments":["check"]})"};
+    const ModelToolCall setup{"setup","run_command",R"({"executable":"make","arguments":["build"]})"};
+    const ModelToolCall edit{"edit","edit_file","{}"};
+    const auto outcome=[](std::string op,int code) {
+        return Json{{"operation_id",op},{"process_tree_retired",true},{"termination","exited"},{"exit_code",code}};
+    };
+    CommandReplay cycle;
+    auto execute=[&](const ModelToolCall& step,Json reply){
+        return cycle.invoke(step,true,[&]{return reply;},[](auto,bool){throw std::runtime_error("unexpected skip");});
+    };
+    auto expect_skip=[&](const ModelToolCall& step,std::string op,int code,bool repeated){
+        bool notified=false;
+        const auto skip=cycle.invoke(step,true,[]()->Json{throw std::runtime_error("repeat dispatched");},
+            [&](const std::string& previous,bool again){
+                require(previous==op && repeated==again && cycle.previous_exit_code()==code,"wrong skip receipt");
+                notified=true;
+            });
+        require(notified && skip.at("previous_operation_id")==op && skip.at("previous_exit_code")==code,
+                "lost original failure");
+    };
+    const std::string claim="The system recognized it as a duplicate of the earlier command and skipped it.";
+    require(cycle.guidance().empty() && !cycle.unverified_skip(claim),"prior turn leaked into command report");
+    execute(check,outcome("one",3));
+    execute(setup,outcome("two",4));
+    require(cycle.guidance().find("2 command or validation exits recorded, 0 duplicate")!=std::string::npos &&
+            cycle.unverified_skip(claim) && cycle.correction().find("No duplicate command was skipped")!=std::string::npos &&
+            !cycle.unverified_skip("The build failed. Two tests were skipped."),"unsupported skip went unmarked");
+    require(cycle.unverified_skip("The command was recognized as a duplicate and was not executed again."),
+            "missed unsupported suppression claim");
+    ModelRequest exit_request;
+    exit_request.messages={{MessageRole::tool,outcome("other",4).dump(),{},"foreign"}};
+    cycle.annotate_latest_exit(exit_request,false);
+    require(exit_request.messages.back().content==outcome("other",4).dump(),"changed foreign receipt");
+    exit_request.messages.back().content=outcome("two",4).dump();
+    cycle.annotate_latest_exit(exit_request,false);
+    auto latest=Json::parse(exit_request.messages.back().content);
+    require(latest["current_turn"]["recorded_exits"]==2 && latest["current_turn"]["duplicate_proposals_skipped"]==0 &&
+            latest["exit_code"]==4 && latest["operation_id"]=="two","incorrect current turn annotation");
+    cycle.annotate_latest_exit(exit_request,true);
+    require(exit_request.messages.back().content.find("Correct the unsupported claim")!=std::string::npos,
+            "correction missing current-turn facts");
+    ModelRequest correction;
+    correction.messages.push_back({MessageRole::system,"test"});
+    correction.tools={{"run_command","","{}"},{"edit_file","","{}"}};
+    cycle.limit_correction(correction);
+    ModelCompletion candidate;
+    require(correction.tools.size()==1 && correction.tools.front().name=="run_command" &&
+            cycle.safe_correction(candidate),"correction lost answer-only path");
+    candidate.tool_calls={edit};
+    require(!cycle.safe_correction(candidate),"correction allowed edit");
+    candidate.tool_calls={check,setup};
+    require(!cycle.safe_correction(candidate),"correction allowed batch");
+    candidate.tool_calls={check};
+    candidate.tool_calls.front().arguments_json=R"({"executable":"make","arguments":["clean"]})";
+    require(!cycle.safe_correction(candidate),"correction allowed new command");
+    candidate.tool_calls={check};
+    require(cycle.safe_correction(candidate),"correction rejected guarded retry");
+    execute(edit,Json{{"error","no matching literal"}});
+    expect_skip(check,"one",3,false);
+    require(!cycle.unverified_skip(claim) && cycle.guidance().find("1 duplicate")!=std::string::npos,
+            "recorded command skip was contradicted");
+    execute(edit,Json{{"operation_id","incomplete"}});
+    cycle.limit_correction(correction);
+    require(correction.answer_only && correction.tools.empty() && !cycle.safe_correction(candidate),
+            "correction allowed more calls");
+    correction.messages.push_back({MessageRole::user,"Retry the check."});
+    correction.messages.push_back({MessageRole::assistant,"",{check}});
+    correction.messages.push_back({MessageRole::tool,R"({"skipped":"duplicate_command","executed":false})",{},check.id});
+    const auto answer_wire=cantorserve::text_actions(correction);
+    for (const auto& m : answer_wire.messages)
+        require(m.role!=MessageRole::tool && m.tool_calls.empty(),"native tool pair leaked into final CantorServe request");
+    require(answer_wire.messages.back().content.find("duplicate_command")!=std::string::npos &&
+            correction.messages.back().role==MessageRole::tool,"lost skip receipt or rewrote history");
+    expect_skip(setup,"two",4,false);
+    expect_skip(check,"one",3,true);
+    cycle=CommandReplay{};
+    execute(check,outcome("initial",3));
+    execute(setup,outcome("built",0));
+    require(!cycle.safe_correction(candidate),"correction allowed executable retry");
+    execute(check,outcome("second",7));
+    execute(setup,outcome("probe",0));
+    expect_skip(check,"second",7,false);
+    execute({"create","create_file","{}"},Json{{"operation_id","create"},{"file_id","f"},{"content_sha256","sha"}});
+    execute(check,outcome("fixed",0));
+    expect_skip(check,"fixed",0,false);
 }
 void search_contract(const std::string& root) {
     namespace fs=std::filesystem;
@@ -532,9 +644,24 @@ int main(int argc,char** argv){
         require(denied,"denial not honored");
         setenv("XMIND_TEST_PRIVATE_VALUE","not-for-child-processes",1);
         const auto local="./"+std::filesystem::path(exe).filename().string();
-        auto failed=review("fail",[&]{return runner.command(store,"first","fail",local,{"fail"},expiry,{});});
+        CommandReplay replay;
+        int launches=0;
+        auto checked_command=[&](const std::string& program,const std::string& action,bool repeat){
+            const auto args=Json{{"executable",program},{"arguments",Json::array({action})}};
+            return replay.invoke({repeat?"retry":"initial","run_command",args.dump()},true,[&]{
+                require(!repeat,"duplicate reached approval");
+                ++launches;
+                return review(action,[&]{return runner.command(store,"first",action,program,{action},expiry,{});});
+            },[&](const auto& op,bool again){
+                require(repeat && op==action && !again,"incorrect operation attribution");
+            });
+        };
+        auto failed=checked_command(local,"fail",false);
         require(failed["exit_code"]==7 && failed["stderr"]["data"]=="expected diagnostic","lost failure details");
-        const auto verbose=review("verbose",[&]{return runner.command(store,"first","verbose",exe,{"verbose"},expiry,{});});
+        const auto verbose=checked_command(exe,"verbose",false);
+        require(checked_command(local,"fail",true).at("previous_exit_code")==7 &&
+                checked_command(exe,"verbose",true).at("previous_exit_code")==2 &&
+                launches==2,"alternating failures reran or mixed receipts");
         require(verbose.at("truncated")==true && verbose.at("exit_code")==2,"expected truncated failure");
         const auto diag=Json::parse(runner.observation(store,"first",verbose.dump()));
         require(diag.at("stdout").at("tail").get<std::string>().ends_with("last stdout line"),"missing final stdout");

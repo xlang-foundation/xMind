@@ -1079,7 +1079,12 @@ earlier command by operation ID and display its recorded exit code when
 available. If that receipt is unavailable, leave the outcome unknown.
 A subsequent `run.failed` with reason `repeated_command` ends the turn.
 Without diagnostics, the notice appears as progress. Discovery describes
-replay support. The duplicate guard currently runs on the POSIX agent.
+replay support. The POSIX agent tracks each failed command or validation
+profile within the run. An intervening failure or unsuccessful edit does
+not erase the receipt. A successful foreground command can permit one
+retry of each failed command. A confirmed file creation or edit clears
+earlier failures. A new user turn starts fresh. Each retry still goes
+through the usual permission checks.
 
 A POSIX direct-agent turn can end with `run.failed` and diagnostic reason
 `file_version_conflict`. Update strict watch validators before enabling

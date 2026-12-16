@@ -396,6 +396,7 @@ class PosixAgent final : public RunExecutor {
             bool inspection_only=false;
             PosixEditVersions versions;
             CommandReplay command_replay;
+            bool correcting_report = false;
             std::string draft;
             int draft_parts=0;
             for (int turn = 0; turn < max_calls; ++turn) {
@@ -429,8 +430,10 @@ class PosixAgent final : public RunExecutor {
                 if (commands_) request.messages.front().content +=
                     " This host is macOS with Apple Clang and Bash 3.2. Use portable scripts, no associative arrays.";
 #endif
+                if (correcting_report) command_replay.limit_correction(request);
                 if(answer_only)restrict_to_answer(request);
                 request.messages.front().content+=attached;
+                request.messages.front().content+=command_replay.guidance();
                 if(command_replay.repeated())request.messages.front().content+=
                     " The last command proposal duplicated an earlier command and was skipped. "
                     "Use the earlier command receipt. If it failed, fix the cause before retrying. Report any work still incomplete.";
@@ -439,6 +442,7 @@ class PosixAgent final : public RunExecutor {
                     protect_server_history(projected);
                     request.messages.push_back(std::move(projected));
                 }
+                CommandReplay::isolate_repeated_requests(request);
                 // Resolve an explicit source read through the normal bounded
                 // workspace tool before the model can answer from stale history.
                 auto& latest=request.messages.back();
@@ -507,6 +511,7 @@ class PosixAgent final : public RunExecutor {
                 scope.recovering_provider_input_limit = recovered_input_limit;
                 const bool small_context = input_limit && *input_limit <= 4096;
                 bound_historical_file_reads(request, nullptr, nullptr, small_context, small_context ? &scope : nullptr);
+                command_replay.annotate_latest_exit(request,correcting_report);
                 request.unfinished_file=draft;
                 auto provider = captured.provider;
                 if(guidance.verify)guidance.verify(cancel);
@@ -538,6 +543,8 @@ class PosixAgent final : public RunExecutor {
                         (void)store_.append_event(id, event.kind, event.json).get();
                     }, cancel);
                     if(limits.valid())(void)limits.get();
+                    if (correcting_report && !command_replay.safe_correction(completion))
+                        throw ModelProtocolError("Command report correction cannot dispatch a new action");
                     if(!tools_offered(request,completion))
                         throw ModelProtocolError("Model requested an unavailable tool");
                     repair = {};
@@ -578,6 +585,17 @@ class PosixAgent final : public RunExecutor {
                 } catch (...) {
                     (void)store_.finish_model_call(id, id, attempt).get();
                     throw;
+                }
+                if (completion.tool_calls.empty() && completion.refusal.empty() &&
+                    command_replay.unverified_skip(completion.content)) {
+                    if (!correcting_report && turn+2<max_calls && command_replay.can_correct()) {
+                        (void)store_.finish_model_call(id,id,attempt).get();
+                        (void)store_.append_event(id,"agent.command_evidence_required","{}").get();
+                        correcting_report = true;
+                        continue;
+                    }
+                    (void)store_.append_event(id,"agent.command_report_corrected","{}").get();
+                    completion.content = command_replay.correction() + completion.content;
                 }
                 const auto response = format_agent_model_assistant(completion, provider.model,
                     std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count(),
