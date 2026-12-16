@@ -308,6 +308,28 @@ test('browser retrieves bounded saved process output pages only for an observed 
   const before=calls.length;await view.handle({type:'process-output',id:'foreign-op',channel:'stdout',after:0});assert.equal(calls.length,before);assert.equal(posted.at(-1).type,'process-output-error');
  }finally{view.dispose();}
 });
+test('browser fetches one older failed prompt without moving the transcript or dispatching work',async()=>{
+ const turn={session_id:'session',run_id:'failed',first:2,last:2,state:'failed'};
+ const request={...turn,type:'failed-prompt',ticket:'lookup'},posts=[],reads=[];
+ let release;
+ const client={historyPage:async(session,count,before)=>{
+   reads.push([session,count,before]);
+   if(!before)return {messages:[{id:'msg_100',seq:100}],has_more:true,next_before:'msg_100',
+     turn_metrics:[turn,{session_id:'session',run_id:'later',first:8}]};
+   if(reads.length===3)await new Promise(done=>release=done);
+   return {messages:[{id:'msg_2',seq:2,role:'user',data:{content:'Saved prompt',provider_context:'PRIVATE'}}]};
+ }};
+ const view=new BrowserController(client,value=>posts.push(value));
+ view.session='session';view.runId='failed';const snapshot=await view.historyPager.select('session');
+ try{
+  await view.handle(request);
+  assert.deepEqual(reads[1],['session',6,'msg_8']);
+  assert.deepEqual(posts,[{type:'failed-prompt-result',session_id:'session',run_id:'failed',first:2,ticket:'lookup',text:'Saved prompt'}]);
+  assert.deepEqual(view.historyPager.snapshot(),snapshot);
+  await view.handle({...request,first:3});assert.equal(reads.length,2);assert.equal(posts.at(-1).text,undefined);
+  const late=view.handle(request);view.runId='later';release();await late;assert.equal(posts.length,2);
+ }finally{view.dispose();}
+});
 test('browser older-history command publishes the expanded transcript for scroll-preserving prepend',async()=>{
  const messages=[1,2,3].map(seq=>({id:`msg_${seq}`,seq,role:'user',data:{content:`m${seq}`}})),posted=[],client={historyPage:async(session,limit,before)=>{assert.equal(session,'session');return before?{messages:[messages[0]],has_more:false,next_before:null}:{messages:[messages[1],messages[2]],has_more:true,next_before:'msg_2'};}};
  const view=new BrowserController(client,value=>posted.push(value));view.session='session';await view.historyPager.select('session');try{await view.handle({type:'history-older'});const result=posted.at(-1);assert.equal(result.type,'transcript');assert.equal(result.preserveOlder,true);assert.deepEqual(result.history.map(item=>item.seq),[1,2,3]);assert.equal(result.historyHasMore,false);}finally{view.dispose();}

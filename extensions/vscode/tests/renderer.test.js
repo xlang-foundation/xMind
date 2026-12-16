@@ -598,6 +598,28 @@ test('model protocol failure shows only recognized diagnostics and preserves con
   }
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'agent_error',protocol_error_code:'responses_arguments_mismatch'}}});assert.equal(card.querySelector('details'),null);r.send({type:'reset-run'});assert.equal(card.hidden,true);r.dom.window.close();
 });
+test('older failed prompt fetch preserves new edits and ignores late or mismatched replies',()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
+ const run_id='old',session_id='saved',first=7;
+ const edit=()=>doc.getElementById('edit-failed-prompt');
+ const request=()=>{edit().click();assert.ok(edit().disabled);const message=r.posted.at(-1);assert.equal(message.type,'failed-prompt');return message;};
+ const answer=(message,fields={})=>r.send({...message,type:'failed-prompt-result',text:'Original 雪',...fields});
+ try{
+  r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:session_id}]});
+  r.send({type:'history',history:[{seq:90,id:'msg_90',role:'user',data:{content:'Different prompt'}}],
+    turnMetrics:[{run_id,session_id,state:'failed',first,last:9,requests:[]}],historyHasMore:true});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'server_restart'}}});
+  const one=request();assert.equal(one.first,first);
+  prompt.value='Keep this';prompt.dispatchEvent(new r.dom.window.Event('input'));answer(one);
+  assert.equal(prompt.value,'Keep this');prompt.value='';
+  const two=request();answer(one);assert.ok(edit().disabled);
+  answer(two,{run_id:'different'});assert.equal(prompt.value,'');assert.ok(!edit().disabled);
+  answer(request());assert.equal(prompt.value,'Original 雪');assert.equal(doc.activeElement,prompt);
+  prompt.value='';const late=request();r.send({type:'reset-run'});answer(late);assert.equal(prompt.value,'');
+  assert.ok(!r.posted.some(m=>m.type==='send'));
+ }finally{r.dom.window.close();}
+});
 for(const order of ['history-first','failure-first'])test('edit a failed prompt without resending or changing another draft '+order,()=>{
  const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
  const run_id='failure',session_id='original',text='Review 雪\n  keep the indentation';

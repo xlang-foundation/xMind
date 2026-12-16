@@ -24,7 +24,11 @@ const cases=[
 const dom=new JSDOM(readFileSync(indexHtml,'utf8'),{runScripts:'outside-only',url:'http://127.0.0.1:52337/ui/'});
 const w=dom.window,d=w.document,posted=[],errors=[];
 w.addEventListener('error',e=>{errors.push(e.message);e.preventDefault()});
-w.xMindView={postMessage:m=>posted.push(m.type)};w.TextEncoder=TextEncoder;w.TextDecoder=TextDecoder;
+let lookup;
+w.xMindView={postMessage:m=>{
+ if(m.type==='failed-prompt')lookup=m;
+ else posted.push(m.type);
+}};w.TextEncoder=TextEncoder;w.TextDecoder=TextDecoder;
 const send=data=>w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,data}));
 try{
  for(const src of ['extensions/vscode/patch-review.js','extensions/vscode/media/chat.js','views/browser/layout.js'])w.eval(readFileSync(src,'utf8'));
@@ -56,13 +60,15 @@ try{
      AND NOT EXISTS (SELECT 1 FROM deleted_sessions d WHERE d.id=r.session_id)
    ORDER BY r.session_id,m.seq DESC`).all();
  assert.ok(failed.length>0);
- let session,page,turns,history,older=0;
+ const {BackendClient,SessionHistoryPager}=require(process.cwd()+'/extensions/vscode/client.js');
+ const pager=new SessionHistoryPager(new BackendClient(root,()=>process.env.XMIND_AUTH_TOKEN));
+ let session,turns,history,older=0;
  for(const saved of failed){
   const id=saved.id;
   if(session!==saved.session_id){
    session=saved.session_id;
-   page=await get('/v1/sessions/'+session+'/messages?limit=40');
-   turns=page.turn_metrics;history=page.messages;
+   const snapshot=await pager.select(session);
+   turns=snapshot.turnMetrics;history=snapshot.history;
    send({type:'sessions',selected:session,workspace_id:'benchmark',sessions:[{id:session,title:'Benchmark'}]});
    send({type:'history',history,turnMetrics:turns});
   }
@@ -71,24 +77,23 @@ try{
   send({type:'reset-run'});send({type:'runs',selected:id,runs:[{id,state:'failed'}]});
   const event=db.prepare("select seq,kind,run_id,payload from events where run_id=? and kind='run.failed'").get(id);
   send({type:'event',event:{...event,data:JSON.parse(event.payload)}});
-  while(saved.seq<history[0].seq){
-   assert.equal(d.getElementById('edit-failed-prompt'),null);
-   assert.ok(page.has_more);
-   page=await get('/v1/sessions/'+session+'/messages?limit=40&before='+page.next_before);
-   assert.ok(page.messages.length&&page.messages.at(-1).seq<history[0].seq);
-   history=page.messages.concat(history);older++;
-   send({type:'transcript',history,turnMetrics:turns});
-  }
   const edit=d.getElementById('edit-failed-prompt'),prompt=d.getElementById('prompt');
   assert.ok(edit);
   prompt.value='Keep this draft';edit.click();assert.equal(prompt.value,'Keep this draft');
+  assert.equal(lookup,undefined);
   prompt.value='';edit.click();
+  if(saved.seq<history[0].seq){
+   assert.ok(lookup);assert.equal(lookup.first,saved.seq);assert.equal(lookup.run_id,id);
+   await pager.failedPrompt(lookup,session,id,send,()=>true);
+   assert.equal(pager.snapshot().history,history);older++;lookup=undefined;
+  }
+  assert.equal(lookup,undefined);
   assert.ok(prompt.value===saved.content.replace(/\r\n?/g,'\n'),'Saved prompt did not match');
   assert.equal(d.activeElement,prompt);
   prompt.value='';
  }
  await new Promise(resolve=>setImmediate(resolve));
- console.log('Restored',failed.length,'prompts with',older,'older pages');
+ console.log('Restored',failed.length,'prompts with',older,'direct lookups outside the current page');
  assert.deepEqual(errors,[]);assert.deepEqual(posted,['ready']);
  assert.deepEqual(counts(),before);console.log('Unchanged',before,'host messages',posted);
 }finally{w.close();db.close();}

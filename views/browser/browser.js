@@ -456,6 +456,11 @@ class BrowserController {
     const sendOwner=message?.type==='send'?{session:this.session,generation:this.generation,loading:this.loadingSession!==undefined}:undefined;
     // Stop is pinned to the rendered run. Do not wait behind a long read
     // or resolve the target again after the next selection.
+    if(message?.type==='failed-prompt'){
+      const generation=this.generation,session=this.session,run=this.runId;
+      return this.historyPager.failedPrompt(message,session,run,value=>this.post(value),
+        ()=>this.current(generation)&&this.session===session&&this.runId===run&&!this.loadingSession);
+    }
     if(message?.type==='cancel')return this.cancelSelected(message.run_id);
     if(['new','select','select-run','refresh','model','select-provider'].includes(message?.type)){this.contextController?.invalidate();if(['new','select','select-run','refresh'].includes(message?.type)){this.stop();this.operations.clear();}}if(message?.type==='saveProviderKey'){const key=message.key;delete message.key;message={type:message.type,key,profile:message.profile,route:message.route};}this.queue=this.queue.then(async()=>{const presentationOnly=message?.type==='sidebar-session-action'&&(message.action!=='delete'||message.id!==this.session);
       let ticket=message?.type==='send'?message.ticket:undefined;

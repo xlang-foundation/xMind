@@ -1115,6 +1115,42 @@ class BackendClient {
 class SessionHistoryPager {
   constructor(client,limit=40){if(!client||typeof client!=='object'||!Number.isSafeInteger(limit)||limit<1||limit>1000)throw new Error('Invalid session history pager');this.client=client;this.limit=limit;this.session=undefined;this.messages=[];this.cursor=undefined;this.hasMore=false;this.busy=false;this.epoch=0;}
   async page(session,before){if(typeof this.client.historyPage==='function')return this.client.historyPage(session,this.limit,before);if(before!==undefined||typeof this.client.history!=='function')return{messages:[],has_more:false,next_before:null};const messages=await this.client.history(session);if(!Array.isArray(messages))throw new Error('Invalid session history');return{messages,has_more:false,next_before:null};}
+  // Recover text through the same authenticated history transport as the
+  // transcript. An exclusive cursor must be an existing message in this
+  // session. Sequence numbers can have gaps from other conversations.
+  async failedPrompt(message,session,run,post,current){
+    const {ticket,first}=message,epoch=this.epoch;
+    if(typeof ticket!=='string'||!ticket||ticket.length>128)return;
+    const source=()=>{
+      if(!session||!run||session!==this.session||message.session_id!==session||message.run_id!==run||
+         !Number.isSafeInteger(first)||first<1||!Array.isArray(this.turnMetrics))return;
+      const matches=this.turnMetrics.filter(t=>t?.run_id===run);
+      const turn=matches[0];
+      if(matches.length===1&&turn.session_id===session&&turn.state==='failed'&&turn.first===first&&
+         Number.isSafeInteger(turn.last)&&turn.last>=first)return turn;
+    };
+    let text;
+    try{
+      const turn=source();
+      if(turn&&current()){
+        let item=this.messages.find(m=>m.seq===first);
+        let before=turn.last>first?turn.last:this.messages[0]?.seq;
+        for(const other of this.turnMetrics)
+          if(other?.session_id===session&&Number.isSafeInteger(other.first)&&other.first>first&&other.first<before)
+            before=other.first;
+        if(!item&&Number.isSafeInteger(before)&&before>first){
+          const page=await this.client.historyPage(session,Math.min(1000,before-first),'msg_'+before);
+          const matches=page.messages.filter(m=>m.seq===first);
+          if(matches.length===1)item=matches[0];
+        }
+        const value=item?.data?.content;
+        if(item?.id==='msg_'+first&&item.role==='user'&&typeof value==='string'&&value.trim()&&value.length<=262144)
+          text=value;
+      }
+    }catch{/* Never expose raw errors or provider context in the draft. */}
+    if(epoch===this.epoch&&current())
+      post({type:'failed-prompt-result',ticket,session_id:session,run_id:run,first,...(text&&source()?{text}:{})});
+  }
   snapshot(){return{history:this.messages,...(this.turnMetrics?{turnMetrics:this.turnMetrics}:{}),historyHasMore:this.hasMore,historyLoading:this.busy};}
   clear(){this.epoch++;this.turnMetrics=undefined;this.session=undefined;this.messages=[];this.cursor=undefined;this.hasMore=false;this.busy=false;return this.snapshot();}
   async select(session){executionIdentity(session);const epoch=++this.epoch;this.session=session;this.turnMetrics=undefined;this.messages=[];this.cursor=undefined;this.hasMore=false;this.busy=true;try{const page=await this.page(session);if(epoch!==this.epoch)return this.snapshot();this.turnMetrics=page.turn_metrics;this.messages=page.messages;this.hasMore=page.has_more;this.cursor=page.next_before||this.messages[0]?.id;this.busy=false;return this.snapshot();}finally{if(epoch===this.epoch)this.busy=false;}}

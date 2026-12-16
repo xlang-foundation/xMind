@@ -85,3 +85,46 @@ sources, dependencies and built assets retained aggregate SHA-256
 across the suites. The staged renderer passed the same 84-prompt check.
 These are DOM and loopback checks. The Mac screen was locked, so this
 button still needs interactive Edge verification.
+
+## Direct recovery outside the loaded transcript
+
+A subsequent Edge test exposed a paging gap. On the previous build,
+**Edit prompt** restored the 326-character command prompt from run
+`app_0da48a84` and preserved a typed Unicode draft. For the older
+interrupted run `app_e687b03f` the button remained absent even after
+loading one additional page.
+
+The updated shared history pager reads the earlier user message on demand
+using the selected session and the failed turn's saved sequence range. It
+uses a real later message as the exclusive cursor. It reads at most 1,000
+messages and does not change the existing paging cursor. If the message
+cannot be confirmed, load older history manually and retry. The renderer
+checks the request ticket, current selection, attached files and draft
+revision again before inserting text.
+
+The updated replay command above restored 84 prompts including 30 outside
+the initial page. The read-only check observed 655 runs, 327 actions and
+44,032 events before and after. The application posted no new work.
+
+The integrated Mac workspace passed 682 editor and 244 browser tests
+(`ui-478.log`). The Git export of the view files from tree
+`1b631177b94c45e983f580cdb824597b66d99579` passed 676 editor and 243
+browser tests with no skips (`staged-view-479.ext` and `staged-view-479.web`).
+Both reviewed test counts passed the inventory check. The aggregate hash
+of sources, assets and dependencies remained
+`0abaeee96e032413b3aa32fe30d0ec3ec8d8c487f22e644c568658125f50fdb6`.
+
+The running server still served the earlier script bytes after file
+replacement. Restarting the idle service and its own preview loaded the
+updated scripts. All served scripts matched the integrated source files.
+The corresponding preview stop and start runs had prefixes `app_ec645685`
+and `app_50780de1`. The native executable stayed unchanged.
+
+In external Edge on this Mac, reloading the same conversation restored
+the selected interrupted run. One click copied its 222-character C++ test
+question into the composer. The count of visible message fork controls
+remained 11, the older-history control remained available and no submission
+occurred. After clearing that test draft, the earlier timeout run
+`b74d74a4710b44d88fb939bab3496a2c` supplied a second recoverable prompt.
+Both runs belong to session `3d0573ef8d9175829290c10f45999d73`. No hidden
+provider context or previous attachments are copied by this feature.

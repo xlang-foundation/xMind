@@ -697,6 +697,12 @@ async function activate(context) {
     }
     receiveSubscription=panel.webview.onDidReceiveMessage(message => {
       if(panel!==view||workspaceBackend.epoch!==workspaceEpoch)return;
+      if(message?.type==='failed-prompt'){
+        const epoch=generation,session=sessionId,run=runId,target=client;
+        void historyPager?.failedPrompt(message,session,run,post,()=>panel===view&&client===target&&
+          workspaceBackend.epoch===workspaceEpoch&&generation===epoch&&sessionId===session&&runId===run&&!loadingSession);
+        return;
+      }
       if(message?.type==='cancel'){void cancelSelected(message.run_id);return;}
       if(message?.type==='discover-commands'){
         const owner=client,epoch=generation;

@@ -108,7 +108,7 @@ function harness(options={}) {
     else if(target.pathname==='/v1/sessions/forked/messages') data=await pagedHistory(transcript);
     else if(target.pathname==='/v1/sessions/forked/runs') data=[];
     else if(target.pathname==='/v1/sessions/saved/title'){const value=JSON.parse(requestOptions.body);renameRequests.push(value);if(options.renameConflict)return {ok:false,status:409,json:async()=>({detail:'Title changed'})};options.savedTitle=value.title;data={id:'saved',title:value.title};}
-    else if(target.pathname==='/v1/sessions/saved/messages') data=await pagedHistory(pendingHistory?pendingHistory:transcript);
+    else if(target.pathname==='/v1/sessions/saved/messages') data=options.historyPage?await options.historyPage(target):await pagedHistory(pendingHistory?pendingHistory:transcript);
     else if(target.pathname==='/v1/sessions/saved/history') data=pendingHistory?await pendingHistory:transcript;
     else if(target.pathname==='/v1/sessions/saved/runs') data=options.runs||[{id:'finished',state:options.running?'running':'completed'}];
     else if(/^\/v1\/sessions\/[A-Za-z0-9_-]+\/messages$/.test(target.pathname)) data=await pagedHistory(transcript);
@@ -332,6 +332,22 @@ test('right sidebar Settings manages public connection metadata through its open
   let state=view.posted.findLast(m=>m.type==='connections-state').state;assert.equal(state.profiles.length,2);assert.equal(state.profiles[1].status,'not_connected');
   view.receive({type:'connection-remove',id:'nexus-engineering'});await until(()=>view.posted.findLast(m=>m.type==='connections-state')?.completed==='connection-remove');
   state=view.posted.findLast(m=>m.type==='connections-state').state;assert.equal(state.profiles.length,1);assert.equal(state.active_id,'local');assert.equal(h.connectionUpdates.length,2);assert.ok(!JSON.stringify(h.connectionUpdates).includes('credential'));
+ }finally{view.close();}
+});
+test('editor fetches a failed prompt from the selected turn and excludes provider context',async()=>{
+ const turn={run_id:'finished',session_id:'saved',first:2,last:6,state:'failed'};
+ const h=harness({runs:[{id:'finished',state:'failed',session_id:'saved'}],historyPage:url=>url.searchParams.has('before')?
+  {messages:[{id:'msg_2',seq:2,role:'user',data:{content:'Earlier user text',provider_context:'PRIVATE'}}],has_more:false,next_before:null}:
+  {messages:[{id:'msg_90',seq:90,role:'assistant',data:{content:'Newer'}}],has_more:true,next_before:'msg_90',turn_metrics:[turn]}});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='runs'&&m.selected==='finished'));
+  view.receive({...turn,type:'failed-prompt',ticket:'chosen'});
+  await until(()=>view.posted.some(m=>m.type==='failed-prompt-result'));
+  const result=view.posted.findLast(m=>m.type==='failed-prompt-result');
+  assert.equal(result.text,'Earlier user text');assert.equal(result.ticket,'chosen');
+  assert.ok(!JSON.stringify(result).includes('PRIVATE'));
+  assert.ok(h.requests.includes('/v1/sessions/saved/messages?limit=4&before=msg_6'));
  }finally{view.close();}
 });
 test('sidebar renders committed subscription events and refreshes metadata without a periodic timer',async()=>{

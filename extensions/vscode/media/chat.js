@@ -708,18 +708,52 @@ function indexFailedPrompts(history,turns){
     if(seen.has(id)){failedPrompts.delete(id);continue;}
     seen.add(id);
     if(!renderedSession||turn.session_id!==renderedSession||turn.state!=='failed'||
-       turn.last<turn.first||message?.role!=='user'||message.id!=='msg_'+turn.first)continue;
+       turn.first<1||turn.last<turn.first)continue;
+    if(!messages.has(turn.first)&&turn.first<history[0]?.seq){
+      failedPrompts.set(id,{key:draftKey,first:turn.first});continue;
+    }
+    if(message?.role!=='user'||message.id!=='msg_'+turn.first)continue;
     const text=message.data?.content;
     if(typeof text==='string'&&text.trim()&&text.length<=262144)
-      failedPrompts.set(id,{key:draftKey,text});
+      failedPrompts.set(id,{key:draftKey,first:turn.first,text});
   }
   syncFailedPrompt();
 }
+let pendingPrompt;
+function clearPromptLookup(){
+  if(!pendingPrompt)return;
+  clearTimeout(pendingPrompt.timer);
+  pendingPrompt.button.disabled=false;pendingPrompt.button.textContent='Edit prompt';
+  pendingPrompt=undefined;
+}
+function draftAvailable(){
+  return !pendingSelection&&!pendingSend&&!checkReceipt&&!byId('prompt').value&&!promptFiles.length;
+}
+function restoreFailedText(text){
+  const prompt=byId('prompt');
+  prompt.value=text;++draftRevision;rejectedDraft=false;submissionNotice.hidden=true;
+  commandMenu.close();resizePrompt();refreshSendControl();prompt.focus();
+  byId('status').textContent='Original text restored. Review previous actions and reattach any files before sending.';
+}
+function receiveFailedPrompt(result){
+  const saved=pendingPrompt;
+  if(!saved||result.ticket!==saved.ticket)return;
+  clearPromptLookup();
+  if(!saved.button.isConnected||saved.key!==draftKey||saved.run!==failedRun||
+     byId('runs').value!==saved.run||failedPrompts.get(saved.run)?.first!==saved.first)return;
+  if(saved.revision!==draftRevision||!draftAvailable()){
+    byId('status').textContent='Your draft changed. The original prompt was not inserted.';return;
+  }
+  if(result.run_id!==saved.run||result.session_id!==renderedSession||result.first!==saved.first||
+     typeof result.text!=='string'||!result.text.trim()||result.text.length>262144){
+    byId('status').textContent='Could not retrieve the original prompt. Load older messages and try again.';return;
+  }
+  restoreFailedText(result.text);
+}
 function syncFailedPrompt(){
-  const card=byId('run-failure'),previous=byId('edit-failed-prompt');
-  const source=failedPrompts.get(failedRun);
+  const previous=byId('edit-failed-prompt'),source=failedPrompts.get(failedRun);
   if(!source||source.key!==draftKey||byId('runs').value!==failedRun){
-    previous?.remove();return;
+    clearPromptLookup();previous?.remove();return;
   }
   if(previous)return;
   const button=node('button','Edit prompt');
@@ -727,19 +761,24 @@ function syncFailedPrompt(){
   button.title='Copy the original text into an empty draft. No files are attached or actions repeated.';
   button.onclick=()=>{
     const saved=failedPrompts.get(failedRun),prompt=byId('prompt');
-    if(!button.isConnected||!saved||saved.key!==draftKey||byId('runs').value!==failedRun)return;
-    if(pendingSelection||pendingSend||checkReceipt||prompt.value||promptFiles.length){
+    if(!button.isConnected||!saved||saved.key!==draftKey||byId('runs').value!==failedRun||pendingPrompt)return;
+    if(!draftAvailable()){
       byId('status').textContent='Your current draft is kept. Finish or clear it before editing this prompt.';
       prompt.focus();return;
     }
-    prompt.value=saved.text;++draftRevision;rejectedDraft=false;submissionNotice.hidden=true;
-    commandMenu.close();resizePrompt();refreshSendControl();prompt.focus();
-    byId('status').textContent='Original text restored. Review previous actions and reattach any files before sending.';
+    if(saved.text)return restoreFailedText(saved.text);
+    const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
+    button.disabled=true;button.textContent='Loading prompt…';
+    pendingPrompt={ticket,button,key:draftKey,run:failedRun,revision:draftRevision,first:saved.first,
+      timer:setTimeout(()=>receiveFailedPrompt({ticket}),20000)};
+    try{api.postMessage({type:'failed-prompt',ticket,session_id:renderedSession,run_id:failedRun,first:saved.first});}
+    catch{receiveFailedPrompt({ticket});}
   };
   failedActionList.after(button);
 }
 let failedRun,failedActionList,failedActionKey;
 function resetFailure(){
+  clearPromptLookup();
   failedRun=failedActionList=failedActionKey=undefined;
   byId('run-failure').replaceChildren();byId('run-failure').hidden=true;byId('failure-notice').hidden=true;
 }
@@ -846,7 +885,7 @@ function syncFailedActions(){
 function runFailure(data,runId){
   const selected=byId('runs').value;
   if(selected&&runId&&selected!==runId)return;
-  failedRun=runId;failedActionKey=undefined;
+  clearPromptLookup();failedRun=runId;failedActionKey=undefined;
   const card=byId('run-failure');card.replaceChildren();card.hidden=false;byId('empty').hidden=true;
   byId('failure-notice').hidden=false;
   card.append(node('h4','Selected run failed'));
@@ -1956,6 +1995,7 @@ window.addEventListener('message',event=>{
   if(m.type==='workspace-clear'||m.type==='reset-run'){refreshActiveTurn();selectRecoveryRun();}
   if(m.type==='event')observeRecovery(m.event);
   if(['workspace-clear','user','queued-input','draft','graphs','history'].includes(m.type))commandMenu.close();
+  if(m.type==='failed-prompt-result'){receiveFailedPrompt(m);return;}
   if(m.type==='selection-result'){selectionResult(m);return;}
   if(m.type==='submission-disconnected'&&pendingSelection)pendingSelection.failed=true;
   if(m.type==='workspace-clear'){pendingSelection=undefined;failedPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
