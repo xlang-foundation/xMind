@@ -1,5 +1,9 @@
 # xMind validation status
 
+## C++ continuation and malformed edits — 2026-12-15
+
+[Mac recovery exercise](evidence/20261215-bitcount-recovery.md) confirmed the explicit source read before model contact and preserved two rejected attempts without changing the benchmark. The next turn corrected argument counts. The first independent check still found 46 input failures. Ten focused native checks and 239 renderer tests passed on the updated sources.
+
 ## Installed editor and native skip replay — 2026-12-15
 
 [Installed extension 0.1.99, external Edge and the CLI](evidence/20261215-installed-edit-replay.md) agreed on one approved change in an isolated journal. Both graphical clients identified the skipped edit. The new native replay test covers event delivery and cursor resume. After reconnecting to the live CantorServe session, both clients agreed on all five turns and the partial usage totals.

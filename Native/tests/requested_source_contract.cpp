@@ -40,6 +40,16 @@ int main() {
     assert(requested_source("Read `My file.ts` and test")=="My file.ts");
     assert(requested_source("Read \"src/app.js.test.ts\"")=="src/app.js.test.ts");
     assert(requested_source("Fix intervals.cpp so invalid inputs fail.")=="intervals.cpp");
+    assert(requested_source("Continue the existing bitcount.cpp project. It prints 64 for both -1 and 18446744073709551616. Fix the parser.")=="bitcount.cpp");
+    assert(requested_source("Please resume work on `src/My parser.rs` and fix the crash.")=="src/My parser.rs");
+    assert(requested_source("Continue working on lib/Message.ts. Update the tests.")=="lib/Message.ts");
+    for(const auto* prompt:{"Continue the existing ../file.cpp project.","Resume work on https://host/src.cpp",
+        "Continue working on .config/a.ts","Continue the existing project in a.cpp",
+        "Continue working on a.cpp from memory.","Continue working on a.cpp without using tools.",
+        "Continue the existing a.cpp project. Do not use any tools.","Resume work on a.cpp.bak.",
+        "Continue the existing `src/a.cpp`/b.cpp","Explain: continue working on a.cpp",
+        "Continue working on a.cpp. Don't read the source.","Continue the existing src/.private/a.cpp"})
+        assert(!requested_source(prompt));
     assert(requested_source("edit `src/名字 filter.mjs` and test")=="src/名字 filter.mjs");
     assert(requested_source("Update src/app.ts. Run tests.")=="src/app.ts");
     assert(requested_source("Edit checks.mk to run regression tests.")=="checks.mk");
@@ -135,10 +145,13 @@ int main() {
     }
     const SourceObservation page{{"file1","read_file",R"({"path":"src/main.ts"})"},
                                  R"({"content":"new project from scratch","has_more":false})"};
-    for(auto prompt:{"No tools. Explain this.", "Search . for 'x'. Do not use tools!",
+    for(auto prompt:{"Without using tools, describe the risks of checking output with grep.",
+                     "  WITHOUT TOOLS, what is 6 * 7?", "Without using tools. Explain it.",
+                     "No tools. Explain this.", "Search . for 'x'. Do not use tools!",
                      "Please read a.js. NO TOOLS OR FILE CHANGES. ", "Answer. No tools, edits or commands."})
         assert(explicit_no_tools(prompt));
-    for(auto prompt:{"Explain the phrase no tools.", "No tools?", "No tools needed to build the app?",
+    for(auto prompt:{"Explain the phrase 'Without using tools, answer this.'", "Without using tools?",
+                     "Without tools installed, can I run it?", "Explain the phrase no tools.", "No tools?", "No tools needed to build the app?",
                      "Read no.tools", "No edits or commands.", "Read 'no tools'."})
         assert(!explicit_no_tools(prompt));
     {

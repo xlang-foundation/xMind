@@ -2193,6 +2193,21 @@ test('a turn started by another client is reachable from the composer without di
  }finally{r.dom.window.close();}
 });
 
+test('malformed edit recovery and terminal status omit rejected text',()=>{
+ const r=renderer(),doc=r.dom.window.document,run='a'.repeat(32);
+ try{
+  r.send({type:'runs',selected:run,busy:true,runs:[{id:run,state:'running'}]});
+  const data={action_error:'invalid_edit',text:'PRIVATE',message:'PRIVATE'};
+  r.send({type:'event',event:{kind:'agent.incomplete_action_retry',seq:1,run_id:run,data}});
+  const notice=doc.getElementById('turn-recovery');
+  assert.match(notice.textContent,/proposed edit had an invalid format/);
+  assert.doesNotMatch(notice.textContent,/PRIVATE/);
+  r.send({type:'event',event:{kind:'run.failed',seq:2,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
+  const card=doc.getElementById('run-failure');
+  assert.match(card.textContent,/skipped that edit/);assert.doesNotMatch(card.textContent,/PRIVATE/);
+ }finally{r.dom.window.close();}
+});
+
 test('editor explains recovery on the selected CLI turn and ignores stale and foreign notices',()=>{
  const r=renderer(),doc=r.dom.window.document,run='app_'+'a'.repeat(64),other='b'.repeat(32);
  const select=(selected,state='running')=>r.send({type:'runs',selected,busy:state==='running',runs:[{id:selected,state}]});

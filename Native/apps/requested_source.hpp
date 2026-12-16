@@ -31,7 +31,8 @@ inline std::optional<RequestedSearch> requested_search(std::string_view prompt) 
 
 inline bool source_read_vetoed(std::string_view lower){
     for(auto term:{"do not read","don't read","without reading","no tools","without tools",
-                   "do not use tools","don't use tools","from memory","without opening",
+                   "do not use tools","don't use tools","do not use any tools","don't use any tools",
+                   "without using tools","without using any tools","without any tools","from memory","without opening",
                    "do not open","don't open","do not inspect","don't inspect","without inspecting",
                    "do not access","don't access","never read","never open","never inspect"})
         if(lower.find(term)!=lower.npos)return true;
@@ -59,7 +60,17 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
         std::string lower(prompt);
         for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
         if(source_read_vetoed(lower))return {};
-        if(edit){
+        // A continuation may follow an interrupted write. Resolve only the
+        // explicit target of the current instruction, never a prior tool path.
+        if(!edit){
+            for(auto prefix:{"continue the existing "sv,"resume the existing "sv,
+                             "continue working on "sv,"resume work on "sv}){
+                if(!lower.starts_with(prefix))continue;
+                prompt.remove_prefix(prefix.size());
+                edit=true;
+                break;
+            }
+        }else{
             // A function target can precede the path. Require an explicit
             // function spelling or a declaration kind, never arbitrary prose.
             const auto split=lower.find(" in ");

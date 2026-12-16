@@ -484,7 +484,8 @@ const observer=createServer((req,res)=>{
   const retry={rejected_attempt:'1'.repeat(32),action_error:'invalid_action',retry_format:'stream',raw:token};
   page.events=[{}, {rejected_attempt:token},{action_error:token},{retry_format:token},{retry_format:'json'}]
     .map((override,i)=>row(i+1,'agent.incomplete_action_retry',{...retry,...override}));
-  page.events.push(row(6,'agent.incomplete_action_retry',{rejected_attempt:retry.rejected_attempt,action_error:'empty'}),row(19,'run.completed'));
+  page.events.push(row(6,'agent.incomplete_action_retry',{rejected_attempt:retry.rejected_attempt,action_error:'empty'}),
+    row(7,'agent.incomplete_action_retry',{...retry,action_error:'invalid_edit'}),row(19,'run.completed'));
  }
  if(mode==='receipt'||mode==='receiptDefault'){
   assert.equal(req.headers['x-xmind-watch-tool-receipts'],mode==='receipt'?'1':undefined);
@@ -584,7 +585,8 @@ try{
  assert.equal(turn.filter(e=>e.kind==='run.completed').length,1);
  assert.equal((await observe('retryBasic',0,0)).records[4].kind,'progress');
  const bad=await observe('badRetry',0,0,['--diagnostics']);
- assert.deepEqual(bad.records.map(e=>e.kind),['agent.incomplete_action_retry','progress','progress','progress','progress','agent.incomplete_action_retry','run.completed']);
+ assert.deepEqual(bad.records.map(e=>e.kind),['agent.incomplete_action_retry','progress','progress','progress','progress','agent.incomplete_action_retry','agent.incomplete_action_retry','run.completed']);
+ assert.deepEqual(bad.records[6].payload,{rejected_attempt:'1'.repeat(32),action_error:'invalid_edit',retry_format:'stream'});
  assert.deepEqual(bad.records[5].payload,{rejected_attempt:'1'.repeat(32),action_error:'empty'});
  console.log('Recovered a two-request turn from the rejected attempt cursor with distinct usage receipts');
  const partial=await observe('disconnect',0,5);

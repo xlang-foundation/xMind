@@ -118,7 +118,15 @@ int main(int argc,char** argv) {
             for(const auto& bad:{edit_block+"\nRUN []",edit_block+"\n"+edit_block,edit_block.substr(0,edit_block.size()-1),
                                  std::string("EDIT f\nOLD\na\nNEW\nb\nNEW\nc\nEND_EDIT")}){
                 ModelCompletion invalid{bad,"","stop"};bool refused=false;
-                try{cantorserve::decode_action(invalid,edit,"literal");}catch(const cantorserve::IncompleteAction&){refused=true;}
+                try{cantorserve::decode_action(invalid,edit,"literal");}catch(const cantorserve::IncompleteAction& error){
+                    refused=true;
+                    require(std::string_view(cantorserve::incomplete_code(error))=="invalid_edit","Missing edit diagnostic");
+                    cantorserve::ActionRetry repair;
+                    require(repair.begin(error,{})&&!repair.use_document()&&repair.retrying_edit(),"Missing edit retry");
+                    require(!repair.begin(error,{}),"Extra edit retry");
+                    repair.accepted(literal);
+                    require(!repair.retrying_edit(),"Edit guidance leaked into the next request");
+                }
                 require(refused&&invalid.tool_calls.empty(),"Malformed edit escaped");
             }
             ModelCompletion no_edit{edit_block,"","stop"};bool edit_blocked=false;

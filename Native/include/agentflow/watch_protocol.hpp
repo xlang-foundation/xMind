@@ -157,7 +157,7 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
             return {{"kind","progress"},{"payload",Json::object()}};
     }
     if(retry){
-        if(!matches("action_error",{"empty","output_limit","invalid_action","invalid_sequence","missing_field","invalid_block"})||
+        if(!matches("action_error",{"empty","output_limit","invalid_action","invalid_sequence","missing_field","invalid_block","invalid_edit"})||
            (data.contains("retry_format")&&(!matches("retry_format",{"json","stream"})||
              (data.at("retry_format")=="json")!=(data.at("action_error")=="empty"))))
             return {{"kind","progress"},{"payload",Json::object()}};

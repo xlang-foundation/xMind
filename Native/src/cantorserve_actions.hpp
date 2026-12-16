@@ -124,16 +124,19 @@ inline const char* incomplete_code(const IncompleteAction& error){
     if(message=="Invalid action line"||message=="Malformed text action")return "invalid_action";
     if(message=="Invalid action sequence")return "invalid_sequence";
     if(message=="Missing required field")return "missing_field";
+    if(message=="Invalid edit block")return "invalid_edit";
     return "invalid_block";
 }
 class ActionRetry {
-    bool used=false, document=false;
+    bool used=false, document=false, malformed_edit=false;
 public:
     bool begin(const IncompleteAction& error,std::stop_token cancel){
         if(used||cancel.stop_requested())return false;
         used=true;
         // A failed JSON follow-up gets the usual single repair over SSE.
-        document=!document && std::string_view(incomplete_code(error))=="empty";
+        const std::string_view code=incomplete_code(error);
+        malformed_edit=code=="invalid_edit";
+        document=!document && code=="empty";
         return true;
     }
     // After recovering an empty stream, try the next tool result once
@@ -144,6 +147,7 @@ public:
     }
     bool following_tool()const{return !used && document;}
     bool repairing()const{return used;}
+    bool retrying_edit()const{return used && malformed_edit;}
     bool use_document()const{return document;}
     // A partial file continues over SSE without granting a second repair.
     void continue_file(){document=false;}

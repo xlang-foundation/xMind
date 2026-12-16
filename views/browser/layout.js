@@ -553,7 +553,10 @@
       if(kind==='agent.incomplete_action_retry')nextDocument=data.retry_format==='json';
       const code=data?.previous_exit_code;
       recoveryNote.textContent=kind==='agent.command_repeat_skipped'&&Number.isInteger(code)&&code>=0&&code<=255
-        ?'Skipped a duplicate command. Previous exit code '+code+'.' : recoveryReasons.get(kind);recoveryNote.hidden=false;return;
+        ?'Skipped a duplicate command. Previous exit code '+code+'.' :
+        kind==='agent.incomplete_action_retry'&&data.action_error==='invalid_edit'
+        ?'The proposed edit had an invalid format. xMind skipped it and requested a corrected reply.':recoveryReasons.get(kind);
+      recoveryNote.hidden=false;return;
     }
     if(!kind.startsWith('tool.')&&kind!=='process.output'){
       if(['run.queued','run.running','run.paused','run.completed','run.failed','run.cancelled'].includes(kind)){

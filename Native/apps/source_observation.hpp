@@ -56,8 +56,22 @@ inline void describe_edit_failure(nlohmann::json& result,nlohmann::json& receipt
     }
 }
 // Evaluate the submitted user text once, before attaching guidance or
-// projecting history. Only standalone instructions reduce the tool set.
+// projecting history. Require a standalone instruction or a leading
+// restriction separated from the task by a comma.
 inline bool explicit_no_tools(std::string_view prompt){
+    const auto same=[](std::string_view text,std::string_view phrase){
+        return text.size()==phrase.size() && std::equal(phrase.begin(),phrase.end(),text.begin(),
+            [](char a,char b){return a==(b>='A'&&b<='Z'?b-'A'+'a':b);});
+    };
+    const auto start=prompt.find_first_not_of(" \t\r\n");
+    if(start==prompt.npos)return false;
+    prompt.remove_prefix(start);
+    const auto comma=prompt.find(',');
+    if(comma!=prompt.npos){
+        const auto prefix=prompt.substr(0,comma);
+        for(auto phrase:{"without tools","without using tools","without using any tools","without any tools"})
+            if(same(prefix,phrase))return true;
+    }
     while(!prompt.empty()){
         const auto stop=prompt.find_first_of(".!?;\n");
         auto clause=prompt.substr(0,stop);
@@ -66,9 +80,9 @@ inline bool explicit_no_tools(std::string_view prompt){
             clause=clause.substr(first,clause.find_last_not_of(" \t\r")-first+1);
             for(std::string_view phrase:{"no tools","no tools or file changes","no tools, edits or commands",
                 "no tools, edits, or commands","do not use tools","do not use any tools",
-                "don't use tools","don't use any tools","answer without tools","please do not use tools"})
-                if(clause.size()==phrase.size() && std::equal(phrase.begin(),phrase.end(),clause.begin(),
-                    [](char a,char b){return a==(b>='A'&&b<='Z'?b-'A'+'a':b);}))return true;
+                "don't use tools","don't use any tools","without tools","without using tools",
+                "without any tools","without using any tools","answer without tools","please do not use tools"})
+                if(same(clause,phrase))return true;
         }
         if(stop==prompt.npos)break;
         prompt.remove_prefix(stop+1);

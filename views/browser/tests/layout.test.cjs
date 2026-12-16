@@ -299,6 +299,8 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   emit(7,'agent.browser_evidence_required');assert.match(note.textContent,/browser check/);
   emit(8,'agent.command_repeat_skipped');assert.match(note.textContent,/Skipped a duplicate command/);
   assert.doesNotMatch(note.textContent,/success/);
+  send({type:'event',event:{seq:9,run_id:'app_one',kind:'agent.incomplete_action_retry',data:{action_error:'invalid_edit',text:'PRIVATE'}}});
+  assert.match(note.textContent,/proposed edit had an invalid format/);assert.doesNotMatch(note.textContent,/PRIVATE/);
   const skipped=(seq,previous_exit_code)=>send({type:'event',event:{seq,kind:'agent.command_repeat_skipped',run_id:'app_one',data:{previous_exit_code,text:'PRIVATE'}}});
   skipped(10,2);assert.match(note.textContent,/Previous exit code 2/);
   skipped(11,0);assert.match(note.textContent,/Previous exit code 0/);

@@ -67,7 +67,9 @@ function observeRecovery(event){
      !Number.isSafeInteger(event.seq)||event.seq<=recoverySequence)return;
   const duplicateEdit=event.kind==='tool.completed'&&event.data?.name==='edit_file'&&
     event.data?.data?.skipped==='duplicate_edit';
-  const label=duplicateEdit?'Skipped a duplicate edit. The earlier change was already applied.':recoveryLabels.get(event.kind);
+  const label=duplicateEdit?'Skipped a duplicate edit. The earlier change was already applied.':
+    event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='invalid_edit'
+      ?'The proposed edit had an invalid format. xMind skipped it and requested a corrected reply.':recoveryLabels.get(event.kind);
   if(!label)return;
   recoverySequence=event.seq;
   const code=event.data?.previous_exit_code;
@@ -1016,7 +1018,10 @@ function runFailure(data,runId){
   const status=data?.status;
   const protocolFailure=data?.reason==='model_protocol_error'||data?.reason==='provider_protocol_error';
   const streamMessage=protocolFailure&&chatStreamMessages.get(data.protocol_error_code);
-  card.append(node('p',localServerFailure(data)??(streamMessage
+  const invalidEdit=data?.reason==='provider_incomplete_action'&&data.action_error==='invalid_edit';
+  card.append(node('p',localServerFailure(data)??(invalidEdit
+    ?'The model sent a malformed edit. xMind skipped that edit. Check earlier changes in Activity, then ask for one smaller edit.'
+    :streamMessage
     ?streamMessage+' xMind discarded this response. Check earlier tool results before trying again.'
     :data?.reason==='skill_guidance_changed'
     ?'An attached guide changed or became unavailable. Check earlier tool results and refresh Skills before trying again.'
