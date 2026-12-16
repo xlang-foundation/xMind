@@ -2673,6 +2673,17 @@ test('a stale edit stops the batch without claiming previous changes were undone
  }finally{r.dom.window.close();}
 });
 
+test('repeated reads explain the stop without disclosing file content',()=>{
+ const r=renderer();
+ try{
+  r.send({type:'event',event:{kind:'run.failed',data:{reason:'repeated_read',message:'PRIVATE'}}});
+  const card=r.dom.window.document.getElementById('run-failure');
+  assert.equal(card.hidden,false);
+  assert.match(card.textContent,/unchanged file page four times.*skipped the remaining actions.*Activity/);
+  assert.doesNotMatch(card.textContent,/PRIVATE/);
+ }finally{r.dom.window.close();}
+});
+
 test('a repeated command limit explains the prior success without claiming the turn succeeded',()=>{
  const r=renderer();
  try{

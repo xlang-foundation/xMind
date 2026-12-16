@@ -1,6 +1,7 @@
 #include "../apps/posix_validation.hpp"
 #include "../apps/provider_timing.hpp"
 #include "../apps/command_replay.hpp"
+#include "../apps/read_progress.hpp"
 #include "agentflow/watch_protocol.hpp"
 #include "agentflow/reported_tests.hpp"
 #include "../apps/foreground_guard.hpp"
@@ -218,6 +219,28 @@ void command_history_contract(){
     require(cantorserve::text_actions(history).messages.back().content.find(raw)!=std::string::npos,
             "non-command receipt changed");
 }
+void read_progress_contract(){
+    using Json=nlohmann::json;
+    agentflow::ReadProgress progress;
+    auto read=[&](const char* path,int offset,const char* content,bool more){
+        Json page={{"path",path},{"offset",offset},{"content",content},{"has_more",more}};
+        progress.observe("read_file",page);
+        return page.contains("read_guidance");
+    };
+    require(!read("a",1,"x",true)&&read("a",1,"x",true),"repeat warning missing");
+    require(!read("a",2,"x",true)&&!read("a",2,"x",false)&&!read("b",2,"x",false)
+        &&!read("b",2,"y",false),"page change ignored");
+    Json error={{"error",{{"code","invalid_offset"}}}};
+    progress.observe("read_file",error);
+    require(!read("b",2,"y",false),"failed read counted");
+    progress.observe("edit_file",error);
+    require(!read("b",2,"y",false)&&read("b",2,"y",false)&&read("b",2,"y",false)
+        &&!progress.stopped(),"early stop");
+    require(read("b",2,"y",false)&&progress.stopped(),"loop not stopped");
+    progress.observe("run_command",error);
+    require(progress.stopped()&&!agentflow::ReadProgress{}.stopped(),"stop lost or shared across runs");
+}
+
 void command_replay_contract(){
     namespace watch=agentflow::watch_protocol;
     const std::string kind="agent.command_repeat_skipped";
@@ -694,6 +717,7 @@ int main(int argc,char** argv){
         reported_tests_contract();
         unanswered_history_contract();
         command_history_contract();
+        read_progress_contract();
         command_replay_contract();
         if(argc==4)search_contract(root);
         const auto exe=std::filesystem::canonical(argv[0]).string();

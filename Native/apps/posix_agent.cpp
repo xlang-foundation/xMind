@@ -3,6 +3,7 @@
 #include "requested_source.hpp"
 #include "provider_timing.hpp"
 #include "command_replay.hpp"
+#include "read_progress.hpp"
 #include "desktop_agent.hpp"
 #include "source_observation.hpp"
 #include "agentflow/mcp_client.hpp"
@@ -444,6 +445,7 @@ class PosixAgent final : public RunExecutor {
                 return;
             }
             CommandReplay command_replay;
+            ReadProgress reads;
             bool correcting_report = false;
             std::string draft;
             int draft_parts=0;
@@ -704,7 +706,8 @@ class PosixAgent final : public RunExecutor {
                 for (const auto& call : completion.tool_calls) {
                     if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
                     if (Clock::now() >= deadline) throw RootBudgetExhausted("Run deadline reached");
-                    const auto observation = denied ? Json{{"error",{{"code","cancelled_after_denial"}}}} :
+                    auto observation = reads.stopped() ? Json{{"error",{{"code","skipped_after_read_limit"}}}} :
+                        denied ? Json{{"error",{{"code","cancelled_after_denial"}}}} :
                         edit_saved ? Json{{"error",{{"code","skipped_after_edit_limit"}}}} :
                         stale_edit ? Json{{"error",{{"code","skipped_after_file_conflict"}}}} :
                         command_failed ? Json{{"error",{{"code","skipped_after_command_failure"}}}} :
@@ -717,6 +720,7 @@ class PosixAgent final : public RunExecutor {
                                         Json{{"previous_operation_id",prior},{"previous_exit_code",command_replay.previous_exit_code()}}.dump()).get();
                                 });
                         });
+                    reads.observe(call.name,observation);
                     if(saved_receipt(save_limit,call.name,observation))edit_saved=true;
                     if(call.name=="edit_file" && observation.contains("error") &&
                        observation.at("error").value("code","")=="file_version_conflict")stale_edit=true;
@@ -730,6 +734,10 @@ class PosixAgent final : public RunExecutor {
                 store_.record_tool_turn(id, response, std::move(results)).get();
                 if(stale_edit){
                     (void)store_.transition(id,state,RunState::failed,R"({"reason":"file_version_conflict"})").get();
+                    return;
+                }
+                if(reads.stopped()){
+                    (void)store_.transition(id,state,RunState::failed,R"({"reason":"repeated_read"})").get();
                     return;
                 }
                 if(repeat_limit){

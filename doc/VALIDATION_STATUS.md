@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Repeated file pages — 2026-12-16
+
+[Mac read progress checks](evidence/20261216-read-progress.md) cover consecutive unchanged pages and the failure message. Dynamic planning and nested graph input remain unavailable on this Mac.
+
 ## Action error ownership — 2026-12-16
 
 [Scoped failures and question drafts](evidence/20261216-action-errors.md) passed renderer checks with repeated snapshots, changed questions and stale rejections. The installed editor confirmed a cross-session server refusal. The owner conversation returned HTTP 200 in Edge.
