@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Repair turns and Activity replay — 2026-12-16
+
+[Two Vue repair turns](evidence/20261216-repair-turn.md) ended without usable text. Edge showed the more specific empty-reply explanation after restart. The 986 source tests passed, including replay of a quiet tool across three delivery orders. No repair ran. R4 remains open.
+
 ## Literal prompts and isolated Vue failure — 2026-12-16
 
 [External Edge on macOS](evidence/20261216-literal-prompt.md) restored the exact prompt after restart. The approved Vitest command and independent rerun both returned exit 1 with three passes and one failure at gc.spec.ts line 48. The shared renderer source suites passed 984/984. The Vue issue remains open.

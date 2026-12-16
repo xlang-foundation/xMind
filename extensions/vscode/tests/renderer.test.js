@@ -2249,6 +2249,23 @@ test('a turn started by another client is reachable from the composer without di
  }finally{r.dom.window.close();}
 });
 
+test('failed replies distinguish empty text, truncation and invalid actions without echoing provider fields',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  for(const [action_error,expected] of [
+   ['empty',/no usable text.*Output tokens/i],['output_limit',/output limit.*smaller/i],
+   ['invalid_sequence',/Invalid action sequence/],['missing_field',/Missing action field/],
+   ['invalid_action',/Invalid action\./],['invalid_block',/Invalid action block/],
+   ['PRIVATE',/empty or incomplete/],[['empty'],/empty or incomplete/]
+  ]){
+   r.send({type:'event',event:{kind:'run.failed',data:{reason:'provider_incomplete_action',action_error,message:'PRIVATE'}}});
+   const card=doc.getElementById('run-failure');
+   assert.match(card.textContent,expected);
+   assert.doesNotMatch(card.textContent,/PRIVATE|No tools ran|No files changed/);
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('malformed edit recovery and terminal status omit rejected text',()=>{
  const r=renderer(),doc=r.dom.window.document,run='a'.repeat(32);
  try{
