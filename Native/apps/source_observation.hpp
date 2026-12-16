@@ -265,6 +265,54 @@ inline bool source_inspection_only(std::string_view prompt){
     return false;
 }
 
+// Capture the submitted turn once, before history projection or retries.
+// A source edit may be authorized even when running a process is not.
+struct TurnToolLimits {
+    bool answer_only=false, inspect=false, no_commands=false, automated_only=false;
+    SingleSave save=SingleSave::none;
+};
+inline TurnToolLimits turn_limits(std::string_view prompt){
+    TurnToolLimits limits;
+    limits.answer_only=explicit_no_tools(prompt);
+    if(limits.answer_only)return limits;
+    limits.inspect=source_inspection_only(prompt);
+    if(limits.inspect)return limits;
+    limits.automated_only=no_manual_edits(prompt);
+    limits.save=single_save_limit(prompt);
+    bool no_edits=false;
+    while(!prompt.empty()){
+        const auto stop=prompt.find_first_of(".!?,;\n");
+        if(stop==prompt.npos||prompt[stop]!='?'){
+            const auto clause=restriction_clause(prompt.substr(0,stop));
+            std::string_view rest=clause;
+            if(rest.starts_with("do not run "))rest.remove_prefix(11);
+            else if(rest.starts_with("do not execute "))rest.remove_prefix(15);
+            else if(rest.starts_with("no "))rest.remove_prefix(3);
+            else rest={};
+            if(rest.starts_with("any "))rest.remove_prefix(4);
+            if(rest=="commands"||rest=="shell commands"||rest=="terminal commands")
+                limits.no_commands=true;
+            if(clause=="no edits"||clause=="no file changes"||clause=="no changes")no_edits=true;
+            for(std::string_view verb:{"do not edit","do not change","do not modify"}){
+                if(!clause.starts_with(verb))continue;
+                const auto target=std::string_view(clause).substr(verb.size());
+                if(target.empty()||target==" files"||target==" any files"||target==" anything")no_edits=true;
+            }
+        }
+        if(stop==prompt.npos)break;
+        prompt.remove_prefix(stop+1);
+    }
+    if(limits.no_commands&&(no_edits||limits.automated_only))limits.inspect=true;
+    return limits;
+}
+inline void restrict_commands(ModelRequest& request){
+    std::erase_if(request.tools,[](const auto& tool){
+        return tool.name!="read_file" && tool.name!="list_files" && tool.name!="search_files" &&
+               tool.name!="create_file" && tool.name!="edit_file";
+    });
+    request.messages.front().content+=" The user prohibited commands this turn. Use only the available workspace file tools. Leave execution and validation to a later request.";
+}
+
 // Only consume a contiguous list at the start of the current instruction.
 // Each path must independently pass the existing source-path checks.
 inline std::vector<std::string> requested_read_list(std::string_view prompt){

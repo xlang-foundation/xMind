@@ -397,6 +397,34 @@ int main() {
     for(auto task:{"Explain 'no manual edits'.", "No manual edits?", "Do not edit files manually unless necessary.",
                    "Format the source and fix the bug.", "Do not run any tools."})
         assert(!no_manual_edits(task));
+    for(auto task:{"No commands. Create the test.", "Do not run any commands yet.",
+                   "Please don’t run shell commands for now!", "No shell commands, edit the file.",
+                   "Write a test. Do not execute commands.", "Don't run commands."})
+        assert(turn_limits(task).no_commands);
+    for(auto task:{"No commands?", "Explain the phrase no commands.", "Run the tests.",
+                   "Don't run commands until the file is ready.", "Search for 'No commands.'",
+                   "No manual edits. Run the formatter."})
+        assert(!turn_limits(task).no_commands);
+    assert(turn_limits("No edits. No commands. Inspect foo.cpp.").inspect);
+    assert(turn_limits("Do not run commands. Don't change any files.").inspect);
+    assert(turn_limits("Don't run commands. No manual edits.").inspect);
+    assert(!turn_limits("Create demo.ts. No commands.").inspect);
+    for(int round=0;round<2;++round){
+        auto allowed=single;
+        allowed.tools.push_back({"run_validation","validate","{}"});
+        allowed.tools.push_back({"dev_server","server","{}"});
+        allowed.tools.push_back({"read_command_output","output","{}"});
+        allowed.messages.back().content=round?"Run tests now":"Create demo.ts. No commands.";
+        restrict_commands(allowed);
+        assert(allowed.tools.size()==3 && allowed.tools[0].name=="edit_file" &&
+               allowed.tools[1].name=="read_file" && allowed.tools[2].name=="create_file");
+        for(auto name:{"run_command","dev_server","run_validation","mcp","browser_use"}){
+            ModelCompletion mixed;
+            mixed.tool_calls={{"one","create_file","{}"},{"two",name,"{}"}};
+            assert(!tools_offered(allowed,mixed));
+        }
+        assert(workspace_action_guidance(allowed).find("approved commands")==std::string::npos);
+    }
     auto automated=single;
     restrict_manual_edits(automated);
     assert(automated.tools.size()==2 && automated.tools[0].name=="read_file" && automated.tools[1].name=="run_command");

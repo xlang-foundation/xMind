@@ -363,7 +363,8 @@ class PosixAgent final : public RunExecutor {
         finish("Process ended on port "+std::to_string(port)+". See the command output for details.");
     }
 
-    void execute(const std::string& id, PosixProviderRun captured, std::stop_token cancel, const std::string& local, bool answer_only) noexcept {
+    void execute(const std::string& id, PosixProviderRun captured, std::stop_token cancel, const std::string& local, const TurnToolLimits& policy) noexcept {
+        const bool answer_only=policy.answer_only;
         auto state = RunState::queued;
         std::string failure = "agent_execution_failed";
         std::optional<int> provider_status;
@@ -407,9 +408,8 @@ class PosixAgent final : public RunExecutor {
             std::optional<SourceObservation> requested_page;
             std::vector<SourceObservation> source_pages;
             std::optional<SourceObservation> declaration_page;
-            bool inspection_only=false;
-            bool automated_changes_only=false;
-            auto save_limit=SingleSave::none;
+            const bool inspection_only=policy.inspect;
+            const auto save_limit=inspection_only?SingleSave::none:policy.save;
             PosixEditVersions versions;
             CommandReplay command_replay;
             bool correcting_report = false;
@@ -511,14 +511,9 @@ class PosixAgent final : public RunExecutor {
                         }
                     }
                 }
-                if(turn==0 && latest.role==MessageRole::user)
-                    inspection_only=source_inspection_only(latest.content);
-                if(!answer_only && inspection_only)restrict_source_inspection(request);
-                if(turn==0 && latest.role==MessageRole::user && !answer_only && !inspection_only){
-                    save_limit=single_save_limit(latest.content);
-                    automated_changes_only=no_manual_edits(latest.content);
-                }
-                if(automated_changes_only)restrict_manual_edits(request);
+                if(inspection_only)restrict_source_inspection(request);
+                else if(policy.no_commands)restrict_commands(request);
+                else if(policy.automated_only)restrict_manual_edits(request);
                 limit_to_single_save(request,save_limit);
                 // Each projection inserts immediately after the user message.
                 if(declaration_page)declaration_page->project(request);
@@ -791,7 +786,7 @@ class PosixAgent final : public RunExecutor {
         slot->run = id;
         auto captured = profiles_.capture_run(session, model, binding);
         const auto context = public_provider(captured);
-        const bool answer_only=explicit_no_tools(prompt);
+        const auto policy=turn_limits(prompt);
         auto local=local_server_prompt(prompt) ? prompt : std::string{};
         auto input = Json{{"content",std::move(prompt)},{"provider_context",Json::parse(context)}};
         auto run = store_.start_prompt_run(id, std::move(session), input.dump(),
@@ -799,9 +794,9 @@ class PosixAgent final : public RunExecutor {
                 std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()}, {}, std::move(inbox),workspace_membership_snapshot().revision).get();
         slot->active = true;
         try {
-            slot->thread = std::jthread([this,slot,answer_only,local=std::move(local),id = std::move(id),captured = std::move(captured)](std::stop_token token) mutable {
+            slot->thread = std::jthread([this,slot,policy,local=std::move(local),id = std::move(id),captured = std::move(captured)](std::stop_token token) mutable {
                 struct Clear { std::atomic_bool& active; ~Clear(){active=false;} } clear{slot->active};
-                execute(id, std::move(captured), token,local,answer_only);
+                execute(id, std::move(captured), token,local,policy);
             });
         } catch (...) {
             slot->active = false;
