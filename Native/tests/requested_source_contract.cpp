@@ -109,6 +109,30 @@ int main() {
                    {"create_file","create","{}"},{"run_command","run","{}"}};
     history.messages={{MessageRole::system,"Agent"},{MessageRole::user,"Read missing.ts"},
                       {MessageRole::user,"Read src/main.ts and explain it."}};
+    for(const bool retry:{false,true}){
+        auto task=history;
+        auto project=[&](const char* prompt){
+            task.messages.back().content=prompt;
+            auto wire=cantorserve::text_actions(task,false,retry);
+            assert(task.messages.back().content==prompt);
+            const auto& last=wire.messages.back().content;
+            if(last.find("END_CREATE")==std::string::npos)return false;
+            assert(last.find("END_EDIT")==std::string::npos);
+            assert(wire.messages.front().content.find("Available tools")==std::string::npos);
+            assert(last.find(prompt)!=std::string::npos);
+            return true;
+        };
+        assert(project("Build a small C++17 command-line project called shift here. Compile it and run tests."));
+        assert(project("Please create a Rust project named demo."));
+        assert(!project("Build the existing project called shift."));
+        assert(!project("Build a release for the project called shift."));
+        assert(!project("Build a project report, then explain the errors."));
+        assert(!project("Can you explain how to build a new project?"));
+        assert(!project("Explain how to start from scratch."));
+        assert(!project("Build a small project called demo. Do not create any files."));
+        task.tools.pop_back();
+        assert(!project("Build a small C++17 project called shift."));
+    }
     const SourceObservation page{{"file1","read_file",R"({"path":"src/main.ts"})"},
                                  R"({"content":"new project from scratch","has_more":false})"};
     for(auto prompt:{"No tools. Explain this.", "Search . for 'x'. Do not use tools!",
@@ -342,6 +366,24 @@ int main() {
         work.messages[4].content=R"({"path":"old.cpp","operation_id":"saved"})";
         assert(text()[size-3].content.find("REJECTED_SOURCE")!=std::string::npos);
     }
+    for(bool retry:{false,true}){
+        auto check=history;
+        for(auto prompt:{"Continue from the saved main.cpp. Compile it and run the tests.",
+                         "Compile demo.cc with C++17 and run the executable."}){
+            check.messages.back().content=prompt;
+            auto wire=cantorserve::text_actions(check,false,retry);
+            const auto& task=wire.messages.back().content;
+            assert(task.starts_with(prompt));
+            assert(task.find("RUN [")!=std::string::npos);
+            assert(task.find("END_EDIT")==std::string::npos);
+            assert(wire.messages.front().content.find("Available tools")!=std::string::npos);
+        }
+        check.messages.back().content="Fix demo.cc. Compile it and run the tests.";
+        assert(cantorserve::text_actions(check).messages.back().content.find("END_EDIT")!=std::string::npos);
+        check.tools.pop_back();
+        check.messages.back().content="Compile demo.cc and run tests.";
+        assert(cantorserve::text_actions(check,false,retry).messages.back().content.find("RUN [")==std::string::npos);
+    }
     for(auto verb:{"Run ","Please run ","Build and run ","Compile and run "}){
         auto command=history;
         command.messages.back().content=std::string(verb)+"the checks with make test";
@@ -359,6 +401,26 @@ int main() {
         restrict_source_inspection(command);
         assert(cantorserve::text_actions(command,false,true).messages.back().content.find("RUN [")==std::string::npos);
         assert(cantorserve::text_actions(command).messages.back().content.find("RUN [")==std::string::npos);
+    }
+    {
+        auto build=history;
+        build.messages.back().content="Build a small project named sample. Compile it and run tests.";
+        build.messages.push_back({MessageRole::assistant,"",{{"write","create_file",R"({"path":"app.cpp","content":"int main(){}"})"}}});
+        const auto receipt=cantorserve::Json{{"path","app.cpp"},{"operation_id","op"},
+            {"content_sha256",std::string(64,'a')}};
+        build.messages.push_back({MessageRole::tool,receipt.dump(),{},"write"});
+        const auto first=cantorserve::text_actions(build);
+        const auto retry=cantorserve::text_actions(build,false,true);
+        assert(first.messages.back().content.find("Builder receipt")!=std::string::npos);
+        const auto& next=retry.messages.back().content;
+        assert(next!=first.messages.back().content);
+        assert(next.find("one complete ACTION")!=std::string::npos);
+        assert(next.find("RUN [")==std::string::npos&&next.find("END_CREATE")==std::string::npos);
+        assert(next.find(receipt.dump())<next.find("Current user task: Build a small project"));
+        assert(next.find("Do not recreate saved files")!=std::string::npos);
+        assert(retry.messages.front().content.find("run_command")!=std::string::npos);
+        build.messages.back().tool_call_id="unrelated";
+        assert(cantorserve::text_actions(build,false,true).messages.back().content.find("Do not recreate saved files")==std::string::npos);
     }
     for(auto name:{"edit_file","create_file"}){
         auto work=history;

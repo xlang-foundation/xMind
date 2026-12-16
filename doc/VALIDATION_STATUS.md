@@ -1,5 +1,9 @@
 # xMind validation status
 
+## C++ project generation and recovery in Edge — 2026-12-15
+
+[ROT13 on Apple Silicon](evidence/20261215-rot13.md). xMind created, built and tested the CLI over five turns. Both builds passed 107 independent cases. Four failed turns and follow-up prompts prevent a one-request pass.
+
 ## CantorServe empty-stream recovery — 2026-12-15
 
 [JSON follow-up and Edge control](evidence/20261215-json-followup.md). The local provider test exercised recovery. The live C++ test exited 0 once and the answer matched. Both live requests streamed successfully.
