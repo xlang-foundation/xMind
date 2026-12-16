@@ -425,6 +425,12 @@ int main() {
         assert(after.find("untrusted")<after.find("Current user task: Build a small project"));
         assert(after.find("Current user task: Build a small project")!=std::string::npos);
         assert(after.find("RUN [")!=std::string::npos && after.find("relative_filename")==std::string::npos);
+        assert(after.find("CREATE")==std::string::npos && after.find("make\",\"check")==std::string::npos);
+        assert(after.find("Only the command above")!=std::string::npos);
+        assert(after.find("final answer")!=std::string::npos);
+        auto invalid=ran;
+        invalid.messages.back().content=R"({"termination":"exited","exit_code":0,"error":{"code":"invalid_arguments"}})";
+        assert(cantorserve::text_actions(invalid).messages.back().content.find("Only the command above")==std::string::npos);
         ran.messages.back().content=R"({"termination":"exited","exit_code":1})";
         assert(cantorserve::text_actions(ran).messages.back().content.find("edit_file")!=std::string::npos);
         ran.messages.back().tool_call_id="other";
