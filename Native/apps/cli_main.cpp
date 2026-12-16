@@ -657,6 +657,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
     if(diagnostics){
         page_headers.emplace("X-XMind-Watch-Diagnostics","1");
         page_headers.emplace("X-XMind-Watch-Edit-Skips","1");
+        page_headers.emplace("X-XMind-Watch-Provider-Traffic","1");
     }
     if(tool_receipts)page_headers.emplace("X-XMind-Watch-Tool-Receipts","1");
     bool check_saved=stop_on_input&&cursor>0;
@@ -1011,6 +1012,8 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
     // never deduplicate equal counts across distinct responses or change NDJSON.
     std::size_t zero_exits=0,nonzero_exits=0,unknown_exits=0;
     std::map<std::string,Json> pending_usage;
+    struct Attempt {std::string id;std::int64_t start,last;};
+    std::map<std::string,Attempt> attempts;
     const auto flush_usage=[&](const std::string& owner){
         const auto found=pending_usage.find(owner);if(found==pending_usage.end())return;
         const auto line=human_usage_line(found->second);
@@ -1064,7 +1067,33 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
             if(!human){std::cout<<event.dump()<<'\n'<<std::flush;if(!std::cout)throw std::runtime_error("Run observation output is unavailable");}
             else {
                 const auto& kind=event["kind"].get_ref<const std::string&>();const auto& data=event["data"];
-                if(kind=="model.text"||kind=="model.refusal"){
+                const auto owner=event.at("run_id").get<std::string>();
+                if(kind=="budget.model_call.started"||kind=="agent.provider_traffic"||
+                   kind=="agent.incomplete_action_retry"||kind=="agent.model_call_limits"){
+                    const auto safe=agentflow::watch_protocol::project(kind,data,true).at("payload");
+                    if(kind=="budget.model_call.started"){
+                        attempts.erase(owner);
+                        if(safe.contains("at_ms")){
+                            const auto start=safe.at("at_ms").get<std::int64_t>();
+                            attempts.emplace(owner,Attempt{safe.at("attempt_id").get<std::string>(),start,start});
+                        }
+                        std::cerr<<"\nModel request started.\n";
+                    }else if(kind=="agent.incomplete_action_retry"){
+                        if(safe.contains("action_error"))
+                            std::cerr<<"\nIncomplete reply skipped. Retrying without executing it.\n";
+                    }else if(auto it=attempts.find(owner);it!=attempts.end()&&safe.value("attempt_id","")==it->second.id){
+                        auto& attempt=it->second;
+                        if(kind=="agent.provider_traffic"){
+                            const auto stamp=safe.at("at_ms").get<std::int64_t>();
+                            if(stamp>attempt.last){
+                                attempt.last=stamp;
+                                std::cerr<<"\nProvider data received · "<<(stamp-attempt.start)/1000<<"s into request\n";
+                            }
+                        }else{
+                            std::cerr<<"Call limit "<<safe.at("deadline_ms")<<" ms · Network idle limit "<<safe.at("idle_ms")<<" ms\n";
+                        }
+                    }
+                }else if(kind=="model.text"||kind=="model.refusal"){
                     if(data.is_object()&&data.contains("text")&&data["text"].is_string()){std::cout<<terminal_safe_text(data["text"].get_ref<const std::string&>())<<std::flush;if(!std::cout)throw std::runtime_error("Run response output is unavailable");}
                 }else if(kind=="tool.started"){
                     if(data.is_object()&&data.contains("name")&&data["name"].is_string())std::cerr<<"\nUsing "<<terminal_safe_text(data["name"].get_ref<const std::string&>())<<"…\n";
@@ -1097,9 +1126,11 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                     }else if(data.is_object()&&data.contains("name")&&data["name"].is_string())std::cerr<<(kind=="tool.completed"?"Finished ":"Failed ")<<terminal_safe_text(data["name"].get_ref<const std::string&>())<<".\n";
                 }else if(kind=="model.usage"&&data.is_object()){
                     pending_usage[event["run_id"].get<std::string>()]=data;
-                }else if(kind=="model.done"||kind=="budget.model_call.finished"||kind=="run.completed"||kind=="run.cancelled"){
+                }else if(kind=="model.done"||kind=="budget.model_call.finished"||kind=="budget.model_call.interrupted"||kind=="run.completed"||kind=="run.cancelled"){
+                    attempts.erase(owner);
                     flush_usage(event["run_id"].get<std::string>());
                 }else if(kind=="run.failed"){
+                    attempts.erase(owner);
                     flush_usage(event["run_id"].get<std::string>());
                     std::cerr<<"\nRun failed";if(data.is_object()&&data.contains("reason")&&data["reason"].is_string())std::cerr<<": "<<terminal_safe_text(data["reason"].get_ref<const std::string&>());std::cerr<<"\n";
                 }
@@ -2498,7 +2529,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 result["watch"]=agentflow::watch_protocol::capabilities(health.value("watch_diagnostics",false),
                     health.value("watch_action_retries",false),health.value("watch_skipped_commands",false),
                     health.value("watch_call_limits",false),health.value("watch_command_recovery",false),
-                    health.value("watch_skipped_edits",false));
+                    health.value("watch_skipped_edits",false),health.value("watch_provider_traffic",false));
             // ConsoleTransport verifies the directory and owner on every
             // scoped request. Never copy roots, folder lists or credentials.
             if(!client.workspace_id().empty()&&health.value("application_inbox",false)){

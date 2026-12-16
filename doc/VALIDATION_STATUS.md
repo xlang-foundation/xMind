@@ -1,5 +1,9 @@
 # xMind validation status
 
+## CLI diagnostics and live reconnect — 2026-12-16
+
+[Edge and application observer](evidence/20261216-cli-traffic.md) matched all 59 events after disconnecting at a provider sample and resuming the same turn. The stored answer and usage survived Edge reload. Selected native tests passed.
+
 ## Read-only follow-up recovery — 2026-12-16
 
 [Edge follow-up on the same Vue function](evidence/20261216-same-function.md) reached the requested source and correctly explained the plain number case in one request. The first token took 65.2 seconds.

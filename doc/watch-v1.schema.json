@@ -287,6 +287,20 @@
     },
     {
       "properties": {
+        "kind": { "const": "agent.provider_traffic" },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "attempt_id": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+            "at_ms": { "type": "integer", "minimum": 1, "maximum": 253402300799999 }
+          },
+          "required": ["attempt_id", "at_ms"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
         "kind": { "const": "agent.model_call_limits" },
         "payload": {
           "type": "object",

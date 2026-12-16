@@ -156,6 +156,20 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
           current = {seq, attempt_id: payload.attempt_id, status: 'running'};
           if (payload.at_ms !== undefined) current.started_ms = payload.at_ms;
           requests.push(current);
+        } else if (kind === 'agent.provider_traffic') {
+          // A sampled body read can be a keepalive. It never advances output,
+          // proves a live connection on replay, or starts another request.
+          if (current?.attempt_id && current.attempt_id === payload.attempt_id &&
+              Number.isSafeInteger(current.started_ms) && Number.isSafeInteger(payload.at_ms) &&
+              payload.at_ms >= current.started_ms && payload.at_ms > (current.last_provider_data_ms ?? 0))
+            current.last_provider_data_ms = payload.at_ms;
+        } else if (kind === 'agent.model_call_limits') {
+          if (current?.attempt_id && current.attempt_id === payload.attempt_id && !current.limits &&
+              payload.deadline_ms <= payload.remaining_ms && payload.remaining_ms <= payload.run_ms) {
+            const {deadline_ms, idle_ms, remaining_ms, run_ms} = payload;
+            if ([deadline_ms, idle_ms, remaining_ms, run_ms].every(ms => Number.isSafeInteger(ms) && ms > 0 && ms <= 600000))
+              current.limits = {deadline_ms, idle_ms, remaining_ms, run_ms};
+          }
         } else if (kind === 'budget.model_call.finished' || kind === 'budget.model_call.interrupted') {
           if (current && payload.attempt_id && current.attempt_id && current.attempt_id !== payload.attempt_id)
             throw Error('Mismatched model call');

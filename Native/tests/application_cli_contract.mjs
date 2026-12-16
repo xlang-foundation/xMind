@@ -101,7 +101,7 @@ try{
   assert.equal(caps.watch.max_cursor,Number.MAX_SAFE_INTEGER);
   assert.deepEqual([...caps.watch.event_types,...caps.watch.diagnostic_event_types].sort(),kinds.sort());
   assert.deepEqual([...caps.watch.diagnostic_event_types].sort(),[
-    'agent.command_evidence_required','agent.command_repeat_skipped','agent.command_report_corrected','agent.edit_repeat_skipped','agent.incomplete_action_retry','agent.model_call_limits','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
+    'agent.command_evidence_required','agent.command_repeat_skipped','agent.command_report_corrected','agent.edit_repeat_skipped','agent.incomplete_action_retry','agent.model_call_limits','agent.provider_traffic','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
   ]);
   invoke(['watch','selected','--after','0','--jsonl','--diagnostics','--diagnostics'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl','--stop-on-input','--diagnostics'],1);
@@ -504,6 +504,15 @@ const observer=createServer((req,res)=>{
   page.events=[row(1,'model.usage',usage),row(2,'conversation.assistant',{content:'ok',usage}),
     row(3,'model.usage',{input_tokens_scope:token,prompt_tokens:1}),row(19,'run.completed')];
  }
+ if(mode==='traffic'||mode==='trafficBasic'){
+  assert.equal(req.headers['x-xmind-watch-provider-traffic'],mode==='traffic'?'1':undefined);
+  const sample={attempt_id:'c'.repeat(32),at_ms:1700000010000,private:token};
+  page.events=[{}, {attempt_id:token},{attempt_id:'A'.repeat(32)},{at_ms:0},{at_ms:2.5},
+    {at_ms:253402300800000},{at_ms:token},{at_ms:null}]
+    .map((override,i)=>row(i+1,'agent.provider_traffic',{...sample,...override}));
+  page.events.push(row(9,'agent.provider_traffic',{...sample,at_ms:1700000020000}),row(19,'run.completed'));
+  page.events=page.events.filter(e=>e.seq>after);
+ }
  if(mode==='limits'||mode==='limitsBasic'){
   const limits={attempt_id:'a'.repeat(32),deadline_ms:10000,idle_ms:90000,remaining_ms:10000,run_ms:600000,raw:token};
   page.events=[{}, {deadline_ms:10001},{remaining_ms:600001},{idle_ms:0},{run_ms:1.2},{attempt_id:token}]
@@ -566,6 +575,13 @@ try{
  assert.deepEqual(splitUsage.records[1].payload.usage,splitUsage.records[0].payload);
  assert.deepEqual(splitUsage.records[2].payload,{prompt_tokens:1});
  assert.equal((await observe('scopeBasic',0,0)).records[0].payload.input_tokens_scope,undefined);
+ const traffic=await observe('traffic',0,0,['--diagnostics']);
+ assert.deepEqual(traffic.records.map(e=>e.kind),['agent.provider_traffic',...Array(7).fill('progress'),'agent.provider_traffic','run.completed']);
+ assert.deepEqual(traffic.records[0].payload,{attempt_id:'c'.repeat(32),at_ms:1700000010000});
+ const resumedTraffic=await observe('traffic',8,0,['--diagnostics']);
+ assert.deepEqual(resumedTraffic.records.map(e=>e.seq),[9,19]);
+ assert.deepEqual(resumedTraffic.records[0].payload,traffic.records[8].payload);
+ assert.deepEqual((await observe('trafficBasic',0,0)).records.slice(0,-1).map(e=>e.kind),Array(9).fill('progress'));
  const limits=await observe('limits',0,0,['--diagnostics']);
  assert.deepEqual(limits.records.map(e=>e.kind),['agent.model_call_limits',...Array(5).fill('progress'),'run.completed']);
  assert.deepEqual(limits.records[0].payload,{attempt_id:'a'.repeat(32),deadline_ms:10000,idle_ms:90000,remaining_ms:10000,run_ms:600000});
@@ -789,7 +805,16 @@ if(process.platform!=='win32'){
     const tool=(seq,kind,name,exit_code)=>({seq,run_id,kind,data:{name,arguments:{private:token},data:{exit_code,elapsed_ms:11,stdout:token}}});
     return send([tool(1,'tool.failed','run_command',1),tool(2,'tool.completed','run_validation',0),
      tool(3,'tool.completed','read_file',77),tool(4,'tool.failed','run_command',token),
-     tool(5,'tool.completed','run_command',4294967296),{seq:6,run_id,kind:'run.completed',data:{}}].filter(row=>row.seq>after));
+     tool(5,'tool.completed','run_command',4294967296),
+     {seq:6,run_id,kind:'budget.model_call.started',data:{attempt_id:'a'.repeat(32),at_ms:1000}},
+     {seq:7,run_id,kind:'agent.model_call_limits',data:{attempt_id:'a'.repeat(32),deadline_ms:300000,idle_ms:60000,remaining_ms:400000,run_ms:600000}},
+     {seq:8,run_id,kind:'agent.provider_traffic',data:{attempt_id:'b'.repeat(32),at_ms:2000}},
+     {seq:9,run_id,kind:'agent.provider_traffic',data:{attempt_id:'a'.repeat(32),at_ms:11000,private:token}},
+     {seq:10,run_id,kind:'agent.provider_traffic',data:{attempt_id:'a'.repeat(32),at_ms:10000}},
+     {seq:11,run_id,kind:'budget.model_call.finished',data:{attempt_id:'a'.repeat(32),at_ms:12000}},
+     {seq:12,run_id,kind:'agent.provider_traffic',data:{attempt_id:'a'.repeat(32),at_ms:22000}},
+     {seq:13,run_id,kind:'agent.incomplete_action_retry',data:{rejected_attempt:'a'.repeat(32),action_error:'empty',retry_format:'json'}},
+     {seq:14,run_id,kind:'run.completed',data:{}}].filter(row=>row.seq>after));
    }
   }
   if(scenario?.startsWith('menu')){
@@ -943,7 +968,11 @@ if(process.platform!=='win32'){
    const usage={prompt_tokens:12,completion_tokens:4,prompt_tokens_details:{cached_tokens:6}};
    add('budget.model_call.started',{...first,at_ms:1000});
    add('model.usage',{...usage,completion_tokens:1});
-   for(let n=0;n<100;n++)add('model.text',{text:'x'});
+   add('agent.model_call_limits',{...first,deadline_ms:300000,idle_ms:60000,remaining_ms:500000,run_ms:600000});
+   add('agent.provider_traffic',{...first,at_ms:3000,raw:token});
+   add('agent.provider_traffic',{...first,at_ms:2000});
+   add('agent.provider_traffic',{...second,at_ms:4000});
+   for(let n=0;n<96;n++)add('model.text',{text:'x'});
    add('model.usage',usage);
    add('budget.model_call.finished',{...first,at_ms:4500});
    add('agent.incomplete_action_retry',{rejected_attempt:first.attempt_id,action_error:'empty',retry_format:'json'});
@@ -1016,6 +1045,9 @@ if(process.platform!=='win32'){
    assert.match(err,/CantorServe · default-model/);
    assert.match(err,/CantorServe · saved-model/);
    assert.match(err,/Access  full · Active  other/);
+   assert.match(err,/Call limit 300000 ms · Network idle limit 60000 ms/);
+   assert.deepEqual(err.match(/Provider data received .*$/gm),['Provider data received · 10s into request']);
+   assert.match(err,/Incomplete reply skipped/);
    assert.match(err,/Command · exit 1 · tool time 11 ms/);
    assert.match(err,/Validation · exit 0 · tool time 11 ms/);
    assert.match(err,/Observed command exits · 1 zero · 1 nonzero · 2 unavailable/);
@@ -1263,6 +1295,13 @@ if(process.platform!=='win32'){
        assert.deepEqual(saved.requests.map(r=>r.attempt_id),['1'.repeat(32),'2'.repeat(32)]);
        assert.equal(observed[0].requests[0].status,'running');
        assert.equal(observed[1].requests[0].retry_reason,'incomplete_action');
+       assert.equal(observed[0].requests[0].last_provider_data_ms,undefined);
+       for(const result of [observed[1],observed[2],saved]){
+        assert.equal(result.requests[0].last_provider_data_ms,3000);
+        assert.deepEqual(result.requests[0].limits,{deadline_ms:300000,idle_ms:60000,remaining_ms:500000,run_ms:600000});
+        assert.equal(result.requests[1]?.last_provider_data_ms,undefined);
+        assert.equal(result.requests[1]?.limits,undefined);
+       }
        for(const snapshot of [observed[1],observed[2],saved]){
         assert.equal(snapshot.requests[0].action_error,'empty');
         assert.equal(snapshot.requests[0].retry_format,'json');

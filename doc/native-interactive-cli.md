@@ -1240,6 +1240,7 @@ as progress. The option does not change event sequences, exit codes or permissio
 | Event | Additional information when available |
 | --- | --- |
 | agent.model_call_limits | The attempt_id with deadline_ms, idle_ms, run_ms and remaining_ms at dispatch. |
+| agent.provider_traffic | A sampled body read with attempt_id and original at_ms. A keepalive can produce this event before any answer token. |
 | agent.command_evidence_required | xMind rejected a claim about skipping a command and requested a correction. Empty payload. |
 | agent.command_report_corrected | xMind added a warning about an unsupported skip claim to the reply. Empty payload. |
 | agent.command_repeat_skipped | The previous_operation_id of the original command. No command arguments or output. |
@@ -1257,6 +1258,21 @@ is `stream` or `json` for the single-document fallback. Update strict validators
 to the current schema before requesting diagnostics. Older records can lack
 both fields. Keep them unknown and inspect earlier operation receipts
 before asking for a read-only verification of any applied change.
+
+Look for `agent.provider_traffic` in `watch.diagnostic_event_types` before
+relying on transport samples. Use the current schema with `--diagnostics`.
+Without diagnostics the same cursor carries generic progress. The POSIX
+Chat owner samples quiet response bodies at most once per ten seconds.
+Missing samples do not establish a disconnect. A sample cannot establish
+that the model generated output. Keep the progress and network clocks
+separate and use the original timestamp even when replaying.
+
+The example store's `usage(id).requests` exposes optional `limits` and
+`last_provider_data_ms` on the corresponding request. The human terminal
+prints samples relative to the observed start of the matching attempt.
+When resuming mid-request without that start it omits relative times.
+[Mac CLI and observer verification](evidence/20261216-cli-traffic.md)
+covers saved failures, success, and reconnect.
 
 For direct POSIX turns, discover `agent.model_call_limits` under
 `watch.diagnostic_event_types`. Use the current schema and `--diagnostics`.
