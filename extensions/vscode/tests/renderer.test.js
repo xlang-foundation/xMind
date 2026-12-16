@@ -634,8 +634,18 @@ for(const order of ['history-first','failure-first'])test('edit a failed prompt 
  const edit=()=>doc.getElementById('edit-failed-prompt');
  try{
   session();select();
-  if(order==='history-first'){show();fail();}else{fail();show();}
+  r.send({type:'operations',operations:[{...processProposalFixture(),run_id,state:'succeeded',result_json:JSON.stringify(processOutcomeFixture())}]});
+  if(order==='history-first')show();
+  fail();
+  const actions=doc.getElementById('failure-actions'),review=actions.querySelector('li button');
+  assert.ok(review);
+  if(order==='failure-first')show();
+  // A bottom-following transcript must keep the same content below Review.
+  assert.equal(edit().nextElementSibling,actions);
+  assert.equal(actions.querySelector('li button'),review);
   const count=r.posted.length;
+  review.click();
+  assert.equal(doc.activeElement.dataset.operationId,'fixture-command');
   prompt.value='draft';edit().click();assert.equal(prompt.value,'draft');
   prompt.value='';r.send({type:'prompt-files',files:[{path:'x',folder_id:'root'}]});
   edit().click();assert.equal(prompt.value,'');

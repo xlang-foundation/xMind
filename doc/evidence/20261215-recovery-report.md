@@ -50,5 +50,29 @@ The older deployed script failed the new history assertion. After updating
 the service, Edge retained the local-user access warning without prompting
 for approval on that command. A click immediately after reload left the
 tools group collapsed. Clicking again after history settled opened the
-expected action. This timing issue remains open. Both final checks left
+expected action. Both initial checks left
 741 runs, 366 operations and 47,579 events unchanged.
+
+## Review during transcript restoration
+
+In the same Edge session, reload with an empty draft and the transcript
+following the bottom. Measure the top of Review action 4 when it first
+appears and again when Edit prompt appears. On two reloads the button
+moved from 496.87 to 465.06 CSS pixels. Its height was 31.96 pixels.
+Late insertion of Edit prompt below the actions displaced the pointer
+target by nearly the full button height.
+
+With Edit prompt inserted above the list, the top moved from 496.87 to
+497.02 on two reloads. On three additional reloads, start a single click
+on Review action 4 as soon as it appears. In all three cases Edit prompt
+was absent at the initial measurement. After it appeared, Activity showed
+`./duration_test`, the repeated argument warning and exit 0 without another
+click. This measures the bottom-following view on this Mac.
+
+Both arrival orders failed the new ordering assertion before the change
+and passed afterward. Run the focused tests with
+`node --test --test-name-pattern='edit a failed prompt' extensions/vscode/tests/renderer.test.js`.
+The full integrated and staged suites passed again at the counts above.
+The deployed renderer replay matched 20 reports and 28 receipts. Its counts
+remained 743 runs, 367 operations and 47,595 events after the service
+and benchmark preview restart.

@@ -803,7 +803,9 @@ function syncFailedPrompt(){
     try{api.postMessage({type:'failed-prompt',ticket,session_id:renderedSession,run_id:failedRun,first:saved.first});}
     catch{receiveFailedPrompt({ticket});}
   };
-  failedActionList.after(button);
+  // Prompt metadata can arrive after Review is already clickable. Keep
+  // the distance from those actions to the bottom of the chat stable.
+  failedActionList.before(button);
 }
 let failedRun,failedActionList,failedActionKey;
 function resetFailure(){
