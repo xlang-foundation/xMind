@@ -11,7 +11,7 @@ await mkdir(out,{recursive:true});
 const listTracked=()=>execFileSync('git',['ls-files','--','extensions/vscode','views/browser'],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/);
 const tracked=listTracked(),suites=viewSuites(tracked);
 const launcherSources=['Tools/start-browser.ps1','Tools/ci-views.mjs','Tools/view-contract-inventory.mjs','Tools/view-contract-inventory.test.mjs','.github/workflows/view-contracts.yml'];
-const vendorSources=['marked/lib/marked.umd.js','dompurify/dist/purify.min.js','@xterm/xterm/lib/xterm.js','@xterm/xterm/css/xterm.css','@xterm/addon-fit/lib/addon-fit.js'].map(p=>'extensions/vscode/node_modules/'+p);
+const vendorSources=['@babel/parser/lib/index.js','@babel/parser/LICENSE','marked/lib/marked.umd.js','dompurify/dist/purify.min.js','@xterm/xterm/lib/xterm.js','@xterm/xterm/css/xterm.css','@xterm/addon-fit/lib/addon-fit.js'].map(p=>'extensions/vscode/node_modules/'+p);
 const files=[...tracked,...launcherSources,...vendorSources];
 if(new Set(files).size!==files.length)throw new Error('View source inventory differs; review and update the complete manifest.');
 const sha=b=>createHash('sha256').update(b).digest('hex');

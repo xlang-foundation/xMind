@@ -1471,6 +1471,31 @@ test('review isolates changed lines and refuses incomplete file snapshots',()=>{
  r.dom.window.close();
 });
 
+test('bundled file review detects new JS and TypeScript syntax errors without executing the proposal',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  win.eval(require('../scripts/review-asset.cjs')().toString());
+  let n=0;
+  function check(path,before_content,after_content,tool='replace_file'){
+   r.send({type:'operations',operations:[{id:'check-'+(++n),tool,state:'awaiting_approval',workspace_id:'fixture-root',expires_unix_ms:Date.now()+60000,
+     arguments_json:JSON.stringify({path,before_content,after_content})}]});
+   return doc.querySelector('#operations .syntax-review')?.textContent;
+  }
+  const good='function addSub(link: Link) {}';
+  const bad="const registry: typeof FinalizationRegistry !== 'undefined' ? null : null";
+  assert.match(check('dep.ts',good,good+'\n'+bad),/New TypeScript syntax error.*line 2/);
+  assert.match(check('app.js','', 'globalThis.didRun=true;\nconst x = ;','create_file'),/JavaScript syntax error.*line 2/);
+  assert.equal(win.didRun,undefined);
+  assert.match(check('app.tsx','', 'const el = <div/>; globalThis.didRun=true;','create_file'),/Syntax parsed/);
+  assert.equal(win.didRun,undefined);
+  assert.match(check('app.ts',bad,bad+';'),/original.*also/i);
+  assert.match(check('app.ts',bad,good),/Syntax parsed/);
+  assert.equal(check('app.cpp','',bad),undefined);
+  assert.match(check('app.ts','',bad.repeat(5000)),/too large/);
+  assert.equal(r.posted.filter(x=>x.type==='decide').length,0);
+ }finally{win.close();}
+});
+
 test('pending file comparison sends only an operation ID and remains separate from approval',()=>{
   const r=renderer();r.send({type:'operations',operations:[{id:'fixture-edit',tool:'replace_file',state:'awaiting_approval',workspace_id:'fixture-root',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({path:'file.cpp',before_content:'old',after_content:'new'})}]});
   const buttons=[...r.dom.window.document.querySelectorAll('#operations button')];

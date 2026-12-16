@@ -12,7 +12,7 @@ const files=[
   'LICENSE','README.md','backend-auth.js','browser-view.js','client.js','edit-review.js',
   'editor-selection.js','extension.js','git-changes-tree.js','language-server-editor.js',
   'native-runtime.js','patch-review.js','terminal.js','webview.js','workspace-backend.js',
-  'media/chat.css','media/chat.js','media/xmind.svg',
+  'media/chat.css','media/chat.js','media/xmind.svg','browser-runtime/assets/patch-review.js',
   'node_modules/marked/lib/marked.umd.js','node_modules/marked/LICENSE',
   'node_modules/dompurify/dist/purify.min.js','node_modules/dompurify/LICENSE',
   'node_modules/dompurify/LICENSE-MPL'
@@ -76,7 +76,8 @@ export async function build(target,output,version){
     const expected=new Map();
     const manifest=clientManifest(JSON.parse(await input('package.json')),version);
     for(const name of [...files,'package.json','.vscodeignore','node_modules/marked/package.json','node_modules/dompurify/package.json']){
-      const data=name==='package.json'?Buffer.from(JSON.stringify(manifest,null,2)+'\n'):await input(name);
+      const data=name==='browser-runtime/assets/patch-review.js'?require('./review-asset.cjs')():
+        name==='package.json'?Buffer.from(JSON.stringify(manifest,null,2)+'\n'):await input(name);
       await mkdir(dirname(join(stage,name)),{recursive:true});
       await writeFile(join(stage,name),data);
       const archiveName=name==='README.md'?'readme.md':name==='LICENSE'?'LICENSE.txt':name;

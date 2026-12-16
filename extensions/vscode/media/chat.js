@@ -1274,6 +1274,43 @@ function fileDelta(section,before,after){
   section.append(delta);
 }
 
+// Diagnostic only. Inspect the two recorded snapshots with the bundled
+// parser, without project configuration, module resolution or evaluation.
+function syntaxReview(section,path,before,after){
+  const ext=/\.(?:[cm]?[jt]s|[jt]sx)$/i.exec(path)?.[0].toLowerCase();
+  if(!ext)return;
+  const note=(message,warn=false)=>section.append(node('p',message,'syntax-review '+(warn?'warning':'inspection-note')));
+  if(before.length+after.length>262144)return note('Syntax check skipped. The snapshots are too large.');
+  const parse=globalThis.XMindParseSyntax;
+  if(typeof parse!=='function')return note('Syntax parser unavailable for this review.');
+  const ts=ext.includes('t'),language=ts?'TypeScript':'JavaScript';
+  const inspect=source=>{
+    const plugins=[];
+    if(ts)plugins.push(['typescript',{dts:/\.d\.[cm]?ts$/i.test(path)}]);
+    if(!ts||ext==='.tsx')plugins.push('jsx');
+    try{
+      parse(source,{sourceType:ext==='.cjs'||ext==='.cts'?'commonjs':'unambiguous',plugins,attachComment:false});
+      return null;
+    }catch(error){
+      const {line,column}=error?.loc||{};
+      if(error?.code!=='BABEL_PARSER_SYNTAX_ERROR'||!Number.isSafeInteger(line)||line<1||
+         !Number.isSafeInteger(column)||column<0)return undefined;
+      // Parser messages can quote source fragments. Display only safe labels.
+      const hint=error.reasonCode==='DeclarationMissingInitializer'?' Missing initializer.':
+        error.reasonCode==='UnexpectedToken'?' Unexpected token.':
+        error.reasonCode==='UnterminatedString'?' Unterminated string.':'';
+      return 'line '+line+', column '+(column+1)+'.'+hint;
+    }
+  };
+  const proposed=inspect(after);
+  if(proposed===undefined)return note('Syntax check could not finish.');
+  if(proposed===null)return note('Syntax parsed with Babel. Types and runtime behavior are unchecked.');
+  const previous=before?inspect(before):null;
+  const suffix=previous?' The original also failed at '+previous:
+    previous===undefined?' The original could not be checked.':'';
+  note((previous===null?'New ':'')+language+' syntax error at '+proposed+suffix,true);
+}
+
 function operations(items){
   currentOperations=items;
   const container=byId('operations'),ids=new Set(items.map(item=>item.id)),sections=[];
@@ -1313,6 +1350,7 @@ function operations(items){
         if(typeof plan.path!=='string'||!plan.path.trim()||typeof before!=='string'||typeof plan.after_content!=='string'||
           (item.tool==='create_file'&&before!==''))throw new Error('Invalid file snapshots');
         section.append(node('strong',plan.path));
+        syntaxReview(section,plan.path,before,plan.after_content);
         if(item.tool==='replace_file')fileDelta(section,before,plan.after_content);
         section.append(node('div','Before'),node('pre',before,'before'),node('div','After'),node('pre',plan.after_content,'after'));
       }catch{
@@ -1324,6 +1362,7 @@ function operations(items){
     if(item.tool==='patch_file'){
       try{
         patch=patchReview(item);section.append(node('strong',patch.action.toUpperCase()+': '+patch.path+(patch.action==='move'?' → '+patch.destination_path:'')));
+        if(patch.after_exists)syntaxReview(section,patch.destination_path||patch.path,patch.before_content,patch.after_content);
         for(const [label,key,exists]of [['Before','before_content',patch.before_exists],['After','after_content',patch.after_exists]])section.append(node('div',label+(exists?'':' · absent')),node('pre',patch[key],label.toLowerCase()));
         section.append(node('p','File '+(patch.patch_index+1)+' of '+patch.patch_file_count+'. Each file requires its own approval. This batch is not atomic; completed changes remain if a later file fails or is denied.'));
         if(patch.patch_files){const detail=node('details');detail.append(node('summary','Requested patch files'));const files=node('ol');for(const file of patch.patch_files)files.append(node('li',file.action.toUpperCase()+': '+file.path+(file.action==='move'?' → '+file.destination_path:'')));detail.append(files);section.append(detail);}

@@ -1,6 +1,6 @@
 // Reviewed against the staged source and generated UI. Keep native HTTP
 // cases in the separate embedded xlang3 job.
-export const expectedTests = {extension: 676, browser: 243};
+export const expectedTests = {extension: 696, browser: 248};
 const inputs = [
   'extensions/vscode/.vscodeignore',
   'extensions/vscode/LICENSE',
@@ -23,6 +23,7 @@ const inputs = [
   'extensions/vscode/scripts/package-external.mjs',
   'extensions/vscode/scripts/package-native-runtime.mjs',
   'extensions/vscode/scripts/pip-bootstrap.mjs',
+  'extensions/vscode/scripts/review-asset.cjs',
   'extensions/vscode/terminal.js',
   'extensions/vscode/tests/agent-selection.test.js',
   'extensions/vscode/tests/backend-auth.test.js',

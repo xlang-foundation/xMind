@@ -684,7 +684,9 @@ async function activate(context) {
     contextReadyView=undefined;pendingEditorContexts=[];
     panel.webview.html = html(assetVersion, {
       source:panel.webview.cspSource,css:asset('media','chat.css'),script:asset('media','chat.js'),
-      marked:asset('node_modules','marked','lib','marked.umd.js'),purify:asset('node_modules','dompurify','dist','purify.min.js'),patchReview:asset('patch-review.js')
+      marked:asset('node_modules','marked','lib','marked.umd.js'),purify:asset('node_modules','dompurify','dist','purify.min.js'),patchReview:
+        context.extensionPath && require('node:fs').existsSync(path.join(context.extensionPath,'browser-runtime','assets','patch-review.js'))
+          ?asset('browser-runtime','assets','patch-review.js'):asset('patch-review.js')
     });
     const view = panel,workspaceEpoch=workspaceBackend.epoch;
     const mcpClient=client,mcpScope={...connectionState()};let mcpRestored=false;

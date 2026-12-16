@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Syntax review before approval — 2026-12-16
+
+[Edge review of two Vue edits](evidence/20261216-syntax-review.md) caught a missing initializer and showed the limits of a successful parse. Both edits were declined. The Vue GC failure remains open. All 990 local client checks and both inventory tests passed.
+
 ## File arguments and denied actions — 2026-12-16
 
 [Edge and native checks](evidence/20261216-file-arguments.md) covered integer bounds before file access, an empty stream and empty document retry, and a denied TypeScript proposal. The next turn read the unchanged file and cited three correct locations. All 11 selected native and 989 client checks passed. The proposed Vue repair failed syntax review and was never applied.

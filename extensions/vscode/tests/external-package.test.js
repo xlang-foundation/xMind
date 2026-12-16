@@ -91,6 +91,8 @@ test('all external targets ship identical client files and distinct platform man
     }finally{zip.close();}
     assert.equal(platform,target);
     assert.equal(files.size,result.files);
+    const review=require('../scripts/review-asset.cjs')();
+    assert.deepEqual(files.get('extension/browser-runtime/assets/patch-review.js'),createHash('sha256').update(review).digest());
     const digest=createHash('sha256');
     for(const name of [...files.keys()].sort())digest.update(name+'\0').update(files.get(name));
     assert.equal(result.clientSha256,digest.digest('hex'));

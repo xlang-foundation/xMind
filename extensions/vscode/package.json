@@ -199,10 +199,11 @@
     "package:external": "node scripts/package-external.mjs"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.12",
     "@vscode/vsce": "^3.6.0",
     "jsdom": "^29.1.1",
-    "yazl": "3.3.1",
-    "yauzl": "3.4.0"
+    "yauzl": "3.4.0",
+    "yazl": "3.3.1"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",
