@@ -1855,7 +1855,10 @@ const showActiveTurn=node('button','Show active turn →');
 showActiveTurn.id='show-active-turn';showActiveTurn.type='button';
 showActiveTurn.hidden=true;
 submissionNotice.after(showActiveTurn);
+let backgroundRun;
 function refreshActiveTurn(target){
+  if(backgroundRun!==target?.id)showActiveTurn.textContent='Show active turn →';
+  backgroundRun=target?.id;
   showActiveTurn.hidden=!target;
   showActiveTurn.onclick=target?()=>api.postMessage({type:'select-run',id:target.id}):null;
 }
@@ -2529,6 +2532,16 @@ window.addEventListener('message',event=>{
   if(globalThis.xMindView&&(event.source!==window||event.origin!==location.origin))return;
   const m=event.data;if(!m||typeof m.type!=='string')return;
   const scroll=byId('scroll'),follow=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80,priorHeight=scroll.scrollHeight,priorTop=scroll.scrollTop;
+  // Observation failures are independent of any pending command, approval
+  // or settings submission. Keep them out of the action error path.
+  if(m.type==='stream-state'){
+    if(activeRun&&turnOwner&&m.run_id===turnOwner)updateTurnConnection(m.state);
+    else if(backgroundRun&&m.run_id===backgroundRun&&(m.state==='live'||streamWarnings.has(m.state))){
+      const warning=streamWarnings.get(m.state);
+      showActiveTurn.textContent=(warning?warning+' · ':'')+'Show active turn →';
+    }
+    return;
+  }
   if(m.type==='command-options'){commandMenu.receive(m);return;}
   if(m.type==='workspace-clear'||m.type==='reset-run'){refreshActiveTurn();selectRecoveryRun();}
   if(m.type==='event')observeRecovery(m.event);
@@ -2640,9 +2653,6 @@ window.addEventListener('message',event=>{
     if(m.session&&m.session===renderedSession)showInboxClaim(m.claimedRunId);
     for(const button of byId('inbox-status').querySelectorAll('button.inbox-cancel'))
       if(m.ticket&&button.dataset.ticket===m.ticket&&button.dataset.inboxId===m.id)settleInboxCancel(button);
-  }
-  else if(m.type==='stream-state'){
-    if(activeRun&&turnOwner&&m.run_id===turnOwner)updateTurnConnection(m.state);
   }
   else if(m.type==='submission-disconnected'){
     if(activeRun)updateTurnConnection('retrying');

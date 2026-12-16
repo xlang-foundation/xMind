@@ -999,6 +999,8 @@ test('browser recovers a busy turn from the last delivered event after a stream 
   const feed=streams[0];
   await feed.options.onEvent({seq:7,run_id:run.id,kind:'model.text',data:{text:'Partial'}});
   feed.resolve({reason:'interrupted',cursor:7});await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(!posted.some(m=>m.type==='error'),'Observation errors must not release unrelated pending actions');
+  assert.deepEqual(posted.findLast(m=>m.type==='stream-state'),{type:'stream-state',run_id:run.id,state:'polling'});
   assert.equal(view.busy(),true);
   run.state='completed';
   await view.refreshSessions();

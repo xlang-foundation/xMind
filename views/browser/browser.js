@@ -210,7 +210,7 @@ class BrowserController {
     const run=this.runs.find(value=>value.id===this.runId&&['queued','running','paused'].includes(value.state))||this.runs.find(value=>['queued','running','paused'].includes(value.state))||((this.pendingTreeEvents||this.pendingPlanObservation)&&this.runs.find(value=>value.id===this.runId));
     if(!run||!this.session||this.disposed){this.subscription?.stop();return;}
     this.subscription??=this.subscriptionFactory({onStreamState:(state,pin)=>{
-      if(!this.current(pin.generation)||this.client!==pin.client||this.session!==pin.session||this.runId!==pin.root)return;
+      if(!this.current(pin.generation)||this.client!==pin.client||this.session!==pin.session)return;
       if(state==='polling'&&this.health?.active_session_map!==true)state=this.subscription?.finished?'interrupted':'retrying';
       this.post({type:'stream-state',run_id:pin.root,state});
     },current:pin=>this.current(pin.generation)&&this.client===pin.client&&this.session===pin.session,onObservation:(value,pin)=>{if(this.current(pin.generation))void this.poll();},onEvent:async(event,pin)=>{
@@ -221,11 +221,7 @@ class BrowserController {
         if(event.seq>this.cursor){const child=this.children.get(event.run_id);if(event.run_id!==this.runId&&!child)throw new Error('Refresh the owned child before displaying its event');this.post({type:event.run_id===this.runId?'event':pin.scope==='graph'?'graph-event':'owned-event',event,node_id:this.graphPaths.get(event.run_id)?.join('/')??child?.node_id,child_id:event.run_id});this.cursor=event.seq;}
       }
       if(eventRequiresSnapshot(event))this.scheduleSnapshot(pin);
-    },onEnd:async(result,pin)=>{if(!this.current(pin.generation))return;await this.poll();if(this.current(pin.generation))this.watch();},onError:(error,pin)=>{
-      if(!this.current(pin.generation))return;
-      const fallback=this.subscription?.snapshotFallback&&this.health?.active_session_map===true;
-      this.post({type:'error',text:fallback?'Live updates interrupted. Checking saved run progress every five seconds.':error.message});
-    }});
+    },onEnd:async(result,pin)=>{if(!this.current(pin.generation))return;await this.poll();if(this.current(pin.generation))this.watch();}});
     this.subscription.watch({client:this.client,root:run.id,session:this.session,scope:run.graph_root?'graph':this.health?.owned_child_observation===true?'tree':'run',generation:this.generation,after:run.id===this.runId?this.cursor:0});
   }
   scheduleSnapshot(pin){if(this.snapshotTimer||!this.current(pin.generation))return;this.snapshotTimer=setTimeout(()=>{this.snapshotTimer=undefined;if(this.current(pin.generation))this.poll().then(()=>{if(this.current(pin.generation))this.watch();});},100);}

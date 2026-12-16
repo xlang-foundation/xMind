@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Observer isolation — 2026-12-16
+
+[Two installed editor trials](evidence/20261216-observer-isolation.md) withheld four stream bodies each while Edge followed real CantorServe turns. The updated editor recovered the result, retained the unsent draft and restored Send. Focused regressions cover pending controls and background run notices.
+
 ## Read-only verification — 2026-12-16
 
 [Identical Edge retry](evidence/20261216-verification-read.md) read the current source before calling CantorServe. The answer matched all five assertions and their line numbers. The prior failed turn remains in history.

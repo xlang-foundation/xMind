@@ -142,7 +142,7 @@ async function activate(context) {
     const run=sessionRuns.find(value=>value.id===runId&&active(value))||sessionRuns.find(active)||((pendingTreeEvents||pendingPlanRead)&&sessionRuns.find(value=>value.id===runId));
     if(!panel||!client||!sessionId||!run){eventSubscription?.stop();return;}
     eventSubscription??=new EventStreamSubscription({current:streamCurrent,onStreamState:(state,pin)=>{
-      if(!streamCurrent(pin)||pin.root!==runId)return;
+      if(!streamCurrent(pin))return;
       if(state==='polling'&&health?.active_session_map!==true)state=eventSubscription.finished?'interrupted':'retrying';
       return post({type:'stream-state',run_id:pin.root,state});
     },onObservation:async(value,pin)=>{if(streamCurrent(pin))await poll();},onEvent:async(event,pin)=>{
@@ -154,11 +154,7 @@ async function activate(context) {
         if(event.seq>cursor){const child=graphChildren.get(event.run_id);if(event.run_id!==runId&&!child)throw new Error('Refresh the owned child before displaying its event');const accepted=await post({type:event.run_id===runId?'event':pin.scope==='graph'?'graph-event':'owned-event',event,node_id:graphPaths.get(event.run_id)?.join('/')??child?.node_id,child_id:event.run_id});if(!streamCurrent(pin))return;if(accepted===false)throw new Error('Sidebar did not accept the committed event');cursor=event.seq;}
       }
       if(!snapshotTimer&&eventRequiresSnapshot(event))snapshotTimer=setTimeout(()=>{snapshotTimer=undefined;if(streamCurrent(pin))poll().then(()=>{if(streamCurrent(pin))watch();});},100);
-    },onEnd:async(result,pin)=>{if(!streamCurrent(pin))return;await poll();if(streamCurrent(pin))watch();},onError:(error,pin)=>{
-      if(!streamCurrent(pin))return;
-      const fallback=eventSubscription.snapshotFallback&&health?.active_session_map===true;
-      post({type:'error',text:fallback?'Live updates interrupted. Checking saved run progress every five seconds.':error.message});
-    }});
+    },onEnd:async(result,pin)=>{if(!streamCurrent(pin))return;await poll();if(streamCurrent(pin))watch();}});
     eventSubscription.watch({client,root:run.id,session:sessionId,scope:run.graph_root?'graph':ownedObservation?'tree':'run',generation,view:panel,origin:client.baseUrl,after:run.id===runId?cursor:0});
   }
   async function readContext(background=false){

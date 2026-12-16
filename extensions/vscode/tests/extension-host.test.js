@@ -1518,7 +1518,10 @@ for(const reason of ['interrupted','reauthenticate','invalid-cursor']){
    await until(()=>h.streams.length===1&&tick());
    const feed=h.streams[0];
    feed.resolve({reason:reason==='invalid-cursor'?'terminal':reason,cursor:feed.options.after+(reason==='invalid-cursor'?1:0)});
-   await until(()=>view.posted.some(m=>m.type==='error'));
+   await until(()=>view.posted.some(m=>m.type==='stream-state'||m.type==='error'));
+   assert.ok(!view.posted.some(m=>m.type==='error'),'Observation errors must not release unrelated pending actions');
+   assert.deepEqual({...view.posted.findLast(m=>m.type==='stream-state')},
+    {type:'stream-state',run_id:run.id,state:reason==='interrupted'?'polling':'interrupted'});
    await tick().callback();
    assert.equal(view.posted.findLast(m=>m.type==='runs').busy,true);
    h.configureRuns([{...run,state:'completed'}]);

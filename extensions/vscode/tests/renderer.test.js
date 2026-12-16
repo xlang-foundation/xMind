@@ -1998,6 +1998,25 @@ test('provider traffic belongs to one attempt and cannot renew visible model pro
  }finally{win.close();}
 });
 
+test('stream health keeps unrelated submissions pending while inspecting a different turn',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const runs=id=>r.send({type:'runs',selected:'saved',busy:true,runs:[{id:'saved',state:'completed'},{id,state:'running'}]});
+  const state=(run_id,state)=>r.send({type:'stream-state',run_id,state});
+  runs('active');
+  const settings=doc.getElementById('provider-settings'),save=doc.getElementById('settings-save');
+  const button=doc.getElementById('show-active-turn');
+  settings.open=true;save.disabled=true;
+  state('active','polling');runs('active');
+  assert.match(button.textContent,/Checking saved progress/);
+  assert.ok(save.disabled);assert.equal(doc.getElementById('turn-progress').hidden,true);
+  state('active','live');assert.equal(button.textContent,'Show active turn →');
+  state('active','interrupted');runs('other');state('active','polling');
+  assert.equal(button.textContent,'Show active turn →');assert.ok(save.disabled);
+  button.click();assert.equal(r.posted.at(-1).id,'other');
+ }finally{r.dom.window.close();}
+});
+
 test('stream health hides the progress dot until the selected run resumes',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
