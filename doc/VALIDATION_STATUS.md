@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Installed VS Code 0.1.104 and Edge handoff — 2026-12-16
+
+[Live Mac session reconciliation](evidence/20261216-editor-session-usage.md) matched 66 turns and 100 model requests against the journal. Four requests lacked usage. Three CLI reconnects matched complete replay. A wrong callback claim was corrected after a fresh read.
+
 ## Turn metrics without model requests — 2026-12-16
 
 [Edge and renderer checks](evidence/20261216-local-turn-usage.md) verified elapsed time for a local desktop check and per-request usage on its CantorServe follow-up. All 999 browser and extension tests passed.
