@@ -451,6 +451,60 @@ int listener(int port){
     return fd;
 }
 }
+// Optional installed-client replay. Produce an isolated journal through the
+// native store, never a user database. Only the new temporary file is edited.
+// Tool activity envelopes are fixture inputs, not live model output.
+static void edit_skip_journal(const std::string& root,const std::vector<std::string>& imports){
+    auto db=root+"/edit-skip-XXXXXX.sqlite";
+    const int journal=::mkstemps(db.data(),7);
+    require(journal>=0,"create private replay database");
+    ::close(journal);
+    PersistenceService store(db,imports);
+    PosixWorkspaceFiles files(root);
+    const std::string session(32,'a'),run(32,'b'),original(32,'c'),repeat(32,'d');
+    store.create_session(session,"Edit replay fixture").get();
+    store.start_prompt_run(run,session,R"({"content":"Fixture: replay a duplicate edit after an approved insertion."})").get();
+    store.transition(run,RunState::queued,RunState::running).get();
+    auto source=root+"/edit-skip-XXXXXX.txt";
+    const int fd=::mkstemps(source.data(),4);
+    require(fd>=0,"create replay input");
+    const auto count=::write(fd,"start\n",6);
+    ::close(fd);
+    require(count==6,"initialize replay input");
+    const auto path=std::filesystem::path(source).filename().string();
+    const auto event=[&](const std::string& id,Json receipt=Json{}){
+        Json payload={{"activity_id",id},{"operation_id",id},{"name","edit_file"},{"arguments",{{"path",path}}}};
+        if(!receipt.is_null())payload["data"]=receipt;
+        store.append_event(run,receipt.is_null()?"tool.started":"tool.completed",payload.dump()).get();
+    };
+    PosixEditVersions versions;
+    versions.read(files.snapshot_file(path));versions.advance();
+    const std::string before="start",after="start\nextra";
+    const auto plan=[&]{return files.plan_replacement(path,before,after,1,{},&versions);};
+    event(original);
+    const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
+        (std::chrono::system_clock::now()+15s).time_since_epoch()).count();
+    const auto first=plan();
+    auto job=std::async(std::launch::async,[&]{return files.execute_edit(store,original,run,first,expiry);});
+    while(job.wait_for(10ms)!=std::future_status::ready){
+        try{
+            const auto pending=store.operation(original).get();
+            require(pending.state==OperationState::awaiting_approval,"replay edit was not reviewed");
+            store.decide_operation(original,OperationDecision::allow,"local-owner").get();
+            break;
+        }catch(const NotFound&){}
+    }
+    const auto saved=job.get();
+    versions.edited(saved,before,after,original);
+    event(original,{{"elapsed_ms",1}});
+    versions.read(files.snapshot_file(path));versions.advance();
+    event(repeat);
+    const auto prior=versions.prior_edit(plan().before,before,after);
+    require(prior==original && files.snapshot_file(path).content=="start\nextra\n","replay wrote twice");
+    event(repeat,{{"skipped","duplicate_edit"},{"previous_operation_id",prior},{"elapsed_ms",0}});
+    store.complete_run(run,R"({"content":"Fixture complete. One approved insertion."})").get();
+    std::cout<<Json{{"db",db},{"file",source},{"session",session},{"run",run}}.dump()<<std::endl;
+}
 int main(int argc,char** argv){
     if(argc==2&&std::string_view(argv[1])==foreground_guard_arg)return foreground_guard_main();
     if(argc==2 && std::string(argv[1])=="owner-loss-tree"){
@@ -497,6 +551,10 @@ int main(int argc,char** argv){
     if(argc!=4&&argc!=5)return 2;
     try{
         const auto root=std::filesystem::canonical(argv[1]).string();
+        if(argc==5&&std::string_view(argv[4])=="--edit-skip-journal"){
+            edit_skip_journal(root,{argv[2],argv[3]});
+            return 0;
+        }
         for(const auto* prompt:{"/server","/server start 5173 / node private.js","  /server\tstop 5173","/SERVER\nprivate"}){
             require(local_server_prompt(prompt),"local command leaked to provider");
             ModelMessage message{MessageRole::user,prompt};

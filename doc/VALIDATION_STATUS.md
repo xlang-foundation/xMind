@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Installed editor and native skip replay — 2026-12-15
+
+[Installed extension 0.1.99, external Edge and the CLI](evidence/20261215-installed-edit-replay.md) agreed on one approved change in an isolated journal. Both graphical clients identified the skipped edit. The new native replay test covers event delivery and cursor resume. After reconnecting to the live CantorServe session, both clients agreed on all five turns and the partial usage totals.
+
 ## Skipped edits in the CLI and editor — 2026-12-15
 
 [Mac replay checks](evidence/20261215-edit-skip-cli.md) covered skipped edit diagnostics, resume, the human console and the VS Code renderer. Both CLI versions replayed all 388 events of the completed Edge turn against both backend versions. A controlled event stream exercised the skip itself.

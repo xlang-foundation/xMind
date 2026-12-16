@@ -489,6 +489,13 @@ if(BUILD_TESTING)
     add_test(NAME native_posix_commands_contract COMMAND xmind_posix_commands_contract
       "${CMAKE_CURRENT_BINARY_DIR}" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_posix_commands_contract PROPERTIES TIMEOUT 60)
+    if(AGENTFLOW_NODE_EXECUTABLE)
+      add_test(NAME native_edit_skip_replay COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/edit_skip_replay.mjs" "$<TARGET_FILE:xmind>"
+        "$<TARGET_FILE:xmind_posix_commands_contract>" "${CMAKE_CURRENT_BINARY_DIR}"
+        "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+      set_tests_properties(native_edit_skip_replay PROPERTIES TIMEOUT 60)
+    endif()
     add_test(NAME native_posix_owner_loss_contract COMMAND xmind_posix_commands_contract
       "${CMAKE_CURRENT_BINARY_DIR}" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" --owner-loss)
     set_tests_properties(native_posix_owner_loss_contract PROPERTIES TIMEOUT 30)
