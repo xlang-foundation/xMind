@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Queued approval state and Vue cleanup — 2026-12-16
+
+[Edge transition and Vue checks](evidence/20261216-queued-approval.md) cover the stale approval fix in the browser and extension clients. All 991 client tests passed twice. After guided edits in Edge, two independent GC-enabled Vue reactivity runs passed 462/462 on macOS. Empty model replies still affect edit reliability.
+
 ## Single-edit guidance and recovery — 2026-12-16
 
 [Edge trials and exact-match diagnostics](evidence/20261216-edit-guidance.md) cover two reviewed writes that stopped immediately after approval. The POSIX client now describes the allowed actions for the current request. The CantorServe adapter uses a consistent constrained edit format and reports uniform indentation conflicts without changing the proposed code. All 11 selected native tests passed. Vue hard removal preserved a replacement entry, but the GC-enabled suite still fails one of 462 tests. Empty model replies persist even with fresh history.

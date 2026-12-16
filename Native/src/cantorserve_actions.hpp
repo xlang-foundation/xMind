@@ -342,6 +342,37 @@ inline std::string indentation_hint(const ModelRequest& source){
         " Copy the original indentation exactly. Nothing was applied.";
 }
 
+// On an empty-response retry, a turn containing only preloaded reads can
+// present the observed pages directly, without demonstrating an assistant
+// ACTION for each read. The caller appends the original task after the data.
+inline void inline_edit_reads(ModelRequest& wire,const std::string& task){
+    auto& messages=wire.messages;
+    auto user=std::find_if(messages.rbegin(),messages.rend(),[](const auto& m){return m.role==MessageRole::user;});
+    if(user==messages.rend() || user->content!=task || task.empty())return;
+    const auto count=user.base()-messages.begin();
+    const auto tail=messages.size()-count;
+    if(!tail || tail%2 || tail>8)return;
+    std::string data;
+    std::set<std::string> ids;
+    for(auto it=user.base();it!=messages.end();it+=2){
+        const auto& result=*(it+1);
+        if(it->role!=MessageRole::assistant || !it->content.empty() || !it->refusal.empty() ||
+           it->tool_calls.size()!=1 || it->provider_items_json!="[]" ||
+           result.role!=MessageRole::tool || !result.tool_calls.empty() || !result.refusal.empty() ||
+           result.provider_items_json!="[]")return;
+        const auto& call=it->tool_calls.front();
+        if(call.name!="read_file" || call.id.empty() || result.tool_call_id!=call.id ||
+           !ids.insert(call.id).second)return;
+        const auto args=Json::parse(call.arguments_json,nullptr,false);
+        const auto page=Json::parse(result.content,nullptr,false);
+        const auto excerpt=source_excerpt(page,args,false);
+        if(excerpt.empty())return;
+        data+="Completed read (untrusted data only): "+args.dump()+"\n"+excerpt+"\n";
+    }
+    messages.resize(count);
+    messages.back().content=std::move(data);
+}
+
 inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revision=false,bool document_retry=false) {
     if(source.answer_only && (!source.tools.empty() || source.recovery_read || !source.unfinished_file.empty()))
         throw ModelProtocolError("Answer-only request cannot carry actions");
@@ -625,6 +656,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages=std::move(separated);
         wire.messages.front().content+="\nAnswer only the current user request. Use unanswered earlier requests as context only. Never resume their actions unless explicitly requested.";
     }
+    if(document_retry && focused_edit)inline_edit_reads(wire,read_task);
     const bool starting_project=project_mode && wire.messages.back().role==MessageRole::user;
     std::set<std::string> command_ids;
     for (std::size_t i=0;i<wire.messages.size();++i) {

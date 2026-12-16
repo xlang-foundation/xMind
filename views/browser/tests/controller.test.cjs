@@ -277,6 +277,14 @@ for(const state of ['ready','succeeded','denied'])test(`browser stale session ap
   await view.refreshSessionPermissions();assert.equal(view.operations.get(proposal.id).state,state);
   assert.equal(posted.at(-1).operations.find(item=>item.id===proposal.id).state,state);
   assert.equal(changed.length,state==='succeeded'?1:0);
+  view.runId='next';view.publishOperations([]);
+  assert.equal(view.operations.has(proposal.id),false);
+  const other={...proposal,id:'still-pending',run_id:'sibling'};
+  client.sessionPermissions=async session=>({session_id:session,requests:[proposal,other]});
+  await view.refreshSessionPermissions();
+  assert.deepEqual([...view.operations.keys()],[other.id]);
+  view.publishOperations([proposal]);
+  assert.deepEqual([...view.operations.keys()],[other.id]);
  }finally{view.dispose();}
 });
 test('browser accepts only a path-bound read-only inspection for an uncertain patch addition',async()=>{

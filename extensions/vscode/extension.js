@@ -2,7 +2,7 @@
 const vscode = require('vscode');
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection } = require('./client');
+const { BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = require('./client');
 const { html } = require('./webview');
 const { editReview } = require('./edit-review');
 const {patchReview,canRestoreFileOperation}=require('./patch-review');
@@ -64,6 +64,7 @@ async function activate(context) {
   let contextReadyView,pendingEditorContexts=[];
   let messages = Promise.resolve();
   let reviewed = new Map();
+  const approvalHistory=new ApprovalHistory();
   let sessionPermissionRequests = new Map();
   let sessionPermissionsLoaded = false;
   let modelCatalogue = {models:[],default_model:''};
@@ -168,6 +169,7 @@ async function activate(context) {
   const observedOperation=id=>id===runId || graphChildren.has(id);
   function publishOperations(items){
     const base=items?new Map(items.map(operation=>[operation.id,operation])):reviewed;
+    approvalHistory.reconcile(sessionId,base,sessionPermissionRequests);
     reviewed=new Map([...base].filter(([id,operation])=>!sessionPermissionsLoaded||operation.state!=='awaiting_approval'||sessionPermissionRequests.has(id)||observedOperation(operation.run_id)));
     // Permission lists refresh independently of run snapshots. Once a decision
     // is observed, an older pending-list response cannot restore its controls.

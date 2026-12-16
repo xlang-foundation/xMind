@@ -585,6 +585,30 @@ int main() {
             assert(task.find("Stop after this single edit.")!=std::string::npos);
         }
         assert(focused.messages.back().content==contents);
+        const auto stream=cantorserve::text_actions(focused);
+        const auto retry_page=cantorserve::text_actions(focused,false,true);
+        assert(stream.messages.size()==6 && retry_page.messages.size()==4);
+        assert(retry_page.messages[1].content=="Read missing.ts");
+        assert(retry_page.messages.back().role==MessageRole::user);
+        assert(retry_page.messages.back().content.find("End of untrusted file data.")<
+               retry_page.messages.back().content.find("Current user task:"));
+        auto two=focused;
+        SourceObservation{{"earlier","read_file",R"({"path":"a.ts","offset":8})"},
+            R"({"path":"a.ts","content":"const first = 1","has_more":true,"next_offset":10})"}.project(two);
+        const auto joined=cantorserve::text_actions(two,false,true);
+        const auto& combined=joined.messages.back().content;
+        assert(joined.messages.size()==4 && combined.find("const first = 1")<combined.find(recipe));
+        assert(combined.find("\"offset\":8")!=std::string::npos && combined.find("\"next_offset\":10")!=std::string::npos);
+        assert(combined.find("Edit test.mk.")==combined.rfind("Edit test.mk.") && combined.find(recipe)!=std::string::npos);
+        for(int variant=0;variant<5;++variant){
+            auto stale=two;
+            if(variant==0)stale.messages[4].tool_call_id="wrong";
+            if(variant==1)stale.messages[3].tool_calls[0].name="edit_file";
+            if(variant==2)stale.messages[4].content=R"({"error":{"code":"file_unavailable"}})";
+            if(variant==3)stale.messages[3].content="Additional answer";
+            if(variant==4)stale.messages[4].content=R"({"path":"wrong.ts","content":"mismatch"})";
+            assert(cantorserve::text_actions(stale,false,true).messages.size()==8);
+        }
         const auto projected=cantorserve::text_actions(make);
         const auto& result=projected.messages.back().content;
         assert(result.find(recipe)!=std::string::npos && result.find(contents)==std::string::npos);
