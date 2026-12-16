@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Scoped commands and a Vue regression — 2026-12-16
+
+[Live Mac Edge runs and CLI replay](evidence/20261216-computed-reattach.md) preserved a no-command turn, an approved creation and a failed test through queue handoff. A guided rewrite and follow-up produced a regression test that detects the earlier double count. All 463 GC-enabled tests passed. The CLI matched 154 events and the final test totals. The independent lint, format and type checks passed. Initial attempts needed correction.
+
 ## Vue lint repair and formatting — 2026-12-16
 
 [Live Mac Edge repair](evidence/20261216-diagnostic-repair.md) fixed an ES2016 lint violation. The next repair read the diagnostic before inference. Two incorrect proposals were denied before a guided formatter retry succeeded. After reload, three model receipts matched both the answer and the 12,690-token total. Prettier, ESLint, TypeScript and 462 GC-enabled reactivity tests passed independently. The POSIX changes passed the selected 11 native checks.
