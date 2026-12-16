@@ -94,6 +94,8 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
             if(phrase.starts_with("please "))phrase.remove_prefix(7);
             if(phrase.starts_with("add "))phrase.remove_prefix(4);
             else if(phrase.starts_with("insert "))phrase.remove_prefix(7);
+            else if(phrase.starts_with("strengthen "))phrase.remove_prefix(11);
+            else if(phrase.starts_with("improve "))phrase.remove_prefix(8);
             else return {};
             unsigned words=0;
             for(;;){

@@ -32,6 +32,13 @@ int main() {
     assert(requested_source("Add the missing regression test in intervals.mk for a standalone plus sign.")=="intervals.mk");
     assert(requested_source("Please add a guard to src/Parser.ts. Run tests.")=="src/Parser.ts");
     assert(requested_source("Insert a check into `src/My file.cc` and verify.")=="src/My file.cc");
+    assert(requested_source("Strengthen the first example in intervals.mk so make check fails if the demo prints anything other than the expected union length. Change only that recipe, then rerun make -f intervals.mk check and report what you verified.")=="intervals.mk");
+    assert(requested_source("Please improve error handling in `src/My Parser.cpp`.")=="src/My Parser.cpp");
+    for(auto text:{"Strengthen tests in ../secret.ts","Improve checks in a.ts without reading it",
+                   "Improve tests in .hidden/a.js","Strengthen checks in a.js. No tools.",
+                   "Improve this:\nexample in a.ts","Do not strengthen tests in a.js",
+                   "Improve coverage in the suite in b.js","Improve nothing except in a.js"})
+        assert(!requested_source(text));
     for(auto text:{"Add a case in ../secret.ts","Add a case in https://host/a.js",
                    "Add a case in a.ts. Don't use tools.","Add a case without reading in a.js",
                    "Add a test to the suite in a.ts","Add this:\nexample in a.ts",

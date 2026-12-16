@@ -179,6 +179,8 @@ Start with a generic path for unfamiliar projects. Inspect documentation and exi
 
 ## Reliability contract
 
+Repeat the [Edge prompt recovery exercise](evidence/20261215-edge-prompt-recovery.md) after changes to Send, queue handling or source selection. Verify that a denied edit leaves the file intact, a corrected turn can build and test it, and expanded request totals match the journal.
+
 - Acknowledge local Send within one second at p95 over 30 submissions. Show a pending state immediately. If acknowledgement is lost, reconcile by submission ID before resending.
 - While active, show the real stage, elapsed time and time since last activity. Refresh the visible timer at least every two seconds. Distinguish waiting for the first token, receiving output, preparing a tool, executing and waiting for the user. Surface safe progress even when a tool protocol keeps the draft hidden. Never present internal reasoning or partial tool arguments as an answer. Show the active model call’s elapsed time separately from turn time. Bind displayed limits to the current attempt. A quiet UI cannot establish a transport timeout. See the [Mac clock replay](evidence/20261215-model-clock.md).
 - Stop must acknowledge locally within one second. For a cancellable local operation, reach a settled state within five seconds. For an external effect with unknown outcome, label it uncertain and reconcile before allowing a retry. Preserve the original record.
