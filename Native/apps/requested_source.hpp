@@ -29,6 +29,15 @@ inline std::optional<RequestedSearch> requested_search(std::string_view prompt) 
     return RequestedSearch{std::string(path),std::string(query)};
 }
 
+inline bool source_read_vetoed(std::string_view lower){
+    for(auto term:{"do not read","don't read","without reading","no tools","without tools",
+                   "do not use tools","don't use tools","from memory","without opening",
+                   "do not open","don't open","do not inspect","don't inspect","without inspecting",
+                   "do not access","don't access","never read","never open","never inspect"})
+        if(lower.find(term)!=lower.npos)return true;
+    return false;
+}
+
 // Recognize only an initial, explicit source read or edit. Never scan conversation
 // history, tool output, arbitrary mentions, URLs or filesystem candidates.
 inline std::optional<std::string> requested_source(std::string_view prompt) {
@@ -49,9 +58,7 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
         }
         std::string lower(prompt);
         for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
-        for(auto term:{"do not read","don't read","without reading","no tools","without tools","do not use tools",
-                       "don't use tools","from memory","without opening","do not open","don't open"})
-            if(lower.find(term)!=lower.npos)return {};
+        if(source_read_vetoed(lower))return {};
         if(edit){
             // A function target can precede the path. Require an explicit
             // function spelling or a declaration kind, never arbitrary prose.

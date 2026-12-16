@@ -229,7 +229,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // instructions can yield the same empty document. Give a direct command
     // request one output format, keeping the original policy and history.
     const bool command_retry=command_prompt && document_retry;
-    if(project_mode || command_prompt) example.clear();
+    const bool can_edit=std::ranges::any_of(source.tools,[](const auto& t){return t.name=="edit_file";});
+    const bool can_read=std::ranges::any_of(source.tools,[](const auto& t){return t.name=="read_file";});
+    // On an empty first response, remove sample paths and competing formats.
+    // Preserve the tool schemas, user task and all prior receipts.
+    const bool workspace_retry=document_retry && can_read && !source.recovery_read &&
+        !project_mode && !command_prompt && !browser_example && source.unfinished_file.empty() &&
+        wire.messages.back().role==MessageRole::user;
+    if(project_mode || command_prompt || workspace_retry) example.clear();
     if(browser_example)
         example=R"(ACTION {"tool":"browser_check","arguments":{"port":8080,"placeholder":"Search","type":"books","expect":"books"}})";
     if(source.recovery_read && example.empty())throw ModelProtocolError("Recovery read unavailable");
@@ -258,8 +265,6 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     std::string browser_task,read_task,work_task;
     bool after_write=false;
     std::string literal_page;
-    const bool can_edit=std::ranges::any_of(source.tools,[](const auto& t){return t.name=="edit_file";});
-    const bool can_read=std::ranges::any_of(source.tools,[](const auto& t){return t.name=="read_file";});
     if(!project_mode && !source.recovery_read && latest!=wire.messages.rend() &&
        wire.messages.back().role==MessageRole::tool && latest->content.size()<=4096){
         const auto& id=wire.messages.back().tool_call_id;
@@ -390,6 +395,12 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "and each argument as a separate string. No markdown, function call, shell or extra text. "
             "Example syntax for a different task: RUN [\"./example\",\"two words\"]\n"
             "Wait for the command result before reporting success.";
+    }else if(workspace_retry){
+        wire.messages.back().content+=
+            "\nThe previous reply was empty. No action ran from that reply. Respect the task's limits. "
+            "If file contents are needed and reading is permitted, request read_file for the actual path. "
+            "For any action return one complete ACTION JSON line using the available tools. "
+            "Otherwise answer directly. Never repeat a completed action.";
     }else if(can_edit&&!source.recovery_read&&!project_mode&&!browser_example&&
        (!read_task.empty()||(!source.messages.empty()&&source.messages.back().role==MessageRole::user))&&source.unfinished_file.empty()){
         wire.messages.back().content+=

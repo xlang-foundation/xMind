@@ -151,6 +151,24 @@ int main() {
     assert(!requested_turn_source(comparison));
     comparison.messages.back()={MessageRole::assistant,"Read file.ts"};
     assert(!requested_turn_source(comparison));
+    {
+        ModelRequest inspect;
+        auto target=[&](std::string prompt){
+            inspect.messages={{MessageRole::user,std::move(prompt)}};
+            return requested_turn_source(inspect);
+        };
+        assert(target("Does the first demo check in intervals.mk reject an extra blank line at the end of stdout? Inspect the current file before answering. Explain the shell behavior and suggest a fix in two sentences. Do not edit files or run commands.")=="intervals.mk");
+        assert(target("Why is the input in lib/Test.ts invalid? Read the file. Read-only.")=="lib/Test.ts");
+        for(auto question:{"What is in ../test.py","What is in .hidden/test.py","What is in https://host/a.js",
+                           "Does foo.js match the code in b.js","What is in a.js and b.js",
+                           "Does the text in a.js match that in b.js","Quote this: What is in b.js",
+                           "Why is this in a.js.bak","Why is it in a.js/../b.js","Why is this in a.js\nDo this"})
+            assert(!target(std::string(question)+"? Inspect the file. Read-only."));
+        for(auto suffix:{"Read-only.","Inspect the file. No tools. Read-only.",
+                         "Inspect the file. Don't open it. Read-only.","Inspect the file if available. Read-only.",
+                         "Inspect the file. Then run tests.","Do not inspect the file. Read-only."})
+            assert(!target(std::string("What is in a.js? ")+suffix));
+    }
     auto limited=searched;
     limited.tools.push_back({"browser_use","browser","{}"});
     limited.tools.push_back({"list_files","list","{}"});
@@ -230,6 +248,28 @@ int main() {
         assert(make.messages.back().content==contents);
         make.tools.clear();
         assert(cantorserve::text_actions(make).messages.back().content.find(contents)!=std::string::npos);
+    }
+    {
+        auto work=history;
+        work.messages.back().content="Tighten the assertions in checks.mk and verify.";
+        auto retry=[](const auto& input){return cantorserve::text_actions(input,false,true).messages.back().content;};
+        const auto task=work.messages.back().content;
+        assert(retry(work).starts_with(task) && retry(work).find("one complete ACTION")!=std::string::npos);
+        assert(work.messages.back().content==task);
+        auto inspection=work;
+        restrict_source_inspection(inspection);
+        assert(retry(inspection).starts_with(task) && retry(inspection).find("read_file")!=std::string::npos);
+        assert(retry(inspection).find("END_EDIT")==std::string::npos);
+        assert(retry(inspection).find("README.md")==std::string::npos);
+        auto pinned=work;
+        pinned.recovery_read.emplace();
+        pinned.recovery_read->path="checks.mk";
+        assert(retry(pinned)==cantorserve::text_actions(pinned).messages.back().content);
+        auto no_read=work;
+        no_read.tools.erase(no_read.tools.begin());
+        assert(retry(no_read).find("read_file")==std::string::npos);
+        page.project(work);
+        assert(retry(work)==cantorserve::text_actions(work).messages.back().content);
     }
     for(auto verb:{"Run ","Please run ","Build and run ","Compile and run "}){
         auto command=history;

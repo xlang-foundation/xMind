@@ -26,10 +26,23 @@ const server=createServer((request,response)=>{
         assert.equal(body.tools,undefined);
         assert.equal(body.messages[0].role,'system');
         const command=request.url==='/recover-command';
-        if(command){
+        const edit=request.url==='/recover-edit';
+        if(edit){
+          const task=body.messages.at(-1).content;
+          assert.match(task,/Tighten the assertions in checks\.mk and verify\./);
+          assert.equal(task.includes('END_EDIT'),body.stream);
+          assert.equal(task.includes('README.md'),body.stream);
+          assert.match(body.messages[0].content,/Available tools/);
+          if(!body.stream)assert.match(task,/read_file/);
+        }else if(command){
           assert.match(body.messages.at(-1).content,/^Run make check once\.[\s\S]*RUN \[/);
           assert.equal(body.messages[0].content.includes('Available tools'),body.stream);
-        }else assert.match(body.messages.at(-1).content,/ACTION .*read_file[\s\S]*Protocol fixture$/);
+        }else if(body.stream){
+          assert.match(body.messages.at(-1).content,/ACTION .*read_file[\s\S]*Protocol fixture$/);
+        }else{
+          assert.match(body.messages.at(-1).content,/^Protocol fixture[\s\S]*read_file/);
+          assert.doesNotMatch(JSON.stringify(body.messages),/README\.md|edit_file|run_command|END_EDIT/);
+        }
         const usage={prompt_tokens:12,completion_tokens:4,total_tokens:16,prompt_tokens_details:{cached_tokens:6}};
         if(body.stream){
           assert.equal(previous,undefined);
@@ -42,12 +55,11 @@ const server=createServer((request,response)=>{
             response.write('data: '+JSON.stringify(frame)+'\n\n');
           response.end('data: [DONE]\n\n');
         }else{
-          if(command){
-            assert.notDeepEqual(body.messages,previous.messages);
-            assert.deepEqual({...body,messages:previous.messages},previous);
-          }else assert.deepEqual(body,previous);
+          assert.notDeepEqual(body.messages,previous.messages);
+          if(!command)assert.deepEqual(body.messages.slice(0,-1),previous.messages.slice(0,-1));
+          assert.deepEqual({...body,messages:previous.messages},previous);
           previous=undefined;
-          const content=command?'RUN ["make","check"]':'ACTION '+JSON.stringify({tool:'read_file',arguments:{path:'README'}});
+          const content=command?'RUN ["make","check"]':'ACTION '+JSON.stringify({tool:'read_file',arguments:{path:edit?'checks.mk':'README'}});
           const message={role:'assistant',content,reasoning_content:'private-marker'};
           const finish_reason=request.url==='/recover-short'?'length':request.url==='/recover-filter'?'content_filter':'stop';
           const send=()=>{
@@ -104,6 +116,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
+  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/recover-edit','/recover-edit','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

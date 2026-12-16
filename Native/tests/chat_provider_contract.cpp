@@ -259,8 +259,12 @@ int main(int argc,char** argv) {
             cantorserve::retry_empty_stream(config,request,&secret,[](const ModelEvent&){},{});
             throw std::runtime_error("accepted unpinned retry endpoint");
         }catch(const std::invalid_argument&){}
-        for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed","/recover-command"}){
+        for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed","/recover-command","/recover-edit"}){
             auto input=request;
+            if(route=="/recover-edit"){
+                input.messages.back().content="Tighten the assertions in checks.mk and verify.";
+                input.tools.push_back({"edit_file","Edit existing file","{}"});
+            }
             if(route=="/recover-command"){
                 input.messages.back().content="Run make check once.";
                 input.tools.push_back({"run_command","Run a command","{}"});
@@ -303,6 +307,9 @@ int main(int argc,char** argv) {
                     require(reply.tool_calls.size()==1 && reply.tool_calls.front().name=="run_command" &&
                         nlohmann::json::parse(reply.tool_calls.front().arguments_json)==
                             nlohmann::json{{"executable","make"},{"arguments",{"check"}}},"wrong command recovery");
+                }else if(route=="/recover-edit"){
+                    require(reply.tool_calls.size()==1 && reply.tool_calls[0].name=="read_file" &&
+                        reply.tool_calls[0].arguments_json==R"({"path":"checks.mk"})","wrong edit recovery");
                 }else if(route=="/recover-ok" || route=="/recover-delayed"){
                     require(reply.tool_calls.size()==1&&reply.tool_calls[0].name=="read_file"&&
                         reply.tool_calls[0].arguments_json==R"({"path":"README"})","missing validated call");

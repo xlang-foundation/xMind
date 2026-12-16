@@ -64,9 +64,7 @@ inline std::vector<std::string> requested_read_list(std::string_view prompt){
     prompt.remove_prefix(5);
     std::string lower(prompt);
     for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
-    for(auto veto:{"do not read","don't read","without reading","no tools","without tools",
-                   "do not use tools","don't use tools","from memory","without opening","do not open"})
-        if(lower.find(veto)!=lower.npos)return {};
+    if(source_read_vetoed(lower))return {};
     std::vector<std::string> paths;
     for(unsigned i=0;i<4&&!prompt.empty();++i){
         auto path=requested_source("Read "+std::string(prompt.substr(0,4100)));
@@ -84,9 +82,41 @@ inline std::vector<std::string> requested_read_list(std::string_view prompt){
     return paths;
 }
 
-// A read-only follow-up may name the same source at the end of its
-// question. Require the current user to name it again and the preceding
-// user to have explicitly selected it. Never consult assistant or tool text.
+// A direct inspection request can follow a question. Accept a single
+// unquoted source path after "in". Leave ambiguous prose to the model.
+inline std::optional<std::string> inspection_target(std::string_view prompt,std::string_view lower){
+    using namespace std::literals;
+    const auto end=lower.find("? ");
+    if(end==lower.npos || end>512)return {};
+    const auto question=lower.substr(0,end);
+    if(!question.starts_with("does "sv) && !question.starts_with("is "sv) &&
+       !question.starts_with("what "sv) && !question.starts_with("why "sv) &&
+       !question.starts_with("how "sv) && !question.starts_with("can "sv))return {};
+    auto directive=lower.substr(end+2);
+    if(directive.starts_with("please "))directive.remove_prefix(7);
+    if(directive.starts_with("inspect "))directive.remove_prefix(8);
+    else if(directive.starts_with("read "))directive.remove_prefix(5);
+    else return {};
+    if(!directive.starts_with("the "))return {};
+    directive.remove_prefix(4);
+    if(directive.starts_with("current "))directive.remove_prefix(8);
+    if(!directive.starts_with("file. ") && !directive.starts_with("file before answering. "))return {};
+    const auto at=question.find(" in ");
+    if(at==question.npos || question.find(" in ",at+4)!=question.npos)return {};
+    const auto start=at+4;
+    const auto stop=std::min(end,prompt.find(' ',start));
+    const auto path=prompt.substr(start,stop-start);
+    constexpr auto words="abcdefghijklmnopqrstuvwxyz0123456789 _-"sv;
+    if(question.substr(0,at).find_first_not_of(words)!=question.npos ||
+       question.substr(stop).find_first_not_of(words)!=question.npos ||
+       path.find_first_of("\r\n\t")!=path.npos)return {};
+    const auto candidate=requested_source("Read "+std::string(path));
+    if(!candidate || *candidate!=path)return {};
+    return candidate;
+}
+
+// Implicit follow-ups require the same target as the preceding user turn.
+// Never consult assistant or tool text.
 inline std::optional<std::string> requested_turn_source(const ModelRequest& request){
     using namespace std::literals;
     const auto& messages=request.messages;
@@ -102,9 +132,8 @@ inline std::optional<std::string> requested_turn_source(const ModelRequest& requ
     if(!source_inspection_only(prompt))return {};
     std::string lower(prompt);
     for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
-    for(auto veto:{"do not read","don't read","without reading","no tools","without tools",
-                   "do not use tools","don't use tools","from memory","without opening","do not open"})
-        if(lower.find(veto)!=lower.npos)return {};
+    if(source_read_vetoed(lower))return {};
+    if(auto target=inspection_target(prompt,lower))return target;
     const auto prefix=lower.starts_with("now ")?4u:0u;
     auto question=std::string_view(lower).substr(prefix);
     if(!question.starts_with("compare ") && !question.starts_with("explain ") &&
