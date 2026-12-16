@@ -534,8 +534,8 @@ const observer=createServer((req,res)=>{
   page.events=page.events.filter(e=>e.seq>after);
  }
  if(mode==='limits'||mode==='limitsBasic'){
-  const limits={attempt_id:'a'.repeat(32),deadline_ms:10000,idle_ms:90000,remaining_ms:10000,run_ms:600000,raw:token};
-  page.events=[{}, {deadline_ms:10001},{remaining_ms:600001},{idle_ms:0},{run_ms:1.2},{attempt_id:token}]
+  const limits={attempt_id:'a'.repeat(32),deadline_ms:10000,first_output_ms:8000,idle_ms:90000,remaining_ms:10000,run_ms:600000,raw:token};
+  page.events=[{}, {deadline_ms:10001},{remaining_ms:600001},{idle_ms:0},{run_ms:1.2},{attempt_id:token},{first_output_ms:0},{first_output_ms:10001},{first_output_ms:token}]
    .map((override,i)=>row(i+1,'agent.model_call_limits',{...limits,...override}));
   page.events.push(row(19,'run.completed'));
  }
@@ -610,8 +610,8 @@ try{
  assert.deepEqual(traffic.records[8].payload,{attempt_id:'c'.repeat(32),at_ms:1700000020000,sse_comment:true});
  assert.deepEqual((await observe('trafficBasic',0,0)).records.slice(0,-1).map(e=>e.kind),Array(9).fill('progress'));
  const limits=await observe('limits',0,0,['--diagnostics']);
- assert.deepEqual(limits.records.map(e=>e.kind),['agent.model_call_limits',...Array(5).fill('progress'),'run.completed']);
- assert.deepEqual(limits.records[0].payload,{attempt_id:'a'.repeat(32),deadline_ms:10000,idle_ms:90000,remaining_ms:10000,run_ms:600000});
+ assert.deepEqual(limits.records.map(e=>e.kind),['agent.model_call_limits',...Array(8).fill('progress'),'run.completed']);
+ assert.deepEqual(limits.records[0].payload,{attempt_id:'a'.repeat(32),deadline_ms:10000,first_output_ms:8000,idle_ms:90000,remaining_ms:10000,run_ms:600000});
  assert.equal((await observe('limitsBasic',0,0)).records[0].kind,'progress');
  const times=await observe('attemptTimes',0,0,['--diagnostics']);
  assert.deepEqual(times.records.slice(0,7).map(e=>e.payload.at_ms),[1000,...Array(6).fill(undefined)]);
@@ -841,7 +841,7 @@ if(process.platform!=='win32'){
      tool(3,'tool.completed','read_file',77),tool(4,'tool.failed','run_command',token),
      tool(5,'tool.completed','run_command',4294967296),
      {seq:6,run_id,kind:'budget.model_call.started',data:{attempt_id:'a'.repeat(32),at_ms:1000}},
-     {seq:7,run_id,kind:'agent.model_call_limits',data:{attempt_id:'a'.repeat(32),deadline_ms:300000,idle_ms:60000,remaining_ms:400000,run_ms:600000}},
+     {seq:7,run_id,kind:'agent.model_call_limits',data:{attempt_id:'a'.repeat(32),deadline_ms:300000,first_output_ms:200000,idle_ms:60000,remaining_ms:400000,run_ms:600000}},
      {seq:8,run_id,kind:'agent.provider_traffic',data:{attempt_id:'b'.repeat(32),at_ms:2000}},
      {seq:9,run_id,kind:'agent.provider_traffic',data:{attempt_id:'a'.repeat(32),at_ms:11000,private:token,sse_comment:true}},
      {seq:10,run_id,kind:'agent.provider_traffic',data:{attempt_id:'a'.repeat(32),at_ms:10000}},
@@ -1023,7 +1023,7 @@ if(process.platform!=='win32'){
    const usage={prompt_tokens:12,completion_tokens:4,prompt_tokens_details:{cached_tokens:6}};
    add('budget.model_call.started',{...first,at_ms:1000});
    add('model.usage',{...usage,completion_tokens:1});
-   add('agent.model_call_limits',{...first,deadline_ms:300000,idle_ms:60000,remaining_ms:500000,run_ms:600000});
+   add('agent.model_call_limits',{...first,deadline_ms:300000,first_output_ms:200000,idle_ms:60000,remaining_ms:500000,run_ms:600000});
    add('agent.provider_traffic',{...first,at_ms:3000,raw:token,sse_comment:true});
    add('agent.provider_traffic',{...first,at_ms:2000});
    add('agent.provider_traffic',{...second,at_ms:4000});
@@ -1104,7 +1104,7 @@ if(process.platform!=='win32'){
    assert.match(err,/CantorServe · saved-model/);
    assert.match(err,/Access  full · Active  other/);
    assert.deepEqual(err.match(/Work plan .*$/gm),['Work plan · intent only · 2 of 2 · inspect · [test]']);
-   assert.match(err,/Call limit 300000 ms · Network idle limit 60000 ms/);
+   assert.match(err,/First output limit 200000 ms · Call limit 300000 ms · Network idle limit 60000 ms/);
    assert.deepEqual(err.match(/Provider (?:data|stream comment) received .*$/gm),['Provider stream comment received · 10s into request']);
    assert.match(err,/Incomplete reply skipped/);
    assert.match(err,/Command · exit 1 · tool time 11 ms/);
@@ -1387,7 +1387,7 @@ if(process.platform!=='win32'){
        for(const result of [observed[1],observed[2],saved]){
         assert.equal(result.requests[0].last_provider_data_ms,3000);
         assert.equal(result.requests[0].last_provider_comment_ms,3000);
-        assert.deepEqual(result.requests[0].limits,{deadline_ms:300000,idle_ms:60000,remaining_ms:500000,run_ms:600000});
+        assert.deepEqual(result.requests[0].limits,{deadline_ms:300000,first_output_ms:200000,idle_ms:60000,remaining_ms:500000,run_ms:600000});
         assert.equal(result.requests[1]?.last_provider_data_ms,undefined);
         assert.equal(result.requests[1]?.limits,undefined);
        }

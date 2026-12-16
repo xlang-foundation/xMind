@@ -1,5 +1,9 @@
 # xMind validation status
 
+## First-output deadline visibility — 2026-12-16
+
+[Activity, Metrics and CLI replay](evidence/20261216-first-output-limits.md) agreed about the first-output cutoff. The live stream continued past five minutes and reached the eight-minute call limit without a complete action. The C++ benchmark remains open.
+
 ## CantorServe streaming and C++ benchmark — 2026-12-16
 
 [Edge timeouts and native timing tests](evidence/20261216-crc-timeouts.md) verified reconnect, preserved failures and a bounded wait for first output. The live CRC-32 task failed before any tool started. No build or test result was produced.

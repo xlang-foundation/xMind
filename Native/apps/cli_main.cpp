@@ -1107,6 +1107,8 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                                 std::cerr<<(safe.value("sse_comment",false)?"\nProvider stream comment received · ":"\nProvider data received · ")<<(stamp-attempt.start)/1000<<"s into request\n";
                             }
                         }else{
+                            if(safe.contains("first_output_ms"))
+                                std::cerr<<"First output limit "<<safe.at("first_output_ms")<<" ms · ";
                             std::cerr<<"Call limit "<<safe.at("deadline_ms")<<" ms · Network idle limit "<<safe.at("idle_ms")<<" ms\n";
                         }
                     }

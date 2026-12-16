@@ -1294,7 +1294,7 @@ as progress. The option does not change event sequences, exit codes or permissio
 
 | Event | Additional information when available |
 | --- | --- |
-| agent.model_call_limits | The attempt_id with deadline_ms, idle_ms, run_ms and remaining_ms at dispatch. |
+| agent.model_call_limits | The attempt_id with deadline_ms, idle_ms, run_ms, remaining_ms and optional first_output_ms at dispatch. |
 | agent.work_plan | A complete run checklist with revision, steps and one-based current position. Intent only. |
 | agent.provider_traffic | A sampled body read with attempt_id and original at_ms. A keepalive can produce this event before any answer token. |
 | agent.command_evidence_required | xMind rejected a claim about skipping a command and requested a correction. Empty payload. |
@@ -1353,10 +1353,14 @@ Match each notice to its earlier `budget.model_call.started` by run and
 attempt ID. Keep the original sequence when resuming. Older records and
 other executors may lack a notice. Leave these limits unknown.
 
-All four values are milliseconds. `deadline_ms` is the effective call budget
+All timing values are milliseconds. `deadline_ms` is the effective call budget
 after clipping to `remaining_ms` of the whole `run_ms` budget. The transport
 uses `idle_ms` to detect inactivity. Network activity can reset that timer
-before an answer token arrives. A retry consumes the same run budget.
+before an answer token arrives. When present, `first_output_ms` is a separate
+cutoff measured from request start. Only model output clears it. Headers and
+keepalives do not count. After first output the original `deadline_ms` still
+applies from request start. Older records can lack the first-output cutoff.
+A retry consumes the same run budget.
 These values describe dispatch time. Do not use them to restart a request,
 infer that a process stopped or extend an approval. The default stream
 reports the notice as progress.

@@ -232,16 +232,18 @@ int main(int argc,char** argv) {
             };
             start(std::string(32,'1'));
             const auto limits=[&](std::string attempt,int deadline){
-                store.append_event("metrics-run","agent.model_call_limits",nlohmann::json{
-                    {"attempt_id",attempt},{"deadline_ms",deadline},{"idle_ms",120000},
-                    {"run_ms",600000},{"remaining_ms",400000},{"body","PRIVATE"}}.dump());
+                nlohmann::json data={{"attempt_id",attempt},{"deadline_ms",deadline},{"idle_ms",120000},
+                    {"run_ms",600000},{"remaining_ms",400000},{"body","PRIVATE"}};
+                if(attempt==std::string(32,'1'))data["first_output_ms"]=15000;
+                store.append_event("metrics-run","agent.model_call_limits",data.dump());
             };
             limits(std::string(32,'3'),20000);
             limits(std::string(32,'1'),500000);
             require(!calls()[0].contains("limits"),"Unmatched or impossible limits accepted");
             limits(std::string(32,'1'),300000);
             limits(std::string(32,'1'),20000);
-            require(calls()[0]["limits"]["deadline_ms"]==300000,"Lost live request limits");
+            require(calls()[0]["limits"]["deadline_ms"]==300000&&
+                calls()[0]["limits"]["first_output_ms"]==15000,"Lost live request limits");
             require(calls()[0].value("status","")=="running","Expected an active request");
             store.append_event("metrics-run","model.usage",R"({"prompt_tokens":11,"completion_tokens":2})");
             store.finish_model_call("metrics-run","metrics-run",std::string(32,'1'));
@@ -258,7 +260,9 @@ int main(int argc,char** argv) {
             require(calls()[1]["status"]=="completed","command warning counted as another retry");
             const auto recorded=calls();
             require(recorded[0]["limits"]["deadline_ms"]==300000 && recorded[1]["limits"]["deadline_ms"]==20000 &&
-                recorded[1]["limits"].size()==4,"Limits lost or misattributed after retry");
+                recorded[0]["limits"].size()==5 && recorded[0]["limits"]["first_output_ms"]==15000 &&
+                recorded[1]["limits"].size()==4 && !recorded[1]["limits"].contains("first_output_ms"),
+                "Limits lost or misattributed after retry");
             require(recorded.size()==2 && recorded[0]["status"]=="retried" && recorded[0]["requested_model"]=="scheduled-model" &&
                     !recorded[0].contains("model") && !recorded[0].contains("cache") && recorded[0]["input"]==11,
                     "A retried request must preserve partial usage and the requested model only");

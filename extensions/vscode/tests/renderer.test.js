@@ -2012,12 +2012,14 @@ test('live model clock uses only matching backend times, never infers a timeout 
   event(4,'agent.model_call_limits',{...limits,attempt_id:next});
   event(5,'agent.model_call_limits',{...limits,deadline_ms:32000});
   assert.equal(clock.textContent,'Model call 20s');
-  event(6,'agent.model_call_limits',limits);
-  assert.equal(clock.textContent,'Model call 20s · Call limit 30s · Network idle limit 10s');
+  event(6,'agent.model_call_limits',{...limits,first_output_ms:21000});
+  assert.equal(clock.textContent,'Model call 20s · First output limit 21s · Call limit 30s · Network idle limit 10s');
+  now+=1000;tick();assert.match(clock.textContent,/Waiting for backend status/);
   event(7,'model.reasoning',{text:'SECRET'});
+  assert.equal(clock.textContent,'Model call 21s · Call limit 30s · Network idle limit 10s');
   event(8,'budget.model_call.finished',{attempt_id:next});
   event(9,'budget.model_call.finished',{attempt_id:first},'other');
-  now+=11000;run('a');tick();
+  now+=10000;run('a');tick();
   assert.match(clock.textContent,/Model call 31s .*Waiting for backend status/);
   assert.equal(doc.getElementById('turn-progress-text').textContent,'Thinking…');
   assert.doesNotMatch(clock.textContent,/SECRET|failed|timed out/i);
@@ -2962,7 +2964,7 @@ test('request limits stay on the correct attempt through retries in both metrics
   const limits={idle_ms:90000,deadline_ms:300000,run_ms:600000,remaining_ms:510000};
   r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
     turnMetrics:[{first:7,last:7,state:'failed',requests:[
-      {status:'retried',kind:'retry',limits},
+      {status:'retried',kind:'retry',limits:{...limits,first_output_ms:180000}},
       {status:'completed',limits:{...limits,remaining_ms:1}},
       {status:'completed',limits:{...limits,idle_ms:'PRIVATE'}},
       {status:'completed'},
@@ -2970,7 +2972,7 @@ test('request limits stay on the correct attempt through retries in both metrics
        limits:{...limits,remaining_ms:10000,deadline_ms:10000}}]}]});
   for(const root of [doc.getElementById('history'),doc.getElementById('inspector-metrics')]){
    const rows=root.querySelectorAll('.request-meta');
-   assert.ok(rows[0].textContent.includes('Idle limit 1m 30.0s · Call limit 5m 0.0s · Run limit 10m 0.0s · Remaining at dispatch 8m 30.0s'));
+   assert.ok(rows[0].textContent.includes('First output limit 3m 0.0s · Idle limit 1m 30.0s · Call limit 5m 0.0s · Run limit 10m 0.0s · Remaining at dispatch 8m 30.0s'));
    for(const i of [1,2,3])assert.doesNotMatch(rows[i].textContent,/limit|PRIVATE|dispatch/);
    assert.equal(rows[4].textContent.split('Call limit').length,2);
    assert.ok(rows[4].textContent.includes('Call limit 10.00s · Run limit 10m 0.0s · Remaining at dispatch 10.00s'));

@@ -642,12 +642,14 @@ class PosixAgent final : public RunExecutor {
                     provider.idle_timeout=provider_idle_budget(provider.idle_timeout,provider.deadline,repair.use_document());
                     // Queue before dispatch. Await persistence with the first event so
                     // a database round trip cannot extend the remaining run budget.
-                    auto limits=store_.append_event(id,"agent.model_call_limits",Json{
+                    Json call_limits={
                         {"attempt_id",attempt},{"deadline_ms",provider.deadline.count()},
                         {"response_format",repair.use_document()?"json":"stream"},
                         {"idle_ms",provider.idle_timeout.count()},
                         {"run_ms",std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()},
-                        {"remaining_ms",std::chrono::duration_cast<std::chrono::milliseconds>(deadline-started).count()}}.dump());
+                        {"remaining_ms",std::chrono::duration_cast<std::chrono::milliseconds>(deadline-started).count()}};
+                    if(provider.first_output_expired)call_limits["first_output_ms"]=initial_limit.count();
+                    auto limits=store_.append_event(id,"agent.model_call_limits",call_limits.dump());
                     const auto complete=repair.following_tool()?cantorserve::follow_recovered_tool:
                         repair.use_document()?cantorserve::retry_empty_stream:complete_model;
                     empty_content_state.clear();

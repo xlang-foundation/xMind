@@ -169,8 +169,12 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
           if (current?.attempt_id && current.attempt_id === payload.attempt_id && !current.limits &&
               payload.deadline_ms <= payload.remaining_ms && payload.remaining_ms <= payload.run_ms) {
             const {deadline_ms, idle_ms, remaining_ms, run_ms} = payload;
-            if ([deadline_ms, idle_ms, remaining_ms, run_ms].every(ms => Number.isSafeInteger(ms) && ms > 0 && ms <= 600000))
+            const {first_output_ms} = payload;
+            if ([deadline_ms, idle_ms, remaining_ms, run_ms].every(ms => Number.isSafeInteger(ms) && ms > 0 && ms <= 600000) &&
+                (first_output_ms === undefined || (Number.isSafeInteger(first_output_ms) && first_output_ms > 0 && first_output_ms <= deadline_ms))) {
               current.limits = {deadline_ms, idle_ms, remaining_ms, run_ms};
+              if (first_output_ms !== undefined) current.limits.first_output_ms = first_output_ms;
+            }
           }
         } else if (kind === 'budget.model_call.finished' || kind === 'budget.model_call.interrupted') {
           if (current && payload.attempt_id && current.attempt_id && current.attempt_id !== payload.attempt_id)

@@ -166,6 +166,12 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
             if(!count(key,600000)||data.at(key)==0)return {{"kind","progress"},{"payload",Json::object()}};
             payload[key]=data.at(key);
         }
+        if(data.contains("first_output_ms")){
+            if(!count("first_output_ms",600000)||data.at("first_output_ms")==0||
+               data.at("first_output_ms")>payload.at("deadline_ms"))
+                return {{"kind","progress"},{"payload",Json::object()}};
+            payload["first_output_ms"]=data.at("first_output_ms");
+        }
         if(payload.at("deadline_ms")>payload.at("remaining_ms")||payload.at("remaining_ms")>payload.at("run_ms"))
             return {{"kind","progress"},{"payload",Json::object()}};
     }

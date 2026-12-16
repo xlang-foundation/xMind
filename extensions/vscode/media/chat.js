@@ -52,10 +52,13 @@ function providerSampleLabel(now){
   const label=currentCall.comment?'Stream comment received ':'Provider data received ';
   return label+Math.floor(age/1000)+'s ago';
 }
+function activeCallLimit(call){
+  return !call.output&&call.limits.first_output_ms||call.limits.deadline_ms;
+}
 function recentProviderSample(now){
   return currentCall?.trafficAt>turnUpdate&&!cancellingRun&&turnConnection.hidden&&
     (!currentCall.limits||(now-currentCall.trafficAt<currentCall.limits.idle_ms&&
-      now-currentCall.start<currentCall.limits.deadline_ms));
+      now-currentCall.start<activeCallLimit(currentCall)));
 }
 function tickCallClock(now){
   if(!currentCall)return;
@@ -66,9 +69,10 @@ function tickCallClock(now){
   const traffic=recentProviderSample(now);
   callClock.toggleAttribute('data-provider-traffic',traffic);
   if(limits){
+    if(!currentCall.output&&limits.first_output_ms)fields.push('First output limit '+limits.first_output_ms/1000+'s');
     fields.push('Call limit '+limits.deadline_ms/1000+'s','Network idle limit '+limits.idle_ms/1000+'s');
     // Crossing a wall-clock estimate never settles or retries a request.
-    if(elapsed>=limits.deadline_ms)fields.push('Waiting for backend status');
+    if(elapsed>=activeCallLimit(currentCall))fields.push('Waiting for backend status');
     else if(traffic)fields.push(providerSampleLabel(now));
     else if(providerSampleLabel(now)&&turnConnection.hidden)
       fields.push(providerSampleLabel(now),'Waiting for backend status');
@@ -204,7 +208,7 @@ function observeTurn(event,lastObservedMs){
       turnRequests++;tickTurn();turnStage=documentCall?'Waiting for complete reply…':'Waiting for model…';break;
     case 'agent.model_call_limits':
       if(currentCall&&!currentCall.limits&&event.run_id===turnOwner&&data.attempt_id===currentCall.id&&validRequestLimits(data)){
-        currentCall.limits={deadline_ms:data.deadline_ms,idle_ms:data.idle_ms};
+        currentCall.limits={deadline_ms:data.deadline_ms,idle_ms:data.idle_ms,first_output_ms:data.first_output_ms};
         tickCallClock(now);
         if(data.response_format==='json'||data.response_format==='stream'){
           documentCall=data.response_format==='json';
@@ -228,6 +232,11 @@ function observeTurn(event,lastObservedMs){
     case 'process.output':turnStage='Running command…';break;
     case 'tool.completed':case 'tool.failed':turnStage='Working…';break;
     default:return;
+  }
+  if(currentCall&&!currentCall.output&&event.run_id===turnOwner&&
+     ['model.reasoning','model.tool_delta','model.text','model.refusal'].includes(event.kind)){
+    currentCall.output=true;
+    tickCallClock(now);
   }
   if(!operationProgress&&byId('turn-progress-text').textContent!==turnStage)progress(turnStage);
 }
@@ -785,12 +794,14 @@ function validRequestLimits(limits){
   if(!limits)return false;
   const {idle_ms,deadline_ms,remaining_ms,run_ms}=limits;
   return [idle_ms,deadline_ms,remaining_ms,run_ms].every(ms=>validCount(ms)&&ms>0&&ms<=600000)&&
-    deadline_ms<=remaining_ms&&remaining_ms<=run_ms;
+    deadline_ms<=remaining_ms&&remaining_ms<=run_ms&&
+    (limits.first_output_ms===undefined||(validCount(limits.first_output_ms)&&limits.first_output_ms>0&&limits.first_output_ms<=deadline_ms));
 }
 function requestLimits(limits){
   if(!validRequestLimits(limits))return '';
   const {idle_ms,deadline_ms,remaining_ms,run_ms}=limits;
-  return ' · Idle limit '+duration(idle_ms)+' · Call limit '+duration(deadline_ms)+
+  return (limits.first_output_ms?' · First output limit '+duration(limits.first_output_ms):'')+
+    ' · Idle limit '+duration(idle_ms)+' · Call limit '+duration(deadline_ms)+
     ' · Run limit '+duration(run_ms)+' · Remaining at dispatch '+duration(remaining_ms);
 }
 function requestFailureDetails(r){

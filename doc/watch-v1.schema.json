@@ -345,6 +345,7 @@
             "deadline_ms": { "$ref": "#/definitions/limitMs" },
             "idle_ms": { "$ref": "#/definitions/limitMs" },
             "remaining_ms": { "$ref": "#/definitions/limitMs" },
+            "first_output_ms": { "$ref": "#/definitions/limitMs" },
             "run_ms": { "$ref": "#/definitions/limitMs" }
           },
           "required": ["attempt_id", "deadline_ms", "idle_ms", "remaining_ms", "run_ms"],
