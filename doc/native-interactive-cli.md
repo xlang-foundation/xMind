@@ -313,6 +313,35 @@ contract also exercises live-process cancellation and detach against an active
 synthetic stream. Interactive diff navigation, attachment/context controls
 during streaming and full-screen terminal behavior remain to be validated.
 
+## Switch the Mac development launcher
+
+Choose an existing user-owned `$BIN` directory on your PATH without group
+or public write access. Keep each package in a separate permanent location.
+Obtain the expected manifest digest from a trusted build record. The
+[staging tool](../Tools/stage-macos-runtime.mjs) verifies the target package
+before creating or replacing the `xmind` link. It leaves your shell settings
+alone. The commands below show the lifecycle in order.
+
+```sh
+node Tools/stage-macos-runtime.mjs activate "$BIN" "$OLD" "$OLD_SHA"
+node Tools/stage-macos-runtime.mjs activate "$BIN" "$NEW" "$NEW_SHA" "$OLD"
+node Tools/stage-macos-runtime.mjs activate "$BIN" "$OLD" "$OLD_SHA" "$NEW"
+node Tools/stage-macos-runtime.mjs deactivate "$BIN" "$OLD"
+```
+
+Finish active work, stop the backend and back up the database and credential
+key together before switching packages. A launcher change affects future
+processes. Restart the chosen version with its supported server flags and
+the same data paths, then reconnect clients with the new token. For the
+older package in the [rollback test](evidence/20261215-macos-upgrade.md),
+supply the explicit runtime and web paths. It cannot read version 2
+file credentials, even when a newer profile still appears active. Select a
+known compatible profile before rolling back or stay on the new version.
+
+Deactivation removes only the matching launcher link. The packages, workspace
+and application data remain in place. The local manifest check depends on a
+trusted digest and does not establish Apple signing or notarization.
+
 ## Launch the packaged backend from a parent app
 
 In a trusted POSIX package with the layout described in the

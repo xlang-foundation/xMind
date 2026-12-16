@@ -1,7 +1,7 @@
 // Offline development package. Do not distribute without release qualification.
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {mkdirSync,lstatSync,readFileSync,writeFileSync,readdirSync,realpathSync} from 'node:fs';
+import {readlinkSync,renameSync,symlinkSync,unlinkSync,mkdirSync,lstatSync,readFileSync,writeFileSync,readdirSync,realpathSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {buildBrowserAssets} from '../views/browser/build.mjs';
@@ -31,8 +31,10 @@ function checkMachO(program){
  const rpaths=execFileSync('/usr/bin/otool',['-l',program],{encoding:'utf8'});
  return [...rpaths.matchAll(/cmd LC_RPATH\s+cmdsize \d+\s+path (.+) \(offset \d+\)/g)].map(m=>m[1]);
 }
-function verify(path){
- const manifest=JSON.parse(regular(join(path,'manifest.json')));
+function verify(path,expected){
+ const bytes=regular(join(path,'manifest.json'));
+ if(expected!==undefined)requireThat(sha(bytes)===expected,'Unexpected package manifest digest');
+ const manifest=JSON.parse(bytes);
  requireThat(manifest.schema===1&&manifest.platform==='darwin'&&manifest.arch===process.arch,'Unexpected runtime platform');
  const files=inventory(path);
  requireThat(JSON.stringify(files)===JSON.stringify(manifest.files),'Package inventory changed');
@@ -54,7 +56,8 @@ function verify(path){
    requireThat(relative&&(files['lib/'+relative]||name==='modules/'+relative),'External dependency in '+name+': '+dep);
   }
  }
- console.log('Verified',Object.keys(files).length,'files, manifest SHA-256',sha(regular(join(path,'manifest.json'))));
+ requireThat(bytes.equals(regular(join(path,'manifest.json'))),'Manifest changed during verification');
+ console.log('Verified',Object.keys(files).length,'files, manifest SHA-256',sha(bytes));
 }
 // Optional offline inputs for SDKs that predate the pinned web release.
 // Only copy Python sources and metadata from the hash-pinned wheels.
@@ -163,8 +166,46 @@ async function stage(program,sdk,out,sslLicense,wheels){
  console.log('Development build. Web dependency differences',differences);
  verify(out);
 }
+// Only manage a symlink in a user-owned executable directory. Keep both
+// package trees and all application data outside the activation operation.
+function activate(directory,previous,next,expected){
+ requireThat(directory&&previous!==''&&next!==''&&(!previous||!next||previous!==next),
+   'Specify a bin directory and distinct, nonempty package paths');
+ const bin=realpathSync(directory),owner=lstatSync(bin);
+ requireThat(owner.isDirectory()&&owner.uid===process.getuid()&&!(owner.mode&0o022),
+   'Use a user-owned bin directory without group or public write access');
+ const link=join(bin,'xmind'),lock=link+'.activate.lock';
+ const prior=previous&&join(realpathSync(previous),'bin/xmind');
+ const root=next&&realpathSync(next);
+ const target=root&&join(root,'bin/xmind');
+ requireThat(!prior||prior!==target,'Already selected this package');
+ if(target){
+  requireThat(/^[0-9a-f]{64}$/.test(expected),'Expected a trusted SHA-256 digest');
+  verify(root,expected);
+ }
+ const staging=link+'.'+randomUUID();
+ writeFileSync(lock,String(process.pid),{flag:'wx',mode:0o600});
+ try{
+  if(!prior){
+   // symlink fails atomically if a launcher or dangling link already exists.
+   symlinkSync(target,link);
+  }else{
+   const check=()=>requireThat(lstatSync(link).isSymbolicLink()&&readlinkSync(link)===prior,
+     'Installed xmind launcher differs from the specified previous package');
+   check();
+   if(!target)unlinkSync(link);
+   else{
+    symlinkSync(target,staging);
+    try{check();renameSync(staging,link);}
+    catch(error){unlinkSync(staging);throw error;}
+   }
+  }
+ }finally{unlinkSync(lock);}
+}
 requireThat(process.platform==='darwin','This staging tool requires macOS');
 const [mode,...args]=process.argv.slice(2);
-if(mode==='verify'&&args.length===1)verify(realpathSync(args[0]));
+if(mode==='verify'&&[1,2].includes(args.length))verify(realpathSync(args[0]),args[1]);
+else if(mode==='activate'&&[3,4].includes(args.length))activate(args[0],args[3],args[1],args[2]);
+else if(mode==='deactivate'&&args.length===2)activate(args[0],args[1]);
 else if(mode==='stage'&&[4,5].includes(args.length))await stage(realpathSync(args[0]),realpathSync(args[1]),resolve(args[2]),realpathSync(args[3]),args.length===5?realpathSync(args[4]):undefined);
-else throw Error('Expected stage EXECUTABLE SDK NEW_DIRECTORY OPENSSL_LICENSE [WHEEL_DIRECTORY] or verify DIRECTORY');
+else throw Error('Expected stage EXECUTABLE SDK NEW_DIRECTORY OPENSSL_LICENSE [WHEEL_DIRECTORY] or verify DIRECTORY [SHA256] or activate BIN_DIR PACKAGE SHA256 [PREVIOUS_PACKAGE] or deactivate BIN_DIR PACKAGE');
