@@ -36,3 +36,48 @@ Local logs remain in the build directory.
 ## Distribution limits
 
 The executable uses an ad hoc signature. A local manifest detects changes only against a trusted baseline. Developer ID signing, notarization, third-party license review and dependency alignment remain open. The SDK supplied FastAPI 0.141.1 while the repository pins 0.143.0. Repeat from clean sources on a clean host, test offline, upgrade, rollback, uninstall and encrypted-state preservation, and verify a live turn across the CLI, browser and VS Code. This check covers only Apple silicon on the build Mac.
+
+## Bundled startup and pinned dependencies
+
+A later Apple silicon development build resolved package paths from the
+executable. Its input SHA-256 was
+`84571168359e830e50a45bb088723edce56cfa983236471d4c47163db3db5b74`.
+The packaged executable SHA-256 was
+`509cd83537c0071d7d91e07143bb8d841da3821e96a54ffc61a7b94a1f3e1082`.
+The integrated build included pending workspace changes.
+
+For the pinned variant, place the official FastAPI 0.143.0 and
+opentelemetry-api 1.44.0 universal Python wheels in `$WHEELS`. The staging
+tool checks both SHA-256 values and uses the SDK for the remaining packages.
+Use the paths from the earlier example, the new executable as `$BINARY` and
+an unused build output path as `$p`.
+
+```sh
+node "$root/Tools/stage-macos-runtime.mjs" stage "$BINARY" "$sdk" "$p" \
+  /opt/homebrew/opt/openssl@3/LICENSE.txt "$WHEELS"
+cd "$d"
+env -i HOME="$HOME" PATH="$p/bin:/usr/bin:/bin" TMPDIR="$d" LANG=en_US.UTF-8 \
+  "$(command -v node)" "$root/Native/tests/application_cli_contract.mjs" \
+  "$p/bin/xmind" --bundled "$d/vue-benchmark" "$root/extensions/vscode/node_modules/ajv"
+node "$root/Tools/stage-macos-runtime.mjs" verify "$p"
+```
+
+* The explicit path build passed seven native contracts and the application
+  CLI suite in `refactor-465.log`. The initial SDK-only package passed bundled
+  startup in `package-466.log` with the earlier FastAPI discrepancy.
+* A staging script syntax error in `package-467.log` was corrected before
+  producing the pinned package. `package-468.log` recorded no differences
+  against the four web requirements. The new manifest SHA-256 was
+  `9d97914fcb97b0f2d99f39fea4021f6bab4d8a31f5a385ad9ccd6c2e787faf7d`.
+* The bundled contract rejects incomplete flags before creating a database,
+  fetches the UI over HTTP, checks unauthenticated API rejection and reopens
+  the saved session twice in headless mode. It uses a disposable database
+  and the existing benchmark workspace. Web and headless starts omit all
+  module and asset paths.
+* The [outcomes verifier](../../Tools/check-application-outcomes.mjs) used
+  the packaged CLI against the separate running Mac backend and matched
+  17 turns, including three host recoveries. This did not replace the
+  running backend or exercise a new model request in Edge.
+* `package-469.log` recorded the complete bundled suite passing. All 1,013
+  files matched the same manifest before and after execution. Signing,
+  notarization, dependency review and clean-host checks remain open.

@@ -10,7 +10,10 @@ import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {followTurn} from '../../Tools/application-client-v1.mjs';
 import {checkSubscriptionIds} from './cli_a2a_resubscribe.mjs';
-const [program,modules,stdlib,assets,workspace,packages,ajv,webModuleDir]=process.argv.slice(2);
+const [program,modules,...rest]=process.argv.slice(2);
+const bundled=modules==='--bundled';
+const [stdlib,assets,workspace,packages,ajv,webModuleDir]=bundled?
+  [undefined,undefined,rest[0],undefined,rest[1]]:rest;
 // CTest can run without npm. The explicit AJV lane additionally checks every
 // event against the published schema.
 function fixtureRecord(value){
@@ -19,7 +22,8 @@ function fixtureRecord(value){
    typeof value.kind==='string'&&!!value.payload&&typeof value.payload==='object'&&
    [value.request_id,value.run_id,value.session_id].every(v=>typeof v==='string'&&v.length>0);
 }
-const web=assets?['--web-port','0','--web-assets',assets,'--workspace',workspace,'--web-packages',packages,
+const runtime=bundled?[]:['--modules',modules,'--stdlib',stdlib];
+const web=bundled?['--web-port','0','--workspace',workspace]:assets?['--web-port','0','--web-assets',assets,'--workspace',workspace,'--web-packages',packages,
   '--web-module-dir',webModuleDir??fileURLToPath(new URL('../../views/browser/',import.meta.url))]:[];
 let validate;
 if(ajv){
@@ -29,7 +33,23 @@ if(ajv){
 const db=resolve('cli-'+randomBytes(12).toString('hex')+'.sqlite');
 const token=randomBytes(32).toString('hex');
 const env={...process.env,XMIND_AUTH_TOKEN:token,XMIND_CREDENTIAL_KEY_FILE:db+'.key'};
-const server=spawn(program,['serve','--db',db,'--modules',modules,'--stdlib',stdlib,'--port','0',...web],{env,stdio:['ignore','pipe','pipe']});
+if(bundled){
+  assert.ok(workspace);
+  for(const [args,message] of [
+    [['--web-port','0'],/requires --workspace/],
+    [['--modules',workspace],/together/],
+    [['--stdlib',workspace],/together/],
+    [['--web-assets',workspace],/Custom web paths/]
+  ]){
+    const failed=spawnSync(program,['serve','--db',db,'--port','0',...args],{env,encoding:'utf8',timeout:5000});
+    assert.equal(failed.status,1);
+    assert.match(failed.stderr,message);
+    assert.ok(!failed.stderr.includes(token));
+    await assert.rejects(stat(db),{code:'ENOENT'});
+  }
+  console.log('Incomplete package options rejected before database creation');
+}
+const server=spawn(program,['serve','--db',db,...runtime,'--port','0',...web],{env,stdio:['ignore','pipe','pipe']});
 const closed=once(server,'close');
 let output='',errors='';
 server.stderr.on('data',chunk=>errors+=chunk);
@@ -39,7 +59,7 @@ try{
     server.stdout.on('data',chunk=>{
       output+=chunk;
       const match=output.match(/Server listening on http:\/\/127\.0\.0\.1:(\d+)/);
-      if(assets&&!output.includes('Browser listening on'))return;
+      if(web.length&&!output.includes('Browser listening on'))return;
       if(match){clearTimeout(timeout);accept(match[1]);}
     });
     closed.then(()=>{clearTimeout(timeout);reject(Error('Backend stopped '+errors));},reject);
@@ -54,7 +74,7 @@ try{
     assert.ok(!child.stdout.includes('\x1b'));
     return JSON.parse(child.stdout);
   }
-  if(assets){
+  if(web.length){
     const ui=output.match(/Browser listening on (http:\/\/127\.0\.0\.1:\d+\/ui\/)/)[1];
     const response=await fetch(ui,{signal:AbortSignal.timeout(5000)});
     assert.equal(response.status,200);await response.arrayBuffer();
@@ -87,9 +107,9 @@ try{
   invoke(['watch','no-such-run','--after','0','--jsonl'],1);
   invoke(['watch','no-such-run','--after','0','--jsonl'],3,randomBytes(32).toString('hex'));
   assert.deepEqual(caps.json_commands,['capabilities','sessions','status','cancel',
-    ...(assets?['enqueue','inbox','cancel-input','review','decide']:[])]);
+    ...(web.length?['enqueue','inbox','cancel-input','review','decide']:[])]);
   invoke(['outcomes','selected','--json'],2);
-  invoke(['review','missing','op','--json'],assets?1:5);
+  invoke(['review','missing','op','--json'],web.length?1:5);
   invoke(['review','missing','op','--json'],3,randomBytes(32).toString('hex'));
   invoke(['decide','missing','op','--stdin','--json'],2);
   assert.deepEqual(invoke(['sessions','--json']),[]);
@@ -121,7 +141,7 @@ async function checkHeadlessRestart(folder){
   const root=await realpath(folder),info=await stat(root,{bigint:true});
   let port=0,authority,envelope;
   for(let attempt=0;attempt<2;attempt++){
-    const child=spawn(program,['serve','--db',db,'--modules',modules,'--stdlib',stdlib,
+    const child=spawn(program,['serve','--db',db,...runtime,
       '--workspace',root,'--port',String(port)],{env,stdio:['ignore','pipe','ignore']});
     const done=once(child,'close');
     try{

@@ -117,6 +117,67 @@ BOOL WINAPI control(DWORD event) {
 }
 }
 #endif
+#if defined(XMIND_POSIX_WEB)
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
+namespace {
+// Locate the actual image even when a parent launched xmind by PATH or symlink.
+// Never resolve interpreter or web imports against the project directory.
+std::filesystem::path installed_root() {
+    namespace fs = std::filesystem;
+#if defined(__APPLE__)
+    std::uint32_t length = 0;
+    _NSGetExecutablePath(nullptr, &length);
+    std::string path(length, '\0');
+    if (!length || _NSGetExecutablePath(path.data(), &length) != 0)
+        throw std::runtime_error("Cannot locate the xMind executable");
+    const auto binary = fs::canonical(path.c_str());
+#else
+    const auto binary = fs::canonical("/proc/self/exe");
+#endif
+    const auto root = binary.parent_path().parent_path();
+    if (binary.parent_path().filename() != "bin" ||
+        !fs::is_regular_file(fs::symlink_status(root / "manifest.json")))
+        throw std::invalid_argument("Expected an installed xMind package or explicit --modules and --stdlib");
+    return root;
+}
+
+void installed_defaults(std::map<std::string,std::string>& options) {
+    namespace fs = std::filesystem;
+    if (options.contains("--modules") || options.contains("--stdlib")) {
+        if (!options.contains("--modules") || !options.contains("--stdlib"))
+            throw std::invalid_argument("Supply --modules and --stdlib together");
+        return;
+    }
+    if (options.contains("--web-module-dir") || options.contains("--web-assets") ||
+        options.contains("--web-packages"))
+        throw std::invalid_argument("Custom web paths require explicit --modules and --stdlib");
+    const auto root = installed_root();
+    const auto add = [&](const char* flag, const char* folder, const char* required) {
+        const auto path = root / folder;
+        const auto probe = path / required;
+        if (!fs::is_directory(fs::symlink_status(path)) || !fs::is_regular_file(probe) ||
+            fs::canonical(probe) != probe)
+            throw std::invalid_argument(std::string("Missing or redirected package component: ") + folder);
+        options.emplace(flag, path.string());
+    };
+#if defined(__APPLE__)
+    add("--modules", "modules", "xlang_sqlite3.x3pkg.dylib");
+#else
+    add("--modules", "modules", "xlang_sqlite3.x3pkg.so");
+#endif
+    add("--stdlib", "stdlib", "asyncio/__init__.py");
+    if (options.contains("--web-port")) {
+        if (!options.contains("--workspace"))
+            throw std::invalid_argument("Packaged browser startup requires --workspace");
+        add("--web-assets", "assets", "index.html");
+        add("--web-module-dir", "web", "xmind_web.py");
+        add("--web-packages", "packages", "fastapi/__init__.py");
+    }
+}
+}
+#endif
 int run_server(int argc,char** argv) {
     try {
         std::map<std::string,std::string> options;
@@ -125,6 +186,9 @@ int run_server(int argc,char** argv) {
             if(i+1>=argc || (key!="--db" && key!="--modules" && key!="--stdlib" && key!="--port" && key!="--model" && key!="--model-endpoint" && key!="--model-wire" && key!="--model-tools" && key!="--models" && key!="--model-stream-usage" && key!="--workspace" && key!="--workspace-registry" && key!="--inspection-workspace" && key!="--workspace-edits" && key!="--credential-id" && key!="--workers" && key!="--queue-limit" && key!="--mcp-config" && key!="--process-config" && key!="--language-server-config" && key!="--instructions-config" && key!="--graphs-config" && key!="--provider-config" && key!="--python-tools-config" && key!="--runtime-manifest-sha256" && key!="--owner-receipt" && key!="--legacy-owner-ticket" && key!="--profile-state" && key!="--agent-execution" && key!="--web-assets" && key!="--web-packages" && key!="--web-module-dir" && key!="--web-provider-base" && key!="--web-commands" && key!="--web-validation-config" && key!="--web-port") || !options.emplace(key,argv[i+1]).second)
                 throw std::invalid_argument("Usage: xmind_server --db FILE --modules DIR --stdlib DIR [--port PORT] [--provider-config FILE | --model ID --model-endpoint URL] [--python-tools-config FILE] [--language-server-config FILE] [--model-wire chat-completions|responses] [--model-tools supported|unsupported|unknown] [--model-stream-usage supported|unsupported|unknown] [--models ID1,ID2] [--workspace DIR | --inspection-workspace DIR] [--workspace-edits approved] [--credential-id ID] [--workers 1..16] [--queue-limit 1..4096] [--instructions-config FILE] [--graphs-config FILE] [--agent-execution thread|process-read|process-code]");
         }
+#if defined(XMIND_POSIX_WEB)
+        installed_defaults(options);
+#endif
         for(const auto* key:{"--db","--modules","--stdlib"}) if(!options.contains(key)) throw std::invalid_argument("Missing server configuration");
         const auto execution_mode=options.contains("--agent-execution")?options.at("--agent-execution"):"thread";
         if(execution_mode!="thread"&&execution_mode!="process-read"&&execution_mode!="process-code")throw std::invalid_argument("Agent execution must be thread, process-read or process-code");

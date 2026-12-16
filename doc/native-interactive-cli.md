@@ -313,6 +313,31 @@ contract also exercises live-process cancellation and detach against an active
 synthetic stream. Interactive diff navigation, attachment/context controls
 during streaming and full-screen terminal behavior remain to be validated.
 
+## Launch the packaged backend from a parent app
+
+In a trusted POSIX package with the layout described in the
+[Mac package check](evidence/20261215-macos-package.md), launch the absolute
+`bin/xmind` path with an argument vector. Set a random `XMIND_AUTH_TOKEN`
+in the child environment, keep the database in a private application data
+directory and preserve its credential key across restarts. The example below
+assumes that environment is already set.
+
+```sh
+"$PACKAGE/bin/xmind" serve --db "$DB" --workspace "$PROJECT" --port 0 --web-port 0
+```
+
+Read the loopback API port and browser URL from the server's startup lines.
+Pass that port and the same token to the client. Omit `--web-port 0` for a
+headless service. Neither form enables editing or shell commands by default.
+To attach to an existing backend, skip startup and use its port and token.
+
+The executable locates bundled modules, standard library and web files from
+its own location. Verify the package against a trusted manifest before launch.
+Development builds outside this layout still require both `--modules` and
+`--stdlib`. Custom web locations also require those explicit runtime paths.
+The installed layout has been exercised on macOS arm64. Linux qualification
+remains open.
+
 ## Local preview commands on macOS and Linux
 
 Start the embedded service with `--web-commands approved` to enable command

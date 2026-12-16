@@ -56,7 +56,33 @@ function verify(path){
  }
  console.log('Verified',Object.keys(files).length,'files, manifest SHA-256',sha(regular(join(path,'manifest.json'))));
 }
-async function stage(program,sdk,out,sslLicense){
+// Optional offline inputs for SDKs that predate the pinned web release.
+// Only copy Python sources and metadata from the hash-pinned wheels.
+const webWheels=[
+ ['fastapi-0.143.0','fastapi','3e9395fd35276425b61b516a31fdd7c77fe2af83e41b4da22e30696fb1304c5d'],
+ ['opentelemetry_api-1.44.0','opentelemetry','94b98c893a91b88657eaac1e3ba89618cdb85be6918196705354f34728b2cdef']
+];
+function collectWheels(directory,sources,output){
+ for(const [distribution,module,hash] of webWheels){
+  const file=join(directory,distribution+'-py3-none-any.whl');
+  requireThat(sha(regular(file))===hash,'Wheel hash mismatch for '+distribution);
+  sources.set(file,hash);
+  const metadata=distribution+'.dist-info/';
+  const entries=execFileSync('/usr/bin/unzip',['-Z1',file],{encoding:'utf8'}).trimEnd().split('\n');
+  for(const entry of entries){
+   requireThat(/^[A-Za-z0-9_./-]+$/.test(entry)&&entry.split('/').every(part=>part&&part!=='.'&&part!=='..'),'Unexpected wheel path');
+   let target;
+   if(entry.startsWith(module+'/')&&entry.endsWith('.py'))target='packages/'+entry;
+   else if(entry===metadata+'licenses/LICENSE')target='licenses/'+module+'/LICENSE';
+   else if(['METADATA','entry_points.txt'].some(name=>entry===metadata+name))target='packages/'+entry;
+   else continue;
+   requireThat(!output.has(target),'Duplicate wheel entry '+entry);
+   output.set(target,execFileSync('/usr/bin/unzip',['-p',file,entry]));
+  }
+  requireThat(output.has('licenses/'+module+'/LICENSE')&&output.has('packages/'+metadata+'METADATA'),'Incomplete wheel '+distribution);
+ }
+}
+async function stage(program,sdk,out,sslLicense,wheels){
  const sources=new Map(),output=new Map();
  const add=(src,dest)=>{
   requireThat(!output.has(dest),'Duplicate destination '+dest);
@@ -92,7 +118,9 @@ async function stage(program,sdk,out,sslLicense){
  requireThat(!/\/(Users|private|Volumes)\//.test(cleaned),'Unexpected local path in sysconfig');
  output.set(target,Buffer.from('# Modified for xMind to omit absolute CI build paths.\n'+cleaned));
  const web=join(sdk,'lib/worldsense-site-packages');
+ if(wheels)collectWheels(wheels,sources,output);
  for(const name of ['fastapi','starlette','uvicorn','click','h11','anyio','idna','pydantic','pydantic_core','annotated_types','annotated_doc','typing_extensions','typing_inspection']){
+  if(wheels&&name==='fastapi')continue;
   const dir=name==='pydantic_core'?join(sdk,'modules'):web;
   if(name==='typing_extensions')add(join(web,name+'.py'),'packages/'+name+'.py');
   else collect(join(dir,name),'packages/'+name,(n,folder)=>folder||n.endsWith('.py'));
@@ -119,6 +147,7 @@ async function stage(program,sdk,out,sslLicense){
   const actual=output.get(metadata).toString().match(/^Version: (\S+)/m)?.[1];
   if(expected!==actual)differences.push({name,expected,actual});
  }
+ if(wheels)requireThat(!differences.length,'Pinned package still has web dependency differences');
  mkdirSync(out,{mode:0o700});
  for(const [file,bytes] of output){
   const path=join(out,file);mkdirSync(dirname(path),{recursive:true});
@@ -137,5 +166,5 @@ async function stage(program,sdk,out,sslLicense){
 requireThat(process.platform==='darwin','This staging tool requires macOS');
 const [mode,...args]=process.argv.slice(2);
 if(mode==='verify'&&args.length===1)verify(realpathSync(args[0]));
-else if(mode==='stage'&&args.length===4)await stage(realpathSync(args[0]),realpathSync(args[1]),resolve(args[2]),realpathSync(args[3]));
-else throw Error('Expected stage EXECUTABLE SDK NEW_DIRECTORY OPENSSL_LICENSE or verify DIRECTORY');
+else if(mode==='stage'&&[4,5].includes(args.length))await stage(realpathSync(args[0]),realpathSync(args[1]),resolve(args[2]),realpathSync(args[3]),args.length===5?realpathSync(args[4]):undefined);
+else throw Error('Expected stage EXECUTABLE SDK NEW_DIRECTORY OPENSSL_LICENSE [WHEEL_DIRECTORY] or verify DIRECTORY');
