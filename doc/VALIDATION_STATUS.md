@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Installed editor and application handoff — 2026-12-16
+
+[VS Code 0.1.101, Edge and CLI](evidence/20261216-installed-handoff.md) followed the same parent turn, queued a follow-up in the installed editor and restored both results after refresh. Counts matched 76 usage receipts across 79 requests. All 706 extension tests passed. Later native checks covered repeated explicit source reads. The model still inferred an unsupported cause from a subscriber count.
+
 ## Scoped commands and a Vue regression — 2026-12-16
 
 [Live Mac Edge runs and CLI replay](evidence/20261216-computed-reattach.md) preserved a no-command turn, an approved creation and a failed test through queue handoff. A guided rewrite and follow-up produced a regression test that detects the earlier double count. All 463 GC-enabled tests passed. The CLI matched 154 events and the final test totals. The independent lint, format and type checks passed. Initial attempts needed correction.

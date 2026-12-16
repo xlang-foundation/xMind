@@ -499,6 +499,8 @@ int main() {
             const auto& text=wire.messages.back().content;
             const auto guard=text.find("alternative explanation");
             assert(guard>text.find("End of result.") && guard<text.find("Current user task:"));
+            const auto scope=text.find("A count alone");
+            assert(scope>guard && scope<text.find("Current user task:"));
         }
         auto repeated=original;
         repeated.messages[1].content=repeated.messages[3].content;
@@ -506,9 +508,31 @@ int main() {
         assert(repeated.messages[2].content.find("The callback ran.")==std::string::npos);
         assert(repeated.messages[2].content.find("independently")!=std::string::npos);
         assert(repeated.messages[5].content==original.messages[5].content);
+        for(auto task:{"Read tests/case.spec.ts. What does this prove? No edits or commands.",
+                       "Please read lines 4-7 of src/b.cpp. Explain the count. Read-only."}){
+            auto prior=original;
+            prior.messages[1].content=prior.messages[3].content=task;
+            prior.messages.insert(prior.messages.begin()+3,{{MessageRole::user,"What else?"},
+                {MessageRole::assistant,"Unrelated detail."}});
+            auto fresh=prior;
+            restrict_source_inspection(fresh);
+            assert(fresh.messages[2].content.find("The callback ran.")==std::string::npos);
+            assert(fresh.messages[4].content.ends_with("Unrelated detail."));
+            assert(fresh.messages[6].tool_calls[0].id=="search1");
+            assert(fresh.messages[7].content==original.messages[5].content);
+            for(bool retry:{false,true}){
+                const auto wire=cantorserve::text_actions(fresh,false,retry);
+                for(const auto& message:wire.messages)
+                    assert(message.content.find("The callback ran.")==std::string::npos);
+            }
+            restrict_to_answer(prior);
+            mark_earlier_claims(prior);
+            assert(prior.messages[2].content.ends_with("The callback ran."));
+        }
         {
             const auto normal=cantorserve::text_actions(original);
             assert(normal.messages.back().content.find("alternative explanation")==std::string::npos);
+            assert(normal.messages.back().content.find("A count alone")==std::string::npos);
         }
     }
     auto limited=searched;

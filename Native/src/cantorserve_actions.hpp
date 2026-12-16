@@ -770,6 +770,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                 "\nFor diagnostic questions, identify exactly what was measured and what is only inferred. "
                 "Could an alternative explanation produce the same observation? If so, the cause is unproven. "
                 "Name the missing measurement. A match in source code is not a record of execution. "
+                "When explaining a test, separate its assertion from its intended coverage. A count alone "
+                "cannot identify the items counted or prove why the count changed. Describe the failure "
+                "the assertion detects without inventing a cause. "
                 "Do not assume an earlier answer is correct.";
         wire.messages.back().content+="\nCurrent user task: "+read_task;
     }

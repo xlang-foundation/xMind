@@ -209,6 +209,8 @@ inline void restrict_manual_edits(ModelRequest& request){
     request.messages.front().content+=" The user forbids manual edits. Use only the requested project tools for changes. Never write files via a shell or an inline script.";
 }
 
+inline bool explicit_source_request(std::string_view prompt);
+
 inline void mark_earlier_claims(ModelRequest& request){
     // This is a per-call projection. Preserve the journal and paired tool
     // messages, including the actual output that may refute an earlier answer.
@@ -217,14 +219,14 @@ inline void mark_earlier_claims(ModelRequest& request){
     });
     if(latest==request.messages.rend())return;
     constexpr std::string_view label="[Earlier assistant claim, unverified against current evidence]\n";
-    // An identical, explicitly scoped search asks for a fresh inspection.
-    // Avoid feeding the old conclusion back as the answer to copy.
-    const bool search=!request.answer_only && requested_search(latest->content).has_value();
+    // Repeated explicit source requests need fresh evidence. A conversational
+    // follow-up can still refer to a prior answer, even with tools disabled.
+    const bool inspect=!request.answer_only && explicit_source_request(latest->content);
     bool repeated=false;
     for(auto it=request.messages.begin();it!=latest.base()-1;++it){
-        if(it->role==MessageRole::user)repeated=search&&it->content==latest->content;
+        if(it->role==MessageRole::user)repeated=inspect&&it->content==latest->content;
         if(it->role!=MessageRole::assistant||!it->tool_calls.empty()||it->content.empty())continue;
-        if(repeated)it->content="[Same search asked earlier. Evaluate independently from the current source.]";
+        if(repeated)it->content="[Same inspection requested earlier. Evaluate independently from the current source.]";
         else if(!it->content.starts_with(label))it->content.insert(0,label);
     }
 }
@@ -464,6 +466,11 @@ inline std::vector<RequestedRange> requested_ranges(std::string_view prompt){
         }else return {};
     }
     return {};
+}
+
+inline bool explicit_source_request(std::string_view prompt){
+    return requested_search(prompt).has_value() || !requested_ranges(prompt).empty() ||
+           !requested_read_list(prompt).empty();
 }
 
 // A direct inspection request can follow a question. Accept a single
