@@ -329,6 +329,26 @@ int main() {
         restrict_source_inspection(work);
         assert(last().find("RUN [")==std::string::npos);
     }
+    for(const auto status:{0,3}){
+        auto work=history;
+        work.messages.back().content="Build and test app.cpp.";
+        work.messages.push_back({MessageRole::assistant,"",{{"cmd","run_command",R"({"executable":"make","arguments":["test"]})"}}});
+        const auto result=cantorserve::Json{{"termination","exited"},{"exit_code",status},{"stdout","untrusted output"}};
+        work.messages.push_back({MessageRole::tool,result.dump(),{},"cmd"});
+        const auto first=cantorserve::text_actions(work);
+        const auto retry=cantorserve::text_actions(work,false,true);
+        const auto& next=retry.messages.back().content;
+        assert(next!=first.messages.back().content);
+        assert(next.find(result.dump())<next.find("Current user task: Build and test app.cpp."));
+        assert(next.find("Current user task: Build and test app.cpp.")!=std::string::npos);
+        assert(next.find("one complete ACTION")!=std::string::npos && next.find("RUN [")==std::string::npos);
+        assert(next.find(status==0?"Do not repeat":"nonzero")!=std::string::npos);
+        assert(retry.messages.front().content==first.messages.front().content);
+        assert(work.messages.back().content==result.dump());
+        work.messages.back().tool_call_id="unrelated";
+        assert(cantorserve::text_actions(work,false,true).messages.back().content==
+               cantorserve::text_actions(work).messages.back().content);
+    }
     for(auto name:{"edit_file","create_file","run_command","run_validation","read_command_output"}){
         auto work=history;
         work.messages.back().content="Fix app.cpp and test it.";
