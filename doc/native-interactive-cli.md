@@ -1122,6 +1122,15 @@ code and completes the turn. See the [Mac replay](evidence/20261215-tool-receipt
 
 ### Read command exits in the terminal
 
+In human mode the console prints a snapshot on startup, selection, reset and
+attachment. It shows the workspace, Git reference, provider and model. Saved
+sessions also show access and active root run IDs when available. A new
+conversation has no saved access yet. On POSIX the Git label reads only
+a regular HEAD under the root's .git directory. Linked worktrees, unsupported
+branch characters and unresolved metadata display as unavailable.
+Attaching from a fresh console restores the saved model when it matches
+the active profile and route. An explicit startup model takes precedence.
+
 In human output, `/watch RUN_ID` identifies the attached run and session.
 Use `/history` separately to see the conversation. For each observed
 `run_command` or `run_validation` result, the terminal shows the reported

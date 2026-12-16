@@ -772,7 +772,15 @@ if(process.platform!=='win32'){
   const send=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
   if(scenario==='humanWatch'){
    assert.equal(req.method,'GET');
-   if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',agent_execution:true});
+   if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',agent_execution:true,
+    provider_profile_admission:true,session_model_selection:true,session_access_modes:true,active_session_map:true});
+   if(req.url==='/v1/provider/profiles')return send({active:'test',revision:1,profiles:[
+    {id:'test',provider:'cantorserve',route_id:'local',model:'default-model',private:token}]});
+   if(req.url==='/v1/sessions/'+session_id+'/model')return send({session_id,revision:5,editable:true,
+    selected:{model_id:'saved-model',provider_profile_id:'test',provider_route_id:'local'}});
+   if(req.url==='/v1/sessions/'+session_id+'/access')return send({session_id,workspace_id,mode:'full',revision:2});
+   if(req.url==='/v1/sessions/'+session_id+'/runs')return send([
+    {id:run_id,session_id,state:'completed',parent_id:''},{id:'other',session_id,state:'running',parent_id:'',private:token}]);
    if(req.url==='/v1/sessions/'+session_id+'/history')return send([{role:'user',data:{content:token}}]);
    if(req.url==='/v1/sessions/'+session_id+'/inbox')return send({items:[]});
    if(req.url==='/v1/runs/'+run_id)return send({id:run_id,session_id,state:'completed',graph_root:false,parent_id:'',private:token});
@@ -1003,6 +1011,11 @@ if(process.platform!=='win32'){
    assert.ok(calls.every(c=>c.startsWith('GET ')));
    assert.ok(!(out+err).includes(token));
    assert.match(err,/Attached to run app_run in session selected/);
+   assert.ok(calls.includes('GET /v1/sessions/selected/model'));
+   assert.ok(err.includes('Workspace  '+root));
+   assert.match(err,/CantorServe · default-model/);
+   assert.match(err,/CantorServe · saved-model/);
+   assert.match(err,/Access  full · Active  other/);
    assert.match(err,/Command · exit 1 · tool time 11 ms/);
    assert.match(err,/Validation · exit 0 · tool time 11 ms/);
    assert.match(err,/Observed command exits · 1 zero · 1 nonzero · 2 unavailable/);

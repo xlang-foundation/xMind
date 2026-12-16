@@ -14,6 +14,7 @@ class ConsoleTransport {
 public:
     ConsoleTransport(int port,const std::string& workspace);
     const std::string& workspace_id()const{return workspace_id_;}
+    const std::string& workspace_root()const{return root_;}
     bool matches_authority(const std::string& value)const{return !authority_.empty()&&authority_==value;}
     httplib::Result Get(const std::string& route,const httplib::Headers& headers);
     httplib::Result Post(const std::string& route,const httplib::Headers& headers,

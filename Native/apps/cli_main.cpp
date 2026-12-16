@@ -36,9 +36,40 @@
 #include "agentflow/mcp_http_transport.hpp"
 #else
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #endif
 
 namespace {
+#if !defined(_WIN32)
+std::string console_git_head(const std::string& root){
+    // Only ordinary repositories rooted in this workspace. Never follow a
+    // gitdir pointer, invoke a subprocess, or wait on a FIFO.
+    constexpr int directory=O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_DIRECTORY;
+    const int base=::open(root.c_str(),directory);
+    if(base<0)return {};
+    const int git=::openat(base,".git",directory);
+    ::close(base);
+    if(git<0)return {};
+    const int head=::openat(git,"HEAD",O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
+    ::close(git);
+    if(head<0)return {};
+    struct stat info{};
+    char buffer[1025];
+    const auto bytes=::fstat(head,&info)==0&&S_ISREG(info.st_mode)&&info.st_nlink==1
+        ?::read(head,buffer,sizeof(buffer)):-1;
+    ::close(head);
+    if(bytes<=0||bytes>1024||bytes!=info.st_size)return {};
+    std::string value(buffer,bytes);
+    if(value.ends_with('\n'))value.pop_back();
+    if(value.ends_with('\r'))value.pop_back();
+    if(value.starts_with("ref: refs/heads/"))return value.substr(16);
+    if((value.size()==40||value.size()==64)&&value.find_first_not_of("0123456789abcdef")==std::string::npos)
+        return "detached@"+value.substr(0,12);
+    return {};
+}
+#endif
+
 bool human_console_output(){
     if(const auto* mode=std::getenv("XMIND_CLI_OUTPUT")){
         const std::string_view selected(mode);
@@ -1252,7 +1283,8 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
     const bool session_inbox_dispatch=health.value("session_inbox_dispatch",false);
     const bool profile_admission=provider_profile_admission||health.value("graph_provider_profile_admission",false);
     const bool session_model_selection=health.value("session_model_selection",false);
-    auto provider_binding=profile_admission?provider_admission_binding(request("/v1/provider/profiles")):Json::object();
+    auto provider_metadata=profile_admission?request("/v1/provider/profiles"):Json::object();
+    auto provider_binding=profile_admission?provider_admission_binding(provider_metadata):Json::object();
     auto active_provider_route=[&](const Json& metadata){
         const auto binding=provider_admission_binding(metadata);if(binding.at("provider_profile_id").get<std::string>().empty())return std::string{};
         const auto active_id=binding.at("provider_profile_id").get<std::string>();for(const auto& profile:metadata.at("profiles"))if(profile.is_object()&&profile.value("id",std::string{})==active_id){
@@ -1290,6 +1322,68 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
     Json history;
     if(!session.empty()){history=request("/v1/sessions/"+session+"/history");if(!history.is_array())throw std::runtime_error("Invalid session history");}
     auto session_model_state=read_session_model(session);if(model.empty())model=model_for_active_profile(session_model_state);
+    auto show_context=[&](){
+        if(!human)return;
+        auto root=terminal_safe_text(client.workspace_root());
+        std::replace_if(root.begin(),root.end(),[](char c){return c=='\n'||c=='\t';},'?');
+        std::string branch;
+        if(!root.empty()){
+#if defined(_WIN32)
+            try{branch=request("/v1/vcs/info").at("branch").at("current").get<std::string>();}
+            catch(const std::exception&){}
+#else
+            branch=console_git_head(client.workspace_root());
+#endif
+        }
+        if(branch.empty()||branch.size()>256||branch.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./@+-")!=std::string::npos)
+            branch="unavailable";
+        std::cerr<<"Workspace  "<<(root.empty()?"server default":root)<<" · Git  "<<branch<<"\n";
+        std::string provider="unavailable",effective="unavailable";
+        try{
+            const auto active=provider_binding.value("provider_profile_id",std::string{});
+            if(!active.empty())for(const auto& profile:provider_metadata.at("profiles")){
+                if(profile.value("id",std::string{})!=active)continue;
+                provider=provider_profile_identity(profile.at("provider").get<std::string>());
+                if(provider=="cantorserve")provider="CantorServe";
+                effective=provider_profile_identity(profile.at("model").get<std::string>());
+                break;
+            }
+        }catch(const std::exception&){}
+        if(!model.empty()){
+            try{effective=provider_profile_identity(model);}
+            catch(const std::exception&){effective="unavailable";}
+        }
+        std::cerr<<"Provider  "<<provider<<" · "<<effective<<"\n";
+        if(session.empty()){std::cerr<<"New session · Access pending\n";return;}
+        std::string access="unavailable",active="unavailable";
+        if(health.value("session_access_modes",false)&&!client.workspace_id().empty())try{
+            const auto value=request("/v1/sessions/"+session+"/access");
+            if(value.at("session_id")==session&&value.at("workspace_id")==client.workspace_id()&&
+               value.at("revision").is_number_integer()&&value.at("revision")>=0&&
+               value.at("revision")<=agentflow::watch_protocol::max_cursor&&
+               (value.at("mode")=="full"||value.at("mode")=="default"))
+                access=value.at("mode").get<std::string>();
+        }catch(const std::exception&){}
+        if(health.value("active_session_map",false))try{
+            const auto runs=request("/v1/sessions/"+session+"/runs");
+            if(runs.is_array()){
+                std::string list;
+                for(const auto& run:runs){
+                    const auto id=run.at("id").get<std::string>();
+                    if(run.at("session_id")!=session||!agentflow::watch_protocol::identity(id))
+                        throw std::runtime_error("Invalid session run");
+                    if(!run.value("parent_id",std::string{}).empty()||
+                       agentflow::watch_protocol::terminal(run.at("state").get<std::string>()))continue;
+                    if(list.size()>400){list+=", …";break;}
+                    if(!list.empty())list+=", ";
+                    list+=id;
+                }
+                active=list.empty()?"none":list;
+            }
+        }catch(const std::exception&){}
+        std::cerr<<"Session  "<<session<<" · Access  "<<access<<" · Active  "<<active<<"\n";
+    };
+    show_context();
     ChatInput input;
     std::cerr<<"xMind chat: enter a request, /help for commands, /exit to leave. Backend runs survive disconnect.\n";
     if(!session.empty()){
@@ -1469,7 +1563,12 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             if(owner.empty()||owner.size()>128||owner.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)throw std::runtime_error("Invalid attached conversation identity");
             if(!session.empty()&&session!=owner){std::cerr<<"Select the run's conversation with /session first, or use /new before attaching.\n";continue;}
             const auto saved=request("/v1/sessions/"+owner+"/history");if(!saved.is_array())throw std::runtime_error("Invalid attached conversation history");
-            session=owner;
+            if(session.empty()){
+                session_model_state=read_session_model(owner);
+                if(model.empty())model=model_for_active_profile(session_model_state);
+                session=owner;
+            }
+            show_context();
             if(human)std::cerr<<"Attached to run "<<id<<" in session "<<session<<".\n";
             else std::cout<<Json{{"type","session"},{"session_id",session}}.dump()<<'\n'<<Json{{"type","history"},{"session_id",session},{"history",saved}}.dump()<<'\n'<<Json{{"type","run_attached"},{"run",run}}.dump()<<'\n'<<std::flush;
             const auto watched=watch_run(client,headers,id,0,graphAttachment,true,&input);if(watched==run_detached)return exit_status();last_result=watched;profile_result=0;
@@ -1487,7 +1586,9 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             std::cout<<Json{{"type","sessions"},{"sessions",saved},{"selected_session",session}}.dump()<<'\n'<<std::flush;continue;
         }
         if(prompt=="/new"){
-            session.clear();model.clear();session_model_state=Json();std::cout<<Json{{"type","session"},{"session_id",session}}.dump()<<'\n'<<Json{{"type","history"},{"session_id",session},{"history",Json::array()}}.dump()<<'\n'<<std::flush;continue;
+            session.clear();model.clear();session_model_state=Json();
+            if(human){show_context();continue;}
+            std::cout<<Json{{"type","session"},{"session_id",session}}.dump()<<'\n'<<Json{{"type","history"},{"session_id",session},{"history",Json::array()}}.dump()<<'\n'<<std::flush;continue;
         }
         if(prompt.starts_with("/title ")){
             if(session.empty()){std::cerr<<"Select a saved conversation before renaming it.\n";continue;}
@@ -1509,7 +1610,9 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             for(const auto& item:saved)if(item.is_object()&&item.value("id",std::string{})==selected)found=true;
             if(!found){std::cerr<<"Session was not found. Use /sessions to see saved conversations.\n";continue;}
             const auto selectedHistory=request("/v1/sessions/"+selected+"/history");if(!selectedHistory.is_array())throw std::runtime_error("Invalid session history");
-            session=selected;session_model_state=read_session_model(session);model=model_for_active_profile(session_model_state);std::cout<<Json{{"type","session"},{"session_id",session}}.dump()<<'\n'<<Json{{"type","history"},{"session_id",session},{"history",selectedHistory}}.dump()<<'\n'<<std::flush;continue;
+            session=selected;session_model_state=read_session_model(session);model=model_for_active_profile(session_model_state);
+            if(human){show_context();print_human_history(session,selectedHistory);continue;}
+            std::cout<<Json{{"type","session"},{"session_id",session}}.dump()<<'\n'<<Json{{"type","history"},{"session_id",session},{"history",selectedHistory}}.dump()<<'\n'<<std::flush;continue;
         }
         if(prompt=="/profiles"){
             if(!profile_admission){std::cerr<<"This backend does not support provider profile admission.\n";profile_result=1;continue;}
@@ -1533,7 +1636,7 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             }
             const auto metadata=Json::parse(response->body);const auto committed=provider_admission_binding(metadata);
             if(committed.at("provider_profile_id")!=selected||committed.at("expected_provider_revision")!=revision+1)throw std::runtime_error("Invalid committed profile selection; inspect /profiles before continuing");
-            provider_binding=committed;model.clear();profile_result=0;
+            provider_metadata=metadata;provider_binding=committed;model.clear();profile_result=0;
             std::cout<<Json{{"type","provider_profile"},{"metadata",metadata},{"provider_profile_id",committed.at("provider_profile_id")},{"expected_provider_revision",committed.at("expected_provider_revision")},{"selected_model",model}}.dump()<<'\n'<<std::flush;continue;
         }
         if(prompt=="/provider-models"){

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Interactive session context — 2026-12-16
+
+[Mac console and Edge replay](evidence/20261216-console-context.md) verified workspace, detached revision, CantorServe model, access and idle state after attachment. A fixture tested a distinct saved model and an active run. All 11 selected native tests passed.
+
 ## POSIX console connection from a parent — 2026-12-16
 
 [Mac terminal and application checks](evidence/20261216-console-environment.md) exercised a child-scoped PATH, a no-argument console launch and workspace-bound attachment to saved Edge turns. All 11 selected native tests passed. Permanent installation, managed startup and Linux execution remain open.
