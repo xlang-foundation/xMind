@@ -922,8 +922,18 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
   if(!outcome||!['succeeded','failed'].includes(item.state))
     return {unresolved:unresolved||item.state==='succeeded'||item.state==='failed'};
   const facts={};
-  if(outcome.termination==='exited')facts.exit=outcome.exit_code;
-  const detail=[];
+  if(outcome.termination==='exited'){
+    facts.exit=outcome.exit_code;
+    const tests=!outcome.truncated&&reportedTestLabel(item.reported_tests);
+    if(tests){
+      facts.tests=tests;
+      facts.testFailure=item.reported_tests.failed>0;
+      facts.incompleteTests=item.reported_tests.skipped+item.reported_tests.todo>0;
+    }
+  }
+  facts.interrupted=outcome.termination!=='exited';
+  facts.commandFailed=!facts.interrupted&&(outcome.exit_code!==0||item.state==='failed');
+  const detail=facts.tests?[facts.tests]:[];
   if(plan&&typeof plan.executable==='string'&&Array.isArray(plan.arguments)){
     const name=plan.executable.split(/[\\/]/).pop();
     if(/^(?:g\+\+|gcc|clang\+\+|clang|cl|c\+\+|cc|rustc|javac)(?:\.exe)?$/i.test(name))detail.push('Compiler');
@@ -982,7 +992,11 @@ function appendRecordedActions(target,runId,actions){
       current.section.focus({preventScroll:true});
       current.section.scrollIntoView?.({block:'start',behavior:'auto'});
     };
-    row.append(node('bdi',label),document.createTextNode(' '),button);
+    const receipt=node('bdi',label);
+    const facts=operationRows.get(id).facts;
+    if(target!==failedActionList&&facts.tests)
+      receipt.append(node('br'),node('span',facts.tests,'reported-tests'));
+    row.append(receipt,document.createTextNode(' '),button);
     const detail=target===failedActionList&&operationRows.get(id).facts.detail;
     if(detail)row.append(node('div',detail,'inspection-note'));
     list.append(row);
@@ -1002,14 +1016,26 @@ function clearCompletedActions(){
 function syncCompletedActions(){
   const runId=byId('runs').value,card=completedCards.get(runId);
   const actions=card?.isConnected?recordedActions(runId):[];
-  const signature=JSON.stringify([runId,actions]);
+  const facts=actions.map(([id])=>operationRows.get(id).facts);
+  const signature=JSON.stringify([runId,actions,facts]);
   if(signature===completedSignature)return;
   completedPanel?.remove();
   completedPanel=undefined;completedSignature=signature;
   if(!actions.length)return;
   const compact=actions.length>3;
   completedPanel=node(compact?'details':'section',undefined,'completed-actions');
-  completedPanel.append(node(compact?'summary':'strong','Recorded actions · '+actions.length));
+  const heading=node(compact?'summary':'strong','Recorded actions · '+actions.length);
+  // Count attempts separately. A later success can cover a different test suite.
+  const flag=(n,one,many,style)=>{
+    if(n)heading.append(node('span',' · '+n+' '+(n===1?one:many),style));
+  };
+  flag(facts.filter(f=>f.commandFailed).length,'failed command','failed commands','process-interrupted');
+  flag(facts.filter(f=>f.interrupted).length,'interrupted command','interrupted commands','process-interrupted');
+  flag(facts.filter(f=>f.testFailure&&!f.commandFailed).length,
+    'command with failing tests','commands with failing tests','process-interrupted');
+  flag(facts.filter(f=>f.incompleteTests).length,
+    'command with skipped or todo tests','commands with skipped or todo tests');
+  completedPanel.append(heading);
   appendRecordedActions(completedPanel,runId,actions);
   card.prepend(completedPanel);
 }

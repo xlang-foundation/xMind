@@ -694,6 +694,30 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   assert.equal(record(),null);assert.equal(r.posted.at(-1).type,'select-run');
   select('elsewhere');assert.equal(record(),null);button.click();assert.equal(r.posted.length,sent+1);
   select();assert.ok(record());actions([]);assert.equal(record(),null);actions();
+  assert.match(record().textContent,/1 failed command/);
+  const result=processOutcomeFixture();
+  result.stdout.byte_count=result.stdout.retained_bytes;result.truncated=false;
+  const checked={...cmd,result_json:JSON.stringify(result),reported_tests:{
+    runner:'Vitest',total:462,passed:461,failed:1,skipped:0,todo:0,raw:'PRIVATE'}};
+  actions([edit,checked]);
+  assert.match(record().textContent,/Vitest reported 462 tests · 461 passed · 1 failed/);
+  assert.doesNotMatch(record().textContent,/PRIVATE|SECRET|fixtureAttack/);
+  actions([{...checked,result_json:JSON.stringify({...result,termination:'timed_out'})}]);
+  assert.match(record().textContent,/1 interrupted command/);
+  assert.doesNotMatch(record().textContent,/reported|failed command/);
+  const many=[edit,{...edit,id:'second'},{...edit,id:'third'}];
+  actions([...many,checked]);
+  assert.match(record().querySelector('summary').textContent,/1 failed command/);
+  const zero={...checked,result_json:JSON.stringify({...result,exit_code:0})};
+  actions([...many,zero]);
+  assert.match(record().querySelector('summary').textContent,/1 command with failing tests/);
+  const skipped={...zero,reported_tests:{...zero.reported_tests,failed:0,skipped:1}};
+  actions([...many,skipped]);
+  assert.match(record().querySelector('summary').textContent,/1 command with skipped or todo tests/);
+  assert.doesNotMatch(record().textContent,/failed command|failing tests/);
+  actions([...many,{...skipped,reported_tests:{...skipped.reported_tests,total:1}}]);
+  assert.doesNotMatch(record().textContent,/reported|skipped|PRIVATE/);
+  actions();
   for(const bad of [[turn,turn],[{...turn,session_id:'wrong'}],[{...turn,last:7}],[{...turn,state:'failed'}],[{...turn,first:9}]]){
    show(bad);assert.equal(record(),null);
   }

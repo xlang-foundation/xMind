@@ -47,3 +47,13 @@ Edge run `55b62149c6c046418006f834e8308bb6` proposed only that line. After appro
 Run `4f575d3c6931466da5b8d9318e8eea92`, operation `84ee0fdadefbf9dbc85516da23fc1a6b`, ran the approved Node command. Edge displayed exit 1 and 462 tests with 461 passed and one failed. Summing the 17 file counts independently gave 462. Vitest reported 16 passed files, one failed file and no skips. The failing assertion in packages/reactivity/__tests__/gc.spec.ts at line 48 expected the dependency for foo to have been released. Running the same command in the workspace with the extra filter `packages/reactivity/__tests__/gc.spec.ts` independently reproduced the same failure three times (3 passed, 1 failed each). All 14,967 hashes matched after these runs. Vite also warned that the relative config import lacks a file extension for its future native loader.
 
 The final Edge answer matched the file counts, test counts and exit code. Two CantorServe requests took 3m 13.7s combined. CLI outcomes for the same completed turn reported exit 1, 461 passed, 1 failed, 0 skipped and 0 todo.
+
+## Completed turns with unsuccessful commands
+
+On the same Mac, select the completed run `4f575d3c6931466da5b8d9318e8eea92` and inspect the recorded actions above the answer. Before this change Edge showed a single action with exit 1 and a Review button. Both loading orders in the renderer test failed the new failed-command assertion.
+
+The updated shared renderer counts command attempts individually and keeps failure, interruption and skipped-test notices visible when the action list collapses. It does not sum repeated test suites. A runner reporting failures despite exit zero gets a separate warning. Each command with validated counts shows its own breakdown. The recovery report also includes these counts.
+
+The combined browser and VS Code source suites passed 982/982 with no skips in 50.47 seconds. All 15,946 input hashes matched. The two renderer loading orders cover a misleading model answer, same-ID receipt updates, malformed counts, timeout, skipped tests and collapsed headings. This is source coverage only for the editor.
+
+The local server retained the previous script in memory until restarted. With the managed preview restored, the served chat.js matched SHA-256 `9fc7c7166ebd74618d35eb1ecf62c0f711036ed1765d078262b955780b15b382`. Reloading external Edge showed “1 failed command” and “Vitest reported 462 tests · 461 passed · 1 failed” above the saved answer. Review opened operation `84ee0fdadefbf9dbc85516da23fc1a6b` in Activity with exit 1 and matching counts. The selected run's last event remained 59938. CLI outcomes still reported one command with exit 1 and the same test counts.
