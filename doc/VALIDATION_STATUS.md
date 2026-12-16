@@ -2,7 +2,7 @@
 
 ## Recovery after a saved file on Apple Silicon — 2026-12-15
 
-[Duration CLI attempt and recovery checks](evidence/20261215-duration.md). The first attempt saved the source and failed before building. Qualification remains open.
+[Duration CLI attempt and recovery checks](evidence/20261215-duration.md). After assisted repairs the CLI passed 75 independent checks and xMind ran its five-check harness with exit 0. The first attempt failed, the model repeated an executable argument, and the final summary timed out. Qualification remains open.
 
 ## Usage counters on Apple Silicon — 2026-12-15
 
