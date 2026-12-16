@@ -1222,6 +1222,14 @@ exit code if supplied and the tool interval if available. Tool time can
 include approval. A failed tool is marked separately, even with exit 0.
 Missing or invalid exit codes are unavailable.
 
+For a failed provider request, human output shows the HTTP status and guidance
+from recognized status and error code pairs. A 429 with no recognized code
+leaves both quota and rate limits possible. For a 429 or 503 with a valid
+recorded retry time, the console shows the original UTC instant including
+milliseconds. Reopening the run preserves that time. The console schedules no
+retry. Check earlier tool results before submitting another turn. Unknown
+failure text and provider response bodies stay out of this diagnostic.
+
 At the end of observation the terminal counts zero, nonzero and unavailable
 codes separately. The counts cover the command and validation results seen
 by this watcher, including observed children. A cursor excludes earlier

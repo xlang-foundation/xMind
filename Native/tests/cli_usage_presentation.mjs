@@ -67,7 +67,31 @@ export async function verifyCliUsagePresentation(binary) {
     for(const corrupt of ['revision','parent','role']){fixture.corrupt=corrupt;const rejected=await invoke('json');assert.equal(rejected.code,1,rejected.stderr);assert.equal(rejected.stdout,'','Invalid nested ownership must reject the batch before emitting events');assert.match(rejected.stderr,/Graph invocation immutable snapshot changed|Invalid graph child role/);}delete fixture.corrupt;
 
     set([['model.usage',{input_tokens:5}],['budget.model_call.finished',{was_started:true}],['run.failed',{reason:'Fixture provider stopped'}]],'failed');
-    result=await invoke();assert.equal(result.code,1);assert.deepEqual(lines(result),['Input 5 tokens']);assert.match(result.stderr,/Fixture provider stopped/);
+    result=await invoke();assert.equal(result.code,1);assert.deepEqual(lines(result),['Input 5 tokens']);
+    assert.match(result.stderr,/Run failed\./);assert.doesNotMatch(result.stderr,/Fixture provider stopped/,'Unknown backend text must stay private');
+    const secret='private-provider-body\x1b[2J';
+    for(const [status,provider_error_code,message,retry_at_ms,expected] of [
+      [429,'insufficient_quota',/Quota exhausted/,0,'1970-01-01 00:00:00.000 UTC'],
+      [429,'rate_limit_exceeded',/Rate limit reached/,Date.UTC(2028,1,29,3,4,5,6),'2028-02-29 03:04:05.006 UTC'],
+      [503,'model_unavailable',/Model unavailable/,253402300799999,'9999-12-31 23:59:59.999 UTC'],
+      [503,secret,/Service unavailable/,253402300800000],
+      [429,'model_unavailable',/Check request limits/,-1],
+      [429,secret,/Check request limits/,'60'],
+      [401,'invalid_api_key',/Authentication failed/,60000],
+      [403,secret,/Access denied/],
+      [400,'context_length_exceeded',/Context limit exceeded/],
+      [404,'model_not_found',/Model not found/],
+      [501,'unsupported_capability',/Unsupported capability/],
+      [500,secret,/Check the provider configuration/]
+    ]){
+      set([['run.failed',{reason:'provider_http_error',status,provider_error_code,retry_at_ms,body:secret}]],'failed');
+      result=await invoke();assert.equal(result.code,1);assert.equal(result.stdout,'');
+      assert.ok(result.stderr.includes('Provider HTTP '+status+'.'));assert.match(result.stderr,message);
+      assert.match(result.stderr,/Review earlier actions before retrying\. No automatic retry is scheduled\./);
+      assert.doesNotMatch(result.stderr,/private-provider-body|\x1b/);
+      if(expected)assert.ok(result.stderr.includes('no retry before '+expected+'.'),result.stderr);
+      else assert.doesNotMatch(result.stderr,/no retry before/);
+    }
     set([['model.usage',{output_tokens:3}],['run.failed',{reason:'Fixture provider stopped before model.done'}]],'failed');
     result=await invoke();assert.equal(result.code,1);assert.deepEqual(lines(result),['Output 3 tokens']);
     set([['model.usage',{total_tokens:7}]],'cancelled');

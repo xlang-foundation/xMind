@@ -1,5 +1,9 @@
 # xMind validation status
 
+## CLI provider errors and unavailable Send — 2026-12-16
+
+[Four selected Mac native tests](evidence/20261216-cli-provider-failures.md) passed after correcting unavailable admission and updating the console diagnostics. A standalone server without an executor now authenticates Send and reports 503 without creating a run. The CLI shows the recorded provider retry time in UTC when available.
+
 ## Queued Vue follow-up across Edge and VS Code — 2026-12-16
 
 [Installed sidebar and CLI checks](evidence/20261216-vue-editor-handoff.md) confirmed one queue claim after reload, two independently verified Vue answers and matching usage. A restart accepted the saved turn and rejected a completed run from another session in the isolated macOS profile.

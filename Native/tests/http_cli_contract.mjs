@@ -105,8 +105,21 @@ try {
   assert.deepEqual(cli('info'),serverInfo.data,'CLI server info must observe the same live backend contract');
   assert.equal((await request('/v1/info',undefined,{Authorization:''})).status,401);
   assert.equal((await request('/v1/info?unexpected=true')).status,400);
-  const processCatalog=cli('process-profiles');assert.equal(processCatalog.runtime_state,'per_operation');assert.ok(['powershell','cmd'].includes(processCatalog.profiles.find(profile=>['powershell','cmd'].includes(profile.id))?.id),'Windows local server provides a trusted built-in shell profile');assert.equal(processCatalog.profiles.find(profile=>['powershell','cmd'].includes(profile.id))?.max_timeout_ms,600000,'The built-in shell is bounded');
-  const bundledXlang=await stat(resolve(dirname(modules),'xlang3.exe')).then(()=>true,()=>false);assert.equal(processCatalog.profiles.some(profile=>profile.id==='xlang3'),bundledXlang,'The trusted xlang3 process profile follows the backend-paired runtime executable');if(bundledXlang){const profile=processCatalog.profiles.find(value=>value.id==='xlang3');assert.deepEqual(profile,{id:'xlang3',revision:1,max_timeout_ms:600000});}
+  const processCatalog=cli('process-profiles');
+  assert.equal(processCatalog.runtime_state,'per_operation');
+  assert.deepEqual(processCatalog,(await request('/v1/process/profiles')).data);
+  if(process.platform==='win32'){
+    const shell=processCatalog.profiles.find(profile=>['powershell','cmd'].includes(profile.id));
+    assert.ok(shell,'Windows local server provides a trusted built-in shell profile');
+    assert.equal(shell.max_timeout_ms,600000,'The built-in shell is bounded');
+    const bundledXlang=await stat(resolve(dirname(modules),'xlang3.exe')).then(()=>true,()=>false);
+    const profile=processCatalog.profiles.find(value=>value.id==='xlang3');
+    assert.equal(Boolean(profile),bundledXlang,'The trusted xlang3 process profile follows the backend-paired runtime executable');
+    if(bundledXlang)assert.deepEqual(profile,{id:'xlang3',revision:1,max_timeout_ms:600000});
+  }else{
+    // This standalone server has neither a workspace nor an execution agent.
+    assert.deepEqual(processCatalog.profiles,[],'The POSIX inspection server must not advertise executable profiles');
+  }
   assert.equal((await request('/v1/process/profiles',undefined,{Authorization:''})).status,401);
   assert.equal((await request('/v1/process/profiles?executable=spoof')).status,400,'Discovery cannot select executable paths');
   assert.equal((await request('/v1/agent/instructions',undefined,{Authorization:''})).status,401);
@@ -183,9 +196,10 @@ try {
     assert.equal((await request('/v1/sessions/shared/messages',{role:'user',data})).status,400);
   }
   assert.equal(cli('history','shared').length,12,'Invalid conversation data must not contaminate stored history');
-  // A model-free server now has an enrollment-capable executor, but it must
-  // reject work as unavailable and create no run until a provider is enrolled.
-  assert.equal((await request('/v1/runs', {id: 'not-executed', session_id: 'shared', prompt: 'Do coding'})).status, 503);
+  // A model-free server must reject admission even without an installed executor.
+  const unavailableRun={id:'not-executed',session_id:'shared',prompt:'Do coding'};
+  assert.equal((await request('/v1/runs',unavailableRun,{Authorization:''})).status,401);
+  assert.deepEqual(await request('/v1/runs',unavailableRun),{status:503,data:{detail:'Agent executor is unavailable'}});
   assert.equal((await request('/v1/runs/not-executed')).status, 404);
   assert.deepEqual(cli('runs','shared'),[]);
   assert.equal((await request('/v1/runs/run/transition',{expected:'queued',next:'running'})).status,404);

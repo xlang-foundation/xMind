@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <chrono>
+#include <cstdio>
 #include <thread>
 #include <atomic>
 #include <exception>
@@ -103,6 +104,36 @@ std::string terminal_safe_text(std::string_view value){
     std::string result;result.reserve(value.size());
     for(const unsigned char byte:value)if(byte=='\n'||byte=='\t'||byte>=0x20&&byte!=0x7f)result.push_back(static_cast<char>(byte));
     return result;
+}
+// Only consume the watch protocol's filtered run.failed payload. Format the
+// original absolute retry instant so replay never starts a new waiting period.
+std::string human_provider_failure(const nlohmann::json& safe){
+    using namespace std::chrono;
+    const int status=safe.at("status").get<int>();
+    const auto code=safe.value("provider_error_code",std::string{});
+    auto detail="Provider HTTP "+std::to_string(status)+". ";
+    if(code=="insufficient_quota")detail+="Quota exhausted. Check the project quota or budget.";
+    else if(code=="rate_limit_exceeded")detail+="Rate limit reached. Wait before trying again.";
+    else if(status==429)detail+="Check request limits and project quota.";
+    else if(status==503)detail+=code=="model_unavailable"?"Model unavailable. Check the selected model.":"Service unavailable. Check provider status.";
+    else if(status==401)detail+="Authentication failed. Check the provider credentials.";
+    else if(status==403)detail+="Access denied. Check project and model permissions.";
+    else if(code=="context_length_exceeded")detail+="Context limit exceeded. Reduce the supplied context.";
+    else if(code=="model_not_found")detail+="Model not found. Check the selected model.";
+    else if(code=="unsupported_capability")detail+="Unsupported capability. Check the model configuration.";
+    else detail+="Check the provider configuration and service status.";
+    if(safe.contains("retry_at_ms")){
+        const sys_time<milliseconds> instant{milliseconds{safe.at("retry_at_ms").get<std::int64_t>()}};
+        const auto day=floor<days>(instant);
+        const year_month_day date{day};
+        const hh_mm_ss clock{instant-day};
+        char timestamp[32];
+        std::snprintf(timestamp,sizeof timestamp,"%04d-%02u-%02u %02d:%02d:%02d.%03d UTC",
+            int(date.year()),unsigned(date.month()),unsigned(date.day()),int(clock.hours().count()),
+            int(clock.minutes().count()),int(clock.seconds().count()),int(clock.subseconds().count()));
+        detail+=" Provider requested no retry before "+std::string(timestamp)+".";
+    }
+    return detail+" Review earlier actions before retrying. No automatic retry is scheduled.";
 }
 std::string human_usage_line(const nlohmann::json& usage){
     using Json=nlohmann::json;
@@ -1169,7 +1200,7 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                     }else if(reason=="provider_incomplete_action")
                         detail="The provider returned an incomplete reply. xMind did not execute the incomplete action.";
                     else if(reason=="provider_http_error"&&safe.contains("status"))
-                        detail="Provider HTTP "+std::to_string(safe.at("status").get<int>())+".";
+                        detail=human_provider_failure(safe);
                     else if(!reason.empty())detail=reason+".";
                     if(owner==run)root_failure=std::move(detail);
                     else std::cerr<<"\nChild run failed. "<<detail<<'\n';

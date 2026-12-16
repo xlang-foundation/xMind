@@ -1985,6 +1985,12 @@ struct HttpServer::Impl {
                 body(request,{});const auto id=identifier(request.matches[1]);executor->cancel(id);
                 reply(response,{{"id",id},{"cancellation_requested",true}},202);
             }));
+        }else{
+            // A connected inspection server knows the admission endpoint,
+            // but cannot accept work. Authenticate before reporting readiness.
+            server.Post("/v1/runs",guarded([](const Request&,Response&){
+                throw RunUnavailable("Agent executor is unavailable");
+            }));
         }
         inbox_service->start();
     }
