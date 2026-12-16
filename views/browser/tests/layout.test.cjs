@@ -289,6 +289,9 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   skipped(10,2);assert.match(note.textContent,/Previous exit code 2/);
   skipped(11,0);assert.match(note.textContent,/Previous exit code 0/);
   skipped(12,'PRIVATE');assert.doesNotMatch(note.textContent,/exit code|success/);
+  emit(13,'agent.command_evidence_required');assert.match(note.textContent,/Checking the reply against command results/);
+  assert.doesNotMatch(note.textContent,/PRIVATE/);
+  emit(14,'agent.command_report_corrected');assert.match(note.textContent,/could not confirm/);
   assert.doesNotMatch(note.textContent,/PRIVATE/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
  }finally{win.close();}

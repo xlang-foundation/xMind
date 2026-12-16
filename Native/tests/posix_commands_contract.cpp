@@ -140,6 +140,16 @@ void command_replay_contract(){
         CommandReplay::isolate_repeated_requests(repeated);
         require(repeated.messages.size()==original.size(),"followup history lost");
     }
+    for (const auto* event : {"agent.command_evidence_required","agent.command_report_corrected"}) {
+        const auto safe=watch::project(event,Json{{"text","PRIVATE"}},true);
+        require(safe["kind"]==event && safe["payload"]==Json::object() &&
+                watch::project(event,safe["payload"],true)==safe &&
+                watch::project(event,safe["payload"],false)["kind"]=="progress","command recovery disclosure");
+        for(bool supported:{false,true}){
+            const auto types=watch::capabilities(true,true,true,true,supported).at("diagnostic_event_types");
+            require((std::find(types.begin(),types.end(),event)!=types.end())==supported,"incorrect recovery discovery");
+        }
+    }
     CommandReplay guard;
     int runs=0,skips=0;
     Json result={{"operation_id","op1"},{"process_tree_retired",true},{"termination","exited"},{"exit_code",0},{"stdout","PRIVATE"}};

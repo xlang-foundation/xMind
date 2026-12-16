@@ -76,7 +76,7 @@ try{
   assert.equal(caps.watch.max_cursor,Number.MAX_SAFE_INTEGER);
   assert.deepEqual([...caps.watch.event_types,...caps.watch.diagnostic_event_types].sort(),kinds.sort());
   assert.deepEqual([...caps.watch.diagnostic_event_types].sort(),[
-    'agent.command_repeat_skipped','agent.incomplete_action_retry','agent.model_call_limits','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
+    'agent.command_evidence_required','agent.command_repeat_skipped','agent.command_report_corrected','agent.incomplete_action_retry','agent.model_call_limits','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
   ]);
   invoke(['watch','selected','--after','0','--jsonl','--diagnostics','--diagnostics'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl','--stop-on-input','--diagnostics'],1);
@@ -410,6 +410,11 @@ const observer=createServer((req,res)=>{
    row(9,'conversation.assistant',{content:'Recovered',usage}),row(19,'run.completed')].filter(e=>e.seq>after);
   if(mode==='retryPage'){page.state='running';page.events=page.events.slice(0,5);}
  }
+ if(mode==='commandEvidence'||mode==='commandEvidenceBasic'){
+  assert.equal(req.headers['x-xmind-watch-diagnostics'],mode==='commandEvidence'? '1':undefined);
+  page.events=[row(1,'agent.command_evidence_required',{text:token,arguments:[token]}),
+               row(2,'agent.command_report_corrected',{draft:token,reason:'private'}),row(19,'run.completed')].filter(e=>e.seq>after);
+ }
  if(mode==='skipPage'||mode==='skipResume'||mode==='skipBasic'){
   assert.equal(req.headers['x-xmind-watch-diagnostics'],mode==='skipBasic'?undefined:'1');
   if(mode==='skipPage'&&after){res.destroy();return;}
@@ -490,6 +495,12 @@ try{
  assert.deepEqual(limits.records.map(e=>e.kind),['agent.model_call_limits',...Array(5).fill('progress'),'run.completed']);
  assert.deepEqual(limits.records[0].payload,{attempt_id:'a'.repeat(32),deadline_ms:10000,idle_ms:90000,remaining_ms:10000,run_ms:600000});
  assert.equal((await observe('limitsBasic',0,0)).records[0].kind,'progress');
+ const evidence=await observe('commandEvidence',0,0,['--diagnostics']);
+ assert.deepEqual(evidence.records.slice(0,2).map(e=>[e.kind,e.payload]),
+   [['agent.command_evidence_required',{}],['agent.command_report_corrected',{}]]);
+ assert.deepEqual((await observe('commandEvidence',1,0,['--diagnostics'])).records.map(e=>e.kind),
+   ['agent.command_report_corrected','run.completed']);
+ assert.deepEqual((await observe('commandEvidenceBasic',0,0)).records.map(e=>e.kind),['progress','progress','run.completed']);
  const skipped=await observe('skipPage',0,5,['--diagnostics']);
  const notice=skipped.records.at(-1);
  assert.equal(notice.kind,'agent.command_repeat_skipped');

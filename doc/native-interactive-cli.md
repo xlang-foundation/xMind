@@ -1040,6 +1040,8 @@ as progress. The option does not change event sequences, exit codes or permissio
 | Event | Additional information when available |
 | --- | --- |
 | agent.model_call_limits | The attempt_id with deadline_ms, idle_ms, run_ms and remaining_ms at dispatch. |
+| agent.command_evidence_required | xMind rejected a claim about skipping a command and requested a correction. Empty payload. |
+| agent.command_report_corrected | xMind added a warning about an unsupported skip claim to the reply. Empty payload. |
 | agent.command_repeat_skipped | The previous_operation_id of the original command. No command arguments or output. |
 | agent.incomplete_action_retry | The rejected_attempt ID, action_error category and optional retry_format (json or stream). Older records omit the format. |
 | budget.model_call.interrupted | The attempt_id, was_started flag and server_restart reason when recorded. Without diagnostics the event appears as progress. |
@@ -1068,6 +1070,16 @@ before an answer token arrives. A retry consumes the same run budget.
 These values describe dispatch time. Do not use them to restart a request,
 infer that a process stopped or extend an approval. The default stream
 reports the notice as progress.
+
+Check `watch.diagnostic_event_types` for the two command recovery notices
+before using them. Update strict validators to the current watch schema
+before opting into diagnostics. The default stream reports both as progress.
+Keep the rejected request's usage when `agent.command_evidence_required`
+appears. Count the retry once. A subsequent correction can answer or
+propose a failed command that xMind will skip. No new execution is allowed
+during this check. A warning alone does not indicate a retry or a skip.
+Neither notice exposes the draft, command arguments or output. See the
+[replay and metrics check](evidence/20261215-command-replay.md#command-recovery-in-history-and-cli-replay).
 
 When `watch.diagnostic_event_types` includes `agent.command_repeat_skipped`,
 a host with the current schema can request `--diagnostics` and display

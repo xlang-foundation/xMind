@@ -303,6 +303,12 @@
     },
     {
       "properties": {
+        "kind": { "enum": ["agent.command_evidence_required", "agent.command_report_corrected"] },
+        "payload": { "type": "object", "additionalProperties": false }
+      }
+    },
+    {
+      "properties": {
         "kind": { "const": "agent.command_repeat_skipped" },
         "payload": {
           "type": "object",

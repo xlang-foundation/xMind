@@ -316,3 +316,38 @@ Independent CLI replay validated all 278 records, then matched the 243,
 201 and 76 records following cursors 43725, 43767 and 43892 respectively,
 excluding reader-local observed_ms only. The default stream projected the
 skip as progress. No operation was repeated.
+
+### Command recovery in history and CLI replay
+
+On the Mac, read the same session with `GET /v1/sessions/SESSION/messages?limit=1`
+before and after restarting the idle service. Select the turn whose first
+message is 1559. The old service classified request three as unconfirmed
+even though event 43860 recorded a correction. The new one returns
+`kind=retry` and `status=retried`. The other four requests are completed.
+All five input, output and cache counts match the preceding table. The
+correction marker must follow a finished direct attempt immediately.
+A warning alone leaves the existing status unchanged.
+
+With the [current schema](../watch-v1.schema.json), use the CLI command
+below for the five-request run. Repeat after 43860 and compare the tail
+excluding only observed_ms. No model submission is needed.
+
+```sh
+xmind --port "$PORT" --workspace "$ROOT" watch "$RUN" --after 43859 --jsonl --diagnostics --tool-receipts
+```
+
+The first record was agent.command_evidence_required with an empty payload.
+All 108 subsequent records matched. Replaying from zero verified 278
+records, including five usage reports, one skipped proposal and only two
+executions. For the second attempt above, replay from 42847 yielded
+agent.command_report_corrected at 42848. The default stream returned
+progress in each case. Both diagnostic types appeared in capabilities.
+
+The integrated Mac binary SHA-256 was
+`6e89c6a577e6f5ec941d37bb1dc8016872614bb3e0dc1a5b22b2c1de5ee24c5f`.
+The seven native contracts and application CLI suite with Ajv passed in
+refactor-445.log. The staged HTTP server passed syntax checking with
+warnings. The renderer regression feeds the five sanitized counters twice
+and checks 24,293 total tokens, five rows and one retry in the expanded
+turn and session metrics. These were DOM checks. The Mac remained locked.
+The combined browser and editor suite passed 907 tests with no skips in layout-448.log.

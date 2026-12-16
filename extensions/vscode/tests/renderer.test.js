@@ -1865,6 +1865,9 @@ test('editor explains recovery on the selected CLI turn and ignores stale and fo
   skipped(10,2);assert.match(notice.textContent,/Previous exit code 2/);
   skipped(11,0);assert.match(notice.textContent,/Previous exit code 0/);
   skipped(12,'PRIVATE');assert.doesNotMatch(notice.textContent,/exit code|success/);
+  emit('agent.command_evidence_required',13);assert.match(notice.textContent,/Checking the reply against command results/);
+  assert.doesNotMatch(notice.textContent,/PRIVATE/);
+  emit('agent.command_report_corrected',14);assert.match(notice.textContent,/could not confirm/);
   assert.doesNotMatch(notice.textContent,/PRIVATE/);
   select(other);assert.equal(notice.hidden,true);assert.equal(notice.textContent,'');
   emit('agent.incomplete_action_retry',9);assert.equal(notice.hidden,true);
@@ -2120,6 +2123,31 @@ test('request details distinguish timeout evidence and partial cache coverage ac
   for(const root of roots)assert.doesNotMatch(root.textContent,/Quota exhausted|Model unavailable/);
   show({failure:'provider_timeout',phase:'PRIVATE',response_format:'PRIVATE',received_output:'false',idle_ms:60000});
   for(const root of roots)assert.doesNotMatch(root.textContent,/PRIVATE|No model output|Idle limit|JSON retry|Quota exhausted/);
+ }finally{r.dom.window.close();}
+});
+
+test('command correction counts the rejected draft exactly once in both metrics views',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  // Sanitized counters from the live five-request command recovery.
+  const requests=[['tool',4851,82],['tool',5079,62],['retry',5096,237],['tool',4483,103],['reply',4172,128]]
+   .map(([kind,input,output])=>({kind,status:kind==='retry'?'retried':'completed',input,output,cache:0}));
+  const history=[{role:'user',seq:1,data:{content:'Check'}},
+   {role:'assistant',seq:8,data:{content:'Done',usage:{prompt_tokens:4172,completion_tokens:128}}}];
+  const message={type:'history',history,turnMetrics:[{first:1,last:8,state:'completed',requests}]};
+  r.send(message);r.send(message);
+  const turn=doc.querySelector('#history .turn-usage'),panel=doc.querySelector('#editor-metrics > #inspector-metrics');
+  turn.querySelector('summary').click();
+  assert.deepEqual([...turn.querySelectorAll('.turn-counts span')].slice(0,4).map(el=>el.textContent),
+   ['In 23,681','Out 612','Cache 0','Total 24,293']);
+  for(const root of [turn,panel]){
+   const rows=root.querySelectorAll('.request-meta');
+   assert.equal(rows.length,5);
+   assert.match(rows[2].textContent,/Retried/);
+   assert.equal([...rows].filter(row=>row.textContent.includes('Retried')).length,1);
+  }
+  const totals=Object.fromEntries([...panel.querySelectorAll('dt')].map(el=>[el.textContent,el.nextElementSibling.textContent]));
+  assert.equal(totals.Retries,'1');assert.match(panel.textContent,/24,293/);
  }finally{r.dom.window.close();}
 });
 

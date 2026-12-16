@@ -213,13 +213,17 @@ int main(int argc,char** argv) {
             require(calls()[0].value("status","")=="running","Expected an active request");
             store.append_event("metrics-run","model.usage",R"({"prompt_tokens":11,"completion_tokens":2})");
             store.finish_model_call("metrics-run","metrics-run",std::string(32,'1'));
-            store.append_event("metrics-run","agent.incomplete_action_retry","{}");
+            store.append_event("metrics-run","agent.command_evidence_required",R"({"text":"PRIVATE"})");
+            require(calls()[0]["kind"]=="retry" && calls()[0]["status"]=="retried" &&
+                calls()[0]["input"]==11 && calls()[0]["output"]==2,"command correction lost rejected usage");
             start(std::string(32,'2'));
             limits(std::string(32,'1'),10000);
             require(!calls()[1].contains("limits"),"Request inherited prior limits");
             limits(std::string(32,'2'),20000);
             store.finish_model_call("metrics-run","metrics-run",std::string(32,'2'),
                 R"({"content":"PRIVATE","model":"receipt-model","elapsed_ms":80,"first_token_ms":3,"usage":{"prompt_tokens":16,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":0}}})");
+            store.append_event("metrics-run","agent.command_report_corrected","{}");
+            require(calls()[1]["status"]=="completed","command warning counted as another retry");
             const auto recorded=calls();
             require(recorded[0]["limits"]["deadline_ms"]==300000 && recorded[1]["limits"]["deadline_ms"]==20000 &&
                 recorded[1]["limits"].size()==4,"Limits lost or misattributed after retry");

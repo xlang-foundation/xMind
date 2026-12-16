@@ -30,16 +30,18 @@ inline constexpr std::string_view event_types[]={
 };
 inline constexpr std::string_view diagnostic_types[]={
     "worker.model.provider_error","worker.model.request_timeout","budget.model_call.interrupted",
-    "agent.incomplete_action_retry","agent.command_repeat_skipped","agent.model_call_limits"
+    "agent.incomplete_action_retry","agent.command_repeat_skipped","agent.model_call_limits",
+    "agent.command_evidence_required","agent.command_report_corrected"
 };
-inline Json capabilities(bool diagnostics,bool retries,bool skipped_commands,bool limits=false){
+inline Json capabilities(bool diagnostics,bool retries,bool skipped_commands,bool limits=false,bool command_recovery=false){
     Json result={{"schema_version",1},{"page_size",page_size},{"max_cursor",max_cursor},
                  {"event_types",Json::array()},{"diagnostic_event_types",Json::array()}};
     for(auto name:event_types)result["event_types"].push_back(std::string(name));
     if(diagnostics)for(auto name:diagnostic_types)
         if((retries||name!="agent.incomplete_action_retry")&&
            (skipped_commands||name!="agent.command_repeat_skipped")&&
-           (limits||name!="agent.model_call_limits"))
+           (limits||name!="agent.model_call_limits")&&
+           (command_recovery||(name!="agent.command_evidence_required"&&name!="agent.command_report_corrected")))
             result["diagnostic_event_types"].push_back(std::string(name));
     return result;
 }

@@ -252,6 +252,8 @@
     ['agent.provider_context_retry','The provider rejected the input length. xMind retried with less context.'],
     ['agent.file_continuation','The model reached its output limit. xMind requested the rest of the file.'],
     ['agent.browser_evidence_required','xMind requested a browser check before reporting success.'],
+    ['agent.command_evidence_required','Checking the reply against command results. No new command can run during this check.'],
+    ['agent.command_report_corrected','The reply mentioned a skipped command that xMind could not confirm. Check the recorded results in Activity.'],
     ['agent.command_repeat_skipped','Skipped a duplicate command. Review the earlier result in Activity.']
   ]);
   const clearRecovery=()=>{recoveryNote.hidden=true;recoveryNote.textContent='';};

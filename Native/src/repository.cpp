@@ -3123,7 +3123,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                     WHEN e.kind='budget.model_call.finished' AND json_extract(e.payload,'$.was_started')=1
                          THEN json_extract(e.payload,'$.attempt_id') END,
                CASE WHEN e.kind IN ('run.failed','agent.model_call_limits') THEN e.payload END,
-               CASE WHEN e.kind='run.failed' THEN
+               CASE WHEN e.kind IN ('run.failed','agent.command_evidence_required') THEN
                    (SELECT max(prev.seq) FROM events prev WHERE prev.run_id=e.run_id AND prev.seq<e.seq)
                    ELSE e.seq END,a.attempt_id
         FROM turns t JOIN runs r ON r.id=t.run_id
@@ -3131,7 +3131,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         JOIN events e ON e.run_id=t.run_id AND e.kind IN
             ('run.queued','run.running','run.failed','budget.model_call.started','budget.model_call.finished',
              'model.usage','agent.model_call_limits','agent.incomplete_action_retry','agent.provider_context_retry',
-             'agent.browser_evidence_required','agent.file_continuation')
+             'agent.browser_evidence_required','agent.command_evidence_required','agent.file_continuation')
         LEFT JOIN agent_model_call_reservations a ON e.kind='budget.model_call.started'
              AND a.root_run_id=t.run_id AND a.attempt_id=json_extract(e.payload,'$.attempt_id')
         LEFT JOIN agent_execution_budgets b ON b.root_run_id=a.root_run_id
@@ -3218,7 +3218,11 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                 }
             }
         }
-        if(kind=="agent.incomplete_action_retry" || kind=="agent.provider_context_retry" || kind=="agent.browser_evidence_required"){
+        // The direct agent closes the rejected draft before requesting
+        // correction. A later report warning alone is not a retry.
+        const bool command_retry=kind=="agent.command_evidence_required" && finished_seq &&
+            call["status"]=="unconfirmed" && std::get_if<std::int64_t>(&row[15]) && integer(row[15])==finished_seq;
+        if(command_retry || kind=="agent.incomplete_action_retry" || kind=="agent.provider_context_retry" || kind=="agent.browser_evidence_required"){
             call["kind"]="retry";call["status"]="retried";
         }
         if(kind=="agent.file_continuation")call["status"]="continued";
