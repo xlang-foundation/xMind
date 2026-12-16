@@ -437,14 +437,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // A later sentence may require inspection or edits. Preserve the
     // workspace schemas instead of forcing a command-only retry.
     const bool compound=intent.find(". ")!=intent.npos || intent.find('\n')!=intent.npos;
-    const bool command_prompt=can_run && !compound && !project_mode && !browser_example && source.unfinished_file.empty() &&
+    const bool command_prompt=can_run && !project_mode && !browser_example && source.unfinished_file.empty() &&
         wire.messages.back().role==MessageRole::user &&
         (intent.starts_with("run ") || intent.starts_with("build and run ") ||
          intent.starts_with("compile and run ") || intent.starts_with("please run "));
     // Retrying an empty stream with the same competing ACTION and RUN
     // instructions can yield the same empty document. Give a direct command
     // request one output format, keeping the original policy and history.
-    const bool command_retry=command_prompt && document_retry;
+    const bool command_retry=command_prompt && !compound && document_retry;
     // Compilation may require inspection or repairs. Keep all tools
     // available, but don't prime a read of README or an unrelated edit.
     // "Build <file> with <compiler>. Then ..." can include follow-up
@@ -726,7 +726,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                 if(project_mode && call.name=="create_file" && args.contains("path") && args.contains("content") &&
                    args["path"].is_string() && args["content"].is_string())
                     actions+="CREATE "+args.at("path").get<std::string>()+"\n"+args.at("content").get<std::string>()+"\nEND_CREATE\n";
-                else if((project_mode || project_command_ok || command_retry) && call.name=="run_command" && args.contains("executable") && args.contains("arguments") && args["arguments"].is_array()) {
+                else if((project_mode || project_command_ok || command_prompt || compile_prompt) && call.name=="run_command" && args.contains("executable") && args.contains("arguments") && args["arguments"].is_array()) {
                     auto argv=args.at("arguments");
                     argv.insert(argv.begin(),args.at("executable"));
                     actions+="RUN "+argv.dump()+"\n";
@@ -805,6 +805,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "No shell or markdown. Wait for the exit status before the next step. "
             "Use ACTION for other permitted tools when needed. Report only observed results.";
     }else if(command_prompt || (after_write && !project_mode)){
+        if(command_prompt && compound && document_retry)wire.messages.back().content+=
+            "\nThe last response gave no usable action. Respect all restrictions in the request. "
+            "For a non-command step use one complete ACTION JSON line. Do not mix steps.";
         if(!command_prompt)wire.messages.front().content+=" For run_command only, use the literal RUN format below instead of ACTION.";
         if(after_write)wire.messages.back().content+=
             "\nIf the user requested a build or tests and the necessary edits are complete, "

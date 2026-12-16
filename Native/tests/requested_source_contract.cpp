@@ -660,6 +660,39 @@ int main() {
         assert(retry(work)==cantorserve::text_actions(work).messages.back().content);
     }
     {
+        auto command=history;
+        for(auto prompt:{"Run node tools/check.mjs --all and report counts. Do not edit anything.",
+                         "Please run make test. Then fix failures.",
+                         "Run cargo test\nReport any failures."}){
+            command.messages.back().content=prompt;
+            for(bool retry:{false,true}){
+                const auto wire=cantorserve::text_actions(command,false,retry);
+                const auto& task=wire.messages.back().content;
+                const auto& system=wire.messages.front().content;
+                assert(task.starts_with(prompt));
+                assert(task.find("RUN [")!=std::string::npos);
+                assert(task.find("END_EDIT")==std::string::npos);
+                assert(system.find("edit_file")!=std::string::npos);
+                assert(system.find("ACTION JSON for run_command")==std::string::npos);
+                assert(system.find("ACTION is for other tools")!=std::string::npos);
+            }
+        }
+        auto prior=command;
+        prior.messages.insert(prior.messages.end()-1,{
+            {MessageRole::assistant,"",{{"old","run_command",R"({"executable":"git","arguments":["status","--short"]})"}}},
+            {MessageRole::tool,R"({"termination":"exited","exit_code":0})",{},"old"}});
+        for(bool retry:{false,true}){
+            const auto projected=cantorserve::text_actions(prior,false,retry);
+            assert(std::ranges::any_of(projected.messages,[](const auto& message){
+                return message.role==MessageRole::assistant && message.content.starts_with(R"(RUN ["git","status","--short"])");
+            }));
+        }
+        assert(prior.messages[2].tool_calls.front().name=="run_command");
+        restrict_source_inspection(command);
+        for(bool retry:{false,true})
+            assert(cantorserve::text_actions(command,false,retry).messages.back().content.find("RUN [")==std::string::npos);
+    }
+    {
         auto work=history;
         work.messages.back().content="Compile and run test.cpp. Diagnose and fix failures.";
         const auto compound=cantorserve::text_actions(work,false,true);

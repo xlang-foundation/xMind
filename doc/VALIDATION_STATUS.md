@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Multi-sentence command guidance — 2026-12-16
+
+[Edge replay and command receipts](evidence/20261216-compound-command.md) show the original Vue test-and-report request completing after an empty first response. The final counts and usage matched the receipts and persisted after reload. All 11 selected native tests passed. The turn took 4 minutes 15 seconds.
+
 ## Queued approval state and Vue cleanup — 2026-12-16
 
 [Edge transition and Vue checks](evidence/20261216-queued-approval.md) cover the stale approval fix in the browser and extension clients. All 991 client tests passed twice. After guided edits in Edge, two independent GC-enabled Vue reactivity runs passed 462/462 on macOS. Empty model replies still affect edit reliability.
