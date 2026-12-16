@@ -2281,6 +2281,9 @@ test('polling preserves focused cancellation and run menu entries across unchang
   assert.equal(doc.activeElement,cancel);assert.equal(doc.querySelector('.inbox-cancel'),cancel);
   inbox([{...second,hold_reason:'workspace_changed'}]);
   assert.match(doc.querySelector('.inbox-hold').textContent,/Workspace changed/);
+  inbox([{...second,hold_reason:'provider_key_unavailable'}]);
+  assert.match(doc.querySelector('.inbox-hold').textContent,/Cannot unlock the saved provider key.*retry automatically/);
+  assert.equal(doc.activeElement,cancel);
   cancel.click();assert.equal(r.posted.at(-1).id,'two');
   inbox([]);assert.equal(doc.querySelector('.inbox-cancel'),null);
   r.send({...runs,selected:'old'});assert.equal(picker.value,'old');

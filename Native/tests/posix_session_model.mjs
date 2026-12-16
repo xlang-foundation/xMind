@@ -90,6 +90,27 @@ try{
     const reset=await api(path,change(null,1));
     assert.equal(reset.selected,null);assert.equal(reset.revision,2);
     await api('runs',{session_id:session,prompt:'stale after reset',...binding,model_id:'next'},409);
+    const inbox='sessions/'+session+'/inbox';
+    const head=await api(inbox,{content:'Explain this project.'},202);
+    const tail=await api(inbox,{content:'/server'},202);
+    let items;
+    for(let i=0;i<100;i++){
+     items=(await api(inbox)).items.filter(item=>item.state==='queued');
+     if(items[0]?.hold_reason)break;
+     await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    assert.deepEqual(items.map(item=>[item.id,item.hold_reason]),
+     [[head.id,'provider_key_unavailable'],[tail.id,'earlier_prompt']]);
+    const cancelled=await fetch('http://127.0.0.1:'+port+'/v1/'+inbox+'/'+head.id,
+     {method:'DELETE',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(5000)});
+    assert.equal(cancelled.status,204);
+    for(let i=0;i<60;i++){
+     items=(await api(inbox)).items;
+     if(items.some(item=>item.id===tail.id&&item.state==='claimed'))break;
+     await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    assert.ok(items.some(item=>item.id===tail.id&&item.state==='claimed'));
+    assert.equal((await api('sessions/'+session+'/runs')).length,2);
    }
    assert.equal((await api('provider/profiles')).profiles[0].model,'original');
   }finally{

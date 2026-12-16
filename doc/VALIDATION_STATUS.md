@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Queued prompt recovery — 2026-12-16
+
+[Edge cancellation and CLI queue inspection](evidence/20261216-queued-key.md) confirmed that the original prompt shows the key problem and a later prompt waits. Cancelling the first allowed the next command to run once.
+
 ## Send recovery when the key cannot be opened — 2026-12-16
 
 [Two Edge submissions with a missing test key](evidence/20261216-locked-key.md) preserved the draft and created zero runs. Startup, model selection and Send now identify the credential problem.

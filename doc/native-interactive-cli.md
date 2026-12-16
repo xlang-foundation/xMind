@@ -720,7 +720,11 @@ alone does not establish that a model is configured.
 
 Enqueue, point lookup and cancellation return a single `item`. Check its
 `request_id`, saved scope and `state`. If `queued`, inspect the list for
-`hold_reason` and offer cancellation. If `claimed`, follow its `run_id` with
+`hold_reason` and offer cancellation. With `provider_key_unavailable`, restore
+access to the saved provider key or save it again in Settings. The dispatcher
+retries after 5, 10, 20 and then 30 seconds between attempts. Keep the original
+request ID. Later prompts wait with `earlier_prompt`. Cancelling the held
+prompt allows the next prompt to proceed. If `claimed`, follow its `run_id` with
 `watch`. A successful cancellation command reports the observed state.
 Only `cancelled` confirms cancellation. A competing dispatch may have claimed
 the prompt first. Cancelling a queue item never cancels that run.

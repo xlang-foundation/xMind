@@ -23,7 +23,12 @@ std::string new_id(){std::random_device random;std::ostringstream value;value<<s
 struct SessionInboxService::Impl {
     PersistenceService& persistence;RunExecutor* executor;BackendOwnerControl* owner_control;ProviderSetup* provider_setup;ProviderProfileSetup* provider_profiles;
     mutable std::shared_mutex lifetime;std::mutex closing;std::atomic<bool> stopping=false;
-    struct QueuedSession {std::uint64_t generation=0;std::chrono::steady_clock::time_point retry_at{};};
+    struct QueuedSession {
+        std::uint64_t generation=0;
+        std::chrono::steady_clock::time_point retry_at{};
+        std::string locked_input;
+        std::chrono::seconds key_delay{0};
+    };
     std::mutex queued_sessions_mutex;std::condition_variable_any queued_sessions_changed;std::map<std::string,QueuedSession> queued_sessions;std::jthread queued_session_dispatcher;
     Impl(PersistenceService& store,RunExecutor* execution,BackendOwnerControl* owner,ProviderSetup* setup,ProviderProfileSetup* profiles):persistence(store),executor(execution),owner_control(owner),provider_setup(setup?setup:dynamic_cast<ProviderSetup*>(execution)),provider_profiles(profiles?profiles:dynamic_cast<ProviderProfileSetup*>(execution)){}
     auto enter()const{std::shared_lock lock(lifetime);if(stopping)throw RunUnavailable("Inbox backend retired");return lock;}
@@ -40,7 +45,7 @@ struct SessionInboxService::Impl {
         return true;
     }
     void enqueue_session_for_dispatch(const std::string& session,std::chrono::milliseconds delay=std::chrono::milliseconds::zero()){
-        {std::lock_guard lock(queued_sessions_mutex);auto& entry=queued_sessions[session];++entry.generation;entry.retry_at=std::chrono::steady_clock::now()+delay;}
+        {std::lock_guard lock(queued_sessions_mutex);auto& entry=queued_sessions[session];if(!entry.locked_input.empty())return;++entry.generation;entry.retry_at=std::chrono::steady_clock::now()+delay;}
         queued_sessions_changed.notify_one();
     }
     std::optional<WorkspaceAdmission> current_workspace()const{
@@ -69,7 +74,8 @@ struct SessionInboxService::Impl {
         }}catch(...){}
     }
     void dispatch_queued_session(const std::string& session,std::uint64_t generation){
-        bool retained=false;
+        // A transient lookup failure must not leave a due session spinning.
+        std::string locked_input;
         try{
             auto life=enter();
             const auto items=persistence.session_inbox(session).get();
@@ -77,7 +83,8 @@ struct SessionInboxService::Impl {
             if(next==items.end()){
                 std::lock_guard lock(queued_sessions_mutex);const auto found=queued_sessions.find(session);if(found!=queued_sessions.end()&&found->second.generation==generation)queued_sessions.erase(found);return;
             }
-            retained=true;auto admission=admit();
+            if(session_has_active_root(session))throw RunBusy("Waiting for the active turn");
+            auto admission=admit();
             if(stopping||!executor||!executor->healthy()||!executor->available()||!owner_admission_open())throw RunUnavailable("Queued session execution is not currently available");
             std::optional<ProviderProfileAdmission> profile;std::string model;
             if(executor->supports_profile_admission()){
@@ -96,9 +103,26 @@ struct SessionInboxService::Impl {
                 if(!workspace)throw Conflict("Queued files require a workspace");
                 files=prompt_input::prompt_file_attachments(Json{{"files",Json::parse(next->files_json)}});
             }
-            executor->submit_queued(new_id(),session,next->content,model,next->id,workspace,profile,std::move(files));
+            try{
+                executor->submit_queued(new_id(),session,next->content,model,next->id,workspace,profile,std::move(files));
+            }catch(const ProviderKeyUnavailable&){
+                locked_input=next->id;
+            }
         }catch(...){}
-        if(retained){std::lock_guard lock(queued_sessions_mutex);const auto found=queued_sessions.find(session);if(found!=queued_sessions.end()&&found->second.generation==generation)found->second.retry_at=std::chrono::steady_clock::now()+std::chrono::milliseconds(500);}
+        std::lock_guard lock(queued_sessions_mutex);
+        const auto found=queued_sessions.find(session);
+        if(found==queued_sessions.end()||found->second.generation!=generation)return;
+        auto& pending=found->second;
+        using namespace std::chrono;
+        if(locked_input.empty()){
+            pending.key_delay=seconds(0);
+            pending.retry_at=steady_clock::now()+milliseconds(500);
+        }else{
+            pending.key_delay=pending.locked_input==locked_input
+                ?std::min(seconds(30),pending.key_delay*2):seconds(5);
+            pending.retry_at=steady_clock::now()+pending.key_delay;
+        }
+        pending.locked_input=std::move(locked_input);
     }
     void start_queued_session_dispatcher(){
         if(!executor||queued_session_dispatcher.joinable())return;
@@ -133,6 +157,12 @@ std::vector<SessionInboxItem> SessionInboxService::list(const std::string& sessi
     auto items=impl_->persistence.session_inbox(session).get();
     if(std::ranges::none_of(items,[](const auto& item){return item.state=="queued";}))return items;
     std::optional<WorkspaceAdmission> target;
+    std::string locked_input;
+    {
+        std::lock_guard lock(impl_->queued_sessions_mutex);
+        const auto found=impl_->queued_sessions.find(session);
+        if(found!=impl_->queued_sessions.end())locked_input=found->second.locked_input;
+    }
     bool verified=false,held=false;
     try{target=impl_->current_workspace();verified=true;}catch(const std::exception&){}
     for(auto& item:items){
@@ -140,6 +170,7 @@ std::vector<SessionInboxItem> SessionInboxService::list(const std::string& sessi
         if(!verified || (!item.workspace_revision && target))item.hold_reason="workspace_unverified";
         else if(!Impl::matches(item,target))item.hold_reason="workspace_changed";
         else if(held)item.hold_reason="earlier_prompt";
+        else if(item.id==locked_input)item.hold_reason="provider_key_unavailable";
         held=held || !item.hold_reason.empty();
     }
     return items;
@@ -161,5 +192,21 @@ SessionInboxItem SessionInboxService::enqueue(const std::string& session,Session
     const auto saved=impl_->persistence.enqueue_session_input(request.id,session,request.content,files_json.dump(),workspace_id,revision).get();
     try{impl_->enqueue_session_for_dispatch(session,impl_->session_has_active_root(session)?std::chrono::milliseconds::zero():std::chrono::seconds(1));}catch(...){}return saved;
 }
-void SessionInboxService::cancel(const std::string& session,const std::string& id){auto life=impl_->enter();auto admission=impl_->admit();impl_->persistence.cancel_session_input(session,id).get();}
+void SessionInboxService::cancel(const std::string& session,const std::string& id){
+    auto life=impl_->enter();auto admission=impl_->admit();
+    impl_->persistence.cancel_session_input(session,id).get();
+    // Invalidate an in-flight observation of the cancelled head. A later
+    // prompt, including a local command, need not wait out its retry delay.
+    {
+        std::lock_guard lock(impl_->queued_sessions_mutex);
+        const auto found=impl_->queued_sessions.find(session);
+        if(found==impl_->queued_sessions.end())return;
+        auto& entry=found->second;
+        if(!entry.locked_input.empty()&&entry.locked_input!=id)return;
+        ++entry.generation;
+        entry.locked_input.clear();
+        entry.retry_at=std::chrono::steady_clock::now();
+    }
+    impl_->queued_sessions_changed.notify_one();
+}
 }

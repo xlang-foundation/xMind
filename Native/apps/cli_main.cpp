@@ -866,7 +866,8 @@ int application_inbox(agentflow::ConsoleTransport& client,const httplib::Headers
             }
             if(item.contains("hold_reason")){
                 const auto reason=item.at("hold_reason").get<std::string>();
-                if(reason!="earlier_prompt"&&reason!="workspace_changed"&&reason!="workspace_unverified")
+                if(state!="queued"||(reason!="earlier_prompt"&&reason!="workspace_changed"&&
+                   reason!="workspace_unverified"&&reason!="provider_key_unavailable"))
                     throw std::runtime_error("Invalid hold reason");
                 result["hold_reason"]=reason;
             }

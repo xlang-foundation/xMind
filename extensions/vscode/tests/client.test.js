@@ -719,6 +719,8 @@ test('captured inbox retains session input identity and never retries a refused 
  await client.health();assert.equal((await client.sessionInbox('session')).items[0].id,'input');
  item.hold_reason='workspace_changed';
  assert.equal((await client.sessionInbox('session')).items[0].hold_reason,'workspace_changed');
+ item.hold_reason='provider_key_unavailable';
+ assert.equal((await client.sessionInbox('session')).items[0].hold_reason,'provider_key_unavailable');
  item.hold_reason='unexpected';
  await assert.rejects(client.sessionInbox('session'),/Invalid inbox hold reason/);
  delete item.hold_reason;

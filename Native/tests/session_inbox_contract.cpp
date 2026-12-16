@@ -18,7 +18,7 @@ template<class F> void conflict(F action){
     throw std::runtime_error("Expected a workspace or queue conflict");
 }
 template<class F> void until(F test){
-    const auto deadline=std::chrono::steady_clock::now()+5s;
+    const auto deadline=std::chrono::steady_clock::now()+10s;
     while(!test()){
         check(std::chrono::steady_clock::now()<deadline,"No observed dispatch attempt");
         std::this_thread::sleep_for(10ms);
@@ -33,6 +33,7 @@ struct Owner final:RunExecutor{
     std::int64_t revision;
     mutable std::atomic<int> observations=0;
     std::atomic<int> submissions=0;
+    std::atomic<bool> locked=false;
     Owner(PersistenceService& store,std::string root,std::int64_t revision,char generation):
         store(store),root(std::move(root)),authority(32,generation),revision(revision){}
     bool healthy()const override{return true;}
@@ -46,6 +47,7 @@ struct Owner final:RunExecutor{
     Run submit_queued(std::string id,std::string session,std::string prompt,std::string,std::string inbox,
         std::optional<WorkspaceAdmission> target,std::optional<ProviderProfileAdmission>,std::vector<PromptFileAttachment>)override{
         ++submissions;
+        if(locked)throw ProviderKeyUnavailable();
         if(!target||target->revision!=revision)throw Conflict("Wrong membership");
         validate_workspace_admission(*target,execution_workspace());
         return store.start_prompt_run(id,session,Json{{"content",prompt}}.dump(),budget(root),{},inbox,revision).get();
@@ -97,6 +99,24 @@ int main(int argc,char** argv){
             until([&]{return inbox.list("one").front().state=="claimed";});
             inbox.close();
             check(owner.submissions==1 && store.runs("one").get().size()==2,"Original workspace did not resume exactly once");
+            store.create_session("locked","Recovery after credential failure").get();
+            Owner retry(store,original,4,'d');
+            retry.locked=true;
+            SessionInboxService pending(store,&retry);
+            pending.enqueue("locked",{"head","Run tests"});
+            pending.start();
+            until([&]{return pending.list("locked").front().hold_reason=="provider_key_unavailable";});
+            pending.enqueue("locked",{"tail","Follow up"});
+            const auto held=pending.list("locked");
+            check(held.size()==2&&held.back().hold_reason=="earlier_prompt","Credential hold reordered later input");
+            std::this_thread::sleep_for(1200ms);
+            check(retry.submissions==1&&store.runs("locked").get().empty(),"Blocked prompt retried too soon");
+            retry.locked=false;
+            until([&]{return !store.runs("locked").get().empty();});
+            pending.cancel("locked","tail");
+            pending.close();
+            check(retry.submissions==2&&store.runs("locked").get().size()==1,"Recovered prompt did not run exactly once");
+            check(store.claimed_input("locked","head").get().state=="claimed","Recovered the wrong prompt");
             store.create_session("legacy","Before workspace binding").get();
             store.enqueue_session_input("unbound","legacy","Old draft").get();
             SessionInboxService inspect(store,&owner);
