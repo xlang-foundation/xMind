@@ -1,5 +1,9 @@
 # xMind validation status
 
+## C++17 generation, compilation and execution — 2026-12-16
+
+[Edge trials 1325–1326](evidence/20261216-crc-build.md) produced a working CRC-32 executable. The build succeeded, then two replies were empty. Separate self-test and sample turns completed. Independent verification passed 57 inputs. The one-turn task remains open.
+
 ## Queue hold after a failed turn — 2026-12-16
 
 [Mac Edge and CLI trials 1320–1321](evidence/20261216-queue-failure-hold.md) verified a failed root turn held the queued follow-up across restart. Cancellation left one user message and no second run. The CRC-32 build still failed before dispatch.

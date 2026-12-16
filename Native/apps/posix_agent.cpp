@@ -710,6 +710,9 @@ class PosixAgent final : public RunExecutor {
                         draft=partial->prefix;
                         repair.continue_file();
                         timeout_details["part"]=++draft_parts;
+                        // Measure retained complete lines without exposing any draft text.
+                        timeout_details["draft_bytes"]=draft.size();
+                        timeout_details["draft_lines"]=std::count(draft.begin(),draft.end(),'\n');
                         timeout_details["attempt_id"]=attempt;
                         (void)store_.append_event(id,"agent.file_continuation",timeout_details.dump()).get();
                         timeout_details=Json{};

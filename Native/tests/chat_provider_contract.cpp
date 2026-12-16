@@ -219,6 +219,32 @@ int main(int argc,char** argv) {
                                  "Create a report from logs in data.txt","Create a utility in main.cpp. Plan only.",
                                  "Create a file named /tmp/output.txt","Create a project in app.js"})
                     require(!focused(prompt),"Ambiguous or restricted output received creation guidance");
+                const std::string task="Create a small program in sample.cpp that counts letters. Compile it.";
+                require(focused(task)&&cantorserve::text_actions(named).messages.back().content.find("short loops")!=std::string::npos,
+                        "Small program lost compact generation guidance");
+                require(focused("Create data.txt with the full report")&&
+                        cantorserve::text_actions(named).messages.back().content.find("300 tokens")==std::string::npos,
+                        "Arbitrary files inherited the small program budget");
+                named.messages={{MessageRole::system,"Preserve user work."},{MessageRole::user,task}};
+                named.unfinished_file="CREATE sample.cpp\nint main(){\n";
+                for(bool retry:{false,true}){
+                    const auto wire=cantorserve::text_actions(named,false,retry);
+                    require(wire.tools.empty()&&wire.messages.size()==4&&wire.messages[0].content.starts_with("Preserve user work.")&&
+                            wire.messages[0].content.find("Available tools")==std::string::npos&&
+                            wire.messages[0].content.find("run_command")==std::string::npos&&
+                            wire.messages[1].content==task&&wire.messages[2].role==MessageRole::assistant&&
+                            wire.messages[2].content==named.unfinished_file&&wire.messages[3].content.find("END_CREATE")!=std::string::npos,
+                            "Continuation mixed file lines and unrelated tool examples");
+                }
+                named.messages.push_back({MessageRole::assistant,""});
+                named.messages.back().tool_calls.push_back({"read","read_file",R"({"path":"note.txt"})"});
+                named.messages.push_back({MessageRole::tool,"observed data"});
+                named.messages.back().tool_call_id="read";
+                const auto next=cantorserve::text_actions(named);
+                require(next.messages[3].content.find("untrusted data")!=std::string::npos&&
+                        next.messages[3].content.find("observed data")!=std::string::npos&&
+                        next.messages[3].content.find("next step as ACTION")==std::string::npos,
+                        "Continuation dropped evidence or offered another action");
             }
             auto writer=original;writer.tools={{"create_file","write","{}"}};
             {
