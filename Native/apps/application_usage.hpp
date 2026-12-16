@@ -1,0 +1,150 @@
+#pragma once
+#include "application_outcomes.hpp"
+#include <algorithm>
+#include <cstdint>
+#include <string_view>
+
+namespace agentflow::application_usage {
+using Json=nlohmann::json;
+using Count=std::int64_t;
+inline void require(bool valid){
+    if(!valid)throw std::invalid_argument("Invalid session usage");
+}
+inline Count counter(const Json& value){
+    require(value.is_number_integer()&&value>=0&&value<=watch_protocol::max_cursor);
+    return value.get<Count>();
+}
+inline Count plus(Count a,Count b){
+    require(b<=watch_protocol::max_cursor-a);
+    return a+b;
+}
+struct Sum {
+    Count value=0,reported=0;
+    bool partial=false;
+    void add(const Json& row,const char* field,bool incomplete=false){
+        if(!row.contains(field)){partial=true;return;}
+        value=plus(value,counter(row.at(field)));
+        ++reported;
+        partial|=incomplete;
+    }
+    Json json()const{
+        return {{"value",reported?Json(value):Json(nullptr)},{"reported",reported},{"partial",partial}};
+    }
+};
+struct Summary {
+    Count requests=0,retries=0,paired=0,denominator=0,hits=0;
+    Sum input,output,total,cache,ms,elapsed;
+    void add(const Json& row){
+        ++requests;
+        if(row.at("kind")=="retry")++retries;
+        const bool incomplete=row.value("input_partial",false);
+        input.add(row,"input",incomplete);
+        output.add(row,"output");
+        total.add(row,"total",row.value("total_partial",false));
+        ms.add(row,"ms");
+        cache.add(row,"cache");
+        if(!incomplete&&row.contains("input")&&row.contains("cache")){
+            ++paired;
+            denominator=plus(denominator,counter(row.at("input")));
+            hits=plus(hits,counter(row.at("cache")));
+        }
+    }
+    Json json()const{
+        return {{"requests",requests},{"retries",retries},{"input",input.json()},{"output",output.json()},
+            {"cache",cache.json()},{"total",total.json()},{"model_ms",ms.json()},{"elapsed_ms",elapsed.json()},
+            {"cache_rate_requests",paired},{"cache_rate_percent",denominator?Json(100.0*hits/denominator):Json(nullptr)}};
+    }
+};
+inline bool one_of(const Json& value,std::initializer_list<std::string_view> options){
+    if(!value.is_string())return false;
+    const auto& text=value.get_ref<const std::string&>();
+    return std::find(options.begin(),options.end(),text)!=options.end();
+}
+// Never forward arbitrary server fields, text, provider payloads or tool output.
+inline Json request_row(const Json& raw){
+    require(one_of(raw.at("kind"),{"tool","reply","retry","attempt"}));
+    require(one_of(raw.at("status"),{"retried","completed","running","continued","unconfirmed","interrupted","failed"}));
+    Json row={{"kind",raw.at("kind")},{"status",raw.at("status")}};
+    for(auto key:{"input","output","cache","cache_write","uncached","total","ms","ttft"})
+        if(raw.contains(key))row[key]=counter(raw.at(key));
+    for(auto key:{"model","requested_model"})if(raw.contains(key)){
+        const auto& name=raw.at(key).get_ref<const std::string&>();
+        if(!name.empty()&&name.size()<=256&&!name.starts_with("sk-")&&
+           name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:/-")==name.npos)
+            row[key]=name;
+    }
+    const auto label=[&](const char* key,std::initializer_list<std::string_view> values){
+        if(raw.contains(key)&&one_of(raw.at(key),values))row[key]=raw.at(key);
+    };
+    label("retry_reason",{"context_limit","browser_evidence","command_evidence","incomplete_action"});
+    label("action_error",{"empty","output_limit","invalid_action","invalid_edit","invalid_block","invalid_sequence","missing_field"});
+    label("retry_format",{"stream","json"});
+    label("failure",{"provider_timeout","provider_protocol_error","provider_http_error","provider_incomplete_action"});
+    if(raw.value("input_partial",false))row["input_partial"]=true;
+    if(row.contains("input")&&row.contains("cache")&&row.at("cache")>row.at("input"))row.erase("cache");
+    // Inclusive input already accounts for cache reads and writes.
+    if(!row.contains("total")&&row.contains("input")&&row.contains("output")){
+        row["total"]=plus(counter(row.at("input")),counter(row.at("output")));
+        if(row.contains("input_partial"))row["total_partial"]=true;
+    }
+    return row;
+}
+inline Json project(const Json& source,const std::string& session,const std::string& workspace){
+    require(source.at("session_id")==session&&source.at("turns").is_array());
+    std::set<std::string> seen;
+    Summary all;
+    Count failed=0,cancelled=0;
+    Json turns=Json::array();
+    for(const auto& t:source.at("turns")){
+        const auto& id=t.at("run_id").get_ref<const std::string&>();
+        require(watch_protocol::identity(id)&&seen.insert(id).second&&t.at("session_id")==session);
+        require(one_of(t.at("state"),{"queued","running","paused","completed","failed","cancelled"})&&t.at("requests").is_array());
+        if(t.at("state")=="failed")++failed;
+        if(t.at("state")=="cancelled")++cancelled;
+        Summary turn;
+        all.elapsed.add(t,"elapsed_ms");
+        turn.elapsed.add(t,"elapsed_ms");
+        Json rows=Json::array();
+        for(const auto& call:t.at("requests")){
+            auto row=request_row(call);
+            turn.add(row);
+            all.add(row);
+            rows.push_back(std::move(row));
+        }
+        turns.push_back({{"run_id",id},{"state",t.at("state")},{"summary",turn.json()},{"requests",std::move(rows)}});
+    }
+    auto summary=all.json();
+    summary["turns"]=turns.size();
+    summary["failed"]=failed;
+    summary["cancelled"]=cancelled;
+    return {{"schema_version",1},{"type","session_usage"},{"workspace_id",workspace},{"session_id",session},
+            {"summary",std::move(summary)},{"turns",std::move(turns)}};
+}
+inline int read(ConsoleTransport& client,const httplib::Headers& headers,const std::string& session,bool human=false){
+    try{
+        const auto response=client.Get("/v1/sessions/"+session+"/usage",headers);
+        if(!response)throw std::runtime_error("Disconnected");
+        if(response->status==401||response->status==403)throw ConsoleScopeDenied("Denied");
+        if(response->status==404){std::cerr<<"Session usage not found\n";return 1;}
+        require(response->status==200&&response->body.size()<=64*1024*1024);
+        const auto report=project(application_outcomes::parse(response->body),session,client.workspace_id());
+        if(!human)std::cout<<report.dump(-1,' ',true)<<'\n';
+        else{
+            const auto& totals=report.at("summary");
+            const auto display=[&](const char* key){
+                const auto& sum=totals.at(key);
+                if(sum.at("value").is_null())return std::string("unknown");
+                return (sum.at("partial")==true?">=":"")+sum.at("value").dump();
+            };
+            std::cout<<"Turns "<<totals.at("turns")<<"  Requests "<<totals.at("requests")
+                     <<"  Retries "<<totals.at("retries")<<"  Failed "<<totals.at("failed")
+                     <<"  Cancelled "<<totals.at("cancelled")<<"\nInput "<<display("input")
+                     <<"  Output "<<display("output")<<"  Cached "<<display("cache")<<"  Total "<<display("total")
+                     <<"\nModel ms "<<display("model_ms")<<"  Elapsed ms "<<display("elapsed_ms")<<'\n';
+        }
+        std::cout.flush();
+        return std::cout?0:5;
+    }catch(const ConsoleScopeDenied&){std::cerr<<"Usage access denied\n";return 3;}
+    catch(const std::exception&){std::cerr<<"Session usage unavailable\n";return 5;}
+}
+} // namespace agentflow::application_usage

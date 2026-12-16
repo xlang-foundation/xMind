@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Session usage snapshots — 2026-12-16
+
+[Mac CLI, Edge and journal comparison](evidence/20261216-cli-session-usage.md) matched 72 turns and 109 requests. The CLI and piped chat emitted identical reports. The read-only check preserved all event, operation and run counts.
+
 ## Vue edit and follow-up execution — 2026-12-16
 
 [Edge and CLI checks](evidence/20261216-vue-command-followup.md) cover a reviewed callback counter edit, failed command proposals and a recovered run with one passing test. A separate GC-enabled run passed all 463 reactivity tests. The selected native checks and 1,000 client tests passed.

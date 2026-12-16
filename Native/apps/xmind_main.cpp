@@ -28,6 +28,7 @@ void help(){
         "  xmind [connection options] watch RUN --after SEQ --jsonl [--stop-on-input] [--diagnostics] [--tool-receipts]\n"
         "  xmind [connection options] exec --workspace DIR --stdin --jsonl --protocol 1 [--diagnostics] [--tool-receipts]\n"
         "  xmind [connection options] --workspace DIR outcomes RUN --json\n"
+        "  xmind [connection options] --workspace DIR usage SESSION --json\n"
         "  xmind [connection options] review RUN OP --json\n"
         "  xmind [connection options] decide RUN OP --stdin --json\n"
         "  xmind [connection options] capabilities --json\n"

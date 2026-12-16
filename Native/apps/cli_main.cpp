@@ -1,5 +1,6 @@
 #include "agentflow/watch_protocol.hpp"
 #include "application_outcomes.hpp"
+#include "application_usage.hpp"
 #include "agentflow/console_transport.hpp"
 #include "agentflow/program_entries.hpp"
 #include "agentflow/terminal_key_input.hpp"
@@ -1444,8 +1445,8 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
         if(human)print_human_history(session,history);else std::cout<<Json{{"type","session"},{"session_id",session}}.dump()<<'\n'<<Json{{"type","history"},{"session_id",session},{"history",history}}.dump()<<'\n'<<std::flush;
         if(!std::cout)throw std::runtime_error("Chat history output is unavailable");
     }
-    int last_result=0,profile_result=0,skill_result=0,agent_result=0,mcp_result=0,recovery_result=0;std::string prompt;
-    const auto exit_status=[&]{return last_result!=0?last_result:profile_result!=0?profile_result:skill_result!=0?skill_result:agent_result!=0?agent_result:mcp_result!=0?mcp_result:recovery_result;};
+    int last_result=0,profile_result=0,skill_result=0,agent_result=0,mcp_result=0,recovery_result=0,usage_result=0;std::string prompt;
+    const auto exit_status=[&]{return last_result!=0?last_result:profile_result!=0?profile_result:skill_result!=0?skill_result:agent_result!=0?agent_result:mcp_result!=0?mcp_result:recovery_result!=0?recovery_result:usage_result;};
     auto drain_inbox=[&](){
         if(session.empty())return false;
         for(;;){
@@ -1538,7 +1539,7 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             std::cerr<<"/watch RUN_ID attaches an existing single-agent run; /graph-watch ROOT_ID attaches a graph with explicit input/approvals. Neither submits another run.\n";
             std::cerr<<"/profiles lists saved provider metadata without changing this chat's admission binding; /profile ID REVISION explicitly selects a shared profile and clears this chat's model override.\n";
             std::cerr<<"/agents lists named agent definitions; /agent shows this conversation's selection; /agent ID selects one and /agent default clears it. Selection is revision-checked and locked while a run is active.\n";
-            std::cerr<<"/skills lists current workspace guide metadata without activating a guide.\n/session-skills inspects current attachments; /attach-skill ID and /remove-skill ID change exact catalogue ids (spaces are part of the id); /clear-skills clears the observed selection. Native revisions prevent stale writes.\n/models lists backend-enabled models; /provider-models discovers account models using the saved provider key; /model ID saves a model for this conversation; /model clears the override and returns to the active provider default.\n/sessions lists saved conversations; /session ID resumes one; /new starts an empty conversation on your next request.\n/title NAME renames the selected conversation; /history displays its saved messages; /exit leaves. Prefix a literal slash request with another slash.\n";continue;
+            std::cerr<<"/skills lists current workspace guide metadata without activating a guide.\n/session-skills inspects current attachments; /attach-skill ID and /remove-skill ID change exact catalogue ids (spaces are part of the id); /clear-skills clears the observed selection. Native revisions prevent stale writes.\n/models lists backend-enabled models; /provider-models discovers account models using the saved provider key; /model ID saves a model for this conversation; /model clears the override and returns to the active provider default.\n/sessions lists saved conversations; /session ID resumes one; /new starts an empty conversation on your next request.\n/title NAME renames the selected conversation; /history displays its saved messages; /usage summarizes recorded requests and tokens; /exit leaves. Prefix a literal slash request with another slash.\n";continue;
         }
         if(prompt=="/agents"||prompt=="/agent"||prompt.starts_with("/agent ")){
             if(!agent_selection){agent_result=1;std::cerr<<"This backend does not support named agent selection. Update the native backend.\n";continue;}
@@ -1714,6 +1715,12 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             if(!catalogue.is_object() || !catalogue.contains("models") || !catalogue["models"].is_array())throw std::runtime_error("Invalid provider model catalogue");
             std::cout<<Json{{"type","provider_models"},{"catalogue",catalogue},{"provider_revision",body.at("expected_revision")}}.dump()<<'\n'<<std::flush;profile_result=0;
             std::cerr<<"These are discovered account models. /models shows models currently enabled for execution. Discovery does not change shared provider settings.\n";
+            continue;
+        }
+        if(prompt=="/usage"){
+            if(session.empty()){usage_result=2;std::cerr<<"Select a conversation with /session ID first.\n";continue;}
+            if(!health.value("session_usage",false)){usage_result=5;std::cerr<<"Session usage unavailable on this backend.\n";continue;}
+            usage_result=agentflow::application_usage::read(client,headers,session,human);
             continue;
         }
         if(prompt=="/history"){
@@ -2247,6 +2254,11 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 }catch(const std::exception&){std::cerr<<"Invalid decision input\n";return 2;}
             }
         }
+        else if(command=="usage"){
+            if(workspace.empty()||argc!=5||!json_flag||!agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'){
+                std::cerr<<"Usage: --workspace DIR usage SESSION --json\n";return 2;
+            }
+        }
         else if(command=="outcomes"){
             if(workspace.empty()||argc!=5||!json_flag||!agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'){
                 std::cerr<<"Usage: --workspace DIR outcomes RUN --json\n";return 2;
@@ -2439,6 +2451,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         agentflow::ConsoleTransport client(port,selected);
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
+        if(command=="usage")return agentflow::application_usage::read(client,headers,argv[3]);
         if(command=="outcomes")return agentflow::application_outcomes::read(client,headers,argv[3]);
         if(queue)return application_inbox(client,headers,command,queue_session,queue_id,body);
         if(review||decision)return application_decision(client,headers,argv[3],argv[4],body);
@@ -2540,6 +2553,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             }
             Json commands=Json::array({"capabilities","sessions","status","cancel"});
             if(!workspace.empty()&&health.value("watch_tool_receipts",false))commands.push_back("outcomes");
+            if(!workspace.empty()&&health.value("session_usage",false))commands.push_back("usage");
             if(health.value("application_inbox",false)){
                 commands.push_back("enqueue");commands.push_back("inbox");commands.push_back("cancel-input");
             }

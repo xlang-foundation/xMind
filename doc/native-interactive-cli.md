@@ -264,6 +264,7 @@ or interrupting the client leaves backend execution ownership unchanged.
 | --- | --- |
 | `/sessions`, `/session ID`, `/new` | List/resume saved conversations or clear selection; `/new` creates no database session until the next request |
 | `/history`, `/runs` | Read the selected conversation's saved history and root runs without inference |
+| `/usage` | Show session totals without submitting a request. Piped chat emits a session_usage snapshot. |
 | `/title NAME` | Rename the selected conversation with its observed title as the conflict precondition |
 | `/models`, `/model ID`, `/model` | Inspect backend-enabled execution models, select an advertised model for this chat, or clear the local override |
 | `/watch RUN_ID`, `/graph-watch ROOT_ID` | Attach existing single-agent or graph work and replay durable state without admitting another run |
@@ -954,6 +955,24 @@ After a claim, use read-only recovery unless a new rejection is confirmed.
 Keep a single host store for each request.
 
 See the [forced exit and replay check](evidence/20261215-host-store.md).
+
+### Read session usage without replaying chat
+
+For an attached backend, supply the existing owner token in the child environment through `XMIND_AUTH_TOKEN`. Do not pass it on the command line. Check that `json_commands` includes `usage` before requesting a report.
+
+```sh
+xmind --port "$PORT" --workspace "$PROJECT" capabilities --json
+xmind --port "$PORT" --workspace "$PROJECT" usage "$SESSION" --json
+```
+
+Expect one [version 1 JSON record](session-usage-v1.schema.json) on success. Match its workspace and session IDs to the intended conversation. The command reads the authenticated backend's session ledger through `GET /v1/sessions/{id}/usage`. It does not open SQLite, submit prompts, invoke tools or return message text. A failed lookup emits no report. Exit codes are 1 for missing session, 2 for invalid arguments, 3 for denied access and 5 for an unavailable or invalid report. An older backend may lack this command entirely.
+
+- `summary` covers all recorded turns, including turns with no model request. Each item in `turns` includes its run ID, state, summary and chronological request rows. A running turn can change. Replace a snapshot when refreshing it. Adding successive snapshots double counts usage.
+- Each aggregate counter includes `value`, `reported` and `partial`. Null means no measurement. Zero is measured. A partial sum is a lower bound. Coverage counts requests except for `elapsed_ms`, which counts turns. Model time sums request durations. Elapsed time includes tool execution and waits.
+- An input count includes cached tokens. Never add cache to input. The cache percentage uses only paired, complete counts. A zero denominator gives null. A missing total is derived from input plus output when both exist. A retry row describes the rejected request. Keep its usage even when the retry succeeds.
+- For interactive shells, `/usage` prints a concise summary. When piping chat, the same command emits the JSON snapshot alongside the ordinary chat records. Use the dedicated command for usage-only access.
+
+See [the installed Mac check](evidence/20261216-cli-session-usage.md) and [the test oracle](../Tools/check-session-usage.mjs).
 
 ### Node application example
 

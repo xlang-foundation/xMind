@@ -621,6 +621,7 @@ struct HttpServer::Impl {
             health["application_inbox"]=executor&&executor->execution_workspace().configured;
             health["watch_diagnostics"]=true;
             health["watch_tool_receipts"]=true;
+            health["session_usage"]=true;
             health["watch_action_retries"]=true;
             health["watch_skipped_commands"]=true;
             health["watch_skipped_edits"]=true;
@@ -1311,6 +1312,16 @@ struct HttpServer::Impl {
         server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+))",guarded([this](const Request& request,Response& response) {
             if(!request.params.empty())throw std::invalid_argument("Session lookup does not accept query parameters");
             reply(response,encode(persistence.session(identifier(request.matches[1])).get()));
+        }));
+        server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/usage)",guarded([this](const Request& request,Response& response) {
+            if(request.target.find('?')!=std::string::npos||!request.params.empty()||!request.body.empty())
+                throw std::invalid_argument("Session usage does not accept parameters or a body");
+            const auto session=identifier(request.matches[1]);
+            // The newest history page includes the complete session ledger.
+            // Do not send any message contents to the usage caller.
+            const auto page=persistence.history_page(session,std::nullopt,1).get();
+            reply(response,Json{{"session_id",session},{"turns",page.turn_metrics_json.empty()?
+                Json::array():Json::parse(page.turn_metrics_json)}});
         }));
         server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/messages)",guarded([this](const Request& request,Response& response) {
             if(request.params.size()>2||(request.target.find('?')!=std::string::npos&&request.params.empty())||request.params.count("limit")>1||request.params.count("before")>1)throw std::invalid_argument("Invalid message history query");

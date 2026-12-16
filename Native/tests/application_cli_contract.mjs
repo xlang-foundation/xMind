@@ -113,6 +113,8 @@ try{
   assert.deepEqual(caps.json_commands,['capabilities','sessions','status','cancel',
     ...(web.length?['enqueue','inbox','cancel-input','review','decide']:[])]);
   invoke(['outcomes','selected','--json'],2);
+  invoke(['usage','selected','--json'],2);
+  invoke(['--workspace',workspace||process.cwd(),'usage','../bad','--json'],2);
   invoke(['review','missing','op','--json'],web.length?1:5);
   invoke(['review','missing','op','--json'],3,randomBytes(32).toString('hex'));
   invoke(['decide','missing','op','--stdin','--json'],2);
@@ -220,6 +222,13 @@ async function checkHeadlessRestart(folder){
       assert.equal(session.title,'Terminal caller 雪');
       assert.ok(scoped.json_commands.includes('outcomes'));
       assert.ok(scoped.json_commands.includes('commands'));
+      assert.ok(scoped.json_commands.includes('usage'));
+      const emptyUsage=cli('--workspace',root,'usage',session.id,'--json');
+      assert.equal(emptyUsage.schema_version,1);
+      assert.equal(emptyUsage.session_id,session.id);
+      assert.deepEqual(emptyUsage.turns,[]);
+      assert.equal(emptyUsage.summary.requests,0);
+      assert.equal(emptyUsage.summary.total.value,null);
       const menu=cli('--workspace',root,'commands',session.id,'--json');
       assert.equal(menu.schema_version,1);
       assert.deepEqual(menu.workspace,scoped.workspace);
@@ -789,7 +798,10 @@ if(process.platform!=='win32'){
   if(scenario==='humanWatch'){
    assert.equal(req.method,'GET');
    if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',agent_execution:true,
-    provider_profile_admission:true,session_model_selection:true,session_access_modes:true,active_session_map:true});
+    provider_profile_admission:true,session_model_selection:true,session_access_modes:true,active_session_map:true,session_usage:true});
+   if(req.url==='/v1/sessions/'+session_id+'/usage')return send({session_id,turns:[
+    {session_id,run_id,state:'completed',elapsed_ms:512,requests:[
+     {kind:'reply',status:'completed',input:30,output:10,cache:0,ms:490,secret:token}]}]});
    if(req.url==='/v1/provider/profiles')return send({active:'test',revision:1,profiles:[
     {id:'test',provider:'cantorserve',route_id:'local',model:'default-model',private:token}]});
    if(req.url==='/v1/sessions/'+session_id+'/model')return send({session_id,revision:5,editable:true,
@@ -842,6 +854,21 @@ if(process.platform!=='win32'){
   if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,
    authority_id:scenario==='changedApproval'&&calls.includes('GET '+recoveryPath)?'b'.repeat(32):authority_id});
   if(req.url==='/v1/workspace/membership')return send({workspace_id,revision:1});
+  if(scenario.startsWith('sessionUsage')){
+   assert.equal(req.method,'GET');assert.equal(req.url,'/v1/sessions/'+session_id+'/usage');
+   if(scenario==='sessionUsageDenied')return send({detail:token},403);
+   if(scenario==='sessionUsageMissing')return send({detail:token},404);
+   const rows=[{run_id,session_id,state:'completed',elapsed_ms:5000,content:token,requests:[
+    {kind:'retry',status:'retried',retry_reason:'incomplete_action',action_error:'empty',input:12,output:4,cache:0,ms:1300,ttft:500,model:'model-1',secret:token},
+    {kind:'reply',status:'completed',input:15,input_partial:true,output:5,cache:6,ms:1400}]},
+    {run_id:'second',session_id,state:'failed',requests:[{kind:'attempt',status:'failed',failure:'provider_timeout',ms:100}]},
+    {run_id:'local',session_id,state:'completed',elapsed_ms:30,requests:[]}];
+   if(scenario==='sessionUsageMismatch')rows[1].session_id='other';
+   if(scenario==='sessionUsageDuplicate')rows.push(rows[0]);
+   if(scenario==='sessionUsageNegative')rows[0].requests[0].input=-1;
+   if(scenario==='sessionUsageOverflow')rows[0].requests[0].input=Number.MAX_SAFE_INTEGER;
+   return send({session_id,turns:rows,unused:token});
+  }
   if(scenario.startsWith('outcome')){
    assert.equal(req.method,'GET');
    if(req.url==='/v1/runs/'+run_id){
@@ -1036,12 +1063,14 @@ if(process.platform!=='win32'){
     {env:{...env,XMIND_CLI_OUTPUT:'human'},stdio:['pipe','pipe','pipe']});
    let out='',err='';
    child.stdout.on('data',x=>out+=x);child.stderr.on('data',x=>err+=x);
-   child.stdin.end('/watch '+run_id+'\n/exit\n');
+   child.stdin.end('/watch '+run_id+'\n/usage\n/exit\n');
    const [code]=await once(child,'close');
    assert.equal(code,0);
    assert.ok(calls.every(c=>c.startsWith('GET ')));
    assert.ok(!(out+err).includes(token));
    assert.match(err,/Attached to run app_run in session selected/);
+   assert.match(out,/Input 30  Output 10  Cached 0  Total 40/);
+   assert.match(out,/Model ms 490  Elapsed ms 512/);
    assert.ok(calls.includes('GET /v1/sessions/selected/model'));
    assert.ok(err.includes('Workspace  '+root));
    assert.match(err,/CantorServe · default-model/);
@@ -1058,14 +1087,41 @@ if(process.platform!=='win32'){
     {env:{...env,XMIND_CLI_OUTPUT:'json'},stdio:['pipe','pipe','pipe']});
    let lines='',notes='';
    machine.stdout.on('data',x=>lines+=x);machine.stderr.on('data',x=>notes+=x);
-   machine.stdin.end('/watch '+run_id+'\n/exit\n');
+   machine.stdin.end('/watch '+run_id+'\n/usage\n/exit\n');
    assert.equal((await once(machine,'close'))[0],0);
    const json=lines.trim().split(/\r?\n/).map(JSON.parse);
    assert.deepEqual(json.slice(0,3).map(x=>x.type),['session','history','run_attached']);
-   assert.equal(json.at(-1).type,'turn_finished');
+   assert.equal(json.at(-2).type,'turn_finished');
+   assert.equal(json.at(-1).type,'session_usage');
+   assert.equal(json.at(-1).summary.total.value,40);
+   assert.ok(!JSON.stringify(json.at(-1)).includes(token));
    assert.equal(json.filter(x=>x.kind==='tool.failed').length,2);
    assert.doesNotMatch(notes,/Observed command exits|Attached to run/);
    assert.ok(calls.every(c=>c.startsWith('GET ')));
+  }
+  for(const [name,status] of Object.entries({sessionUsageValid:0,sessionUsageMissing:1,sessionUsageDenied:3,
+   sessionUsageMismatch:5,sessionUsageDuplicate:5,sessionUsageNegative:5,sessionUsageOverflow:5})){
+   scenario=name;calls=[];
+   const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'usage',session_id,'--json'],
+    {env,stdio:['ignore','pipe','pipe']});
+   let out='',err='';child.stdout.on('data',x=>out+=x);child.stderr.on('data',x=>err+=x);
+   assert.equal((await once(child,'close'))[0],status,name+' '+err);
+   assert.ok(calls.every(c=>c.startsWith('GET ')));assert.ok(!(out+err).includes(token));
+   if(status){assert.equal(out,'');continue;}
+   const result=JSON.parse(out),s=result.summary;
+   assert.equal(result.workspace_id,workspace_id);assert.equal(result.session_id,session_id);
+   assert.equal(s.turns,3);assert.equal(s.requests,3);assert.equal(s.failed,1);assert.equal(s.retries,1);
+   assert.deepEqual(s.input,{value:27,partial:true,reported:2});
+   assert.deepEqual(s.total,{value:36,partial:true,reported:2});
+   assert.equal(s.cache.value,6);assert.equal(s.cache_rate_percent,0);assert.equal(s.cache_rate_requests,1);
+   assert.deepEqual(s.model_ms,{value:2800,partial:false,reported:3});
+   assert.deepEqual(s.elapsed_ms,{value:5030,partial:true,reported:2});
+   assert.equal(result.turns[0].requests[0].model,'model-1');
+   assert.equal(result.turns[0].requests[0].ttft,500);
+   assert.equal(result.turns[0].requests[0].action_error,'empty');
+   assert.equal(result.turns[0].summary.output.value,9);
+   assert.equal(result.turns[0].summary.input.partial,true);
+   assert.equal(result.turns[2].summary.total.value,null);
   }
   for(const [name,status] of Object.entries({outcomeMissing:1,outcomeDenied:3,outcomeLive:5,outcomeChild:5,
     outcomeScope:3,outcomeRun:5,outcomeDuplicate:5,outcomeValid:0})){

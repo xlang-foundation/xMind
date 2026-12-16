@@ -1,0 +1,52 @@
+// Read-only integration check. Requires an idle session and the repository's
+// editor test dependencies. No provider, SQLite or message-history access.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const Ajv=require('../extensions/vscode/node_modules/ajv');
+const validate=new Ajv({strict:false}).compile(require('../doc/session-usage-v1.schema.json'));
+const [program,port,workspace,session]=process.argv.slice(2);
+assert.ok(program&&workspace&&process.env.XMIND_AUTH_TOKEN&&/^\d+$/.test(port)&&/^[\w-]{1,128}$/.test(session||''));
+function lookup(...args){
+  const result=spawnSync(program,['--port',port,'--workspace',workspace,...args,'--json'],{
+    input:'',encoding:'utf8',timeout:30000,maxBuffer:64*1024*1024
+  });
+  assert.equal(result.status,0,'CLI lookup failed');
+  const lines=result.stdout.trimEnd().split('\n');
+  assert.equal(lines.length,1);
+  return JSON.parse(lines[0]);
+}
+const caps=lookup('capabilities');
+assert.ok(caps.json_commands.includes('usage'));
+const report=lookup('usage',session);
+assert.ok(validate(report),'Usage snapshot failed schema validation');
+assert.equal(report.session_id,session);
+assert.equal(report.workspace_id,caps.workspace.workspace_id);
+const {turns,summary}=report;
+assert.equal(new Set(turns.map(t=>t.run_id)).size,turns.length);
+assert.equal(summary.turns,turns.length);
+for(const state of ['failed','cancelled'])
+  assert.equal(summary[state],turns.filter(t=>t.state===state).length);
+function checkSum(metric,items,key){
+  const rows=items.filter(r=>Number.isSafeInteger(r[key]));
+  const value=rows.length?rows.reduce((n,r)=>n+BigInt(r[key]),0n):null;
+  assert.equal(metric.value,value===null?null:Number(value));
+  assert.equal(metric.reported,rows.length);
+  assert.equal(metric.partial,rows.length!==items.length||rows.some(r=>r[key+'_partial']));
+}
+function verify(s,rows){
+  assert.equal(s.requests,rows.length);
+  assert.equal(s.retries,rows.filter(r=>r.kind==='retry').length);
+  for(const field of ['input','output','cache','total'])checkSum(s[field],rows,field);
+  checkSum(s.model_ms,rows,'ms');
+  const paired=rows.filter(r=>!r.input_partial&&Number.isSafeInteger(r.input)&&Number.isSafeInteger(r.cache));
+  const input=paired.reduce((sum,r)=>sum+r.input,0);
+  const cache=paired.reduce((sum,r)=>sum+r.cache,0);
+  assert.equal(s.cache_rate_requests,paired.length);
+  assert.equal(s.cache_rate_percent,input?100*cache/input:null);
+}
+for(const turn of turns)verify(turn.summary,turn.requests);
+verify(summary,turns.flatMap(t=>t.requests));
+checkSum(summary.elapsed_ms,turns.map(t=>({ms:t.summary.elapsed_ms.value})),'ms');
+console.log('Verified',summary.turns,'turns and',summary.requests,'requests with',summary.total.reported,'reported totals.');

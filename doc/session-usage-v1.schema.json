@@ -1,0 +1,250 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "xMind session usage snapshot v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "type",
+    "workspace_id",
+    "session_id",
+    "summary",
+    "turns"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "type": {
+      "const": "session_usage"
+    },
+    "workspace_id": {
+      "type": "string"
+    },
+    "session_id": {"$ref": "#/definitions/id"},
+    "summary": {"$ref": "#/definitions/session"},
+    "turns": {
+      "type": "array",
+      "items": {"$ref": "#/definitions/turn"}
+    }
+  },
+  "definitions": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "model": {
+      "type": "string",
+      "pattern": "^(?!sk-)[A-Za-z0-9_.:/-]{1,256}$"
+    },
+    "sum": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reported",
+        "partial",
+        "value"
+      ],
+      "properties": {
+        "reported": {"$ref": "#/definitions/count"},
+        "partial": {
+          "type": "boolean"
+        },
+        "value": {
+          "anyOf": [
+            {"$ref": "#/definitions/count"},
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requests",
+        "retries",
+        "cache_rate_requests",
+        "cache_rate_percent",
+        "input",
+        "output",
+        "cache",
+        "total",
+        "model_ms",
+        "elapsed_ms",
+        "turns",
+        "failed",
+        "cancelled"
+      ],
+      "properties": {
+        "requests": {"$ref": "#/definitions/count"},
+        "retries": {"$ref": "#/definitions/count"},
+        "cache_rate_requests": {"$ref": "#/definitions/count"},
+        "cache_rate_percent": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "input": {"$ref": "#/definitions/sum"},
+        "output": {"$ref": "#/definitions/sum"},
+        "cache": {"$ref": "#/definitions/sum"},
+        "total": {"$ref": "#/definitions/sum"},
+        "model_ms": {"$ref": "#/definitions/sum"},
+        "elapsed_ms": {"$ref": "#/definitions/sum"},
+        "turns": {"$ref": "#/definitions/count"},
+        "failed": {"$ref": "#/definitions/count"},
+        "cancelled": {"$ref": "#/definitions/count"}
+      }
+    },
+    "turn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "state",
+        "summary",
+        "requests"
+      ],
+      "properties": {
+        "run_id": {"$ref": "#/definitions/id"},
+        "state": {
+          "enum": [
+            "queued",
+            "running",
+            "paused",
+            "completed",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requests",
+            "retries",
+            "cache_rate_requests",
+            "cache_rate_percent",
+            "input",
+            "output",
+            "cache",
+            "total",
+            "model_ms",
+            "elapsed_ms"
+          ],
+          "properties": {
+            "requests": {"$ref": "#/definitions/count"},
+            "retries": {"$ref": "#/definitions/count"},
+            "cache_rate_requests": {"$ref": "#/definitions/count"},
+            "cache_rate_percent": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 100
+            },
+            "input": {"$ref": "#/definitions/sum"},
+            "output": {"$ref": "#/definitions/sum"},
+            "cache": {"$ref": "#/definitions/sum"},
+            "total": {"$ref": "#/definitions/sum"},
+            "model_ms": {"$ref": "#/definitions/sum"},
+            "elapsed_ms": {"$ref": "#/definitions/sum"}
+          }
+        },
+        "requests": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/request"}
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "status"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "tool",
+            "reply",
+            "retry",
+            "attempt"
+          ]
+        },
+        "status": {
+          "enum": [
+            "retried",
+            "completed",
+            "running",
+            "continued",
+            "unconfirmed",
+            "interrupted",
+            "failed"
+          ]
+        },
+        "input": {"$ref": "#/definitions/count"},
+        "output": {"$ref": "#/definitions/count"},
+        "cache": {"$ref": "#/definitions/count"},
+        "cache_write": {"$ref": "#/definitions/count"},
+        "uncached": {"$ref": "#/definitions/count"},
+        "total": {"$ref": "#/definitions/count"},
+        "ms": {"$ref": "#/definitions/count"},
+        "ttft": {"$ref": "#/definitions/count"},
+        "input_partial": {
+          "const": true
+        },
+        "total_partial": {
+          "const": true
+        },
+        "model": {"$ref": "#/definitions/model"},
+        "requested_model": {"$ref": "#/definitions/model"},
+        "retry_reason": {
+          "enum": [
+            "context_limit",
+            "browser_evidence",
+            "command_evidence",
+            "incomplete_action"
+          ]
+        },
+        "action_error": {
+          "enum": [
+            "empty",
+            "output_limit",
+            "invalid_action",
+            "invalid_edit",
+            "invalid_block",
+            "invalid_sequence",
+            "missing_field"
+          ]
+        },
+        "retry_format": {
+          "enum": [
+            "stream",
+            "json"
+          ]
+        },
+        "failure": {
+          "enum": [
+            "provider_timeout",
+            "provider_protocol_error",
+            "provider_http_error",
+            "provider_incomplete_action"
+          ]
+        }
+      }
+    }
+  }
+}
