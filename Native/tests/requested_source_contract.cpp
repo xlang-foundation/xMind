@@ -455,6 +455,26 @@ int main() {
     assert(turn_limits("Do not run commands. Don't change any files.").inspect);
     assert(turn_limits("Don't run commands. No manual edits.").inspect);
     assert(!turn_limits("Create demo.ts. No commands.").inspect);
+    for(auto prompt:{"Now run only the updated test with node tests.js. Report its exit code. Do not edit any files.",
+                     "Please now run npm test.", "Now please run the tests.", "  Then run cargo test.",
+                     "Next, run the unit tests.", "Now build and run the example."}){
+        ModelRequest command;
+        command.tools=single.tools;
+        command.messages={{MessageRole::system,""},{MessageRole::user,prompt}};
+        const auto wire=cantorserve::text_actions(command);
+        assert(wire.messages.front().content.find("For run_command use only the literal RUN")!=std::string::npos);
+        assert(wire.messages.back().content.find("RUN followed by a JSON array")!=std::string::npos);
+        assert(wire.messages.back().content.starts_with(prompt));
+        restrict_source_inspection(command);
+        const auto limited=cantorserve::text_actions(command);
+        assert(limited.messages.back().content.find("RUN followed by")==std::string::npos);
+    }
+    for(auto prompt:{"Explain 'now run cargo test'.","Now review the source.","Show how to run npm test."}){
+        ModelRequest question;
+        question.tools=single.tools;
+        question.messages={{MessageRole::system,""},{MessageRole::user,prompt}};
+        assert(cantorserve::text_actions(question).messages.back().content.find("RUN followed by")==std::string::npos);
+    }
     for(auto task:{"Check the current desktop permissions on this Mac. Is Accessibility granted and can you type? No shell commands. No edits.",
                    "Please check your desktop access. No commands.",
                    "Check desktop status. No edits or commands."})

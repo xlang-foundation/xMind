@@ -2447,6 +2447,21 @@ test('failed replies distinguish empty text, truncation and invalid actions with
  }finally{r.dom.window.close();}
 });
 
+test('malformed action recovery explains the rejected format without exposing the proposal',()=>{
+ const r=renderer(),doc=r.dom.window.document,run='a'.repeat(32);
+ try{
+  r.send({type:'runs',selected:run,busy:true,runs:[{id:run,state:'running'}]});
+  const data={action_error:'invalid_action',text:'PRIVATE',message:'PRIVATE'};
+  r.send({type:'event',event:{kind:'agent.incomplete_action_retry',seq:1,run_id:run,data}});
+  const notice=doc.getElementById('turn-recovery');
+  assert.match(notice.textContent,/invalid action format.*did not run/i);
+  assert.doesNotMatch(notice.textContent,/PRIVATE/);
+  r.send({type:'event',event:{kind:'run.failed',seq:2,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
+  const card=doc.getElementById('run-failure');
+  assert.match(card.textContent,/Invalid action\. .*malformed proposal after a retry.*skipped it/);assert.doesNotMatch(card.textContent,/PRIVATE/);
+ }finally{r.dom.window.close();}
+});
+
 test('malformed edit recovery and terminal status omit rejected text',()=>{
  const r=renderer(),doc=r.dom.window.document,run='a'.repeat(32);
  try{

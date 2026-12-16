@@ -459,10 +459,26 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // A later sentence may require inspection or edits. Preserve the
     // workspace schemas instead of forcing a command-only retry.
     const bool compound=intent.find(". ")!=intent.npos || intent.find('\n')!=intent.npos;
+    // Follow-up phrasing should not switch the command wire format. Classify
+    // only the opening instruction and preserve the original prompt and argv.
+    const auto command_lead=[](std::string_view task){
+        constexpr std::string_view space=" \t\r\n";
+        for(;;){
+            const auto first=task.find_first_not_of(space);
+            if(first==task.npos)return false;
+            task.remove_prefix(first);
+            const auto split=task.find_first_of(space);
+            if(split==task.npos)return false;
+            auto word=task.substr(0,split);
+            if(word.ends_with(','))word.remove_suffix(1);
+            if(word!="now"&&word!="then"&&word!="next"&&word!="please")break;
+            task.remove_prefix(split);
+        }
+        return task.starts_with("run ")||task.starts_with("build and run ")||
+               task.starts_with("compile and run ");
+    };
     const bool command_prompt=can_run && !project_mode && !browser_example && source.unfinished_file.empty() &&
-        wire.messages.back().role==MessageRole::user &&
-        (intent.starts_with("run ") || intent.starts_with("build and run ") ||
-         intent.starts_with("compile and run ") || intent.starts_with("please run "));
+        wire.messages.back().role==MessageRole::user && command_lead(intent);
     // Retrying an empty stream with the same competing ACTION and RUN
     // instructions can yield the same empty document. Give a direct command
     // request one output format, keeping the original policy and history.

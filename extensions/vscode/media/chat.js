@@ -78,6 +78,8 @@ function observeRecovery(event){
   const duplicateEdit=event.kind==='tool.completed'&&event.data?.name==='edit_file'&&
     event.data?.data?.skipped==='duplicate_edit';
   const label=duplicateEdit?'Skipped a duplicate edit. The earlier change was already applied.':
+    event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='invalid_action'
+      ?'The model used an invalid action format. xMind did not run that proposal and requested a correction.':
     event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='invalid_edit'
       ?'The proposed edit had an invalid format. xMind skipped it and requested a corrected reply.':recoveryLabels.get(event.kind);
   if(!label)return;
@@ -1215,6 +1217,7 @@ function incompleteReplyMessage(code,state){
     return detail+' Output tokens can still count toward usage. xMind executed nothing from this reply. Review earlier actions before retrying.';
   }
   if(code==='output_limit')return 'The model reached its output limit. xMind skipped the incomplete action. Review earlier actions and ask for a smaller change.';
+  if(code==='invalid_action')return 'Invalid action. The model returned a malformed proposal after a retry. xMind skipped it. Check earlier actions in Activity before trying again.';
   if(code==='invalid_edit')return 'The model sent a malformed edit. xMind skipped that edit. Check earlier changes in Activity, then ask for one smaller edit.';
   if(retryErrors.has(code))return retryErrors.get(code)+'. xMind skipped this proposal. Review earlier actions and ask for one step at a time.';
   return 'The model returned an empty or incomplete reply even after a retry. xMind did not execute the incomplete action. Check earlier tool results before trying again.';

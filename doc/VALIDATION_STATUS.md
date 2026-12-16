@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Vue edit and follow-up execution — 2026-12-16
+
+[Edge and CLI checks](evidence/20261216-vue-command-followup.md) cover a reviewed callback counter edit, failed command proposals and a recovered run with one passing test. A separate GC-enabled run passed all 463 reactivity tests. The selected native checks and 1,000 client tests passed.
+
 ## Read-only restrictions in either order — 2026-12-16
 
 [Three live Vue questions and native checks](evidence/20261216-read-only-orders.md) covered reversed command and edit restrictions, mixed batches and retries. Each Edge turn read the file once. A faulty proposed assertion was corrected in follow-ups and independently checked in memory.

@@ -363,6 +363,10 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   assert.doesNotMatch(note.textContent,/PRIVATE/);
   empty(16,'PRIVATE');
   assert.doesNotMatch(note.textContent,/requested a complete reply|PRIVATE/);
+  send({type:'event',event:{seq:17,run_id:'app_one',kind:'agent.incomplete_action_retry',
+    data:{action_error:'invalid_action',text:'PRIVATE'}}});
+  assert.match(note.textContent,/invalid action format.*did not run/i);
+  assert.doesNotMatch(note.textContent,/PRIVATE/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
  }finally{win.close();}
 });
