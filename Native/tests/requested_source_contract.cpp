@@ -8,6 +8,21 @@
 
 int main() {
     using agentflow::requested_source;
+    {
+        using Json=nlohmann::json;
+        Json result={{"error",{{"code","invalid_arguments"},{"message","PRIVATE"}}}};
+        Json receipt={{"elapsed_ms",0}};
+        agentflow::describe_edit_failure(result,receipt);
+        assert((receipt==Json{{"elapsed_ms",0},{"failure_code","invalid_arguments"}}));
+        const auto hint=result.at("error").at("message").get<std::string>();
+        assert(hint.find("old_text")!=hint.npos && hint.find("new_text")!=hint.npos);
+        for(auto unknown:{Json("PRIVATE"),Json(nullptr),Json::object()}){
+            result["error"]["code"]=unknown;
+            receipt=Json::object();
+            agentflow::describe_edit_failure(result,receipt);
+            assert(receipt.empty());
+        }
+    }
     assert(requested_source("Read src/名字 filter.mjs in the project.")=="src/名字 filter.mjs");
     assert(requested_source("read main.cpp. Explain it.")=="main.cpp");
     assert(requested_source("Read `My file.ts` and test")=="My file.ts");
@@ -270,6 +285,21 @@ int main() {
         assert(retry(no_read).find("read_file")==std::string::npos);
         page.project(work);
         assert(retry(work)==cantorserve::text_actions(work).messages.back().content);
+    }
+    {
+        auto work=history;
+        work.messages.back().content="Compile and run test.cpp. Diagnose and fix failures.";
+        const auto compound=cantorserve::text_actions(work,false,true);
+        assert(compound.messages.front().content.find("edit_file")!=std::string::npos);
+        assert(compound.messages.back().content.find("one complete ACTION")!=std::string::npos);
+        work.messages.push_back({MessageRole::assistant,"",{{"bad","edit_file",R"({"path":"test.cpp","content":"text"})"}}});
+        work.messages.push_back({MessageRole::tool,R"({"error":{"code":"invalid_arguments"}})",{},"bad"});
+        const auto repaired=cantorserve::text_actions(work,false,true);
+        const auto& next=repaired.messages.back().content;
+        assert(next.find("read_file")!=std::string::npos && next.find("old_text")!=std::string::npos);
+        assert(next.find("RUN [")==std::string::npos && next.find("new_text")!=std::string::npos);
+        work.messages.back().content=R"({"error":{"code":"permission_denied"}})";
+        assert(cantorserve::text_actions(work,false,true).messages.back().content.find("old_text")==std::string::npos);
     }
     for(auto verb:{"Run ","Please run ","Build and run ","Compile and run "}){
         auto command=history;

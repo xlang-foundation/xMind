@@ -476,6 +476,15 @@
       finishedList.append(row.card);
     }
     const evidence={tool:row.isMcp?'MCP':row.name,target:row.resource,state};
+    if(state==='failed' && !row.isMcp && row.name==='edit_file'){
+      const reason=new Map([['invalid_arguments','Invalid edit arguments'],['content_conflict','Text did not match'],
+        ['file_version_conflict','File changed'],['workspace_access_denied','Path denied'],
+        ['file_unavailable','File unavailable'],['permission_denied','Permission denied']]).get(result?.failure_code);
+      if(reason){
+        evidence.failure_code=result.failure_code;
+        row.duration.before(make('small',reason));
+      }
+    }
     if(row.kind==='command'&&row.elapsed)evidence.tool_elapsed_ms=result.elapsed_ms;
     if(row.kind==='command'&&validExit(result?.exit_code))evidence.exit_code=result.exit_code;
     if(row.name==='search_files'&&state==='completed'&&Number.isSafeInteger(result?.matches)&&result.matches>=0&&

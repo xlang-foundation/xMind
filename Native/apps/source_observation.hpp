@@ -1,12 +1,30 @@
 #pragma once
 #include "agentflow/model_provider.hpp"
 #include "requested_source.hpp"
+#include "nlohmann/json.hpp"
 #include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace agentflow {
+// Keep private tool diagnostics out of the activity feed. An edit rejected
+// before approval needs specific recovery instructions in the model history.
+inline void describe_edit_failure(nlohmann::json& result,nlohmann::json& receipt){
+    if(!result.is_object() || !result.contains("error"))return;
+    auto& error=result.at("error");
+    if(!error.is_object() || !error.contains("code"))return;
+    for(const auto* code:{"invalid_arguments","content_conflict","file_version_conflict",
+                          "workspace_access_denied","file_unavailable","permission_denied"}){
+        if(error.at("code")!=code)continue;
+        receipt["failure_code"]=code;
+        if(error.at("code")=="invalid_arguments")
+            error["message"]="No edit was applied. Read the existing file before retrying. "
+                "Use edit_file with path, a small unique literal old_text and its new_text replacement. "
+                "Do not send whole-file content or use create_file for this path.";
+        return;
+    }
+}
 // Evaluate the submitted user text once, before attaching guidance or
 // projecting history. Only standalone instructions reduce the tool set.
 inline bool explicit_no_tools(std::string_view prompt){

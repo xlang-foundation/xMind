@@ -292,6 +292,7 @@ class PosixAgent final : public RunExecutor {
         const bool failed = server_failed || result.contains("error") || (command &&
             (result.value("exit_code",-1)!=0 || result.value("termination","")!="exited"));
         Json receipt{{"elapsed_ms",std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count()}};
+        if(call.name=="edit_file")describe_edit_failure(result,receipt);
         if (command && result.contains("exit_code") && result["exit_code"].is_number_integer())
             receipt["exit_code"]=result["exit_code"];
         if (call.name=="search_files" && !failed) {

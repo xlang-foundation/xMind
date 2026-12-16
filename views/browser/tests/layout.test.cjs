@@ -186,6 +186,14 @@ test('compact rows pause native edit aliases for approval and preserve failed ou
   send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});tool(1,'tool.started',{call_id:'edit',name:'edit_file',arguments:{path:'src/app.vue',folder_id:'folder'}});
   const row=doc.querySelector('.activity-item'),op={id:'prepared',run_id:'root',tool:'replace_file',state:'awaiting_approval',arguments_json:JSON.stringify({path:'src/app.vue',folder_id:'folder',before_content:'old',after_content:'new'})};send({type:'operations',operations:[op]});assert.equal(row.dataset.phase,'waiting');assert.equal(row.querySelector('.activity-tool-state').textContent,'Review');assert.match(row.querySelector('summary').getAttribute('aria-label'),/Waiting for approval/);assert.equal(row.open,false);
   send({type:'operations',operations:[{...op,state:'executing'}]});assert.equal(row.dataset.phase,'working');tool(2,'tool.completed',{call_id:'edit',name:'edit_file',data:{operation_id:'prepared'}});assert.equal(row.dataset.phase,'completed');assert.equal(row.querySelector('.activity-tool-state').textContent,'Edited');assert.equal(doc.getElementById('activity-finished').open,false);
+  const invalid={call_id:'bad',name:'edit_file',arguments:{path:'app.cpp'}};
+  tool(21,'tool.started',invalid);tool(22,'tool.failed',{...invalid,data:{failure_code:'invalid_arguments',message:'SECRET'}});
+  const failed=doc.querySelector('#activity-finished [data-state=failed]');
+  assert.match(failed.querySelector('summary').textContent,/Invalid edit arguments/);
+  assert.doesNotMatch(failed.textContent,/SECRET/);
+  const unknown={...invalid,call_id:'unknown',arguments:{path:'other.cpp'}};
+  tool(23,'tool.started',unknown);tool(24,'tool.failed',{...unknown,data:{failure_code:'SECRET'}});
+  assert.doesNotMatch(doc.getElementById('activity-finished').textContent,/SECRET/);
   tool(3,'tool.started',{call_id:'fail',name:'create_file',arguments:{path:'failed.md'}});tool(4,'tool.failed',{call_id:'fail',name:'create_file',data:{error:'Native failure fixture'}});assert.equal(doc.querySelector('#activity-finished [data-state=failed] .activity-tool-state').textContent,'Failed');send({type:'reset-run'});assert.equal(doc.querySelectorAll('.activity-item').length,0);
  }finally{win.close();}
 });
