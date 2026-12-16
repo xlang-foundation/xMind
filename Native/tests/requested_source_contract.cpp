@@ -298,6 +298,41 @@ int main() {
     assert(saved_receipt(SingleSave::create,"create_file",receipt));
     assert(!saved_receipt(SingleSave::create,"edit_file",receipt));
     assert(!saved_receipt(SingleSave::none,"create_file",receipt));
+    {
+        auto diagnosis=searched;
+        diagnosis.messages[2].content="Search src for 'symbol'. Does the failure prove the callback ran? Read-only.";
+        diagnosis.messages.insert(diagnosis.messages.begin()+2,{MessageRole::assistant,"The callback ran."});
+        const auto original=diagnosis;
+        restrict_source_inspection(diagnosis);
+        const auto once=diagnosis.messages[2].content;
+        restrict_source_inspection(diagnosis);
+        assert(once==diagnosis.messages[2].content);
+        assert(original.messages[2].content=="The callback ran.");
+        assert(diagnosis.messages[2].content.starts_with("[Earlier assistant claim"));
+        assert(diagnosis.messages[2].content.ends_with(original.messages[2].content));
+        assert(diagnosis.messages[3].content==original.messages[3].content);
+        assert(diagnosis.messages[4].tool_calls[0].id=="search1");
+        assert(diagnosis.messages[5].content==original.messages[5].content);
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(diagnosis,false,retry);
+            assert(wire.messages.front().content.find("runtime evidence")!=std::string::npos);
+            assert(wire.messages.back().content.find("Current user task: Search src")!=std::string::npos);
+            assert(wire.messages.front().content.find("The callback ran.")==std::string::npos);
+            const auto& text=wire.messages.back().content;
+            const auto guard=text.find("alternative explanation");
+            assert(guard>text.find("End of result.") && guard<text.find("Current user task:"));
+        }
+        auto repeated=original;
+        repeated.messages[1].content=repeated.messages[3].content;
+        restrict_source_inspection(repeated);
+        assert(repeated.messages[2].content.find("The callback ran.")==std::string::npos);
+        assert(repeated.messages[2].content.find("independently")!=std::string::npos);
+        assert(repeated.messages[5].content==original.messages[5].content);
+        {
+            const auto normal=cantorserve::text_actions(original);
+            assert(normal.messages.back().content.find("alternative explanation")==std::string::npos);
+        }
+    }
     auto limited=searched;
     limited.tools.push_back({"browser_use","browser","{}"});
     limited.tools.push_back({"list_files","list","{}"});
@@ -338,6 +373,43 @@ int main() {
     assert(declaration_hint("  def lookup(x):","lookup"));
     assert(!declaration_hint("const Tokenizer = 1","Token"));
     assert(!declaration_hint("call(Token)","Token"));
+    {
+        auto citation=history;
+        citation.messages.back().content="Read src/main.ts and cite the line. Read-only.";
+        const auto contents=cantorserve::Json{{"path","src/main.ts"},{"offset",391},{"lines_read",4},
+            {"content","function token(){\n\n  return value\n}\n"},{"has_more",false}}.dump();
+        SourceObservation{{"read","read_file",R"({"path":"src/main.ts","symbol":"token"})"},contents}.project(citation);
+        const auto editable=cantorserve::text_actions(citation);
+        assert(editable.messages.back().content.find("function token(){\n\n  return value\n}")!=std::string::npos);
+        restrict_source_inspection(citation);
+        for(bool fallback:{false,true}){
+            const auto wire=cantorserve::text_actions(citation,false,fallback);
+            const auto& page=wire.messages.back().content;
+            assert(page.find("391 | function token(){\n392 | \n393 |   return value\n394 | }")!=std::string::npos);
+            assert(page.find("395 | ")==std::string::npos);
+        }
+        assert(citation.messages.back().content==contents);
+        auto invalid=cantorserve::Json::parse(contents);
+        invalid["lines_read"]=3;
+        citation.messages.back().content=invalid.dump();
+        assert(cantorserve::text_actions(citation).messages.back().content.find("391 | ")==std::string::npos);
+    }
+    {
+        const auto target=requested_definition("Read the definition of lookup in src/map.ts. Explain it. Read-only.");
+        assert(target&&target->path=="src/map.ts"&&target->query=="lookup");
+        for(auto bad:{"Read the definition of lookup in ../map.ts.",
+                      "Read the definition of lookup in src/map.ts.bak.",
+                      "Read the definition of lookup in src/map.ts. Don't open files.",
+                      "Explain: Read the definition of lookup in src/map.ts.",
+                      "Read the definition of x() in src/map.ts."})
+            assert(!requested_definition(bad));
+        const auto text=std::string(380,'\n')+"// function lookup()\nexport function lookup(x) {\n return x\n}\n";
+        assert(declaration_line(text,"lookup")==382);
+        assert(!declaration_line(text,"unknown"));
+        assert(!declaration_line(text+"function lookup(y) {}","lookup"));
+        assert(!declaration_line(text,"look"));
+        assert(!declaration_line(text,""));
+    }
     page.project(first);
     assert(first.messages.size()==5&&first.messages[2].content.find("Current request")!=std::string::npos);
     assert(first.messages[3].tool_calls.at(0).id=="file1"&&first.messages[4].tool_call_id=="file1");

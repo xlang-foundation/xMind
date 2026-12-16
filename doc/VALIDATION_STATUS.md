@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Source citations during diagnosis — 2026-12-16
+
+[Repeated Edge questions and controls](evidence/20261216-read-only-followup.md#distinguishing-a-retained-dependency-from-a-live-subscriber) cover prior-answer handling, POSIX declaration lookup and absolute lines in CantorServe read-only excerpts. The final Mac run correctly cited dep.ts line 396 and distinguished the observed entry from the unmeasured lifetime of its subscriber. The selected native checks passed 10/10. Earlier empty replies, the inaccurate general diagnosis and the Vue test failure remain recorded. This result applies to the explicit lookup on this Mac.
+
 ## Read-only follow-ups — 2026-12-16
 
 [Mac Edge and native checks](evidence/20261216-read-only-followup.md) cover explicit read-only instructions with straight and curly apostrophes and temporary restrictions. The final native selection passed 10/10. Two open-ended CantorServe diagnosis attempts returned empty replies even after fallback. Naming the test produced a source-backed explanation with an overstatement about collection. The independent weak-reference check distinguishes the collected computed object from the retained dependency. The failing Vue test remains unresolved.

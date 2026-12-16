@@ -54,8 +54,8 @@ const std::vector<ModelToolDefinition>& tools() {
             R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false})"},
         {"search_files", "Find a literal case-sensitive string in visible UTF-8 workspace files. Optional path is a directory, default . for the project. Returns matching lines and paths. Narrow the directory if truncated.",
             R"({"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":256},"path":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":40}},"required":["query"],"additionalProperties":false})"},
-        {"read_file", "Read bounded UTF-8 source lines. Start at line 1 and use next_offset for another page.",
-            R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["path"],"additionalProperties":false})"},
+        {"read_file", "Read bounded UTF-8 lines. Use offset (1-based) or symbol for a unique named declaration hint. Use next_offset to continue.",
+            R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":1},"symbol":{"type":"string","maxLength":256},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["path"],"additionalProperties":false})"},
         {"create_file", "Create one new UTF-8 file in an existing workspace directory. Never overwrites. Supply the full file content.",
             R"({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"],"additionalProperties":false})"},
         {"edit_file", "Propose one exact literal replacement in an existing workspace file. The user must approve before writing. Use focused old_text copied from read_file.",
@@ -75,6 +75,8 @@ Json args_for(const ModelToolCall& call) {
         if (call.name == "search_files" && key == "query" && value.is_string()) continue;
         if (call.name == "search_files" && key == "limit" && value.is_number_integer() && value >= 1 && value <= 40) continue;
         if (call.name == "create_file" && key == "content" && value.is_string()) continue;
+        if (call.name=="read_file" && key=="symbol" && !args.contains("offset") && value.is_string() &&
+            source_identifier(value.get_ref<const std::string&>()))continue;
         if (call.name == "read_file" && (key == "limit" || key == "offset") && value.is_number_integer()) continue;
         if (call.name == "edit_file" && ((key == "old_text" || key == "new_text") && value.is_string())) continue;
         if (call.name == "edit_file" && key == "expected_occurrences" && value.is_number_integer()) continue;
@@ -199,7 +201,15 @@ class PosixAgent final : public RunExecutor {
             }
             if (call.name == "read_file") {
                 const auto snapshot=files_.snapshot_file(path,cancel);
-                auto page = read_page(snapshot, args.value("offset", 1), args.value("limit", 120));
+                int offset=args.value("offset",1);
+                if(args.contains("symbol")){
+                    const auto line=declaration_line(snapshot.content,args.at("symbol").get_ref<const std::string&>());
+                    if(!line)return {{"error",{{"code","no_unique_declaration_hint"},
+                        {"message","Use search_files or read_file with a line offset."}}}};
+                    offset=*line;
+                }
+                auto page=read_page(snapshot,offset,args.value("limit",args.contains("symbol")?24:120));
+                if(args.contains("symbol"))page["declaration_hint"]=args.at("symbol");
                 versions.read(snapshot);
                 page["workspace_id"] = page["folder_id"] = workspace_.workspace_id;
                 page["workspace_revision"] = 1;
@@ -465,7 +475,9 @@ class PosixAgent final : public RunExecutor {
                 // workspace tool before the model can answer from stale history.
                 auto& latest=request.messages.back();
                 if(!answer_only && turn==0 && latest.role==MessageRole::user){
+                    const auto named=requested_definition(latest.content);
                     auto paths=requested_read_list(latest.content);
+                    if(named)paths={named->path};
                     if(paths.empty()){
                         if(auto single=requested_turn_source(request))paths.push_back(*single);
                     }
@@ -473,9 +485,12 @@ class PosixAgent final : public RunExecutor {
                         for(const auto& path:paths){
                             if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
                             if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
-                            const ModelToolCall read{operation_id(),"read_file",Json{{"path",path}}.dump()};
+                            Json read_args={{"path",path}};
+                            if(named)read_args["symbol"]=named->query;
+                            const ModelToolCall read{operation_id(),"read_file",read_args.dump()};
                             const auto page=tool(versions,read,id,deadline,cancel,guidance);
-                            if(page.contains("error")){
+                            if(page.contains("error") && !(named &&
+                               page.at("error").value("code","")=="no_unique_declaration_hint")){
                                 failure="requested_source_unavailable";
                                 throw ToolFileError("Requested source unavailable");
                             }
