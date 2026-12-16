@@ -279,6 +279,29 @@ inline bool confirmed_write(const std::string& arguments,const std::string& cont
         !receipt["operation_id"].get_ref<const std::string&>().empty();
 }
 
+// A direct compiler invocation can verify the build without running the
+// requested tests. Only classify arguments from a paired proposal, never
+// command text or suggested filenames from stdout/stderr.
+inline bool built_saved_source(const ModelToolCall& command,const ModelToolCall& write){
+    if(command.name!="run_command")return false;
+    const auto args=Json::parse(command.arguments_json,nullptr,false);
+    const auto file=Json::parse(write.arguments_json,nullptr,false);
+    if(!args.contains("executable")||!args["executable"].is_string()||
+       !args.contains("arguments")||!args["arguments"].is_array()||
+       !file.contains("path")||!file["path"].is_string())return false;
+    auto name=args["executable"].get<std::string>();
+    name.erase(0,name.find_last_of("/\\")+1);
+    if(name.ends_with(".exe"))name.resize(name.size()-4);
+    if(name!="g++"&&name!="clang++"&&name!="c++"&&name!="gcc"&&name!="cc"&&name!="clang"&&
+       name!="cl"&&name!="clang-cl"&&name!="rustc")return false;
+    bool matched=false;
+    for(const auto& arg:args["arguments"]){
+        if(!arg.is_string()||arg=="-c"||arg=="/c"||arg=="-S"||arg=="-E"||arg=="-fsyntax-only")return false;
+        if(arg==file["path"])matched=true;
+    }
+    return matched;
+}
+
 // Recognize an adjacent edit, command and readback in this user turn.
 // This only changes presentation. A matching fragment cannot prove task completion.
 inline bool verified_readback(const std::vector<ModelMessage>& history,const Json& page){
@@ -587,7 +610,12 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         intent.find("test cover")!=intent.npos || intent.find("test prove")!=intent.npos ||
         intent.find("test check")!=intent.npos;
     std::string literal_page,edit_hint;
-    bool project_command_ok=false,readback=false;
+    bool project_command_ok=false,readback=false,compiled_for_tests=false;
+    const bool tests_requested=(intent.find("run tests")!=intent.npos ||
+        intent.find("run the tests")!=intent.npos || intent.find("run the self-test")!=intent.npos ||
+        intent.find("run its tests")!=intent.npos || intent.find("and test it")!=intent.npos) &&
+        intent.find("do not run")==intent.npos && intent.find("don't run")==intent.npos &&
+        intent.find("without running")==intent.npos && intent.find("compile only")==intent.npos;
     if(!source.recovery_read && latest!=wire.messages.rend() &&
        wire.messages.back().role==MessageRole::tool && latest->content.size()<=4096){
         // Earlier reads from this task also need absolute coordinates.
@@ -643,17 +671,21 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                             receipt.contains("termination") && receipt["termination"]=="exited" &&
                             receipt.contains("exit_code") && receipt["exit_code"].is_number_integer();
                         after_command=document_retry && exited;
-                        if(exited && receipt["exit_code"]==0 && !document_retry){
+                        if(exited && receipt["exit_code"]==0 && (!document_retry || tests_requested)){
                             project_command_ok=project_mode;
                             // A follow-up edit is not a new project. Require a
                             // paired save in this turn before switching formats.
-                            for(auto p=latest.base();!project_command_ok && p<it;++p){
+                            for(auto p=latest.base();p<it && (!project_command_ok || (tests_requested&&!compiled_for_tests));++p){
                                 if(p->role!=MessageRole::assistant || p->tool_calls.size()!=1)continue;
                                 const auto& write=p->tool_calls.front();
                                 const auto& saved=*(p+1);
                                 if((write.name=="edit_file" || write.name=="create_file") &&
-                                   !write.id.empty() && saved.role==MessageRole::tool && saved.tool_call_id==write.id)
-                                    project_command_ok=confirmed_write(write.arguments_json,saved.content);
+                                   !write.id.empty() && saved.role==MessageRole::tool && saved.tool_call_id==write.id &&
+                                   confirmed_write(write.arguments_json,saved.content)){
+                                    if(tests_requested && it+1==wire.messages.end()-1 && it->tool_calls.size()==1 &&
+                                       built_saved_source(call,write))compiled_for_tests=true;
+                                    if(!document_retry || compiled_for_tests)project_command_ok=true;
+                                }
                             }
                         }
                         if(exited && receipt["exit_code"]!=0 && call.name=="run_command"){
@@ -810,7 +842,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                         }
                     }
                 }
-                if(project_mode && call.name=="create_file" && args.contains("path") && args.contains("content") &&
+                if((project_mode || compiled_for_tests) && call.name=="create_file" && args.contains("path") && args.contains("content") &&
                    args["path"].is_string() && args["content"].is_string())
                     actions+="CREATE "+args.at("path").get<std::string>()+"\n"+args.at("content").get<std::string>()+"\nEND_CREATE\n";
                 else if((project_mode || project_command_ok || command_prompt || compile_prompt) && call.name=="run_command" && args.contains("executable") && args.contains("arguments") && args["arguments"].is_array()) {
@@ -882,6 +914,13 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "\nThe edit was rejected before approval. If the task still permits it, request read_file "
             "for the current target first. Then use edit_file with a unique literal old_text and new_text, "
             "never a whole-file content field. Propose only one complete ACTION at a time.";
+    }else if(compiled_for_tests){
+        if(document_retry)wire.messages.back().content+="\nThe previous reply was empty. It ran no tests.";
+        wire.messages.back().content+=
+            "\nThe compiler exited successfully. That does not establish a test result. "
+            "Check the user's execution restrictions and previous results. If the requested tests remain, "
+            "propose the test command now for approval. Do not rebuild or claim the tests passed. "
+            "If the command is unclear, ask rather than guessing.";
     }else if(after_command){
         wire.messages.back().content+=
             "\nThe previous reply was empty. No action ran from that reply. "

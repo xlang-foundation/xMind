@@ -1242,6 +1242,41 @@ int main() {
                 wire.messages.back().content.find("RUN [")!=std::string::npos;
         };
         assert(focused());
+        {
+            auto test=verified;
+            auto& compiler=test.messages[test.messages.size()-2].tool_calls[0];
+            auto& task=test.messages[test.messages.size()-5].content;
+            const auto hint="The compiler exited successfully.";
+            const auto has_hint=[&](bool retry){
+                const auto wire=cantorserve::text_actions(test,false,retry);
+                const auto& last=wire.messages.back().content;
+                if(last.find(hint)==std::string::npos)return false;
+                assert(last.find("RUN [")!=std::string::npos&&last.find("one complete ACTION")==std::string::npos);
+                assert(last.find("The previous reply was empty.")!=std::string::npos?retry:!retry);
+                assert(wire.messages.front().content.find("Available tools")==std::string::npos);
+                assert(last.find(task)!=std::string::npos);
+                return true;
+            };
+            for(auto exe:{"clang++","/usr/bin/g++","cl.exe","rustc"}){
+                compiler.arguments_json=cantorserve::Json{{"executable",exe},{"arguments",{"app.cpp","-o","demo"}}}.dump();
+                assert(has_hint(false)&&has_hint(true));
+            }
+            task+=" Do not run the program.";
+            assert(!has_hint(true)&&!has_hint(false));
+            task=verified.messages[verified.messages.size()-5].content;
+            for(auto invalid:{R"({"executable":"g++","arguments":["other.cpp"]})",
+                              R"({"executable":"g++","arguments":["-c","app.cpp"]})",
+                              R"({"executable":"./demo","arguments":["app.cpp"]})"}){
+                compiler.arguments_json=invalid;
+                assert(!has_hint(false)&&!has_hint(true));
+            }
+            compiler.arguments_json=R"({"executable":"c++","arguments":["app.cpp"]})";
+            test.messages.back().content=R"({"termination":"exited","exit_code":1,"stdout":"run tests"})";
+            assert(!has_hint(false)&&!has_hint(true));
+            test.messages.back().content=R"({"termination":"exited","exit_code":0})";
+            test.messages[test.messages.size()-3].tool_call_id="stale";
+            assert(!has_hint(false)&&!has_hint(true));
+        }
         if(std::string_view(name)=="edit_file"){
             auto check=verified;
             check.messages[check.messages.size()-4].tool_calls[0].arguments_json=

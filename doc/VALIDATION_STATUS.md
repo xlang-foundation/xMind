@@ -1,5 +1,9 @@
 # xMind validation status
 
+## C++17 single-turn retest — 2026-12-16
+
+[Edge trials 1327–1331](evidence/20261216-crc-single-turn.md) completed generation, compilation and self-tests from one user prompt under Default permissions. Independent checks passed 57 inputs. One reply required a retry and the first turn took over seven minutes. Repeatability and other platforms remain open.
+
 ## C++17 generation, compilation and execution — 2026-12-16
 
 [Edge trials 1325–1326](evidence/20261216-crc-build.md) produced a working CRC-32 executable. The build succeeded, then two replies were empty. Separate self-test and sample turns completed. Independent verification passed 57 inputs. The one-turn task remains open.
