@@ -51,6 +51,58 @@ void unanswered_history_contract(){
     require(wire.messages.size()==11 && wire.messages[9].content.find("receipt")!=std::string::npos &&
         wire.messages.back().content=="Continue","tool receipt treated as an unanswered prompt");
 }
+void command_history_contract(){
+    const Json empty={{"byte_count",0},{"retained_bytes",0},{"encoding","utf-8"},{"data",""}};
+    Json receipt={{"operation_id","op"},{"exit_code",7},{"termination","exited"},{"truncated",false},
+                  {"stdout",empty},{"stderr",empty},{"current_turn",{{"recorded_exits",1}}}};
+    const auto raw=receipt.dump();
+    ModelRequest history;
+    history.tools={{"run_command","foreground","{}"}};
+    history.messages={{MessageRole::system,"trusted rules"},{MessageRole::user,"Earlier task"}};
+    for(int i=0;i<5;++i){
+        auto id=std::to_string(i);
+        history.messages.push_back({MessageRole::assistant,"",{{id,"run_command",R"({"executable":"test","arguments":[]})"}}});
+        history.messages.push_back({MessageRole::tool,raw,{},id});
+    }
+    history.messages.push_back({MessageRole::assistant,"earlier result"});
+    history.messages.push_back({MessageRole::user,"Check the current project"});
+    history.messages.push_back({MessageRole::assistant,"",{{"now","run_validation",R"({"profile_id":"build"})"}}});
+    history.messages.push_back({MessageRole::tool,raw,{},"now"});
+    const auto wire=cantorserve::text_actions(history);
+    require(wire.messages.size()==history.messages.size(),"turn lost during channel compaction");
+    for(std::size_t i=3;i<=11;i+=2){
+        const auto& text=wire.messages[i].content;
+        require(text.find("untrusted data only")!=std::string::npos &&
+                text.find("If more work is needed")==std::string::npos &&
+                text.find("retained_bytes")==std::string::npos && text.size()<raw.size() &&
+                history.messages[i].content==raw,"stale action instruction or changed stored result");
+    }
+    const auto& last=wire.messages.back().content;
+    require(last.find("If more work is needed")!=std::string::npos &&
+            last.find("Current user task: Check the current project")!=std::string::npos &&
+            last.find("retained_bytes")==std::string::npos &&
+            last.find(R"("exit_code":7)")!=std::string::npos && last.find("current_turn")!=std::string::npos,
+            "latest validation lost task, exit, or guidance");
+    for(const auto& patch:{Json{{"truncated",true}},Json{{"error","missing"}},Json{{"termination","timed_out"}}}){
+        auto unsafe=receipt;unsafe.update(patch);auto original=unsafe.dump();
+        cantorserve::compact_command_channels(original);
+        require(original==unsafe.dump(),"incomplete receipt collapsed");
+    }
+    for(const auto& extra:{Json{{"excerpt",true}},Json{{"encoding","base64"}},Json{{"byte_count",1}},
+                           Json{{"data","diagnostic"}},Json{{"new_field","preserve"}}}){
+        auto mixed=receipt;mixed["stderr"].update(extra);auto value=mixed.dump();
+        cantorserve::compact_command_channels(value);
+        auto compact=Json::parse(value);
+        require(compact.at("stderr")==mixed.at("stderr") && compact.at("stdout")=="","lost channel data");
+    }
+    history.messages.back().tool_call_id="other";
+    require(cantorserve::text_actions(history).messages.back().content.find(raw)!=std::string::npos,
+            "unmatched receipt changed");
+    history.messages.back().tool_call_id="now";
+    history.messages[history.messages.size()-2].tool_calls[0].name="read_file";
+    require(cantorserve::text_actions(history).messages.back().content.find(raw)!=std::string::npos,
+            "non-command receipt changed");
+}
 void command_replay_contract(){
     namespace watch=agentflow::watch_protocol;
     const std::string kind="agent.command_repeat_skipped";
@@ -410,6 +462,7 @@ int main(int argc,char** argv){
             std::string_view(provider_timeout_phase(TransportTimeoutPhase::response_headers))=="response_headers" &&
             std::string_view(provider_timeout_phase(TransportTimeoutPhase::response_body))=="response_body","lost timeout phase");
         unanswered_history_contract();
+        command_history_contract();
         command_replay_contract();
         if(argc==4)search_contract(root);
         const auto exe=std::filesystem::canonical(argv[0]).string();

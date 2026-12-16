@@ -269,3 +269,50 @@ operation was created. The model requested the retry directly, so the
 answer-only correction branch has native contract coverage on this build
 and remains unverified against a live provider. The Mac screen was locked.
 These checks do not qualify Edge, the installed editor, Linux or Windows.
+
+### Live correction and request size
+
+The CantorServe text adapter now sends the next-action reminder on the
+latest tool receipt only. Older results retain an untrusted-data label.
+For matched command and validation calls, the adapter represents a
+completely empty UTF-8 stream as an empty string on the wire. It keeps
+nonempty, excerpted, truncated and unfamiliar stream records. The journal
+and approval data are unchanged. The [native tests](../../Native/tests/posix_commands_contract.cpp)
+exercise mixed channels, unrelated tools and mismatched IDs. Seven native
+contracts and the application CLI suite passed with Ajv in refactor-442.log
+on the integrated Mac tree. The deployed binary SHA-256 was
+`2e4c12f031aadac129200dbef3ae39f080427a92cb0b11b991923cd3daa05f88`.
+
+The [same benchmark client](../../Tools/check-command-cycle.mjs) and
+session produced run
+`app_e1f0ea06395ec994ab40b1b93242ac1bcc24878f6ad1ee13f94ffa2d51c5fd0c`.
+Commands exited 1 at 43729 and 43771. The journal showed two operations
+and both process trees retired. Correction began at 43860. At 43892 the
+duplicate was skipped against `4c17c3258ea010f469e31b2a4b344f31`, the
+first operation. The answer-only request returned HTTP 200 at 43897.
+The final answer at 43967 reported both exits and the skip accurately.
+The run completed at 43968. This exercises the correction branch that
+returned HTTP 400 on refactor-436. It does not prove general provider
+reliability. The Mac was locked throughout this CLI test.
+
+| Request | Input | Output | Cached input | Elapsed seconds |
+| --- | ---: | ---: | ---: | ---: |
+| First command | 4,851 | 82 | 0 | 83.159 |
+| Second command | 5,079 | 62 | 0 | 81.102 |
+| Rejected draft | 5,096 | 237 | 0 | 106.764 |
+| Correction | 4,483 | 103 | 0 | 79.726 |
+| Final answer | 4,172 | 128 | 0 | 86.128 |
+
+Use the run's ordered model.usage events, including the rejected draft.
+For timing, subtract at_ms for each matching budget.model_call.started
+and budget.model_call.finished pair. First start through last finish was
+437.827 seconds. Total usage was 23,681 input, 612 output and zero cached.
+The prior four-request run took 370.626 seconds with 21,660 input and 363
+output. The first three requests used 15,026 input tokens versus 16,052
+before, a 6.4% reduction. Their outputs differed. The extra correction
+increased total time and tokens. These two runs do not establish a speedup.
+
+Independent CLI replay validated all 278 records, then matched the 243,
+201 and 76 records following cursors 43725, 43767 and 43892 respectively,
+excluding reader-local observed_ms only. The default stream projected the
+skip as progress. No operation was repeated.
