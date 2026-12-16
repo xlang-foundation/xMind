@@ -3,6 +3,7 @@
 #include "../apps/command_replay.hpp"
 #include "../apps/read_progress.hpp"
 #include "../apps/work_plan.hpp"
+#include "../apps/saved_edit.hpp"
 #include "agentflow/watch_protocol.hpp"
 #include "agentflow/reported_tests.hpp"
 #include "../apps/foreground_guard.hpp"
@@ -294,6 +295,33 @@ void work_plan_contract(){
     request.unfinished_file="draft";
     plan.offer(request);
     require(request.tools.size()==3,"plan interrupted draft");
+}
+
+void inverse_edit_contract(){
+    using namespace agentflow;
+    using Json=nlohmann::json;
+    Json receipt={{"workspace_id","ws"},{"file_id","file"},{"path","a.ts"},{"size",3},
+                  {"before_sha256",context_digest("old")},{"after_sha256",context_digest("new")}};
+    Json args=receipt;
+    args.update(Json{{"before_content","old"},{"after_content","new"},{"workspace_revision",1},
+        {"target_workspace_id","ws"},{"folder_id","ws"},{"parent_id","parent"}});
+    Operation op{"saved",{"run","ws","replace_file",args.dump()},OperationState::succeeded,0,receipt.dump()};
+    auto plan=inverse_saved_edit(op,"ws");
+    require(plan.before.content=="new"&&plan.after_content=="old"&&plan.before.file_id=="file"&&
+            plan.parent_id=="parent"&&plan.after_sha256==context_digest("old"),"inverse content or identity");
+    auto reject=[](const Operation& other){
+        try{(void)inverse_saved_edit(other,"ws");}catch(const ToolAccessDenied&){return;}
+        throw std::runtime_error("unsafe restore accepted");
+    };
+    for(auto key:{"path","workspace_id","file_id","before_sha256","after_sha256","size"}){
+        auto altered=receipt;altered[key]="other";auto copy=op;copy.result_json=altered.dump();reject(copy);
+    }
+    for(auto key:{"before_content","after_content","folder_id","parent_id","target_workspace_id","workspace_revision"}){
+        auto altered=args;altered[key]="";auto copy=op;copy.spec.arguments_json=altered.dump();reject(copy);
+    }
+    auto changed=op;changed.state=OperationState::uncertain;reject(changed);
+    changed=op;changed.spec.workspace="other";reject(changed);
+    changed=op;changed.spec.tool="create_file";reject(changed);
 }
 
 void work_plan_progress_contract(){
@@ -867,6 +895,7 @@ int main(int argc,char** argv){
         unanswered_history_contract();
         command_history_contract();
         work_plan_contract();
+        inverse_edit_contract();
         work_plan_progress_contract();
         read_progress_contract();
         command_replay_contract();

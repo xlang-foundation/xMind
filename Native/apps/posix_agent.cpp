@@ -5,6 +5,7 @@
 #include "command_replay.hpp"
 #include "read_progress.hpp"
 #include "work_plan.hpp"
+#include "saved_edit.hpp"
 #include "desktop_agent.hpp"
 #include "source_observation.hpp"
 #include "agentflow/mcp_client.hpp"
@@ -376,7 +377,8 @@ class PosixAgent final : public RunExecutor {
         finish("Process ended on port "+std::to_string(port)+". See the command output for details.");
     }
 
-    void execute(const std::string& id, PosixProviderRun captured, std::stop_token cancel, const std::string& local, const TurnToolLimits& policy) noexcept {
+    void execute(const std::string& id, std::optional<PosixProviderRun> provider_run, std::stop_token cancel,
+                 const std::string& local, const TurnToolLimits& policy, const std::optional<WorkspaceEditPlan>& inverse) noexcept {
         const bool answer_only=policy.answer_only;
         auto state = RunState::queued;
         std::string failure = "agent_execution_failed";
@@ -414,6 +416,25 @@ class PosixAgent final : public RunExecutor {
                 };
                 failure="agent_execution_failed";
             }
+            if(inverse){
+                std::shared_lock lock(effects_,std::defer_lock);
+                acquire(lock,deadline,cancel);
+                failure="file_version_conflict";
+                const auto& expected=inverse->before;
+                const auto current=files_.snapshot_file(expected.path,cancel);
+                if(current.file_id!=expected.file_id||current.content!=expected.content)
+                    throw ToolContentConflict("Saved file changed before restore");
+                const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
+                    (std::chrono::system_clock::now()+(deadline-Clock::now())).time_since_epoch()).count();
+                if(guidance.verify)guidance.verify(cancel);
+                try {
+                    files_.execute_edit(store_,operation_id(),id,*inverse,expiry,cancel,guidance);
+                }catch(const PermissionDenied&){failure="permission_denied";throw;}
+                failure="agent_execution_failed";
+                (void)store_.complete_run(id,Json{{"content","Restored the saved file edit. Review the inverse change in Activity."}}.dump()).get();
+                return;
+            }
+            auto& captured=provider_run.value();
             const auto context = public_provider(captured);
             auto input_limit = captured.provider.max_input_tokens();
             bool recovered_input_limit = false;
@@ -857,7 +878,8 @@ class PosixAgent final : public RunExecutor {
 
     Run admit(std::string id, std::string session, std::string prompt, std::string model,
               std::optional<WorkspaceAdmission> workspace, std::optional<ProviderProfileAdmission> binding,
-              const std::vector<PromptFileAttachment>& files, std::string inbox = {}) {
+              const std::vector<PromptFileAttachment>& files, std::string inbox = {},
+              std::optional<WorkspaceEditPlan> inverse = {}) {
         if (workspace) {
             validate_workspace_admission(*workspace, workspace_);
             if (workspace->revision > 1) throw Conflict("Workspace membership changed before admission");
@@ -870,19 +892,25 @@ class PosixAgent final : public RunExecutor {
         if (slot == workers_.end()) throw RunBusy("All local coding workers are busy");
         if (slot->thread.joinable()) slot->thread.join();
         slot->run = id;
-        auto captured = profiles_.capture_run(session, model, binding);
-        const auto context = public_provider(captured);
+        std::optional<PosixProviderRun> captured;
+        std::optional<RootBudgetSpec> budget;
+        Json input={{"content",prompt}};
+        if(!inverse){
+            captured.emplace(profiles_.capture_run(session,model,binding));
+            const auto context=public_provider(*captured);
+            input["provider_context"]=Json::parse(context);
+            budget.emplace(RootBudgetSpec{"native.direct-agent",1,workspace_.workspace_id,context,0,0,max_calls,
+                std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()});
+        }
         const auto policy=turn_limits(prompt);
         auto local=local_server_prompt(prompt) ? prompt : std::string{};
-        auto input = Json{{"content",std::move(prompt)},{"provider_context",Json::parse(context)}};
-        auto run = store_.start_prompt_run(id, std::move(session), input.dump(),
-            RootBudgetSpec{"native.direct-agent",1,workspace_.workspace_id,context,0,0,max_calls,
-                std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()}, {}, std::move(inbox),workspace_membership_snapshot().revision).get();
+        auto run = store_.start_prompt_run(id,std::move(session),input.dump(),std::move(budget),
+            {},std::move(inbox),workspace_membership_snapshot().revision).get();
         slot->active = true;
         try {
-            slot->thread = std::jthread([this,slot,policy,local=std::move(local),id = std::move(id),captured = std::move(captured)](std::stop_token token) mutable {
+            slot->thread = std::jthread([this,slot,policy,inverse=std::move(inverse),local=std::move(local),id = std::move(id),captured = std::move(captured)](std::stop_token token) mutable {
                 struct Clear { std::atomic_bool& active; ~Clear(){active=false;} } clear{slot->active};
-                execute(id, std::move(captured), token,local,policy);
+                execute(id, std::move(captured), token,local,policy,inverse);
             });
         } catch (...) {
             slot->active = false;
@@ -903,6 +931,14 @@ public:
         : store_(store), profiles_(profiles), files_(root), workspace_(workspace), approved_edits_(approved_edits), commands_(commands) {
         if (files_.identity() != workspace_.workspace_id) throw Conflict("Workspace changed before execution setup");
         if (commands || !validation_config.empty()) validation_ = std::make_unique<PosixValidation>(std::move(validation_config), workspace_);
+    }
+    Run restore_saved_edit(std::string id,std::string session,std::string operation) override {
+        if(!approved_edits_)throw RunUnavailable("Workspace edits are disabled");
+        const auto saved=store_.operation(operation).get();
+        if(store_.run(saved.spec.run_id).get().session_id!=session)
+            throw ToolAccessDenied("Saved operation belongs to another conversation");
+        return admit(std::move(id),std::move(session),"Restore saved file operation "+operation,
+            {},{},{},{},{},inverse_saved_edit(saved,workspace_.workspace_id));
     }
     Run submit(std::string id, std::string session, std::string prompt) override {
         return submit_model(std::move(id), std::move(session), std::move(prompt), {});

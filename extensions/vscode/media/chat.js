@@ -1508,7 +1508,7 @@ function operations(items){
   for(const item of items){
     const signature=JSON.stringify([item,a2aTaskInspections.get(item.id)||null,a2aTaskResubscriptions.get(item.id)||null,a2aTaskCancellations.get(item.id)||null]),previous=operationRows.get(item.id);
     if(previous?.signature===signature){
-      if(Date.now()>=item.expires_unix_ms)for(const button of previous.section.querySelectorAll('button:not(.draft-revision)'))button.disabled=true;
+      if(item.state==='awaiting_approval'&&Date.now()>=item.expires_unix_ms)for(const button of previous.section.querySelectorAll('button:not(.draft-revision)'))button.disabled=true;
       sections.push(previous.section);continue;
     }
     if(previous)previous.section.remove();operationSections.delete(item.id);
@@ -1623,7 +1623,7 @@ function operations(items){
     }else{
       if(outcome)renderProcessOutcome(section,outcome,item.reported_tests);
       const detail=node('details');detail.append(node('summary','Outcome'),node('pre',item.result_json));section.append(detail);
-      if(verifiedFile){const restore=node('button','Restore saved change','operation-restore');restore.title='Start a native restore run using this conversation’s permissions';restore.onclick=()=>{restore.disabled=true;api.postMessage({type:'restore-operation',id:item.id});};section.append(restore);}
+      if(verifiedFile){const restore=node('button','Restore saved change','operation-restore');restore.title='Start a native restore run using this conversation’s permissions';restore.onclick=()=>{section.querySelector('.restore-error')?.remove();restore.disabled=true;api.postMessage({type:'restore-operation',id:item.id});};section.append(restore);}
     }
     if(item.tool==='run_process'&&item.state==='uncertain'){
       let receipt,plan;
@@ -2175,7 +2175,17 @@ const refreshSendControl=()=>{
 // A background read or another control's failure never acknowledges a write.
 function releaseFailedAction(action,text){
   const {type,root,plan_id,request}=action;
-  if(type==='saveProviderKey'){
+  if(type==='restore-operation'){
+    for(const section of document.querySelectorAll('.operation')){
+      if(section.dataset.operationId!==action.id)continue;
+      const restore=section.querySelector('.operation-restore');
+      if(!restore?.disabled)continue;
+      restore.disabled=false;
+      let reason=section.querySelector('.restore-error');
+      if(!reason){reason=node('p','','restore-error');reason.setAttribute('role','alert');section.append(reason);}
+      reason.textContent=text;
+    }
+  }else if(type==='saveProviderKey'){
     if(settings.open){byId('settings-status').textContent=text;byId('settings-save').disabled=false;}
   }else if(type==='context-compact'){
     if(contextSubmitting&&displayedContext&&displayedContext.session_id===action.session&&

@@ -1134,6 +1134,17 @@ struct HttpServer::Impl {
                 reply(response,{{"models",std::move(entries)}});
             }));
         }
+        if(graphs||executor){
+            server.Post(R"(/v1/operations/([A-Za-z0-9_-]+)/restore)",guarded([this,graphs](const Request& request,Response& response){
+                if(request.target.find('?')!=std::string::npos||!request.params.empty()||request.body.size()>4096)throw std::invalid_argument("Direct restore request exceeds limits");
+                const auto value=body(request,{"session_id"});const auto session=identifier(string_field(value,"session_id",128));
+                const auto operation=identifier(request.matches[1]);
+                if(graphs)return reply(response,encode(graphs->restore_operation(new_id(),session,operation)),202);
+                auto result=encode(executor->restore_saved_edit(new_id(),session,operation));
+                result["restored_operation_id"]=operation;
+                reply(response,result,202);
+            }));
+        }
         if(graphs){
             server.Post(R"(/v1/sessions/([A-Za-z0-9_-]+)/validations)",guarded([this,graphs](const Request& request,Response& response){
                 if(request.target.find('?')!=std::string::npos||!request.params.empty()||request.body.size()>65536)
@@ -1189,11 +1200,6 @@ struct HttpServer::Impl {
                 if(!files.empty()&&(!workspace||workspace->revision<1))throw std::invalid_argument("Graph file attachments require the observed workspace membership revision");
                 const auto session=identifier(string_field(value,"session_id",128)),graph=string_field(value,"graph_id",64),prompt=string_field(value,"prompt",1024*1024);const auto revision=graph_revision(value,"graph_revision");
                 reply(response,encode(!files.empty()?graphs->submit_graph_workspace_with_attachments(id,session,graph,revision,prompt,model,*workspace,binding,files):workspace?graphs->submit_graph_workspace(id,session,graph,revision,prompt,model,*workspace,binding):binding?graphs->submit_graph_profile(id,session,graph,revision,prompt,model,*binding):graphs->submit_graph(id,session,graph,revision,prompt,model)),202);
-            }));
-            server.Post(R"(/v1/operations/([A-Za-z0-9_-]+)/restore)",guarded([graphs](const Request& request,Response& response){
-                if(request.target.find('?')!=std::string::npos||!request.params.empty()||request.body.size()>4096)throw std::invalid_argument("Direct restore request exceeds limits");
-                const auto value=body(request,{"session_id"});const auto session=identifier(string_field(value,"session_id",128));
-                reply(response,encode(graphs->restore_operation(new_id(),session,identifier(request.matches[1]))),202);
             }));
 #if defined(_WIN32)
             server.Get(R"(/v1/graph-runs/([A-Za-z0-9_-]+))",guarded([this,graphs](const Request& request,Response& response){

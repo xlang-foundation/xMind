@@ -70,7 +70,10 @@ test('process output client validates paginated byte artifacts without text coer
 test('direct restore client binds the returned native graph run to its conversation',async()=>{
  const requests=[],run={id:'restore-run',session_id:'session',state:'queued',parent_id:'',node_id:'',graph_root:true};const client=new BackendClient('http://127.0.0.1:8765',()=> 'synthetic-client-token-32-bytes-long',async(url,options)=>{requests.push({url,options});return{ok:true,json:async()=>run};});
  assert.deepEqual(await client.restoreOperation('saved-edit','session'),run);assert.equal(new URL(requests[0].url).pathname,'/v1/operations/saved-edit/restore');assert.deepEqual(JSON.parse(requests[0].options.body),{session_id:'session'});
- for(const invalid of [{...run,session_id:'other'},{...run,parent_id:'foreign-run'},{...run,graph_root:false}]){const changed=new BackendClient('http://127.0.0.1:8765',()=> 'synthetic-client-token-32-bytes-long',async()=>({ok:true,json:async()=>invalid}));await assert.rejects(changed.restoreOperation('saved-edit','session'),/conversation/);}
+ const local={...run,graph_root:false};
+ const direct=new BackendClient('http://127.0.0.1:8765',()=> 'synthetic-client-token-32-bytes-long',async()=>({ok:true,json:async()=>({...local,restored_operation_id:'saved-edit'})}));
+ assert.deepEqual(await direct.restoreOperation('saved-edit','session'),local);
+ for(const invalid of [{...run,session_id:'other'},{...run,parent_id:'foreign-run'},local,{...local,restored_operation_id:'other'},{...local,node_id:'child',restored_operation_id:'saved-edit'}]){const changed=new BackendClient('http://127.0.0.1:8765',()=> 'synthetic-client-token-32-bytes-long',async()=>({ok:true,json:async()=>invalid}));await assert.rejects(changed.restoreOperation('saved-edit','session'),/conversation/);}
 });
 test('session history page client validates bounded chronological pages and cursor shape',async()=>{
  const requests=[],page={messages:[8,9].map(seq=>({id:`msg_${seq}`,seq,role:'user',data:{content:`m${seq}`}})),has_more:true,next_before:'msg_8'};

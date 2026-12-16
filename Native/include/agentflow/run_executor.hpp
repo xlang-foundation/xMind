@@ -39,6 +39,9 @@ inline void validate_workspace_admission(const WorkspaceAdmission& expected,cons
 class RunExecutor {
 public:
     virtual ~RunExecutor()=default;
+    virtual Run restore_saved_edit(std::string,std::string,std::string){
+        throw RunUnavailable("Saved edit restore is unavailable");
+    }
     virtual Run submit(std::string id,std::string session_id,std::string prompt)=0;
     virtual std::vector<std::string> models() const {return {};}
     virtual ExecutionWorkspaceMetadata execution_workspace()const{return {};}

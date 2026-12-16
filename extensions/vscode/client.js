@@ -12,6 +12,7 @@ function actionError(message,text){
   if(!message)return error;
   const {type,id,root,plan_id,request,revision,owner,node,owner_revision,session,model}=message;
   switch(type){
+    case 'restore-operation':error.action={type,id};break;
     case 'process-output':return {type:'process-output-error',id,channel:message.channel,text};
     case 'graph-input':error.action={type,root,owner,node,revision,owner_revision};break;
     case 'graph-resume':error.action={type,root,revision};break;
@@ -1127,8 +1128,11 @@ class BackendClient {
   inspectEdit(id) { return this.request(`/v1/operations/${encodeURIComponent(id)}/inspection`); }
   async restoreOperation(id,sessionId) {
     executionIdentity(id);executionIdentity(sessionId);
-    const run=await this.request(`/v1/operations/${encodeURIComponent(id)}/restore`,{session_id:sessionId});validateRunDTO(run);
-    if(run.session_id!==sessionId||run.parent_id||run.graph_root!==true)throw new Error('Native restore run was not bound to this conversation.');return run;
+    const {restored_operation_id,...run}=await this.request(`/v1/operations/${encodeURIComponent(id)}/restore`,{session_id:sessionId});
+    validateRunDTO(run);
+    const bound=run.graph_root ? restored_operation_id===undefined : restored_operation_id===id;
+    if(run.session_id!==sessionId||run.parent_id||run.node_id||!bound)throw new Error('Native restore run was not bound to this conversation.');
+    return run;
   }
   reconcileProcess(id,note) {
     executionIdentity(id);const bytes=typeof note==='string'?new TextEncoder().encode(note).length:0;

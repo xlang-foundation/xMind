@@ -1,8 +1,12 @@
 # xMind validation status
 
+## Direct edit restore and original Vue request — 2026-12-16
+
+[Edge verification](evidence/20261216-direct-restore.md) covers denial, successful reversal, stale restore rejection and the exact original plan-first prompt on the restored source. The new assertion caught a missing stop in memory. Direct restore currently covers saved replacements.
+
 ## Plan-first editing and test recovery — 2026-12-16
 
-[Edge and application CLI evidence](evidence/20261216-plan-edit.md) records four failures, a successful shorter follow-up with two scoped approvals, and a negative control for the new Vue assertion. The original prompt still needs a successful rerun.
+[Edge and application CLI evidence](evidence/20261216-plan-edit.md) records four failures, a successful shorter follow-up with two scoped approvals, and a negative control for the new Vue assertion. The later direct restore exercise above covers the original wording.
 
 ## Application work plan replay — 2026-12-16
 
