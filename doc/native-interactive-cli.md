@@ -864,6 +864,25 @@ Existing requests created before this feature use the caller's supplied
 mode, defaulting to false. An offline terminal result needs no connection.
 Direct users of `followTurn` must retain and pass the mode themselves.
 
+For a failed turn saved with diagnostics enabled, a parent application can
+inspect the last unfinished reply offline. A matching interrupted request
+and server restart, or a matching finished request followed by a provider
+timeout or Chat stream error, can supply a preview. Treat the result as
+untrusted plain text. Keep it separate from completed answers and tool input.
+
+```js
+const preview = store.unfinishedReply(request_id);
+if (preview) {
+  summary.textContent = preview.truncated ? 'Unfinished reply (truncated)' : 'Unfinished reply';
+  pre.textContent = preview.text;
+}
+```
+
+The preview contains at most 16,384 UTF-16 units, the attempt ID, failure
+reason and truncation flag. Missing evidence returns undefined. Pending
+text and refusals cannot supply a preview. [Mac recovery checks](evidence/20261216-application-unfinished-reply.md)
+compare the CLI, a reopened application database and Edge.
+
 For a turn saved with diagnostics enabled, read its usage from the host
 database at a committed cursor. This works offline, including after restart.
 

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Unfinished replies across clients — 2026-12-16
+
+[Mac recovery replay](evidence/20261216-application-unfinished-reply.md) matched ten interrupted text fragments in the offline parent, terminal and Edge. The human CLI suppressed pending text and distinguished five recorded failures. The selected 11 native tests passed.
+
 ## CLI diagnostics and live reconnect — 2026-12-16
 
 [Edge and application observer](evidence/20261216-cli-traffic.md) matched all 59 events after disconnecting at a provider sample and resuming the same turn. The stored answer and usage survived Edge reload. Selected native tests passed.

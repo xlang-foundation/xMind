@@ -814,7 +814,9 @@ if(process.platform!=='win32'){
      {seq:11,run_id,kind:'budget.model_call.finished',data:{attempt_id:'a'.repeat(32),at_ms:12000}},
      {seq:12,run_id,kind:'agent.provider_traffic',data:{attempt_id:'a'.repeat(32),at_ms:22000}},
      {seq:13,run_id,kind:'agent.incomplete_action_retry',data:{rejected_attempt:'a'.repeat(32),action_error:'empty',retry_format:'json'}},
-     {seq:14,run_id,kind:'run.completed',data:{}}].filter(row=>row.seq>after));
+     {seq:14,run_id,kind:'model.text',data:{pending:true,text:token}},
+     {seq:15,run_id,kind:'model.refusal',data:{pending:true,text:token}},
+     {seq:16,run_id,kind:'run.completed',data:{}}].filter(row=>row.seq>after));
    }
   }
   if(scenario?.startsWith('menu')){
@@ -1361,6 +1363,28 @@ if(process.platform!=='win32'){
        usageDb.exec('DELETE FROM host_events_v1 WHERE seq=109');
        change.run('run.failed',JSON.stringify({state:'failed',reason:'provider_timeout'}),110);
        assert.equal(host().usage(request_id).requests[1].failure,'provider_timeout');
+       // Only the final attempt can supply an unfinished preview. No previous
+       // text, hidden actions, or other caller's data may appear.
+       assert.equal(host().unfinishedReply(request_id),undefined);
+       assert.throws(()=>host('other').unfinishedReply(request_id),/Unknown request/);
+       const fragment='<b>unclosed 雪';
+       change.run('model.text',JSON.stringify({text:fragment}),107);
+       const preview=()=>host().unfinishedReply(request_id);
+       assert.deepEqual(preview(),{attempt_id,reason:'provider_timeout',text:fragment,truncated:false});
+       change.run('run.failed',JSON.stringify({state:'failed',reason:'server_restart'}),110);
+       assert.equal(preview(),undefined);
+       const interrupt=(id,started)=>change.run('budget.model_call.interrupted',
+         JSON.stringify({attempt_id:id,was_started:started,reason:'server_restart'}),108);
+       interrupt(attempt_id,false);assert.equal(preview(),undefined);
+       interrupt('1'.repeat(32),true);assert.equal(preview(),undefined);
+       interrupt(attempt_id,true);
+       assert.deepEqual(preview(),{attempt_id,reason:'server_restart',text:fragment,truncated:false});
+       change.run('model.text',JSON.stringify({pending:true}),107);
+       assert.equal(preview(),undefined);
+       change.run('model.text',JSON.stringify({text:'x'.repeat(16383)+'😀'}),107);
+       assert.equal(preview().text,'x'.repeat(16383));assert.equal(preview().truncated,true);
+       change.run('model.usage',JSON.stringify({prompt_tokens:12,completion_tokens:4,prompt_tokens_details:{cached_tokens:6}}),107);
+       change.run('budget.model_call.finished',JSON.stringify({attempt_id,at_ms:6500}),108);
        change.run('run.failed',JSON.stringify({state:'failed',reason:'port_in_use'}),110);
        assert.equal(host().usage(request_id).requests[1].status,'finished');
        usageDb.exec('DELETE FROM host_events_v1 WHERE seq=108');

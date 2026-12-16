@@ -251,6 +251,50 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
       recorded_retries: requests.filter(r => r.status === 'retried').length};
   }
 
+  // Return display-only text from one failed attempt. Do not fold the
+  // preview into completed answers, request inputs, or executable actions.
+  function unfinishedReply(id) {
+    const {checkpoint, terminal} = state(id);
+    if (terminal !== 'run.failed' || !savedDiagnostics(id)) return;
+    let after = 0, current;
+    while (after < checkpoint.seq) {
+      const rows = readPage(id, after, 100, checkpoint);
+      if (!rows.length) throw Error('Missing saved events');
+      for (const {kind, payload, seq} of rows) {
+        after = seq;
+        if (kind === 'budget.model_call.started') {
+          current = /^[a-f0-9]{32}$/.test(payload.attempt_id ?? '')
+            ? {attempt_id:payload.attempt_id, text:'', truncated:false} : undefined;
+          continue;
+        }
+        if (!current) continue;
+        if (kind === 'run.failed') {
+          const restart = current.interrupted && payload.reason === 'server_restart';
+          const broken = current.finished && (payload.reason === 'provider_timeout' ||
+            (payload.reason === 'provider_protocol_error' && payload.protocol_error_code === 'chat_stream_error'));
+          if ((!restart && !broken) || !current.text.trim()) return;
+          const {attempt_id, truncated} = current;
+          const text = truncated ? current.text.replace(/[\uD800-\uDBFF]$/, '') : current.text;
+          return {attempt_id, reason:payload.reason, text, truncated};
+        }
+        if (current.interrupted || current.finished) {
+          current = undefined;
+        } else if (kind === 'budget.model_call.interrupted' || kind === 'budget.model_call.finished') {
+          if (payload.attempt_id !== current.attempt_id) current = undefined;
+          else if (kind === 'budget.model_call.finished') current.finished = true;
+          else if (payload.reason === 'server_restart' && payload.was_started === true) current.interrupted = true;
+          else current = undefined;
+        } else if (kind === 'model.text' && !payload.pending && typeof payload.text === 'string') {
+          const remaining = 16384 - current.text.length;
+          current.text += payload.text.slice(0, remaining);
+          if (payload.text.length > remaining) current.truncated = true;
+        } else if (!['model.usage','agent.model_call_limits','agent.provider_traffic','progress'].includes(kind)) {
+          current = undefined;
+        }
+      }
+    }
+  }
+
   function commit(id, event) {
     autocommit();
     db.exec('BEGIN IMMEDIATE');
@@ -321,7 +365,7 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
   }
 
   return {
-    reserve, state, events, usage,
+    reserve, state, events, usage, unfinishedReply,
     async outcomes({program, port, token, signal}, id) {
       const {checkpoint, terminal} = state(id);
       if (!terminal) throw Error('No terminal checkpoint for this request');

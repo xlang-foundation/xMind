@@ -1014,6 +1014,7 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
     std::map<std::string,Json> pending_usage;
     struct Attempt {std::string id;std::int64_t start,last;};
     std::map<std::string,Attempt> attempts;
+    std::string root_failure;
     const auto flush_usage=[&](const std::string& owner){
         const auto found=pending_usage.find(owner);if(found==pending_usage.end())return;
         const auto line=human_usage_line(found->second);
@@ -1094,7 +1095,11 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                         }
                     }
                 }else if(kind=="model.text"||kind=="model.refusal"){
-                    if(data.is_object()&&data.contains("text")&&data["text"].is_string()){std::cout<<terminal_safe_text(data["text"].get_ref<const std::string&>())<<std::flush;if(!std::cout)throw std::runtime_error("Run response output is unavailable");}
+                    if(data.is_object()&&(!data.contains("pending")||data.at("pending")==false)&&
+                       data.contains("text")&&data.at("text").is_string()){
+                        std::cout<<terminal_safe_text(data.at("text").get_ref<const std::string&>())<<std::flush;
+                        if(!std::cout)throw std::runtime_error("Run response output is unavailable");
+                    }
                 }else if(kind=="tool.started"){
                     if(data.is_object()&&data.contains("name")&&data["name"].is_string())std::cerr<<"\nUsing "<<terminal_safe_text(data["name"].get_ref<const std::string&>())<<"…\n";
                 }else if(kind=="tool.completed"||kind=="tool.failed"){
@@ -1132,7 +1137,24 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                 }else if(kind=="run.failed"){
                     attempts.erase(owner);
                     flush_usage(event["run_id"].get<std::string>());
-                    std::cerr<<"\nRun failed";if(data.is_object()&&data.contains("reason")&&data["reason"].is_string())std::cerr<<": "<<terminal_safe_text(data["reason"].get_ref<const std::string&>());std::cerr<<"\n";
+                    // Never print an arbitrary backend reason or error body.
+                    const auto safe=agentflow::watch_protocol::project(kind,data,true).at("payload");
+                    const auto reason=safe.value("reason",std::string{});
+                    std::string detail;
+                    if(reason=="server_restart")
+                        detail="The server restarted. Treat any unfinished reply as partial. Inspect earlier tool results before retrying.";
+                    else if(reason=="provider_timeout"){
+                        const auto timeout=safe.value("timeout_kind",std::string{});
+                        detail=timeout=="idle"?"Provider network idle timeout":timeout=="deadline"?"Provider call deadline reached":"Provider timeout";
+                        if(safe.contains("elapsed_ms"))detail+=" after "+std::to_string(safe.at("elapsed_ms").get<std::int64_t>())+" ms";
+                        detail+=". Treat any unfinished reply as partial.";
+                    }else if(reason=="provider_incomplete_action")
+                        detail="The provider returned an incomplete reply. xMind did not execute the incomplete action.";
+                    else if(reason=="provider_http_error"&&safe.contains("status"))
+                        detail="Provider HTTP "+std::to_string(safe.at("status").get<int>())+".";
+                    else if(!reason.empty())detail=reason+".";
+                    if(owner==run)root_failure=std::move(detail);
+                    else std::cerr<<"\nChild run failed. "<<detail<<'\n';
                 }
             }
             cursor=event["seq"].get<std::int64_t>();
@@ -1153,7 +1175,8 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                 if(zero_exits||nonzero_exits||unknown_exits)
                     std::cerr<<"\nObserved command exits · "<<zero_exits<<" zero · "<<nonzero_exits
                              <<" nonzero · "<<unknown_exits<<" unavailable\n";
-                std::cerr<<(value=="completed"?"\nRun completed.\n":value=="cancelled"?"\nRun cancelled.\n":"\nRun failed.\n");
+                if(value=="failed"&&!root_failure.empty())std::cerr<<"\nRun failed. "<<root_failure<<'\n';
+                else std::cerr<<(value=="completed"?"\nRun completed.\n":value=="cancelled"?"\nRun cancelled.\n":"\nRun failed.\n");
             }
             return value=="completed"?0:value=="cancelled"?2:1;
         }
