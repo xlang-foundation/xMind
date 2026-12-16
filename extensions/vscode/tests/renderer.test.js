@@ -32,6 +32,26 @@ test('conversation turns show right-side prompts, collapsed activity and the fin
   r.send({type:'status',text:'running'});assert.equal(doc.getElementById('turn-progress').hidden,false);r.send({type:'event',event:{kind:'model.text',data:{text:'intermediate'}}});assert.equal(doc.querySelector('#live .streaming').hidden,true);r.send({type:'event',event:{kind:'model.tool_delta',data:{}}});r.send({type:'event',event:{kind:'model.done',data:{}}});assert.equal(doc.querySelector('#live article').hidden,true);r.send({type:'status',text:'completed'});assert.equal(doc.getElementById('turn-progress').hidden,true);
  }finally{r.dom.window.close();}
 });
+test('session usage shortcuts open locally in the editor and browser',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),panel=d.getElementById('editor-metrics');
+ try{
+  function open(command){
+   p.focus();p.value=command.slice(0,4);p.dispatchEvent(new w.Event('input'));
+   assert.match(d.getElementById('command-suggestions').textContent,/session usage/);
+   p.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Tab'}));
+   assert.equal(p.value,command);
+   d.getElementById('send').click();assert.equal(p.value,'');
+  }
+  open('/usage');assert.equal(panel.open,true);
+  open('/metrics');assert.equal(panel.open,true);
+  panel.remove();
+  const tab=d.createElement('button');tab.id='details-metrics';d.body.append(tab);
+  let clicks=0;tab.onclick=()=>clicks++;
+  open('/usage');assert.equal(clicks,1);
+  assert.equal(r.posted.filter(m=>m.type==='send').length,0);
+ }finally{w.close();}
+});
+
 test('saved model receipt imitations stay distinct from runtime results',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
@@ -2300,7 +2320,9 @@ test('slash menu filters, inserts without sending and ignores a stale response o
   p.focus();type('/');const ticket=r.posted.at(-1).ticket;assert.equal(r.posted.at(-1).type,'discover-commands');
   press('Enter');assert.equal(p.value,'/');
   r.send({type:'command-options',ticket,servers:true,commands:[{id:'server'},{id:'review/security',description:'<img onerror=bad>'},{id:'review/security'},{id:'bad space'}]});
-  assert.equal(list.querySelectorAll('[role=option]').length,4);assert.equal(list.querySelector('img'),null);
+  assert.deepEqual([...list.querySelectorAll('[role=option] strong')].map(el=>el.textContent),
+    ['/metrics','/usage','/server','/help','/mcp','/review/security']);
+  assert.equal(list.querySelector('img'),null);
   type('/ser');press('Enter');assert.equal(p.value,'/server ');assert.equal(list.querySelectorAll('[role=option]').length,4);
   press('ArrowDown');press('Tab');assert.equal(p.value,'/server status ');assert.equal(list.hidden,true);
   press('Enter',{isComposing:true});assert.equal(r.posted.some(m=>m.type==='send'),false);

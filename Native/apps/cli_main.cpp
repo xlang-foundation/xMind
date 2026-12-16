@@ -1539,7 +1539,7 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             std::cerr<<"/watch RUN_ID attaches an existing single-agent run; /graph-watch ROOT_ID attaches a graph with explicit input/approvals. Neither submits another run.\n";
             std::cerr<<"/profiles lists saved provider metadata without changing this chat's admission binding; /profile ID REVISION explicitly selects a shared profile and clears this chat's model override.\n";
             std::cerr<<"/agents lists named agent definitions; /agent shows this conversation's selection; /agent ID selects one and /agent default clears it. Selection is revision-checked and locked while a run is active.\n";
-            std::cerr<<"/skills lists current workspace guide metadata without activating a guide.\n/session-skills inspects current attachments; /attach-skill ID and /remove-skill ID change exact catalogue ids (spaces are part of the id); /clear-skills clears the observed selection. Native revisions prevent stale writes.\n/models lists backend-enabled models; /provider-models discovers account models using the saved provider key; /model ID saves a model for this conversation; /model clears the override and returns to the active provider default.\n/sessions lists saved conversations; /session ID resumes one; /new starts an empty conversation on your next request.\n/title NAME renames the selected conversation; /history displays its saved messages; /usage summarizes recorded requests and tokens; /exit leaves. Prefix a literal slash request with another slash.\n";continue;
+            std::cerr<<"/skills lists current workspace guide metadata without activating a guide.\n/session-skills inspects current attachments; /attach-skill ID and /remove-skill ID change exact catalogue ids (spaces are part of the id); /clear-skills clears the observed selection. Native revisions prevent stale writes.\n/models lists backend-enabled models; /provider-models discovers account models using the saved provider key; /model ID saves a model for this conversation; /model clears the override and returns to the active provider default.\n/sessions lists saved conversations; /session ID resumes one; /new starts an empty conversation on your next request.\n/title NAME renames the selected conversation; /history displays its saved messages; /usage or /metrics summarizes recorded requests and tokens; /exit leaves. Prefix a literal slash request with another slash.\n";continue;
         }
         if(prompt=="/agents"||prompt=="/agent"||prompt.starts_with("/agent ")){
             if(!agent_selection){agent_result=1;std::cerr<<"This backend does not support named agent selection. Update the native backend.\n";continue;}
@@ -1717,7 +1717,7 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             std::cerr<<"These are discovered account models. /models shows models currently enabled for execution. Discovery does not change shared provider settings.\n";
             continue;
         }
-        if(prompt=="/usage"){
+        if(prompt=="/usage"||prompt=="/metrics"){
             if(session.empty()){usage_result=2;std::cerr<<"Select a conversation with /session ID first.\n";continue;}
             if(!health.value("session_usage",false)){usage_result=5;std::cerr<<"Session usage unavailable on this backend.\n";continue;}
             usage_result=agentflow::application_usage::read(client,headers,session,human);
@@ -2600,8 +2600,10 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                     if(!names.insert(key).second)return;
                     entries.push_back({{"id",name},{"action",action},{"available",available},{"arguments",arguments}});
                 };
-                for(auto name:{"help","activity","metrics","files","changes","mcp"})
+                for(auto name:{"help","activity","files","changes","mcp"})
                     add(name,"open_view",true,Json::array());
+                for(auto name:{"metrics","usage"})
+                    add(name,"open_view",health.value("session_usage",false),Json::array());
                 const auto catalogue=[&](const char* path,const char* field){
                     const auto data=read(path);
                     if(data.is_null())return Json(nullptr);

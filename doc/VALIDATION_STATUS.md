@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Usage shortcuts — 2026-12-16
+
+[Edge, VS Code and CLI verification](evidence/20261216-usage-shortcuts.md) covers `/usage` and `/metrics` on a saved Mac session. Both interfaces opened metrics without creating a turn. The CLI now advertises both commands when the backend supports usage.
+
 ## Session usage snapshots — 2026-12-16
 
 [Mac CLI, Edge and journal comparison](evidence/20261216-cli-session-usage.md) matched 72 turns and 109 requests. The CLI and piped chat emitted identical reports. The read-only check preserved all event, operation and run counts.

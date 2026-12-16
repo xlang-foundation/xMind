@@ -1789,11 +1789,13 @@ const canExecute=()=>byId('workflow').value?workflowExecutable:execution&&!needs
 const panelCommands=new Map([
   ['/activity','Inspect current work and tool history'],
   ['/metrics','View session usage and timing'],
+  ['/usage','View session usage, token counts and timing'],
   ['/files','Browse workspace files'],
   ['/changes','Review working tree changes']
 ]);
 function panelTarget(input){
   const value=input.trimEnd();
+  if(value==='/usage'||value==='/metrics')return byId('details-metrics')||byId('editor-metrics');
   return panelCommands.has(value)?byId('details-'+value.slice(1)):null;
 }
 const skillShortcut=input=>/^\/skills(?:[ \t]+([^\r\n]+))?$/i.exec(input.trimEnd());
@@ -2014,7 +2016,7 @@ const refreshSendControl=()=>{
   if(byId('prompt').value.trimEnd()==='/help')return show('Open →','Open command help without a model request',false);
   const review=reviewShortcut(byId('prompt').value);
   if(review)return show('Open →','Open '+review+' without a model request',false);
-  if(target)return show('Open →','Open '+target.textContent+' without a model request',false);
+  if(target)return show('Open →','Open '+(target.id==='editor-metrics'?'Session metrics':target.textContent)+' without a model request',false);
   if(pendingSelection)return pendingSelection.failed
     ?show('Retry load','Reload the conversation without sending your draft',false)
     :show('Loading…','Waiting for conversation history and permissions',true);
@@ -2100,7 +2102,10 @@ function send(){
     prompt.value='';resizePrompt();refreshSendControl();return;
   }
   if(target){
-    commandMenu.close();target.click();prompt.value='';resizePrompt();refreshSendControl();prompt.focus();return;
+    commandMenu.close();
+    if(target.id==='editor-metrics')revealSection(target);
+    else target.click();
+    prompt.value='';resizePrompt();refreshSendControl();prompt.focus();return;
   }
   if(pendingSelection){
     if(pendingSelection.failed&&pendingSelection.id===renderedSession)loadConversation(renderedSession);

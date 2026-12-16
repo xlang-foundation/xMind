@@ -237,7 +237,7 @@ async function checkHeadlessRestart(folder){
       assert.ok(Number.isSafeInteger(menu.access_revision));
       const byId=new Map(menu.commands.map(item=>[item.id,item]));
       assert.equal(byId.size,menu.commands.length);
-      for(const id of ['help','activity','metrics','files','changes','mcp']){
+      for(const id of ['help','activity','metrics','usage','files','changes','mcp']){
         assert.deepEqual(byId.get(id),{id,action:'open_view',available:true,arguments:[]});
       }
       assert.equal(scoped.features.skill_catalogue,true);
@@ -1087,11 +1087,12 @@ if(process.platform!=='win32'){
     {env:{...env,XMIND_CLI_OUTPUT:'json'},stdio:['pipe','pipe','pipe']});
    let lines='',notes='';
    machine.stdout.on('data',x=>lines+=x);machine.stderr.on('data',x=>notes+=x);
-   machine.stdin.end('/watch '+run_id+'\n/usage\n/exit\n');
+   machine.stdin.end('/watch '+run_id+'\n/usage\n/metrics\n/exit\n');
    assert.equal((await once(machine,'close'))[0],0);
    const json=lines.trim().split(/\r?\n/).map(JSON.parse);
    assert.deepEqual(json.slice(0,3).map(x=>x.type),['session','history','run_attached']);
-   assert.equal(json.at(-2).type,'turn_finished');
+   assert.equal(json.at(-3).type,'turn_finished');
+   assert.deepEqual(json.at(-2),json.at(-1));
    assert.equal(json.at(-1).type,'session_usage');
    assert.equal(json.at(-1).summary.total.value,40);
    assert.ok(!JSON.stringify(json.at(-1)).includes(token));
