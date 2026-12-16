@@ -301,10 +301,25 @@ int main() {
         assert(text.find("RUN [")!=std::string::npos && text.find("as ACTION")==std::string::npos);
         assert(text.find("Current user task: Fix app.cpp and run the tests.")!=std::string::npos);
         assert(work.messages.back().content==receipt.dump());
+        const auto retry=cantorserve::text_actions(work,false,true);
+        const auto& next=retry.messages.back().content;
+        assert(next!=text && next.find("RUN [")==std::string::npos);
+        assert(next.find("one complete ACTION")!=std::string::npos);
+        assert(next.find(receipt.dump())<next.find("Current user task: Fix app.cpp and run the tests."));
+        assert(next.find("Current user task: Fix app.cpp and run the tests.")!=std::string::npos);
+        assert(retry.messages.front().content.find("run_command")!=std::string::npos);
+        const auto first=cantorserve::text_actions(work);
+        assert(retry.messages.size()==first.messages.size() && retry.tools.empty());
+        for(std::size_t i=1;i+1<first.messages.size();++i){
+            assert(retry.messages[i].role==first.messages[i].role);
+            assert(retry.messages[i].content==first.messages[i].content);
+        }
+        assert(work.messages.back().content==receipt.dump());
         for(auto field:{"path","operation_id","content_sha256","error"}){
             auto changed=receipt;
             changed[field]="";
             work.messages.back().content=changed.dump();
+            assert(cantorserve::text_actions(work,false,true).messages.back().content==last());
             assert(last().find("RUN [")==std::string::npos);
         }
         work.messages.back().content=receipt.dump();

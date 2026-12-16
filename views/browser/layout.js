@@ -263,6 +263,7 @@
   clockLine.hidden=true;now.after(clockLine);
   const modelClock=byId('model-call-clock');
   if(modelClock)clockLine.after(modelClock);
+  let nextDocument=false,documentCall=false;
   let startedAt,lastUpdate,ticker,requestNumber=0,fragments=0,backendStart;
   const seconds=ms=>Math.max(0,Math.floor(ms/1000))+'s';
   function tickActivity(){
@@ -404,7 +405,7 @@
     }
     monitorActivity(busy);
   };
-  const clearActivity=()=>{clearRecovery();monitorActivity(false);requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
+  const clearActivity=()=>{clearRecovery();monitorActivity(false);nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
   const toolLabel=name=>({'read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
   const cleanTarget=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').split(/[?#]/)[0].slice(0,4096):'';
@@ -502,7 +503,7 @@
     if(!child&&kind==='run.running'&&!backendStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=received)
       backendStart=data.started_ms;
     if(!child&&(kind==='model.http_first_body'||(kind==='model.http_response'&&data.status>=200&&data.status<300))){
-      activityStage='Waiting for first token…';syncActivity();return;
+      activityStage=documentCall?'Receiving complete reply…':'Waiting for first token…';syncActivity();return;
     }
     if(!child&&kind==='budget.model_call.finished'){
       activityStage='';syncActivity();return;
@@ -520,9 +521,11 @@
       return;
     }
     if(!child && kind==='budget.model_call.started'){
-      requestNumber++;fragments=0;activityStage='Waiting for model…';syncActivity();return;
+      documentCall=nextDocument;nextDocument=false;
+      requestNumber++;fragments=0;activityStage=documentCall?'Waiting for complete reply…':'Waiting for model…';syncActivity();return;
     }
     if(!child&&recoveryReasons.has(kind)&&(!activityRun||!event.run_id||event.run_id===activityRun)){
+      if(kind==='agent.incomplete_action_retry')nextDocument=data.retry_format==='json';
       const code=data?.previous_exit_code;
       recoveryNote.textContent=kind==='agent.command_repeat_skipped'&&Number.isInteger(code)&&code>=0&&code<=255
         ?'Skipped a duplicate command. Previous exit code '+code+'.' : recoveryReasons.get(kind);recoveryNote.hidden=false;return;

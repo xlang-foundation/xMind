@@ -317,7 +317,14 @@ test('Activity separates connection from first token and restores the backend st
   now+=18000;tick();assert.match(clock(),/No update for 18s/);
   emit(7,'model.usage');tick();assert.match(clock(),/Last update 0s ago/);
   assert.doesNotMatch(doc.querySelector('.live-activity').textContent,/SECRET/);
-  emit(8,'run.completed');assert.equal(tick,undefined);
+  emit(8,'agent.incomplete_action_retry',{retry_format:'json'});
+  emit(9,'budget.model_call.started',{});assert.equal(phase(),'Waiting for complete reply…');
+  emit(10,'model.http_response',{status:200});assert.equal(phase(),'Receiving complete reply…');
+  emit(11,'budget.model_call.finished',{});
+  emit(12,'budget.model_call.started',{});assert.equal(phase(),'Waiting for model…');
+  emit(13,'agent.incomplete_action_retry',{retry_format:'stream'});
+  emit(14,'budget.model_call.started',{});assert.equal(phase(),'Waiting for model…');
+  emit(15,'run.completed');assert.equal(tick,undefined);
  }finally{win.close();}
 });
 

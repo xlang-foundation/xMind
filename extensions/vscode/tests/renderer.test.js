@@ -1697,6 +1697,13 @@ test('inline progress survives polling and restores elapsed time without replayi
   assert.doesNotMatch(doc.getElementById('turn-progress').textContent,/SECRET/);
   run('b','running');assert.equal(label(),'Working…');assert.match(clock.textContent,/Observed 0s/);
   event(11,'run.running',{started_ms:now+200},'b');tick();assert.match(clock.textContent,/Observed 0s/);
+  event(12,'agent.incomplete_action_retry',{retry_format:'json'},'b');
+  event(13,'budget.model_call.started',{},'b');assert.equal(label(),'Waiting for complete reply…');
+  event(14,'model.http_response',{status:200},'b');assert.equal(label(),'Receiving complete reply…');
+  event(15,'budget.model_call.finished',{},'b');
+  event(16,'budget.model_call.started',{},'b');assert.equal(label(),'Waiting for model…');
+  event(17,'agent.incomplete_action_retry',{retry_format:'stream'},'b');
+  event(18,'budget.model_call.started',{},'b');assert.equal(label(),'Waiting for model…');
   run('b','completed');assert.equal(clock.hidden,true);assert.equal(tick,undefined);
  }finally{win.close();}
 });

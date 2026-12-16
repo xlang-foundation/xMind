@@ -70,6 +70,7 @@ function observeRecovery(event){
   turnRecovery.textContent=event.kind==='agent.command_repeat_skipped'&&Number.isInteger(code)&&code>=0&&code<=255
     ?'Skipped a duplicate command. Previous exit code '+code+'.' : label;turnRecovery.hidden=false;
 }
+let nextDocument=false,documentCall=false;
 let turnTimer,turnOwner,turnStart,turnUpdate,turnRequests=0,turnSequence=0,turnStage='',hasStart=false;
 function tickTurn(){
   const now=Date.now(),seconds=stamp=>Math.max(0,Math.floor((now-stamp)/1000))+'s';
@@ -79,6 +80,7 @@ function tickTurn(){
     (quiet>=15000&&!operationProgress&&!cancellingRun?'No update for '+seconds(turnUpdate):'Last update '+seconds(turnUpdate)+' ago');
 }
 function resetTurn(){
+  nextDocument=documentCall=false;
   clearCallClock();
   window.clearInterval(turnTimer);turnTimer=undefined;turnOwner=undefined;
   hasStart=false;turnRequests=0;turnSequence=0;turnStage='';turnClock.hidden=true;turnClock.textContent='';
@@ -105,12 +107,15 @@ function observeTurn(event,lastObservedMs){
         hasStart=true;turnStart=data.started_ms;
       }
       tickTurn();return;
+    case 'agent.incomplete_action_retry':
+      nextDocument=data.retry_format==='json';return;
     case 'budget.model_call.started':
+      documentCall=nextDocument;nextDocument=false;
       clearCallClock();
       if(event.run_id===turnOwner&&turnOwner&&typeof data.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(data.attempt_id)&&
          Number.isSafeInteger(data.at_ms)&&data.at_ms>0&&data.at_ms<=now&&(!hasStart||data.at_ms>=turnStart))
         currentCall={id:data.attempt_id,start:data.at_ms};
-      turnRequests++;tickTurn();turnStage='Waiting for model…';break;
+      turnRequests++;tickTurn();turnStage=documentCall?'Waiting for complete reply…':'Waiting for model…';break;
     case 'agent.model_call_limits':
       if(currentCall&&!currentCall.limits&&event.run_id===turnOwner&&data.attempt_id===currentCall.id&&validRequestLimits(data)){
         currentCall.limits={deadline_ms:data.deadline_ms,idle_ms:data.idle_ms};
@@ -124,7 +129,7 @@ function observeTurn(event,lastObservedMs){
     case 'model.http_response':
       if(!(data.status>=200&&data.status<300))return;
       // fall through
-    case 'model.http_first_body':turnStage='Waiting for first token…';break;
+    case 'model.http_first_body':turnStage=documentCall?'Receiving complete reply…':'Waiting for first token…';break;
     case 'model.reasoning':turnStage='Thinking…';break;
     case 'model.tool_delta':turnStage='Preparing tools…';break;
     case 'model.text':case 'model.refusal':turnStage=data.pending?'Receiving model output…':'Writing response…';break;

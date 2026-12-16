@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Recovery after a saved file on Apple Silicon — 2026-12-15
+
+[Duration CLI attempt and recovery checks](evidence/20261215-duration.md). The first attempt saved the source and failed before building. Qualification remains open.
+
 ## Usage counters on Apple Silicon — 2026-12-15
 
 [Two Edge sessions matched saved usage](evidence/20261215-usage-aliases.md). Alternate provider fields were tested with synthetic events.
