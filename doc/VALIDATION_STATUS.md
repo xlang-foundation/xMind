@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Read-only verification — 2026-12-16
+
+[Identical Edge retry](evidence/20261216-verification-read.md) read the current source before calling CantorServe. The answer matched all five assertions and their line numbers. The prior failed turn remains in history.
+
 ## Live updates and recovery — 2026-12-16
 
 [Event stream recovery and two-client checks](evidence/20261216-stream-health.md) cover saved progress during persistent HTTP 503 responses. Edge and VS Code followed one real CantorServe turn through an empty response, a retry and a confirmed failure.

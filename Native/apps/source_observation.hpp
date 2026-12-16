@@ -418,14 +418,18 @@ inline std::optional<RequestedRange> consume_span(std::string_view& prompt,bool 
     return RequestedRange{{},start,last-start+1};
 }
 
-inline std::optional<std::string> consume_range_path(std::string_view& prompt){
-    if(!prompt.starts_with(" of ")&&!prompt.starts_with(" in "))return {};
-    prompt.remove_prefix(4);
+inline std::optional<std::string> consume_source_path(std::string_view& prompt){
     const auto path=requested_source("Read "+std::string(prompt.substr(0,4100)));
     if(!path||path->size()>=4096)return {};
     const bool quoted=prompt.starts_with('"')||prompt.starts_with('\'')||prompt.starts_with('`');
     prompt.remove_prefix(path->size()+(quoted?2:0));
     return path;
+}
+
+inline std::optional<std::string> consume_range_path(std::string_view& prompt){
+    if(!prompt.starts_with(" of ")&&!prompt.starts_with(" in "))return {};
+    prompt.remove_prefix(4);
+    return consume_source_path(prompt);
 }
 
 // An explicit diagnostic in a repair request is a source location, not a
@@ -519,6 +523,33 @@ inline bool explicit_source_request(std::string_view prompt){
            !requested_read_list(prompt).empty();
 }
 
+// Only consider verification directives in a read-only turn. Require a
+// single explicit source and a complete clause, never a conditional mention.
+inline std::optional<std::string> verification_target(std::string_view prompt,std::string_view lower){
+    if(lower.starts_with("please "))lower.remove_prefix(7);
+    if(lower.starts_with("verify "))lower.remove_prefix(7);
+    else if(lower.starts_with("check "))lower.remove_prefix(6);
+    else if(lower.starts_with("double-check "))lower.remove_prefix(13);
+    else return {};
+    if(lower.starts_with("the "))lower.remove_prefix(4);
+    else if(lower.starts_with("your "))lower.remove_prefix(5);
+    if(lower.starts_with("earlier "))lower.remove_prefix(8);
+    else if(lower.starts_with("previous "))lower.remove_prefix(9);
+    const auto split=lower.find(" by ");
+    if(split==lower.npos)return {};
+    const auto subject=lower.substr(0,split);
+    if(subject!="answer"&&subject!="count"&&subject!="result"&&subject!="claim"&&subject!="summary")return {};
+    lower.remove_prefix(split+4);
+    if(lower.starts_with("reading "))lower.remove_prefix(8);
+    else if(lower.starts_with("inspecting "))lower.remove_prefix(11);
+    else return {};
+    auto rest=prompt.substr(prompt.size()-lower.size());
+    const auto path=consume_source_path(rest);
+    if(rest.starts_with(" again"))rest.remove_prefix(6);
+    if(rest.empty()||rest=="."||rest.starts_with(". ")||rest.starts_with(".\n"))return path;
+    return {};
+}
+
 // A direct inspection request can follow a question. Accept a single
 // unquoted source path after "in". Leave ambiguous prose to the model.
 inline std::optional<std::string> inspection_target(std::string_view prompt,std::string_view lower){
@@ -570,6 +601,7 @@ inline std::optional<std::string> requested_turn_source(const ModelRequest& requ
     std::string lower(prompt);
     for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
     if(source_read_vetoed(lower))return {};
+    if(auto target=verification_target(prompt,lower))return target;
     if(auto target=inspection_target(prompt,lower))return target;
     const auto prefix=lower.starts_with("now ")?4u:0u;
     auto question=std::string_view(lower).substr(prefix);

@@ -374,6 +374,17 @@ int main() {
         };
         assert(target("Does the first demo check in intervals.mk reject an extra blank line at the end of stdout? Inspect the current file before answering. Explain the shell behavior and suggest a fix in two sentences. Do not edit files or run commands.")=="intervals.mk");
         assert(target("Why is the input in lib/Test.ts invalid? Read the file. Read-only.")=="lib/Test.ts");
+        assert(target("Double-check your count by reading packages/reactivity/__tests__/computedReattach.spec.ts again. List every expect inside the loop in source order with line numbers, and distinguish these from any assertion before the loop. Keep it brief. No edits or commands.")==
+               "packages/reactivity/__tests__/computedReattach.spec.ts");
+        assert(target("Please verify the earlier result by inspecting src/Run.cpp. Read-only.")=="src/Run.cpp");
+        assert(target("Check your answer by reading `src/My File.ts`. No edits or commands.")=="src/My File.ts");
+        for(auto prompt:{"Don't verify your answer by reading a.js.", "Verify if possible by reading a.js.",
+                         "Check your answer by reading ../a.js.", "Check your answer by reading https://host/a.js.",
+                         "Verify the answer by reading a.js if authorized.", "Check your answer by reading a.js and b.js.",
+                         "Verify your answer by reading a.js. No tools.", "Quote: Check by reading a.js.",
+                         "Verify whether you can by reading a.js.", "Check a.js by reading b.js."})
+            assert(!target(std::string(prompt)+" Read-only."));
+        assert(!target("Check your answer by reading a.js. Run the test."));
         for(auto question:{"What is in ../test.py","What is in .hidden/test.py","What is in https://host/a.js",
                            "Does foo.js match the code in b.js","What is in a.js and b.js",
                            "Does the text in a.js match that in b.js","Quote this: What is in b.js",
