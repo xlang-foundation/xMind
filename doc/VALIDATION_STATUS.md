@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Vue lint repair and formatting — 2026-12-16
+
+[Live Mac Edge repair](evidence/20261216-diagnostic-repair.md) fixed an ES2016 lint violation. The next repair read the diagnostic before inference. Two incorrect proposals were denied before a guided formatter retry succeeded. After reload, three model receipts matched both the answer and the 12,690-token total. Prettier, ESLint, TypeScript and 462 GC-enabled reactivity tests passed independently. The POSIX changes passed the selected 11 native checks.
+
 ## Live restart and chat progress — 2026-12-16
 
 [Edge and parent recovery](evidence/20261216-live-restart-chat.md) recovered eleven fragments across a ten-fragment checkpoint. Two subsequent Edge turns completed. The first omitted an explanation that the second provided. Chat now shows the age of provider data separately during a quiet reply. The selected 710 interface tests passed.
