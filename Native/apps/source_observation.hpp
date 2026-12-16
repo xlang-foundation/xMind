@@ -526,7 +526,41 @@ inline std::optional<RequestedSearch> requested_definition(std::string_view prom
     constexpr std::string_view prefix="read the definition of ";
     std::string lower(prompt);
     for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
-    if(!lower.starts_with(prefix)||source_read_vetoed(lower))return {};
+    if(source_read_vetoed(lower))return {};
+    // A path-first question can name a declaration after the file. Require
+    // an explicit read instruction, a single path and an unambiguous subject.
+    if(lower.starts_with("in ")){
+        const auto comma=lower.find(", ",3);
+        if(comma==lower.npos||comma>4099)return {};
+        auto file=prompt.substr(3,comma-3);
+        if(const auto space=file.find(' ');space!=file.npos){
+            auto project=file.substr(0,space);
+            if(!project.ends_with("'s")&&!project.ends_with("’s"))return {};
+            project.remove_suffix(project.ends_with("'s")?2:4);
+            if(!source_identifier(project))return {};
+            file.remove_prefix(space+1);
+        }
+        if(file.empty()||file.find_first_of(" `'\r\n")!=file.npos)return {};
+        const auto path=requested_source("Read "+std::string(file));
+        if(!path||*path!=file)return {};
+        const auto question=std::string_view(lower).substr(comma+2);
+        if(!question.starts_with("what does ")&&!question.starts_with("how does "))return {};
+        const auto start=question.find("does ")+5;
+        const auto end=question.find(' ',start);
+        if(end==question.npos)return {};
+        const auto symbol=prompt.substr(comma+2+start,end-start);
+        if(!source_identifier(symbol))return {};
+        const auto action=question.substr(end);
+        if(!action.starts_with(" do ")&&!action.starts_with(" do?")&&
+           !action.starts_with(" work ")&&!action.starts_with(" work?"))return {};
+        const auto stop=action.find('?');
+        if(stop==action.npos)return {};
+        const auto instruction=action.substr(stop+1);
+        if(!instruction.starts_with(" read the implementation")&&
+           !instruction.starts_with(" read the source")&&!instruction.starts_with(" read the code"))return {};
+        return RequestedSearch{*path,std::string(symbol)};
+    }
+    if(!lower.starts_with(prefix))return {};
     const auto split=lower.find(" in ",prefix.size());
     if(split==lower.npos)return {};
     const auto symbol=prompt.substr(prefix.size(),split-prefix.size());

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Named declaration retry — 2026-12-16
+
+[Same Vue question in Edge](evidence/20261216-path-first-declaration.md) reached line 249 before inference and returned a correct answer in one GPT-OSS request. Earlier failed runs remain available. Provider latency and broader source lookup remain open.
+
 ## Conversation model selection — 2026-12-16
 
 [POSIX model isolation and Edge attempts](evidence/20261216-posix-session-model.md) verified persistent model selection without changing the profile revision. Two listed models returned 503. GPT-OSS read only the first page before two empty replies. The original source question failed.

@@ -534,6 +534,18 @@ int main() {
         assert(cantorserve::text_actions(citation).messages.back().content.find("391 | ")==std::string::npos);
     }
     {
+        const auto getter=requested_definition("In Vue’s packages/reactivity/src/ref.ts, what does toValue do when its argument is a getter? Read the implementation and answer in one sentence. Leave all files unchanged.");
+        assert(getter&&getter->path=="packages/reactivity/src/ref.ts"&&getter->query=="toValue");
+        const auto map=requested_definition("In src/map.cpp, how does lookup work? Read the source.");
+        assert(map&&map->path=="src/map.cpp"&&map->query=="lookup");
+        assert(declaration_line(std::string(248,'\n')+"export function toValue<T>(source: T) {",getter->query)==249);
+        for(auto bad:{"In ../map.ts, what does lookup do? Read the source.",
+                      "In src/map.ts, what does lookup do? Answer from memory.",
+                      "In src/map.ts, what does lookup do? Read the code. Don't open files.",
+                      "In src/map.ts, what does lookup or insert do? Read the code.",
+                      "In some src/map.ts, what does lookup do? Read the code.",
+                      "In src/map.ts.bak, what does lookup do? Read the code."})
+            assert(!requested_definition(bad));
         const auto target=requested_definition("Read the definition of lookup in src/map.ts. Explain it. Read-only.");
         assert(target&&target->path=="src/map.ts"&&target->query=="lookup");
         for(auto bad:{"Read the definition of lookup in ../map.ts.",
