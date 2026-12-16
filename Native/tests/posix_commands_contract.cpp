@@ -82,13 +82,47 @@ void reported_tests_contract(){
         require(tracked.execution_record().find("after the latest file change")!=std::string::npos,"stale verification after write");
         done["exit_code"]=0;
         send({"v","run_validation",R"({"profile_id":"check"})"},done);
-        require(tracked.execution_record().empty(),"validation exit ignored");
+        require(tracked.execution_record().find("nonzero")!=std::string::npos,
+            "an unrelated validation hid the failed test after a write");
+        send(invoke,done);
+        require(tracked.execution_record().empty(),"matching zero exit did not resolve earlier command");
         done["process_tree_retired"]=false;
         send(invoke,done);
         require(!tracked.execution_record().empty(),"unretired process established success");
         CommandReplay next;
         next.observe_request("Run tests");
         require(next.execution_record()==missing,"earlier turn established execution");
+    }
+    {
+        CommandReplay mixed;
+        ModelToolCall testA{"A","run_command",R"({"executable":"node","arguments":["PRIVATE-A"]})"};
+        ModelToolCall testB{"B","run_command",R"({"executable":"node","arguments":["PRIVATE-B"]})"};
+        ModelToolCall check{"C","run_validation",R"({"profile_id":"check"})"};
+        const auto complete=[&](ModelToolCall call,int exit,bool retired=true){
+            mixed.invoke(call,true,[&]{return Json{{"operation_id",call.id},{"termination","exited"},
+                {"exit_code",exit},{"process_tree_retired",retired}};},[](const auto&,bool){});
+        };
+        complete(testA,5);
+        complete(testB,0);
+        const auto record=mixed.execution_record();
+        require(record.find("nonzero")!=record.npos && record.find("PRIVATE")==record.npos &&
+            mixed.guidance().find("matching zero exit")!=std::string::npos,"probe hid failure or disclosed arguments");
+        auto pending=record;
+        auto first=CommandReplay::annotate_stream({"model.text",R"({"text":"Everything passed."})"},pending);
+        require(first && Json::parse(*first).at("text")==record+"Everything passed." && pending.empty(),
+            "live command warning missing");
+        complete(check,3);
+        complete(testB,0);
+        require(mixed.execution_record().find("2 distinct")!=record.npos,"two unresolved commands miscounted");
+        complete(testA,0,false);
+        complete(testB,0);
+        require(mixed.execution_record().find("2 distinct")!=record.npos,"unretired process cleared prior failure");
+        mixed.invoke({"w","edit_file","{}"},false,[]{return Json{{"operation_id","w"},{"file_id","f"},
+            {"content_sha256",std::string(64,'d')}};},[](const auto&,bool){});
+        complete({"new-id","run_command",R"({"arguments":["PRIVATE-A"],"executable":"node"})"},0);
+        require(mixed.execution_record().find("1 distinct")!=record.npos,"retry did not resolve exactly one key");
+        complete(check,0);
+        require(mixed.execution_record().empty(),"recovered validation still unresolved");
     }
     CommandReplay replay;
     ModelToolCall test{"t","run_command",R"({"executable":"node","arguments":["test"]})"};

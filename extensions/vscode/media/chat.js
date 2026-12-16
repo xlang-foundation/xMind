@@ -229,8 +229,18 @@ function syncOperationActivity(){
   const activity=byId('operation-activity');
   const empty=currentOperations.length===0&&processStreams.size===0;
   activity.hidden=empty;
-  const review=currentOperations.some(item=>['awaiting_approval','uncertain','failed'].includes(item.state));
-  const summary=byId('operation-activity-summary'),label=(currentOperations.length?'Tools and changes · '+currentOperations.length:'Command output · '+processStreams.size)+(review?' · review needed':'');
+  // Count historical exits from validated receipts, including successful dispatches.
+  let nonzero=0,review=false;
+  for(const item of currentOperations){
+    const facts=operationRows.get(item.id)?.facts;
+    if(facts?.exit>0)nonzero++;
+    if(['awaiting_approval','uncertain','failed'].includes(item.state)||
+       (item.tool==='run_process'&&item.state==='succeeded'&&(facts?.interrupted||facts?.unresolved)))review=true;
+  }
+  const summary=byId('operation-activity-summary');
+  let label=currentOperations.length?'Tools and changes · '+currentOperations.length:'Command output · '+processStreams.size;
+  if(nonzero)label+=' · '+nonzero+' nonzero exit'+(nonzero===1?'':'s');
+  if(review)label+=' · review needed';
   if(summary.textContent!==label)summary.textContent=label;
   // Session-wide review cards may include older runs. Only the selected
   // run and its graph children own the inline progress indicator.

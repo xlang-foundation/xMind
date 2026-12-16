@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Mixed command results — 2026-12-16
+
+[Mac Edge and CLI evidence](evidence/20261216-command-recovery.md) shows that a successful version query preserved an earlier syntax check failure. Both answers survived restart. The collapsed Activity summary counted the nonzero exit. CLI replay matched 135 and 44 events. All 11 selected native checks and 995 extension and browser tests passed.
+
 ## Installed editor and application handoff — 2026-12-16
 
 [VS Code 0.1.101, Edge and CLI](evidence/20261216-installed-handoff.md) followed the same parent turn, queued a follow-up in the installed editor and restored both results after refresh. Counts matched 76 usage receipts across 79 requests. All 706 extension tests passed. Later native checks covered repeated explicit source reads. The model still inferred an unsupported cause from a subscriber count.

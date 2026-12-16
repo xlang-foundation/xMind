@@ -2326,6 +2326,9 @@ test('command titles distinguish dispatch success from the process exit and matc
    const result={...processOutcomeFixture(),...changes};
    r.send({type:'operations',operations:[{...operation,state:'succeeded',result_json:JSON.stringify(result)}]});
    assert.ok(doc.querySelector('#operations h4').textContent.startsWith('Command · '+title));
+   const summary=doc.getElementById('operation-activity-summary').textContent;
+   assert.equal(summary.includes('1 nonzero exit'),title==='failed · exit 7');
+   assert.equal(summary.includes('review needed'),['timed out','cancelled','outcome unavailable'].includes(title));
    assert.equal(!!doc.querySelector('#operations .process-result'),result.operation_id===operation.id);
   }
   for(const result_json of [undefined,'','null','{']){

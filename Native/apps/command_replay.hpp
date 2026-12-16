@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <set>
 
 namespace agentflow {
 // One run only. Match literal argv or profile, ignoring model call IDs.
@@ -19,6 +20,8 @@ class CommandReplay {
         bool retried = false;
     };
     std::map<std::string, Receipt> failed_;
+    // Edits reset retry limits, but only a matching exit can resolve a prior result.
+    std::set<std::string> unresolved_;
     std::optional<std::pair<std::string, Receipt>> success_;
     bool warned_ = false;
     int exit_ = 0;
@@ -91,6 +94,7 @@ public:
         else if(file_changes_&&!exit_after_write_)detail="No command or validation exit was recorded after the latest file change.";
         else if(!latest_exit_)detail="The latest command or validation attempt has no confirmed exit.";
         else if(*latest_exit_!=0)detail="The latest command or validation returned exit code "+std::to_string(*latest_exit_)+".";
+        else if(!unresolved_.empty())detail=earlier_exits();
         else return {};
         return "**xMind command record** · "+detail+" Check Activity before relying on the model reply.\n\n";
     }
@@ -203,6 +207,8 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(latest_exit_==0 && !unresolved_.empty())
+            info+=" "+earlier_exits()+" Check earlier results against the task before claiming success.";
         if(!latest_tests_.empty())info+=" Latest test runner summary: "+latest_tests_+
             " Distinguish tests from files. Report these counts and the observed exit separately. Never claim all tests or suites passed.";
         if(!file_changes_)return info;
@@ -240,6 +246,11 @@ public:
         return {};
     }
 private:
+    std::string earlier_exits() const {
+        return std::to_string(unresolved_.size())+
+            (unresolved_.size()==1?" distinct command or validation":" distinct commands or validations")+
+            " returned a nonzero exit with no matching zero exit afterward.";
+    }
     std::string command_guidance() const {
         if (!saw_failure_) return {};
         if (skipped_) return " Current turn only: " + std::to_string(finished_) +
@@ -322,10 +333,12 @@ public:
         ++finished_;
         Receipt receipt{result.at("operation_id").get<std::string>(),*code};
         if (*code!=0) {
+            unresolved_.insert(id);
             saw_failure_ = true;
             receipt.retried = prior != failed_.end();
             failed_.insert_or_assign(id,std::move(receipt));
         } else {
+            unresolved_.erase(id);
             failed_.erase(id);
             // A successful setup step may repair a failed build. Bound this
             // exception so alternating a failing test and a probe cannot loop.
