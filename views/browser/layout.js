@@ -296,7 +296,7 @@
     }
   }
   const operationStates=new Map(),earlyOperations=new Map(),settledRuns=new Map();
-  let pendingMcpOperations=new Set();
+  const pendingMcpOperations=new Map();
   const operationKey=(run,id)=>JSON.stringify([run,id]);
   // Keep only the phase, never the original tool arguments or output.
   function remember(map,key,value){
@@ -330,7 +330,7 @@
       elapsed:Number.isSafeInteger(result.elapsed_ms)&&result.elapsed_ms>=0?result.elapsed_ms:undefined};
   }
   const syncOperationRows=()=>{
-    const approvals=new Set([...operationStates.values()].filter(item=>item.state==='awaiting_approval').map(item=>operationKey(item.run,item.id)));
+    const approvals=new Set([...operationStates.values()].filter(item=>item.state==='awaiting_approval'&&!settledRuns.has(item.run)).map(item=>operationKey(item.run,item.id)));
     for(const row of activityRows.values()){
     const matches=[...operationStates.values()].filter(item=>item.run===row.scope&&(row.boundId?item.id===row.boundId:row.isMcp?item.tool==='mcp_tool'&&item.alias===row.name:item.tool===(row.name==='edit_file'?'replace_file':row.name)&&item.path===row.args.path&&(!row.args.folder_id||item.folder===row.args.folder_id)&&(!item.profile||!row.args.profile||item.profile===row.args.profile))),prepared=matches.filter(item=>['awaiting_approval','executing','prepared'].includes(item.state)).at(-1),binding=matches.at(-1);
     if(row.isMcp){row.card.querySelector('strong').textContent=binding?.peerTool?(binding.peerTool+(binding.server?' · '+binding.server:'')):'MCP tool';}
@@ -360,7 +360,7 @@
       command&&receipt?.termination==='timed_out'?'timed_out':
       operation==='failed'||conflict||(code!==undefined&&code!==0)?'failed':undefined;
     const awaiting=row.boundId?operation==='awaiting_approval':prepared?.state==='awaiting_approval';
-    const phase=outcome||(row.state==='running'?(operation==='succeeded'?'finishing':awaiting?'waiting':prepared&&pendingMcpOperations.has(prepared.id)?'input':activityPhase==='paused'?'paused':'working'):row.state);
+    const phase=outcome||(row.state==='running'?(operation==='succeeded'?'finishing':awaiting?'waiting':prepared&&pendingMcpOperations.has(operationKey(prepared.run,prepared.id))?'input':activityPhase==='paused'?'paused':'working'):row.state);
     // Rendering a phase (including replay after reload) is not tool progress.
     row.card.dataset.phase=phase;
     const pending=phase==='waiting'?matches.filter(item=>item.state==='awaiting_approval'):[];
@@ -409,7 +409,26 @@
     }
     activityApprovals=approvals.size;
   };
-  let stoppingRun;
+  let stoppingRun,terminalSnapshot;
+  const terminalPhase=phase=>['completed','failed','cancelled'].includes(phase);
+  function settleActivity(scope,phase){
+    remember(settledRuns,scope,phase);
+    for(const [key,owner] of pendingMcpOperations)if(owner===scope)pendingMcpOperations.delete(key);
+    for(const row of activityRows.values()){
+      if(row.scope===scope&&row.state==='running')renderActivityRow(row,'interrupted');
+    }
+  }
+  function applyRunSnapshot(phase){
+    activityPhase=phase;
+    if(!activePhase())activityStage='';
+    // Polling may observe settlement before the event stream catches up.
+    // Keep accepting historical tool starts until the terminal event arrives.
+    if(activityRun&&terminalPhase(phase)&&!settledRuns.has(activityRun)){
+      terminalSnapshot=activityRun;
+      settleActivity(activityRun,phase);
+    }
+    syncActivity();
+  }
   const activePhase=()=>['queued','running','paused'].includes(activityPhase);
   const syncActivity=()=>{
     if(settledRuns.has(activityRun))activityPhase=settledRuns.get(activityRun);
@@ -434,7 +453,7 @@
     }
     monitorActivity(busy);
   };
-  const clearActivity=()=>{clearRecovery();monitorActivity(false);formatAttempt=undefined;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
+  const clearActivity=()=>{clearRecovery();monitorActivity(false);formatAttempt=undefined;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();terminalSnapshot=undefined;pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
   const toolLabel=name=>({'read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
   const cleanTarget=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').split(/[?#]/)[0].slice(0,4096):'';
@@ -556,7 +575,10 @@
     const receipt=Number.isSafeInteger(event.seq)?scope+':'+event.seq:undefined;if(receipt&&seenEvents.has(receipt))return;if(receipt){seenEvents.add(receipt);if(seenEvents.size>4096)seenEvents.delete(seenEvents.values().next().value);}
     if(kind==='agent.provider_traffic')return;
     const late=settledRuns.has(scope);
-    if(late&&!kind.startsWith('operation.')&&kind!=='tool.completed'&&kind!=='tool.failed')return;
+    const replay=late&&scope===terminalSnapshot;
+    if(replay&&kind.startsWith('run.')&&terminalPhase(kind.slice(4)))terminalSnapshot=undefined;
+    if(late&&!kind.startsWith('operation.')&&kind!=='tool.completed'&&kind!=='tool.failed'&&
+       !(replay&&kind==='tool.started'))return;
     const received=Date.now();
     if(!late)lastUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=received?lastObservedMs:received;
     if(!child&&kind==='run.running'&&!backendStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=received)
@@ -581,7 +603,7 @@
       const phase=kind.slice('operation.'.length);
       if(row){
         advanceOperation(row,phase,lastUpdate);syncActivity();
-      }else if(!late&&Object.hasOwn(operationRank,phase)){
+      }else if((!late||replay)&&Object.hasOwn(operationRank,phase)){
         const key=operationKey(scope,data.operation_id);
         if(operationRank[phase]>(operationRank[earlyOperations.get(key)?.state]||0))
           remember(earlyOperations,key,{state:phase,observed:lastUpdate});
@@ -610,10 +632,7 @@
       if(['run.queued','run.running','run.paused','run.completed','run.failed','run.cancelled'].includes(kind)){
         const phase=kind.slice(4);
         if(!child){activityPhase=phase;if(!activePhase())activityStage='';}
-        if(['completed','failed','cancelled'].includes(phase)){
-          remember(settledRuns,scope,phase);
-          for(const row of activityRows.values())if(row.scope===scope&&row.state==='running')renderActivityRow(row,'interrupted');
-        }
+        if(terminalPhase(phase))settleActivity(scope,phase);
         syncActivity();
       }
       else if(!child&&(kind==='model.text'||kind==='model.reasoning'||kind==='model.tool_delta')){if(kind==='model.text'&&!data.pending)fragments++;const stage=kind==='model.text'&&data.pending?'Receiving model output…':kind==='model.tool_delta'?'Preparing tools…':kind==='model.text'?'Writing response…':'Thinking…';if(activityStage!==stage){activityStage=stage;syncActivity();}}
@@ -627,7 +646,11 @@
     }
     if(!['tool.started','tool.completed','tool.failed'].includes(kind))return;
     const identity=data.activity_id||data.call_id||data.plan_node_id;let key=identity?scope+':'+identity:undefined,row=key&&activityRows.get(key);
-    if(!row&&kind!=='tool.started'&&!identity){const candidates=[...activityRows].filter(([,item])=>item.scope===scope&&item.name===data.name&&item.state==='running');if(candidates.length===1){key=candidates[0][0];row=candidates[0][1];}}
+    if(!row&&kind!=='tool.started'&&!identity){
+      const candidates=[...activityRows.values()].filter(item=>item.scope===scope&&item.name===data.name&&
+        (data.operation_id?item.boundId===data.operation_id:item.state==='running'));
+      if(candidates.length===1)row=candidates[0];
+    }
     if(row && (kind==='tool.started'||(row.state!=='running'&&!(late&&row.state==='interrupted'))))return;
     if(!row){key=key||scope+':display-'+(++activityCounter);row=makeActivityRow(scope,data);activityRows.set(key,row);}
     if(kind==='tool.started'){
@@ -635,21 +658,28 @@
       row.updated=row.started;
       row.observed=lastUpdate;
     }
-    renderActivityRow(row,kind==='tool.started'?'running':kind==='tool.failed'||data.data?.error||(Number.isInteger(data.data?.exit_code)&&data.data.exit_code!==0)?'failed':'completed',kind==='tool.started'?undefined:data.data);trimActivity();if(!late)activityStage='';syncActivity();
+    renderActivityRow(row,kind==='tool.started'?(late?'interrupted':'running'):kind==='tool.failed'||data.data?.error||(Number.isInteger(data.data?.exit_code)&&data.data.exit_code!==0)?'failed':'completed',kind==='tool.started'?undefined:data.data);trimActivity();if(!late)activityStage='';syncActivity();
   };
   window.addEventListener('message',event=>{
     if(event.source!==window||event.origin!==location.origin)return;const message=event.data;if(!message||typeof message!=='object')return;
     if(message.type==='cancelling'&&message.run_id===activityRun){stoppingRun=activityRun;syncActivity();}
     else if(message.type==='cancel-error'&&message.run_id===stoppingRun){stoppingRun=undefined;syncActivity();}
     else if(message.type==='history'||message.type==='reset-run'||message.type==='user'){clearActivity();if(message.type==='user'){activityRun=undefined;activityPhase='queued';syncActivity();}}
-    else if(message.type==='runs'){if(activityRun!==message.selected){clearActivity();activityRun=message.selected;}activityPhase=message.runs?.find(run=>run.id===message.selected)?.state||'Ready';syncActivity();}
-    else if(message.type==='status'&&['Ready','queued','running','paused','completed','failed','cancelled'].includes(message.text)){activityPhase=message.text;if(!activePhase())activityStage='';syncActivity();}
+    else if(message.type==='runs'){if(activityRun!==message.selected){clearActivity();activityRun=message.selected;}applyRunSnapshot(message.runs?.find(run=>run.id===message.selected)?.state||'Ready');}
+    else if(message.type==='status'&&['Ready','queued','running','paused','completed','failed','cancelled'].includes(message.text))applyRunSnapshot(message.text);
     else if(message.type==='operations'){const items=message.operations||[],ids=new Set(items.map(item=>operationKey(item.run_id,item.id)));for(const id of operationStates.keys())if(!ids.has(id))operationStates.delete(id);for(const item of items){
       const key=operationKey(item.run_id,item.id),old=operationStates.get(key);
       const receipt=processReceipt(item);
       if(old){old.state=item.state;if(receipt)old.receipt=receipt;continue;}
       const args=parseArguments(item.arguments_json)||{};operationStates.set(key,{id:item.id,receipt,alias:args.alias,peerTool:args.peer_tool||args.peer_name,server:args.server_config_id,run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
-    else if(message.type==='mcp-inputs'){pendingMcpOperations=new Set((message.requests||[]).map(item=>item.operation_id));syncActivity();}
+    else if(message.type==='mcp-inputs'){
+      pendingMcpOperations.clear();
+      for(const {run_id,operation_id} of message.requests||[]){
+        if(run_id&&operation_id&&!settledRuns.has(run_id))
+          pendingMcpOperations.set(operationKey(run_id,operation_id),run_id);
+      }
+      syncActivity();
+    }
     else if(['event','owned-event','graph-event'].includes(message.type))handleActivityEvent(message.event,message.type==='event'?undefined:message.child_id||message.event?.run_id||'child',message.lastObservedMs,message.toolStartedMs);
   });
   syncActivity();

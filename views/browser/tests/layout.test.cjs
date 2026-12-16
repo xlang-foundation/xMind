@@ -256,7 +256,11 @@ test('MCP rows resolve native opaque aliases and animate only while calling',()=
   send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});send({type:'event',event:{run_id:'root',seq:1,kind:'tool.started',data:{call_id:'mcp-call',name:alias,arguments:{query:'example query'}}}});
   const row=doc.querySelector('.activity-item');assert.equal(row.querySelector('strong').textContent,'MCP tool');assert.equal(row.querySelector('.activity-tool-state').textContent,'Calling');assert.equal(row.dataset.phase,'working');
   const op={id:'external',run_id:'root',tool:'mcp_tool',state:'awaiting_approval',arguments_json:JSON.stringify({alias,server_config_id:'search-service',peer_tool:'web_search',arguments_json:'{"query":"example query"}'})};send({type:'operations',operations:[op]});assert.equal(row.querySelector('strong').textContent,'web_search · search-service');assert.equal(row.dataset.phase,'waiting');
-  send({type:'operations',operations:[{...op,state:'executing'}]});assert.equal(row.dataset.phase,'working');send({type:'mcp-inputs',requests:[{operation_id:'external'}]});assert.equal(row.dataset.phase,'input');assert.equal(row.querySelector('.activity-tool-state').textContent,'Input');send({type:'mcp-inputs',requests:[]});assert.equal(row.dataset.phase,'working');
+  send({type:'operations',operations:[{...op,state:'executing'}]});assert.equal(row.dataset.phase,'working');send({type:'mcp-inputs',requests:[{run_id:'child',operation_id:'external'}]});
+  assert.equal(row.dataset.phase,'working');
+  send({type:'owned-event',child_id:'child',event:{run_id:'child',seq:1,kind:'run.cancelled'}});
+  assert.equal(doc.getElementById('activity-now').textContent,'Working…');
+  send({type:'mcp-inputs',requests:[{run_id:'root',operation_id:'external'}]});assert.equal(row.dataset.phase,'input');assert.equal(row.querySelector('.activity-tool-state').textContent,'Input');send({type:'mcp-inputs',requests:[]});assert.equal(row.dataset.phase,'working');
   send({type:'event',event:{run_id:'root',seq:2,kind:'tool.completed',data:{call_id:'mcp-call',name:alias,data:{content:[]}}}});send({type:'operations',operations:[{...op,state:'executed'}]});assert.equal(row.dataset.phase,'completed');assert.equal(row.querySelector('.activity-tool-state').textContent,'Called');assert.equal(row.querySelector('strong').textContent,'web_search · search-service');assert.equal(row.open,false);
  }finally{win.close();}
 });
@@ -507,6 +511,38 @@ test('bound activity follows confirmed operation phases across delayed snapshots
   assert.equal(JSON.parse(rows[1].lastElementChild.textContent).state,'denied');
   assert.match(rows[1].textContent,/3309 ms/);assert.equal(now.textContent,'Cancelled');
  }finally{win.close();}
+});
+
+test('terminal snapshots stop selected activity and retain delayed evidence without restarting work',()=>{
+ for(const phase of ['completed','failed','cancelled'])for(const replay of [false,true]){
+  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+  try{
+   win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+   const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+   const select=state=>send({type:'runs',selected:'root',runs:[{id:'root',state}]});
+   const tool={...(replay?{}:{activity_id:'edit'}),operation_id:'op',name:'edit_file',arguments:{path:'src/target.cpp'}};
+   const emit=(seq,kind,data=tool)=>send({type:'event',event:{run_id:'root',seq,kind,data}});
+   const live=doc.getElementById('activity-running'),history=doc.getElementById('activity-finished'),now=doc.getElementById('activity-now');
+   select(replay?phase:'running');
+   emit(1,'run.running');emit(2,'tool.started');
+   if(!replay){
+    assert.equal(live.children.length,1);
+    send({type:'status',text:phase});
+   }
+   select('running');
+   send({type:'mcp-inputs',requests:[{run_id:'root',operation_id:'op'}]});
+   send({type:'operations',operations:[{run_id:'root',id:'op',tool:'replace_file',state:'awaiting_approval'}]});
+   assert.equal(live.children.length,0);
+   assert.equal(now.textContent,{completed:'Completed',failed:'Run failed',cancelled:'Cancelled'}[phase]);
+   assert.equal(history.querySelectorAll('.activity-item').length,1);
+   assert.match(history.textContent,/target.cpp/);assert.match(history.textContent,/Interrupted/);
+   emit(5,'run.'+phase);emit(4,'tool.completed',{...tool,data:{elapsed_ms:321}});
+   emit(2,'tool.started');emit(4,'tool.completed',{...tool,data:{elapsed_ms:321}});
+   assert.equal(live.children.length,0);
+   assert.equal(history.querySelectorAll('.activity-item').length,1);
+   assert.match(history.textContent,/321 msEdited/);
+  }finally{win.close();}
+ }
 });
 
 test('reconnect binds early receipts by run and operation and late results cannot revive settled work',()=>{

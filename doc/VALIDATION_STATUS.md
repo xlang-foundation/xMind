@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Activity settlement — 2026-12-16
+
+[Vue follow-up in Edge](evidence/20261216-activity-settlement.md) retained one read and one CantorServe request across reload. Renderer tests cover delayed tool evidence, terminal snapshots and MCP waits scoped to individual runs. The answer correctly quoted the requested assertions but understated the total number in the loop.
+
 ## Usage shortcuts — 2026-12-16
 
 [Edge, VS Code and CLI verification](evidence/20261216-usage-shortcuts.md) covers `/usage` and `/metrics` on a saved Mac session. Both interfaces opened metrics without creating a turn. The CLI now advertises both commands when the backend supports usage.
