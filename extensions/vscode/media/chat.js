@@ -16,6 +16,29 @@ function stopPending(id){
 const turnClock=document.createElement('div');
 turnClock.id='turn-clock';turnClock.hidden=true;
 byId('turn-progress').after(turnClock);
+// Browser layout moves this same line into Activity. The provider's idle
+// timeout measures transport traffic, which can include invisible heartbeats.
+const callClock=document.createElement('div');
+callClock.id='model-call-clock';callClock.className='usage-caption';callClock.hidden=true;
+turnClock.after(callClock);
+let currentCall;
+function clearCallClock(){
+  currentCall=undefined;callClock.hidden=true;callClock.textContent='';
+}
+function tickCallClock(now){
+  if(!currentCall)return;
+  const {start,limits}=currentCall;
+  const elapsed=Math.max(0,now-start);
+  const fields=['Model call '+Math.floor(elapsed/1000)+'s'];
+  if(limits){
+    fields.push('Call limit '+limits.deadline_ms/1000+'s','Idle limit '+limits.idle_ms/1000+'s');
+    // Crossing a wall-clock estimate never settles or retries a request.
+    if(elapsed>=limits.deadline_ms)fields.push('Waiting for backend status');
+  }
+  const label=fields.join(' · ');
+  if(callClock.textContent!==label)callClock.textContent=label;
+  callClock.hidden=false;
+}
 // Edge displays recovery in its Activity tab. The editor keeps it beside
 // the selected turn, including when a completed run is replayed.
 const turnRecovery=document.createElement('div');
@@ -50,11 +73,13 @@ function observeRecovery(event){
 let turnTimer,turnOwner,turnStart,turnUpdate,turnRequests=0,turnSequence=0,turnStage='',hasStart=false;
 function tickTurn(){
   const now=Date.now(),seconds=stamp=>Math.max(0,Math.floor((now-stamp)/1000))+'s';
+  tickCallClock(now);
   const quiet=now-turnUpdate;
   turnClock.textContent=(hasStart?'Elapsed ':'Observed ')+seconds(turnStart)+' · '+(turnRequests>1?'Request '+turnRequests+' · ':'')+
     (quiet>=15000&&!operationProgress&&!cancellingRun?'No update for '+seconds(turnUpdate):'Last update '+seconds(turnUpdate)+' ago');
 }
 function resetTurn(){
+  clearCallClock();
   window.clearInterval(turnTimer);turnTimer=undefined;turnOwner=undefined;
   hasStart=false;turnRequests=0;turnSequence=0;turnStage='';turnClock.hidden=true;turnClock.textContent='';
 }
@@ -80,7 +105,22 @@ function observeTurn(event,lastObservedMs){
         hasStart=true;turnStart=data.started_ms;
       }
       tickTurn();return;
-    case 'budget.model_call.started':turnRequests++;tickTurn();turnStage='Waiting for model…';break;
+    case 'budget.model_call.started':
+      clearCallClock();
+      if(event.run_id===turnOwner&&turnOwner&&typeof data.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(data.attempt_id)&&
+         Number.isSafeInteger(data.at_ms)&&data.at_ms>0&&data.at_ms<=now&&(!hasStart||data.at_ms>=turnStart))
+        currentCall={id:data.attempt_id,start:data.at_ms};
+      turnRequests++;tickTurn();turnStage='Waiting for model…';break;
+    case 'agent.model_call_limits':
+      if(currentCall&&!currentCall.limits&&event.run_id===turnOwner&&data.attempt_id===currentCall.id&&validRequestLimits(data)){
+        currentCall.limits={deadline_ms:data.deadline_ms,idle_ms:data.idle_ms};
+        tickCallClock(now);
+      }
+      return;
+    case 'run.completed':case 'run.failed':case 'run.cancelled':clearCallClock();return;
+    case 'budget.model_call.finished':case 'budget.model_call.interrupted':
+      if(currentCall&&data.attempt_id!==currentCall.id)return;
+      clearCallClock();turnStage='Working…';break;
     case 'model.http_response':
       if(!(data.status>=200&&data.status<300))return;
       // fall through
@@ -90,7 +130,7 @@ function observeTurn(event,lastObservedMs){
     case 'model.text':case 'model.refusal':turnStage=data.pending?'Receiving model output…':'Writing response…';break;
     case 'tool.started':turnStage='Running tool…';break;
     case 'process.output':turnStage='Running command…';break;
-    case 'tool.completed':case 'tool.failed':case 'budget.model_call.finished':turnStage='Working…';break;
+    case 'tool.completed':case 'tool.failed':turnStage='Working…';break;
     default:return;
   }
   if(!operationProgress&&byId('turn-progress-text').textContent!==turnStage)progress(turnStage);
@@ -493,11 +533,15 @@ const requestStates=new Map([['retried','Retried'],['completed','Completed'],['r
   ['continued','Continued'],['unconfirmed','Unconfirmed'],['interrupted','Interrupted'],['failed','Failed']]);
 const requestFailures=new Map([['provider_incomplete_action','Incomplete reply'],['provider_timeout','Provider timeout'],
   ['provider_http_error','Provider HTTP error'],['provider_protocol_error','Invalid provider response']]);
-function requestLimits(limits){
-  if(!limits)return '';
+function validRequestLimits(limits){
+  if(!limits)return false;
   const {idle_ms,deadline_ms,remaining_ms,run_ms}=limits;
-  if(![idle_ms,deadline_ms,remaining_ms,run_ms].every(ms=>validCount(ms)&&ms>0&&ms<=600000)||
-      deadline_ms>remaining_ms||remaining_ms>run_ms)return '';
+  return [idle_ms,deadline_ms,remaining_ms,run_ms].every(ms=>validCount(ms)&&ms>0&&ms<=600000)&&
+    deadline_ms<=remaining_ms&&remaining_ms<=run_ms;
+}
+function requestLimits(limits){
+  if(!validRequestLimits(limits))return '';
+  const {idle_ms,deadline_ms,remaining_ms,run_ms}=limits;
   return ' · Idle limit '+duration(idle_ms)+' · Call limit '+duration(deadline_ms)+
     ' · Run limit '+duration(run_ms)+' · Remaining at dispatch '+duration(remaining_ms);
 }

@@ -1466,6 +1466,46 @@ test('unavailable requested source explains the stopped read without exposing fi
  }finally{r.dom.window.close();}
 });
 
+test('live model clock uses only matching backend times, never infers a timeout and resets on retry',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  let now=100000,tick;
+  win.Date.now=()=>now;win.setInterval=fn=>{tick=fn;return 1;};
+  const run=id=>r.send({type:'runs',selected:id,runs:[{id,state:'running'}]});
+  const event=(seq,kind,data={},run_id='a')=>r.send({type:'event',event:{seq,kind,run_id,data}});
+  const first='a'.repeat(32),next='b'.repeat(32);
+  const limits={attempt_id:first,idle_ms:10000,deadline_ms:30000,remaining_ms:31000,run_ms:600000,private:'SECRET'};
+  const clock=doc.getElementById('model-call-clock');
+  assert.equal(clock.closest('[role=status]'),null);
+  run('a');event(1,'run.running',{started_ms:10000});
+  event(2,'budget.model_call.started',{attempt_id:first,at_ms:now+1});
+  assert.equal(clock.hidden,true);
+  event(3,'budget.model_call.started',{attempt_id:first,at_ms:80000});
+  event(4,'agent.model_call_limits',{...limits,attempt_id:next});
+  event(5,'agent.model_call_limits',{...limits,deadline_ms:32000});
+  assert.equal(clock.textContent,'Model call 20s');
+  event(6,'agent.model_call_limits',limits);
+  assert.equal(clock.textContent,'Model call 20s · Call limit 30s · Idle limit 10s');
+  event(7,'model.reasoning',{text:'SECRET'});
+  event(8,'budget.model_call.finished',{attempt_id:next});
+  event(9,'budget.model_call.finished',{attempt_id:first},'other');
+  now+=11000;run('a');tick();
+  assert.match(clock.textContent,/Model call 31s .*Waiting for backend status/);
+  assert.equal(doc.getElementById('turn-progress-text').textContent,'Thinking…');
+  assert.doesNotMatch(clock.textContent,/SECRET|failed|timed out/i);
+  assert.equal(r.posted.filter(m=>['send','cancel'].includes(m.type)).length,0);
+  event(9,'budget.model_call.finished',{attempt_id:first});assert.equal(clock.hidden,true);
+  event(10,'budget.model_call.started',{attempt_id:next,at_ms:now});
+  event(11,'agent.model_call_limits',limits);tick();
+  assert.equal(clock.textContent,'Model call 0s');
+  event(12,'budget.model_call.interrupted',{attempt_id:next});assert.equal(clock.hidden,true);
+  event(13,'budget.model_call.started',{attempt_id:next,at_ms:now});
+  event(14,'run.failed');tick();assert.equal(clock.hidden,true);
+  event(15,'budget.model_call.started',{attempt_id:next,at_ms:now});
+  run('b');assert.equal(clock.hidden,true);assert.equal(clock.textContent,'');
+ }finally{win.close();}
+});
+
 test('inline progress survives polling and restores elapsed time without replaying private text',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document;
  try{

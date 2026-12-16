@@ -261,6 +261,8 @@
   // Keep ticking metadata outside the live region so screen readers announce phase changes only.
   const clockLine=make('div',undefined,'activity-time');
   clockLine.hidden=true;now.after(clockLine);
+  const modelClock=byId('model-call-clock');
+  if(modelClock)clockLine.after(modelClock);
   let startedAt,lastUpdate,ticker,requestNumber=0,fragments=0,backendStart;
   const seconds=ms=>Math.max(0,Math.floor(ms/1000))+'s';
   function tickActivity(){
