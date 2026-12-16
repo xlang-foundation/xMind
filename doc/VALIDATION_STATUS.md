@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Local commands and credentials — 2026-12-16
+
+[The missing-key regression and Edge preview check](evidence/20261216-server-credential.md) passed on macOS. Local server commands keep the selected profile and workspace checks without loading the model key.
+
 ## Local server command admission — 2026-12-16
 
 [Four Edge submissions and CLI replay](evidence/20261216-local-server-commands.md) verified syntax and restriction failures before tool use. Help and the next valid status request completed without a model call.

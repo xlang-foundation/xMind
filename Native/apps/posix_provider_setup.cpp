@@ -69,10 +69,11 @@ public:
         return store_.replace_session_model(session, std::move(selection), revision).get();
     }
 
-    PosixProviderRun capture_run(const std::string& session, const std::string& model,
-        const std::optional<ProviderProfileAdmission>& binding) const override {
-        std::lock_guard guard(mutations_);
-        const auto state = profiles_.snapshot();
+private:
+    // Both paths bind to the same saved selection while mutations_ is held.
+    ProviderProfileMetadata selected_profile(const ProviderProfileSnapshot& state,
+        const std::string& session, const std::string& model,
+        const std::optional<ProviderProfileAdmission>& binding) const {
         if (binding && (binding->id != state.active || binding->revision != state.revision))
             throw Conflict("Provider profile changed before run admission");
         const auto active = std::ranges::find(state.profiles, state.active, &SavedProviderProfile::id);
@@ -84,7 +85,23 @@ public:
             saved->provider_route_id == active->route_id ? saved->model_id : active->model;
         if (!model.empty() && model != effective)
             throw Conflict("Conversation model changed before run admission");
-        auto key = profiles_.credential(active->id);
+        return {active->id, route_.id, public_provider(), effective, active->revision};
+    }
+
+public:
+    ProviderProfileMetadata local_run_profile(const std::string& session, const std::string& model,
+        const std::optional<ProviderProfileAdmission>& binding) const override {
+        std::lock_guard guard(mutations_);
+        return selected_profile(profiles_.snapshot(), session, model, binding);
+    }
+
+    PosixProviderRun capture_run(const std::string& session, const std::string& model,
+        const std::optional<ProviderProfileAdmission>& binding) const override {
+        std::lock_guard guard(mutations_);
+        const auto state = profiles_.snapshot();
+        auto profile = selected_profile(state, session, model, binding);
+        auto key = profiles_.credential(profile.id);
+        const auto& effective = profile.model;
         public_model(effective, key);
         if (profiles_.snapshot().revision != state.revision) throw Conflict("Provider profile changed before run admission");
         ChatProviderConfig provider{route_.endpoint, effective};
@@ -97,8 +114,7 @@ public:
         }
         if (catalogue_.endpoint == "https://serve.cantorai.com/v1/models" && effective == "Qwen3.8-27B-INT4-GPU-4K")
             provider.model_input_limits.emplace(effective, 4096);
-        return {std::move(provider), std::move(key),
-            {active->id, route_.id, public_provider(), effective, active->revision}};
+        return {std::move(provider), std::move(key), std::move(profile)};
     }
 
     std::vector<ProviderProfileRouteMetadata> profile_routes() const override {

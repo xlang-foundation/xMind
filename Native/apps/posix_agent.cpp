@@ -98,10 +98,10 @@ Json read_page(const WorkspaceSnapshot& snapshot, int offset, int limit) {
     return page;
 }
 
-std::string public_provider(const PosixProviderRun& profile) {
-    return Json{{"profile_id",profile.profile.id},{"profile_revision",profile.profile.revision},
-        {"route_id",profile.profile.route_id},{"provider",profile.profile.provider},{"wire","chat-completions"},
-        {"model_id",profile.provider.model}}.dump();
+std::string public_provider(const ProviderProfileMetadata& profile) {
+    return Json{{"profile_id",profile.id},{"profile_revision",profile.revision},
+        {"route_id",profile.route_id},{"provider",profile.provider},{"wire","chat-completions"},
+        {"model_id",profile.model}}.dump();
 }
 
 class PosixAgent final : public RunExecutor {
@@ -433,7 +433,7 @@ class PosixAgent final : public RunExecutor {
                 return;
             }
             auto& captured=provider_run.value();
-            const auto context = public_provider(captured);
+            const auto context = public_provider(captured.profile);
             auto input_limit = captured.provider.max_input_tokens();
             bool recovered_input_limit = false;
             cantorserve::ActionRetry repair;
@@ -897,15 +897,20 @@ class PosixAgent final : public RunExecutor {
         std::optional<PosixProviderRun> captured;
         std::optional<RootBudgetSpec> budget;
         Json input={{"content",prompt}};
+        auto local=local_server_prompt(prompt) ? prompt : std::string{};
         if(!inverse){
-            captured.emplace(profiles_.capture_run(session,model,binding));
-            const auto context=public_provider(*captured);
+            std::string context;
+            if(local.empty()){
+                captured.emplace(profiles_.capture_run(session,model,binding));
+                context=public_provider(captured->profile);
+            }else{
+                context=public_provider(profiles_.local_run_profile(session,model,binding));
+            }
             input["provider_context"]=Json::parse(context);
             budget.emplace(RootBudgetSpec{"native.direct-agent",1,workspace_.workspace_id,context,0,0,max_calls,
                 std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()});
         }
         const auto policy=turn_limits(prompt);
-        auto local=local_server_prompt(prompt) ? prompt : std::string{};
         auto run = store_.start_prompt_run(id,std::move(session),input.dump(),std::move(budget),
             {},std::move(inbox),workspace_membership_snapshot().revision).get();
         slot->active = true;

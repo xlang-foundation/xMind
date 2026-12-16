@@ -17,7 +17,7 @@ try{
  for(let pass=0;pass<2;pass++){
   const server=spawn(program,['serve','--db',db,'--modules',modules,'--stdlib',stdlib,'--workspace',root,
    '--web-assets',assets,'--web-packages',packages,'--web-module-dir',browser,'--web-port','0','--port','0',
-   '--web-provider-base','https://127.0.0.1:1/v1'],{env,stdio:['ignore','pipe','ignore']});
+   '--web-provider-base','https://127.0.0.1:1/v1','--web-commands','approved'],{env,stdio:['ignore','pipe','ignore']});
   const done=once(server,'close');
   try{
    const port=await new Promise((ok,fail)=>{
@@ -64,6 +64,23 @@ try{
    await api('runs',{session_id:session,prompt:'unbound selection'},409);
    assert.deepEqual(await api('sessions/'+session+'/runs'),[]);
    if(pass){
+    // Disable only this fixture's key. Local help must still enforce the
+    // session selection and profile revision without decrypting a credential.
+    await rm(db+'.key');
+    const local={session_id:session,prompt:'/server',...binding,model_id:'next'};
+    await api('runs',{...local,model_id:'original'},409);
+    await api('runs',{...local,expected_provider_revision:0},409);
+    await api('runs',{session_id:session,prompt:'/server'},409);
+    await api('runs',{...local,prompt:'ordinary model request'},500);
+    assert.deepEqual(await api('sessions/'+session+'/runs'),[]);
+    const run=await api('runs',local,202);
+    let result;
+    for(let i=0;i<100;i++){
+     result=await api('runs/'+run.id);
+     if(!['queued','running'].includes(result.state))break;
+     await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    assert.equal(result.state,'completed');
     const reset=await api(path,change(null,1));
     assert.equal(reset.selected,null);assert.equal(reset.revision,2);
     await api('runs',{session_id:session,prompt:'stale after reset',...binding,model_id:'next'},409);
