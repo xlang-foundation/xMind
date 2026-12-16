@@ -378,6 +378,10 @@ function metrics(el,data={}){
   el.title='Provider-reported tokens and backend-measured timings. A dash means unavailable; token counts are never estimated.'+(uncached?' Input (uncached) excludes cache writes and reads.':'');
 }
 
+function repeatsProgram(plan){
+  const name=plan.executable.split(/[\\/]/).pop(),first=plan.arguments[0];
+  return !!name&&(first===plan.executable||first===name||first==='./'+name||first==='.\\'+name);
+}
 function processProposal(section,item){
   let plan;try{plan=JSON.parse(item.arguments_json);}catch{}
   if(!plan||typeof plan.profile_id!=='string'||!Number.isSafeInteger(plan.profile_revision)||plan.profile_revision<1||typeof plan.executable!=='string'||typeof plan.executable_id!=='string'||!plan.executable_id||plan.executable_id.length>512||plan.executable_id.includes('\0')||!Array.isArray(plan.arguments)||plan.arguments.length>64||plan.arguments.some(arg=>typeof arg!=='string')||typeof plan.workdir!=='string'||typeof plan.directory_id!=='string'||!plan.directory_id||!Number.isSafeInteger(plan.timeout_ms)||plan.timeout_ms<1||plan.timeout_ms>(plan.background===true&&plan.persistent===true&&plan.profile_id==="development-server"?28800000:600000)||!Number.isSafeInteger(plan.output_limit)||plan.output_limit<1||plan.output_limit>4194304){
@@ -385,8 +389,12 @@ function processProposal(section,item){
   }
   const view=node('div',undefined,'process-proposal');
   view.append(node('strong','Profile '+plan.profile_id+' · revision '+plan.profile_revision),node('p','Directory: '+plan.workdir),node('div','Executable and literal argument vector'),node('pre',JSON.stringify([plan.executable,...plan.arguments],null,2),'process-argv'));
+  if(repeatsProgram(plan))
+    view.append(node('p','First argument repeats the program name.'+
+      (item.state==='awaiting_approval'?' Check that this is intentional before approval.':''),'warning'));
   if(plan.profile_id==='workspace-command'||plan.profile_id==='development-server'){
-    view.append(node('p','This command runs as your local user and can access files outside this workspace. Review all arguments and scripts before allowing it.','inspection-note'));
+    view.append(node('p','This command runs as your local user and can access files outside this workspace.'+
+      (item.state==='awaiting_approval'?' Review all arguments and scripts before allowing it.':''),'inspection-note'));
     if(plan.background&&plan.persistent){
       const help=item.state==='executing'||item.state==='awaiting_approval'
         ?' · Can continue after this turn. Use /server status, restart or stop followed by the port in this chat.':'';
@@ -852,6 +860,7 @@ function recordedAction(item,outcome,verifiedFile){
   const file=['create_file','replace_file','patch_file'].includes(item.tool);
   const command=item.tool==='run_process';
   const label=file?'File change':command?'Command':item.tool==='mcp_tool'?'MCP tool':'Operation';
+  if(item.state==='ready'||item.state==='expired')return label+' · '+item.state;
   if(item.state==='uncertain')return label+' · outcome uncertain';
   if(item.state==='executing')return label+' · still executing';
   if(item.state==='awaiting_approval')return label+' · awaiting approval';
@@ -881,16 +890,61 @@ function recordedActions(runId){
     if(row.runId===runId&&row.action)actions.push([id,row.action]);
   return actions;
 }
+// Only project recorded results. Exclude raw argv, process output and provider text.
+function recoveryFacts(item,outcome,verifiedFile,plan){
+  const unresolved=['uncertain','executing','ready','awaiting_approval'].includes(item.state);
+  if(item.tool!=='run_process'){
+    const file=['create_file','replace_file','patch_file'].includes(item.tool);
+    return {unresolved:unresolved||(file&&item.state==='succeeded'&&!verifiedFile),changed:file&&verifiedFile&&item.state==='succeeded'};
+  }
+  if(!outcome||!['succeeded','failed'].includes(item.state))
+    return {unresolved:unresolved||item.state==='succeeded'||item.state==='failed'};
+  const facts={};
+  if(outcome.termination==='exited')facts.exit=outcome.exit_code;
+  const detail=[];
+  if(plan&&typeof plan.executable==='string'&&Array.isArray(plan.arguments)){
+    const name=plan.executable.split(/[\\/]/).pop();
+    if(/^(?:g\+\+|gcc|clang\+\+|clang|cl|c\+\+|cc|rustc|javac)(?:\.exe)?$/i.test(name))detail.push('Compiler');
+    if(repeatsProgram(plan))detail.push('First argument repeats the program name');
+  }
+  if(Number.isSafeInteger(outcome.elapsed_ms))detail.push(outcome.elapsed_ms+' ms');
+  facts.detail=detail.join(' · ');
+  return facts;
+}
+function recoverySummary(actions){
+  const facts=actions.map(([id])=>operationRows.get(id).facts);
+  const parts=[];
+  const tally=(n,one,many)=>{if(n)parts.push(n+' '+(n===1?one:many));};
+  tally(facts.filter(f=>f.changed).length,'file change recorded','file changes recorded');
+  tally(facts.filter(f=>f.exit===0).length,'command exited 0','commands exited 0');
+  tally(facts.filter(f=>f.exit>0).length,'command exited nonzero','commands exited nonzero');
+  const next=facts.some(f=>f.unresolved)?'Check unresolved outcomes in Activity before retrying.':
+    'Review saved results before repeating any action.';
+  return [parts.join(' · '),next].filter(Boolean).join('. ');
+}
 function syncFailedActions(){
   if(!failedRun||!failedActionList)return;
   const actions=recordedActions(failedRun);
-  const signature=JSON.stringify(actions);
+  const signature=JSON.stringify(actions.map(([id,label])=>[id,label,operationRows.get(id).facts]));
   if(failedActionKey===signature)return;
   failedActionKey=signature;
   failedActionList.replaceChildren();failedActionList.hidden=!actions.length;
   if(!actions.length)return;
   failedActionList.append(node('strong','Recorded actions in this run'));
+  const summary=recoverySummary(actions);
+  failedActionList.append(node('p',summary));
   appendRecordedActions(failedActionList,failedRun,actions);
+  const copy=node('button','Copy recovery report'),run=failedRun;
+  copy.type='button';copy.id='copy-recovery-report';
+  copy.title='Copy saved outcomes locally. Excludes command arguments and output.';
+  copy.onclick=()=>{
+    if(!copy.isConnected||failedRun!==run||byId('runs').value!==run||failedActionKey!==signature)return;
+    const lines=actions.map(([id,label],i)=>[String(i+1)+'. '+label,operationRows.get(id).facts.detail].filter(Boolean).join(' · '));
+    const text=[failedActionList.dataset.reason,summary,...lines].join('\n');
+    if(text.length<=1048576)api.postMessage({type:'copy',text});
+    else byId('status').textContent='Report too large to copy. Review the individual actions.';
+  };
+  failedActionList.append(copy);
 }
 function appendRecordedActions(target,runId,actions){
   const list=node('ol');
@@ -906,7 +960,10 @@ function appendRecordedActions(target,runId,actions){
       current.section.focus({preventScroll:true});
       current.section.scrollIntoView?.({block:'start',behavior:'auto'});
     };
-    row.append(node('bdi',label),document.createTextNode(' '),button);list.append(row);
+    row.append(node('bdi',label),document.createTextNode(' '),button);
+    const detail=target===failedActionList&&operationRows.get(id).facts.detail;
+    if(detail)row.append(node('div',detail,'inspection-note'));
+    list.append(row);
   }
   target.append(list);
 }
@@ -1049,6 +1106,8 @@ function runFailure(data,runId){
     if(lines.length){const detail=node('details');detail.append(node('summary','Recorded provider diagnostics'),node('pre',lines.join('\n')));card.append(detail);}
   }
   failedActionList=node('section');failedActionList.hidden=true;
+  failedActionList.dataset.reason=data?.reason==='provider_timeout'?'Model request timed out. Run failed.':
+    data?.reason==='provider_incomplete_action'?'Incomplete model response. Run failed.':'Run failed.';
   failedActionList.id='failure-actions';card.append(failedActionList);syncFailedActions();syncFailedPrompt();
   card.append(node('p','This is a backend execution result. Select another run above to inspect its outcome.','inspection-note'));
   if(live){flushMarkdown(live.querySelector('.message-body'));live.classList.remove('streaming');}
@@ -1114,12 +1173,13 @@ function operations(items){
       sections.push(previous.section);continue;
     }
     if(previous)previous.section.remove();operationSections.delete(item.id);
-    let outcome,displayState=item.state;
+    let outcome,processPlan,displayState=item.state;
     const verifiedFile=typeof canRestoreFileOperation==='function'&&canRestoreFileOperation(item);
     if(item.tool==='run_process'){
       try{
         const result=processOutcome(JSON.parse(item.result_json));
-        if(result?.operation_id===item.id)outcome=result;
+        processPlan=JSON.parse(item.arguments_json);
+        if(result&&result.operation_id===item.id&&result.profile_id===processPlan?.profile_id)outcome=result;
       }catch{/* Retain malformed receipts only as raw evidence. */}
       // A successful process dispatch can have a failing or interrupted command.
       // Preserve an uncertain operation's quarantine and reconciliation controls.
@@ -1234,7 +1294,7 @@ function operations(items){
     }
     operationExtras(section,item,reviewable,fileReviewActions);
     if(fileReviewActions?.childElementCount){const before=section.querySelector('pre.before'),anchor=before?.previousSibling||section.querySelector('.inspection-note')||null;section.insertBefore(fileReviewActions,anchor);}
-    operationRows.set(item.id,{signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile)});sections.push(section);
+    operationRows.set(item.id,{signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile),facts:recoveryFacts(item,outcome,verifiedFile,processPlan)});sections.push(section);
   }
   for(const [index,section] of sections.entries())if(container.children[index]!==section)container.insertBefore(section,container.children[index]||null);
   syncFailedActions();syncCompletedActions();

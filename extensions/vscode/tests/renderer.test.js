@@ -690,6 +690,51 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   show();assert.ok(record());session(session_id,'other-workspace');assert.equal(record(),null);
  }finally{r.dom.window.close();}
 });
+test('local recovery report binds process receipts, keeps drafts and never resends',()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='failed-run';
+ try{
+  const select=id=>r.send({type:'runs',selected:id,runs:[{id,state:'failed'}]});
+  const cmd=(id,code,ms,exe,argv=[])=>{
+   const item=processProposalFixture(),plan={...JSON.parse(item.arguments_json),executable:exe,arguments:argv};
+   return {...item,id,run_id,state:'succeeded',arguments_json:JSON.stringify(plan),
+    result_json:JSON.stringify({...processOutcomeFixture(),operation_id:id,exit_code:code,elapsed_ms:ms})};
+  };
+  const failed=cmd('bad',1,450,'/usr/bin/g++',['PRIVATE']),built=cmd('built',0,277,'/usr/bin/g++');
+  const ran=cmd('ran',0,70,'/private/SECRET',['./SECRET','PRIVATE']);
+  const show=rows=>r.send({type:'operations',operations:rows});
+  select(run_id);show([failed,built,ran,{...ran,id:'other',run_id:'foreign'}]);
+  r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'provider_timeout',phase:'response_body'}}});
+  const panel=doc.getElementById('failure-actions'),copy=()=>doc.getElementById('copy-recovery-report');
+  assert.match(panel.textContent,/2 commands exited 0/);
+  assert.match(panel.textContent,/1 command exited nonzero/);
+  assert.match(panel.textContent,/Compiler · 450 ms/);
+  assert.match(panel.textContent,/First argument repeats the program name/);
+  const saved=doc.querySelector('[data-operation-id="ran"] .process-proposal');
+  assert.match(saved.textContent,/First argument repeats the program name/);
+  assert.doesNotMatch(saved.textContent,/before approval|before allowing it/);
+  const draft=doc.getElementById('prompt');draft.value='Keep this draft';
+  const first=copy(),before=r.posted.length;first.click();
+  assert.equal(r.posted.length,before+1);assert.equal(r.posted.at(-1).type,'copy');
+  const report=r.posted.at(-1).text;
+  assert.match(report,/Model request timed out/);
+  assert.match(report,/Command · exit 1.*450 ms/);
+  assert.match(report,/Command · exit 0.*70 ms/);
+  assert.doesNotMatch(report,/SECRET|PRIVATE|fixtureAttack|unrelated|tests passed/);
+  assert.equal(draft.value,'Keep this draft');
+  show([failed,built,cmd('ran',0,90,'/private/SECRET')]);
+  first.click();assert.equal(r.posted.length,before+1);
+  assert.match(panel.textContent,/90 ms/);assert.doesNotMatch(panel.textContent,/First argument repeats/);
+  show([{...ran,state:'uncertain'},{...built,id:'wrong'}, {...failed,state:'executing'}]);
+  assert.match(panel.textContent,/Check unresolved outcomes/);
+  assert.doesNotMatch(panel.textContent,/exited 0|450 ms|277 ms|70 ms/);
+  const mismatch={...built,result_json:JSON.stringify({...JSON.parse(built.result_json),profile_id:'foreign'})};
+  show([mismatch,{...failed,state:'ready'},{...ran,state:'expired'}]);
+  assert.match(panel.textContent,/Command · outcome unavailable/);
+  assert.match(panel.textContent,/Command · ready/);assert.match(panel.textContent,/Command · expired/);
+  assert.doesNotMatch(panel.textContent,/exit 0|277 ms/);
+  const stale=copy();select('other');stale.click();assert.equal(r.posted.length,before+1);
+ }finally{r.dom.window.close();}
+});
 for(const order of ['failure-first','operations-first'])test('failed run shows only its saved changes and command results '+order,()=>{
  const r=renderer(),doc=r.dom.window.document,run_id='failed-run';
  const select=id=>r.send({type:'runs',selected:id,runs:[{id,state:'failed'}]});
@@ -915,6 +960,21 @@ test('the sidebar bounds command stream cards and leaves excess output in record
   r.send({type:'reset-run'});assert.equal(doc.getElementById('process-stream-limit'),null);
 });
 
+test('command approval flags a repeated program without changing literal arguments',()=>{
+ const r=renderer(),doc=r.dom.window.document,item=processProposalFixture();
+ try{
+  for(const [exe,first,warn] of [['/work/helper','./helper',true],['C:\\work\\helper.exe','.\\helper.exe',true],
+    ['/work/helper','/work/helper',true],['/work/helper','helper',true],['/work/helper','different/helper',false],
+    ['/work/helper','',false],['/work/helper','3661',false]]){
+   const plan={...JSON.parse(item.arguments_json),executable:exe,arguments:[first,'input']};
+   r.send({type:'operations',operations:[{...item,arguments_json:JSON.stringify(plan)}]});
+   const section=doc.querySelector('.process-proposal');
+   assert.equal(section.textContent.includes('First argument repeats the program name'),warn);
+   assert.equal(section.textContent.includes('before approval'),warn);
+   assert.deepEqual(JSON.parse(section.querySelector('.process-argv').textContent),[exe,first,'input']);
+  }
+ }finally{r.dom.window.close();}
+});
 test('command approval reviews literal arguments before sending only a decision ID',()=>{
   const r=renderer(),doc=r.dom.window.document,operation=processProposalFixture();r.send({type:'operations',operations:[operation]});
   const section=doc.querySelector('#operations .operation'),payload=JSON.parse(operation.arguments_json);

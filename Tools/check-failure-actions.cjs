@@ -13,7 +13,9 @@ const get=async (route,expected=200)=>{
  const res=await fetch(root+route,{headers:{Authorization:'Bearer '+process.env.XMIND_AUTH_TOKEN},redirect:'error',signal:AbortSignal.timeout(5000)});
  assert.equal(res.status,expected);return res.json();
 };
+const duration='cacb9ff873fc461ba3655cac4965a7b0';
 const cases=[
+ [duration,['Edited duration_test.cpp','Command · exit 1','Command · exit 0','Command · exit 0']],
  ['64c533d1e5d1cba2411fa5b5589fc0d3',['Edited intervals.hpp']],
  ['e10aa63786f849d39b04ef27f3794add',['Edited intervals.mk']],
  ['app_0da48a84fb0821b9bc373103636e9fa9c27d9a5afd4678a20f9d2235038c620c',['Command · exit 1','Command · exit 1']],
@@ -24,14 +26,18 @@ const cases=[
 const dom=new JSDOM(readFileSync(indexHtml,'utf8'),{runScripts:'outside-only',url:'http://127.0.0.1:52337/ui/'});
 const w=dom.window,d=w.document,posted=[],errors=[];
 w.addEventListener('error',e=>{errors.push(e.message);e.preventDefault()});
-let lookup;
+let lookup,copy;
 w.xMindView={postMessage:m=>{
  if(m.type==='failed-prompt')lookup=m;
+ else if(m.type==='copy')copy=m.text;
  else posted.push(m.type);
 }};w.TextEncoder=TextEncoder;w.TextDecoder=TextDecoder;
 const send=data=>w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,data}));
 try{
  for(const src of ['extensions/vscode/patch-review.js','extensions/vscode/media/chat.js','views/browser/layout.js'])w.eval(readFileSync(src,'utf8'));
+ const runs=db.prepare("SELECT DISTINCT r.id FROM runs r JOIN operations o ON o.run_id=r.id WHERE r.state='failed'").all();
+ for(const {id} of runs)if(!cases.some(([known])=>known===id))cases.push([id]);
+ let reports=0,verified=0;
  for(const [id,expected] of cases){
   const route='/v1/runs/'+id;
   const run=await get(route),operations=await get(route+'/operations');
@@ -45,15 +51,52 @@ try{
   send({type:'reset-run'});send({type:'runs',selected:id,runs:[run]});
   send({type:'event',event});send({type:'operations',operations});
   const list=d.getElementById('failure-actions');
-  assert.deepEqual([...list.querySelectorAll('bdi')].map(el=>el.textContent),expected);
-  for(const [i,button] of [...list.querySelectorAll('button')].entries()){
+  const labels=[...list.querySelectorAll('bdi')].map(el=>el.textContent);
+  if(expected)assert.deepEqual(labels,expected);
+  const saved=db.prepare("SELECT id,state,tool,result FROM operations WHERE run_id=?").all(id);
+  assert.equal(labels.length,saved.length);
+  assert.equal(copy,undefined);
+  d.getElementById('copy-recovery-report').click();
+  const lines=copy.split('\n');
+  assert.equal(lines.length,labels.length+2);
+  for(const [i,op] of operations.entries()){
+   const row=saved.find(it=>it.id===op.id);
+   assert.ok(row);
+   assert.ok(lines[i+2].startsWith((i+1)+'. '+labels[i]));
+   if(row.state==='succeeded'&&['create_file','replace_file'].includes(row.tool)){
+    assert.equal(labels[i],(row.tool==='create_file'?'Created ':'Edited ')+JSON.parse(row.result).path);
+    verified++;
+   }else if(['succeeded','failed'].includes(row.state)&&row.tool==='run_process'){
+    const result=JSON.parse(row.result);
+    const exit=result.termination==='exited'?'exit '+result.exit_code:result.termination.replace('_',' ');
+    assert.ok(labels[i].startsWith('Command · '+exit));
+    assert.ok(lines[i+2].endsWith(' · '+result.elapsed_ms+' ms'));
+    verified++;
+   }
+  }
+  reports++;
+  if(id===duration){
+   assert.match(copy,/Model request timed out/);
+   assert.match(copy,/1 file change recorded · 2 commands exited 0 · 1 command exited nonzero/);
+   assert.match(copy,/exit 1 · Compiler · 450 ms/);
+   assert.match(copy,/exit 0 · Compiler · 277 ms/);
+   assert.match(copy,/exit 0 · First argument repeats the program name · 70 ms/);
+   assert.doesNotMatch(copy,/duplicate symbol|\/Users\/|g\+\+|#include/);
+   const history=d.querySelector('#operations').textContent;
+   assert.match(history,/First argument repeats the program name/);
+   assert.match(history,/can access files outside this workspace/);
+   assert.doesNotMatch(history,/before approval|before allowing it/);
+  }
+  copy=undefined;
+  for(const [i,button] of [...list.querySelectorAll('li button')].entries()){
    d.getElementById('details-files').click();
    button.click();assert.equal(d.getElementById('inspector-activity').hidden,false);
    assert.equal(d.activeElement.dataset.operationId,operations[i].id);
   }
   assert.equal(d.getElementById('edit-failed-prompt'),null);
-  console.log(id.slice(0,12),event.data.reason,expected,deleted?'deleted session':'history pending');
+  if(expected)console.log(id.slice(0,12),event.data.reason,expected,deleted?'deleted session':'history pending');
  }
+ console.log('Checked',reports,'local reports and',verified,'file and process receipts');
  const failed=db.prepare(`SELECT r.id,r.session_id,m.seq,json_extract(m.payload,'$.content') AS content
    FROM runs r JOIN task_messages t ON t.run_id=r.id JOIN messages m ON t.message_seq=m.seq
    WHERE r.state='failed' AND m.role='user' AND m.session_id=r.session_id AND m.execution_run_id IS NULL
@@ -94,7 +137,7 @@ try{
  }
  await new Promise(resolve=>setImmediate(resolve));
  console.log('Restored',failed.length,'prompts with',older,'direct lookups outside the current page');
- assert.deepEqual(errors,[]);assert.deepEqual(posted,['ready']);
+ assert.equal(copy,undefined);assert.deepEqual(errors,[]);assert.deepEqual(posted,['ready']);
  assert.deepEqual(counts(),before);console.log('Unchanged',before,'host messages',posted);
 }finally{w.close();db.close();}
 })().catch(e=>{console.error('Replay failed',e.name,e.code??'',e.stack?.match(/check-failure-actions[.]cjs:\d+:\d+/g));process.exitCode=1});

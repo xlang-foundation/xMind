@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Reviewing saved work after a timeout — 2026-12-15
+
+[Edge and CLI recovery report](evidence/20261215-recovery-report.md). The UI replay checked 20 failed runs. The C++ attempt remains failed after the provider timeout.
+
 ## Recovery after a saved file on Apple Silicon — 2026-12-15
 
 [Duration CLI attempt and recovery checks](evidence/20261215-duration.md). After assisted repairs the CLI passed 75 independent checks and xMind ran its five-check harness with exit 0. The first attempt failed, the model repeated an executable argument, and the final summary timed out. Qualification remains open.
