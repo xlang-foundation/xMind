@@ -411,6 +411,46 @@ int main() {
                    "Don't run commands until the file is ready.", "Search for 'No commands.'",
                    "No manual edits. Run the formatter."})
         assert(!turn_limits(task).no_commands);
+    for(auto restriction:{"No commands or edits.", "No shell commands or file changes!",
+                          "NO TERMINAL COMMANDS OR FILE EDITS", "No edits and no commands.",
+                          "No commands and no edits.", "Please don't run any commands or edit files.",
+                          "Do not execute shell commands or modify any files.",
+                          "Don’t change anything or run any terminal commands yet.",
+                          "Do not run commands and do not edit files.", "No edits or terminal commands.",
+                          "Don't edit files and don't run shell commands.", "No shell commands and edits.",
+                          "Do not run commands. No file edits."}){
+        const auto prompt=std::string("Read src/a.ts. ")+restriction;
+        assert(source_inspection_only(prompt));
+        const auto limits=turn_limits(prompt);
+        assert(limits.inspect&&!limits.answer_only&&!limits.desktop_status_only);
+        for(int attempt=0;attempt<2;++attempt){
+            auto request=single;
+            for(auto name:{"list_files","search_files","desktop_use","dev_server","run_validation","browser_check"})
+                request.tools.push_back({name,"","{}"});
+            if(attempt)request.messages.back().content="Run the tests and change src/a.ts";
+            restrict_source_inspection(request);
+            assert(request.tools.size()==3);
+            ModelCompletion batch;
+            batch.tool_calls={{"one","read_file","{}"}};
+            assert(tools_offered(request,batch));
+            batch.tool_calls.push_back({"two","run_command","{}"});
+            for(auto name:{"run_command","run_validation","dev_server","create_file","edit_file",
+                           "mcp","browser_use","desktop_use","browser_check"}){
+                batch.tool_calls.back().name=name;
+                assert(!tools_offered(request,batch));
+            }
+        }
+    }
+    for(auto prompt:{"No commands or edits?", "Explain no commands or edits.",
+                     "Search src for 'no commands or edits'.", "No commands or edits until I finish.",
+                     "Do not run commands or edit existing files.", "No commands and edit files.",
+                     "Do not edit files and run tests.", "No command history or edits."})
+        assert(!turn_limits(prompt).inspect);
+    assert(turn_limits("No tools. No commands or edits.").answer_only);
+    const auto new_files=turn_limits("Do not run commands or edit existing files. Create demo.ts.");
+    assert(new_files.keep_existing&&new_files.no_commands&&!new_files.inspect);
+    assert(turn_limits("No commands and edit files.").no_commands);
+    assert(turn_limits("Check desktop status. No commands or edits.").desktop_status_only);
     assert(turn_limits("No edits. No commands. Inspect foo.cpp.").inspect);
     assert(turn_limits("Do not run commands. Don't change any files.").inspect);
     assert(turn_limits("Don't run commands. No manual edits.").inspect);

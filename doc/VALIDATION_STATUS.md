@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Read-only restrictions in either order — 2026-12-16
+
+[Three live Vue questions and native checks](evidence/20261216-read-only-orders.md) covered reversed command and edit restrictions, mixed batches and retries. Each Edge turn read the file once. A faulty proposed assertion was corrected in follow-ups and independently checked in memory.
+
 ## Installed VS Code 0.1.104 and Edge handoff — 2026-12-16
 
 [Live Mac session reconciliation](evidence/20261216-editor-session-usage.md) matched 66 turns and 100 model requests against the journal. Four requests lacked usage. Three CLI reconnects matched complete replay. A wrong callback claim was corrected after a fresh read.

@@ -241,30 +241,65 @@ inline void restrict_to_answer(ModelRequest& request){
         "Distinguish what happened in this run from a general rule.";
 }
 
-// Tighten an explicit source inspection for the entire turn. This only
-// removes capabilities. It never grants access or replaces backend policy.
-inline bool source_inspection_only(std::string_view prompt){
+// Parse standalone prohibitions on the original user turn. A conjunction
+// applies only to recognized objects, never to arbitrary text from a file.
+struct WorkspaceRestrictions {
+    bool commands=false, edits=false, existing=false, read_only=false;
+    bool inspection()const{return read_only||(commands&&edits);}
+    void object(std::string_view text,bool imperative){
+        if(imperative){
+            for(std::string_view verb:{"edit","change","modify"}){
+                if(!text.starts_with(verb))continue;
+                const auto target=text.substr(verb.size());
+                if(target.empty()||target==" files"||target==" any files"||target==" anything")edits=true;
+                if(target==" existing files")existing=true;
+                return;
+            }
+            if(text.starts_with("run "))text.remove_prefix(4);
+            else if(text.starts_with("execute "))text.remove_prefix(8);
+            else return;
+        }
+        if(text.starts_with("any "))text.remove_prefix(4);
+        if(text=="commands"||text=="shell commands"||text=="terminal commands")commands=true;
+        if(!imperative&&(text=="edits"||text=="file edits"||text=="file changes"||text=="changes"))edits=true;
+    }
+    void clause(std::string_view text){
+        if(text=="leave existing files untouched"||text=="keep existing files unchanged")existing=true;
+        const bool imperative=text.starts_with("do not ");
+        if(!imperative&&!text.starts_with("no "))return;
+        text.remove_prefix(imperative?7:3);
+        // "or" shares the negation. For "and", require another explicit
+        // negative before an imperative to avoid reversing a positive request.
+        for(std::string_view join:{" or "," and "}){
+            const auto split=text.find(join);
+            if(split==text.npos)continue;
+            object(text.substr(0,split),imperative);
+            const auto tail=restriction_clause(text.substr(split+join.size()));
+            if(tail.starts_with("no ")||tail.starts_with("do not "))clause(tail);
+            else if(join==" or "||!imperative)object(tail,imperative);
+            return;
+        }
+        object(text,imperative);
+    }
+};
+inline WorkspaceRestrictions workspace_restrictions(std::string_view prompt){
+    WorkspaceRestrictions result;
     while(!prompt.empty()){
         const auto stop=prompt.find_first_of(".!?,;\n");
-        const auto clause=restriction_clause(prompt.substr(0,stop));
         if(stop==prompt.npos||prompt[stop]!='?'){
-            if(clause=="no edits or shell commands"||clause=="no edits or commands")return true;
-            // "Read only" can describe a field. Keep the original terminal-only rule.
+            const auto clause=restriction_clause(prompt.substr(0,stop));
+            // "Read only" can describe a field. Keep the terminal-only rule.
             if((clause=="read only"||clause=="read-only") &&
-               (stop==prompt.npos||prompt.find_first_not_of(" \t\r\n.!",stop)==prompt.npos))return true;
-            std::string_view rest=clause;
-            for(std::string_view prefix:{"do not edit ","do not change ","do not modify "}){
-                if(!rest.starts_with(prefix))continue;
-                rest.remove_prefix(prefix.size());
-                if(rest.starts_with("any "))rest.remove_prefix(4);
-                if(rest=="files or run commands"||rest=="files or run shell commands")return true;
-                break;
-            }
+               (stop==prompt.npos||prompt.find_first_not_of(" \t\r\n.!",stop)==prompt.npos))result.read_only=true;
+            result.clause(clause);
         }
         if(stop==prompt.npos)break;
         prompt.remove_prefix(stop+1);
     }
-    return false;
+    return result;
+}
+inline bool source_inspection_only(std::string_view prompt){
+    return workspace_restrictions(prompt).inspection();
 }
 
 // Capture the submitted turn once, before history projection or retries.
@@ -311,36 +346,14 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     limits.answer_only=explicit_no_tools(prompt);
     if(limits.answer_only)return limits;
     limits.desktop_status_only=desktop_check_only(prompt);
-    limits.inspect=source_inspection_only(prompt);
+    const auto restrictions=workspace_restrictions(prompt);
+    limits.no_commands=restrictions.commands;
+    limits.keep_existing=restrictions.existing;
+    limits.inspect=restrictions.inspection();
     if(limits.inspect)return limits;
     limits.automated_only=no_manual_edits(prompt);
     limits.save=single_save_limit(prompt);
-    bool no_edits=false;
-    while(!prompt.empty()){
-        const auto stop=prompt.find_first_of(".!?,;\n");
-        if(stop==prompt.npos||prompt[stop]!='?'){
-            const auto clause=restriction_clause(prompt.substr(0,stop));
-            std::string_view rest=clause;
-            if(rest.starts_with("do not run "))rest.remove_prefix(11);
-            else if(rest.starts_with("do not execute "))rest.remove_prefix(15);
-            else if(rest.starts_with("no "))rest.remove_prefix(3);
-            else rest={};
-            if(rest.starts_with("any "))rest.remove_prefix(4);
-            if(rest=="commands"||rest=="shell commands"||rest=="terminal commands")
-                limits.no_commands=true;
-            if(clause=="leave existing files untouched"||clause=="keep existing files unchanged"||
-               clause=="do not edit existing files"||clause=="do not modify existing files")limits.keep_existing=true;
-            if(clause=="no edits"||clause=="no file changes"||clause=="no changes")no_edits=true;
-            for(std::string_view verb:{"do not edit","do not change","do not modify"}){
-                if(!clause.starts_with(verb))continue;
-                const auto target=std::string_view(clause).substr(verb.size());
-                if(target.empty()||target==" files"||target==" any files"||target==" anything")no_edits=true;
-            }
-        }
-        if(stop==prompt.npos)break;
-        prompt.remove_prefix(stop+1);
-    }
-    if(limits.no_commands&&(no_edits||limits.automated_only))limits.inspect=true;
+    if(limits.no_commands&&limits.automated_only)limits.inspect=true;
     return limits;
 }
 inline void restrict_commands(ModelRequest& request,bool keep_existing=false){
