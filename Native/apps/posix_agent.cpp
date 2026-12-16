@@ -408,6 +408,7 @@ class PosixAgent final : public RunExecutor {
             std::vector<SourceObservation> source_pages;
             std::optional<SourceObservation> declaration_page;
             bool inspection_only=false;
+            bool automated_changes_only=false;
             auto save_limit=SingleSave::none;
             PosixEditVersions versions;
             CommandReplay command_replay;
@@ -513,8 +514,11 @@ class PosixAgent final : public RunExecutor {
                 if(turn==0 && latest.role==MessageRole::user)
                     inspection_only=source_inspection_only(latest.content);
                 if(!answer_only && inspection_only)restrict_source_inspection(request);
-                if(turn==0 && latest.role==MessageRole::user && !answer_only && !inspection_only)
+                if(turn==0 && latest.role==MessageRole::user && !answer_only && !inspection_only){
                     save_limit=single_save_limit(latest.content);
+                    automated_changes_only=no_manual_edits(latest.content);
+                }
+                if(automated_changes_only)restrict_manual_edits(request);
                 limit_to_single_save(request,save_limit);
                 // Each projection inserts immediately after the user message.
                 if(declaration_page)declaration_page->project(request);

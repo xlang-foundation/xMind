@@ -390,6 +390,21 @@ int main() {
     auto single=searched;
     single.tools={{"edit_file","edit","{}"},{"read_file","read","{}"},{"run_command","run","{}"},
                   {"create_file","write","{}"},{"browser_use","browse","{}"},{"mcp","peer","{}"}};
+    for(auto task:{"Use the formatter on src/a.ts. Don’t edit the code by hand.",
+                   "Please don't edit by hand. Run the formatter.", "No manual edits, use the linter.",
+                   "Use the build generator. Do not edit files manually."})
+        assert(no_manual_edits(task));
+    for(auto task:{"Explain 'no manual edits'.", "No manual edits?", "Do not edit files manually unless necessary.",
+                   "Format the source and fix the bug.", "Do not run any tools."})
+        assert(!no_manual_edits(task));
+    auto automated=single;
+    restrict_manual_edits(automated);
+    assert(automated.tools.size()==2 && automated.tools[0].name=="read_file" && automated.tools[1].name=="run_command");
+    ModelCompletion bypass;
+    bypass.tool_calls={{"one","run_command","{}"},{"two","edit_file","{}"}};
+    assert(!tools_offered(automated,bypass));
+    const auto hints=workspace_action_guidance(automated);
+    assert(hints.find("formatter")!=std::string::npos && hints.find("create_file")==std::string::npos);
     assert(workspace_action_guidance(single).find("create_file")!=std::string::npos);
     assert(workspace_action_guidance(single).find("dev_server")==std::string::npos);
     single.tools.push_back({"dev_server","server","{}"});

@@ -119,7 +119,7 @@ inline std::string workspace_action_guidance(const ModelRequest& request){
     std::string text;
     if(offered("create_file"))text+=" For new projects use create_file with path and content, one file per step. Keep each file concise.";
     if(offered("edit_file"))text+=" Propose replacements only in existing files.";
-    if(offered("run_command"))text+=" You can run approved commands.";
+    if(offered("run_command"))text+=" You can run approved commands. When asked to use a formatter, run the project's formatter on the requested files and verify its result. Never simulate its output with manual edits.";
     if(offered("dev_server"))text+=" For website requests inspect project scripts and use dev_server. Never invent a URL.";
 #if defined(__APPLE__)
     if(offered("run_command"))text+=" This host is macOS with Apple Clang and Bash 3.2. Use portable scripts, no associative arrays.";
@@ -182,6 +182,31 @@ inline bool explicit_no_tools(std::string_view prompt){
         prompt.remove_prefix(stop+1);
     }
     return false;
+}
+
+// Keep inspection and command approvals available when the user wants
+// generated changes only. Do not offer alternate edit paths on later steps.
+inline bool no_manual_edits(std::string_view prompt){
+    while(!prompt.empty()){
+        const auto end=prompt.find_first_of(".!?;,\n");
+        if(end==prompt.npos||prompt[end]!='?'){
+            const auto clause=restriction_clause(prompt.substr(0,end));
+            if(clause=="no manual edits"||clause=="do not edit by hand"||
+               clause=="do not edit the code by hand"||clause=="do not edit files by hand"||
+               clause=="do not edit manually"||clause=="do not edit files manually"||
+               clause=="do not edit the code manually")return true;
+        }
+        if(end==prompt.npos)break;
+        prompt.remove_prefix(end+1);
+    }
+    return false;
+}
+inline void restrict_manual_edits(ModelRequest& request){
+    std::erase_if(request.tools,[](const auto& tool){
+        return tool.name!="read_file" && tool.name!="list_files" && tool.name!="search_files" &&
+               tool.name!="run_command" && tool.name!="run_validation";
+    });
+    request.messages.front().content+=" The user forbids manual edits. Use only the requested project tools for changes. Never write files via a shell or an inline script.";
 }
 
 inline void mark_earlier_claims(ModelRequest& request){
