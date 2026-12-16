@@ -448,7 +448,11 @@ class PosixAgent final : public RunExecutor {
             }
             CommandReplay command_replay;
             ReadProgress reads;
-            WorkPlan work_plan;
+            WorkPlan work_plan(inspection_only);
+            const auto publish_plan=[&](const Json& revision){
+                if(!revision.is_null()&&!cancel.stop_requested())
+                    (void)store_.append_event(id,"agent.work_plan",revision.dump()).get();
+            };
             bool correcting_report = false;
             std::string draft;
             int draft_parts=0;
@@ -512,6 +516,7 @@ class PosixAgent final : public RunExecutor {
                         }
                     }
                     if(!pages.empty()){
+                        WorkPlan::Batch inspected;
                         for(const auto& [path,offset,limit]:pages){
                             if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
                             if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
@@ -528,8 +533,10 @@ class PosixAgent final : public RunExecutor {
                                 failure="requested_source_unavailable";
                                 throw ToolFileError("Requested source unavailable");
                             }
+                            if(work_plan.active())inspected.add(read,page);
                             source_pages.push_back({read,page.dump()});
                         }
+                        publish_plan(work_plan.advance(inspected));
                     } else {
                         auto search=requested_search(latest.content);
                         const bool definition=!search;
@@ -707,6 +714,9 @@ class PosixAgent final : public RunExecutor {
                     first_token, context);
                 (void)store_.finish_model_call(id, id, attempt, response).get();
                 if (completion.tool_calls.empty()) {
+                    if(completion.refusal.empty()&&completion.finish_reason=="stop"&&
+                       completion.content.find_first_not_of(" \t\r\n")!=std::string::npos)
+                        publish_plan(work_plan.report());
                     (void)store_.complete_run(id, response).get();
                     return;
                 }
@@ -714,6 +724,7 @@ class PosixAgent final : public RunExecutor {
                 versions.advance();
                 WriteBatch writes;
                 Json plan_revision;
+                WorkPlan::Batch observed;
                 bool denied = false, command_failed = false, stale_edit = false;
                 bool repeat_limit=false, edit_saved=false;
                 for (const auto& call : completion.tool_calls) {
@@ -740,6 +751,7 @@ class PosixAgent final : public RunExecutor {
                                 });
                         });
                     reads.observe(call.name,observation);
+                    if(work_plan.active())observed.add(call,observation);
                     if(saved_receipt(save_limit,call.name,observation))edit_saved=true;
                     if(call.name=="edit_file" && observation.contains("error") &&
                        observation.at("error").value("code","")=="file_version_conflict")stale_edit=true;
@@ -751,7 +763,8 @@ class PosixAgent final : public RunExecutor {
                     results.push_back(Json{{"tool_call_id",call.id},{"content",observation.dump()}}.dump());
                 }
                 store_.record_tool_turn(id, response, std::move(results)).get();
-                if(!plan_revision.is_null())(void)store_.append_event(id,"agent.work_plan",plan_revision.dump()).get();
+                if(completion.tool_calls.front().name=="update_plan")publish_plan(plan_revision);
+                else publish_plan(work_plan.advance(observed));
                 if(stale_edit){
                     (void)store_.transition(id,state,RunState::failed,R"({"reason":"file_version_conflict"})").get();
                     return;

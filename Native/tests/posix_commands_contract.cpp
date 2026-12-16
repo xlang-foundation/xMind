@@ -289,6 +289,67 @@ void work_plan_contract(){
     require(request.tools.size()==3,"plan interrupted draft");
 }
 
+void work_plan_progress_contract(){
+    using Json=nlohmann::json;
+    WorkPlan plan(true);
+    ModelRequest request;
+    request.messages.push_back({MessageRole::system,"Inspect only"});
+    plan.offer(request,true);
+    auto schema=Json::parse(request.tools.at(0).input_schema_json);
+    require(schema.at("properties").at("steps").at("items").at("enum")==Json::array({"inspect","review","report"}),
+        "read-only plan advertised effects");
+    require(plan.publish({"bad","update_plan",R"({"steps":["inspect","edit"],"current":1})"},true).contains("error"),
+        "read-only plan accepted edit");
+    require(plan.publish({"plan","update_plan",R"({"steps":["inspect","review","report"],"current":1})"},true).at("revision")==1,
+        "missing first inspection phase");
+    const ModelToolCall read{"read","read_file",R"({"path":"src/example.ts","offset":10,"limit":2})"};
+    const Json receipt={{"path","src/example.ts"},{"offset",10},{"lines_read",2},{"content","first\nsecond\n"}};
+    for(auto key:{"error","skipped","read_guidance","lines_read","path","content","offset"}){
+        WorkPlan::Batch invalid;
+        invalid.add(read,receipt);
+        auto changed=receipt;
+        changed[key]="invalid";
+        invalid.add(read,changed);
+        invalid.add(read,receipt);
+        require(plan.advance(invalid).is_null()&&plan.report().is_null(),"bad batch advanced work plan");
+    }
+    WorkPlan::Batch reads;
+    reads.add(read,receipt);
+    reads.add(read,receipt);
+    auto review=plan.advance(reads);
+    require(review.at("current")==2&&review.at("revision")==2,"read batch must advance just once");
+    request.tools.clear();
+    plan.offer(request,true);
+    require(request.tools.empty()&&request.messages.front().content.find(review.dump())!=std::string::npos,
+        "read-only request lost progress or gained a tool");
+    auto interrupted=plan;
+    require(interrupted.advance({}).is_null()&&interrupted.report().is_null(),"missing observation advanced review");
+    auto report=plan.report();
+    require(report.at("current")==3&&report.at("revision")==3&&plan.report().is_null(),"report moved twice");
+
+    WorkPlan coding;
+    coding.publish({"plan","update_plan",R"({"steps":["edit","test","browser","report"],"current":1})"});
+    const auto observe=[&](const char* name,const Json& result){
+        WorkPlan::Batch batch;
+        batch.add({"call",name,R"({"path":"src/example.ts"})"},result);
+        return coding.advance(batch);
+    };
+    auto save=Json{{"operation_id","op"},{"path","src/example.ts"},{"content_sha256",std::string(64,'a')}};
+    auto skipped=save;skipped["skipped"]="duplicate_edit";
+    require(observe("edit_file",skipped).is_null()&&observe("edit_file",save).at("current")==2,"bad edit progress");
+    Json command={{"operation_id","op"},{"termination","exited"},{"exit_code",0}};
+    require(observe("run_command",command).is_null(),"zero exit promoted into test evidence");
+    command["reported_tests"]={{"total",2},{"passed",2},{"failed",0},{"skipped",0},{"todo",0}};
+    for(auto key:{"skipped","failed","todo","passed","total"}){
+        auto invalid=command;invalid["reported_tests"][key]=1;
+        require(observe("run_validation",invalid).is_null(),"partial tests advanced plan");
+    }
+    auto failed=command;failed["exit_code"]=1;
+    require(observe("run_command",failed).is_null()&&observe("run_command",command).at("current")==3,"bad test progress");
+    require(observe("browser_check",{{"passed",false}}).is_null()&&
+        observe("browser_check",{{"passed",true}}).at("current")==4,"bad browser progress");
+}
+
 void read_progress_contract(){
     using Json=nlohmann::json;
     agentflow::ReadProgress progress;
@@ -788,6 +849,7 @@ int main(int argc,char** argv){
         unanswered_history_contract();
         command_history_contract();
         work_plan_contract();
+        work_plan_progress_contract();
         read_progress_contract();
         command_replay_contract();
         if(argc==4)search_contract(root);

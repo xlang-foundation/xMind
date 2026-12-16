@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Work plan progress — 2026-12-16
+
+[Vue progress verification](evidence/20261216-plan-progress.md) confirms automatic advancement after a source read in Edge and installed VS Code, plus interactive CLI replay. Live edit and test phases still need verification.
+
 ## Visible work plans — 2026-12-16
 
 [Edge, interactive CLI and native checks](evidence/20261216-work-plan.md) cover plan-first requests, a deferred source read, reload and corrected Vue citations. The run-level checklist remains separate from dynamic planning. Automatic progress and installed extension verification remain open.
