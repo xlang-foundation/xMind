@@ -269,7 +269,39 @@ inline bool source_inspection_only(std::string_view prompt){
 
 // Capture the submitted turn once, before history projection or retries.
 // A source edit may be authorized even when running a process is not.
+// Recognize a standalone desktop check only from the submitted turn.
+// Mixed tasks and quoted instructions retain their ordinary restrictions.
+inline bool desktop_check_only(std::string_view prompt){
+    bool check=false;
+    while(!prompt.empty()){
+        const auto stop=prompt.find_first_of(".!?,;\n");
+        const auto clause=restriction_clause(prompt.substr(0,stop));
+        if(clause.empty() && prompt.substr(0,stop).find_first_not_of(" \t\r")!=prompt.npos)return false;
+        std::string_view rest=clause;
+        if(!check && rest.starts_with("check ")){
+            rest.remove_prefix(6);
+            for(std::string_view prefix:{"the ","my ","your ","current "})
+                if(rest.starts_with(prefix))rest.remove_prefix(prefix.size());
+            if(rest.ends_with(" on this mac"))rest.remove_suffix(12);
+            if(rest!="desktop permissions"&&rest!="desktop access"&&rest!="desktop status"&&
+               rest!="accessibility permission")return false;
+            check=true;
+        }else if(check && stop!=prompt.npos && prompt[stop]=='?' &&
+                 (rest=="is accessibility granted"||rest=="is accessibility enabled"||
+                  rest=="can you type"||rest=="is typing enabled"||
+                  rest=="is accessibility granted and can you type")){
+            // Questions about the permission flags require no additional tool.
+        }else if(!rest.empty() && rest!="no edits" && rest!="no changes" && rest!="no file changes" &&
+                 !source_inspection_only(rest) && rest!="no commands" && rest!="no shell commands" &&
+                 rest!="no terminal commands" && rest!="do not run commands" && rest!="do not run shell commands")
+            return false;
+        if(stop==prompt.npos)break;
+        prompt.remove_prefix(stop+1);
+    }
+    return check;
+}
 struct TurnToolLimits {
+    bool desktop_status_only=false;
     bool answer_only=false, inspect=false, no_commands=false, automated_only=false;
     bool keep_existing=false;
     SingleSave save=SingleSave::none;
@@ -278,6 +310,7 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     TurnToolLimits limits;
     limits.answer_only=explicit_no_tools(prompt);
     if(limits.answer_only)return limits;
+    limits.desktop_status_only=desktop_check_only(prompt);
     limits.inspect=source_inspection_only(prompt);
     if(limits.inspect)return limits;
     limits.automated_only=no_manual_edits(prompt);

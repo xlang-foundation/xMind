@@ -422,6 +422,27 @@ class PosixAgent final : public RunExecutor {
             const bool inspection_only=policy.inspect;
             const auto save_limit=inspection_only?SingleSave::none:policy.save;
             PosixEditVersions versions;
+            // A standalone permission query has one fixed, read-only action.
+            // Keep normal MCP admission and persist the receipt even on denial.
+            if(policy.desktop_status_only){
+#ifdef XMIND_MAC_DESKTOP
+                if(commands_ && desktop::definition(files_)){
+                    const ModelToolCall check{operation_id(),"desktop_use",R"({"action":"status"})"};
+                    const auto value=tool(versions,check,id,deadline,cancel,guidance);
+                    if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                    if(value.contains("error") && value.at("error").value("code","")=="permission_denied"){
+                        (void)store_.transition(id,state,RunState::cancelled,R"({"reason":"permission_denied"})").get();
+                        return;
+                    }
+                    const auto report=desktop::status_summary(value);
+                    if(report.empty())throw McpProtocolError("Desktop status unavailable");
+                    (void)store_.complete_run(id,Json{{"content",report}}.dump()).get();
+                    return;
+                }
+#endif
+                (void)store_.complete_run(id,Json{{"content","Desktop status is unavailable in this runtime. Access was not checked."}}.dump()).get();
+                return;
+            }
             CommandReplay command_replay;
             bool correcting_report = false;
             std::string draft;

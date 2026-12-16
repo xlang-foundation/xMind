@@ -415,6 +415,17 @@ int main() {
     assert(turn_limits("Do not run commands. Don't change any files.").inspect);
     assert(turn_limits("Don't run commands. No manual edits.").inspect);
     assert(!turn_limits("Create demo.ts. No commands.").inspect);
+    for(auto task:{"Check the current desktop permissions on this Mac. Is Accessibility granted and can you type? No shell commands. No edits.",
+                   "Please check your desktop access. No commands.",
+                   "Check desktop status. No edits or commands."})
+        assert(turn_limits(task).desktop_status_only);
+    for(auto task:{"Check desktop status. No tools. No commands.",
+                   "Check desktop permissions. Do not use desktop tools. No commands.",
+                   "Explain how to check desktop status. No commands.",
+                   "Check desktop permissions in src/settings.cpp. No commands.",
+                   "Read README. Check desktop status. No commands.",
+                   "Check desktop access. Then create a file. No commands."})
+        assert(!turn_limits(task).desktop_status_only);
     for(int round=0;round<2;++round){
         auto allowed=single;
         allowed.tools.push_back({"run_validation","validate","{}"});

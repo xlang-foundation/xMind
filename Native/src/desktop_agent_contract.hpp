@@ -1,5 +1,6 @@
 #pragma once
 #include "nlohmann/json.hpp"
+#include <string>
 #include <string_view>
 namespace agentflow::desktop {
 using Json=nlohmann::json;
@@ -20,16 +21,26 @@ inline bool agent_arguments(const Json& args,std::string_view document){
     return !document.empty()&&args["action"]=="inspect"&&args.size()==2&&
         args.contains("document")&&args["document"]==std::string(document);
 }
+inline bool valid_status(const Json& value){
+    return value.is_object()&&value.size()==3&&value.contains("accessibility")&&
+        value["accessibility"].is_boolean()&&value.contains("bound")&&value["bound"].is_boolean()&&
+        value.contains("input_enabled")&&value["input_enabled"]==false;
+}
 inline bool agent_result(const Json& args,const Json& value,std::string_view document){
     if(!agent_arguments(args,document)||!value.is_object())return false;
     if(args["action"]=="status")
-        return value.size()==3&&value.contains("accessibility")&&value["accessibility"].is_boolean()&&
-            value.contains("bound")&&value["bound"]==!document.empty()&&
-            value.contains("input_enabled")&&value["input_enabled"]==false;
+        return valid_status(value)&&value["bound"]==!document.empty();
     if(value.size()==2&&value.contains("available")&&value["available"]==false&&value.contains("reason"))
         return value["reason"]=="accessibility_denied"||value["reason"]=="target_unavailable";
     return value.size()==3&&value.contains("application")&&value["application"]=="TextEdit"&&
         value.contains("document")&&value["document"]==std::string(document)&&
         value.contains("empty")&&value["empty"].is_boolean();
+}
+// Render only the validated, read-only peer receipt. Do not echo peer text.
+inline std::string status_summary(const Json& value){
+    if(!valid_status(value))return {};
+    std::string text=value["accessibility"]==true?"macOS Accessibility is granted. ":"macOS Accessibility is not granted. ";
+    text+=value["bound"]==true?"A document is selected. ":"No document is selected. ";
+    return text+"Typing is disabled for this read-only connection.";
 }
 } // namespace agentflow::desktop

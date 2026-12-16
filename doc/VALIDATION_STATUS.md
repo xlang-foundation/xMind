@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Desktop status without shell access — 2026-12-16
+
+[Edge and CLI evidence](evidence/20261216-desktop-status.md) covers denial, fresh approval, one local read-only check and a CantorServe follow-up with tools disabled. Both replies survived reload. The three failed attempts remain recorded.
+
 ## Read-only desktop approvals on macOS — 2026-12-16
 
 [Edge, CLI and VS Code 0.1.103](evidence/20261216-desktop-approval.md) preserved a denied check followed by one approved status request. The peer reported no Accessibility permission, no bound document and disabled typing. The status remained visible after restart. Native desktop input and save verification remain open.

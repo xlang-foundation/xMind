@@ -52,6 +52,12 @@ int main(){
         Session unbound(native,"",false,true);
         const Json status={{"action","status"}};
         check(agent_result(status,unbound.invoke(status),""));
+        check(status_summary({{"accessibility",false},{"bound",false},{"input_enabled",false}})==
+            "macOS Accessibility is not granted. No document is selected. Typing is disabled for this read-only connection.");
+        check(status_summary({{"accessibility",true},{"bound",true},{"input_enabled",false}})==
+            "macOS Accessibility is granted. A document is selected. Typing is disabled for this read-only connection.");
+        check(status_summary({{"error","failed"}}).empty());
+        check(status_summary({{"accessibility",true},{"bound",true},{"input_enabled",true}}).empty());
         check(unbound.tool().at("inputSchema")==agent_schema(false));
         check(unbound.invoke(inspect)==error("invalid_arguments"));
         Session bound(native,"Test.txt",true,true);
