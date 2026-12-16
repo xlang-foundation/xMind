@@ -77,6 +77,12 @@ int main() {
     assert(requested_source("Read `My file.ts` and test")=="My file.ts");
     assert(requested_source("Read \"src/app.js.test.ts\"")=="src/app.js.test.ts");
     assert(requested_source("Fix intervals.cpp so invalid inputs fail.")=="intervals.cpp");
+    assert(requested_source("Rewrite packages/reactivity/__tests__/computedReattach.spec.ts as one test.")==
+           "packages/reactivity/__tests__/computedReattach.spec.ts");
+    assert(requested_source("Please rewrite `src/My tests.ts`. No commands.")=="src/My tests.ts");
+    for(auto task:{"Rewrite ../foo.ts","Rewrite lib/foo.ts. No tools.","Rewrite the docs about example.ts",
+                   "Do not rewrite a.js","Rewrite `foo.ts`. Don't read it."})
+        assert(!requested_source(task));
     assert(requested_source("Continue the existing bitcount.cpp project. It prints 64 for both -1 and 18446744073709551616. Fix the parser.")=="bitcount.cpp");
     assert(requested_source("Please resume work on `src/My parser.rs` and fix the crash.")=="src/My parser.rs");
     assert(requested_source("Continue working on lib/Message.ts. Update the tests.")=="lib/Message.ts");
@@ -425,6 +431,14 @@ int main() {
         }
         assert(workspace_action_guidance(allowed).find("approved commands")==std::string::npos);
     }
+    const auto scoped=turn_limits("Create src/test.ts. Leave existing files untouched. Do not run commands yet.");
+    assert(scoped.no_commands && scoped.keep_existing && !scoped.inspect);
+    auto creation_only=single;
+    restrict_commands(creation_only,scoped.keep_existing);
+    assert(creation_only.tools.size()==2 && creation_only.tools[0].name=="read_file" &&
+           creation_only.tools[1].name=="create_file");
+    assert(!turn_limits("No commands. Leave existing files untouched?").keep_existing);
+    assert(!turn_limits("Fix src/a.ts. Leave existing files untouched except src/a.ts.").keep_existing);
     auto automated=single;
     restrict_manual_edits(automated);
     assert(automated.tools.size()==2 && automated.tools[0].name=="read_file" && automated.tools[1].name=="run_command");

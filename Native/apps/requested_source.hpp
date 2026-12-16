@@ -71,7 +71,7 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
         if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
         bool edit=false;
         for(auto verb:{"Fix "sv,"fix "sv,"Edit "sv,"edit "sv,"Update "sv,"update "sv,
-                       "Refactor "sv,"refactor "sv,"Optimize "sv,"optimize "sv}){
+                       "Refactor "sv,"refactor "sv,"Optimize "sv,"optimize "sv,"Rewrite "sv,"rewrite "sv}){
             if(!prompt.starts_with(verb))continue;
             prompt.remove_prefix(verb.size());
             edit=true;

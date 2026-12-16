@@ -512,7 +512,7 @@ class PosixAgent final : public RunExecutor {
                     }
                 }
                 if(inspection_only)restrict_source_inspection(request);
-                else if(policy.no_commands)restrict_commands(request);
+                else if(policy.no_commands)restrict_commands(request,policy.keep_existing);
                 else if(policy.automated_only)restrict_manual_edits(request);
                 limit_to_single_save(request,save_limit);
                 // Each projection inserts immediately after the user message.

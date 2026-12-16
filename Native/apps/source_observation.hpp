@@ -269,6 +269,7 @@ inline bool source_inspection_only(std::string_view prompt){
 // A source edit may be authorized even when running a process is not.
 struct TurnToolLimits {
     bool answer_only=false, inspect=false, no_commands=false, automated_only=false;
+    bool keep_existing=false;
     SingleSave save=SingleSave::none;
 };
 inline TurnToolLimits turn_limits(std::string_view prompt){
@@ -292,6 +293,8 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
             if(rest.starts_with("any "))rest.remove_prefix(4);
             if(rest=="commands"||rest=="shell commands"||rest=="terminal commands")
                 limits.no_commands=true;
+            if(clause=="leave existing files untouched"||clause=="keep existing files unchanged"||
+               clause=="do not edit existing files"||clause=="do not modify existing files")limits.keep_existing=true;
             if(clause=="no edits"||clause=="no file changes"||clause=="no changes")no_edits=true;
             for(std::string_view verb:{"do not edit","do not change","do not modify"}){
                 if(!clause.starts_with(verb))continue;
@@ -305,11 +308,12 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     if(limits.no_commands&&(no_edits||limits.automated_only))limits.inspect=true;
     return limits;
 }
-inline void restrict_commands(ModelRequest& request){
-    std::erase_if(request.tools,[](const auto& tool){
+inline void restrict_commands(ModelRequest& request,bool keep_existing=false){
+    std::erase_if(request.tools,[keep_existing](const auto& tool){
         return tool.name!="read_file" && tool.name!="list_files" && tool.name!="search_files" &&
-               tool.name!="create_file" && tool.name!="edit_file";
+               tool.name!="create_file" && (keep_existing||tool.name!="edit_file");
     });
+    if(keep_existing)request.messages.front().content+=" Leave existing files untouched. Only new files may be proposed.";
     request.messages.front().content+=" The user prohibited commands this turn. Use only the available workspace file tools. Leave execution and validation to a later request.";
 }
 
