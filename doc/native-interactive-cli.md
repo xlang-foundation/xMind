@@ -393,8 +393,19 @@ containing spaces. Review the working directory, executable and arguments
 before approving a launch. If a client disconnects, use `watch` on the existing
 run and check status before considering another launch.
 
-The POSIX agent handles these prompts locally. Without command support it
-returns `server_commands_disabled`. It masks the original command in subsequent
+The POSIX agent handles these prompts locally. Send `/server` by itself for
+help. Enter a single line with a decimal port from 1024 through 65535.
+Double-quoted arguments must end at a token boundary. Use `watch` with
+`--diagnostics` and the current schema to distinguish these failures.
+
+| Reason | Next step |
+| --- | --- |
+| `server_invalid_command` | Check the action, argument count, quotes and port. |
+| `server_command_restricted` | Review conflicting turn instructions such as “No tools.” Command execution was skipped. |
+| `server_browser_disabled` | Use status for an HTTP readiness check or configure the browser peer. |
+| `server_commands_disabled` | Check whether the runtime allows local server commands. |
+
+A malformed request fails before tool dispatch. The agent masks the original command in subsequent
 model history. The local transcript still records it, so keep secrets out of
 arguments.
 

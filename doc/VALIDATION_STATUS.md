@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Local server command admission — 2026-12-16
+
+[Four Edge submissions and CLI replay](evidence/20261216-local-server-commands.md) verified syntax and restriction failures before tool use. Help and the next valid status request completed without a model call.
+
 ## Forked C++ proof checks — 2026-12-16
 
 [Two Edge forks with identical prompts](evidence/20261216-forked-proofs.md) verified a queued no-tools follow-up after a full-width sentence stop. Direct edit restrictions passed native tests. The unsigned result improved, but the signed value and both proofs failed independent checks.

@@ -3057,7 +3057,9 @@ test('local server failures identify the corrective action and ignore untrusted 
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'server_commands_disabled',message:'PRIVATE'}}});
   assert.match(doc.getElementById('run-failure').textContent,/--web-commands approved/);
   assert.doesNotMatch(doc.getElementById('run-failure').textContent,/PRIVATE/);
-  for(const [reason,pattern] of [['no_server_in_session',/does not own a server on port 5173/],['server_http_error',/HTTP 404/],['browser_check_failed',/browser check failed/]]){
+  for(const [reason,pattern] of [['server_invalid_command',/Invalid \/server command.*1024 to 65535.*No action ran/],
+   ['server_command_restricted',/conflicts with the tool or command restrictions.*No action ran/],
+   ['server_browser_disabled',/no browser check available/],['no_server_in_session',/does not own a server on port 5173/],['server_http_error',/HTTP 404/],['browser_check_failed',/browser check failed/]]){
    r.send({type:'event',event:{kind:'run.failed',data:{reason,port:5173,status:404,message:'PRIVATE'}}});
    const card=doc.getElementById('run-failure');
    assert.equal(card.hidden,false);assert.match(card.textContent,pattern);assert.doesNotMatch(card.textContent,/PRIVATE/);

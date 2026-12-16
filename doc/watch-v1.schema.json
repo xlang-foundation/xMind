@@ -193,7 +193,11 @@
                 "server_exited",
                 "server_stop_unconfirmed",
                 "browser_check_failed",
-                "server_request_failed"
+                "server_request_failed",
+                "server_invalid_command",
+                "server_browser_disabled",
+                "server_command_restricted",
+                "server_commands_disabled"
               ]
             },
             "status": {

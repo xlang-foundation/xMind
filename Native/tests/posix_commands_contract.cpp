@@ -900,6 +900,23 @@ int main(int argc,char** argv){
             protect_server_history(message);
             require(message.content=="[Local development server command. Arguments withheld.]","local command leaked through history");
         }
+        for(const auto* prompt:{"/server status","/server stop 1023","/server restart 65536",
+                "/server stop +5173","/server status 5173/","/server stop 5173 now",
+                "/server start 5173 /","/server start 5173 / \"node\"script",
+                "/server start 5173 / node \"unfinished","/server stop 5173\n/server start",
+                "/server check 5173 one two three","/server input 5173 one two"}){
+            const auto request=parse_local_server(prompt,true,false);
+            require(request.error=="server_invalid_command"&&request.arguments.is_null(),"malformed command became executable");
+        }
+        require(parse_local_server("/server",false,false).action=="help","bare command lost help");
+        require(parse_local_server("/server check 5173",false,false).error=="server_browser_disabled","missing browser not explained");
+        require(parse_local_server("/server start 5173 / node",true,true).error=="server_command_restricted","prohibited server launch");
+        const auto parsed_launch=parse_local_server("/server start 5173 / \"my app\" \"a b\" \"\" tail",false,false);
+        require(parsed_launch.action=="start"&&parsed_launch.port==5173&&parsed_launch.arguments.at("executable")=="my app"&&
+                parsed_launch.arguments.at("arguments")==Json::array({"a b","","tail"}),"quoted argument boundaries changed");
+        const auto input_request=parse_local_server("/server input 5173 \"Search here\" \"test data\" \"two results\"",true,false);
+        require(input_request.action=="check"&&input_request.arguments.at("type")=="test data"&&
+                input_request.arguments.at("expect")=="two results","browser input parsing failed");
         for(const auto* prompt:{"/server.js","/servers","Explain /server status",""," \n"})
             require(!local_server_prompt(prompt),"ordinary prompt became a local command");
         const auto end=std::chrono::steady_clock::now()+600s;

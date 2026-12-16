@@ -439,7 +439,8 @@ const observer=createServer((req,res)=>{
  if(mode.startsWith('diagnostic')){
   assert.equal(req.headers['x-xmind-watch-diagnostics'],mode==='diagnosticDefault'?undefined:'1');
   page.state='failed';
-  const failure=mode.startsWith('diagnosticChat_')?{reason:'provider_protocol_error',protocol_error_code:mode.slice('diagnosticChat_'.length),message:token,status:200}:
+  const failure=mode.startsWith('diagnosticServer_')?{reason:mode.slice('diagnosticServer_'.length),message:token,status:200}:
+   mode.startsWith('diagnosticChat_')?{reason:'provider_protocol_error',protocol_error_code:mode.slice('diagnosticChat_'.length),message:token,status:200}:
    mode==='diagnosticStream'?{reason:'provider_protocol_error',protocol_error_code:'chat_tool_truncated',status:200}:
    mode==='diagnosticPrivate'?{reason:'model_protocol_error',protocol_error_code:token}:
    mode==='diagnosticUncertain'?{reason:'mcp_effect_uncertain',status:503,retry_at_ms:55,protocol_error_code:'chat_rate_limit'}:
@@ -787,6 +788,8 @@ try{
   {...binding,source:'native_operation',phase:'response_body'},{},{state:'failed',...limited}
  ]);
  for(const [name,fields] of [['Stream',{reason:'provider_protocol_error',protocol_error_code:'chat_tool_truncated'}],
+  ...['server_invalid_command','server_command_restricted','server_browser_disabled','server_commands_disabled']
+    .map(reason=>['Server_'+reason,{reason}]),
   ...['chat_quota_exhausted','chat_concurrency_limit','chat_authentication','chat_model_unavailable','chat_context_limit']
     .map(protocol_error_code=>['Chat_'+protocol_error_code,{reason:'provider_protocol_error',protocol_error_code}]),
   ['Private',{reason:'model_protocol_error'}],['Limit',limited],['Timeout',{...stalled,phase:'response_headers',response_format:'json'}],

@@ -2,6 +2,10 @@
 #include "agentflow/instruction_precondition.hpp"
 #include "agentflow/model_provider.hpp"
 #include <memory>
+#include <charconv>
+#include <iomanip>
+#include <sstream>
+#include <vector>
 #include "nlohmann/json.hpp"
 
 namespace agentflow {
@@ -20,6 +24,69 @@ inline bool local_server_prompt(std::string_view text) {
         if((c>='A'&&c<='Z'?c-'A'+'a':c)!=verb[i])return false;
     }
     return text.size()==verb.size() || std::string_view(" \t\r\n").find(text[verb.size()])!=text.npos;
+}
+
+struct LocalServerRequest {
+    std::string action;
+    int port=0;
+    nlohmann::json arguments;
+    std::string error;
+};
+
+// A local command never falls back to the provider. Reject the whole line
+// before creating a tool event, including a quoted argument with trailing junk.
+inline LocalServerRequest parse_local_server(const std::string& prompt,bool browser,bool prohibited){
+    const auto invalid=[](std::string reason="server_invalid_command"){
+        LocalServerRequest request;
+        request.error=std::move(reason);
+        return request;
+    };
+    if(prohibited)return invalid("server_command_restricted");
+    if(prompt.find_first_of("\r\n")!=prompt.npos||prompt.find('\0')!=prompt.npos)return invalid();
+    std::istringstream input(prompt);
+    std::string prefix,action,number;
+    if(!(input>>prefix)||prefix!="/server")return invalid();
+    if(!(input>>action))return {"help",0,{},{}};
+    if(!(input>>number))return invalid();
+    int port=0;
+    const auto end=number.data()+number.size();
+    const auto parsed=std::from_chars(number.data(),end,port);
+    if(parsed.ec!=std::errc{}||parsed.ptr!=end||port<1024||port>65535)return invalid();
+    std::vector<std::string> args;
+    while(input>>std::ws&&!input.eof()){
+        const bool quoted=input.peek()=='"';
+        std::string value;
+        if(!(input>>std::quoted(value))||args.size()>=66||
+           (!quoted&&value.find('"')!=value.npos)||
+           (!input.eof()&&input.peek()!=std::char_traits<char>::eof()&&input.peek()!=' '&&input.peek()!='\t'))
+            return invalid();
+        args.push_back(std::move(value));
+    }
+    nlohmann::json body={{"action",action},{"port",port}};
+    if(action=="start"){
+        if(args.size()<2||args[0].empty()||args[1].empty())return invalid();
+        body["path"]=args[0];
+        body["executable"]=args[1];
+        body["arguments"]=std::vector<std::string>(args.begin()+2,args.end());
+    }else if(action=="status"){
+        if(args.size()>1)return invalid();
+        if(!args.empty())body["path"]=args.front();
+    }else if(action=="stop"||action=="restart"){
+        if(!args.empty())return invalid();
+    }else if(action=="check"||action=="input"){
+        if(!browser)return invalid("server_browser_disabled");
+        body.erase("action");
+        if(action=="input"){
+            if(args.size()!=3)return invalid();
+            body["placeholder"]=args[0];body["type"]=args[1];body["expect"]=args[2];
+            action="check";
+        }else{
+            if(args.size()>2)return invalid();
+            if(!args.empty())body["expect"]=args[0];
+            if(args.size()>1)body["click"]=args[1];
+        }
+    }else return invalid();
+    return {action,port,std::move(body),{}};
 }
 
 inline void protect_server_history(ModelMessage& message) {

@@ -333,32 +333,19 @@ class PosixAgent final : public RunExecutor {
         return result;
     }
 
-    void local_server(const std::string& id, const std::string& prompt, Clock::time_point deadline, std::stop_token cancel) {
-        std::istringstream input(prompt);
-        std::string prefix, action, path, exe, arg;
-        int port=0;
+    void local_server(const std::string& id, const std::string& prompt, Clock::time_point deadline,
+                      std::stop_token cancel,const TurnToolLimits& policy) {
+        const bool restricted=policy.answer_only||policy.no_commands||policy.inspect;
+        const auto [action,port,args,error]=parse_local_server(prompt,false,restricted);
+        if(!error.empty()){
+            (void)store_.transition(id,RunState::running,RunState::failed,Json{{"reason",error}}.dump()).get();
+            return;
+        }
         const auto finish=[&](const std::string& message){
             (void)store_.complete_run(id,Json{{"content","**Local server** · "+message}}.dump()).get();
         };
-        const auto usage=[&]{
-            finish("Use `/server start PORT /path PROGRAM [ARGS...]`, `/server status PORT [/path]`, `/server restart PORT` or `/server stop PORT`. Quote arguments containing spaces.");
-        };
-        if(!(input>>prefix>>action>>port) || (!input.eof() && input.peek()!=' ') || prefix!="/server" || port<1024 || port>65535 ||
-           prompt.find_first_of("\r\n")!=std::string::npos)return usage();
-        Json args{{"action",action},{"port",port}};
-        if(action=="start"){
-            if(!(input>>path>>std::quoted(exe)))return usage();
-            args["path"]=path;
-            args["executable"]=exe;
-            args["arguments"]=Json::array();
-            while(input>>std::ws && !input.eof()){
-                if(!(input>>std::quoted(arg)))return usage();
-                args["arguments"].push_back(arg);
-            }
-        }else{
-            if(action=="status"){if(input>>path)args["path"]=path;}
-            else if(action!="stop" && action!="restart")return usage();
-            if(input>>arg)return usage();
+        if(action=="help"){
+            return finish("Use `/server start PORT /path PROGRAM [ARGS...]`, `/server status PORT [/path]`, `/server restart PORT` or `/server stop PORT`. Use double quotes around arguments containing spaces.");
         }
         PosixEditVersions versions;
         auto result=tool(versions,{operation_id(),"dev_server",args.dump()},id,deadline,cancel);
@@ -396,7 +383,7 @@ class PosixAgent final : public RunExecutor {
                     (void)store_.transition(id,state,RunState::failed,R"({"reason":"server_commands_disabled"})").get();
                     return;
                 }
-                return local_server(id,local,deadline,cancel);
+                return local_server(id,local,deadline,cancel,policy);
             }
             const auto selected=store_.initialize_run_skills(id,workspace_.workspace_id).get();
             std::string attached;

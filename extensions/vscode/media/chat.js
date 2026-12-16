@@ -1114,6 +1114,9 @@ const protocolDiagnosticCodes=new Set([
 function localServerFailure(data){
   const target=Number.isInteger(data?.port)&&data.port>=1024&&data.port<=65535?'port '+data.port:'the requested port';
   switch(data?.reason){
+    case 'server_invalid_command':return 'Invalid /server command. Use /server for syntax. Enter one line with a port from 1024 to 65535 and double quotes around arguments containing spaces. No action ran.';
+    case 'server_command_restricted':return 'This /server request conflicts with the tool or command restrictions in the same prompt. No action ran. Review your instructions before sending again.';
+    case 'server_browser_disabled':return 'This local runtime has no browser check available. Use /server status PORT to check the server without opening a browser.';
     case 'server_commands_disabled':return 'Local server commands are disabled. Start the backend with --web-commands approved to use /server.';
     case 'no_server_in_session':return 'This conversation does not own a server on '+target+'. Open the conversation that started it.';
     case 'port_in_use':return 'Another process is using '+target+'. Choose an unused port.';
