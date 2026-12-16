@@ -111,6 +111,22 @@ inline void limit_to_single_save(ModelRequest& request,SingleSave limit){
         " Only inspect files and propose at most one edit. The turn ends at the first saved edit.";
 }
 
+// Generate capability hints only after this request's tool restrictions.
+inline std::string workspace_action_guidance(const ModelRequest& request){
+    const auto offered=[&](std::string_view name){
+        return std::ranges::any_of(request.tools,[&](const auto& tool){return tool.name==name;});
+    };
+    std::string text;
+    if(offered("create_file"))text+=" For new projects use create_file with path and content, one file per step. Keep each file concise.";
+    if(offered("edit_file"))text+=" Propose replacements only in existing files.";
+    if(offered("run_command"))text+=" You can run approved commands.";
+    if(offered("dev_server"))text+=" For website requests inspect project scripts and use dev_server. Never invent a URL.";
+#if defined(__APPLE__)
+    if(offered("run_command"))text+=" This host is macOS with Apple Clang and Bash 3.2. Use portable scripts, no associative arrays.";
+#endif
+    return text;
+}
+
 inline bool saved_receipt(SingleSave limit,std::string_view name,const nlohmann::json& result){
     return ((limit==SingleSave::edit&&name=="edit_file")||(limit==SingleSave::create&&name=="create_file")) && !result.contains("error") && !result.contains("skipped") &&
         result.contains("operation_id") && result.contains("content_sha256");

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Single-edit guidance and recovery — 2026-12-16
+
+[Edge trials and exact-match diagnostics](evidence/20261216-edit-guidance.md) cover two reviewed writes that stopped immediately after approval. The POSIX client now describes the allowed actions for the current request. The CantorServe adapter uses a consistent constrained edit format and reports uniform indentation conflicts without changing the proposed code. All 11 selected native tests passed. Vue hard removal preserved a replacement entry, but the GC-enabled suite still fails one of 462 tests. Empty model replies persist even with fresh history.
+
 ## Grouped reads and a queued Vue repair — 2026-12-16
 
 [Edge comparison and independent probe](evidence/20261216-grouped-ranges.md) showed two requested ranges reaching Activity before the model call. A guided pair of edits fixed repeated subscriber counting. After reload Edge retained the completed follow-up and one file receipt. All 11 selected native checks passed. The GC-enabled Vue suite passed 461 of 462 tests. Abandoned computed cleanup still fails.

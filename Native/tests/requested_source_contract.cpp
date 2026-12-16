@@ -375,11 +375,20 @@ int main() {
     auto single=searched;
     single.tools={{"edit_file","edit","{}"},{"read_file","read","{}"},{"run_command","run","{}"},
                   {"create_file","write","{}"},{"browser_use","browse","{}"},{"mcp","peer","{}"}};
+    assert(workspace_action_guidance(single).find("create_file")!=std::string::npos);
+    assert(workspace_action_guidance(single).find("dev_server")==std::string::npos);
+    single.tools.push_back({"dev_server","server","{}"});
+    assert(workspace_action_guidance(single).find("dev_server")!=std::string::npos);
     limit_to_single_save(single,SingleSave::edit);
+    const auto edit_help=workspace_action_guidance(single);
+    assert(edit_help.find("existing files")!=std::string::npos &&
+           edit_help.find("dev_server")==std::string::npos && edit_help.find("commands")==std::string::npos &&
+           edit_help.find("create_file")==std::string::npos);
     assert(single.tools.size()==2 && single.tools[0].name=="edit_file" && single.tools[1].name=="read_file");
     single.tools.erase(single.tools.begin());
     limit_to_single_save(single,SingleSave::edit);
     assert(single.tools.size()==1 && single.tools[0].name=="read_file");
+    assert(workspace_action_guidance(single).empty());
     const nlohmann::json receipt={{"operation_id","id"},{"content_sha256","digest"}};
     assert(saved_receipt(SingleSave::edit,"edit_file",receipt));
     assert(!saved_receipt(SingleSave::edit,"read_file",receipt));
@@ -562,6 +571,20 @@ int main() {
         const std::string recipe="\tprintf 'a\\nb' | ./test";
         const auto contents=cantorserve::Json{{"path","test.mk"},{"content",recipe},{"has_more",true},{"next_offset",8}}.dump();
         SourceObservation{{"read","read_file",R"({"path":"test.mk"})"},contents}.project(make);
+        auto focused=make;
+        focused.messages[2].content="Edit test.mk. Stop after this single edit.";
+        limit_to_single_save(focused,SingleSave::edit);
+        for(bool retry:{false,true}){
+            const auto request=cantorserve::text_actions(focused,false,retry);
+            const auto& system=request.messages.front().content;
+            const auto& task=request.messages.back().content;
+            assert(system.find("edit_file")==std::string::npos && system.find("read_file")!=std::string::npos);
+            assert(task.find(recipe)!=std::string::npos && task.find("END_EDIT")!=std::string::npos);
+            assert(task.find("old_text")==std::string::npos && task.find("example.js")==std::string::npos);
+            assert((task.find("previous reply was empty")!=std::string::npos)==retry);
+            assert(task.find("Stop after this single edit.")!=std::string::npos);
+        }
+        assert(focused.messages.back().content==contents);
         const auto projected=cantorserve::text_actions(make);
         const auto& result=projected.messages.back().content;
         assert(result.find(recipe)!=std::string::npos && result.find(contents)==std::string::npos);
@@ -642,6 +665,35 @@ int main() {
             assert(next.find("content_conflict")!=std::string::npos && next.find("read_file")!=std::string::npos);
             assert(next.find("Fix the failing test")!=std::string::npos && next.find("END_EDIT")==std::string::npos);
             assert(work.messages[3].tool_calls.front().arguments_json==draft);
+        }
+        auto mismatch=work;
+        const auto candidate=cantorserve::Json{{"path","file.ts"},{"old_text","    first\n      second\n    last"},{"new_text","REJECTED_SOURCE"}}.dump();
+        mismatch.messages[3].tool_calls.front().arguments_json=candidate;
+        mismatch.messages.insert(mismatch.messages.begin()+3,{
+            {MessageRole::assistant,"",{{"read0","read_file",R"({"path":"file.ts"})"}}},
+            {MessageRole::tool,R"({"path":"file.ts","content":"  first\n    second\n  last\n"})",{},"read0"}});
+        auto hint=[](auto req,bool retry=false){return cantorserve::text_actions(req,false,retry).messages.back().content;};
+        for(bool retry:{false,true}){
+            const auto result=hint(mismatch,retry);
+            assert(result.find("2 extra leading spaces")!=std::string::npos && result.find("REJECTED_SOURCE")==std::string::npos);
+            assert(mismatch.messages[5].tool_calls.front().arguments_json==candidate);
+        }
+        auto stale=mismatch;
+        stale.messages[4].content=R"({"path":"file.ts","content":"     first\n       second\n     last"})";
+        assert(hint(stale).find("1 missing leading space.")!=std::string::npos);
+        stale=mismatch;
+        stale.messages.back().content=R"({"error":{"code":"invalid_arguments"}})";
+        assert(hint(stale,true).find("leading spaces")==std::string::npos);
+        stale=mismatch;
+        stale.messages[4].tool_call_id="other";
+        assert(hint(stale).find("leading spaces")==std::string::npos);
+        for(auto content:{R"({"path":"different.ts","content":"  first\n    second\n  last"})",
+                          R"({"path":"file.ts","content":"  first\n   second\n  last"})",
+                          R"({"path":"file.ts","content":"  first\n    second\n  edited"})",
+                          R"({"path":"file.ts","content":"  first\n    second\n  last","truncated_lines":[3]})"}){
+            stale=mismatch;
+            stale.messages[4].content=content;
+            assert(hint(stale).find("leading spaces")==std::string::npos);
         }
         auto batch=work;
         batch.messages[3].tool_calls.push_back({"build","run_command",R"({"executable":"make","arguments":[]})"});
