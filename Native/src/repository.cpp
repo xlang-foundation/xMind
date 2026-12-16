@@ -4799,7 +4799,27 @@ Operation Repository::reconcile_acknowledged_mcp_error(const std::string& id,con
     impl_->event(result.spec.run_id,"operation.reconciled",Json{{"operation_id",id},{"tool",result.spec.tool},{"actor",actor},{"reconciled_unix_ms",timestamp},{"acknowledges_possible_side_effects",true},{"kind","acknowledged_mcp_error"}}.dump());
     transaction.commit();return result;
 }
-std::size_t Repository::recover_interrupted(const BackendLease& owner) {
+void Repository::record_removal_rollback(const std::string& id,const std::string& workspace){
+    auto& db=impl_->database;
+    Transaction transaction(db);
+    auto saved=operation(id);
+    const auto owner=run(saved.spec.run_id);
+    if(saved.state!=OperationState::uncertain||saved.spec.tool!="patch_file"||saved.spec.workspace!=workspace||
+       saved.result_json!=R"({"reason":"server_restart"})"||
+       (owner.state!=RunState::failed&&owner.state!=RunState::cancelled)||
+       Json::parse(saved.spec.arguments_json).value("posix_removal_version",0)!=1)
+        throw Conflict("Interrupted removal no longer eligible for rollback");
+    const auto timestamp=now_ms();
+    saved.result_json=Json{{"reason","server_restart"},{"rollback","original_verified"},{"reconciled_unix_ms",timestamp}}.dump();
+    changed_one(db.execute("UPDATE operations SET state='failed',result=? WHERE id=? AND state='uncertain'",{saved.result_json,id}));
+    saved.state=OperationState::failed;
+    impl_->operation_state_event(saved);
+    impl_->event(saved.spec.run_id,"operation.reconciled",Json{{"operation_id",id},{"tool",saved.spec.tool},
+        {"actor","restart-recovery"},{"reconciled_unix_ms",timestamp},{"rollback","original_verified"}}.dump());
+    transaction.commit();
+}
+
+std::size_t Repository::recover_interrupted(const BackendLease& owner,std::vector<std::string>* interrupted_removals) {
     if(!owner.covers(impl_->path)) throw Conflict("Recovery requires this database's owner lease");
     auto& db=impl_->database; Transaction transaction(db);
     // Prove clean pauses before recovery changes any owner, effect or transport state.
@@ -4820,6 +4840,9 @@ std::size_t Repository::recover_interrupted(const BackendLease& owner) {
         auto operation=decode_operation(value,db);
         changed_one(db.execute("UPDATE operations SET state='uncertain',result=? WHERE id=? AND state='executing'",{std::string(R"({"reason":"server_restart"})"),operation.id}));
         db.execute("UPDATE process_output_artifacts SET state='incomplete' WHERE operation_id=? AND state='capturing'",{operation.id});
+        if(interrupted_removals&&operation.spec.tool=="patch_file"&&
+           Json::parse(operation.spec.arguments_json).contains("posix_removal_version"))
+            interrupted_removals->push_back(operation.id);
         operation.state=OperationState::uncertain;impl_->operation_state_event(operation);
     };
     // A persistent server may outlive its initiating turn. The new backend

@@ -522,6 +522,12 @@ if(BUILD_TESTING)
     add_executable(xmind_posix_commands_contract tests/posix_commands_contract.cpp apps/posix_validation.cpp
       src/posix_workspace_files.cpp src/approved_workspace_edit.cpp src/path_ignore.cpp src/path_glob.cpp)
     target_include_directories(xmind_posix_commands_contract PRIVATE include third_party)
+    target_compile_definitions(xmind_posix_commands_contract PRIVATE XMIND_REMOVAL_CRASH_CONTRACT)
+    foreach(scenario IN ITEMS before rollback collision modified missing)
+      add_test(NAME native_removal_crash_${scenario} COMMAND xmind_posix_commands_contract
+        "${CMAKE_CURRENT_BINARY_DIR}" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" --removal-${scenario})
+      set_tests_properties(native_removal_crash_${scenario} PROPERTIES TIMEOUT 30)
+    endforeach()
     target_sources(xmind_posix_commands_contract PRIVATE src/skill_context.cpp)
     target_link_libraries(xmind_posix_commands_contract PRIVATE agentflow_core agentflow_policy agentflow_xlang3 CURL::libcurl yaml-cpp::yaml-cpp agentflow_mcp_wire agentflow_models)
     add_test(NAME native_posix_commands_contract COMMAND xmind_posix_commands_contract

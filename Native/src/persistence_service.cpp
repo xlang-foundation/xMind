@@ -35,6 +35,7 @@ struct PersistenceService::Impl {
     std::size_t limit;
     bool accepting=true;
     const bool replacement_bootstrap;
+    std::vector<std::string> interrupted_removals;
     // The lease pointer exists only while the worker-owned Repository is alive.
     BackendLease* owner_lease=nullptr;
     const std::string generation=owner_nonce();
@@ -48,7 +49,7 @@ struct PersistenceService::Impl {
                 BackendLease lease(path);
                 Repository repository(path,roots,&lease,bootstrap?&*bootstrap:nullptr,generation,legacy?&*legacy:nullptr);
                 if(!bootstrap&&!legacy)repository.open_backend_owner(lease,generation);
-                if(!bootstrap&&!legacy)repository.recover_interrupted(lease);
+                if(!bootstrap&&!legacy)repository.recover_interrupted(lease,&interrupted_removals);
                 owner_lease=&lease;
                 ready.set_value();started=true;
                 for(;;) {
@@ -518,6 +519,17 @@ std::future<Operation> PersistenceService::cancel_operation(std::string id,Opera
 }
 std::future<Operation> PersistenceService::expire_operation(std::string id) {
     return impl_->submit([id=std::move(id)](Repository& repository){return repository.expire_operation(id);});
+}
+std::vector<std::string> PersistenceService::take_interrupted_removals(){
+    std::lock_guard lock(impl_->mutex);
+    std::vector<std::string> ids;
+    ids.swap(impl_->interrupted_removals);
+    return ids;
+}
+std::future<void> PersistenceService::record_removal_rollback(std::string id,std::string workspace){
+    return impl_->submit([id=std::move(id),workspace=std::move(workspace)](Repository& repository){
+        repository.record_removal_rollback(id,workspace);
+    });
 }
 std::future<Operation> PersistenceService::reconcile_interrupted_process(std::string id,std::string actor,std::string note) {
     return impl_->submit([id=std::move(id),actor=std::move(actor),note=std::move(note)](Repository& repository){return repository.reconcile_interrupted_process(id,actor,note);});

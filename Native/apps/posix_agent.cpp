@@ -941,6 +941,7 @@ public:
                const ExecutionWorkspaceMetadata& workspace, bool approved_edits, std::string validation_config, bool commands)
         : store_(store), profiles_(profiles), files_(root), workspace_(workspace), approved_edits_(approved_edits), commands_(commands) {
         if (files_.identity() != workspace_.workspace_id) throw Conflict("Workspace changed before execution setup");
+        if(approved_edits_)files_.recover_interrupted_removals(store_);
         if (commands || !validation_config.empty()) validation_ = std::make_unique<PosixValidation>(std::move(validation_config), workspace_);
     }
     Run restore_saved_edit(std::string id,std::string session,std::string operation) override {

@@ -295,7 +295,8 @@ public:
     McpOAuthRefreshRecord dispatch_mcp_oauth_refresh(const std::string& request_id,const std::string& generation);
     McpOAuthRefreshRecord abandon_mcp_oauth_refresh(const std::string& request_id,const std::string& generation);
     McpOAuthRefreshRecord publish_mcp_oauth_refresh(const std::string& request_id,const std::string& generation,const SecretBytes& complete_grant);
-    std::size_t recover_interrupted(const BackendLease& owner);
+    std::size_t recover_interrupted(const BackendLease& owner,std::vector<std::string>* interrupted_removals=nullptr);
+    void record_removal_rollback(const std::string& id,const std::string& workspace);
 private:
     DynamicNodeRecord settle_dynamic_child_owned(const std::string& child);
     Event agent_worker_tool_event_impl(const AgentWorkerLeaseSpec&,const std::string& attempt,std::int64_t ordinal,bool returned,bool allow_files);

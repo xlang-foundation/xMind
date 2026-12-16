@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Interrupted removal on macOS — 2026-12-16
+
+[Five process crash tests](evidence/20261216-removal-crash.md) verified that xMind restores an intact staged file, preserves replacements and modified files, and keeps ambiguous outcomes quarantined. The live server was unchanged.
+
 ## Creation restore and C++ recovery — 2026-12-16
 
 [Edge, native and CLI evidence](evidence/20261216-creation-restore.md) covers deletion denial, undo and recreation, a stale identity conflict with matching bytes, and a failed Apple Clang build followed by an agent repair and successful self-tests. An independent C++ harness passed 100,013 comparisons.

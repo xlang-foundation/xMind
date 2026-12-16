@@ -932,6 +932,50 @@ int main(int argc,char** argv){
             std::string db;
             ~Cleanup(){for(auto ext:{"","-wal","-shm",".backend-lock"}){std::error_code ec;std::filesystem::remove(db+ext,ec);}}
         } clean{db};
+        const std::string scenario=argc==5?argv[4]:"";
+        const bool removal_crash=scenario.starts_with("--removal-");
+        const bool early=scenario=="--removal-before", late=scenario=="--removal-missing";
+        const auto patch_id=(early?"deadcafe":late?"deadfade":"deadbeef")+std::to_string(getpid());
+        const std::string filename="creation-contract-"+std::to_string(getpid())+".txt";
+        if(removal_crash){
+            const auto target=root+"/"+filename, staged=root+"/.xmind-restore-"+patch_id;
+            require(!std::filesystem::exists(target)&&!std::filesystem::exists(staged),"fixture already present");
+            const auto owner=fork();
+            require(owner>=0,"removal owner fork");
+            if(owner>0){
+                Cleanup public_file{target},hidden_file{staged};
+                int status=0;
+                require(waitpid(owner,&status,0)==owner&&WIFEXITED(status)&&WEXITSTATUS(status)==86,
+                        "owner did not exit at crash boundary");
+                require(std::filesystem::exists(target)==early&&std::filesystem::exists(staged)==(!early&&!late),"wrong crash boundary");
+                const auto read=[](const std::string& path){
+                    std::ifstream in(path,std::ios::binary);
+                    require(in.good(),"missing file");
+                    return std::string(std::istreambuf_iterator<char>(in),{});
+                };
+                if(!late)require(read(early?target:staged)=="sample\n","wrong original data");
+                if(scenario=="--removal-collision")std::ofstream(target)<<"newer!\n";
+                if(scenario=="--removal-modified")std::ofstream(staged)<<"edited\n";
+                PersistenceService recovered(db,{argv[2],argv[3]});
+                PosixWorkspaceFiles files(root);
+                const auto id=patch_id+"-0";
+                require(recovered.operation(id).get().state==OperationState::uncertain,"lost crash uncertainty");
+                files.recover_interrupted_removals(recovered);
+                const auto op=recovered.operation(id).get();
+                require(recovered.run("first").get().state==RunState::failed,"resumed interrupted run");
+                if(early||scenario=="--removal-rollback"){
+                    require(op.state==OperationState::failed&&Json::parse(op.result_json).at("rollback")=="original_verified"&&
+                            read(target)=="sample\n"&&!std::filesystem::exists(staged),"rollback failed");
+                }else{
+                    require(op.state==OperationState::uncertain,"unsafe rollback cleared quarantine");
+                    if(scenario=="--removal-collision")require(read(target)=="newer!\n"&&read(staged)=="sample\n","overwrote replacement");
+                    else require(!std::filesystem::exists(target),"recreated a missing or modified file");
+                    if(scenario=="--removal-modified")require(read(staged)=="edited\n","changed staged data");
+                }
+                require(recovered.take_interrupted_removals().empty(),"reused startup recovery claim");
+                return 0;
+            }
+        }
         int report[2]{};
         if(crash){
             require(pipe(report)==0,"report pipe");
@@ -993,7 +1037,6 @@ int main(int argc,char** argv){
             (void)job.get();
             return 1;
         }
-        const std::string filename="creation-contract-"+std::to_string(getpid())+".txt";
         Cleanup cleanup_file{root+"/"+filename};
         auto create=[&](std::string op,OperationDecision decision,InstructionPrecondition guidance={}){
             auto job=std::async(std::launch::async,[&]{return files.execute_creation(store,op,"first",filename,"sample\n",expiry,{},guidance);});
@@ -1052,6 +1095,10 @@ int main(int argc,char** argv){
                 }
                 job.get();
             };
+            if(removal_crash){
+                remove(patch_id,OperationDecision::allow,false);
+                throw std::runtime_error("missed removal crash");
+            }
             try{remove("aa01",OperationDecision::deny,false);throw std::runtime_error("ignored deletion denial");}
             catch(const PermissionDenied&){}
             try{remove("aa02",OperationDecision::allow,true);throw std::runtime_error("removed concurrent edit");}

@@ -111,6 +111,7 @@ public:
         const std::string& run_id, const std::string& path, const std::string& content,
         std::int64_t expires_unix_ms, std::stop_token cancel = {}, InstructionPrecondition guidance = {},
         const std::string& expected_parent = {}) const;
+    void recover_interrupted_removals(PersistenceService& store) const;
     void execute_removal(PersistenceService& store,const std::string& patch,const std::string& run,
         const WorkspaceRemovalPlan& plan,std::int64_t expiry,std::stop_token cancel,InstructionPrecondition guidance={}) const;
     WorkspaceEditPlan plan_replacement(const std::string& path, const std::string& old_text,

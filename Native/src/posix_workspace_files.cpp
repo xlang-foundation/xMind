@@ -541,6 +541,56 @@ bool move_exclusive(int dir,const std::string& from,const std::string& to){
 }
 }
 
+// Only the owner that discovered the crash can attempt this rollback.
+// Never scan for staging files or replay the approved deletion.
+void PosixWorkspaceFiles::recover_interrupted_removals(PersistenceService& store) const {
+    using Json=nlohmann::json;
+    for(const auto& id:store.take_interrupted_removals()){
+        const auto op=store.operation(id).get();
+        if(op.state!=OperationState::uncertain||op.spec.workspace!=identity()||op.spec.tool!="patch_file"||
+           op.result_json!=R"({"reason":"server_restart"})"||op.decision_actor.empty())continue;
+        const auto state=store.run(op.spec.run_id).get().state;
+        if(state!=RunState::failed&&state!=RunState::cancelled)continue;
+        try{
+            const auto args=Json::parse(op.spec.arguments_json);
+            const auto patch=args.at("patch_id").get<std::string>();
+            if(patch.empty()||patch.size()>96||patch.find_first_not_of("0123456789abcdef")!=patch.npos||
+               id!=patch+"-0"||args.at("posix_removal_version")!=1||args.at("patch_index")!=0||
+               args.at("patch_file_count")!=1||args.at("action")!="delete"||args.at("workspace_id")!=identity()||
+               args.at("target_workspace_id")!=identity()||args.at("folder_id")!=identity()||
+               args.at("before_exists")!=true||args.at("after_exists")!=false)continue;
+            const auto path=args.at("path").get<std::string>();
+            validate_path(path);
+            const auto bytes=args.at("before_content").get<std::string>();
+            if(bytes.size()>file_limit||args.at("before_sha256")!=context_digest(bytes))continue;
+            const auto target=std::filesystem::path(path);
+            const auto folder=target.has_parent_path()?target.parent_path():std::filesystem::path(".");
+            const auto parent=impl_->open(folder,O_DIRECTORY|O_RDONLY);
+            if(file_identity(attributes(parent))!=args.at("parent_id").get<std::string>())continue;
+            const auto name=target.filename().string(), staged=".xmind-restore-"+patch;
+            const int dir=parent.get();
+            struct stat entry{};
+            const bool moved=::fstatat(dir,staged.c_str(),&entry,AT_SYMLINK_NOFOLLOW)==0;
+            if(!moved&&errno!=ENOENT)continue;
+            const auto& source=moved?staged:name;
+            const auto matches=[&]{
+                return ::fstatat(dir,source.c_str(),&entry,AT_SYMLINK_NOFOLLOW)==0&&
+                    S_ISREG(entry.st_mode)&&entry.st_nlink==1&&file_identity(entry)==args.at("file_id").get<std::string>();
+            };
+            if(!matches())continue;
+            FileHandle file(::openat(dir,source.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK));
+            if(::flock(file.get(),LOCK_EX|LOCK_NB)!=0||file_identity(attributes(file))!=args.at("file_id").get<std::string>()||
+               read_text(file,file_limit,{})!=bytes||
+               file_identity(attributes(impl_->open(folder,O_DIRECTORY|O_RDONLY)))!=args.at("parent_id").get<std::string>()||
+               !matches())continue;
+            if(moved&&!move_exclusive(dir,staged,name))continue;
+            if(impl_->snapshot(path,file,{}).content!=bytes)continue;
+        }catch(const Json::exception&){continue;}
+         catch(const std::runtime_error&){continue;} // Leave ambiguous effects quarantined.
+        store.record_removal_rollback(id,identity()).get();
+    }
+}
+
 void PosixWorkspaceFiles::execute_removal(PersistenceService& store,const std::string& patch,
     const std::string& run,const WorkspaceRemovalPlan& plan,std::int64_t expiry,
     std::stop_token cancel,InstructionPrecondition guidance) const {
@@ -565,7 +615,7 @@ void PosixWorkspaceFiles::execute_removal(PersistenceService& store,const std::s
             throw ToolContentConflict("Created file or parent changed");
     };
     verify();
-    Json args={{"patch_id",patch},{"patch_index",0},{"patch_file_count",1},{"action","delete"},
+    Json args={{"patch_id",patch},{"patch_index",0},{"patch_file_count",1},{"action","delete"},{"posix_removal_version",1},
         {"workspace_id",identity()},{"target_workspace_id",identity()},{"folder_id",identity()},{"workspace_revision",1},
         {"path",before.path},{"parent_id",plan.parent_id},{"file_id",before.file_id},{"before_exists",true},
         {"after_exists",false},{"before_content",before.content},{"before_sha256",before.content_sha256},{"after_content",""}};
@@ -590,8 +640,14 @@ void PosixWorkspaceFiles::execute_removal(PersistenceService& store,const std::s
         check_cancel(cancel);
         // Never unlink the public name. Claim its entry without overwriting
         // a sibling, then verify what actually moved before removing it.
+#ifdef XMIND_REMOVAL_CRASH_CONTRACT
+        if(patch.starts_with("deadcafe"))::_exit(86);
+#endif
         if(!move_exclusive(dir,name,staged))throw ToolContentConflict("Cannot isolate removal target");
         moved=true;
+#ifdef XMIND_REMOVAL_CRASH_CONTRACT
+        if(patch.starts_with("deadbeef"))::_exit(86);
+#endif
         struct stat entry{};
         if(file_identity(attributes(impl_->open(folder,O_DIRECTORY|O_RDONLY)))!=plan.parent_id||
            read_text(file,file_limit,cancel)!=before.content||
@@ -600,6 +656,9 @@ void PosixWorkspaceFiles::execute_removal(PersistenceService& store,const std::s
             throw ToolContentConflict("Removal target changed");
         check_cancel(cancel);
         if(::unlinkat(dir,staged.c_str(),0)!=0)throw ToolFileError("Cannot remove verified file");
+#ifdef XMIND_REMOVAL_CRASH_CONTRACT
+        if(patch.starts_with("deadfade"))::_exit(86);
+#endif
     }catch(...){
         if(moved&&!move_exclusive(dir,staged,name)){
             finish(OperationState::uncertain,R"({"reason":"file_effect_uncertain"})");
