@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Edit verification on Apple Silicon — 2026-12-15
+
+[The follow-up in Edge](evidence/20261215-edit-readback.md) completed with one new test, one make invocation, a matching readback and a correct final report. All eight native contracts and 980 UI checks passed. The POSIX runtime now checks for identical proposals against the last saved file before requesting approval. The live model did not repeat the proposal. The trial took 7m 2.2s and leaves cross-platform coverage open.
+
 ## Edge follow-up after Stop on Apple Silicon — 2026-12-15
 
 [The interval test](evidence/20261215-interval-recovery.md) continued a queued prompt after Stop and reload. Two rejected proposals left the files unchanged. After feedback, xMind added the reviewed test and ran make. Independent checks passed for 1,006 interval cases and 28 input cases. The model then proposed duplicating the test. Denial cancelled the turn, leaving autonomous completion open. The shared clock now distinguishes network idle limits from time since the last visible update.

@@ -16,6 +16,9 @@
 #include <utility>
 
 namespace agentflow {
+std::string PosixEditVersions::edit_digest(std::string_view old_text,std::string_view new_text) {
+    return context_digest(std::to_string(old_text.size())+":"+std::string(old_text)+std::string(new_text));
+}
 namespace {
 constexpr std::size_t file_limit = 1024 * 1024;
 constexpr std::size_t preview_limit = 256 * 1024;

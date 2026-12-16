@@ -700,6 +700,27 @@ int main(int argc,char** argv){
         require(files.plan_replacement(filename,"new","updated",1,{},&versions).after_content=="updated\nuser\n",
                 "successful edit did not advance version");
         if (folded) versions.verify(files.snapshot_file(alias));
+        {
+            const auto insert=files.plan_replacement(filename,"new","new\nextra",1,{},&versions);
+            const auto saved=approve("insert-once",insert,false);
+            versions.edited(saved,"new","new\nextra","insert-once");
+            versions.read(files.snapshot_file(filename));
+            versions.advance();
+            const auto replay=files.plan_replacement(filename,"new","new\nextra",1,{},&versions);
+            require(replay.after_content=="new\nextra\nextra\nuser\n","fixture must allow a second insertion");
+            require(versions.prior_edit(replay.before,"new","new\nextra")=="insert-once","duplicate reached review");
+            require(versions.prior_edit(replay.before,"new","new\nother").empty(),"different replacement suppressed");
+            require(versions.prior_edit(replay.before,"ne","wnew\nextra").empty(),"edit digest lost field boundaries");
+            require(PosixEditVersions{}.prior_edit(replay.before,"new","new\nextra").empty(),"prior turn leaked");
+            auto other=saved;
+            other.file_id+="x";
+            require(versions.prior_edit(other,"new","new\nextra").empty(),"replacement file suppressed");
+            write("new\nother\nuser\n");
+            versions.read(files.snapshot_file(filename));
+            versions.advance();
+            const auto changed=files.plan_replacement(filename,"new","new\nextra",1,{},&versions);
+            require(versions.prior_edit(changed.before,"new","new\nextra").empty(),"fresh user content suppressed");
+        }
         const auto hit=watch_protocol::project("model.usage",Json{{"prompt_cache_hit_tokens",7},{"private",42}},true);
         require(hit.at("payload")==Json{{"cached_tokens",7}},"cache projection lost or leaked metadata");
         const auto reason=watch_protocol::project("run.failed",Json{{"reason","file_version_conflict"},{"private","text"}},true);

@@ -469,6 +469,32 @@ int main() {
                 wire.messages.back().content.find("RUN [")!=std::string::npos;
         };
         assert(focused());
+        if(std::string_view(name)=="edit_file"){
+            auto check=verified;
+            check.messages[check.messages.size()-4].tool_calls[0].arguments_json=
+                R"({"path":"app.cpp","old_text":"start","new_text":"start\nextra"})";
+            check.messages.push_back({MessageRole::assistant,"",{{"read","read_file",R"({"path":"app.cpp"})"}}});
+            check.messages.push_back({MessageRole::tool,R"({"path":"app.cpp","content":"start\nextra\n"})",{},"read"});
+            auto readback=[&](bool retry=false){
+                return cantorserve::text_actions(check,false,retry).messages.back().content;
+            };
+            const auto present="The saved replacement is visible";
+            for(bool retry:{false,true}){
+                assert(readback(retry).find(present)!=std::string::npos);
+                assert(readback(retry).find("EDIT example.js")==std::string::npos);
+                assert(readback(retry).find("start\nextra\n")!=std::string::npos);
+            }
+            auto& exit=check.messages[check.messages.size()-3];
+            exit.tool_call_id="other";
+            assert(readback().find(present)==std::string::npos);
+            exit.tool_call_id="cmd";
+            exit.content=R"({"termination":"exited","exit_code":1})";
+            assert(readback().find(present)==std::string::npos);
+            exit.content=R"({"termination":"exited","exit_code":0})";
+            check.messages.back().content=R"({"path":"app.cpp","content":"start\n"})";
+            assert(readback().find(present)==std::string::npos);
+            assert(readback().find("EDIT example.js")!=std::string::npos);
+        }
         auto& saved=verified.messages[verified.messages.size()-3];
         saved.tool_call_id="other";
         assert(!focused());

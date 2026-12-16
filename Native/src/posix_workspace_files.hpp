@@ -14,6 +14,12 @@ class PersistenceService;
 class PosixEditVersions {
     using Versions = std::map<std::filesystem::path, WorkspaceFingerprint>;
     Versions known_, pending_;
+    struct SavedEdit {
+        WorkspaceFingerprint file;
+        std::string digest, operation;
+    };
+    std::map<std::string,SavedEdit> saved_edits_;
+    static std::string edit_digest(std::string_view old_text,std::string_view new_text);
     static WorkspaceFingerprint stamp(const WorkspaceSnapshot& s) {
         return {s.path,s.workspace_id,s.file_id,s.content_sha256,s.content.size()};
     }
@@ -38,6 +44,25 @@ public:
             return item.first == s.path || same_file(item.second, value);
         });
         remember(known_, value);
+    }
+    // Record only committed writes. A fresh plan must still pass verify()
+    // before a replay can be suppressed, including after an intervening read.
+    void edited(const WorkspaceSnapshot& saved,std::string_view old_text,std::string_view new_text,
+                const std::string& operation) {
+        written(saved);
+        saved_edits_.insert_or_assign(saved.file_id,SavedEdit{
+            stamp(saved),edit_digest(old_text,new_text),operation});
+    }
+    std::string prior_edit(const WorkspaceSnapshot& current,std::string_view old_text,
+                           std::string_view new_text) const {
+        const auto it=saved_edits_.find(current.file_id);
+        if(it==saved_edits_.end())return {};
+        const auto& saved=it->second;
+        if(current.workspace_id!=saved.file.workspace_id ||
+           current.content_sha256!=saved.file.content_sha256 ||
+           current.content.size()!=saved.file.size ||
+           edit_digest(old_text,new_text)!=saved.digest)return {};
+        return saved.operation;
     }
     void advance() {
         for (const auto& [path, value] : pending_) remember(known_, value);

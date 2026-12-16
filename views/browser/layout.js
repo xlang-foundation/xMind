@@ -360,7 +360,7 @@
       row.evidence.state=outcome;
     }
     const verbs={run_command:['Running','Ran'],run_validation:['Testing','Tested'],dev_server:['Checking','Checked'],browser_use:['Browsing','Browsed'],browser_check:['Checking','Checked'],download:['Downloading','Downloaded'],read_file:['Reading','Read'],list_files:['Listing','Listed'],search_files:['Searching','Searched'],create_file:['Creating','Created'],replace_file:['Updating','Updated'],patch_file:['Editing','Edited'],edit_file:['Editing','Edited'],run_process:['Running','Ran'],delete_file:['Deleting','Deleted']};
-    const verb=(row.isMcp?['Calling','Called']:verbs[row.name]||[row.label,row.label])[row.state==='running'?0:1];row.stateLabel.textContent=phase==='cancelled'?'Cancelled':phase==='waiting'?'Review':phase==='input'?'Input':phase==='paused'?'Paused':row.state==='failed'?'Failed':row.state==='interrupted'?'Interrupted':verb;
+    const verb=(row.isMcp?['Calling','Called']:verbs[row.name]||[row.label,row.label])[row.state==='running'?0:1];row.stateLabel.textContent=phase==='cancelled'?'Cancelled':phase==='waiting'?'Review':phase==='input'?'Input':phase==='paused'?'Paused':row.state==='failed'?'Failed':row.state==='interrupted'?'Interrupted':row.state==='skipped'?'Skipped':verb;
     if(row.state==='running'&&phase==='working'&&row.boundId){
       if(row.kind==='write')row.stateLabel.textContent=operation==='executing'?'Writing':'Preparing';
       if(row.kind==='command')row.stateLabel.textContent=operation==='executing'?'Running':'Preparing';
@@ -466,6 +466,8 @@
     return row;
   }
   const renderActivityRow=(row,state,result)=>{
+    if(state==='completed'&&!row.isMcp&&row.name==='edit_file'&&result?.skipped==='duplicate_edit')
+      state='skipped';
     const prior=row.state;row.state=state;row.card.dataset.state=state;row.stateLabel.textContent=state==='running'?'Running':state==='completed'?'Done':state==='failed'?'Failed':'Interrupted';
     if(state!=='running'&&prior==='running')row.card.open=false;
     if(state==='running')runningList.append(row.card);
@@ -476,6 +478,10 @@
       finishedList.append(row.card);
     }
     const evidence={tool:row.isMcp?'MCP':row.name,target:row.resource,state};
+    if(state==='skipped'){
+      evidence.reason='duplicate_edit';
+      row.duration.before(make('small','Already applied'));
+    }
     if(state==='failed' && !row.isMcp && row.name==='edit_file'){
       const reason=new Map([['invalid_arguments','Invalid edit arguments'],['content_conflict','Text did not match'],
         ['file_version_conflict','File changed'],['workspace_access_denied','Path denied'],

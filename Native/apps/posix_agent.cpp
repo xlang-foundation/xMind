@@ -216,12 +216,19 @@ class PosixAgent final : public RunExecutor {
                 args.at("new_text").get<std::string>(), args.value("expected_occurrences", 1), cancel,&versions);
             if (plan.before.content.size() > edit_file_full_replacement_limit &&
                 args.at("old_text") == plan.before.content) throw std::invalid_argument("Use a focused replacement");
+            const auto& original=args.at("old_text").get_ref<const std::string&>();
+            const auto& replacement=args.at("new_text").get_ref<const std::string&>();
+            if(auto prior=versions.prior_edit(plan.before,original,replacement);!prior.empty()){
+                return {{"skipped","duplicate_edit"},{"executed",false},{"previous_operation_id",prior},
+                    {"message","This exact edit already succeeded in this turn and the file is unchanged since that save. "
+                               "No additional write was made. Report the observed results or continue with a distinct step."}};
+            }
             const auto actual = [&]{
                 try {return files_.execute_edit(store_, operation, run, plan, expiry, cancel,guidance);}
                 catch(const ToolGuidanceChanged&){throw;}
                 catch(const ToolContentConflict&){throw ToolEditObservationStale("Edit target changed or is busy");}
             }();
-            versions.written(actual);
+            versions.edited(actual,original,replacement,operation);
             Json saved{{"operation_id",operation},{"path",actual.path},{"file_id",actual.file_id},
                 {"content_sha256",actual.content_sha256},{"size",actual.content.size()}};
             if(auto warning=repeated_edit_lines(plan.before.content,actual.content))
@@ -295,7 +302,13 @@ class PosixAgent final : public RunExecutor {
         const bool failed = server_failed || result.contains("error") || (command &&
             (result.value("exit_code",-1)!=0 || result.value("termination","")!="exited"));
         Json receipt{{"elapsed_ms",std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count()}};
-        if(call.name=="edit_file")describe_edit_failure(result,receipt);
+        if(call.name=="edit_file"){
+            describe_edit_failure(result,receipt);
+            if(result.value("skipped","")=="duplicate_edit"){
+                receipt["skipped"]="duplicate_edit";
+                receipt["previous_operation_id"]=result.at("previous_operation_id");
+            }
+        }
         if (command && result.contains("exit_code") && result["exit_code"].is_number_integer())
             receipt["exit_code"]=result["exit_code"];
         if (call.name=="search_files" && !failed) {
