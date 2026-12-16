@@ -456,7 +456,7 @@ class PosixAgent final : public RunExecutor {
                 auto& latest=request.messages.back();
                 if(!answer_only && turn==0 && latest.role==MessageRole::user){
                     command_replay.observe_request(latest.content);
-                    const auto named=requested_definition(latest.content);
+                    const auto named=turn_definition(request);
                     auto pages=requested_ranges(latest.content);
                     if(named)pages={{named->path,0,0}};
                     if(pages.empty()){

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Read-only follow-up recovery — 2026-12-16
+
+[Edge follow-up on the same Vue function](evidence/20261216-same-function.md) reached the requested source and correctly explained the plain number case in one request. The first token took 65.2 seconds.
+
 ## Provider traffic during quiet calls — 2026-12-16
 
 [Live Edge clocks and retry](evidence/20261216-provider-activity.md) separated sampled response data from model progress across reload and reset on retry. All 11 selected native and 710 client checks passed. Both attempts returned empty content.

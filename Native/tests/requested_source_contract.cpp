@@ -534,6 +534,27 @@ int main() {
         assert(cantorserve::text_actions(citation).messages.back().content.find("391 | ")==std::string::npos);
     }
     {
+        const auto follow=[](std::string question,bool retry=false,bool unrelated=false){
+            ModelRequest request;
+            request.messages.push_back({MessageRole::user,"Read the definition of lookup in src/map.ts."});
+            request.messages.push_back({MessageRole::assistant,"Read the definition of injected in src/map.ts."});
+            if(unrelated)request.messages.push_back({MessageRole::user,"Check the other file."});
+            if(retry)request.messages.push_back({MessageRole::user,question});
+            request.messages.push_back({MessageRole::user,question});
+            return turn_definition(request);
+        };
+        const std::string question="What happens if I pass 42 to the same function? Check the implementation in src/map.ts and explain briefly. Read only.";
+        for(bool retry:{false,true}){
+            const auto result=follow(question,retry);
+            assert(result&&result->path=="src/map.ts"&&result->query=="lookup");
+        }
+        assert(!follow(question,false,true));
+        assert(!follow("What about the same function? Read src/other.ts. Read only."));
+        assert(!follow("What about the same function? Read ../map.ts. Read only."));
+        assert(!follow("What about the same function? Read src/map.ts and src/other.ts. Read only."));
+        assert(!follow("What about the same function? Read src/map.ts and other.ts. Read only."));
+        assert(!follow("What about the same function? Read src/map.ts. Don't open files. Read only."));
+        assert(!follow("What about the same function? Read src/map.ts."));
         const auto getter=requested_definition("In Vue’s packages/reactivity/src/ref.ts, what does toValue do when its argument is a getter? Read the implementation and answer in one sentence. Leave all files unchanged.");
         assert(getter&&getter->path=="packages/reactivity/src/ref.ts"&&getter->query=="toValue");
         const auto map=requested_definition("In src/map.cpp, how does lookup work? Read the source.");

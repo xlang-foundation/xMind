@@ -574,6 +574,54 @@ inline std::optional<RequestedSearch> requested_definition(std::string_view prom
     return RequestedSearch{*path,std::string(symbol)};
 }
 
+// A read-only follow-up may reuse a declaration name from the immediately
+// preceding user question. The current instruction must supply the full path.
+inline std::optional<RequestedSearch> turn_definition(const ModelRequest& request){
+    const auto& messages=request.messages;
+    if(messages.empty()||messages.back().role!=MessageRole::user)return {};
+    const auto& prompt=messages.back().content;
+    if(auto direct=requested_definition(prompt))return direct;
+    if(prompt.size()>8192||!source_inspection_only(prompt))return {};
+    std::string lower(prompt);
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+    if(source_read_vetoed(lower))return {};
+    const auto split=lower.find("? ");
+    if(split==lower.npos||split>512)return {};
+    const auto question=std::string_view(lower).substr(0,split);
+    if(!question.ends_with(" same function")||
+       question.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789 ,_-")!=question.npos||
+       question.find(" function")!=question.size()-9)return {};
+    auto directive=std::string_view(lower).substr(split+2);
+    if(directive.starts_with("please "))directive.remove_prefix(7);
+    for(std::string_view verb:{"check ","inspect ","read "}){
+        if(!directive.starts_with(verb))continue;
+        directive.remove_prefix(verb.size());
+        for(std::string_view prefix:{"the implementation in ","the code in ","the source in "})
+            if(directive.starts_with(prefix)){directive.remove_prefix(prefix.size());break;}
+        const auto rest=std::string_view(prompt).substr(prompt.size()-directive.size());
+        const auto path=requested_source("Read "+std::string(rest));
+        if(!path||!rest.starts_with(*path)||path->find(' ')!=path->npos)return {};
+        const auto tail=directive.substr(path->size());
+        if((!tail.starts_with(". ")&&!tail.starts_with(" and "))||
+           tail.find_first_not_of("abcdefghijklmnopqrstuvwxyz .!-")!=tail.npos||
+           tail.find(" in ")!=tail.npos)return {};
+        for(auto i=tail.find('.');i!=tail.npos;i=tail.find('.',i+1))
+            if(i+1<tail.size()&&tail[i+1]!=' ')return {};
+        // An exact resubmission of unanswered input can leave adjacent user
+        // messages. Never jump past a different user request or completed retry.
+        auto it=messages.rbegin()+1;
+        while(it!=messages.rend()&&it->role==MessageRole::user&&it->content==prompt)++it;
+        for(;it!=messages.rend();++it){
+            if(it->role!=MessageRole::user)continue;
+            const auto prior=requested_definition(it->content);
+            if(!prior||prior->path!=*path)return {};
+            return RequestedSearch{*path,prior->query};
+        }
+        break;
+    }
+    return {};
+}
+
 // This is a lexical hint, not a language server. Ambiguous overloads and
 // unsupported declarations require a literal search or explicit line offset.
 inline std::optional<int> declaration_line(std::string_view source,std::string_view symbol){
