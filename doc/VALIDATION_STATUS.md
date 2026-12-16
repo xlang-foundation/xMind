@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Live restart and chat progress — 2026-12-16
+
+[Edge and parent recovery](evidence/20261216-live-restart-chat.md) recovered eleven fragments across a ten-fragment checkpoint. Two subsequent Edge turns completed. The first omitted an explanation that the second provided. Chat now shows the age of provider data separately during a quiet reply. The selected 710 interface tests passed.
+
 ## Unfinished replies across clients — 2026-12-16
 
 [Mac recovery replay](evidence/20261216-application-unfinished-reply.md) matched ten interrupted text fragments in the offline parent, terminal and Edge. The human CLI suppressed pending text and distinguished five recorded failures. The selected 11 native tests passed.

@@ -88,8 +88,12 @@ function tickTurn(){
   const now=Date.now(),seconds=stamp=>Math.max(0,Math.floor((now-stamp)/1000))+'s';
   tickCallClock(now);
   const quiet=now-turnUpdate;
+  const traffic=currentCall?.trafficAt;
+  const waiting=traffic>turnUpdate
+    ?'No reply update for '+seconds(turnUpdate)+' · Provider data received '+seconds(traffic)+' ago'
+    :'No update for '+seconds(turnUpdate);
   turnClock.textContent=(hasStart?'Elapsed ':'Observed ')+seconds(turnStart)+' · '+(turnRequests>1?'Request '+turnRequests+' · ':'')+
-    (quiet>=15000&&!operationProgress&&!cancellingRun?'No update for '+seconds(turnUpdate):'Last update '+seconds(turnUpdate)+' ago');
+    (quiet>=15000&&!operationProgress&&!cancellingRun?waiting:'Last update '+seconds(turnUpdate)+' ago');
 }
 function resetTurn(){
   nextDocument=documentCall=false;
@@ -142,7 +146,7 @@ function observeTurn(event,lastObservedMs){
        Number.isSafeInteger(data.at_ms)&&data.at_ms>=currentCall.start&&data.at_ms<=now&&
        data.at_ms>(currentCall.trafficAt||0)){
       currentCall.trafficAt=data.at_ms;
-      tickCallClock(now);
+      tickTurn();
     }
     return;
   }
