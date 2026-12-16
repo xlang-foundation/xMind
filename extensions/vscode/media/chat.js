@@ -687,7 +687,8 @@ function usageTotals(requests){
 function normalizeTurns(records){
   if(!Array.isArray(records))return [];
   return records.filter(t=>t&&validCount(t.first)&&validCount(t.last)&&Array.isArray(t.requests)).map((t,i)=>{
-    const requests=t.requests.filter(r=>r&&typeof r==='object').map(r=>({
+    // A malformed entry is an unknown request, never proof of a local turn.
+    const requests=t.requests.map(r=>r&&typeof r==='object'&&!Array.isArray(r)?r:{}).map(r=>({
       ...r,cache:validCount(r.cache)&&(!validCount(r.input)||r.cache<=r.input)?r.cache:null,
       total:validCount(r.total)?r.total:validCount(r.input)&&validCount(r.output)?r.input+r.output:null,
       total_partial:!validCount(r.total)&&r.input_partial===true
@@ -775,7 +776,16 @@ function requestBreakdown(turn,sidebar=false){
     });
   });
   const outcome=turn.state==='cancelled'?'Cancelled · ':turn.state==='failed'?'Failed · ':'';
-  summary.append(node('span',(sidebar?'Turn '+turn.number+' · ':'')+outcome+n,'usage-toggle'));
+  const prefix=(sidebar?'Turn '+turn.number+' · ':'')+outcome;
+  if(!requests.length&&['completed','failed','cancelled'].includes(turn.state)){
+    const label=turn.state==='completed'?'0 model requests':n;
+    summary.append(node('span',prefix+label,'usage-toggle'),node('span','Time '+duration(turn.elapsed_ms),'usage-number'));
+    const body=node('div',undefined,'usage-body');
+    body.append(node('div','No model request was recorded for this turn. Time includes tool execution and approval waits.','usage-caption'));
+    details.append(summary,body);
+    return details;
+  }
+  summary.append(node('span',prefix+n,'usage-toggle'));
   if(sidebar)summary.append(node('span',measuredText(totals.total)+' tok','usage-number'));
   else {
     const stats=node('span',undefined,'turn-counts');
@@ -855,7 +865,12 @@ function renderTranscript(history,records){
   const opened=new Set([...byId('history').querySelectorAll('.turn-usage[open]')].map(d=>d.dataset.turn));
   const appendTotals=(item,card)=>{
     const turn=byLast.get(item.seq);
-    if(!turn||(!turn.requests.length&&turn.state!=='cancelled'&&turn.state!=='failed'))return;
+    if(!turn)return;
+    if(!turn.requests.length&&turn.state!=='cancelled'&&turn.state!=='failed'){
+      // Preserve provider metadata on legacy messages with no request ledger.
+      if(turn.state!=='completed'||!card||item.data.usage||item.data.model||item.data.provider_context||
+         item.data.source==='graph_join'||ambiguous.has('last:'+turn.last))return;
+    }
     const detail=requestBreakdown(turn);detail.open=opened.has(detail.dataset.turn);
     if(card?.classList.contains('assistant')){
       const footer=card.querySelector('.message-footer'),info=footer?.querySelector('.response-metrics');
@@ -863,6 +878,7 @@ function renderTranscript(history,records){
         for(const el of info.querySelectorAll('[data-metric]'))if(el.dataset.metric!=='model')el.remove();
         info.title=[...info.children].map(el=>el.textContent).join(' · ');
         footer.before(detail);
+        if(!info.children.length)info.remove();
       }else card.append(detail);
     }else container.append(detail);
   };

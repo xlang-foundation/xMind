@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Turn metrics without model requests — 2026-12-16
+
+[Edge and renderer checks](evidence/20261216-local-turn-usage.md) verified elapsed time for a local desktop check and per-request usage on its CantorServe follow-up. All 999 browser and extension tests passed.
+
 ## Desktop status without shell access — 2026-12-16
 
 [Edge and CLI evidence](evidence/20261216-desktop-status.md) covers denial, fresh approval, one local read-only check and a CantorServe follow-up with tools disabled. Both replies survived reload. The three failed attempts remain recorded.

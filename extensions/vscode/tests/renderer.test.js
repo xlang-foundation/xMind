@@ -2574,6 +2574,35 @@ test('interrupted model requests keep missing usage unknown in the transcript an
  }finally{r.dom.window.close();}
 });
 
+test('completed turns without model requests show elapsed time without fake token counts',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const history=[{seq:1,role:'user',data:{content:'Check desktop status'}},
+   {seq:2,role:'assistant',id:'msg_2',data:{content:'Typing is disabled.'}}];
+  const local={first:1,last:2,state:'completed',elapsed_ms:4235,requests:[]};
+  const show=turn=>r.send({type:'history',history,turnMetrics:[turn]});
+  show(local);
+  const card=doc.querySelector('#history .assistant');
+  assert.ok(card.querySelector('.message-fork'));
+  assert.equal(card.querySelector('.response-metrics'),null);
+  for(const root of [card,doc.getElementById('inspector-metrics')]){
+   const detail=root.querySelector('details[data-turn="1"]');
+   assert.match(detail.querySelector('summary').textContent,/0 model requests.*4.24s/);
+   assert.match(detail.textContent,/No model request was recorded/);
+   assert.doesNotMatch(detail.textContent,/Cache hit rate|In —|— tok|Model —/);
+  }
+  // Legacy history can contain provider counts without a request ledger.
+  history[1].data.usage={prompt_tokens:113,completion_tokens:17,total_tokens:130};
+  show(local);
+  assert.match(doc.querySelector('#history .response-metrics').textContent,/113.*17.*130/);
+  delete history[1].data.usage;
+  show({...local,requests:[null]});
+  assert.doesNotMatch(doc.getElementById('history').textContent,/0 model requests/);
+  show({...local,requests:[{kind:'attempt',status:'unconfirmed'}]});
+  assert.match(doc.getElementById('history').textContent,/1 request.*In —/);
+ }finally{r.dom.window.close();}
+});
+
 test('cancelled turns show local outcomes separately from provider receipts even without a request',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
