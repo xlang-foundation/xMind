@@ -1749,7 +1749,7 @@ bool add_native_process_failure_feedback(ModelRequest& request,const std::vector
         if(!matches_native_foreground_process(arguments,result)||result.contains("native_process_feedback")||result["exit_code"]==0)
             return false;
 
-        std::string guidance="The command exited with a nonzero status. Treat the check as failed. Inspect stderr and stdout, then correct the reported problem or choose a runner available in the project. Run the focused check and report its actual result.";
+        std::string guidance="The command exited with a nonzero status. Compare the exit code, stderr and stdout with the expected behavior. A negative test can require a nonzero exit. If the result matches, report it without changing the program. Otherwise diagnose the problem, correct it or choose an available runner, then verify and report the actual result.";
         if(result["profile_id"]=="xlang3")
             guidance+=" The xlang3 profile already runs the Python-compatible interpreter. For a standard-library unittest suite, pass ['-m','unittest','discover','-s','<test-directory>','-p','<test-file-pattern>']. Use a directory with -s and the file pattern with -p. Use pytest only when it is available in the project.";
         result["native_process_feedback"]={{"status","command_failed"},{"exit_code",result["exit_code"]},{"guidance",std::move(guidance)}};

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Live JSON recovery and expected error exits — 2026-12-15
+
+[ROT13 argument validation](evidence/20261215-rot13-arguments.md). An assisted follow-up verified three commands and the transition from streaming to JSON and back in Edge. The earlier edit and rebuild succeeded but that turn failed before verification.
+
 ## C++ project generation and recovery in Edge — 2026-12-15
 
 [ROT13 on Apple Silicon](evidence/20261215-rot13.md). xMind created, built and tested the CLI over five turns. Both builds passed 107 independent cases. Four failed turns and follow-up prompts prevent a one-request pass.

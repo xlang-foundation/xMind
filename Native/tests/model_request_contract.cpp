@@ -1,4 +1,5 @@
 #include "agentflow/model_provider.hpp"
+#include "agentflow/agent_model_values.hpp"
 #include "agentflow/provider_model_policy.hpp"
 #include "nlohmann/json.hpp"
 #include <iostream>
@@ -15,6 +16,22 @@ template<class Function> void rejects(Function action) {
 }
 int main() {
     try {
+        {
+            ModelRequest check;
+            const Json receipt={{"operation_id","arity"},{"job_id","arity"},{"profile_id","cli"},
+                {"output_artifact",{{"operation_id","arity"}}},{"process_tree_retired",true},
+                {"termination","exited"},{"exit_code",2},{"stdout",Json::object()},{"stderr",{{"data","Usage"}}}};
+            check.messages={{MessageRole::user,"Verify missing arguments exit 2 and print usage."},
+                {MessageRole::assistant,"",{{"probe","run_process",R"({"profile":"cli","arguments":[]})"}}},
+                {MessageRole::tool,receipt.dump(),{},"probe"}};
+            require(add_native_process_failure_feedback(check),"Missing nonzero exit observation");
+            auto annotated=Json::parse(check.messages.back().content);
+            const auto guidance=annotated.at("native_process_feedback").at("guidance").get<std::string>();
+            require(guidance.find("expected")!=std::string::npos &&
+                guidance.find("Treat the check as failed")==std::string::npos,"Negative test misclassified");
+            annotated.erase("native_process_feedback");
+            require(annotated==receipt,"Feedback must preserve the observed exit and channels");
+        }
         const auto mistral_policy=documented_mistral_model_policy();validate_provider_model_policy(mistral_policy);
         require(mistral_policy.models.size()==13&&mistral_policy.models.contains("devstral-latest"),"Mistral policy must declare the documented function-capable models only");
         ChatProviderConfig mistral;mistral.endpoint="https://api.mistral.ai/v1/chat/completions";mistral.wire=ProviderWire::chat_completions;mistral.chat_dialect=ChatDialect::mistral;

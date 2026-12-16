@@ -494,6 +494,8 @@ int main() {
         assert(next.find("Current user task: Build and test app.cpp.")!=std::string::npos);
         assert(next.find("one complete ACTION")!=std::string::npos && next.find("RUN [")==std::string::npos);
         assert(next.find(status==0?"Do not repeat":"nonzero")!=std::string::npos);
+        assert(next.find("expected")!=std::string::npos);
+        assert(next.find("nonzero exit means the command failed")==std::string::npos);
         assert(retry.messages.front().content==first.messages.front().content);
         assert(work.messages.back().content==result.dump());
         work.messages.back().tool_call_id="unrelated";

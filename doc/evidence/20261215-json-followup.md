@@ -64,3 +64,5 @@ Both live requests succeeded over streaming. Only the synthetic peer
 exercised the new JSON follow-up. This is a successful test invocation
 against an existing harness, not a new autonomous build or proof of a
 reduction in live timeouts. Linux and Windows qualification remain open.
+
+A later [ROT13 verification run](20261215-rot13-arguments.md) exercised the full recovery sequence with live CantorServe requests.

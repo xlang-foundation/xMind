@@ -185,6 +185,8 @@ void command_replay_contract(){
         result["exit_code"]=2;
         call=failed;
         require(invoke(false)==result,"initial batch failure missing");
+        require(guard.guidance().find("expected behavior")!=std::string::npos,
+                "A negative test may require the observed exit code");
         for(const auto* name:{"read_command_output","read_file","list_files","search_files"}){
             call.name=name;
             invoke();

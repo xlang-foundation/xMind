@@ -188,6 +188,7 @@ private:
         return " Current turn only: " + std::to_string(finished_) +
             " command or validation exits recorded, " + std::to_string(skipped_) +
             " duplicate proposals skipped. Never infer an attempt or skip from earlier turns. "
+            "Compare each nonzero exit and both output channels with the expected behavior. Invalid input may require a nonzero exit. "
             "If the user explicitly requested a retry, propose that tool call and wait for its receipt before reporting it.";
     }
 public:
@@ -223,7 +224,7 @@ public:
                     {"previous_operation_id",skip->operation},{"previous_exit_code",exit_},
                     {"message",exit_==0 ?
                         "The identical command already succeeded. Use its previous output. Report the result or continue with a different step." :
-                        "The identical command failed. Inspect its earlier output and fix the cause before retrying, or report the failure."}};
+                        "The identical command returned a nonzero exit. Compare the earlier result with the expected behavior. Diagnose a mismatch or report the observed result."}};
         }
 
         success_.reset();

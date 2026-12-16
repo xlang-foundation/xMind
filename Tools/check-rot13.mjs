@@ -38,7 +38,7 @@ if(mode){
     const {status,stdout,stderr}=run(args);
     assert.equal(status,2);
     assert.equal(stdout,'');
-    assert.ok(stderr.trim());
+    assert.match(stderr,/\busage\b/i);
   }
 }
 console.log({cases:cases.length,invocations:count,arity:!!mode});
