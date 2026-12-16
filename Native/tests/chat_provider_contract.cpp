@@ -221,6 +221,40 @@ int main(int argc,char** argv) {
                     require(!focused(prompt),"Ambiguous or restricted output received creation guidance");
             }
             auto writer=original;writer.tools={{"create_file","write","{}"}};
+            {
+                using J=nlohmann::json;
+                const TransportTimeout deadline("deadline",{TransportTimeoutSource::deadline,TransportTimeoutPhase::response_body});
+                const TransportTimeout idle("idle",{TransportTimeoutSource::native_operation,TransportTimeoutPhase::response_body});
+                const auto recover=[&](std::string text,const ModelRequest& request,const TransportTimeout& error,
+                                       std::stop_token cancel={},bool finished=false){
+                    ChatCompletionStream s([](const auto&){});
+                    J choice={{"index",0},{"delta",{{"content",text}}}};
+                    if(finished)choice["finish_reason"]="stop";
+                    s.feed("data: "+J{{"choices",J::array({choice})}}.dump()+"\n\n");
+                    try{cantorserve::check_interrupted_create(error,request,s,cancel);}
+                    catch(const cantorserve::DraftTimeout& interrupted){
+                        require(std::string(interrupted.what())=="deadline","Draft leaked through timeout message");
+                        return interrupted.prefix;
+                    }
+                    return std::string{};
+                };
+                const std::string raw="CREATE test.js\nconst x=1;\nconso";
+                auto resumed=writer;
+                resumed.unfinished_file=recover(raw,writer,deadline);
+                require(resumed.unfinished_file=="CREATE test.js\nconst x=1;\n","Retained partial line");
+                std::stop_source stopped;stopped.request_stop();
+                require(recover(raw,writer,idle).empty()&&recover(raw,writer,deadline,stopped.get_token()).empty()&&
+                        recover(raw,writer,deadline,{},true).empty()&&recover(raw,resumed,deadline).empty()&&
+                        recover(raw,ModelRequest{},deadline).empty(),"Unexpected draft recovery");
+                for(auto bad:{"CREATE ../test.js\nx\n","CREATE test.js\nincomplete","CREATE test.js\nx\nEND_CREATE",
+                              "EDIT test.js\nOLD\nx\n","RUN ls\nx\n","ACTION {}\nx\n","ordinary prose\nx\n"})
+                    require(recover(bad,writer,deadline).empty(),"Recovered an ineligible stream");
+                ModelCompletion tail{"console.log(x);\nEND_CREATE","","stop"};
+                cantorserve::decode_action(tail,resumed,"c");
+                require(tail.tool_calls.size()==1&&tail.tool_calls.front().name=="create_file"&&
+                        J::parse(tail.tool_calls.front().arguments_json).at("content")=="const x=1;\nconsole.log(x);\n",
+                        "Resumed stream did not require a complete file");
+            }
             ModelCompletion cut{"CREATE test.js\nconst x=1;\nconso","","length"};
             try{cantorserve::decode_action(cut,writer,"c");}
             catch(const cantorserve::FileDraft& part){writer.unfinished_file=part.prefix;}

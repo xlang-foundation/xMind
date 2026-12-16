@@ -344,7 +344,7 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   emit(3,'agent.incomplete_action_retry');emit(4,'budget.model_call.started');
   assert.equal(note.hidden,false);assert.match(note.textContent,/Incomplete reply skipped/);
   emit(5,'agent.provider_context_retry');assert.match(note.textContent,/less context/);
-  emit(6,'agent.file_continuation');assert.match(note.textContent,/rest of the file/);
+  emit(6,'agent.file_continuation');assert.match(note.textContent,/output limit.*rest of the file/);
   emit(7,'agent.browser_evidence_required');assert.match(note.textContent,/browser check/);
   emit(8,'agent.command_repeat_skipped');assert.match(note.textContent,/Skipped a duplicate command/);
   assert.doesNotMatch(note.textContent,/success/);
@@ -371,7 +371,15 @@ test('recovery notice explains a skipped action and stays scoped to the selected
     data:{action_error:'invalid_action',text:'PRIVATE'}}});
   assert.match(note.textContent,/invalid action format.*did not run/i);
   assert.doesNotMatch(note.textContent,/PRIVATE/);
+  send({type:'event',event:{seq:18,run_id:'app_one',kind:'agent.file_continuation',data:{timeout_kind:'deadline',text:'PRIVATE'}}});
+  assert.match(note.textContent,/timed out.*not been written/);assert.doesNotMatch(note.textContent,/PRIVATE/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
+  send({type:'runs',selected:'app_two',runs:[{id:'app_two',state:'failed'}]});
+  send({type:'event',event:{seq:19,run_id:'app_two',kind:'agent.file_continuation',data:{timeout_kind:'deadline'}}});
+  assert.equal(note.hidden,false);assert.match(note.textContent,/timed out/);
+  emit(20,'run.failed','app_two');
+  emit(21,'agent.provider_context_retry','app_two');
+  assert.match(note.textContent,/timed out/);
  }finally{win.close();}
 });
 

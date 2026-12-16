@@ -428,7 +428,7 @@
     activityPhase=phase;
     if(!activePhase())activityStage='';
     // Polling may observe settlement before the event stream catches up.
-    // Keep accepting historical tool starts until the terminal event arrives.
+    // Replay tool starts and recovery notices until the terminal event arrives.
     if(activityRun&&terminalPhase(phase)&&!settledRuns.has(activityRun)){
       terminalSnapshot=activityRun;
       settleActivity(activityRun,phase);
@@ -585,7 +585,7 @@
     const replay=late&&scope===terminalSnapshot;
     if(replay&&kind.startsWith('run.')&&terminalPhase(kind.slice(4)))terminalSnapshot=undefined;
     if(late&&!kind.startsWith('operation.')&&kind!=='tool.completed'&&kind!=='tool.failed'&&
-       !(replay&&kind==='tool.started'))return;
+       !(replay&&(kind==='tool.started'||(!child&&recoveryReasons.has(kind)))))return;
     const received=Date.now();
     if(!late)lastUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=received?lastObservedMs:received;
     if(!child&&kind==='run.running'&&!backendStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=received)
@@ -627,6 +627,8 @@
       const code=data?.previous_exit_code;
       recoveryNote.textContent=kind==='agent.command_repeat_skipped'&&Number.isInteger(code)&&code>=0&&code<=255
         ?'Skipped a duplicate command. Previous exit code '+code+'.' :
+        kind==='agent.file_continuation'&&data.timeout_kind==='deadline'
+        ?'The model timed out while drafting a file. xMind requested the rest of the file. The draft has not been written.':
         kind==='agent.incomplete_action_retry'&&data.action_error==='empty'&&data.retry_format==='json'
         ?'The provider returned no usable reply text. It can report output tokens even when the reply is empty. xMind skipped that attempt and requested a complete reply.':
         kind==='agent.incomplete_action_retry'&&data.action_error==='invalid_action'

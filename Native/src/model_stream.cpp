@@ -391,6 +391,12 @@ void ChatCompletionStream::feed(std::string_view bytes) {
     catch(const Json::exception&) {impl_->failed=true;throw ModelProtocolError("Invalid provider JSON event");}
     catch(...) {impl_->failed=true;throw;}
 }
+std::string_view ChatCompletionStream::unfinished_text() const {
+    const auto& s=*impl_;
+    if(s.failed || s.finished || s.done || !s.calls.empty() || !s.completion.refusal.empty() ||
+       s.dialect!=ChatDialect::openai || s.has_usage) return {};
+    return s.completion.content;
+}
 ModelCompletion ChatCompletionStream::finish() {
     if(impl_->failed || !impl_->done || !impl_->line.empty() || impl_->has_data) throw ModelProtocolError("Incomplete or invalid model stream");
     auto result=impl_->completion;

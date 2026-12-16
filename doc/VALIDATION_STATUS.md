@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Interrupted file recovery — 2026-12-16
+
+[Edge trial 1306](evidence/20261216-file-timeout-recovery.md) verified one bounded continuation and restored timeout history. The follow-up timed out without output. The C++ task remains incomplete.
+
 ## Single-file coding request — 2026-12-16
 
 [Edge trial 1302](evidence/20261216-described-file.md) reached the 480-second stream limit before a complete proposal. Local contract tests passed. R4 remains open.

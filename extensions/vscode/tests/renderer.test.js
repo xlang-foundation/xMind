@@ -2667,7 +2667,10 @@ test('editor explains recovery on the selected CLI turn and ignores stale and fo
   assert.equal(notice.hidden,false);assert.match(notice.textContent,/Incomplete reply skipped/);
   emit('budget.model_call.started',3);select(run,'completed');
   assert.match(notice.textContent,/without executing/);
+  r.send({type:'event',event:{kind:'agent.file_continuation',seq:4,run_id:run,data:{timeout_kind:'deadline',text:'PRIVATE'}}});
+  assert.match(notice.textContent,/timed out.*not been written/);assert.doesNotMatch(notice.textContent,/PRIVATE/);
   emit('agent.file_continuation',6);emit('agent.provider_context_retry',5);
+  assert.match(notice.textContent,/output limit/);
   assert.match(notice.textContent,/rest of the file/);
   emit('agent.provider_context_retry',7);assert.match(notice.textContent,/less context/);
   emit('agent.browser_evidence_required',8);assert.match(notice.textContent,/browser check/);

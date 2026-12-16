@@ -1092,6 +1092,30 @@ inline void decode_single_action(ModelCompletion& result, const ModelRequest& so
     result.finish_reason = "tool_calls";
 }
 
+// A timeout stays a transport error for callers without continuation support.
+// Keep the untrusted draft in memory only, never in the message or journal.
+struct DraftTimeout final : TransportTimeout {
+    std::string prefix;
+    DraftTimeout(const TransportTimeout& error,std::string value)
+        :TransportTimeout(error),prefix(std::move(value)){}
+};
+inline void check_interrupted_create(const TransportTimeout& error,const ModelRequest& source,
+                                     const ChatCompletionStream& stream,std::stop_token cancel){
+    if(cancel.stop_requested() || error.details.phase!=TransportTimeoutPhase::response_body ||
+       error.details.source!=TransportTimeoutSource::deadline || source.recovery_read ||
+       source.answer_only || !source.unfinished_file.empty() ||
+       !std::ranges::any_of(source.tools,[](const auto& t){return t.name=="create_file";}))return;
+    const auto text=stream.unfinished_text();
+    if(!text.starts_with("CREATE ") || text.size()>=60000 ||
+       text.find("\nEND_CREATE")!=text.npos || text.find('\0')!=text.npos)return;
+    const auto header=text.find('\n'),end=text.rfind('\n');
+    if(header==text.npos || end<=header+1)return;
+    const auto path=text.substr(7,header-7);
+    if(path.empty() || path.front()=='/' || path.find("..")!=path.npos ||
+       path.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-")!=path.npos)return;
+    throw DraftTimeout(error,std::string(text.substr(0,end+1)));
+}
+
 inline void decode_action(ModelCompletion& result, const ModelRequest& source, const std::string& id,bool omit_plan_revision=false) {
     if(!source.unfinished_file.empty()){
         if(!source.unfinished_file.starts_with("CREATE ")||!source.unfinished_file.ends_with('\n')||

@@ -475,6 +475,7 @@ class PosixAgent final : public RunExecutor {
             bool correcting_report = false;
             std::string draft;
             int draft_parts=0;
+            bool resumed_timeout=false;
             for (int turn = 0; turn < max_calls; ++turn) {
                 if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
                 const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
@@ -701,6 +702,18 @@ class PosixAgent final : public RunExecutor {
                         {"response_format",repair.use_document()?"json":"stream"}};
                     if(const auto phase=provider_timeout_phase(timeout.details.phase))timeout_details["phase"]=phase;
                     (void)store_.finish_model_call(id,id,attempt).get();
+                    const auto* partial=dynamic_cast<const cantorserve::DraftTimeout*>(&timeout);
+                    if(partial && !resumed_timeout && !cancel.stop_requested() && draft_parts==0 &&
+                       Clock::now()<deadline && !correcting_report){
+                        resumed_timeout=true;
+                        draft=partial->prefix;
+                        repair.continue_file();
+                        timeout_details["part"]=++draft_parts;
+                        timeout_details["attempt_id"]=attempt;
+                        (void)store_.append_event(id,"agent.file_continuation",timeout_details.dump()).get();
+                        timeout_details=Json{};
+                        continue;
+                    }
                     throw;
                 } catch (const cantorserve::FileDraft& partial) {
                     (void)store_.finish_model_call(id,id,attempt).get();

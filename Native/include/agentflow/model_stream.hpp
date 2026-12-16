@@ -31,6 +31,9 @@ public:
     ChatCompletionStream(const ChatCompletionStream&)=delete;
     ChatCompletionStream& operator=(const ChatCompletionStream&)=delete;
     void feed(std::string_view bytes);
+    // Only for draft continuation. Never a completion or executable tool result.
+    // Invalidated by the next feed or destruction of the stream.
+    std::string_view unfinished_text() const;
     ModelCompletion finish(); // Validate EOF; incomplete streams fail explicitly.
 private:
     struct Impl;

@@ -110,6 +110,8 @@ function observeRecovery(event){
   const duplicateEdit=event.kind==='tool.completed'&&event.data?.name==='edit_file'&&
     event.data?.data?.skipped==='duplicate_edit';
   const label=duplicateEdit?'Skipped a duplicate edit. The earlier change was already applied.':
+    event.kind==='agent.file_continuation'&&event.data?.timeout_kind==='deadline'
+      ?'The model timed out while drafting a file. xMind requested the rest of the file. The draft has not been written.':
     event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='invalid_action'
       ?'The model used an invalid action format. xMind did not run that proposal and requested a correction.':
     event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='invalid_edit'

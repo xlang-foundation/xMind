@@ -86,19 +86,24 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         StreamCommentTracker comments;
         auto transport=observed_provider_request({config.endpoint,body,config.deadline,config.idle_timeout},sink);
         transport.first_output_expired=config.first_output_expired;
-        post_event_stream(transport,bearer,
-            [&](std::string_view bytes){
-                if(!bytes.empty()){
-                    if(config.observe_stream_comment&&comments.comments_only(bytes))config.observe_stream_comment();
-                    else if(config.observe_body_activity)config.observe_body_activity();
-                }
-                if(!received_body&&!bytes.empty()){
-                    received_body=true;
-                    // Mark native body delivery before parsing any SSE frame.
-                    sink({"model.http_first_body","{}"});
-                }
-                stream.feed(bytes);
-            },cancel);
+        try {
+            post_event_stream(transport,bearer,
+                [&](std::string_view bytes){
+                    if(!bytes.empty()){
+                        if(config.observe_stream_comment&&comments.comments_only(bytes))config.observe_stream_comment();
+                        else if(config.observe_body_activity)config.observe_body_activity();
+                    }
+                    if(!received_body&&!bytes.empty()){
+                        received_body=true;
+                        // Mark native body delivery before parsing any SSE frame.
+                        sink({"model.http_first_body","{}"});
+                    }
+                    stream.feed(bytes);
+                },cancel);
+        } catch(const TransportTimeout& error) {
+            if(text_mode)cantorserve::check_interrupted_create(error,request,stream,cancel);
+            throw;
+        }
         result=stream.finish();
         if(text_mode)result.usage_json=std::move(usage_json);
         if(!empty_shape.empty())sink({"agent.empty_stream",empty_shape});
