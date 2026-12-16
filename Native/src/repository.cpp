@@ -3109,7 +3109,7 @@ std::vector<Message> Repository::history(const std::string& id) {
 }
 namespace {
 // One user message owns one turn. Read the entire session independently of
-// transcript paging. Project only counters, never prompts or tool arguments.
+// transcript paging. Project identities and metrics, never prompts or tool arguments.
 Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
     const auto rows=db.execute(R"SQL(
         WITH turns AS (
@@ -3134,8 +3134,8 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                CASE WHEN e.kind IN ('run.failed','agent.model_call_limits') THEN e.payload END,
                CASE WHEN e.kind IN ('run.failed','agent.command_evidence_required') THEN
                    (SELECT max(prev.seq) FROM events prev WHERE prev.run_id=e.run_id AND prev.seq<e.seq)
-                   ELSE e.seq END,a.attempt_id
-        FROM turns t JOIN runs r ON r.id=t.run_id
+                   ELSE e.seq END,a.attempt_id,t.run_id
+        FROM turns t JOIN runs r ON r.id=t.run_id AND r.session_id=?
         JOIN run_status_clock c ON c.run_id=t.run_id
         JOIN events e ON e.run_id=t.run_id AND e.kind IN
             ('run.queued','run.running','run.failed','budget.model_call.started','budget.model_call.finished',
@@ -3145,7 +3145,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
              AND a.root_run_id=t.run_id AND a.attempt_id=json_extract(e.payload,'$.attempt_id')
         LEFT JOIN agent_execution_budgets b ON b.root_run_id=a.root_run_id
         ORDER BY t.first_seq,e.seq
-    )SQL",{session_id}).rows;
+    )SQL",{session_id,session_id}).rows;
     Json turns=Json::array();
     std::int64_t first=0,started=0,finished_seq=0;
     std::string direct_attempt,current_attempt;
@@ -3153,7 +3153,8 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
     for(const auto& row:rows){
         if(first!=integer(row[0])){
             first=integer(row[0]); active=false;
-            turns.push_back({{"first",first},{"last",integer(row[1])},{"state",text(row[2])},{"requests",Json::array()}});
+            turns.push_back({{"run_id",text(row[17])},{"session_id",session_id},
+                             {"first",first},{"last",integer(row[1])},{"state",text(row[2])},{"requests",Json::array()}});
         }
         auto& turn=turns.back();
         auto& calls=turn["requests"];

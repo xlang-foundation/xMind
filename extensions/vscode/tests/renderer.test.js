@@ -598,6 +598,38 @@ test('model protocol failure shows only recognized diagnostics and preserves con
   }
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'agent_error',protocol_error_code:'responses_arguments_mismatch'}}});assert.equal(card.querySelector('details'),null);r.send({type:'reset-run'});assert.equal(card.hidden,true);r.dom.window.close();
 });
+for(const order of ['history-first','failure-first'])test('edit a failed prompt without resending or changing another draft '+order,()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
+ const run_id='failure',session_id='original',text='Review 雪\n  keep the indentation';
+ const select=(id=run_id)=>r.send({type:'runs',selected:id,runs:[{id,state:'failed'}]});
+ const session=(id=session_id,workspace_id='root')=>r.send({type:'sessions',selected:id,workspace_id,sessions:[{id,title:id}]});
+ const message={id:'msg_5',seq:5,role:'user',data:{content:text,provider_context:'PRIVATE'}};
+ const turn={run_id,session_id,first:5,last:6,state:'failed',requests:[]};
+ const show=(turnMetrics=[turn],first=message)=>r.send({type:'transcript',turnMetrics,history:[
+   first,{id:'msg_6',seq:6,role:'assistant',data:{content:'Do not copy me'}},
+   {id:'msg_7',seq:7,role:'user',data:{content:'Later question'}}]});
+ const fail=()=>r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'provider_timeout'}}});
+ const edit=()=>doc.getElementById('edit-failed-prompt');
+ try{
+  session();select();
+  if(order==='history-first'){show();fail();}else{fail();show();}
+  const count=r.posted.length;
+  prompt.value='draft';edit().click();assert.equal(prompt.value,'draft');
+  prompt.value='';r.send({type:'prompt-files',files:[{path:'x',folder_id:'root'}]});
+  edit().click();assert.equal(prompt.value,'');
+  r.send({type:'prompt-files',files:[]});edit().click();
+  assert.equal(prompt.value,text);assert.equal(doc.activeElement,prompt);
+  assert.equal(r.posted.length,count);
+  prompt.value='';
+  for(const turns of [[],[turn,turn],[{...turn,state:'completed'}],[{...turn,session_id:'other'}],[{...turn,run_id:'other'}]]){
+   show(turns);assert.equal(edit(),null);
+  }
+  show([turn],{...message,role:'assistant'});assert.equal(edit(),null);
+  show();const stale=edit();select('other');stale.click();assert.equal(prompt.value,'');
+  select();fail();const old=edit();session(session_id,'different');old.click();assert.equal(prompt.value,'');
+  assert.equal(edit(),null);
+ }finally{r.dom.window.close();}
+});
 for(const order of ['failure-first','operations-first'])test('failed run shows only its saved changes and command results '+order,()=>{
  const r=renderer(),doc=r.dom.window.document,run_id='failed-run';
  const select=id=>r.send({type:'runs',selected:id,runs:[{id,state:'failed'}]});

@@ -1,6 +1,6 @@
 // Reviewed against the staged source and generated UI. Keep native HTTP
 // cases in the separate embedded xlang3 job.
-export const expectedTests = {extension: 621, browser: 215};
+export const expectedTests = {extension: 674, browser: 242};
 const inputs = [
   'extensions/vscode/.vscodeignore',
   'extensions/vscode/LICENSE',

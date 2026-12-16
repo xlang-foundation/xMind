@@ -9,9 +9,9 @@ const db=new DatabaseSync(workspaceDb,{readOnly:true});
 const root='http://127.0.0.1:'+port;
 const counts=()=>db.prepare('SELECT (select count(*) from runs) AS runs,(select count(*) from operations) AS actions,(select count(*) from events) AS events').get();
 const before=counts();
-const get=async route=>{
+const get=async (route,expected=200)=>{
  const res=await fetch(root+route,{headers:{Authorization:'Bearer '+process.env.XMIND_AUTH_TOKEN},redirect:'error',signal:AbortSignal.timeout(5000)});
- assert.equal(res.status,200);return res.json();
+ assert.equal(res.status,expected);return res.json();
 };
 const cases=[
  ['64c533d1e5d1cba2411fa5b5589fc0d3',['Edited intervals.hpp']],
@@ -34,6 +34,10 @@ try{
   assert.equal(run.state,'failed');assert.equal(run.id,id);
   const event=db.prepare("select seq,kind,run_id,payload from events where run_id=? and kind='run.failed'").get(id);
   event.data=JSON.parse(event.payload);
+  const session=run.session_id;
+  const deleted=db.prepare('SELECT 1 FROM deleted_sessions WHERE id=?').get(session);
+  if(deleted)await get('/v1/sessions/'+session+'/messages?limit=40',404);
+  send({type:'history',history:[]});
   send({type:'reset-run'});send({type:'runs',selected:id,runs:[run]});
   send({type:'event',event});send({type:'operations',operations});
   const list=d.getElementById('failure-actions');
@@ -43,9 +47,49 @@ try{
    button.click();assert.equal(d.getElementById('inspector-activity').hidden,false);
    assert.equal(d.activeElement.dataset.operationId,operations[i].id);
   }
-  console.log(id.slice(0,12),event.data.reason,expected);
+  assert.equal(d.getElementById('edit-failed-prompt'),null);
+  console.log(id.slice(0,12),event.data.reason,expected,deleted?'deleted session':'history pending');
  }
+ const failed=db.prepare(`SELECT r.id,r.session_id,m.seq,json_extract(m.payload,'$.content') AS content
+   FROM runs r JOIN task_messages t ON t.run_id=r.id JOIN messages m ON t.message_seq=m.seq
+   WHERE r.state='failed' AND m.role='user' AND m.session_id=r.session_id AND m.execution_run_id IS NULL
+     AND NOT EXISTS (SELECT 1 FROM deleted_sessions d WHERE d.id=r.session_id)
+   ORDER BY r.session_id,m.seq DESC`).all();
+ assert.ok(failed.length>0);
+ let session,page,turns,history,older=0;
+ for(const saved of failed){
+  const id=saved.id;
+  if(session!==saved.session_id){
+   session=saved.session_id;
+   page=await get('/v1/sessions/'+session+'/messages?limit=40');
+   turns=page.turn_metrics;history=page.messages;
+   send({type:'sessions',selected:session,workspace_id:'benchmark',sessions:[{id:session,title:'Benchmark'}]});
+   send({type:'history',history,turnMetrics:turns});
+  }
+  const turn=turns.find(t=>t.run_id===id);
+  assert.equal(turn.session_id,session);assert.equal(turn.first,saved.seq);
+  send({type:'reset-run'});send({type:'runs',selected:id,runs:[{id,state:'failed'}]});
+  const event=db.prepare("select seq,kind,run_id,payload from events where run_id=? and kind='run.failed'").get(id);
+  send({type:'event',event:{...event,data:JSON.parse(event.payload)}});
+  while(saved.seq<history[0].seq){
+   assert.equal(d.getElementById('edit-failed-prompt'),null);
+   assert.ok(page.has_more);
+   page=await get('/v1/sessions/'+session+'/messages?limit=40&before='+page.next_before);
+   assert.ok(page.messages.length&&page.messages.at(-1).seq<history[0].seq);
+   history=page.messages.concat(history);older++;
+   send({type:'transcript',history,turnMetrics:turns});
+  }
+  const edit=d.getElementById('edit-failed-prompt'),prompt=d.getElementById('prompt');
+  assert.ok(edit);
+  prompt.value='Keep this draft';edit.click();assert.equal(prompt.value,'Keep this draft');
+  prompt.value='';edit.click();
+  assert.ok(prompt.value===saved.content.replace(/\r\n?/g,'\n'),'Saved prompt did not match');
+  assert.equal(d.activeElement,prompt);
+  prompt.value='';
+ }
+ await new Promise(resolve=>setImmediate(resolve));
+ console.log('Restored',failed.length,'prompts with',older,'older pages');
  assert.deepEqual(errors,[]);assert.deepEqual(posted,['ready']);
  assert.deepEqual(counts(),before);console.log('Unchanged',before,'host messages',posted);
 }finally{w.close();db.close();}
-})().catch(e=>{console.error('Replay failed',e.name,e.code??'');process.exitCode=1});
+})().catch(e=>{console.error('Replay failed',e.name,e.code??'',e.stack?.match(/check-failure-actions[.]cjs:\d+:\d+/g));process.exitCode=1});

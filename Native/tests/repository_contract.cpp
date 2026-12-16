@@ -225,7 +225,10 @@ int main(int argc,char** argv) {
                 store.start_model_call("metrics-run","metrics-run",attempt);
             };
             const auto calls=[&]{
-                return nlohmann::json::parse(store.history_page("metrics",{},10).turn_metrics_json).at(0).at("requests");
+                const auto turn=nlohmann::json::parse(store.history_page("metrics",{},10).turn_metrics_json).at(0);
+                require(turn.at("run_id")=="metrics-run"&&turn.at("session_id")=="metrics"&&
+                        turn.dump().find("Check counts")==std::string::npos,"turn identity without prompt contents");
+                return turn.at("requests");
             };
             start(std::string(32,'1'));
             const auto limits=[&](std::string attempt,int deadline){

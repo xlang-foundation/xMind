@@ -658,6 +658,7 @@ function renderSessionMetrics(turns){
 }
 function renderTranscript(history,records){
   const turns=normalizeTurns(records),byLast=new Map(turns.map(t=>[t.last,t]));
+  indexFailedPrompts(history,turns);
   renderSessionMetrics(turns);
   const opened=new Set([...byId('history').querySelectorAll('.turn-usage[open]')].map(d=>d.dataset.turn));
   const appendTotals=(item,card)=>{
@@ -694,6 +695,49 @@ function renderTranscript(history,records){
   }
 }
 function resetLive(){streamHasTools=false;if(live)discardMarkdown(live);byId('live').replaceChildren();live=undefined;streamText='';streamUsage=null;}
+// Each failed turn can refer only to the user message at its saved first
+// sequence. Never guess from the most recent message or copy model context.
+const failedPrompts=new Map();
+function indexFailedPrompts(history,turns){
+  failedPrompts.clear();
+  const messages=new Map(),seen=new Set();
+  for(const item of history)messages.set(item.seq,messages.has(item.seq)?null:item);
+  for(const turn of turns){
+    const id=turn.run_id,message=messages.get(turn.first);
+    if(!id)continue;
+    if(seen.has(id)){failedPrompts.delete(id);continue;}
+    seen.add(id);
+    if(!renderedSession||turn.session_id!==renderedSession||turn.state!=='failed'||
+       turn.last<turn.first||message?.role!=='user'||message.id!=='msg_'+turn.first)continue;
+    const text=message.data?.content;
+    if(typeof text==='string'&&text.trim()&&text.length<=262144)
+      failedPrompts.set(id,{key:draftKey,text});
+  }
+  syncFailedPrompt();
+}
+function syncFailedPrompt(){
+  const card=byId('run-failure'),previous=byId('edit-failed-prompt');
+  const source=failedPrompts.get(failedRun);
+  if(!source||source.key!==draftKey||byId('runs').value!==failedRun){
+    previous?.remove();return;
+  }
+  if(previous)return;
+  const button=node('button','Edit prompt');
+  button.id='edit-failed-prompt';button.type='button';
+  button.title='Copy the original text into an empty draft. No files are attached or actions repeated.';
+  button.onclick=()=>{
+    const saved=failedPrompts.get(failedRun),prompt=byId('prompt');
+    if(!button.isConnected||!saved||saved.key!==draftKey||byId('runs').value!==failedRun)return;
+    if(pendingSelection||pendingSend||checkReceipt||prompt.value||promptFiles.length){
+      byId('status').textContent='Your current draft is kept. Finish or clear it before editing this prompt.';
+      prompt.focus();return;
+    }
+    prompt.value=saved.text;++draftRevision;rejectedDraft=false;submissionNotice.hidden=true;
+    commandMenu.close();resizePrompt();refreshSendControl();prompt.focus();
+    byId('status').textContent='Original text restored. Review previous actions and reattach any files before sending.';
+  };
+  failedActionList.after(button);
+}
 let failedRun,failedActionList,failedActionKey;
 function resetFailure(){
   failedRun=failedActionList=failedActionKey=undefined;
@@ -914,7 +958,7 @@ function runFailure(data,runId){
     if(lines.length){const detail=node('details');detail.append(node('summary','Recorded provider diagnostics'),node('pre',lines.join('\n')));card.append(detail);}
   }
   failedActionList=node('section');failedActionList.hidden=true;
-  failedActionList.id='failure-actions';card.append(failedActionList);syncFailedActions();
+  failedActionList.id='failure-actions';card.append(failedActionList);syncFailedActions();syncFailedPrompt();
   card.append(node('p','This is a backend execution result. Select another run above to inspect its outcome.','inspection-note'));
   if(live){flushMarkdown(live.querySelector('.message-body'));live.classList.remove('streaming');}
 }
@@ -1360,6 +1404,7 @@ function switchDraft(session,workspace){
   const next=JSON.stringify([workspace??null,session??null]);
   const prompt=byId('prompt');
   if(next===draftKey)return;
+  failedPrompts.clear();resetFailure();historySignature=undefined;
   refreshActiveTurn();
   // First admission creates a session for the current unassigned draft.
   if(draftKey!==undefined&&(renderedWorkspace!==workspace||renderedSession!=null)){
@@ -1913,7 +1958,7 @@ window.addEventListener('message',event=>{
   if(['workspace-clear','user','queued-input','draft','graphs','history'].includes(m.type))commandMenu.close();
   if(m.type==='selection-result'){selectionResult(m);return;}
   if(m.type==='submission-disconnected'&&pendingSelection)pendingSelection.failed=true;
-  if(m.type==='workspace-clear'){pendingSelection=undefined;drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
+  if(m.type==='workspace-clear'){pendingSelection=undefined;failedPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
   else if(m.type==='workspace-clear'){stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;attachmentRevision=m.revision;showPromptFiles();}}
