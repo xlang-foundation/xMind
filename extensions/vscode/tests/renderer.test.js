@@ -1998,6 +1998,24 @@ test('provider traffic belongs to one attempt and cannot renew visible model pro
  }finally{win.close();}
 });
 
+test('stream health hides the progress dot until the selected run resumes',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const run=id=>r.send({type:'runs',selected:id,runs:[{id,state:'running'}]});
+  const state=(run_id,state)=>r.send({type:'stream-state',run_id,state});
+  const dot=doc.querySelector('#turn-progress .progress-dot'),label=doc.getElementById('turn-progress-text');
+  run('a');state('b','interrupted');assert.equal(dot.hidden,false);
+  state('a','retrying');assert.ok(dot.hidden&&label.hidden);
+  run('a');state('a','polling');state('a','SECRET');
+  const notice=doc.getElementById('turn-connection');
+  assert.match(notice.textContent,/saved progress/i);assert.ok(dot.hidden);
+  r.send({type:'event',event:{seq:1,kind:'model.text',run_id:'a',data:{}}});
+  state('a','live');assert.ok(notice.hidden&&!dot.hidden&&!label.hidden);
+  assert.equal(label.textContent,'Writing response…');
+  state('a','interrupted');run('b');assert.ok(notice.hidden&&!dot.hidden);
+ }finally{r.dom.window.close();}
+});
+
 test('inline progress survives polling and restores elapsed time without replaying private text',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document;
  try{

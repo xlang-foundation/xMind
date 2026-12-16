@@ -209,7 +209,11 @@ class BrowserController {
     if(pin&&selected&&['completed','failed','cancelled'].includes(selected.state)&&!this.subscription.finished&&pin.root===selected.id&&pin.session===this.session&&pin.client===this.client&&pin.generation===this.generation)return;
     const run=this.runs.find(value=>value.id===this.runId&&['queued','running','paused'].includes(value.state))||this.runs.find(value=>['queued','running','paused'].includes(value.state))||((this.pendingTreeEvents||this.pendingPlanObservation)&&this.runs.find(value=>value.id===this.runId));
     if(!run||!this.session||this.disposed){this.subscription?.stop();return;}
-    this.subscription??=this.subscriptionFactory({current:pin=>this.current(pin.generation)&&this.client===pin.client&&this.session===pin.session,onObservation:(value,pin)=>{if(this.current(pin.generation))void this.poll();},onEvent:async(event,pin)=>{
+    this.subscription??=this.subscriptionFactory({onStreamState:(state,pin)=>{
+      if(!this.current(pin.generation)||this.client!==pin.client||this.session!==pin.session||this.runId!==pin.root)return;
+      if(state==='polling'&&this.health?.active_session_map!==true)state=this.subscription?.finished?'interrupted':'retrying';
+      this.post({type:'stream-state',run_id:pin.root,state});
+    },current:pin=>this.current(pin.generation)&&this.client===pin.client&&this.session===pin.session,onObservation:(value,pin)=>{if(this.current(pin.generation))void this.poll();},onEvent:async(event,pin)=>{
       if(!this.current(pin.generation))return;
       if(pin.root===this.runId&&event.seq>this.cursor){
         if(event.run_id!==this.runId&&!this.children.has(event.run_id))await this.poll();

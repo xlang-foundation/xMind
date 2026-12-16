@@ -679,6 +679,31 @@ test('browser observation starts its reconciliation snapshot without blocking st
  try{view.watch();assert.equal(options.onObservation({run,scope:'run',after:0},{generation:view.generation}),undefined);}
  finally{view.dispose();releaseStatus(run);}
 });
+test('stream health recovers a completed run via session refresh while the stream remains busy',async()=>{
+ const {EventStreamSubscription}=require('../../../extensions/vscode/client');
+ const posted=[],tasks=[],reads=[];
+ const run={id:'run',session_id:'session',state:'completed',graph_root:false};
+ const client={baseUrl:'http://127.0.0.1:8765',sessions:async()=>[{id:'session'}],
+  eventStream:async()=>{throw Object.assign(Error('PRIVATE'),{status:503});},
+  status:async()=>run,runs:async()=>[run],history:async()=>[],operations:async()=>[],
+  events:async(id,cursor)=>{reads.push([id,cursor]);return cursor===8?[{seq:9,run_id:id,kind:'run.completed',data:{}}]:[];}};
+ const view=new BrowserController(client,m=>posted.push(m),{subscriptionFactory:options=>new EventStreamSubscription({
+  ...options,schedule:fn=>{tasks.push(fn);return fn;},unschedule:()=>{}
+ })});
+ view.health={active_session_map:true};view.session='session';view.runId='run';view.cursor=8;view.runs=[{...run,state:'running'}];
+ try{
+  view.watch();await new Promise(resolve=>setImmediate(resolve));
+  for(let i=0;i<2;i++){tasks.shift()();await new Promise(resolve=>setImmediate(resolve));}
+  assert.deepEqual(posted.filter(m=>m.type==='stream-state'),[
+   {type:'stream-state',run_id:'run',state:'retrying'},{type:'stream-state',run_id:'run',state:'polling'}]);
+  await view.refreshSessions();
+  assert.deepEqual(reads,[['run',8],['run',9]]);
+  assert.equal(view.cursor,9);assert.equal(view.busy(),false);
+  assert.equal(posted.findLast(m=>m.type==='status').text,'completed');
+  assert.ok(!JSON.stringify(posted).includes('PRIVATE'));
+ }finally{view.dispose();}
+});
+
 test('view catches a completion between event and status reads and drains final events',async()=>{let status=0,eventReads=0;const posted=[];const client={status:async()=>({id:'run',session_id:'session',state:++status===1?'running':'completed'}),events:async()=>++eventReads===1?[]:[{seq:1,run_id:'run',kind:'conversation.assistant',data:{content:'Actual fixture result'}}],operations:async()=>[],history:async()=>[{role:'assistant',data:{content:'Actual fixture result',usage:{prompt_tokens:4,completion_tokens:2}}}],runs:async()=>[{id:'run',state:'completed'}]};const view=new BrowserController(client,value=>posted.push(value));view.runId='run';view.session='session';await view.poll();assert.equal(posted.findLast(m=>m.type==='status').text,'completed');assert.ok(posted.some(m=>m.type==='event'&&m.event.seq===1));assert.equal(posted.findLast(m=>m.type==='transcript').preserveLive,false);view.dispose();});
 test('an obsolete view response cannot overwrite the next selection',async()=>{let release;const waiting=new Promise(resolve=>release=resolve),posted=[];const client={status:()=>waiting};const view=new BrowserController(client,value=>posted.push(value));view.runId='old';view.session='old-session';const poll=view.poll();view.dispose();release({id:'old',state:'completed'});await poll;assert.deepEqual(posted,[]);});
 test('provider key is consumed privately, IDs must come from discovery, disposal clears unsaved state',async()=>{const key='synthetic-browser-fixture-key',posted=[],calls=[];const client={providerConfiguration:async()=>({provider:'openai',endpoint:'https://api.openai.com/v1/chat/completions',revision:3,configured:false}),discoverProviderModels:async(...args)=>{calls.push(args);return {models:[{id:'actual-fixture-model'}]};},configureProvider:async(...args)=>{calls.push(args);return {revision:4};},health:async()=>({agent_execution:true}),models:async()=>({default_model:'actual-fixture-model',models:[{id:'actual-fixture-model'}]}),graphs:async()=>({graphs:[]})};const view=new BrowserController(client,value=>posted.push(value));const message={type:'saveProviderKey',key};await view.handle(message);assert.ok(!('key' in message));assert.ok(!JSON.stringify(posted).includes(key));await view.handle({type:'model',id:'forged'});assert.equal(calls.length,1);await view.handle({type:'model',id:'actual-fixture-model'});assert.deepEqual(calls[1],['actual-fixture-model',key,3]);assert.equal(view.selection.key,undefined);view.dispose();assert.equal(view.selection,undefined);});

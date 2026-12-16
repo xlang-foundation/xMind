@@ -1467,9 +1467,9 @@ async function readCommittedEventStream(response,{root,session,scope,after,bindi
   }
 }
 class EventStreamSubscription {
-  constructor({current,onEvent,onObservation,onEnd,onError,schedule=(callback,delay)=>globalThis.setTimeout(callback,delay),unschedule=timer=>globalThis.clearTimeout(timer)}){
+  constructor({current,onEvent,onObservation,onEnd,onError,onStreamState,schedule=(callback,delay)=>globalThis.setTimeout(callback,delay),unschedule=timer=>globalThis.clearTimeout(timer)}){
     if(typeof current!=='function'||typeof onEvent!=='function')throw new Error('Invalid event subscription callbacks');
-    this.current=current;this.onEvent=onEvent;this.onObservation=onObservation;this.onEnd=onEnd;this.onError=onError;this.schedule=schedule;this.unschedule=unschedule;this.epoch=0;this.disposed=false;
+    this.current=current;this.onEvent=onEvent;this.onObservation=onObservation;this.onStreamState=onStreamState;this.onEnd=onEnd;this.onError=onError;this.schedule=schedule;this.unschedule=unschedule;this.epoch=0;this.disposed=false;
   }
   matches(pin){return this.pin&&this.pin.client===pin.client&&this.pin.origin===pin.client.baseUrl&&this.pin.root===pin.root&&this.pin.session===pin.session&&this.pin.scope===pin.scope&&this.pin.generation===pin.generation;}
   valid(pin,epoch){return !this.disposed&&this.pin===pin&&this.epoch===epoch&&pin.client.baseUrl===pin.origin&&this.current(pin);}
@@ -1480,17 +1480,24 @@ class EventStreamSubscription {
     this.stop();const pin=Object.freeze({...value,origin:backendOrigin(value.client.baseUrl),after:value.after??0});if(!this.current(pin))return;
     this.pin=pin;this.cursor=pin.after;this.failedAttempts=0;this.busyAttempts=0;this.finished=false;this.connect(pin,this.epoch);
   }
-  stop(){this.epoch++;this.unschedule(this.timer);this.timer=undefined;this.abort?.abort();this.abort=undefined;this.pin=undefined;this.snapshotFallback=false;}
+  stop(){this.epoch++;this.unschedule(this.timer);this.timer=undefined;this.abort?.abort();this.abort=undefined;this.pin=undefined;this.snapshotFallback=false;this.streamState='live';}
+  streamHealth(state,pin){
+    this.snapshotFallback=state==='polling';
+    if(this.streamState===state)return;
+    this.streamState=state;
+    // A display failure cannot invalidate a delivered cursor or trigger a retry.
+    try{Promise.resolve(this.onStreamState?.(state,pin)).catch(()=>{});}catch{}
+  }
   dispose(){this.stop();this.disposed=true;}
   async connect(pin,epoch){
     if(!this.valid(pin,epoch)||this.finished)return;const abort=new AbortController();this.abort=abort;
     try{
       const consume=async(callback,...values)=>{try{return await callback?.(...values);}catch(error){const rejected=new Error('Event observer rejected delivery',{cause:error});rejected.eventConsumerFailure=true;throw rejected;}};
-      const result=await pin.client.eventStream(pin.root,{scope:pin.scope,session_id:pin.session,after:this.cursor,signal:abort.signal,onObservation:async value=>{if(!this.valid(pin,epoch))throw new Error('Event subscription retired');await consume(this.onObservation,value,pin);if(!this.valid(pin,epoch))throw new Error('Event subscription retired');this.busyAttempts=0;},onEvent:async event=>{if(!this.valid(pin,epoch))throw new Error('Event subscription retired');await consume(this.onEvent,event,pin);if(!this.valid(pin,epoch))throw new Error('Event subscription retired');this.cursor=event.seq;this.failedAttempts=0;this.busyAttempts=0;}});
+      const result=await pin.client.eventStream(pin.root,{scope:pin.scope,session_id:pin.session,after:this.cursor,signal:abort.signal,onObservation:async value=>{if(!this.valid(pin,epoch))throw new Error('Event subscription retired');await consume(this.onObservation,value,pin);if(!this.valid(pin,epoch))throw new Error('Event subscription retired');this.busyAttempts=0;this.streamHealth('live',pin);},onEvent:async event=>{if(!this.valid(pin,epoch))throw new Error('Event subscription retired');await consume(this.onEvent,event,pin);if(!this.valid(pin,epoch))throw new Error('Event subscription retired');this.cursor=event.seq;this.failedAttempts=0;this.busyAttempts=0;this.streamHealth('live',pin);}});
       if(!this.valid(pin,epoch))return;
       if(!result||result.cursor!==this.cursor)throw new Error('Event subscription acknowledgement changed');
       if(result.reason==='terminal'){this.finished=true;this.snapshotFallback=true;await this.onEnd?.(result,pin);return;}
-      if(result.reason==='reauthenticate'){this.finished=true;const error=new Error('Reconnect this profile to continue event observation');error.status=401;this.notifyError(error,pin);return;}
+      if(result.reason==='reauthenticate'){this.finished=true;this.snapshotFallback=false;const error=new Error('Reconnect this profile to continue event observation');error.status=401;this.notifyError(error,pin);return;}
       if(result.reason!=='reconnect'){this.finished=true;this.snapshotFallback=result.reason==='interrupted';this.notifyError(new Error('Native event observation was interrupted; reconnect this profile'),pin);return;}
       this.retry(pin,epoch,0);
     }catch(error){
@@ -1498,17 +1505,19 @@ class EventStreamSubscription {
       // A full stream lease is released asynchronously. Keep its retry bounded
       // in rate, while protocol/identity and consumer failures still stop.
       if(!this.finished&&!error.eventConsumerFailure&&error.status===503){
-        this.busyAttempts=Math.min(5,this.busyAttempts+1);this.retry(pin,epoch,Math.min(8000,500*2**(this.busyAttempts-1)));return;
+        this.busyAttempts=Math.min(5,this.busyAttempts+1);
+        this.streamHealth(this.busyAttempts>=3?'polling':'retrying',pin);
+        this.retry(pin,epoch,Math.min(8000,500*2**(this.busyAttempts-1)));return;
       }
       if(!this.finished&&!error.eventConsumerFailure&&error.eventTransportUnavailable===true){
-        this.failedAttempts++;if(this.failedAttempts<=3){this.retry(pin,epoch,Math.min(4000,500*2**(this.failedAttempts-1)));return;}
+        this.failedAttempts++;if(this.failedAttempts<=3){this.streamHealth(this.snapshotFallback?'polling':'retrying',pin);this.retry(pin,epoch,Math.min(4000,500*2**(this.failedAttempts-1)));return;}
         this.snapshotFallback=true;
-      }
+      }else this.snapshotFallback=false;
       this.finished=true;this.notifyError(error,pin);
     }finally{if(this.abort===abort)this.abort=undefined;}
   }
   retry(pin,epoch,delay){if(!this.valid(pin,epoch))return;this.timer=this.schedule(()=>{this.timer=undefined;if(this.valid(pin,epoch))this.connect(pin,epoch);},delay);}
-  notifyError(error,pin){try{Promise.resolve(this.onError?.(error,pin)).catch(()=>{});}catch{} }
+  notifyError(error,pin){this.streamHealth(this.snapshotFallback?'polling':'interrupted',pin);try{Promise.resolve(this.onError?.(error,pin)).catch(()=>{});}catch{} }
 }
 function executionIdentity(value){if(typeof value!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(value))throw new Error('Invalid execution identity');return value;}
 // Node metadata is not a route/run identity. Graph labels allow periods up to

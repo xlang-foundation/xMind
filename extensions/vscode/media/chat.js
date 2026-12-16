@@ -13,6 +13,22 @@ function stopPending(id){
 }
 // Keep the ticking clock outside the live region. Polling status is not
 // evidence of new model output and must not reset the current stage.
+const turnConnection=document.createElement('span');
+turnConnection.id='turn-connection';turnConnection.hidden=true;
+byId('turn-progress').append(turnConnection);
+const streamWarnings=new Map([
+  ['retrying','Reconnecting to live updates…'],
+  ['polling','Live updates interrupted · Checking saved progress'],
+  ['interrupted','Live updates interrupted · Reconnect to check progress']
+]);
+function updateTurnConnection(state){
+  if(state!=='live'&&!streamWarnings.has(state))return;
+  const warning=streamWarnings.get(state)||'';
+  if(turnConnection.textContent!==warning)turnConnection.textContent=warning;
+  turnConnection.hidden=!warning;
+  byId('turn-progress-text').hidden=!!warning;
+  byId('turn-progress').querySelector('.progress-dot').hidden=!!warning;
+}
 const turnClock=document.createElement('div');
 turnClock.id='turn-clock';turnClock.hidden=true;
 byId('turn-progress').after(turnClock);
@@ -102,6 +118,7 @@ function tickTurn(){
     (quiet>=15000&&!operationProgress&&!cancellingRun?waiting:'Last update '+seconds(turnUpdate)+' ago');
 }
 function resetTurn(){
+  updateTurnConnection('live');
   nextDocument=documentCall=false;
   clearCallClock();
   window.clearInterval(turnTimer);turnTimer=undefined;turnOwner=undefined;
@@ -2624,7 +2641,11 @@ window.addEventListener('message',event=>{
     for(const button of byId('inbox-status').querySelectorAll('button.inbox-cancel'))
       if(m.ticket&&button.dataset.ticket===m.ticket&&button.dataset.inboxId===m.id)settleInboxCancel(button);
   }
+  else if(m.type==='stream-state'){
+    if(activeRun&&turnOwner&&m.run_id===turnOwner)updateTurnConnection(m.state);
+  }
   else if(m.type==='submission-disconnected'){
+    if(activeRun)updateTurnConnection('retrying');
     pendingInboxCancels.clear();
     for(const button of byId('inbox-status').querySelectorAll('button.inbox-cancel'))settleInboxCancel(button);
     if(pendingSend)finishSend({ticket:pendingSend.ticket,accepted:false});stopPending();refreshSendControl();}

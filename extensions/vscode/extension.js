@@ -141,7 +141,11 @@ async function activate(context) {
     const active=value=>['queued','running','paused'].includes(value.state);
     const run=sessionRuns.find(value=>value.id===runId&&active(value))||sessionRuns.find(active)||((pendingTreeEvents||pendingPlanRead)&&sessionRuns.find(value=>value.id===runId));
     if(!panel||!client||!sessionId||!run){eventSubscription?.stop();return;}
-    eventSubscription??=new EventStreamSubscription({current:streamCurrent,onObservation:async(value,pin)=>{if(streamCurrent(pin))await poll();},onEvent:async(event,pin)=>{
+    eventSubscription??=new EventStreamSubscription({current:streamCurrent,onStreamState:(state,pin)=>{
+      if(!streamCurrent(pin)||pin.root!==runId)return;
+      if(state==='polling'&&health?.active_session_map!==true)state=eventSubscription.finished?'interrupted':'retrying';
+      return post({type:'stream-state',run_id:pin.root,state});
+    },onObservation:async(value,pin)=>{if(streamCurrent(pin))await poll();},onEvent:async(event,pin)=>{
       if(!streamCurrent(pin))return;
       if(pin.root!==runId&&event.run_id===pin.root)observedAt(event);
       if(pin.root===runId&&event.seq>cursor){

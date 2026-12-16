@@ -360,7 +360,7 @@
       command&&receipt?.termination==='timed_out'?'timed_out':
       operation==='failed'||conflict||(code!==undefined&&code!==0)?'failed':undefined;
     const awaiting=row.boundId?operation==='awaiting_approval':prepared?.state==='awaiting_approval';
-    const phase=outcome||(row.state==='running'?(operation==='succeeded'?'finishing':awaiting?'waiting':prepared&&pendingMcpOperations.has(operationKey(prepared.run,prepared.id))?'input':activityPhase==='paused'?'paused':'working'):row.state);
+    const phase=outcome||(row.state==='running'?(operation==='succeeded'?'finishing':awaiting?'waiting':prepared&&pendingMcpOperations.has(operationKey(prepared.run,prepared.id))?'input':activityPhase==='paused'?'paused':streamNotice?'disconnected':'working'):row.state);
     // Rendering a phase (including replay after reload) is not tool progress.
     row.card.dataset.phase=phase;
     const pending=phase==='waiting'?matches.filter(item=>item.state==='awaiting_approval'):[];
@@ -373,6 +373,7 @@
     }
     const verbs={desktop_use:['Checking','Checked'],run_command:['Running','Ran'],run_validation:['Testing','Tested'],dev_server:['Checking','Checked'],browser_use:['Browsing','Browsed'],browser_check:['Checking','Checked'],download:['Downloading','Downloaded'],read_file:['Reading','Read'],list_files:['Listing','Listed'],search_files:['Searching','Searched'],create_file:['Creating','Created'],replace_file:['Updating','Updated'],patch_file:['Editing','Edited'],edit_file:['Editing','Edited'],run_process:['Running','Ran'],delete_file:['Deleting','Deleted']};
     const verb=(row.isMcp?['Calling','Called']:verbs[row.name]||[row.label,row.label])[row.state==='running'?0:1];row.stateLabel.textContent=phase==='cancelled'?'Cancelled':phase==='waiting'?'Review':phase==='input'?'Input':phase==='paused'?'Paused':row.state==='failed'?'Failed':row.state==='interrupted'?'Interrupted':row.state==='skipped'?'Skipped':verb;
+    if(phase==='disconnected')row.stateLabel.textContent='Last seen';
     if(row.state==='running'&&phase==='working'&&row.boundId){
       if(row.kind==='write')row.stateLabel.textContent=operation==='executing'?'Writing':'Preparing';
       if(row.kind==='command')row.stateLabel.textContent=operation==='executing'?'Running':'Preparing';
@@ -409,7 +410,12 @@
     }
     activityApprovals=approvals.size;
   };
-  let stoppingRun,terminalSnapshot;
+  let stoppingRun,terminalSnapshot,streamNotice;
+  const streamLabels=new Map([
+    ['retrying','Reconnecting to live updates…'],
+    ['polling','Live updates interrupted · Checking saved progress'],
+    ['interrupted','Live updates interrupted · Reconnect to check progress']
+  ]);
   const terminalPhase=phase=>['completed','failed','cancelled'].includes(phase);
   function settleActivity(scope,phase){
     remember(settledRuns,scope,phase);
@@ -435,8 +441,9 @@
     syncOperationRows();
     const executing=[...activityRows.values()].find(row=>row.state==='running'),activeCount=[...activityRows.values()].filter(row=>row.state==='running').length,busy=activePhase()||!!executing;
     if(!activePhase()||activityRun!==stoppingRun)stoppingRun=undefined;
-    const label=stoppingRun?'Cancelling…':activityApprovals?'Waiting for approval · '+activityApprovals:pendingMcpOperations.size?'Waiting for input · '+pendingMcpOperations.size:activityPhase==='paused'?'Paused':executing?'Working'+(activeCount>1?' · '+activeCount:'…'):activityStage||(activityPhase==='running'?'Working…':activityPhase==='queued'?'Starting…':activityPhase==='paused'?'Paused':activityPhase==='completed'?'Completed':activityPhase==='failed'?'Run failed':activityPhase==='cancelled'?'Cancelled':'Ready');
-    if(nowText.textContent!==label)nowText.textContent=label;now.dataset.state=activityApprovals||pendingMcpOperations.size||activityPhase==='paused'?'waiting':busy?'running':activityPhase==='failed'?'failed':'idle';
+    const notice=busy&&streamNotice;
+    const label=notice?(stoppingRun?'Cancellation unconfirmed · ':'')+notice:stoppingRun?'Cancelling…':activityApprovals?'Waiting for approval · '+activityApprovals:pendingMcpOperations.size?'Waiting for input · '+pendingMcpOperations.size:activityPhase==='paused'?'Paused':executing?'Working'+(activeCount>1?' · '+activeCount:'…'):activityStage||(activityPhase==='running'?'Working…':activityPhase==='queued'?'Starting…':activityPhase==='paused'?'Paused':activityPhase==='completed'?'Completed':activityPhase==='failed'?'Run failed':activityPhase==='cancelled'?'Cancelled':'Ready');
+    if(nowText.textContent!==label)nowText.textContent=label;now.dataset.state=notice||activityApprovals||pendingMcpOperations.size||activityPhase==='paused'?'waiting':busy?'running':activityPhase==='failed'?'failed':'idle';
     byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||activityRows.size>0;finished.hidden=finishedList.children.length===0;
     let finishedText='Finished · '+finishedList.children.length;
     if(activityPhase==='failed'){
@@ -453,7 +460,7 @@
     }
     monitorActivity(busy);
   };
-  const clearActivity=()=>{clearRecovery();monitorActivity(false);formatAttempt=undefined;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();terminalSnapshot=undefined;pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
+  const clearActivity=()=>{clearRecovery();monitorActivity(false);formatAttempt=undefined;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();terminalSnapshot=streamNotice=undefined;pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
   const toolLabel=name=>({'read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
   const cleanTarget=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').split(/[?#]/)[0].slice(0,4096):'';
@@ -662,7 +669,14 @@
   };
   window.addEventListener('message',event=>{
     if(event.source!==window||event.origin!==location.origin)return;const message=event.data;if(!message||typeof message!=='object')return;
-    if(message.type==='cancelling'&&message.run_id===activityRun){stoppingRun=activityRun;syncActivity();}
+    if(message.type==='stream-state'&&message.run_id===activityRun){
+      if(message.state==='live')streamNotice=undefined;
+      else if(streamLabels.has(message.state))streamNotice=streamLabels.get(message.state);
+      else return;
+      syncActivity();
+    }
+    else if(message.type==='submission-disconnected'){streamNotice=streamLabels.get('retrying');syncActivity();}
+    else if(message.type==='cancelling'&&message.run_id===activityRun){stoppingRun=activityRun;syncActivity();}
     else if(message.type==='cancel-error'&&message.run_id===stoppingRun){stoppingRun=undefined;syncActivity();}
     else if(message.type==='history'||message.type==='reset-run'||message.type==='user'){clearActivity();if(message.type==='user'){activityRun=undefined;activityPhase='queued';syncActivity();}}
     else if(message.type==='runs'){if(activityRun!==message.selected){clearActivity();activityRun=message.selected;}applyRunSnapshot(message.runs?.find(run=>run.id===message.selected)?.state||'Ready');}

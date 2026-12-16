@@ -224,6 +224,33 @@ test('subscription replacement aborts stale observation and cannot deliver its e
 test('subscription retirement, origin change and disposal prevent delayed retries',async()=>{
  for(const retire of [h=>h.retire(),h=>h.client.baseUrl='http://127.0.0.1:8766',h=>h.subscription.dispose()]){let calls=0;const h=subscriptionHarness(async()=>{calls++;return {reason:'reconnect',cursor:0};});h.subscription.watch(h.binding);await subscriptionTick();assert.equal(h.tasks.length,1);const task=h.tasks.shift();retire(h);task.callback();await subscriptionTick();assert.equal(calls,1);assert.equal(h.errors.length,0);h.subscription.dispose();}
 });
+test('stream health permits snapshot checks during sustained capacity failures and clears on validated delivery',async()=>{
+ for(const recovery of ['observation','event','auth']){
+  const states=[],after=[];
+  const h=subscriptionHarness(async(id,options)=>{
+   after.push(options.after);
+   if(after.length===1)await options.onEvent(streamEvent(7));
+   if(after.length<=4)throw Object.assign(Error('private'),{status:503});
+   if(recovery==='auth')throw Object.assign(Error('private'),{status:401});
+   if(recovery==='observation')await options.onObservation({run:streamRoot(),scope:'run',after:7});
+   else await options.onEvent(streamEvent(8));
+   return {reason:'reconnect',cursor:recovery==='event'?8:7};
+  },{onStreamState:(state,pin)=>states.push([state,pin.root])});
+  try{
+   h.subscription.watch(h.binding);await subscriptionTick();
+   for(let i=1;i<=4;i++){
+    assert.equal(h.subscription.snapshotFallback,i>=3);
+    h.tasks.shift().callback();await subscriptionTick();
+   }
+   assert.deepEqual(after,[0,7,7,7,7]);
+   assert.equal(h.subscription.snapshotFallback,false);
+   assert.deepEqual(states.map(([state])=>state),['retrying','polling',recovery==='auth'?'interrupted':'live']);
+   assert.ok(states.every(([,root])=>root==='root'));
+   assert.equal(h.errors.length,recovery==='auth'?1:0);
+  }finally{h.subscription.dispose();}
+ }
+});
+
 test('subscription backs off repeated stream-busy errors and never retries authentication or malformed acknowledgements',async()=>{
  let calls=0;const busy=subscriptionHarness(async()=>{calls++;const error=Error('Synthetic stream busy');error.status=503;throw error;});busy.subscription.watch(busy.binding);await subscriptionTick();for(const delay of [500,1000,2000,4000,8000,8000]){assert.equal(busy.tasks.length,1);const task=busy.tasks.shift();assert.equal(task.delay,delay);task.callback();await subscriptionTick();}assert.equal(calls,7);assert.equal(busy.tasks.length,1,'A lease may become available later; retries remain rate-limited');assert.equal(busy.errors.length,0);busy.subscription.dispose();assert.equal(busy.tasks.length,0,'Disposal cancels the pending retry');
  for(const response of [{reason:'reauthenticate',cursor:0},{reason:'interrupted',cursor:0},{reason:'terminal',cursor:7},undefined]){const h=subscriptionHarness(async()=>response);h.subscription.watch(h.binding);await subscriptionTick();assert.equal(h.tasks.length,0);assert.equal(h.errors.length,1);assert.equal(h.ended.length,0);h.subscription.dispose();}

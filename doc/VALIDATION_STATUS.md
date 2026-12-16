@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Live updates and recovery — 2026-12-16
+
+[Event stream recovery and two-client checks](evidence/20261216-stream-health.md) cover saved progress during persistent HTTP 503 responses. Edge and VS Code followed one real CantorServe turn through an empty response, a retry and a confirmed failure.
+
 ## Activity settlement — 2026-12-16
 
 [Vue follow-up in Edge](evidence/20261216-activity-settlement.md) retained one read and one CantorServe request across reload. Renderer tests cover delayed tool evidence, terminal snapshots and MCP waits scoped to individual runs. The answer correctly quoted the requested assertions but understated the total number in the loop.

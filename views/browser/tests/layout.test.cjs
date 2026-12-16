@@ -513,6 +513,31 @@ test('bound activity follows confirmed operation phases across delayed snapshots
  }finally{win.close();}
 });
 
+test('stream health freezes motion without resetting clocks or reviving a settled run',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  let time=100000,tick;win.Date.now=()=>time;win.setInterval=fn=>{tick=fn;return 1;};
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const stream=(state,run_id='root')=>send({type:'stream-state',state,run_id});
+  const now=doc.getElementById('activity-now');
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  send({type:'event',event:{run_id:'root',seq:1,kind:'tool.started',data:{activity_id:'a',name:'read_file',arguments:{path:'file.js'}}}});
+  const row=doc.querySelector('#activity-running .activity-item');
+  stream('retrying','other');assert.equal(row.dataset.phase,'working');
+  stream('retrying');assert.equal(now.dataset.state,'waiting');assert.match(now.textContent,/Reconnecting/);
+  assert.equal(row.dataset.phase,'disconnected');
+  stream('polling');assert.match(now.textContent,/saved progress/i);
+  time+=18000;tick();stream('live');
+  assert.equal(row.dataset.phase,'working');assert.equal(row.dataset.stalled,'true');
+  assert.match(doc.querySelector('.activity-time').textContent,/No update for 18s/);
+  send({type:'submission-disconnected'});assert.equal(row.dataset.phase,'disconnected');
+  stream('interrupted');stream('SECRET');assert.match(now.textContent,/interrupted/i);
+  send({type:'status',text:'completed'});stream('retrying');
+  assert.equal(now.textContent,'Completed');assert.equal(row.dataset.phase,'interrupted');
+ }finally{win.close();}
+});
+
 test('terminal snapshots stop selected activity and retain delayed evidence without restarting work',()=>{
  for(const phase of ['completed','failed','cancelled'])for(const replay of [false,true]){
   const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
