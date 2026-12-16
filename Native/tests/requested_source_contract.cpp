@@ -401,11 +401,14 @@ int main() {
     for(bool retry:{false,true}){
         auto check=history;
         for(auto prompt:{"Continue from the saved main.cpp. Compile it and run the tests.",
-                         "Compile demo.cc with C++17 and run the executable."}){
+                         "Compile demo.cc with C++17 and run the executable.",
+                         "Build bitcount.cpp with clang++ -std=c++17 bitcount.cpp -o bitcount. Then run ./bitcount --self-test. No source edits.",
+                         "Please build src/main.rs with rustc. Then run it."}){
             check.messages.back().content=prompt;
             auto wire=cantorserve::text_actions(check,false,retry);
             const auto& task=wire.messages.back().content;
             assert(task.starts_with(prompt));
+            assert(wire.messages.front().content.find("ACTION JSON for run_command")==std::string::npos);
             assert(task.find("RUN [")!=std::string::npos);
             assert(task.find("END_EDIT")==std::string::npos);
             assert(wire.messages.front().content.find("Available tools")!=std::string::npos);

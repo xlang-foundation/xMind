@@ -2,7 +2,7 @@
 
 ## C++ continuation and malformed edits — 2026-12-15
 
-[Mac recovery exercise](evidence/20261215-bitcount-recovery.md) confirmed the explicit source read before model contact and preserved two rejected attempts without changing the benchmark. After two separately approved edits, all 319 boundary cases passed independently but the turn failed on its final reply. The subsequent one-edit portability request completed after exactly one approved save and one model request. Ten focused native checks and 239 renderer tests passed on the updated sources.
+[Mac recovery exercise](evidence/20261215-bitcount-recovery.md) confirmed the explicit source read before model contact and preserved two rejected attempts without changing the benchmark. After two separately approved edits, all 319 boundary cases passed independently but the turn failed on its final reply. The subsequent one-edit portability request completed after exactly one approved save and one model request. With additional guided turns xMind generated parser tests, compiled the program and correctly reported all three exit codes. Its executable passed 319 independent cases. Its self-test caught five injected faults. A subsequent strict syntax check completed in Edge and matched the CLI. Ten focused native checks and 239 renderer tests passed on the updated sources.
 
 ## Installed editor and native skip replay — 2026-12-15
 
