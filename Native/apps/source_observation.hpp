@@ -58,6 +58,39 @@ inline void describe_edit_failure(nlohmann::json& result,nlohmann::json& receipt
 // Evaluate the submitted user text once, before attaching guidance or
 // projecting history. Require a standalone instruction or a leading
 // restriction separated from the task by a comma.
+// Only a standalone imperative in this turn sets the limit. The gate can
+// remove capabilities, never grant them. Failed and skipped edits do not count.
+inline bool stop_after_one_edit(std::string_view prompt){
+    while(!prompt.empty()){
+        const auto end=prompt.find_first_of(".!?;\n");
+        const auto sentence=prompt.substr(0,end);
+        const auto first=sentence.find_first_not_of(" \t\r");
+        if(first!=sentence.npos && (end==prompt.npos||prompt[end]!='?')){
+            std::string phrase(sentence.substr(first,sentence.find_last_not_of(" \t\r")-first+1));
+            for(auto& c:phrase)if(c>='A'&&c<='Z')c+='a'-'A';
+            if(phrase.starts_with("please "))phrase.erase(0,7);
+            if(phrase=="make one small edit and stop"||phrase=="make one edit and stop"||
+               phrase=="stop after one edit"||phrase=="stop after the first edit"||
+               phrase=="make a single edit and stop")return true;
+        }
+        if(end==prompt.npos)break;
+        prompt.remove_prefix(end+1);
+    }
+    return false;
+}
+
+inline void limit_to_single_edit(ModelRequest& request){
+    std::erase_if(request.tools,[](const auto& tool){
+        return tool.name!="list_files" && tool.name!="read_file" && tool.name!="search_files" && tool.name!="edit_file";
+    });
+    request.messages.front().content+=" Only inspect files and propose at most one edit. The turn ends at the first saved edit.";
+}
+
+inline bool saved_edit_receipt(std::string_view name,const nlohmann::json& result){
+    return name=="edit_file" && !result.contains("error") && !result.contains("skipped") &&
+        result.contains("operation_id") && result.contains("content_sha256");
+}
+
 inline bool explicit_no_tools(std::string_view prompt){
     const auto same=[](std::string_view text,std::string_view phrase){
         return text.size()==phrase.size() && std::equal(phrase.begin(),phrase.end(),text.begin(),

@@ -25,3 +25,19 @@ The first approved edit changed only the wrong-argument-count exit status. Indep
 ## Renderer checks
 
 Run `node --test extensions/vscode/tests/renderer.test.js views/browser/tests/layout.test.cjs`. The first fixture reused an event sequence already observed on a child event. The browser dropped the duplicate and that test failed. Using an unused sequence for the distinct retry event gave 239 passes and zero failures. The checks cover fixed descriptions of malformed edits in both renderers and the failure card, excluding private reply content. These were source-level renderer tests. The live Mac UI still used its earlier assets during this turn.
+
+## One-edit limit
+
+On the previous build xMind proposed a second edit in run `62376ae3bdb04bc9bd17bbd80b401304`, despite the explicit one-edit instruction. The tester separately approved it in Edge after reviewing the parser change. Request three returned an invalid block and request four was empty, ending the turn as failed. The CLI confirmed two successful replacements. After restart Edge showed 14,239 input, 991 output, zero cache and 7m 5.1s. Both saves survived.
+
+Source `a9b52222e99c7ecb52ddb37b4b8529f651f9800c432633427cddc74f4925787a` compiled independently with C++17, strict warnings as errors, pedantic mode and `-fsanitize=undefined -fno-sanitize-recover=all`. The strict and boundary graders passed, including all 270 valid and 49 invalid boundary inputs. Its existing self-test only checks bit counting. The parser still relied on a transitive include.
+
+The POSIX agent now recognizes a limited set of standalone instructions including “Make one small edit and stop.” It restricts the available tools to inspection and editing, skips further calls in the same batch after a confirmed save and finishes with a local receipt. This says nothing about whether the edit solved the task. Failed or skipped edits do not trigger a success receipt.
+
+All ten focused native checks passed in 40.48 seconds on Mac build `bec78445d40ad0a3cd99c3596822290a319e8d14b827a673972650be318a06d1`. The updated renderer assets were installed with this build. External Edge submitted run `b1846a35cec54ecc92cd6740cd4f3fca` in the same session.
+
+> Fix bitcount.cpp to include the standard C++ header for errno and ERANGE explicitly for portability. Make one small edit and stop.
+
+Edge displayed only the addition of `#include <cerrno>`. After approval the run completed with one model request, one replacement, one tool turn and no second model call. Edge showed 3,285 input, 57 output, zero cache and 1m 19.2s. The local message explicitly said that no builds or tests ran in that turn. Of 14,965 inventoried files only bitcount.cpp changed against the original baseline. Its SHA-256 was `209397ccaa3eec9edcdd892a2e4c3ef4e00ea3e1a5e55ebe00d16e16d9382ee3`.
+
+An independent strict C++17 build with undefined-behavior checks again passed both graders, including 319 boundary examples.

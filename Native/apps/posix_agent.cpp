@@ -410,7 +410,7 @@ class PosixAgent final : public RunExecutor {
             std::optional<SourceObservation> requested_page;
             std::vector<SourceObservation> source_pages;
             std::optional<SourceObservation> declaration_page;
-            bool inspection_only=false;
+            bool inspection_only=false, single_edit=false;
             PosixEditVersions versions;
             CommandReplay command_replay;
             bool correcting_report = false;
@@ -509,6 +509,9 @@ class PosixAgent final : public RunExecutor {
                 if(turn==0 && latest.role==MessageRole::user)
                     inspection_only=source_inspection_only(latest.content);
                 if(!answer_only && inspection_only)restrict_source_inspection(request);
+                if(turn==0 && latest.role==MessageRole::user && !answer_only && !inspection_only)
+                    single_edit=stop_after_one_edit(latest.content);
+                if(single_edit)limit_to_single_edit(request);
                 // Each projection inserts immediately after the user message.
                 if(declaration_page)declaration_page->project(request);
                 if(requested_page)requested_page->project(request);
@@ -636,11 +639,12 @@ class PosixAgent final : public RunExecutor {
                 std::vector<std::string> results;
                 versions.advance();
                 bool denied = false, command_failed = false, stale_edit = false;
-                bool repeat_limit=false;
+                bool repeat_limit=false, edit_saved=false;
                 for (const auto& call : completion.tool_calls) {
                     if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
                     if (Clock::now() >= deadline) throw RootBudgetExhausted("Run deadline reached");
                     const auto observation = denied ? Json{{"error",{{"code","cancelled_after_denial"}}}} :
+                        edit_saved ? Json{{"error",{{"code","skipped_after_edit_limit"}}}} :
                         stale_edit ? Json{{"error",{{"code","skipped_after_file_conflict"}}}} :
                         command_failed ? Json{{"error",{{"code","skipped_after_command_failure"}}}} :
                         command_replay.invoke(call,completion.tool_calls.size()==1,
@@ -650,6 +654,7 @@ class PosixAgent final : public RunExecutor {
                                 (void)store_.append_event(id,"agent.command_repeat_skipped",
                                     Json{{"previous_operation_id",prior},{"previous_exit_code",command_replay.previous_exit_code()}}.dump()).get();
                             });
+                    if(single_edit && saved_edit_receipt(call.name,observation))edit_saved=true;
                     if(call.name=="edit_file" && observation.contains("error") &&
                        observation.at("error").value("code","")=="file_version_conflict")stale_edit=true;
                     if((call.name=="run_command" || call.name=="run_validation") && (observation.contains("error") ||
@@ -670,6 +675,11 @@ class PosixAgent final : public RunExecutor {
                 }
                 if (denied) {
                     (void)store_.transition(id,state,RunState::cancelled,R"({"reason":"permission_denied"})").get();
+                    return;
+                }
+                if(edit_saved){
+                    if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                    (void)store_.complete_run(id,Json{{"content","Saved one edit and stopped as requested. Review the change in Activity. No build or tests ran in this turn."}}.dump()).get();
                     return;
                 }
             }

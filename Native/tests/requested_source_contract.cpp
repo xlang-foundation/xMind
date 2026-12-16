@@ -233,6 +233,25 @@ int main() {
                          "Inspect the file. Then run tests.","Do not inspect the file. Read-only."})
             assert(!target(std::string("What is in a.js? ")+suffix));
     }
+    for(auto task:{"Fix bitcount.cpp. Make one small edit and stop. We will add tests next.",
+                   "Please stop after one edit!","STOP AFTER THE FIRST EDIT","Make a single edit and stop."})
+        assert(stop_after_one_edit(task));
+    for(auto task:{"Do not stop after one edit.","Make one edit and stop?","Explain 'stop after one edit'.",
+                   "Make one edit and stop the server.","Fix this. Run tests."})
+        assert(!stop_after_one_edit(task));
+    auto single=searched;
+    single.tools={{"edit_file","edit","{}"},{"read_file","read","{}"},{"run_command","run","{}"},
+                  {"create_file","write","{}"},{"browser_use","browse","{}"},{"mcp","peer","{}"}};
+    limit_to_single_edit(single);
+    assert(single.tools.size()==2 && single.tools[0].name=="edit_file" && single.tools[1].name=="read_file");
+    single.tools.erase(single.tools.begin());
+    limit_to_single_edit(single);
+    assert(single.tools.size()==1 && single.tools[0].name=="read_file");
+    const nlohmann::json receipt={{"operation_id","id"},{"content_sha256","digest"}};
+    assert(saved_edit_receipt("edit_file",receipt));
+    assert(!saved_edit_receipt("read_file",receipt));
+    assert(!saved_edit_receipt("edit_file",{{"error","permission_denied"}}));
+    assert(!saved_edit_receipt("edit_file",{{"skipped","duplicate_edit"}}));
     auto limited=searched;
     limited.tools.push_back({"browser_use","browser","{}"});
     limited.tools.push_back({"list_files","list","{}"});

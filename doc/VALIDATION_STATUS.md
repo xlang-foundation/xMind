@@ -2,7 +2,7 @@
 
 ## C++ continuation and malformed edits — 2026-12-15
 
-[Mac recovery exercise](evidence/20261215-bitcount-recovery.md) confirmed the explicit source read before model contact and preserved two rejected attempts without changing the benchmark. The next turn corrected argument counts. The first independent check still found 46 input failures. Ten focused native checks and 239 renderer tests passed on the updated sources.
+[Mac recovery exercise](evidence/20261215-bitcount-recovery.md) confirmed the explicit source read before model contact and preserved two rejected attempts without changing the benchmark. After two separately approved edits, all 319 boundary cases passed independently but the turn failed on its final reply. The subsequent one-edit portability request completed after exactly one approved save and one model request. Ten focused native checks and 239 renderer tests passed on the updated sources.
 
 ## Installed editor and native skip replay — 2026-12-15
 
