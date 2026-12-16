@@ -191,11 +191,15 @@ class BrowserController {
   }
   async saveSessionModel(model){
     if(!this.session||this.health?.session_model_selection!==true||!this.profileController||typeof this.client.sessionModel!=='function')return;
-    const binding=await this.profileController.admission();if(!binding?.provider_profile_id)return;
-    const observed=this.sessionModel||await this.client.sessionModel(this.session);
-    const saved=await this.client.replaceSessionModel(this.session,model,binding,observed);
+    const session=this.session,version=this.generation,client=this.client;
+    const current=()=>this.current(version)&&this.session===session&&this.client===client;
+    const binding=await this.profileController.admission();if(!binding?.provider_profile_id||!current())return;
+    const observed=this.sessionModel||await client.sessionModel(session);
+    if(!current()||observed.session_id!==session)return;
+    const saved=await client.replaceSessionModel(session,model,binding,observed);
+    if(!current())return;
     if(saved.session_id!==this.session||saved.revision!==observed.revision+1||saved.selected?.model_id!==model||saved.selected.provider_profile_id!==binding.provider_profile_id)throw new Error('Backend conversation model acknowledgement changed.');
-    this.sessionModel=saved;
+    this.sessionModel=saved;return true;
   }
   watch(){
     // A faster command snapshot may already show completion while the owned
@@ -655,7 +659,16 @@ class BrowserController {
       return;
     }
     if(message.type==='select-run'){if(!this.session)throw new Error('Select a conversation');const runs=await this.client.runs(this.session);if(!this.current(version))return;if(!runs.some(run=>run.id===message.id))throw new Error('Run belongs to another conversation');await this.select(this.session,message.id,{inspect:true});return;}
-    if(message.type==='model'){let saved;try{saved=await this.profileController?.save(message.id);}catch(error){if(this.current(version))await this.refreshCapabilities();throw error;}if(saved){if(!this.current(version))return;await this.refreshCapabilities();this.profileController.models(message.id);this.model=message.id;await this.saveSessionModel(message.id);this.remember();return;}if(this.selection){if(Date.now()>this.selection.expires||!this.selection.ids.includes(message.id))throw new Error('Fetch models and select a returned ID');const selection=this.selection,configured=await this.client.configureProvider(message.id,selection.key,selection.revision);selection.key=undefined;if(!this.current(version))return;this.post({type:'provider-wire',wire:viewEnrollmentWire(configured)});selection.revision=configured.revision;selection.expires=Infinity;clearTimeout(this.keyTimer);await this.refreshCapabilities();this.post({type:'model-list',models:selection.ids.map(id=>({id})),model:message.id});}else if(!this.models.models.some(model=>model.id===message.id))throw new Error('Select an advertised model');this.model=message.id;await this.saveSessionModel(message.id);this.remember();return;}
+    if(message.type==='model'){
+      if(this.session&&this.health?.session_model_selection===true&&this.profileController?.sessionChoice?.(message.id)){
+        try{
+          if(!await this.saveSessionModel(message.id))throw new Error('Conversation model selection unavailable');
+          if(!this.current(version))return;
+          this.model=message.id;this.profileController.models(message.id);this.remember();
+        }catch(error){if(this.current(version))this.showSelectedModel();throw error;}
+        return;
+      }
+      let saved;try{saved=await this.profileController?.save(message.id);}catch(error){if(this.current(version))await this.refreshCapabilities();throw error;}if(saved){if(!this.current(version))return;await this.refreshCapabilities();this.profileController.models(message.id);this.model=message.id;await this.saveSessionModel(message.id);this.remember();return;}if(this.selection){if(Date.now()>this.selection.expires||!this.selection.ids.includes(message.id))throw new Error('Fetch models and select a returned ID');const selection=this.selection,configured=await this.client.configureProvider(message.id,selection.key,selection.revision);selection.key=undefined;if(!this.current(version))return;this.post({type:'provider-wire',wire:viewEnrollmentWire(configured)});selection.revision=configured.revision;selection.expires=Infinity;clearTimeout(this.keyTimer);await this.refreshCapabilities();this.post({type:'model-list',models:selection.ids.map(id=>({id})),model:message.id});}else if(!this.models.models.some(model=>model.id===message.id))throw new Error('Select an advertised model');this.model=message.id;await this.saveSessionModel(message.id);this.remember();return;}
     if(message.type==='graph-select'){if(message.id&&!this.graphs.some(g=>g.id===message.id&&g.executable))throw new Error('Select an executable workflow');this.graphId=message.id||undefined;this.remember();this.post({type:'graphs',graphs:this.graphs,selected:this.graphId});return;}
     if(message.type==='graph-input'){
       if(!this.graph||message.root!==this.runId||message.revision!==this.graph.checkpoint_revision)throw new Error('Refresh the current human step');

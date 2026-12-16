@@ -484,6 +484,18 @@ Between chat turns, the new controls are:
 | `/profile ID REVISION` | Explicitly select with registry CAS, then bind the returned committed metadata and clear the local model override |
 | `/provider-models` | Discover the freshly observed active profile/route with its owned key, without rebinding existing chat admission |
 
+On the POSIX web backend, a saved conversation can select a model on its
+active provider route. Use `/provider-models` to check account choices. A
+listed model can still return HTTP 503. The session revision protects edits
+from concurrent clients, and an active run locks the choice. A run with an
+explicit model that differs from the current selection is rejected before
+execution. Reopen the conversation to refresh a stale CLI selection.
+
+When an active profile already has a model, selecting another model from its
+saved account catalogue in an open conversation changes that conversation.
+Enrolling a key or configuring a profile without a default still uses provider
+setup. See [Mac verification](evidence/20261216-posix-session-model.md).
+
 If another view changes the shared profile, listing or discovery does not acquire
 that new admission binding. A stale profile command reports failure and retains
 the previous binding/model selection. An explicit successful `/profile` action

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Conversation model selection — 2026-12-16
+
+[POSIX model isolation and Edge attempts](evidence/20261216-posix-session-model.md) verified persistent model selection without changing the profile revision. Two listed models returned 503. GPT-OSS read only the first page before two empty replies. The original source question failed.
+
 ## Interactive session context — 2026-12-16
 
 [Mac console and Edge replay](evidence/20261216-console-context.md) verified workspace, detached revision, CantorServe model, access and idle state after attachment. A fixture tested a distinct saved model and an active run. All 11 selected native tests passed.

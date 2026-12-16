@@ -2,6 +2,7 @@
 #include "agentflow/provider_catalogue.hpp"
 #include "agentflow/provider_profiles.hpp"
 #include <algorithm>
+#include <mutex>
 
 namespace agentflow {
 namespace {
@@ -22,6 +23,17 @@ class StoredPosixProviderSetup final : public PosixProviderSetup {
     const ProviderProfileRoute route_;
     const ProviderCataloguePolicy catalogue_;
     ProviderProfiles profiles_;
+    PersistenceService& store_;
+    mutable std::mutex mutations_;
+
+    static void public_model(const std::string& model, const SecretBytes& key) {
+        if (model.empty() || model.size() > 256 || model.starts_with("sk-") ||
+            model.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:/-") != std::string::npos)
+            throw std::invalid_argument("Invalid session model identity");
+        const auto bytes = key.view();
+        if (!bytes.empty() && std::search(model.begin(), model.end(), bytes.begin(), bytes.end()) != model.end())
+            throw std::invalid_argument("Provider credentials cannot be used in model names");
+    }
 
     std::string public_provider() const {
         return catalogue_.endpoint == "https://serve.cantorai.com/v1/models" ? "cantorserve" : route_.provider;
@@ -35,24 +47,47 @@ class StoredPosixProviderSetup final : public PosixProviderSetup {
     }
 public:
     StoredPosixProviderSetup(PersistenceService& store, const std::string& base_url)
-        : route_(provider_route(base_url)), catalogue_{base_url + "/models"}, profiles_(store, {route_}) {}
+        : route_(provider_route(base_url)), catalogue_{base_url + "/models"}, profiles_(store, {route_}), store_(store) {}
 
     ProviderProfileRuntimeMetadata configuration() const override {
         return public_metadata(profiles_.snapshot());
     }
 
-    PosixProviderRun capture_run(const std::string& model,
+    SessionModelState select_session_model(const std::string& session, std::optional<std::string> model,
+                                           std::int64_t revision, ProviderProfileAdmission binding) override {
+        // Serialize profile edits with the check and commit of a session selection.
+        std::lock_guard guard(mutations_);
+        const auto state = profiles_.snapshot();
+        const auto active = std::ranges::find(state.profiles, state.active, &SavedProviderProfile::id);
+        if (active == state.profiles.end() || binding.id != state.active || binding.revision != state.revision)
+            throw Conflict("Provider profile changed before session model selection");
+        std::optional<SessionModelSelection> selection;
+        if (model) {
+            public_model(*model, profiles_.credential(active->id));
+            selection = SessionModelSelection{std::move(*model), active->id, active->route_id};
+        }
+        return store_.replace_session_model(session, std::move(selection), revision).get();
+    }
+
+    PosixProviderRun capture_run(const std::string& session, const std::string& model,
         const std::optional<ProviderProfileAdmission>& binding) const override {
+        std::lock_guard guard(mutations_);
         const auto state = profiles_.snapshot();
         if (binding && (binding->id != state.active || binding->revision != state.revision))
             throw Conflict("Provider profile changed before run admission");
         const auto active = std::ranges::find(state.profiles, state.active, &SavedProviderProfile::id);
         if (active == state.profiles.end() || active->model.empty())
             throw RunUnavailable("Configure a provider and choose a model before starting a run");
-        if (!model.empty() && model != active->model) throw Conflict("Select the model in the saved provider profile first");
+        const auto saved = store_.session_model(session).get().selected;
+        if (saved && !binding) throw Conflict("Conversation model requires provider-bound run admission");
+        const auto& effective = saved && saved->provider_profile_id == active->id &&
+            saved->provider_route_id == active->route_id ? saved->model_id : active->model;
+        if (!model.empty() && model != effective)
+            throw Conflict("Conversation model changed before run admission");
         auto key = profiles_.credential(active->id);
+        public_model(effective, key);
         if (profiles_.snapshot().revision != state.revision) throw Conflict("Provider profile changed before run admission");
-        ChatProviderConfig provider{route_.endpoint, active->model};
+        ChatProviderConfig provider{route_.endpoint, effective};
         provider.tools = Capability::supported;
         if (public_provider() == "cantorserve") {
             provider.stream_usage = Capability::supported;
@@ -60,10 +95,10 @@ public:
             // The agent still caps each call at the remaining run budget.
             provider.deadline = std::chrono::minutes(5);
         }
-        if (catalogue_.endpoint == "https://serve.cantorai.com/v1/models" && active->model == "Qwen3.8-27B-INT4-GPU-4K")
-            provider.model_input_limits.emplace(active->model, 4096);
+        if (catalogue_.endpoint == "https://serve.cantorai.com/v1/models" && effective == "Qwen3.8-27B-INT4-GPU-4K")
+            provider.model_input_limits.emplace(effective, 4096);
         return {std::move(provider), std::move(key),
-            {active->id, route_.id, public_provider(), active->model, active->revision}};
+            {active->id, route_.id, public_provider(), effective, active->revision}};
     }
 
     std::vector<ProviderProfileRouteMetadata> profile_routes() const override {
@@ -94,11 +129,13 @@ public:
     ProviderProfileRuntimeMetadata save_profile(std::string id, std::string route, std::string model,
         SecretBytes key, std::int64_t expected_revision, bool activate) override {
         check_route(route, route_);
+        std::lock_guard guard(mutations_);
         return public_metadata(profiles_.save(std::move(id), std::move(route), std::move(model),
             std::move(key), expected_revision, activate));
     }
 
     ProviderProfileRuntimeMetadata select_profile(std::string id, std::int64_t expected_revision) override {
+        std::lock_guard guard(mutations_);
         return public_metadata(profiles_.select(std::move(id), expected_revision));
     }
 

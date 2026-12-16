@@ -487,6 +487,26 @@ test('browser saved catalogue remains usable after settings close, new conversat
  }finally{view.dispose();}
 });
 
+test('saved account model choice is session-only and cannot follow a session switch',async()=>{
+ for(const switchSession of [false,true]){
+  const writes=[],observed={session_id:'first',revision:1,editable:true,selected:null};
+  const client={sessionModel:async()=>observed,replaceSessionModel:async(session,model)=>{
+   writes.push(session);return {...observed,revision:2,selected:{model_id:model,provider_profile_id:'active',provider_route_id:'route'}};
+  }};
+  const view=new BrowserController(client,()=>{});view.session='first';view.health={session_model_selection:true};
+  view.model='original';view.sessionModel=observed;
+  view.profileController={sessionChoice:()=>true,models:()=>true,save:()=>{writes.push('global');},
+   admission:async()=>{if(switchSession)view.session='second';return {provider_profile_id:'active',expected_provider_revision:2};},
+   invalidate(){},dispose(){}};
+  try{
+   const result=view.command({type:'model',id:'alternate'});
+   if(switchSession)await assert.rejects(result,/selection unavailable/);else await result;
+   assert.deepEqual(writes,switchSession?[]:['first']);
+   assert.equal(view.model,switchSession?'original':'alternate');
+  }finally{view.dispose();}
+ }
+});
+
 test('browser saves a selected model to the active conversation with provider and revision binding',async()=>{
  const writes=[],posted=[],observed={session_id:'session',revision:3,editable:true,selected:{model_id:'old-model',provider_profile_id:'saved-profile',provider_route_id:'openai.responses'}};
  const client={sessionModel:async id=>{assert.equal(id,'session');return observed;},replaceSessionModel:async(...args)=>{writes.push(args);return {...observed,revision:4,selected:{model_id:'new-model',provider_profile_id:'saved-profile',provider_route_id:'openai.responses'}};}};

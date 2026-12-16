@@ -84,6 +84,19 @@ test('retired provider selection cannot refresh capabilities for a replacement v
  finally{controller.dispose();release(registry());}
 });
 
+test('a saved account offers session choices without writing the provider default',async()=>{
+ const state=registry(),controller=new ProviderProfileController({providerProfiles:async()=>state,
+   discoverProfileModels:async()=>({models:[{id:'alternate'}]})},()=>{});
+ try{
+  await controller.discover();
+  assert.equal(controller.sessionChoice('alternate'),true);
+  assert.throws(()=>controller.sessionChoice('unlisted'),/returned model/);
+  controller.invalidate();
+  assert.equal(controller.sessionChoice('alternate'),true);
+  assert.equal(state.profiles[0].model,'fixture-openai');
+ }finally{controller.dispose();}
+});
+
 test('saved-credential discovery survives close and conversation discard, with exact native CAS and no retained key',async()=>{
  let state=registry();const posted=[],calls=[],models=Array.from({length:135},(_,n)=>({id:'fixture-model-'+n}));
  const client={baseUrl:'http://127.0.0.1:8765',providerProfiles:async()=>state,discoverProfileModels:async(...args)=>{calls.push(['discover',...args]);return {models};},saveProviderProfile:async(...args)=>{calls.push(['save',...args]);state={...state,revision:state.revision+1,profiles:[{...state.profiles[0],model:args[2],revision:state.profiles[0].revision+1}]};return state;}};

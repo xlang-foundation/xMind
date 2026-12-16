@@ -775,7 +775,7 @@ class PosixAgent final : public RunExecutor {
         if (slot == workers_.end()) throw RunBusy("All local coding workers are busy");
         if (slot->thread.joinable()) slot->thread.join();
         slot->run = id;
-        auto captured = profiles_.capture_run(model, binding);
+        auto captured = profiles_.capture_run(session, model, binding);
         const auto context = public_provider(captured);
         const bool answer_only=explicit_no_tools(prompt);
         auto local=local_server_prompt(prompt) ? prompt : std::string{};
@@ -847,6 +847,16 @@ public:
     bool healthy() const override { return !fault_; }
     bool available() const override { return healthy() && !models().empty(); }
     bool supports_profile_admission() const override { return true; }
+    bool supports_session_models() const override { return true; }
+    SessionModelState session_model(const std::string& session) const override {
+        return store_.session_model(session).get();
+    }
+    SessionModelState select_session_model(const std::string& session, std::optional<std::string> model,
+                                           std::int64_t revision, ProviderProfileAdmission binding) override {
+        std::lock_guard guard(admission_);
+        if (!healthy()) throw RunUnavailable("Session model selection is unavailable");
+        return profiles_.select_session_model(session, std::move(model), revision, std::move(binding));
+    }
     bool supports_file_edit_proposals() const override { return approved_edits_; }
     bool supports_dev_servers() const override { return commands_; }
     bool supports_workspace_browsing() const override { return true; }

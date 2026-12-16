@@ -1988,6 +1988,15 @@ class ProviderProfileController {
       return true;
     }catch(error){if(this.current(epoch)){this.post({type:'settings-state',busy:false,text:error.message});this.post({type:'status',text:`Model discovery failed: ${error.message} Open Settings to retry.`});}throw error;}finally{key=undefined;}
   }
+  sessionChoice(model){
+    const choice=this.choice();
+    if(!choice?.savedCredential||choice.key!==undefined||choice.id!==this.state.active)return false;
+    const profile=this.state.profiles.find(value=>value.id===choice.id);
+    if(!profile?.model||profile.route_id!==choice.route_id)return false;
+    if(!this.current(this.epoch)||Date.now()>choice.expires||!choice.ids.includes(model))
+      throw new Error('Fetch models and select a returned model');
+    return true;
+  }
   async save(model){
     const draft=this.choice();if(!draft)return false;
     const epoch=this.epoch;

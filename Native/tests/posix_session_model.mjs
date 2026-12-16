@@ -1,0 +1,80 @@
+// Exercise the production POSIX web owner against an isolated database.
+// No provider calls are required. Pass executable, modules, stdlib, UI,
+// workspace, packages and browser module directory, in that order.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {once} from 'node:events';
+import {rm,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+const [program,modules,stdlib,assets,root,packages,browser]=process.argv.slice(2);
+const fresh=()=>randomBytes(24).toString('hex');
+const db=resolve('model-'+fresh()+'.sqlite'),key=fresh(),token=fresh();
+const env={...process.env,XMIND_AUTH_TOKEN:token,XMIND_CREDENTIAL_KEY_FILE:db+'.key'};
+let session;
+await writeFile(db+'.key',randomBytes(64),{flag:'wx',mode:0o600});
+try{
+ for(let pass=0;pass<2;pass++){
+  const server=spawn(program,['serve','--db',db,'--modules',modules,'--stdlib',stdlib,'--workspace',root,
+   '--web-assets',assets,'--web-packages',packages,'--web-module-dir',browser,'--web-port','0','--port','0',
+   '--web-provider-base','https://127.0.0.1:1/v1'],{env,stdio:['ignore','pipe','ignore']});
+  const done=once(server,'close');
+  try{
+   const port=await new Promise((ok,fail)=>{
+    let data='';
+    const timer=setTimeout(()=>fail(Error('startup timeout')),12000);
+    done.then(()=>{clearTimeout(timer);fail(Error('server exited'));});
+    server.stdout.on('data',x=>{
+     data+=x;
+     const match=data.match(/Server listening on http:\/\/127\.0\.0\.1:(\d+)/);
+     if(match&&data.includes('Browser listening')){clearTimeout(timer);ok(match[1]);}
+    });
+   });
+   const api=async(path,body,status=path==='sessions'?201:200)=>{
+    const res=await fetch('http://127.0.0.1:'+port+'/v1/'+path,{method:body?'POST':'GET',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify(body),signal:AbortSignal.timeout(5000)});
+    const raw=await res.text();
+    assert.ok(!raw.includes(key)&&!raw.includes(token));
+    assert.equal(res.status,status,path+' HTTP '+res.status);
+    return JSON.parse(raw);
+   };
+   assert.equal((await api('health')).session_model_selection,true);
+   const binding={provider_profile_id:'local',expected_provider_revision:1};
+   const change=(model_id,expected_revision)=>({...binding,model_id,expected_revision});
+   if(!pass){
+    await api('provider/profiles',{id:'local',route_id:'openai.compatible',model:'original',api_key:key,activate:true,expected_revision:0});
+    session=(await api('sessions',{title:'Model selection'})).id;
+   }
+   const path='sessions/'+session+'/model';
+   if(!pass){
+    assert.equal((await api(path)).revision,0);
+    await api(path,change('invalid model',0),400);
+    await api(path,change('prefix-'+key,0),400);
+    await api(path,{...change('next',0),expected_provider_revision:0},409);
+    await api(path,change('next',0));
+    await api(path,change(null,0),409);
+    const other=await api('sessions',{title:'Independent conversation'});
+    assert.equal((await api('sessions/'+other.id+'/model')).selected,null);
+   }
+   const state=await api(path);
+   assert.deepEqual(state,{session_id:session,revision:1,editable:true,
+     selected:{model_id:'next',provider_profile_id:'local',provider_route_id:'openai.compatible'}});
+   await api('runs',{session_id:session,prompt:'stale selection',...binding,model_id:'original'},409);
+   await api('runs',{session_id:session,prompt:'unbound selection'},409);
+   assert.deepEqual(await api('sessions/'+session+'/runs'),[]);
+   if(pass){
+    const reset=await api(path,change(null,1));
+    assert.equal(reset.selected,null);assert.equal(reset.revision,2);
+    await api('runs',{session_id:session,prompt:'stale after reset',...binding,model_id:'next'},409);
+   }
+   assert.equal((await api('provider/profiles')).profiles[0].model,'original');
+  }finally{
+   if(server.exitCode===null&&server.signalCode===null)server.kill();
+   await done;
+  }
+ }
+ console.log('POSIX session model persistence, isolation, conflicts, reset and redaction passed');
+}finally{
+ for(const suffix of ['','-wal','-shm','.key','-journal','.backend-lock'])await rm(db+suffix,{force:true});
+}

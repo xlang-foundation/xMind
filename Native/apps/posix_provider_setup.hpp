@@ -12,7 +12,9 @@ struct PosixProviderRun {
 };
 class PosixProviderSetup : public ProviderProfileSetup {
 public:
-    virtual PosixProviderRun capture_run(const std::string& model,
+    virtual SessionModelState select_session_model(const std::string& session,
+        std::optional<std::string> model, std::int64_t revision, ProviderProfileAdmission binding) = 0;
+    virtual PosixProviderRun capture_run(const std::string& session, const std::string& model,
         const std::optional<ProviderProfileAdmission>& binding) const = 0;
 };
 std::unique_ptr<PosixProviderSetup> open_posix_provider_setup(PersistenceService& store, const std::string& base_url);

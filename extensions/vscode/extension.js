@@ -435,11 +435,15 @@ async function activate(context) {
 
   async function persistSessionModel(model) {
     if(!sessionId||health?.session_model_selection!==true||typeof client.sessionModel!=='function'||!profileController)return;
-    const binding=await profileController.admission();if(!binding?.provider_profile_id)return;
-    const observed=sessionModelState||await client.sessionModel(sessionId);
-    const saved=await client.replaceSessionModel(sessionId,model,binding,observed);
+    const session=sessionId,version=generation,owner=client,view=panel;
+    const current=()=>sessionId===session&&version===generation&&client===owner&&panel===view;
+    const binding=await profileController.admission();if(!binding?.provider_profile_id||!current())return;
+    const observed=sessionModelState||await owner.sessionModel(session);
+    if(!current()||observed.session_id!==session)return;
+    const saved=await owner.replaceSessionModel(session,model,binding,observed);
+    if(!current())return;
     if(saved.session_id!==sessionId||saved.revision!==observed.revision+1||saved.selected?.model_id!==model||saved.selected.provider_profile_id!==binding.provider_profile_id)throw new Error('Backend conversation model acknowledgement changed.');
-    sessionModelState=saved;
+    sessionModelState=saved;return true;
   }
   async function selectSession(id,preferredRun,inspect=false) {
     stop();
@@ -922,6 +926,12 @@ async function activate(context) {
         }
         else if (message.type === 'model' && typeof message.id === 'string') {
           const modelVersion=generation;
+          if(sessionId&&health?.session_model_selection===true&&profileController?.sessionChoice?.(message.id)){
+            if(!await persistSessionModel(message.id))throw new Error('Conversation model selection unavailable');
+            if(panel!==view||generation!==modelVersion)return;
+            selectedModel=message.id;profileController.models(selectedModel);
+            await refreshGraphs();return;
+          }
           let saved;try{saved=await profileController?.save(message.id);}catch(error){
             if(panel===view&&modelVersion===generation&&configuredOrigin()===client.baseUrl){const current=await capabilities();if(panel!==view||modelVersion!==generation||configuredOrigin()!==client.baseUrl)return;health=current.health;modelCatalogue=current.catalogue;selectedModel=chooseModel(modelCatalogue);post({type:'capabilities',execution:health.agent_execution,renameSessions:health.session_rename===true,forkSessions:health.session_fork===true,models:modelCatalogue.models,model:selectedModel});}
             throw error;
