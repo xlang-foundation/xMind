@@ -287,10 +287,13 @@ class BrowserController {
   async refreshInbox(background=false){
     if(!this.session)return [];
     const version=this.generation,session=this.session,target=this.client;
-    const read=this.inboxRead={};
+    const read=this.inboxRead={},beforeCancel=this.inboxCancellation;
     const observed=await target.sessionInbox(session);
     if(!this.current(version)||this.session!==session||target!==this.client)return [];
     // A newer read or local cancellation supersedes a slow catalogue tick.
+    // A foreground read started before a cancellation can also arrive late.
+    // Its caller may dispatch work, so obtain a fresh list instead of replaying it.
+    if(beforeCancel!==this.inboxCancellation)return this.refreshInbox(background);
     if(background&&(read!==this.inboxRead||!this.busy()))return this.inbox;
     if(!observed||!Array.isArray(observed.items)||observed.items.some(item=>!item||item.session_id!==session||typeof item.id!=='string'||typeof item.content!=='string'||!['queued','claimed'].includes(item.state)))throw new Error('Invalid native session inbox');
     if(background&&JSON.stringify(this.inbox)===JSON.stringify(observed.items))return this.inbox;
@@ -336,6 +339,7 @@ class BrowserController {
       return;
     }
     if(!current())return;
+    this.inboxCancellation={};
     const items=await this.refreshInbox();
     if(!current())return;
     if(items.some(i=>i.id===id))throw Error('Cancellation was not confirmed. Check the queue and active run.');
@@ -462,6 +466,22 @@ class BrowserController {
         ()=>this.current(generation)&&this.session===session&&this.runId===run&&!this.loadingSession);
     }
     if(message?.type==='cancel')return this.cancelSelected(message.run_id);
+    if(message?.type==='cancel-inbox'){
+      const version=this.generation,session=this.session,owner=this.client;
+      const {id,ticket,expectedSession}=message;
+      return (async()=>{
+        try{
+          if(this.loadingSession!==undefined||!session||session!==expectedSession)
+            throw Error('Conversation changed. Check the queue before cancelling.');
+          await this.cancelQueuedPrompt(id,version);
+        }catch(error){
+          if(this.current(version)&&this.client===owner&&this.session===session)
+            this.post({type:'error',text:error.message});
+        }finally{
+          if(!this.disposed)this.post({type:'inbox-cancel-settled',id,ticket});
+        }
+      })();
+    }
     if(['new','select','select-run','refresh','model','select-provider'].includes(message?.type)){this.contextController?.invalidate();if(['new','select','select-run','refresh'].includes(message?.type)){this.stop();this.operations.clear();}}if(message?.type==='saveProviderKey'){const key=message.key;delete message.key;message={type:message.type,key,profile:message.profile,route:message.route};}this.queue=this.queue.then(async()=>{const presentationOnly=message?.type==='sidebar-session-action'&&(message.action!=='delete'||message.id!==this.session);
       let ticket=message?.type==='send'?message.ticket:undefined;
       const acknowledge=(accepted,details={})=>{
@@ -672,7 +692,6 @@ class BrowserController {
         // Expose the first session even if admission subsequently fails.
         if(message.expectedSession===null){await this.refreshSessions();if(!this.current(version))return;}
         await this.refreshSessionPermissions(version);if(!this.current(version))return;this.schedulePermissionRefresh(version);}else{try{await this.nameFirstPrompt(message.prompt,version);}catch{if(this.current(version))this.post({type:'status',text:'Session name could not be updated automatically.'});}if(!this.current(version))return;}const run=await this.admit(graph,message.prompt,binding,version,slashCommand,files,workspaceRevision,!!message.ticket);acknowledge(true);if(!this.current(version))return;this.runId=run.id;this.cursor=0;this.children.clear();this.graphPaths.clear();this.graph=undefined;this.operations.clear();this.post({type:'graph-clear'});this.post({type:'operations',operations:[]});this.post({type:'user',text:message.prompt,...(files.length?{files}:{})});if(!message.ticket&&files.length)this.post({type:'prompt-files',files:[]});this.runs=[...this.runs.filter(item=>item.id!==run.id),run];this.present();this.remember();this.watch();this.refreshSessions().catch(error=>{if(this.current(version))this.post({type:'error',text:error.message});});return;}
-    if(message.type==='cancel-inbox'){await this.cancelQueuedPrompt(message.id,version);return;}
 
     if(message.type==='copy'){if(typeof message.text==='string'&&message.text.length<=1048576)await this.copy(message.text);return;}
     if(message.type==='openLink'){const url=new URL(message.url);if(!['http:','https:'].includes(url.protocol))throw new Error('Only HTTP/HTTPS links are supported');this.link(url.href);return;}

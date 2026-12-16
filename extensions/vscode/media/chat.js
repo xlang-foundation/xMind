@@ -1825,7 +1825,20 @@ byId('terminal').onclick=()=>api.postMessage({type:'open-terminal'});
 byId('git').onclick=()=>api.postMessage({type:'git-menu'});
 byId('delete-session').onclick=()=>{const selected=byId('sessions').selectedOptions[0];if(!deleteCapability||deletePending||!selected?.dataset.sessionId||selected.dataset.sessionActive==='true'||sessionBusy||activeRun)return;deletePending=true;refreshDeleteControls();api.postMessage({type:'delete-session',id:selected.value});};
 byId('sessions').onchange=()=>{switchDraft(byId('sessions').value,renderedWorkspace);refreshRename();forkPending=false;refreshForkControls();refreshDeleteControls();loadConversation(byId('sessions').value);};byId('send').onclick=send;
-byId('inbox-status').addEventListener('click',event=>{const button=event.target.closest?.('button.inbox-cancel');if(!button||!button.dataset.inboxId)return;button.disabled=true;api.postMessage({type:'cancel-inbox',id:button.dataset.inboxId});});
+function settleInboxCancel(button){
+  delete button.dataset.ticket;
+  button.disabled=false;button.textContent='Cancel';
+  button.setAttribute('aria-label','Cancel queued prompt');
+}
+byId('inbox-status').addEventListener('click',event=>{
+  const button=event.target.closest?.('button.inbox-cancel');
+  if(!button||button.disabled||!button.dataset.inboxId)return;
+  const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
+  button.dataset.ticket=ticket;button.disabled=true;button.textContent='Cancelling…';
+  button.setAttribute('aria-label','Cancelling queued prompt');
+  try{api.postMessage({type:'cancel-inbox',id:button.dataset.inboxId,expectedSession:button.dataset.session,ticket});}
+  catch{settleInboxCancel(button);byId('status').textContent='Cancellation could not be sent. Check the queue.';}
+});
 byId('runs').onchange=()=>{
   syncCompletedActions();
   api.postMessage({type:'select-run',id:byId('runs').value});
@@ -2247,7 +2260,8 @@ window.addEventListener('message',event=>{
       const at=label.children[index+1];
       if(at!==row)label.insertBefore(row,at??null);
       const button=row.querySelector('button');
-      if(button.disabled)button.disabled=false;
+      const session=item.session_id??renderedSession??'';
+      if(button.dataset.session!==session){settleInboxCancel(button);button.dataset.session=session;}
       const text=node('span',String(item.content||'').slice(0,180)+(item.content?.length>180?'…':'')+suffix,'inbox-text');
       if(item.hold_reason){
         const reason=item.hold_reason==='workspace_changed'?'Workspace changed. Return to the original workspace or cancel this prompt.':
@@ -2259,7 +2273,13 @@ window.addEventListener('message',event=>{
       else if(!previous.isEqualNode(text))previous.replaceWith(text);
     }
   }
-  else if(m.type==='submission-disconnected'){if(pendingSend)finishSend({ticket:pendingSend.ticket,accepted:false});stopPending();refreshSendControl();}
+  else if(m.type==='inbox-cancel-settled'){
+    for(const button of byId('inbox-status').querySelectorAll('button.inbox-cancel'))
+      if(m.ticket&&button.dataset.ticket===m.ticket&&button.dataset.inboxId===m.id)settleInboxCancel(button);
+  }
+  else if(m.type==='submission-disconnected'){
+    for(const button of byId('inbox-status').querySelectorAll('button.inbox-cancel'))settleInboxCancel(button);
+    if(pendingSend)finishSend({ticket:pendingSend.ticket,accepted:false});stopPending();refreshSendControl();}
   else if(m.type==='submission-dispatched'&&globalThis.xMindView&&pendingSend&&pendingSend.ticket===m.ticket){
     if(!pendingSend.dispatched)pendingSend.dispatched={checkRun:m.checkRun,checkQueue:m.checkQueue};
   }

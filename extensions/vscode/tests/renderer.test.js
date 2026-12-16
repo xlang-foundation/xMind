@@ -1822,6 +1822,24 @@ test('an accepted editor prompt binds the turn clock before initial status polli
  }finally{win.close();}
 });
 
+test('queue cancellation stays pending through snapshots and can retry after a failed read',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const snapshot={type:'inbox',items:[{id:'q',session_id:'saved',state:'queued',content:'Example'}]};
+  r.send(snapshot);
+  const cancel=doc.querySelector('.inbox-cancel');cancel.click();
+  const first=r.posted.at(-1);
+  assert.equal(first.expectedSession,'saved');assert.ok(first.ticket);
+  r.send(snapshot);cancel.click();
+  assert.ok(cancel.disabled);assert.equal(r.posted.at(-1),first);
+  const settle=()=>r.send({type:'inbox-cancel-settled',id:'q',ticket:first.ticket});
+  settle();assert.ok(!cancel.disabled);cancel.click();
+  assert.notEqual(r.posted.at(-1).ticket,first.ticket);
+  settle();assert.ok(cancel.disabled);
+  r.send({type:'submission-disconnected'});assert.ok(!cancel.disabled);
+ }finally{r.dom.window.close();}
+});
+
 test('polling preserves focused cancellation and run menu entries across unchanged snapshots',()=>{
  const r=renderer(),doc=r.dom.window.document,picker=doc.getElementById('runs');
  try{

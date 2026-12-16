@@ -469,7 +469,15 @@ test('VS Code leaves queued-prompt dispatch to the backend and can cancel pendin
   await until(()=>activeOptions.inboxItems.length===1&&activeView.posted.some(message=>message.type==='queued-input'));
   assert.deepEqual(structuredClone(activeView.posted.filter(m=>m.type==='submission-result')),[{type:'submission-result',ticket:'queue',accepted:true}]);
   const queued=activeOptions.inboxItems[0];assert.equal(queued.session_id,'saved');assert.equal(queued.content,'Queue from the VS Code sidebar');assert.equal(queued.state,'queued');assert.ok(!active.requests.includes('/v1/runs'));
-  activeView.receive({type:'cancel-inbox',id:queued.id});await until(()=>activeOptions.inboxItems.length===0&&activeView.posted.some(message=>message.type==='queued-input-cancelled'));
+  const cancel={type:'cancel-inbox',expectedSession:'saved',id:queued.id,ticket:'remove'};
+  activeOptions.inboxReadError=new Error('offline');
+  activeView.receive(cancel);
+  await until(()=>activeView.posted.some(m=>m.type==='inbox-cancel-settled'&&m.ticket==='remove'));
+  activeOptions.inboxReadError=undefined;
+  activeView.receive({...cancel,expectedSession:'other',ticket:'stale'});
+  await until(()=>activeView.posted.some(m=>m.type==='inbox-cancel-settled'&&m.ticket==='stale'));
+  assert.equal(activeOptions.inboxItems.length,1);
+  activeView.receive({...cancel,ticket:'again'});await until(()=>activeOptions.inboxItems.length===0&&activeView.posted.some(message=>message.type==='queued-input-cancelled'));
  }finally{activeView.close();}
  let admission;const pending={id:'inbox-restart',session_id:'saved',content:'Recover queued VS Code prompt',state:'queued',created_ms:1};
  const recoveredOptions={health:{agent_execution:true,session_inbox_dispatch:true},runs:[],inboxItems:[pending],onAdmission:body=>{admission=body;return {ok:true,status:202,json:async()=>({id:'recovered-queued-run',session_id:'saved',state:'queued',graph_root:false,parent_id:'',node_id:''})};}},recovered=harness(recoveredOptions);

@@ -979,6 +979,33 @@ test('busy browser observes external queue changes without replaying a stale can
  }finally{view.dispose();}
 });
 
+test('queue cancellation bypasses a stalled controller and cannot revive a cancelled row',async()=>{
+ const item={id:'q1',session_id:'saved',content:'queued',state:'queued'},posted=[],calls=[];
+ let release,unblock;
+ const client={sessionInbox:async()=>({items:[]}),cancelSessionInput:async(...args)=>calls.push(args)};
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.inbox=[item];view.queue=new Promise(resolve=>unblock=resolve);
+ const request={type:'cancel-inbox',expectedSession:'saved',id:'q1',ticket:'one'};
+ try{
+  client.sessionInbox=()=>new Promise(resolve=>release=resolve);
+  const slow=view.refreshInbox();
+  client.sessionInbox=async()=>({items:[]});
+  const pending=view.handle(request);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,[['saved','q1',item]]);
+  await pending;release({items:[item]});await slow;
+  assert.deepEqual(view.inbox,[]);
+  assert.ok(posted.some(m=>m.type==='queued-input-cancelled'&&m.id==='q1'));
+  view.inbox=[item];
+  await view.handle({...request,expectedSession:'another'});
+  assert.equal(calls.length,1);
+  client.cancelSessionInput=client.sessionInbox=async()=>{throw Error('offline');};
+  await view.handle({...request,ticket:'retry'});
+  assert.ok(posted.some(m=>m.type==='inbox-cancel-settled'&&m.ticket==='retry'));
+  assert.equal(posted.filter(m=>m.type==='queued-input-cancelled').length,1);
+ }finally{unblock();release?.({items:[]});view.dispose();}
+});
+
 test('a CLI queue claim keeps the older inspected browser run selected',async()=>{
  const old={id:'old',session_id:'saved',state:'completed',parent_id:''};
  const active={...old,id:'active',state:'running'},next={...active,id:'next'};

@@ -179,12 +179,13 @@ async function activate(context) {
   const clearGraph=()=>{pendingTreeEvents=false;planReadConflicts=0;pendingPlanRead=false;planSnapshot=undefined;post({type:'plan-clear'});graphSnapshot=undefined;graphOwners.clear();graphChildren.clear();childHistory.clear();graphPaths.clear();post({type:'graph-clear'});post({type:'owned-clear'});};
   let inboxDispatching=false;
   const inboxSelection=new QueuedRunSelection();
-  let inboxRead,inboxSignature;
+  let inboxRead,inboxSignature,inboxCancellation;
   async function refreshInbox(target=client,session=sessionId,version=generation,background=false){
     if(!target||!session)return [];
-    const read=inboxRead={};
+    const read=inboxRead={},beforeCancel=inboxCancellation;
     const observed=await target.sessionInbox(session);if(target!==client||session!==sessionId||version!==generation||!panel)return [];
     if(!observed||!Array.isArray(observed.items)||observed.items.length>128||observed.items.some(item=>!item||item.session_id!==session||typeof item.id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(item.id)||typeof item.content!=='string'||!['queued','claimed'].includes(item.state)))throw new Error('Invalid native session inbox.');
+    if(beforeCancel!==inboxCancellation)return refreshInbox(target,session,version,background);
     if(background&&(read!==inboxRead||!busySession()))return [];
     const signature=JSON.stringify([session,version,observed.items]);
     if(background&&inboxSignature===signature)return observed.items;
@@ -232,8 +233,10 @@ async function activate(context) {
   }
   async function cancelQueuedPrompt(id){
     const target=client,session=sessionId,version=generation;if(!target||!session||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new Error('Select a queued prompt in this conversation.');
-    const items=await refreshInbox(target,session,version);if(!items.some(item=>item.id===id&&item.state==='queued'))throw new Error('This prompt is no longer queued.');
     const current=()=>target===client&&session===sessionId&&version===generation&&!!panel;
+    const items=await refreshInbox(target,session,version);
+    if(!current())return;
+    if(!items.some(item=>item.id===id&&item.state==='queued'))throw new Error('This prompt is no longer queued.');
     try{await target.cancelSessionInput(session,id,items.find(item=>item.id===id));}
     catch(error){
       if(current())await refreshInbox(target,session,version).catch(()=>{});
@@ -241,6 +244,7 @@ async function activate(context) {
       return;
     }
     if(!current())return;
+    inboxCancellation={};
     const latest=await refreshInbox(target,session,version);
     if(!current())return;
     if(latest.some(item=>item.id===id))throw Error('Cancellation was not confirmed. Check the queue and active run.');
@@ -704,6 +708,21 @@ async function activate(context) {
         return;
       }
       if(message?.type==='cancel'){void cancelSelected(message.run_id);return;}
+      if(message?.type==='cancel-inbox'){
+        const {id,ticket,expectedSession}=message,version=generation,owner=client,session=sessionId;
+        const attached=()=>panel===view&&workspaceBackend.epoch===workspaceEpoch;
+        void (async()=>{
+          try{
+            if(loadingSession!==undefined||!session||expectedSession!==session)
+              throw Error('Conversation changed. Check the queue before cancelling.');
+            await cancelQueuedPrompt(id);
+          }catch(error){
+            if(attached()&&client===owner&&version===generation&&sessionId===session)
+              post({type:'error',text:error.message});
+          }finally{if(attached())post({type:'inbox-cancel-settled',id,ticket});}
+        })();
+        return;
+      }
       if(message?.type==='discover-commands'){
         const owner=client,epoch=generation;
         const publish=fields=>{
@@ -985,8 +1004,6 @@ async function activate(context) {
           }catch(error){if(panel===view&&version===generation)post({type:'fork-result',id:message.id,before:message.before,success:false,text:error.status===409?'This conversation changed or has an active run. Refresh it before forking.':error.message});}
         } else if (message.type === 'select-run' && typeof message.id === 'string') {
           await selectRun(message.id,true);
-        } else if(message.type==='cancel-inbox'){
-          await cancelQueuedPrompt(message.id);
         } else if(message.type==='attach-files'){
           promptFiles=Array.isArray(message.files)?message.files:[];if(!promptFiles.length)promptWorkspaceRevision=0;
           const target=client,version=generation,selection=await target.workspaceMembership();
