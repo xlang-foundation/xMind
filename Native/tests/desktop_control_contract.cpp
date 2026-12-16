@@ -1,0 +1,83 @@
+#include "../src/desktop_control.hpp"
+#include <iostream>
+
+using namespace agentflow::desktop;
+static void check(bool ok){if(!ok)throw std::runtime_error("desktop contract failed");}
+
+namespace {
+struct State {
+    bool permitted=true,focused=true,blank=true,confirmed=true,ack=true,stopped=false;
+    int focus_checks=0,lose_focus_at=0,inserts=0,inspections=0;
+    std::string value;
+};
+struct Control final: Target {
+    State& s;
+    explicit Control(State& state):s(state){}
+    bool current() const override {return s.focused&&++s.focus_checks!=s.lose_focus_at;}
+    bool empty() const override {return s.blank;}
+    Insertion insert(std::string_view text,Clock::time_point) override {
+        if(s.stopped)return Insertion::stopped;
+        ++s.inserts;s.value=text;
+        return s.ack?Insertion::attempted:Insertion::uncertain;
+    }
+    bool matches(std::string_view text) const override {return s.confirmed&&text==s.value;}
+};
+struct Fake final: Adapter {
+    mutable State s;
+    bool permitted() const override {return s.permitted;}
+    std::unique_ptr<Target> focused() const override {
+        s.inspections++;
+        return std::make_unique<Control>(s);
+    }
+    std::string nonce() const override {return std::string(32,'a'+s.inspections);}
+};
+}
+int main(){
+    for(auto name:{"","../fixture.txt","/temp.txt","name.js","foo.txt/../file.txt","file.txt\n","a\\x.txt",".hidden.txt"})
+        check(!document_name(name));
+    const Json inspect={{"action","inspect"}},release={{"action","release"}};
+    Json write={{"action","insert"},{"text","fixture 雪\n"},{"ticket",std::string(32,'b')}};
+    {
+        Fake native;
+        Session read(native,"A fixture.txt",false);
+        check(!read.invoke(inspect).contains("ticket"));
+        check(read.invoke(write)==error("action_unavailable"));
+        check(read.tool().at("inputSchema").dump().find("insert")==std::string::npos);
+        native.s.permitted=false;
+        check(read.invoke(inspect)==error("accessibility_denied")&&native.s.inspections==1);
+        check(read.invoke(release).at("released")==true&&read.invoke(inspect)==error("released"));
+    }
+    for(int mode=0;mode<14;mode++){
+        Fake native;
+        auto& s=native.s;
+        Session session(native,"fixture.txt",true);
+        const auto now=Clock::now();
+        auto request=write;
+        check(session.invoke(inspect,now).at("ticket")==request["ticket"]);
+        switch(mode){
+            case 0:s.focused=false;break;
+            case 1:s.permitted=false;break;
+            case 2:s.blank=false;break;
+            case 3:s.lose_focus_at=3;break;
+            case 4:request["app"]="other";break;
+            case 5:request["text"]=std::string(4097,'x');break;
+            case 6:session.invoke(inspect,now);break;
+            case 7:session.release();break;
+            case 8:break; // expiry
+            case 9:s.confirmed=false;break;
+            case 10:s.ack=false;break;
+            case 11:break; // verified insertion
+            case 12:s.stopped=true;break;
+            case 13:s.lose_focus_at=4;break;
+        }
+        auto result=session.invoke(request,now+std::chrono::seconds(mode==8?30:1));
+        if(mode<=8)check(result.contains("error")&&s.inserts==0);
+        else if(mode==12)check(result==error("stopped_before_input")&&s.inserts==0);
+        else if(mode<11||mode==13)check(result==error("input_outcome_uncertain")&&s.inserts==1);
+        else check(result.at("editor_verified")==true&&result.at("save_verified")==false&&s.value==request["text"].get<std::string>());
+        check(result.dump().find("fixture")==std::string::npos);
+        check(session.invoke(write).contains("error"));
+        check(s.inserts==(mode>8&&mode!=12?1:0));
+    }
+    std::cout<<"desktop target, lease, takeover, verification and replay checks passed\n";
+}

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Native desktop MCP discovery on macOS — 2026-12-16
+
+[Desktop peer validation](evidence/20261216-desktop-peer.md) covers the native MCP handshake, a real macOS Accessibility denial, file binding checks and simulated focus changes. All 16 selected native checks passed. Live input, save and reopen, client approvals and other desktop platforms remain open.
+
 ## Activity on reconnect and Vue coverage review — 2026-12-16
 
 [Installed VS Code 0.1.102 and Edge](evidence/20261216-activity-review.md) showed the same command failures and distinguished reply silence from provider traffic after reload. The queued question ran once. CLI replay matched 117, 59 and 112 events. An incorrect review prompted a change to read-only source presentation. The repeat located the relevant assertion and identified missing callback counts. The four Mac and Linux client packages share one client digest. Only Apple Silicon was exercised live.

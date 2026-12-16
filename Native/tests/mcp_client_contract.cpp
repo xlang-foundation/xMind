@@ -84,6 +84,26 @@ void subscription_rejection(char** argv,const std::string& mode) {
 }
 }
 int main(int argc,char** argv){
+#ifdef __APPLE__
+    if(argc==4&&std::string_view(argv[1])=="--desktop"){
+        try {
+            McpStdioClient client(McpStdioConfiguration{argv[2],argv[3],{},{}});
+            auto deadline=std::chrono::steady_clock::now()+5s;
+            client.connect(deadline);
+            require(client.ready()&&client.server().protocol_version=="2025-11-25","Desktop handshake");
+            require(nlohmann::json::parse(client.server().server_info_json).at("name")=="xmind-desktop","Desktop identity");
+            auto page=client.list_tools({},deadline);
+            require(!page.next_cursor&&page.tools.size()==1&&page.tools.front().name=="desktop_use","Desktop catalogue");
+            const auto schema=nlohmann::json::parse(page.tools.front().input_schema_json);
+            require(schema.at("properties").at("action").at("enum")==nlohmann::json::array({"status","release"}),
+                    "Unbound desktop must not offer controls");
+            client.shutdown();
+            require(!client.ready()&&client.status().exit_code==0,"Desktop shutdown");
+            std::cout<<"xMind MCP native desktop negotiation and discovery passed\n";
+            return 0;
+        }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
+    }
+#endif
     if(argc!=4)return 2;
     try {
         success(argv,"modern");success(argv,"legacy");
