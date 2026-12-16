@@ -2,7 +2,7 @@
 
 ## C++ build recovery in Edge — 2026-12-15
 
-[Bit-count trials](evidence/20261215-bitcount.md). The third attempt recovered after creation and compiled successfully. Empty replies after compilation required a follow-up to run tests and print the example. The fourth trial finished creation, compilation, tests and example in one request. A follow-up edit passed 272 independent cases after compilation but stopped before its own tests.
+[Bit-count trials](evidence/20261215-bitcount.md). The third attempt recovered after creation and compiled successfully. Empty replies after compilation required a follow-up to run tests and print the example. The fourth trial finished creation, compilation, tests and example in one request. A follow-up edit passed 272 independent cases after compilation but stopped before its own tests. After a restart with the revised prompt, a portability edit completed the rebuild, self-test and expected exit-2 check in the same session.
 
 ## Live JSON recovery and expected error exits — 2026-12-15
 

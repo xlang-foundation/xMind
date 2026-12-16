@@ -459,6 +459,25 @@ int main() {
         const auto text=last();
         assert(text.find("RUN [")!=std::string::npos && text.find("as ACTION")==std::string::npos);
         assert(text.find("Current user task: Fix app.cpp and run the tests.")!=std::string::npos);
+        auto verified=work;
+        verified.messages.push_back({MessageRole::assistant,"",{{"cmd","run_command",R"({"executable":"make","arguments":[]})"}}});
+        verified.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":0})",{},"cmd"});
+        auto focused=[&]{
+            const auto wire=cantorserve::text_actions(verified);
+            return wire.messages.back().content.find("Only the command above")!=std::string::npos &&
+                wire.messages.front().content.find("ACTION {")==std::string::npos &&
+                wire.messages.back().content.find("RUN [")!=std::string::npos;
+        };
+        assert(focused());
+        auto& saved=verified.messages[verified.messages.size()-3];
+        saved.tool_call_id="other";
+        assert(!focused());
+        saved.tool_call_id="write";
+        saved.content=R"({"error":{"code":"invalid_arguments"}})";
+        assert(!focused());
+        saved.content=receipt.dump();
+        verified.messages.insert(verified.messages.end()-2,ModelMessage{MessageRole::user,"Run make."});
+        assert(!focused());
         assert(work.messages.back().content==receipt.dump());
         const auto retry=cantorserve::text_actions(work,false,true);
         const auto& next=retry.messages.back().content;
