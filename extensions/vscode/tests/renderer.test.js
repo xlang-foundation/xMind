@@ -2249,6 +2249,21 @@ test('a turn started by another client is reachable from the composer without di
  }finally{r.dom.window.close();}
 });
 
+test('empty reply detail is scoped to the terminal empty action and accepts only known field states',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const show=(content_state,action_error='empty')=>{
+   r.send({type:'event',event:{kind:'run.failed',data:{reason:'provider_incomplete_action',action_error,content_state}}});
+   return doc.getElementById('run-failure').textContent;
+  };
+  for(const [state,expected] of [['missing','omitted the content field'],['null','null content'],['empty','an empty string'],['whitespace','only whitespace']])
+   assert.ok(show(state).includes(expected),state);
+  for(const state of ['PRIVATE',['empty'],null,undefined,{}])
+   assert.equal(show(state),show(undefined));
+  assert.doesNotMatch(show('whitespace','output_limit'),/whitespace/);
+ }finally{r.dom.window.close();}
+});
+
 test('failed replies distinguish empty text, truncation and invalid actions without echoing provider fields',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

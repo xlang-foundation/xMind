@@ -64,8 +64,16 @@ int main() {
             stream.feed(framed(R"({"choices":[{"index":0,"delta":{"content":null,"reasoning_content":"private"},"finish_reason":"stop"}]})"));
             require(stream.finish().content.empty()&&summary.find("private")==std::string::npos,"private stream data surfaced");
             const auto fields=nlohmann::json::parse(summary).at("empty_reply");
-            require(fields.size()==3&&fields["auxiliary_output"]==true&&fields["content_field"]==false&&
+            require(fields.size()==4&&fields["content_state"]=="null"&&fields["auxiliary_output"]==true&&fields["content_field"]==false&&
                 fields["message_field"]==false,"empty stream shape was lost");
+        }
+        for(const auto& [delta,state]:{std::pair{R"({})","missing"},std::pair{R"({"content":""})","empty"},
+                                      std::pair{R"({"content":"  \n"})","whitespace"}}){
+            std::string summary;
+            ChatCompletionStream stream([&](const ModelEvent& e){if(e.kind=="model.finish")summary=e.json;});
+            stream.feed(framed(std::string(R"({"choices":[{"index":0,"delta":)")+delta+R"(,"finish_reason":"stop"}]})"));
+            stream.finish();
+            require(nlohmann::json::parse(summary).at("empty_reply").at("content_state")==state,"empty stream content state");
         }
         for(std::size_t boundary=0;boundary<=tools.size();++boundary) {
             std::vector<ModelEvent> events;ChatCompletionStream stream([&](const ModelEvent& event){events.push_back(event);});

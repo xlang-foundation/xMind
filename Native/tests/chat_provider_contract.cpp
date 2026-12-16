@@ -63,6 +63,18 @@ int main(int argc,char** argv) {
                 try{cantorserve::document_reply(bad.dump(),sink);throw std::runtime_error("native call accepted in text mode");}
                 catch(const ModelProtocolError&){}
             }
+            auto& replyMessage=doc["choices"][0]["message"];
+            for(const auto* state:{"missing","null","empty","whitespace"}){
+                replyMessage.erase("content");
+                if(std::string_view(state)=="null")replyMessage["content"]=nullptr;
+                if(std::string_view(state)=="empty")replyMessage["content"]="";
+                if(std::string_view(state)=="whitespace")replyMessage["content"]=" \n\t";
+                events.clear();
+                cantorserve::document_reply(doc.dump(),sink);
+                require(events.size()==2&&events.back().kind=="agent.empty_document"&&
+                    Json::parse(events.back().json)==Json{{"content_state",state}},
+                    "JSON retry lost empty content classification or leaked provider data");
+            }
             doc["choices"][0]["message"]["content"]=nullptr;
             result=cantorserve::document_reply(doc.dump(),sink);
             try{cantorserve::decode_action(result,ModelRequest{},"id");throw std::runtime_error("empty reply accepted");}
@@ -271,7 +283,7 @@ int main(int argc,char** argv) {
             cantorserve::follow_recovered_tool(config,request,&secret,[](const ModelEvent&){},{});
             throw std::runtime_error("accepted unpinned follow-up endpoint");
         }catch(const std::invalid_argument&){}
-        for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed","/recover-command","/recover-edit"}){
+        for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed","/recover-command","/recover-edit","/recover-empty"}){
             auto input=request;
             if(route=="/recover-edit"){
                 input.messages.back().content="Tighten the assertions in checks.mk and verify.";
@@ -298,7 +310,14 @@ int main(int argc,char** argv) {
                         counts.at("prompt_tokens_details").at("cached_tokens")==6,"missing request usage");
                     ++usage;
                 }
-                if(event.kind=="agent.empty_stream")++empty;
+                if(event.kind=="agent.empty_stream"){
+                    require(nlohmann::json::parse(event.json).at("content_state")=="null","lost stream content state");
+                    ++empty;
+                }
+                if(event.kind=="agent.empty_document"){
+                    require(nlohmann::json::parse(event.json)==nlohmann::json{{"content_state","whitespace"}},"lost JSON content state");
+                    ++empty;
+                }
                 if(event.kind=="model.done")++done;
             };
             try{
@@ -329,9 +348,17 @@ int main(int argc,char** argv) {
                         reply.tool_calls[0].arguments_json==R"({"path":"README"})","missing validated call");
                 }else require(route=="/recover-filter"&&reply.tool_calls.empty(),"unsafe completion promoted");
             }catch(const cantorserve::IncompleteAction& error){
-                require(route=="/recover-short"&&!retry.begin(error,{}),"unexpected third attempt");
+                require((route=="/recover-short"||route=="/recover-empty")&&!retry.begin(error,{}),"unexpected third attempt");
             }
-            require(headers==2&&bodies==2&&usage==2&&empty==1&&done==(route=="/recover-short"?0:1),"retry receipts");
+            require(headers==2&&bodies==2&&usage==2&&empty==(route=="/recover-empty"?2:1)&&
+                done==((route=="/recover-short"||route=="/recover-empty")?0:1),"retry receipts");
+            if(route=="/recover-empty"){
+                fixture.endpoint=base+"/recover-text";
+                auto answer=cantorserve::detail::exchange(fixture,input,&secret,sink,{},Exchange::text_stream);
+                require(answer.content=="Ready"&&answer.usage_json.find("private-marker")==std::string::npos&&
+                    nlohmann::json::parse(answer.usage_json)["prompt_tokens_details"]["cached_tokens"]==6&&
+                    usage==3&&done==1&&empty==2,"stream result must keep only public usage");
+            }
             if(route=="/recover-command"){
                 retry.accepted(reply_for_followup);
                 require(retry.following_tool()&&retry.use_document()&&!retry.repairing(),"fresh tool follow-up");

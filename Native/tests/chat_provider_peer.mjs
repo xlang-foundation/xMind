@@ -56,7 +56,15 @@ const server=createServer((request,response)=>{
           assert.match(body.messages.at(-1).content,/^Protocol fixture[\s\S]*read_file/);
           assert.doesNotMatch(JSON.stringify(body.messages),/README\.md|edit_file|run_command|END_EDIT/);
         }
-        const usage={prompt_tokens:12,completion_tokens:4,total_tokens:16,prompt_tokens_details:{cached_tokens:6}};
+        const usage={prompt_tokens:12,completion_tokens:4,total_tokens:16,private:'private-marker',
+          prompt_tokens_details:{cached_tokens:6,private:'private-marker'}};
+        if(request.url==='/recover-text'){
+          assert.equal(body.stream,true);
+          response.writeHead(200,{'Content-Type':'text/event-stream'});
+          response.write('data: '+JSON.stringify({choices:[{index:0,delta:{role:'assistant',content:'Ready'},finish_reason:'stop'}]})+'\n\n');
+          response.end('data: '+JSON.stringify({choices:[],usage})+'\n\ndata: [DONE]\n\n');
+          return;
+        }
         if(body.stream){
           assert.equal(previous,undefined);
           assert.equal(body.stream_options.include_usage,true);
@@ -73,7 +81,7 @@ const server=createServer((request,response)=>{
           assert.deepEqual({...body,messages:previous.messages},previous);
           previous=undefined;
           const content=command?'RUN ["make","check"]':'ACTION '+JSON.stringify({tool:'read_file',arguments:{path:edit?'checks.mk':'README'}});
-          const message={role:'assistant',content,reasoning_content:'private-marker'};
+          const message={role:'assistant',content:request.url==='/recover-empty'?' \n':content,reasoning_content:'private-marker'};
           const finish_reason=request.url==='/recover-short'?'length':request.url==='/recover-filter'?'content_filter':'stop';
           const send=()=>{
             response.writeHead(200,{'Content-Type':'application/json'});
@@ -129,6 +137,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
+  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

@@ -65,8 +65,16 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         result=cantorserve::document_reply(reply,sink);
         if(!result.refusal.empty())sink({"model.refusal",nlohmann::json{{"text",result.refusal}}.dump()});
     }else{
-        std::string empty_shape;
+        std::string empty_shape,usage_json="null";
         ChatCompletionStream stream([&](const ModelEvent& event){
+            if(text_mode&&event.kind=="model.usage"){
+                const auto usage=cantorserve::usage_receipt(nlohmann::json::parse(event.json));
+                if(!usage.empty()){
+                    usage_json=usage.dump();
+                    sink({"model.usage",usage_json});
+                }
+                return;
+            }
             if(text_mode&&event.kind=="model.finish"){
                 const auto finish=nlohmann::json::parse(event.json);
                 if(finish.contains("empty_reply"))empty_shape=finish.at("empty_reply").dump();
@@ -85,6 +93,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
                 stream.feed(bytes);
             },cancel);
         result=stream.finish();
+        if(text_mode)result.usage_json=std::move(usage_json);
         if(!empty_shape.empty())sink({"agent.empty_stream",empty_shape});
     }
     if(config.chat_dialect==ChatDialect::deepseek&&!request.tools.empty()&&

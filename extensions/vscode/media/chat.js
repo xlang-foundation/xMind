@@ -1059,8 +1059,15 @@ function syncCompletedActions(){
   appendRecordedActions(completedPanel,runId,actions);
   card.prepend(completedPanel);
 }
-function incompleteReplyMessage(code){
-  if(code==='empty')return 'The final model request returned no usable text. Output tokens can still count toward usage. xMind executed nothing from this reply. Review earlier actions before retrying.';
+function incompleteReplyMessage(code,state){
+  if(code==='empty'){
+    const detail=state==='missing'?'The final model reply omitted the content field.':
+      state==='null'?'The final model reply had null content.':
+      state==='empty'?'The final model reply contained an empty string.':
+      state==='whitespace'?'The final model reply contained only whitespace.':
+      'The final model request returned no usable text.';
+    return detail+' Output tokens can still count toward usage. xMind executed nothing from this reply. Review earlier actions before retrying.';
+  }
   if(code==='output_limit')return 'The model reached its output limit. xMind skipped the incomplete action. Review earlier actions and ask for a smaller change.';
   if(code==='invalid_edit')return 'The model sent a malformed edit. xMind skipped that edit. Check earlier changes in Activity, then ask for one smaller edit.';
   if(retryErrors.has(code))return retryErrors.get(code)+'. xMind skipped this proposal. Review earlier actions and ask for one step at a time.';
@@ -1081,7 +1088,7 @@ function runFailure(data,runId){
   const protocolFailure=data?.reason==='model_protocol_error'||data?.reason==='provider_protocol_error';
   const streamMessage=protocolFailure&&chatStreamMessages.get(data.protocol_error_code);
   card.append(node('p',localServerFailure(data)??(data?.reason==='provider_incomplete_action'
-    ?incompleteReplyMessage(data.action_error)
+    ?incompleteReplyMessage(data.action_error,data.content_state)
     :streamMessage
     ?streamMessage+' xMind discarded this response. Check earlier tool results before trying again.'
     :data?.reason==='skill_guidance_changed'

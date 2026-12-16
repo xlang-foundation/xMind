@@ -381,7 +381,7 @@ class PosixAgent final : public RunExecutor {
         std::string failure = "agent_execution_failed";
         std::optional<int> provider_status;
         std::optional<std::int64_t> retry_at_ms;
-        std::string provider_error_code,action_error_code,protocol_error_code;
+        std::string provider_error_code,action_error_code,protocol_error_code,empty_content_state;
         Json timeout_details;
         try {
             if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
@@ -578,7 +578,14 @@ class PosixAgent final : public RunExecutor {
                         {"remaining_ms",std::chrono::duration_cast<std::chrono::milliseconds>(deadline-started).count()}}.dump());
                     const auto complete=repair.following_tool()?cantorserve::follow_recovered_tool:
                         repair.use_document()?cantorserve::retry_empty_stream:complete_model;
+                    empty_content_state.clear();
                     completion = complete(provider, request, &captured.key, [&](const ModelEvent& event) {
+                        if(event.kind=="agent.empty_stream" || event.kind=="agent.empty_document"){
+                            const auto shape=Json::parse(event.json,nullptr,false);
+                            for(const char* name:{"missing","null","empty","whitespace"})
+                                if(shape.contains("content_state") && shape.at("content_state")==name)
+                                    empty_content_state=name;
+                        }
                         if(limits.valid())(void)limits.get();
                         if (!first_token && (event.kind == "model.text" || event.kind == "model.refusal" ||
                             event.kind == "model.tool_delta" || event.kind == "model.reasoning"))
@@ -747,7 +754,11 @@ class PosixAgent final : public RunExecutor {
             if (failure=="provider_timeout" && timeout_details.is_object()) detail.update(timeout_details);
             if (provider_status) detail["status"] = *provider_status;
             if (retry_at_ms) detail["retry_at_ms"] = *retry_at_ms;
-            if (failure=="provider_incomplete_action")detail["action_error"]=action_error_code;
+            if (failure=="provider_incomplete_action"){
+                detail["action_error"]=action_error_code;
+                if(action_error_code=="empty" && !empty_content_state.empty())
+                    detail["content_state"]=empty_content_state;
+            }
             if (!protocol_error_code.empty()) detail["protocol_error_code"]=protocol_error_code;
             if (!provider_error_code.empty()) detail["provider_error_code"] = provider_error_code;
             (void)store_.transition(id, state, cancel.stop_requested() ? RunState::cancelled : RunState::failed,

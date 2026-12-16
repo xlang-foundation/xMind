@@ -181,7 +181,7 @@ struct ChatCompletionStream::Impl {
     ChatDialect dialect;
     std::string expected_model,reasoning;
     bool has_reasoning=false,reasoning_seen=false,has_usage=false;
-    bool content_field=false, auxiliary_output=false, message_field=false;
+    bool content_field=false, null_content=false, auxiliary_output=false, message_field=false;
     ModelCompletion completion;
     std::map<int,ModelToolCall> calls;
     std::string line,data,response_id,model;
@@ -275,6 +275,7 @@ struct ChatCompletionStream::Impl {
             const auto delta=choice.value("delta",Json::object());
             if(!delta.is_object()) throw ModelProtocolError("Invalid model delta");
             if(dialect==ChatDialect::openai){
+                null_content|=delta.contains("content")&&delta.at("content").is_null();
                 content_field|=delta.contains("content")&&!delta.at("content").is_null();
                 message_field|=choice.contains("message")&&!choice.at("message").is_null();
                 for(const char* key:{"reasoning","reasoning_content"}){
@@ -333,7 +334,8 @@ struct ChatCompletionStream::Impl {
                 Json finish={{"reason",reason}};
                 if(dialect==ChatDialect::openai&&reason=="stop"&&calls.empty()&&completion.refusal.empty()&&
                    completion.content.find_first_not_of(" \r\n\t")==std::string::npos)
-                    finish["empty_reply"]={{"content_field",content_field},{"auxiliary_output",auxiliary_output},{"message_field",message_field}};
+                    finish["empty_reply"]={{"content_field",content_field},{"auxiliary_output",auxiliary_output},{"message_field",message_field},
+                        {"content_state",!completion.content.empty()?"whitespace":content_field?"empty":null_content?"null":"missing"}};
                 emit("model.finish",finish);
             }
         }

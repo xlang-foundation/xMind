@@ -1,5 +1,6 @@
 #pragma once
 #include "agentflow/model_provider.hpp"
+#include "agentflow/public_usage.hpp"
 #include "nlohmann/json.hpp"
 #include "cantorserve_literal_edit.hpp"
 #include <algorithm>
@@ -17,6 +18,21 @@ namespace detail {
 enum class Exchange { native_stream, text_stream, text_document, text_followup };
 ModelCompletion exchange(const ChatProviderConfig&,const ModelRequest&,const SecretBytes*,
     ChatCompletionStream::Sink,std::stop_token,Exchange);
+}
+
+// Stream and document responses use the same allowlist before a usage
+// receipt reaches the event sink or the persisted assistant message.
+inline Json usage_receipt(const Json& raw){
+    if(!raw.is_object())throw ModelProtocolError("Invalid model usage");
+    auto usage=connection_values::public_usage(raw);
+    for(const auto* key:{"prompt_tokens","completion_tokens","total_tokens"})
+        if(raw.contains(key)&&!usage.contains(key))throw ModelProtocolError("Invalid model token count");
+    for(const auto& [name,key]:{std::pair{"prompt_tokens_details","cached_tokens"},std::pair{"completion_tokens_details","reasoning_tokens"}})
+        if(raw.contains(name)&&raw[name].contains(key)&&(!usage.contains(name)||!usage[name].contains(key)))
+            throw ModelProtocolError("Invalid model token count");
+    if(raw.contains("input_tokens_scope")&&raw["input_tokens_scope"]=="uncached")
+        usage["input_tokens_scope"]="uncached";
+    return usage;
 }
 
 // Only the public assistant message is eligible for decoding. A completed
@@ -53,20 +69,14 @@ inline ModelCompletion document_reply(const std::string& body,const ChatCompleti
         *target=message[key].get<std::string>();
     }
     if(doc.contains("usage")&&!doc["usage"].is_null()){
-        const auto& raw=doc["usage"];
-        if(!raw.is_object())throw ModelProtocolError("Invalid model usage");
-        Json usage=Json::object();
-        const auto copy=[](const Json& from,Json& to,const char* key){
-            if(!from.contains(key))return;
-            const auto& count=from[key];
-            if(!count.is_number_integer()||count<0||count>9007199254740991LL)throw ModelProtocolError("Invalid model token count");
-            to[key]=count;
-        };
-        for(auto key:{"prompt_tokens","completion_tokens","total_tokens"})copy(raw,usage,key);
-        for(const auto& [name,key]:{std::pair{"prompt_tokens_details","cached_tokens"},std::pair{"completion_tokens_details","reasoning_tokens"}}){
-            if(raw.contains(name)&&raw[name].is_object()&&raw[name].contains(key))copy(raw[name],usage[name],key);
-        }
+        const auto usage=usage_receipt(doc["usage"]);
         if(!usage.empty()){result.usage_json=usage.dump();sink({"model.usage",result.usage_json});}
+    }
+    if(result.finish_reason=="stop" && result.refusal.empty() &&
+       result.content.find_first_not_of(" \r\n\t")==std::string::npos){
+        const char* state=!message.contains("content")?"missing":message["content"].is_null()?"null":
+                          result.content.empty()?"empty":"whitespace";
+        sink({"agent.empty_document",Json{{"content_state",state}}.dump()});
     }
     return result;
 }
