@@ -47,6 +47,29 @@ int main(){
         check(read.invoke(inspect)==error("accessibility_denied")&&native.s.inspections==1);
         check(read.invoke(release).at("released")==true&&read.invoke(inspect)==error("released"));
     }
+    {
+        Fake native;
+        Session unbound(native,"",false,true);
+        const Json status={{"action","status"}};
+        check(agent_result(status,unbound.invoke(status),""));
+        check(unbound.tool().at("inputSchema")==agent_schema(false));
+        check(unbound.invoke(inspect)==error("invalid_arguments"));
+        Session bound(native,"Test.txt",true,true);
+        const Json query={{"action","inspect"},{"document","Test.txt"}};
+        check(bound.tool().at("inputSchema")==agent_schema(true));
+        check(bound.invoke(write)==error("invalid_arguments"));
+        check(bound.invoke({{"action","inspect"},{"document","Other.txt"}})==error("invalid_arguments"));
+        check(bound.invoke({{"action","status"},{"text","PRIVATE"}})==error("invalid_arguments"));
+        check(native.s.inspections==0);
+        auto result=bound.invoke(query);
+        check(agent_result(query,result,"Test.txt")&&!result.contains("ticket"));
+        result["text"]="PRIVATE";
+        check(!agent_result(query,result,"Test.txt"));
+        native.s.permitted=false;
+        check(agent_result(query,bound.invoke(query),"Test.txt"));
+        check(!agent_result(status,{{"accessibility",true},{"input_enabled",true},{"bound",true}},"Test.txt"));
+        check(native.s.inserts==0);
+    }
     for(int mode=0;mode<14;mode++){
         Fake native;
         auto& s=native.s;

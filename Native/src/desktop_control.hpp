@@ -1,12 +1,11 @@
 #pragma once
-#include "nlohmann/json.hpp"
+#include "desktop_agent_contract.hpp"
 #include <chrono>
 #include <memory>
 #include <string>
 #include <utility>
 
 namespace agentflow::desktop {
-using Json=nlohmann::json;
 using Clock=std::chrono::steady_clock;
 
 // Native references stay in the peer. No titles, screen captures, clipboard
@@ -35,17 +34,20 @@ class Session {
     Adapter& adapter;
     const std::string document;
     const bool writable;
+    const bool agent;
     bool released=false;
     std::unique_ptr<Target> selection;
     Clock::time_point expires{};
     std::string ticket;
 public:
-    Session(Adapter& native,std::string name,bool allow):
-        adapter(native),document(std::move(name)),writable(allow){
+    Session(Adapter& native,std::string name,bool allow,bool agent_mode=false):
+        adapter(native),document(std::move(name)),writable(allow&&!agent_mode),agent(agent_mode){
         if(!document.empty()&&!document_name(document))throw std::invalid_argument("Invalid desktop document");
     }
     void release(){released=true;selection.reset();ticket.clear();}
     Json tool() const {
+        if(agent)return {{"name","desktop_use"},{"description","Read-only desktop permission and target checks."},
+                         {"inputSchema",agent_schema(!document.empty())}};
         Json actions={"status","release"};
         Json properties=Json::object();
         if(!document.empty()&&!released){
@@ -66,6 +68,16 @@ public:
                                 {"properties",properties},{"additionalProperties",false}}}};
     }
     Json invoke(const Json& args,Clock::time_point now=Clock::now()){
+        if(!agent)return perform(args,now);
+        if(!agent_arguments(args,document))return error("invalid_arguments");
+        auto result=perform({{"action",args.at("action")}},now);
+        // A read-only observation of unavailable access is a completed check.
+        if(result.contains("error")&&(result["error"]=="accessibility_denied"||result["error"]=="target_unavailable"))
+            return {{"available",false},{"reason",result.at("error")}};
+        return result;
+    }
+private:
+    Json perform(const Json& args,Clock::time_point now){
         if(released)return error("released");
         if(!args.is_object()||!args.contains("action")||!args["action"].is_string())return error("invalid_arguments");
         const auto& action=args.at("action");

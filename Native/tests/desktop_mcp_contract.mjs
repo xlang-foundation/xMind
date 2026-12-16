@@ -44,6 +44,17 @@ const file='desktop '+randomUUID()+'.txt',link='desktop-'+randomUUID()+'.txt';
 const send=items=>items.map(x=>JSON.stringify(x)+'\n').join('');
 fs.writeFileSync(file,'',{flag:'wx',mode:0o600});
 try{
+ const agent=run(['--agent-readonly',file],send([...messages.slice(2,6),
+   request(5,'tools/call',{name:'desktop_use',arguments:{action:'inspect',document:file}}),
+   call(6,'insert'),call(7,'release'),call(8,'inspect')]));
+ assert.equal(agent.status,0,agent.stderr);
+ const checked=agent.stdout.trim().split('\n').map(x=>JSON.parse(x).result);
+ assert.deepEqual(checked[1].tools[0].inputSchema.properties.action.enum,['status','inspect']);
+ assert.deepEqual(JSON.parse(checked[2].content[0].text),{accessibility:status.accessibility,bound:true,input_enabled:false});
+ assert.equal(checked[3].isError,false);
+ assert.deepEqual(JSON.parse(checked[3].content[0].text),{available:false,reason:status.accessibility?'target_unavailable':'accessibility_denied'});
+ for(const result of checked.slice(4))assert.equal(result.isError,true);
+ assert.equal(run(['--agent-readonly',file,'--allow-insert'],'').status,2);
  const args=['--textedit',file];
  const result=run(args,send(messages.slice(2,7)));
  assert.equal(result.status,0);

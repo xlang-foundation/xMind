@@ -232,6 +232,23 @@ test('compact rows pause native edit aliases for approval and preserve failed ou
  }finally{win.close();}
 });
 
+test('desktop activity distinguishes permission status from inspecting a document',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  for(const [seq,action] of [[1,'status'],[2,'inspect']]){
+   send({type:'event',event:{run_id:'root',seq,kind:'tool.started',data:{activity_id:'item'+seq,name:'desktop_use',
+    arguments:{action,text:'PRIVATE',path:'PRIVATE',document:'PRIVATE'}}}});
+  }
+  const rows=doc.getElementById('activity-running');
+  assert.match(rows.textContent,/Desktop access/);
+  assert.match(rows.textContent,/TextEdit document/);
+  assert.doesNotMatch(rows.textContent,/PRIVATE/);
+ }finally{win.close();}
+});
+
 test('MCP rows resolve native opaque aliases and animate only while calling',()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
  try{

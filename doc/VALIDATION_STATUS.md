@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Read-only desktop approvals on macOS — 2026-12-16
+
+[Edge, CLI and VS Code 0.1.103](evidence/20261216-desktop-approval.md) preserved a denied check followed by one approved status request. The peer reported no Accessibility permission, no bound document and disabled typing. The status remained visible after restart. Native desktop input and save verification remain open.
+
 ## Native desktop MCP discovery on macOS — 2026-12-16
 
 [Desktop peer validation](evidence/20261216-desktop-peer.md) covers the native MCP handshake, a real macOS Accessibility denial, file binding checks and simulated focus changes. All 16 selected native checks passed. Live input, save and reopen, client approvals and other desktop platforms remain open.

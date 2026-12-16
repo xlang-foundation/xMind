@@ -1,8 +1,18 @@
 # Native desktop MCP peer
 
-This experimental stdio peer is separate from the browser controller. It currently builds on macOS. The normal xMind installation does not launch it or grant Accessibility access. The Mac agent's general MCP execution path still needs approval and configuration integration before this tool can be used through Edge.
+This experimental stdio peer is separate from the browser controller. The Mac coding backend can request a read-only check through the normal MCP operation approval flow. Installing or running xMind does not grant macOS Accessibility permission.
 
-## Scope
+## Coding agent
+
+Build the Mac `xmind` target and keep the matching `xmind_desktop_mcp` executable beside it. CMake records the peer's SHA-256 at build time. Any change to the installed peer, including signing it after building the backend, requires a matching backend rebuild. Restart the service after installing the pair. Do not place either binary under the control of an untrusted workspace.
+
+With command tools enabled, ask in Edge or the editor to check desktop access using `desktop_use` with action `status`. Review the proposed check. The backend starts a fresh peer for catalogue discovery. Tool execution goes through the workspace journal and permission policy. In Default mode, Deny cancels the turn before tools/call. An approved check reports the peer's permission, whether a target is bound and whether input is enabled. Open Review on the saved action to see those values.
+
+For an optional read-only document check the service owner can set `XMIND_DESKTOP_DOCUMENT` to the absolute path of a permitted fixture in the workspace root before launch. Leave it unset for status only. The configured basename is included in the model's tool description. Do not use private names. For `inspect`, the model must repeat the exact configured basename for approval. An unavailable target or denied permission produces a negative observation. The coding backend always starts the peer with `--agent-readonly`. This separate schema rejects insert, release, unknown fields and target changes. It never issues an input ticket. Stop the service and remove the setting to unbind the target.
+
+See [the Edge and editor validation](evidence/20261216-desktop-approval.md). Only status was exercised live through the model.
+
+## Standalone peer scope
 
 Build the `xmind_desktop_mcp` target. Set its working directory to the authorized workspace root in the trusted launcher. A model cannot choose a new workspace, target app or file through tool arguments. Use only a non-sensitive disposable text fixture. Arguments to a tool can appear in the caller's history.
 
@@ -28,4 +38,4 @@ A validated editor readback returns `editor_verified` and `save_verified: false`
 
 ## Remaining work
 
-Live focus changes, scaling, safe takeover, saving and reopening have yet to pass with real Accessibility access. Target checks are point-in-time observations. They cannot detect every intervening focus change that returns to the same window. Full desktop integration needs continuous takeover detection, reviewed target selection, policy-bound tool dispatch and a visible stop control. Windows UI Automation and Linux AT-SPI adapters are still outstanding. See [the release gate](coding-agent-product-readiness.md#r10--computer-use).
+Live focus changes, scaling, safe takeover, saving and reopening have yet to pass with real Accessibility access. Target checks are point-in-time observations. They cannot detect every intervening focus change that returns to the same window. Full desktop integration needs continuous takeover detection, interactive target selection, policy-bound input dispatch and a visible stop control. Windows UI Automation and Linux AT-SPI adapters are still outstanding. See [the release gate](coding-agent-product-readiness.md#r10--computer-use).

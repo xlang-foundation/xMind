@@ -1,8 +1,14 @@
 #include "agentflow/mcp_tool_registry.hpp"
 #include "agentflow/schema_worker.hpp"
 #include "nlohmann/json.hpp"
+#ifdef _WIN32
 #include <windows.h>
 #include <bcrypt.h>
+#else
+#include "posix_workspace_files.hpp"
+#include "agentflow/context_records.hpp"
+#include "desktop_agent_contract.hpp"
+#endif
 #include <array>
 #include <map>
 #include <set>
@@ -18,11 +24,15 @@ using Json=nlohmann::json;
 enum class EntryKind {tool,resource,prompt};
 std::string_view kind_name(EntryKind kind){switch(kind){case EntryKind::tool:return "tool";case EntryKind::resource:return "resource";case EntryKind::prompt:return "prompt";}throw McpProtocolError("Invalid MCP catalogue entry kind");}
 std::string digest(const std::string& source) {
+#ifdef _WIN32
     BCRYPT_ALG_HANDLE algorithm=nullptr;std::array<UCHAR,32> bytes{};
     if(BCryptOpenAlgorithmProvider(&algorithm,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0)throw McpProtocolError("Cannot fingerprint MCP description");
     const auto status=BCryptHash(algorithm,nullptr,0,reinterpret_cast<PUCHAR>(const_cast<char*>(source.data())),static_cast<ULONG>(source.size()),bytes.data(),static_cast<ULONG>(bytes.size()));
     BCryptCloseAlgorithmProvider(algorithm,0);if(status<0)throw McpProtocolError("Cannot fingerprint MCP description");
     std::ostringstream value;value<<std::hex<<std::setfill('0');for(const auto byte:bytes)value<<std::setw(2)<<static_cast<unsigned>(byte);return value.str();
+#else
+    return context_digest(source);
+#endif
 }
 bool reflects_credential(std::string_view source,const std::vector<SecretBytes>* credentials){
     if(!credentials)return false;for(const auto& credential:*credentials){const auto secret=credential.view();if(secret.empty()||secret.size()>source.size())continue;const auto* begin=reinterpret_cast<const std::uint8_t*>(source.data());if(std::search(begin,begin+source.size(),secret.begin(),secret.end())!=begin+source.size())return true;}return false;
@@ -43,18 +53,32 @@ std::string file_uri(std::string path){
 }
 std::string mcp_input_id(){std::random_device source;std::ostringstream out;out<<std::hex<<std::setfill('0');for(int i=0;i<4;++i)out<<std::setw(8)<<static_cast<std::uint32_t>(source());return out.str();}
 std::int64_t unix_ms(){return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();}
+void evaluate_schema(const std::string& schema,std::optional<std::string> instance,McpToolClient::Deadline deadline,std::stop_token cancel={}){
+#ifdef _WIN32
+    SchemaWorker().evaluate(schema,std::move(instance),deadline,cancel);
+#else
+    // Only exact built-in schemas can be evaluated in the POSIX host.
+    if(cancel.stop_requested() || std::chrono::steady_clock::now()>=deadline)
+        throw SchemaEvaluationCancelled("MCP validation cancelled");
+    if(schema.size()>4096)throw SchemaInvalid("Unsupported peer schema");
+    const auto trusted=Json::parse(schema);
+    const bool desktop_read=trusted==desktop::agent_schema(false)||trusted==desktop::agent_schema(true);
+    if(!desktop_read)throw SchemaInvalid("Unsupported peer schema");
+    if(instance)JsonSchema(trusted.dump()).validate_object(*instance);
+#endif
+}
 void validate_elicitation_request(const Json& request,McpToolClient::Deadline deadline,std::stop_token cancel){
     if(!request.is_object()||request.value("method",std::string{})!="elicitation/create"||!request.contains("params")||!request["params"].is_object())throw McpProtocolError("Unsupported embedded MCP input request");
     const auto& params=request["params"];
     if(params.value("mode",std::string("form"))!="form"||!params.contains("message")||!params["message"].is_string()||params["message"].get<std::string>().empty()||params["message"].get<std::string>().size()>8192||!params.contains("requestedSchema")||!params["requestedSchema"].is_object())throw McpProtocolError("Invalid MCP form elicitation");
-    SchemaWorker().evaluate(params["requestedSchema"].dump(),std::nullopt,deadline,cancel);
+    evaluate_schema(params["requestedSchema"].dump(),std::nullopt,deadline,cancel);
 }
 std::string validate_elicitation_response(const Json& request,std::string_view source,McpToolClient::Deadline deadline,std::stop_token cancel){
     const auto response=Json::parse(source);if(!response.is_object()||!response.contains("action")||!response["action"].is_string())throw McpProtocolError("Invalid MCP elicitation response");
     const auto action=response["action"].get<std::string>();if(action!="accept"&&action!="decline"&&action!="cancel")throw McpProtocolError("Invalid MCP elicitation action");
     if(action=="accept"){
         if(response.size()!=2||!response.contains("content")||!response["content"].is_object())throw McpProtocolError("Accepted MCP elicitation requires object content");
-        const auto& params=request.at("params");SchemaWorker().evaluate(params.at("requestedSchema").dump(),response["content"].dump(),deadline,cancel);
+        const auto& params=request.at("params");evaluate_schema(params.at("requestedSchema").dump(),response["content"].dump(),deadline,cancel);
     }else if(response.size()!=1)throw McpProtocolError("Declined MCP elicitation cannot contain content");
     return response.dump();
 }
@@ -65,13 +89,13 @@ struct McpToolRegistry::Impl {
         McpToolDescription description;
         std::string peer_name,resource_uri,metadata_json,schema_json,alias,fingerprint;
     };
-    McpToolClient& client;PersistenceService& store;WorkspaceTools& workspace;
+    McpToolClient& client;PersistenceService& store;McpWorkspace& workspace;
     const std::vector<SecretBytes>* private_credentials;
     std::shared_ptr<std::atomic<bool>> catalogue_invalidated;
     std::vector<WorkspaceToolFolder> admitted_roots;
     std::string config_id,protocol_version;std::int64_t revision;
     std::map<std::string,Entry> entries;
-    Impl(McpToolClient& peer,PersistenceService& persistence,WorkspaceTools& root,std::string id,std::int64_t version,const std::vector<SecretBytes>* credentials,std::shared_ptr<std::atomic<bool>> invalidated,std::vector<WorkspaceToolFolder> roots):client(peer),store(persistence),workspace(root),private_credentials(credentials),catalogue_invalidated(std::move(invalidated)),admitted_roots(std::move(roots)),config_id(std::move(id)),revision(version) {}
+    Impl(McpToolClient& peer,PersistenceService& persistence,McpWorkspace& root,std::string id,std::int64_t version,const std::vector<SecretBytes>* credentials,std::shared_ptr<std::atomic<bool>> invalidated,std::vector<WorkspaceToolFolder> roots):client(peer),store(persistence),workspace(root),private_credentials(credentials),catalogue_invalidated(std::move(invalidated)),admitted_roots(std::move(roots)),config_id(std::move(id)),revision(version) {}
     Json approval_binding(const Entry& entry) const {
         if(entry.kind==EntryKind::tool)return {{"server_config_id",config_id},{"config_revision",revision},
             {"peer_tool",entry.peer_name},{"alias",entry.alias},{"catalogue_fingerprint",entry.fingerprint},
@@ -87,7 +111,7 @@ struct McpToolRegistry::Impl {
         return binding;
     }
 };
-McpToolRegistry::McpToolRegistry(McpToolClient& client,PersistenceService& store,WorkspaceTools& workspace,
+McpToolRegistry::McpToolRegistry(McpToolClient& client,PersistenceService& store,McpWorkspace& workspace,
     std::string id,std::int64_t revision,McpToolClient::Deadline deadline,std::stop_token cancel,const std::vector<SecretBytes>* private_credentials,std::shared_ptr<std::atomic<bool>> catalogue_invalidated,std::vector<WorkspaceToolFolder> admitted_roots):impl_(std::make_unique<Impl>(client,store,workspace,std::move(id),revision,private_credentials,std::move(catalogue_invalidated),std::move(admitted_roots))) {
     auto& state=*impl_;
     if(state.config_id.empty() || state.config_id.size()>128 || state.config_id.find('\0')!=std::string::npos || revision<=0)throw std::invalid_argument("Invalid trusted MCP configuration identity");
@@ -95,8 +119,14 @@ McpToolRegistry::McpToolRegistry(McpToolClient& client,PersistenceService& store
     if(state.admitted_roots.empty())state.admitted_roots.push_back({workspace.identity(),workspace.root_path()});
     // Re-open and identity-check every advertised folder. Membership IDs are
     // opaque; the MCP peer sees only canonical file URIs and display names.
+#ifdef _WIN32
     WorkspaceToolSet verified_roots(workspace.identity(),1,state.admitted_roots);
     if(verified_roots.folders().front().folder_id!=workspace.identity()||verified_roots.folders().front().root!=workspace.root_path())
+#else
+    if(state.admitted_roots.size()!=1 || state.admitted_roots.front().folder_id!=workspace.identity() ||
+       state.admitted_roots.front().root!=workspace.root_path() ||
+       PosixWorkspaceFiles(workspace.root_path()).identity()!=workspace.identity())
+#endif
         throw ToolAccessDenied("MCP roots do not match the admitted primary workspace folder");
     state.protocol_version=client.server().protocol_version;
     const auto capabilities=Json::parse(client.server().capabilities_json);
@@ -106,7 +136,7 @@ McpToolRegistry::McpToolRegistry(McpToolClient& client,PersistenceService& store
         if(reflects_credential(entry.peer_name,state.private_credentials)||reflects_credential(entry.metadata_json,state.private_credentials)||reflects_credential(entry.schema_json,state.private_credentials)||reflects_credential(entry.description.description,state.private_credentials))throw McpProtocolError("MCP server metadata reflected a configured credential");
         bytes+=entry.peer_name.size()+entry.metadata_json.size()+entry.schema_json.size()+entry.description.description.size();
         if(bytes>4*1024*1024)throw McpProtocolError("MCP registry descriptions exceed limits");
-        SchemaWorker().evaluate(entry.schema_json,{},deadline,cancel);if(entry.description.output_schema_json)SchemaWorker().evaluate(*entry.description.output_schema_json,{},deadline,cancel);
+        evaluate_schema(entry.schema_json,{},deadline,cancel);if(entry.description.output_schema_json)evaluate_schema(*entry.description.output_schema_json,{},deadline,cancel);
         entry.fingerprint=digest(Json{{"config_id",state.config_id},{"config_revision",revision},{"protocol_version",state.protocol_version},{"kind",kind_name(entry.kind)},{"peer_name",entry.peer_name},{"metadata_json",entry.metadata_json},{"schema_json",entry.schema_json}}.dump());
         entry.alias="mcp_"+entry.fingerprint.substr(0,48);const auto alias=entry.alias;
         if(!state.entries.emplace(alias,std::move(entry)).second)throw McpProtocolError("MCP alias collision");
@@ -152,7 +182,7 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
     if(state.catalogue_invalidated&&state.catalogue_invalidated->load(std::memory_order_acquire)){
         record_invalidation("before_proposal");throw McpCatalogueChanged("MCP catalogue changed before proposal; no effect occurred");
     }
-    const auto& entry=found->second;SchemaWorker().evaluate(entry.schema_json,arguments,deadline,cancel);
+    const auto& entry=found->second;evaluate_schema(entry.schema_json,arguments,deadline,cancel);
     const auto approved=mcp_compact_object(arguments);
     if(!state.client.ready())throw McpEffectNotDispatched("MCP peer is unavailable before proposal");
     auto proposal=state.approval_binding(entry);proposal["arguments_json"]=approved;
@@ -234,7 +264,7 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
             // After a received acknowledgement, finish validating/journaling
             // its actual outcome despite run cancellation, within a fresh
             // independent bounded worker budget. Do not discard or replay it.
-            SchemaWorker().evaluate(*entry.description.output_schema_json,*content,std::chrono::steady_clock::now()+std::chrono::seconds(2));
+            evaluate_schema(*entry.description.output_schema_json,*content,std::chrono::steady_clock::now()+std::chrono::seconds(2));
         }
     }catch(const SchemaArgumentsInvalid&) {finish(OperationState::uncertain,Json{{"reason","mcp_output_schema_rejected"},{"request_id",reply.request_id},{"response_json",reply.response_json}}.dump());throw McpEffectUncertain("MCP output was rejected; quarantine remains in force");}
     catch(const McpEffectUncertain&) {finish(OperationState::uncertain,Json{{"reason","mcp_peer_reported_tool_error"},{"request_id",reply.request_id},{"response_json",reply.response_json}}.dump());throw;}

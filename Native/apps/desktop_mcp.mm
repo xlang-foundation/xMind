@@ -186,14 +186,18 @@ int main(int argc,char** argv){
     @autoreleasepool {
         try{
             std::string name;
-            if(argc==3||argc==4){
+            const bool agent=argc>=2&&std::string_view(argv[1])=="--agent-readonly";
+            if(agent){
+                if(argc==3&&document_name(argv[2]))name=argv[2];
+                else if(argc!=2)return 2;
+            }else if(argc==3||argc==4){
                 if(std::string_view(argv[1])!="--textedit"||!document_name(argv[2]))return 2;
                 name=argv[2];
                 if(argc==4&&std::string_view(argv[3])!="--allow-insert")return 2;
             }else if(argc!=1)return 2;
             MacAdapter native(name);
             if(native.doc&&!native.doc->valid())return 2;
-            Session session(native,name,argc==4);
+            Session session(native,name,argc==4,agent);
             serve(session);
             return 0;
         }catch(...){return 1;}

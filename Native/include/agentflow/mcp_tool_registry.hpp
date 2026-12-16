@@ -9,6 +9,12 @@
 #include <memory>
 
 namespace agentflow {
+#ifdef _WIN32
+using McpWorkspace = WorkspaceTools;
+#else
+class PosixWorkspaceFiles;
+using McpWorkspace = PosixWorkspaceFiles;
+#endif
 struct McpEffectUncertain : std::runtime_error {using std::runtime_error::runtime_error;};
 struct McpCatalogueChanged : std::runtime_error {using std::runtime_error::runtime_error;};
 struct McpOutcomeUnrecorded : std::runtime_error {using std::runtime_error::runtime_error;};
@@ -22,7 +28,7 @@ struct McpReadFailed : std::runtime_error {using std::runtime_error::runtime_err
 // commands, raw peer names, approval actors, claims or operation outcomes.
 class McpToolRegistry {
 public:
-    McpToolRegistry(McpToolClient& client,PersistenceService& store,WorkspaceTools& workspace,
+    McpToolRegistry(McpToolClient& client,PersistenceService& store,McpWorkspace& workspace,
         std::string config_id,std::int64_t config_revision,McpToolClient::Deadline deadline,
         std::stop_token cancel={},const std::vector<SecretBytes>* private_credentials=nullptr,
         std::shared_ptr<std::atomic<bool>> catalogue_invalidated={},

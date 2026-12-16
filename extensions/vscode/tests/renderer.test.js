@@ -1277,6 +1277,50 @@ test('uncertain edit inspection renders escaped observations and never offers an
   assert.match(doc.querySelector('.edit-inspection pre').textContent,/<script>fixtureAttack/);assert.equal(doc.querySelectorAll('#operations script').length,0);
   r.send({type:'operations',operations:[]});r.send({type:'edit-inspection',id:operation.id,inspection});assert.equal(doc.querySelectorAll('.edit-inspection').length,0);r.dom.window.close();
 });
+test('desktop receipts require matching request, operation and configuration before showing permission state',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const plan={server_config_id:'xmind-desktop',config_revision:1,peer_tool:'desktop_use',arguments_json:'{"action":"status"}'};
+  const value={accessibility:false,bound:false,input_enabled:false};
+  function show(changes={},data=value){
+   const response={id:'call',jsonrpc:'2.0',result:{isError:false,content:[{type:'text',text:JSON.stringify(data)}]}};
+   const receipt={operation_id:'op',request_id:'call',acknowledged_by_peer:true,server_config_id:'xmind-desktop',
+     config_revision:1,response_json:JSON.stringify(response),...changes};
+   r.send({type:'operations',operations:[{id:'op',run_id:'run',tool:'mcp_tool',state:'succeeded',
+     arguments_json:JSON.stringify(plan),result_json:JSON.stringify(receipt),expires_unix_ms:Date.now()+60000}]});
+   return doc.querySelector('#operations .operation').textContent;
+  }
+  assert.match(show(),/Accessibility not granted · No document bound · Typing disabled/);
+  assert.match(show({},{...value,accessibility:true,bound:true}),/Accessibility granted · Document bound · Typing disabled/);
+  for(const change of [{operation_id:'other'},{request_id:'other'},{config_revision:2},{server_config_id:'other'},{acknowledged_by_peer:false}])
+   assert.doesNotMatch(show(change),/Typing disabled/);
+  assert.doesNotMatch(show({},{...value,accessibility:'false'}),/Typing disabled/);
+  assert.doesNotMatch(show({},{...value,input_enabled:true}),/Typing disabled/);
+  plan.arguments_json=JSON.stringify({action:'inspect',document:'Test.txt'});
+  assert.match(show({},{available:false,reason:'accessibility_denied'}),/Accessibility not granted/);
+  assert.match(show({},{application:'TextEdit',document:'Test.txt',empty:true}),/Focused document is empty/);
+  assert.doesNotMatch(show({},{application:'TextEdit',document:'other.txt',empty:true}),/Focused document is empty/);
+ }finally{r.dom.window.close();}
+});
+test('desktop approval names the exact check and rejects mixed input proposals',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  for(const [args,label,valid] of [
+   [{action:'status'},'Check macOS Accessibility permission',true],
+   [{action:'inspect',document:'Example file.txt'},'Inspect TextEdit · Example file.txt',true],
+   [{action:'inspect',document:'../outside.txt'},'Desktop check unavailable',false],
+   [{action:'status',text:'unexpected'},'Desktop check unavailable',false],
+   [{action:'insert'},'Desktop check unavailable',false]]){
+   const plan={server_config_id:'xmind-desktop',peer_tool:'desktop_use',arguments_json:JSON.stringify(args)};
+   r.send({type:'operations',operations:[{id:'desktop',run_id:'run',tool:'mcp_tool',state:'awaiting_approval',
+    arguments_json:JSON.stringify(plan),result_json:'{}',expires_unix_ms:Date.now()+60000}]});
+   const card=doc.querySelector('#operations .operation');
+   assert.ok(card.textContent.includes(label));
+   assert.equal([...card.querySelectorAll('button')].find(b=>b.textContent==='Allow tool').disabled,!valid);
+   assert.equal([...card.querySelectorAll('button')].find(b=>b.textContent==='Deny').disabled,false);
+  }
+ }finally{r.dom.window.close();}
+});
 test('recorded MCP errors require a review note and acknowledgment while lost or mismatched replies remain blocked',()=>{
  const r=renderer(),doc=r.dom.window.document,receipt={reason:'mcp_peer_reported_tool_error',request_id:'request',response_json:JSON.stringify({jsonrpc:'2.0',id:'request',result:{isError:true,content:[{type:'text',text:'Browser startup failed'}]}})},operation={id:'mcp-review',run_id:'run',workspace_id:'fixture-root',tool:'mcp_tool',state:'uncertain',expires_unix_ms:0,arguments_json:'{}',result_json:JSON.stringify(receipt)};
  try{r.send({type:'operations',operations:[operation]});const button=[...doc.querySelectorAll('#operations button')].find(x=>x.textContent==='Resolve recorded MCP error'),note=doc.querySelector('textarea[aria-label="MCP error review note"]'),ack=doc.querySelector('#operations input[type="checkbox"]');assert.ok(button&&note&&ack);assert.equal(button.disabled,true);note.value='Reviewed browser startup error.';note.dispatchEvent(new r.dom.window.Event('input'));assert.equal(button.disabled,true);ack.checked=true;ack.dispatchEvent(new r.dom.window.Event('change'));assert.equal(button.disabled,false);button.click();assert.deepEqual(JSON.parse(JSON.stringify(r.posted.at(-1))),{type:'reconcile-mcp-error',id:operation.id,note:note.value});

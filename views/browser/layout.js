@@ -371,7 +371,7 @@
       row.card.dataset.state=outcome==='cancelled'?'interrupted':'failed';
       row.evidence.state=outcome;
     }
-    const verbs={run_command:['Running','Ran'],run_validation:['Testing','Tested'],dev_server:['Checking','Checked'],browser_use:['Browsing','Browsed'],browser_check:['Checking','Checked'],download:['Downloading','Downloaded'],read_file:['Reading','Read'],list_files:['Listing','Listed'],search_files:['Searching','Searched'],create_file:['Creating','Created'],replace_file:['Updating','Updated'],patch_file:['Editing','Edited'],edit_file:['Editing','Edited'],run_process:['Running','Ran'],delete_file:['Deleting','Deleted']};
+    const verbs={desktop_use:['Checking','Checked'],run_command:['Running','Ran'],run_validation:['Testing','Tested'],dev_server:['Checking','Checked'],browser_use:['Browsing','Browsed'],browser_check:['Checking','Checked'],download:['Downloading','Downloaded'],read_file:['Reading','Read'],list_files:['Listing','Listed'],search_files:['Searching','Searched'],create_file:['Creating','Created'],replace_file:['Updating','Updated'],patch_file:['Editing','Edited'],edit_file:['Editing','Edited'],run_process:['Running','Ran'],delete_file:['Deleting','Deleted']};
     const verb=(row.isMcp?['Calling','Called']:verbs[row.name]||[row.label,row.label])[row.state==='running'?0:1];row.stateLabel.textContent=phase==='cancelled'?'Cancelled':phase==='waiting'?'Review':phase==='input'?'Input':phase==='paused'?'Paused':row.state==='failed'?'Failed':row.state==='interrupted'?'Interrupted':row.state==='skipped'?'Skipped':verb;
     if(row.state==='running'&&phase==='working'&&row.boundId){
       if(row.kind==='write')row.stateLabel.textContent=operation==='executing'?'Writing':'Preparing';
@@ -459,7 +459,10 @@
     peer:['M2 6h5v12H2ZM17 6h5v12h-5Z','M9 12h6m-3-3 3 3-3 3']
   };
   function makeActivityRow(scope,data){
-    const args=parseArguments(data.arguments||data.arguments_json)||{},resource=resourceLabel(args);
+    const raw=parseArguments(data.arguments||data.arguments_json)||{};
+    const desktop=data.name==='desktop_use';
+    const args=desktop?{action:raw.action}:raw;
+    const resource=desktop?(args.action==='status'?'Desktop access':args.action==='inspect'?'TextEdit document':'Desktop MCP'):resourceLabel(args);
     const isMcp=/^mcp_[0-9a-f]{48}$/.test(data.name),kind=visualFor(data.name);
     const card=make('details',undefined,'activity-item'),summary=make('summary'),dot=make('span',undefined,'activity-dot');
     const label=make('span',undefined,'activity-tool-label'),stateLabel=make('span',undefined,'activity-tool-state');

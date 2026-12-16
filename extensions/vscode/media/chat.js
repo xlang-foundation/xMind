@@ -504,6 +504,30 @@ function processProposal(section,item){
   const badges=node('div',undefined,'metrics');badges.append(node('span','Timeout '+(plan.timeout_ms/1000).toLocaleString()+'s'),node('span','Output limit '+count(plan.output_limit)+' bytes'));view.append(badges);
   section.append(view);return true;
 }
+// Use only the recorded response to this exact request. Never render arbitrary
+// peer content as a desktop permission or a trusted window observation.
+function desktopResult(item,plan,args){
+  const receipt=JSON.parse(item.result_json),reply=JSON.parse(receipt.response_json);
+  if(receipt.operation_id!==item.id||receipt.server_config_id!==plan.server_config_id||
+     !Number.isSafeInteger(plan.config_revision)||receipt.config_revision!==plan.config_revision||
+     receipt.acknowledged_by_peer!==true||typeof receipt.request_id!=='string'||!receipt.request_id||
+     reply.id!==receipt.request_id||reply.jsonrpc!=='2.0'||Object.hasOwn(reply,'error')||
+     reply.result?.isError!==false||!Array.isArray(reply.result.content)||reply.result.content.length!==1||
+     reply.result.content[0]?.type!=='text')return;
+  const value=JSON.parse(reply.result.content[0].text);
+  const fields=Object.keys(value).length;
+  if(args.action==='status'){
+    if(fields!==3||typeof value.accessibility!=='boolean'||typeof value.bound!=='boolean'||value.input_enabled!==false)return;
+    return [value.accessibility?'Accessibility granted':'Accessibility not granted',
+      value.bound?'Document bound':'No document bound','Typing disabled'].join(' · ');
+  }
+  if(fields===2&&value.available===false){
+    if(value.reason==='accessibility_denied')return 'Accessibility not granted';
+    if(value.reason==='target_unavailable')return 'Focused document unavailable';
+  }
+  if(fields===3&&value.application==='TextEdit'&&value.document===args.document&&typeof value.empty==='boolean')
+    return value.empty?'Focused document is empty':'Document or saved file contains text';
+}
 function processOutcome(value){
   if(!value||typeof value!=='object'||typeof value.operation_id!=='string'||typeof value.profile_id!=='string'||!['exited','cancelled','timed_out'].includes(value.termination)||!Number.isSafeInteger(value.exit_code)||value.exit_code<0||value.exit_code>0xffffffff||!Number.isSafeInteger(value.pid)||value.pid<1||!Number.isFinite(value.elapsed_ms)||value.elapsed_ms<0||typeof value.truncated!=='boolean'||value.process_tree_retired!==true||value.independently_verified!==false)return;
   for(const key of ['stdout','stderr']){
@@ -1422,6 +1446,27 @@ function operations(items){
     const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+(item.decision_actor||'Awaiting decision')),node('pre',item.arguments_json));section.append(meta);
     let reviewable=true,diagnostic;
     if(item.tool==='run_process')reviewable=processProposal(section,item);
+    if(item.tool==='mcp_tool'){
+      try{
+        const plan=JSON.parse(item.arguments_json);
+        if(plan.server_config_id==='xmind-desktop'){
+          const args=JSON.parse(plan.arguments_json);
+          const status=args.action==='status'&&Object.keys(args).length===1;
+          const inspect=args.action==='inspect'&&Object.keys(args).length===2&&
+            typeof args.document==='string'&&/^(?!\.)[a-zA-Z0-9 _.-]{1,116}\.txt$/.test(args.document);
+          if(plan.peer_tool!=='desktop_use'||(!status&&!inspect))throw new Error();
+          section.append(node('strong',status?'Check macOS Accessibility permission':'Inspect TextEdit · '+args.document));
+          if(item.state==='awaiting_approval')
+            section.append(node('p',status?'Reports permission and binding status only. No permission prompt or desktop input.':
+              'Checks whether the selected document is focused and empty. No document text is returned.'));
+          if(item.state==='succeeded')
+            section.append(node('p',desktopResult(item,plan,args)||'Desktop result unavailable.'));
+        }
+      }catch{
+        reviewable=false;
+        section.append(node('p','Desktop check unavailable. Inspect the proposed tool and arguments.'));
+      }
+    }
     if(['replace_file','create_file'].includes(item.tool)){
       try{
         const plan=JSON.parse(item.arguments_json);
