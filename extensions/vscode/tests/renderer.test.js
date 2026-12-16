@@ -598,6 +598,46 @@ test('model protocol failure shows only recognized diagnostics and preserves con
   }
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'agent_error',protocol_error_code:'responses_arguments_mismatch'}}});assert.equal(card.querySelector('details'),null);r.send({type:'reset-run'});assert.equal(card.hidden,true);r.dom.window.close();
 });
+for(const order of ['failure-first','operations-first'])test('failed run shows only its saved changes and command results '+order,()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='failed-run';
+ const select=id=>r.send({type:'runs',selected:id,runs:[{id,state:'failed'}]});
+ const fail=()=>r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'provider_timeout'}}});
+ const plan={workspace_id:'fixture-root',folder_id:'fixture-folder',workspace_revision:2,target_workspace_id:'fixture-folder',
+  path:'src/app.cpp',file_id:'fixture-file',before_content:'PRIVATE',after_content:'SECRET',before_sha256:'a'.repeat(64),after_sha256:'b'.repeat(64)};
+ const receipt={path:plan.path,file_id:plan.file_id,after_sha256:plan.after_sha256};
+ const edit={id:'edit',run_id,workspace_id:plan.workspace_id,tool:'replace_file',state:'succeeded',expires_unix_ms:0,
+  arguments_json:JSON.stringify(plan),result_json:JSON.stringify(receipt)};
+ const cmd={...processProposalFixture(),run_id,state:'succeeded',result_json:JSON.stringify(processOutcomeFixture())};
+ const operations=[edit,cmd,{...cmd,id:'other',run_id:'different'},{...cmd,id:'uncertain',state:'uncertain'},
+  {...cmd,id:'wrong-receipt'},{...edit,id:'mismatch',result_json:JSON.stringify({...receipt,path:'SECRET'})}];
+ const show=()=>r.send({type:'operations',operations});
+ try{
+  select(run_id);
+  if(order==='failure-first'){fail();show();}else{show();fail();}
+  const section=doc.getElementById('failure-actions');
+  assert.equal(section.hidden,false);
+  assert.deepEqual([...section.querySelectorAll('bdi')].map(n=>n.textContent),
+   ['Edited src/app.cpp','Command · exit 7','Command · outcome uncertain','Command · outcome unavailable','File change · receipt unavailable']);
+  assert.doesNotMatch(section.textContent,/PRIVATE|SECRET|fixtureAttack|stdout|script/);
+  const review=section.querySelectorAll('button')[1],before=r.posted.length;
+  show();r.send({type:'transcript',history:[]});
+  assert.equal(section.querySelectorAll('button')[1],review);
+  assert.equal(review.getAttribute('aria-label'),'Review action 2 · Command · exit 7');
+  review.click();
+  assert.equal(doc.activeElement.dataset.operationId,cmd.id);
+  assert.equal(doc.getElementById('operation-activity').open,true);
+  assert.equal(doc.getElementById('run-activity').open,true);
+  assert.equal(r.posted.length,before);
+  operations[1]={...cmd,result_json:JSON.stringify({...processOutcomeFixture(),termination:'timed_out'})};
+  show();assert.match(section.textContent,/Command · timed out/);
+  assert.doesNotMatch(section.textContent,/exit 7/);
+  select('new');fail();
+  assert.equal(doc.getElementById('run-failure').hidden,true);
+  assert.equal(doc.getElementById('failure-actions'),null);
+  review.click();assert.equal(r.posted.length,before);
+ }finally{r.dom.window.close();}
+});
+
 test('failure review stays outside transcript scrolling and navigates without replay',()=>{
  const r=renderer(),doc=r.dom.window.document,initialPosts=r.posted.length;
  try{

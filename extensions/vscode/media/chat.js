@@ -694,7 +694,11 @@ function renderTranscript(history,records){
   }
 }
 function resetLive(){streamHasTools=false;if(live)discardMarkdown(live);byId('live').replaceChildren();live=undefined;streamText='';streamUsage=null;}
-function resetFailure(){byId('run-failure').replaceChildren();byId('run-failure').hidden=true;byId('failure-notice').hidden=true;}
+let failedRun,failedActionList,failedActionKey;
+function resetFailure(){
+  failedRun=failedActionList=failedActionKey=undefined;
+  byId('run-failure').replaceChildren();byId('run-failure').hidden=true;byId('failure-notice').hidden=true;
+}
 const chatStreamMessages=new Map([
   ['chat_provider_error_event','The model provider returned a stream error or an invalid response.'],
   ['chat_event_invalid','The model stream contained an invalid event.'],
@@ -738,7 +742,67 @@ function localServerFailure(data){
     case 'server_request_failed':return 'The local server request failed. Inspect the recorded operation before retrying.';
   }
 }
+// Only display saved operation facts. Never copy command arguments, output,
+// model drafts or unverified proposal paths into the failure alert.
+function recordedAction(item,outcome,verifiedFile){
+  const file=['create_file','replace_file','patch_file'].includes(item.tool);
+  const command=item.tool==='run_process';
+  const label=file?'File change':command?'Command':item.tool==='mcp_tool'?'MCP tool':'Operation';
+  if(item.state==='uncertain')return label+' · outcome uncertain';
+  if(item.state==='executing')return label+' · still executing';
+  if(item.state==='awaiting_approval')return label+' · awaiting approval';
+  if(command&&(item.state==='succeeded'||item.state==='failed')&&outcome){
+    if(outcome.termination==='timed_out')return 'Command · timed out';
+    if(outcome.termination==='cancelled')return 'Command · cancelled';
+    return 'Command · exit '+outcome.exit_code+(item.state==='failed'?' · operation failed':'');
+  }
+  if(item.state==='failed')return label+' · failed';
+  if(item.state==='cancelled')return label+' · cancelled';
+  if(item.state==='denied')return label+' · denied';
+  if(item.state!=='succeeded')return;
+  if(command)return 'Command · outcome unavailable';
+  if(!file)return label+' · reported success';
+  if(!verifiedFile)return 'File change · receipt unavailable';
+  const result=JSON.parse(item.result_json);
+  const verb=item.tool==='create_file'?'Created':item.tool==='replace_file'?'Edited':
+    ({add:'Created',update:'Edited',move:'Moved to',delete:'Deleted'})[result.action];
+  const path=result.path;
+  if(path.length>200||/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069]/.test(path))
+    return 'File change · applied';
+  return verb+' '+path;
+}
+function syncFailedActions(){
+  if(!failedRun||!failedActionList)return;
+  const actions=[];
+  for(const [id,row] of operationRows)
+    if(row.runId===failedRun&&row.action)actions.push([id,row.action]);
+  const signature=JSON.stringify(actions);
+  if(failedActionKey===signature)return;
+  failedActionKey=signature;
+  failedActionList.replaceChildren();failedActionList.hidden=!actions.length;
+  if(!actions.length)return;
+  failedActionList.append(node('strong','Recorded actions in this run'));
+  const list=node('ol');
+  for(const [id,label] of actions){
+    const row=node('li'),button=node('button','Review');
+    button.type='button';button.setAttribute('aria-label','Review action '+(list.childElementCount+1)+' · '+label);
+    button.onclick=()=>{
+      const current=operationRows.get(id);
+      if(!button.isConnected||!current||current.runId!==failedRun||byId('runs').value!==failedRun)return;
+      byId('details-activity')?.click();
+      revealSection(current.section);
+      current.section.tabIndex=-1;
+      current.section.focus({preventScroll:true});
+      current.section.scrollIntoView?.({block:'start',behavior:'auto'});
+    };
+    row.append(node('bdi',label),document.createTextNode(' '),button);list.append(row);
+  }
+  failedActionList.append(list);
+}
 function runFailure(data,runId){
+  const selected=byId('runs').value;
+  if(selected&&runId&&selected!==runId)return;
+  failedRun=runId;failedActionKey=undefined;
   const card=byId('run-failure');card.replaceChildren();card.hidden=false;byId('empty').hidden=true;
   byId('failure-notice').hidden=false;
   card.append(node('h4','Selected run failed'));
@@ -849,6 +913,8 @@ function runFailure(data,runId){
     for(const [label,key,allowed] of fields)if(allowed.includes(data[key]))lines.push(label+': '+data[key]);
     if(lines.length){const detail=node('details');detail.append(node('summary','Recorded provider diagnostics'),node('pre',lines.join('\n')));card.append(detail);}
   }
+  failedActionList=node('section');failedActionList.hidden=true;
+  failedActionList.id='failure-actions';card.append(failedActionList);syncFailedActions();
   card.append(node('p','This is a backend execution result. Select another run above to inspect its outcome.','inspection-note'));
   if(live){flushMarkdown(live.querySelector('.message-body'));live.classList.remove('streaming');}
 }
@@ -877,6 +943,7 @@ function operations(items){
     }
     if(previous)previous.section.remove();operationSections.delete(item.id);
     let outcome,displayState=item.state;
+    const verifiedFile=typeof canRestoreFileOperation==='function'&&canRestoreFileOperation(item);
     if(item.tool==='run_process'){
       try{
         const result=processOutcome(JSON.parse(item.result_json));
@@ -949,7 +1016,7 @@ function operations(items){
     }else{
       if(outcome)renderProcessOutcome(section,outcome);
       const detail=node('details');detail.append(node('summary','Outcome'),node('pre',item.result_json));section.append(detail);
-      if(typeof canRestoreFileOperation==='function'&&canRestoreFileOperation(item)){const restore=node('button','Restore saved change','operation-restore');restore.title='Start a native restore run using this conversation’s permissions';restore.onclick=()=>{restore.disabled=true;api.postMessage({type:'restore-operation',id:item.id});};section.append(restore);}
+      if(verifiedFile){const restore=node('button','Restore saved change','operation-restore');restore.title='Start a native restore run using this conversation’s permissions';restore.onclick=()=>{restore.disabled=true;api.postMessage({type:'restore-operation',id:item.id});};section.append(restore);}
     }
     if(item.tool==='run_process'&&item.state==='uncertain'){
       let receipt,plan;
@@ -982,9 +1049,10 @@ function operations(items){
     }
     operationExtras(section,item,reviewable,fileReviewActions);
     if(fileReviewActions?.childElementCount){const before=section.querySelector('pre.before'),anchor=before?.previousSibling||section.querySelector('.inspection-note')||null;section.insertBefore(fileReviewActions,anchor);}
-    operationRows.set(item.id,{signature,section});sections.push(section);
+    operationRows.set(item.id,{signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile)});sections.push(section);
   }
   for(const [index,section] of sections.entries())if(container.children[index]!==section)container.insertBefore(section,container.children[index]||null);
+  syncFailedActions();
   pendingOperations=items.filter(item=>item.state==='awaiting_approval');
   syncOperationActivity();
   refreshPendingApprovals();
@@ -1952,6 +2020,7 @@ window.addEventListener('message',event=>{
       picker.replaceChildren(options);picker.snapshot=signature;
     }else if(picker.value!==m.selected)picker.value=m.selected??'';
     const selected=m.runs.find(run=>run.id===m.selected);
+    if(failedRun&&failedRun!==selected?.id)resetFailure();
     selectRecoveryRun(selected?.id);
     // Keep an inspected result selected when another client starts a turn.
     const active=run=>['queued','running','paused'].includes(run?.state);
