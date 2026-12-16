@@ -323,8 +323,13 @@ int main(int argc,char** argv) {
             cantorserve::follow_recovered_tool(config,request,&secret,[](const ModelEvent&){},{});
             throw std::runtime_error("accepted unpinned follow-up endpoint");
         }catch(const std::invalid_argument&){}
-        for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed","/recover-command","/recover-edit","/recover-empty"}){
+        for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed","/recover-command","/recover-edit","/recover-page","/recover-empty"}){
             auto input=request;
+            if(route=="/recover-page"){
+                input.messages.back().content="Which value is returned on line 37? Read-only.";
+                input.messages.push_back({MessageRole::assistant,"",{{"page1","read_file",R"({"path":"src/value.ts","offset":37,"limit":1})"}}});
+                input.messages.push_back({MessageRole::tool,R"({"path":"src/value.ts","offset":37,"lines_read":1,"content":"return counter","has_more":true,"next_offset":38})",{},"page1"});
+            }
             if(route=="/recover-edit"){
                 input.messages.back().content="Tighten the assertions in checks.mk and verify.";
                 input.tools.push_back({"edit_file","Edit existing file","{}"});
@@ -383,6 +388,8 @@ int main(int argc,char** argv) {
                 }else if(route=="/recover-edit"){
                     require(reply.tool_calls.size()==1 && reply.tool_calls[0].name=="read_file" &&
                         reply.tool_calls[0].arguments_json==R"({"path":"checks.mk"})","wrong edit recovery");
+                }else if(route=="/recover-page"){
+                    require(reply.content=="It returns counter."&&reply.tool_calls.empty(),"read-only repair repeated an action");
                 }else if(route=="/recover-ok" || route=="/recover-delayed"){
                     require(reply.tool_calls.size()==1&&reply.tool_calls[0].name=="read_file"&&
                         reply.tool_calls[0].arguments_json==R"({"path":"README"})","missing validated call");

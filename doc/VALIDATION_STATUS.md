@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Read-only recovery and source reasoning — 2026-12-16
+
+[HTTP retry and Edge evidence](evidence/20261216-inspection-retry.md) covers a deterministic empty stream, a live incorrect answer, four independent Vue checks and a corrected follow-up. Live empty-reply recovery remains unverified.
+
 ## Follow-up source verification — 2026-12-16
 
 [Edge queue, reload and bounded range reads](evidence/20261216-question-ranges.md) records the original empty stream and document retry, the new Mac build and a fresh verified Vue answer.

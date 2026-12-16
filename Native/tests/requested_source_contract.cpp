@@ -189,6 +189,11 @@ int main() {
         assert(full && full->limit==200);
         const auto follow=requested_ranges("How does that interact with soft removal? Check lines 452-467 of packages/reactivity/src/effect.ts and explain what happens to the dependency count over one stop and reattach cycle. Keep it brief, no changes or commands.");
         assert(follow.size()==1&&follow[0].offset==452&&follow[0].limit==16&&follow[0].path=="packages/reactivity/src/effect.ts");
+        const auto guard=requested_ranges("Can a stale dependency delete its replacement? Check lines 102-108 of packages/reactivity/src/dep.ts. Explain the guard in one sentence, no changes or commands.");
+        assert(guard.size()==1&&guard[0].path=="packages/reactivity/src/dep.ts"&&guard[0].offset==102&&guard[0].limit==7);
+        assert(requested_ranges("Which entry survives? Inspect lines 20-25 of src/Map.ts. Read-only.").size()==1);
+        assert(requested_ranges("Could this fail? Check lines 20-25 of src/Map.ts. Don't read it. Read-only.").empty());
+        assert(requested_ranges("Can ? Check line 2 of a.ts. Read-only.").empty());
         const auto inspect=requested_ranges("Why is this different? Please inspect line 17 in Src/Example.ts. Read-only.");
         assert(inspect.size()==1&&inspect[0].path=="Src/Example.ts"&&inspect[0].offset==17);
         for(auto text:{"How does that work without reading? Check line 7 in a.ts. Read-only.",
@@ -699,6 +704,9 @@ int main() {
             const auto& page=wire.messages.back().content;
             assert(page.find("391 | function token(){\n392 | \n393 |   return value\n394 | }")!=std::string::npos);
             assert(page.find("395 | ")==std::string::npos);
+            const auto trace=page.find("For control flow questions");
+            assert(trace>page.find("End of result.")&&trace<page.find("Current user task:"));
+            assert((page.find("Do not request that page again")!=std::string::npos)==fallback);
         }
         assert(citation.messages.back().content==contents);
         auto multi=citation;

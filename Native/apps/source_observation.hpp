@@ -472,6 +472,17 @@ inline std::optional<RequestedRange> diagnostic_context(std::string_view prompt)
     return RequestedRange{*path,line->offset-before,before+33};
 }
 
+// Both inspection grammars accept a direct question followed by a separate
+// instruction. Each caller still checks its path syntax and read restrictions.
+inline bool inspection_question(std::string_view question){
+    const auto space=question.find(' ');
+    if(space==question.npos||question.find_first_not_of(' ',space)==question.npos)return false;
+    const auto word=question.substr(0,space);
+    for(std::string_view lead:{"how","why","what","which","when","where","does","do","is","are","can","could","would","will","should"})
+        if(word==lead)return true;
+    return false;
+}
+
 // Validate the entire list before the first read. Keep the same total line
 // budget as one page, even for non-contiguous sections of the same file.
 inline std::vector<RequestedRange> requested_ranges(std::string_view prompt){
@@ -488,8 +499,7 @@ inline std::vector<RequestedRange> requested_ranges(std::string_view prompt){
         if(split==directive.npos||split>512||!source_inspection_only(prompt))return {};
         const auto question=directive.substr(0,split);
         if(question.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789 _-")!=question.npos ||
-           !(question.starts_with("how ")||question.starts_with("why ")||question.starts_with("what ")||
-             question.starts_with("does ")||question.starts_with("is ")))return {};
+           !inspection_question(question))return {};
         directive.remove_prefix(split+2);
         if(directive.starts_with("please "))directive.remove_prefix(7);
     }
@@ -573,9 +583,7 @@ inline std::optional<std::string> inspection_target(std::string_view prompt,std:
     const auto end=lower.find("? ");
     if(end==lower.npos || end>512)return {};
     const auto question=lower.substr(0,end);
-    if(!question.starts_with("does "sv) && !question.starts_with("is "sv) &&
-       !question.starts_with("what "sv) && !question.starts_with("why "sv) &&
-       !question.starts_with("how "sv) && !question.starts_with("can "sv))return {};
+    if(!inspection_question(question))return {};
     auto directive=lower.substr(end+2);
     if(directive.starts_with("please "))directive.remove_prefix(7);
     if(directive.starts_with("inspect "))directive.remove_prefix(8);

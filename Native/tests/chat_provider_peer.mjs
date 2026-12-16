@@ -40,7 +40,15 @@ const server=createServer((request,response)=>{
         assert.equal(body.messages[0].role,'system');
         const command=request.url==='/recover-command';
         const edit=request.url==='/recover-edit';
-        if(edit){
+        const page=request.url==='/recover-page';
+        if(page){
+          const task=body.messages.at(-1).content;
+          assert.match(task,/37 \| return counter[\s\S]*End of result\.[\s\S]*Current user task: Which value is returned on line 37/);
+          assert.equal(task.includes('Do not request that page again'),!body.stream);
+          assert.equal(body.messages[0].content.includes('one new observation'),!body.stream);
+          assert.equal(body.messages.filter(m=>m.role==='assistant'&&m.content.includes('read_file')).length,1);
+          assert.doesNotMatch(JSON.stringify(body.messages),/README\.md|edit_file|run_command/);
+        }else if(edit){
           const task=body.messages.at(-1).content;
           assert.match(task,/Tighten the assertions in checks\.mk and verify\./);
           assert.equal(task.includes('END_EDIT'),body.stream);
@@ -77,10 +85,19 @@ const server=createServer((request,response)=>{
           response.end('data: [DONE]\n\n');
         }else{
           assert.notDeepEqual(body.messages,previous.messages);
-          if(!command)assert.deepEqual(body.messages.slice(0,-1),previous.messages.slice(0,-1));
+          if(!command)assert.deepEqual(body.messages.slice(1,-1),previous.messages.slice(1,-1));
+          if(edit)assert.deepEqual(body.messages[0],previous.messages[0]);
+          if(!edit&&!command){
+            assert.match(body.messages[0].content,/read-only task/);
+            // Compare the complete tool list and any trailing citation guidance.
+            const suffix=previous.messages[0].content.split('Available tools: ').at(-1);
+            assert.match(suffix,/^\[.*"name":"read_file"/);
+            assert.equal(body.messages[0].content.split('available tools: ').at(-1),suffix);
+            assert.doesNotMatch(body.messages[0].content,/For edits|run_command|edit_file/);
+          }
           assert.deepEqual({...body,messages:previous.messages},previous);
           previous=undefined;
-          const content=command?'RUN ["make","check"]':'ACTION '+JSON.stringify({tool:'read_file',arguments:{path:edit?'checks.mk':'README'}});
+          const content=page?'It returns counter.':command?'RUN ["make","check"]':'ACTION '+JSON.stringify({tool:'read_file',arguments:{path:edit?'checks.mk':'README'}});
           const message={role:'assistant',content:request.url==='/recover-empty'?' \n':content,reasoning_content:'private-marker'};
           const finish_reason=request.url==='/recover-short'?'length':request.url==='/recover-filter'?'content_filter':'stop';
           const send=()=>{
@@ -137,6 +154,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
+  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
