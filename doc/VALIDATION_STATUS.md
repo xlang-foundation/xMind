@@ -1,8 +1,12 @@
 # xMind validation status
 
+## Creation restore and C++ recovery — 2026-12-16
+
+[Edge, native and CLI evidence](evidence/20261216-creation-restore.md) covers deletion denial, undo and recreation, a stale identity conflict with matching bytes, and a failed Apple Clang build followed by an agent repair and successful self-tests. An independent C++ harness passed 100,013 comparisons.
+
 ## Direct edit restore and original Vue request — 2026-12-16
 
-[Edge verification](evidence/20261216-direct-restore.md) covers denial, successful reversal, stale restore rejection and the exact original plan-first prompt on the restored source. The new assertion caught a missing stop in memory. Direct restore currently covers saved replacements.
+[Edge verification](evidence/20261216-direct-restore.md) covers denial, successful reversal, stale restore rejection and the exact original plan-first prompt on the restored source. The new assertion caught a missing stop in memory. The later creation exercise above extends direct restore beyond saved replacements.
 
 ## Plan-first editing and test recovery — 2026-12-16
 

@@ -11,6 +11,11 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <sys/file.h>
+#include <stdio.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#include <linux/fs.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
@@ -459,7 +464,8 @@ WorkspaceEditPlan PosixWorkspaceFiles::plan_replacement(const std::string& path,
 
 WorkspaceSnapshot PosixWorkspaceFiles::execute_creation(PersistenceService& store, const std::string& operation,
     const std::string& run, const std::string& path, const std::string& content,
-    std::int64_t expiry, std::stop_token cancel, InstructionPrecondition guidance) const {
+    std::int64_t expiry, std::stop_token cancel, InstructionPrecondition guidance,
+    const std::string& expected_parent) const {
     using Json = nlohmann::json;
     check_cancel(cancel);
     validate_path(path);
@@ -469,6 +475,7 @@ WorkspaceSnapshot PosixWorkspaceFiles::execute_creation(PersistenceService& stor
     const auto name = relative.filename().string();
     const auto parent = impl_->open(parent_path,O_DIRECTORY|O_RDONLY);
     const auto parent_id = file_identity(attributes(parent));
+    if(!expected_parent.empty()&&parent_id!=expected_parent)throw ToolContentConflict("Creation parent changed");
     struct stat existing{};
     if (::fstatat(parent.get(),name.c_str(),&existing,AT_SYMLINK_NOFOLLOW)==0)
         throw ToolContentConflict("File already exists");
@@ -520,6 +527,88 @@ WorkspaceSnapshot PosixWorkspaceFiles::execute_creation(PersistenceService& stor
             {"parent_id",parent_id},{"file_id",actual.file_id},{"after_sha256",digest},{"size",content.size()}}.dump()).get();
     } catch (...) { throw EditOutcomeUnrecorded("Creation outcome could not be recorded"); }
     return actual;
+}
+
+namespace {
+bool move_exclusive(int dir,const std::string& from,const std::string& to){
+#if defined(__APPLE__)
+    return ::renameatx_np(dir,from.c_str(),dir,to.c_str(),RENAME_EXCL)==0;
+#elif defined(__linux__) && defined(SYS_renameat2)
+    return ::syscall(SYS_renameat2,dir,from.c_str(),dir,to.c_str(),RENAME_NOREPLACE)==0;
+#else
+    return false;
+#endif
+}
+}
+
+void PosixWorkspaceFiles::execute_removal(PersistenceService& store,const std::string& patch,
+    const std::string& run,const WorkspaceRemovalPlan& plan,std::int64_t expiry,
+    std::stop_token cancel,InstructionPrecondition guidance) const {
+    using Json=nlohmann::json;
+    const auto& before=plan.before;
+    validate_path(before.path);
+    if(patch.empty()||patch.size()>96||patch.find_first_not_of("0123456789abcdef")!=patch.npos||
+       identity()!=before.workspace_id||plan.parent_id.empty()||before.file_id.empty()||
+       before.content.size()>file_limit||before.content_sha256!=context_digest(before.content))
+        throw ToolAccessDenied("Invalid removal proposal");
+    const auto id=patch+"-0";
+    const std::filesystem::path path(before.path);
+    const auto folder=path.has_parent_path()?path.parent_path():std::filesystem::path(".");
+    const auto name=path.filename().string();
+    const auto parent=impl_->open(folder,O_DIRECTORY|O_RDONLY);
+    const auto file=impl_->open(path,O_RDONLY);
+    const auto verify=[&]{
+        if(file_identity(attributes(parent))!=plan.parent_id||
+           file_identity(attributes(impl_->open(folder,O_DIRECTORY|O_RDONLY)))!=plan.parent_id||
+           file_identity(attributes(file))!=before.file_id||
+           impl_->snapshot(before.path,file,cancel).content!=before.content)
+            throw ToolContentConflict("Created file or parent changed");
+    };
+    verify();
+    Json args={{"patch_id",patch},{"patch_index",0},{"patch_file_count",1},{"action","delete"},
+        {"workspace_id",identity()},{"target_workspace_id",identity()},{"folder_id",identity()},{"workspace_revision",1},
+        {"path",before.path},{"parent_id",plan.parent_id},{"file_id",before.file_id},{"before_exists",true},
+        {"after_exists",false},{"before_content",before.content},{"before_sha256",before.content_sha256},{"after_content",""}};
+    guidance.validate();
+    if(guidance.verify)args["repository_guidance"]=Json::parse(guidance.metadata_json);
+    const auto receipt=Json{{"operation_id",id},{"state","succeeded"},{"action","delete"},{"workspace_id",identity()},
+        {"path",before.path},{"file_id",before.file_id},{"parent_id",plan.parent_id},{"after_exists",false},
+        {"removed_sha256",before.content_sha256},{"removed_size",before.content.size()}}.dump();
+    const auto staged=".xmind-restore-"+patch;
+    const int dir=parent.get();
+    PermissionWaiter(store).acquire(id,{run,identity(),"patch_file",args.dump()},expiry,cancel);
+    auto finish=[&](OperationState state,const std::string& body){
+        try{store.finish_operation(id,state,body).get();}
+        catch(...){throw EditOutcomeUnrecorded("Cannot record removal outcome");}
+    };
+    bool moved=false;
+    try{
+        if(guidance.verify)guidance.verify(cancel);
+        if(guidance.before_effect)guidance.before_effect(id,cancel);
+        if(::flock(file.get(),LOCK_EX|LOCK_NB)!=0)throw ToolContentConflict("File busy");
+        verify();
+        check_cancel(cancel);
+        // Never unlink the public name. Claim its entry without overwriting
+        // a sibling, then verify what actually moved before removing it.
+        if(!move_exclusive(dir,name,staged))throw ToolContentConflict("Cannot isolate removal target");
+        moved=true;
+        struct stat entry{};
+        if(file_identity(attributes(impl_->open(folder,O_DIRECTORY|O_RDONLY)))!=plan.parent_id||
+           read_text(file,file_limit,cancel)!=before.content||
+           ::fstatat(dir,staged.c_str(),&entry,AT_SYMLINK_NOFOLLOW)!=0||
+           !S_ISREG(entry.st_mode)||entry.st_nlink!=1||file_identity(entry)!=before.file_id)
+            throw ToolContentConflict("Removal target changed");
+        check_cancel(cancel);
+        if(::unlinkat(dir,staged.c_str(),0)!=0)throw ToolFileError("Cannot remove verified file");
+    }catch(...){
+        if(moved&&!move_exclusive(dir,staged,name)){
+            finish(OperationState::uncertain,R"({"reason":"file_effect_uncertain"})");
+            throw ToolMutationUncertain("Cannot restore staged file without overwriting another entry");
+        }
+        finish(OperationState::failed,R"({"reason":"removal_precondition_failed"})");
+        throw;
+    }
+    finish(OperationState::succeeded,receipt);
 }
 
 WorkspaceSnapshot PosixWorkspaceFiles::execute_edit(PersistenceService& store, const std::string& operation_id,

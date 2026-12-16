@@ -461,24 +461,25 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     const bool compound=intent.find(". ")!=intent.npos || intent.find('\n')!=intent.npos;
     // Follow-up phrasing should not switch the command wire format. Classify
     // only the opening instruction and preserve the original prompt and argv.
-    const auto command_lead=[](std::string_view task){
+    const auto command_task=[](std::string_view task) -> std::string_view {
         constexpr std::string_view space=" \t\r\n";
         for(;;){
             const auto first=task.find_first_not_of(space);
-            if(first==task.npos)return false;
+            if(first==task.npos)return {};
             task.remove_prefix(first);
             const auto split=task.find_first_of(space);
-            if(split==task.npos)return false;
+            if(split==task.npos)return task;
             auto word=task.substr(0,split);
             if(word.ends_with(','))word.remove_suffix(1);
             if(word!="now"&&word!="then"&&word!="next"&&word!="please")break;
             task.remove_prefix(split);
         }
-        return task.starts_with("run ")||task.starts_with("build and run ")||
-               task.starts_with("compile and run ");
-    };
+        return task;
+    }(intent);
+    const bool command_lead=command_task.starts_with("run ")||command_task.starts_with("build and run ")||
+                            command_task.starts_with("compile and run ");
     const bool command_prompt=can_run && !project_mode && !browser_example && source.unfinished_file.empty() &&
-        wire.messages.back().role==MessageRole::user && command_lead(intent);
+        wire.messages.back().role==MessageRole::user && command_lead;
     // Retrying an empty stream with the same competing ACTION and RUN
     // instructions can yield the same empty document. Give a direct command
     // request one output format, keeping the original policy and history.
@@ -488,10 +489,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // "Build <file> with <compiler>. Then ..." can include follow-up
     // checks. Keep other tools available and avoid priming a source edit.
     const bool named_build=[&]{
-        std::string_view task=intent;
-        if(task.starts_with("please "))task.remove_prefix(7);
-        if(!task.starts_with("build "))return false;
-        task.remove_prefix(6);
+        auto task=command_task;
+        if(task.starts_with("build "))task.remove_prefix(6);
+        else if(task.starts_with("compile "))task.remove_prefix(8);
+        else return false;
         const auto split=task.find_first_of(" \t\r\n");
         if(split==task.npos||!task.substr(split).starts_with(" with "))return false;
         const auto file=task.substr(0,split);
@@ -500,7 +501,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     }();
     const bool compile_prompt=can_run && !command_prompt && !project_mode && !browser_example &&
         source.unfinished_file.empty() && wire.messages.back().role==MessageRole::user &&
-        (named_build || (!compound && (intent.starts_with("compile ") || intent.starts_with("please compile "))) ||
+        (named_build || (!compound && command_task.starts_with("compile ")) ||
          (intent.starts_with("continue ") && intent.find(". compile ")!=intent.npos));
     const bool can_edit=std::ranges::any_of(source.tools,[](const auto& t){return t.name=="edit_file";});
     const bool can_read=std::ranges::any_of(source.tools,[](const auto& t){return t.name=="read_file";});

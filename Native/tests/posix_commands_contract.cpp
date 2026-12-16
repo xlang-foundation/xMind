@@ -148,6 +148,30 @@ void reported_tests_contract(){
     result["stdout"]["byte_count"]=1;
     require(from_result(result,"a").is_null(),"bad capture length");
 }
+void compiler_followup_contract(){
+    ModelRequest request;
+    request.tools={{"run_command","","{}"},{"read_file","","{}"},{"edit_file","","{}"}};
+    for(const auto* task:{"Now compile src/check.cpp with clang++. Fix errors and run the test.",
+                         "Next, please build main.rs with rustc. Report the result.",
+                         "Please compile example.cc with c++. Run the executable."}){
+        request.messages={{MessageRole::system,"rules"},{MessageRole::user,task}};
+        for(bool document:{false,true}){
+            const auto wire=cantorserve::text_actions(request,false,document);
+            const auto& text=wire.messages.back().content;
+            require(text.starts_with(task)&&text.find("If ready to compile")!=text.npos&&
+                    text.find("RUN [")!=text.npos&&text.find("README.md")==text.npos&&
+                    wire.messages.front().content.find("edit_file")!=text.npos,"lost compiler follow-up or available fixes");
+        }
+    }
+    request.messages.back().content="Explain how to compile example.cc with clang++. No commands.";
+    require(cantorserve::text_actions(request).messages.back().content.find("If ready to compile")==std::string::npos,
+            "compile example became an instruction");
+    request.messages.back().content="Now compile main.cpp with clang++. Run tests.";
+    request.tools.erase(request.tools.begin());
+    require(cantorserve::text_actions(request).messages.back().content.find("If ready to compile")==std::string::npos,
+            "compiler guidance leaked into restricted tools");
+}
+
 void unanswered_history_contract(){
     ModelRequest original;
     original.messages={{MessageRole::system,"rules"},{MessageRole::user,"Earlier question"},
@@ -892,6 +916,7 @@ int main(int argc,char** argv){
             std::string_view(provider_timeout_phase(TransportTimeoutPhase::response_headers))=="response_headers" &&
             std::string_view(provider_timeout_phase(TransportTimeoutPhase::response_body))=="response_body","lost timeout phase");
         reported_tests_contract();
+        compiler_followup_contract();
         unanswered_history_contract();
         command_history_contract();
         work_plan_contract();
@@ -1002,6 +1027,52 @@ int main(int argc,char** argv){
             std::ofstream out(root+"/"+filename,std::ios::binary|std::ios::trunc);
             out<<text;out.close();require(out.good(),"fixture write");
         };
+        {
+            const auto source=store.operation("create-allow").get();
+            const auto removal=std::get<WorkspaceRemovalPlan>(inverse_saved_operation(source,files.identity()));
+            auto corrupt=source;
+            auto body=Json::parse(source.result_json);body["parent_id"]="different";
+            corrupt.result_json=body.dump();
+            try{inverse_saved_operation(corrupt,files.identity());throw std::runtime_error("foreign directory accepted");}
+            catch(const ToolAccessDenied&){}
+            auto remove=[&](std::string patch,OperationDecision decision,bool race){
+                auto job=std::async(std::launch::async,[&]{files.execute_removal(store,patch,"first",removal,expiry,{});});
+                while(job.wait_for(10ms)!=std::future_status::ready){
+                    try{
+                        const auto pending=store.operation(patch+"-0").get();
+                        const auto args=Json::parse(pending.spec.arguments_json);
+                        require(pending.state==OperationState::awaiting_approval&&pending.spec.tool=="patch_file"&&
+                            args.at("action")=="delete"&&args.at("before_content")=="sample\n"&&
+                            args.at("after_exists")==false&&files.snapshot_file(filename).content=="sample\n",
+                            "invalid creation rollback review");
+                        if(race)write("user!!\n");
+                        store.decide_operation(pending.id,decision,"local-owner").get();
+                        break;
+                    }catch(const NotFound&){}
+                }
+                job.get();
+            };
+            try{remove("aa01",OperationDecision::deny,false);throw std::runtime_error("ignored deletion denial");}
+            catch(const PermissionDenied&){}
+            try{remove("aa02",OperationDecision::allow,true);throw std::runtime_error("removed concurrent edit");}
+            catch(const ToolContentConflict&){}
+            require(files.snapshot_file(filename).content=="user!!\n"&&
+                store.operation("aa02-0").get().state==OperationState::failed,"lost concurrent edit");
+            write("sample\n");
+            remove("aa03",OperationDecision::allow,false);
+            require(!std::filesystem::exists(root+"/"+filename),"created file remained");
+            const auto restore=std::get<WorkspaceCreatePlan>(inverse_saved_operation(store.operation("aa03-0").get(),files.identity()));
+            require(restore.path==filename&&restore.content=="sample\n"&&restore.parent_id==removal.parent_id,
+                    "deletion receipt did not retain original bytes");
+            try{files.execute_creation(store,"wrong-parent","first",filename,restore.content,expiry,{},{},"changed");
+                throw std::runtime_error("wrong parent accepted");}
+            catch(const ToolContentConflict&){}
+            write("another file");
+            try{files.execute_creation(store,"restore-collision","first",filename,restore.content,expiry,{},{},restore.parent_id);
+                throw std::runtime_error("restored over user file");}
+            catch(const ToolContentConflict&){}
+            require(files.snapshot_file(filename).content=="another file","overwrote new file");
+        }
         write("sample\none\n");
         versions.read(files.snapshot_file(filename));versions.advance();
         write("sample\ntwo\n");

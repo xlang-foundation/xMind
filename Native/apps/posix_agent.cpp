@@ -378,7 +378,7 @@ class PosixAgent final : public RunExecutor {
     }
 
     void execute(const std::string& id, std::optional<PosixProviderRun> provider_run, std::stop_token cancel,
-                 const std::string& local, const TurnToolLimits& policy, const std::optional<WorkspaceEditPlan>& inverse) noexcept {
+                 const std::string& local, const TurnToolLimits& policy, const std::optional<SavedInverse>& inverse) noexcept {
         const bool answer_only=policy.answer_only;
         auto state = RunState::queued;
         std::string failure = "agent_execution_failed";
@@ -420,18 +420,29 @@ class PosixAgent final : public RunExecutor {
                 std::shared_lock lock(effects_,std::defer_lock);
                 acquire(lock,deadline,cancel);
                 failure="file_version_conflict";
-                const auto& expected=inverse->before;
-                const auto current=files_.snapshot_file(expected.path,cancel);
-                if(current.file_id!=expected.file_id||current.content!=expected.content)
-                    throw ToolContentConflict("Saved file changed before restore");
+
                 const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
                     (std::chrono::system_clock::now()+(deadline-Clock::now())).time_since_epoch()).count();
                 if(guidance.verify)guidance.verify(cancel);
                 try {
-                    files_.execute_edit(store_,operation_id(),id,*inverse,expiry,cancel,guidance);
+                    if(const auto* remove=std::get_if<WorkspaceRemovalPlan>(&*inverse)){
+                        files_.execute_removal(store_,operation_id(),id,*remove,expiry,cancel,guidance);
+                    }else if(const auto* create=std::get_if<WorkspaceCreatePlan>(&*inverse)){
+                        files_.execute_creation(store_,operation_id(),id,create->path,create->content,
+                                                expiry,cancel,guidance,create->parent_id);
+                    }else{
+                        const auto& edit=std::get<WorkspaceEditPlan>(*inverse);
+                        const auto current=files_.snapshot_file(edit.before.path,cancel);
+                        if(current.file_id!=edit.before.file_id||current.content!=edit.before.content)
+                            throw ToolContentConflict("Saved file changed before restore");
+                        files_.execute_edit(store_,operation_id(),id,edit,expiry,cancel,guidance);
+                    }
                 }catch(const PermissionDenied&){failure="permission_denied";throw;}
                 failure="agent_execution_failed";
-                (void)store_.complete_run(id,Json{{"content","Restored the saved file edit. Review the inverse change in Activity."}}.dump()).get();
+                const auto summary=std::holds_alternative<WorkspaceRemovalPlan>(*inverse)?"Removed the unchanged file created by xMind.":
+                    std::holds_alternative<WorkspaceCreatePlan>(*inverse)?"Recreated the removed file from its saved contents.":
+                    "Restored the saved file edit. Review the inverse change in Activity.";
+                (void)store_.complete_run(id,Json{{"content",summary}}.dump()).get();
                 return;
             }
             auto& captured=provider_run.value();
@@ -879,7 +890,7 @@ class PosixAgent final : public RunExecutor {
     Run admit(std::string id, std::string session, std::string prompt, std::string model,
               std::optional<WorkspaceAdmission> workspace, std::optional<ProviderProfileAdmission> binding,
               const std::vector<PromptFileAttachment>& files, std::string inbox = {},
-              std::optional<WorkspaceEditPlan> inverse = {}) {
+              std::optional<SavedInverse> inverse = {}) {
         if (workspace) {
             validate_workspace_admission(*workspace, workspace_);
             if (workspace->revision > 1) throw Conflict("Workspace membership changed before admission");
@@ -938,7 +949,7 @@ public:
         if(store_.run(saved.spec.run_id).get().session_id!=session)
             throw ToolAccessDenied("Saved operation belongs to another conversation");
         return admit(std::move(id),std::move(session),"Restore saved file operation "+operation,
-            {},{},{},{},{},inverse_saved_edit(saved,workspace_.workspace_id));
+            {},{},{},{},{},inverse_saved_operation(saved,workspace_.workspace_id));
     }
     Run submit(std::string id, std::string session, std::string prompt) override {
         return submit_model(std::move(id), std::move(session), std::move(prompt), {});
