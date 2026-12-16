@@ -517,6 +517,30 @@ test('browser graph resume requires displayed and freshly verified backend eligi
   client.graph=async()=>{throw Object.assign(new Error('Mixed observation'),{status:409});};await view.handle({type:'graph-resume',root:'graph',revision:7});assert.equal(view.graph,undefined);assert.equal(calls.length,1);assert.ok(posted.some(message=>message.type==='graph-clear'));
  }finally{view.dispose();}
 });
+test('browser accepts queued Send while optional context refresh is stalled',async()=>{
+ let release,reads=0;
+ const gate=new Promise(resolve=>{release=resolve;}),posted=[],items=[];
+ const client={
+  context:async()=>{if(++reads===1)await gate;return {manual:null,head_revision:reads};},
+  enqueueSessionInput:async(session_id,content,id)=>{
+   const item={session_id,id,content,state:'queued'};items.push(item);return item;
+  },sessionInbox:async()=>({items})
+ };
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.model='model';view.health={context_controls:true,agent_execution:true,session_inbox_dispatch:true};
+ view.runs=[{id:'active',state:'running'}];view.runId='active';
+ try{
+  const ready=view.handle({type:'ready'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reads,1);
+  const send=view.handle({type:'send',expectedSession:'saved',ticket:'next',prompt:'Review the tests'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(posted.find(m=>m.ticket==='next'&&m.type==='submission-result')?.accepted,true);
+  assert.equal(items.length,1);assert.equal(reads,1);
+  release();await Promise.all([ready,send]);await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reads,2);assert.equal(posted.filter(m=>m.type==='context').at(-1).record.head_revision,2);
+ }finally{release();view.dispose();}
+});
 test('browser context control uses actual discovery and discards a stale session/model generation before compaction',async()=>{
  const actual={session_id:'session',model_id:'model',enabled:true,automatic:true,head_revision:3,source_watermark:5,manual:null,checkpoint:null},calls=[],posted=[];let pause;
  const client={context:async()=>pause?pause:actual,compactContext:async(...args)=>{calls.push(args);return {id:args[1],state:'pending'};},contextRequest:async(_s,id)=>({id,state:'completed'})};

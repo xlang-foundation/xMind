@@ -155,13 +155,13 @@ async function activate(context) {
     }});
     eventSubscription.watch({client,root:run.id,session:sessionId,scope:run.graph_root?'graph':ownedObservation?'tree':'run',generation,view:panel,origin:client.baseUrl,after:run.id===runId?cursor:0});
   }
-  async function readContext(){
+  async function readContext(background=false){
     if(!panel||!client)return;
     if(!contextObservation){if(contextController?.record)contextController.invalidate();return;}
     const target=client;
     contextController??=new ContextViewController(target,post,()=>({session:sessionId,model:selectedModel,generation,enabled:!!panel&&client===target&&configuredOrigin()===target.baseUrl&&contextObservation&&!sessionRuns.find(run=>run.id===runId)?.graph_root}),async()=>{
       if(!contextProfileAdmission)return;return profileController.admission();
-    },()=>crypto.randomBytes(16).toString('hex'));return contextController.read();
+    },()=>crypto.randomBytes(16).toString('hex'));return background?contextController.observe():contextController.read();
   }
   let contextProfileAdmission=false;
   const busySession=()=>sessionRuns.some(run=>['queued','running','paused'].includes(run.state));
@@ -369,7 +369,7 @@ async function activate(context) {
         if(health?.session_inbox_dispatch!==true)await drainInbox();
       }
       if(health?.session_inbox_dispatch===true)await refreshInbox(client,sessionId,version).catch(error=>{if(version===generation&&panel)post({type:'error',text:error.message});});
-      await readContext().catch(error=>{if(version===generation)post({type:'error',text:error.message});});watch();
+      await readContext(true).catch(error=>{if(version===generation)post({type:'error',text:error.message});});watch();
     } }
   }
 
@@ -1221,7 +1221,7 @@ async function activate(context) {
         }
         if (panel === view&&workspaceBackend.epoch===workspaceEpoch) post(message?.type==='process-output'?{type:'process-output-error',id:message.id,channel:message.channel,text:error.message}:{type:'error',text:error.message});
       }
-        finally{acknowledge(false);if(!refreshFailed&&panel===view&&workspaceBackend.epoch===workspaceEpoch)await readContext().catch(error=>{if(workspaceBackend.epoch===workspaceEpoch)post({type:'error',text:error.message});});} });
+        finally{acknowledge(false);if(!refreshFailed&&panel===view&&workspaceBackend.epoch===workspaceEpoch)await readContext(true).catch(error=>{if(workspaceBackend.epoch===workspaceEpoch)post({type:'error',text:error.message});});} });
     }, null, context.subscriptions);
   }
   function open() {

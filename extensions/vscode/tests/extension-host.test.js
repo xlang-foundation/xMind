@@ -649,6 +649,21 @@ test('VS Code busy provider rejection keeps the current capabilities and does no
   assert.equal(selections,1);assert.equal(discoveries,before);assert.equal(view.posted.filter(value=>value.type==='capabilities').length,capabilities);assert.ok(!h.requests.includes('/v1/runs'));assert.equal(view.posted.findLast(value=>value.type==='capabilities').model,'saved-model');
  }finally{view.close();}
 });
+test('VS Code accepts queued Send while optional context refresh is stalled',async()=>{
+ let release,reads=0;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const run={id:'active',session_id:'saved',state:'running',graph_root:false,parent_id:'',node_id:''};
+ const options={health:{agent_execution:true,context_controls:true,session_inbox_dispatch:true},running:true,runs:[run],inboxItems:[],
+  contextRead:async()=>{if(++reads===1)await gate;return {session_id:'saved',model_id:'synthetic-host-default',enabled:true,automatic:true,head_revision:reads,source_watermark:7,manual:null,checkpoint:null};}};
+ const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>reads===1);
+  view.receive({type:'send',expectedSession:'saved',ticket:'next',prompt:'Review the tests'});
+  await until(()=>view.posted.some(m=>m.type==='submission-result'&&m.ticket==='next'&&m.accepted));
+  assert.equal(options.inboxItems.length,1);assert.equal(reads,1);
+  release();await until(()=>view.posted.some(m=>m.type==='context'&&m.record.head_revision===2));
+ }finally{release();view.close();}
+});
 test('VS Code context control uses actual observed head and keeps the request acknowledgement separate from completed execution',async()=>{
  const options={health:{agent_execution:true,context_controls:true},contextRecord:{session_id:'saved',model_id:'synthetic-host-default',enabled:true,automatic:true,head_revision:4,source_watermark:7,manual:null,checkpoint:{id:'checkpoint',provider_elapsed_ms:12,preparation_elapsed_ms:14,usage:{input_tokens:41,output_tokens:9}}}},h=harness(options);
  await h.commands.get('agentflow.open')();const view=h.views[0];try{view.receive({type:'ready'});await until(()=>view.posted.some(message=>message.type==='context'));

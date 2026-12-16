@@ -102,14 +102,14 @@ class BrowserController {
   constructor(client,post,{save=()=>{},review=()=>{},clearReview=()=>{},copy=()=>{},link=()=>{},confirm=()=>false,workspaceChanged=()=>{},subscriptionFactory=options=>new EventStreamSubscription(options)}={}){this.client=client;this.post=post;this.workspaceChanged=workspaceChanged;this.completedWorkspaceEffects=new Set();this.save=save;this.review=review;this.clearReview=clearReview;this.copy=copy;this.link=link;this.confirm=confirm;this.subscriptionFactory=subscriptionFactory;this.historyPager=new SessionHistoryPager(client);this.generation=0;this.cursor=0;this.runs=[];this.inbox=[];this.inboxDispatching=false;this.graphs=[];this.children=new Map();this.graphPaths=new Map();this.graphOwners=new Map();this.operations=new Map();this.runOperations=new Map();this.sessionPermissionRequests=new Map();this.sessionPermissionsLoaded=false;this.models={models:[]};this.queue=Promise.resolve();this.sessionRefreshTimer=undefined;this.sessionCatalogueSignature=undefined;this.inboxSelection=new QueuedRunSelection();}
   stop(){clearTimeout(this.snapshotTimer);this.snapshotTimer=undefined;clearTimeout(this.permissionTimer);this.permissionTimer=undefined;clearTimeout(this.inboxObservationTimer);this.inboxObservationTimer=undefined;this.subscription?.stop();this.contextController?.invalidate();this.skillController?.invalidate();this.agentController?.invalidate();this.pendingTreeEvents=false;const hadPlan=!!this.planObservation||this.pendingPlanObservation;this.pendingPlanObservation=false;this.planReadConflicts=0;this.planObservation=undefined;if(hadPlan)this.post({type:'plan-clear'});this.clearReview();this.generation++;this.profileController?.invalidate();}
   dispose(){this.disposed=true;Promise.resolve(this.client.closeConnection?.()).catch(()=>{});this.mcpController?.dispose();this.profileController?.dispose();this.stop();this.contextController?.dispose();clearTimeout(this.keyTimer);clearTimeout(this.sessionRefreshTimer);this.sessionRefreshTimer=undefined;this.selection=undefined;}
-  async readContext(){
+  async readContext(background=false){
     if(this.disposed)return;
     if(!this.session){this.contextController?.invalidate();return;}
     if(this.health?.context_controls!==true){if(this.contextController?.record)this.contextController.invalidate();return;}
     this.contextController??=new ContextViewController(this.client,this.post,()=>({session:this.session,model:this.model,generation:this.generation,enabled:this.health?.context_controls===true&&!this.runs.find(run=>run.id===this.runId)?.graph_root}),async()=>{
       if(this.health.provider_profile_admission!==true)return;
       this.profileController??=new ProfileController(this.client,message=>{if(message.type!=='status'||!this.runId)this.post(message);});return this.profileController.admission();
-    });return this.contextController.read();
+    });return background?this.contextController.observe():this.contextController.read();
   }
   current(version){return !this.disposed&&version===this.generation;}
   readHistory(session=this.session){return this.historyPager.session===session?this.historyPager.refresh():this.historyPager.select(session);}
@@ -362,7 +362,7 @@ class BrowserController {
       for(const event of final){if(event.seq<=this.cursor)continue;if(event.run_id!==id&&!this.children.has(event.run_id))throw new Error('Unowned final event');this.post({type:event.run_id===id?'event':'graph-event',event,node_id:this.graphPaths.get(event.run_id)?.join('/')??this.children.get(event.run_id)?.node_id});this.cursor=event.seq;}
     }
     await this.refreshMcpInputs(id,version);if(!this.current(version))return;const history=await this.readHistory(this.session),runs=await this.client.runs(this.session);if(!this.current(version))return;this.runs=runs;this.present();this.post({type:'transcript',...history,preserveLive:['queued','running','paused'].includes(latest.state)});this.post({type:'status',text:latest.state});await this.refreshInbox();if(!this.busy())await this.drainInbox(version);
-  }catch(error){if(error.status===409&&this.current(version)){this.graph=undefined;this.post({type:'graph-clear'});}if(this.current(version))this.post({type:'error',text:error.message});}finally{if(this.current(version)){if(!this.busy())await this.readSkills();await this.readContext().catch(error=>{if(this.current(version))this.post({type:'error',text:error.message});});}}}
+  }catch(error){if(error.status===409&&this.current(version)){this.graph=undefined;this.post({type:'graph-clear'});}if(this.current(version))this.post({type:'error',text:error.message});}finally{if(this.current(version)){if(!this.busy())await this.readSkills();await this.readContext(true).catch(error=>{if(this.current(version))this.post({type:'error',text:error.message});});}}}
   async graphSnapshot(id,version){
     const root=await this.client.graph(id);if(root.run.id!==id||root.run.session_id!==this.session)throw new Error('Graph observation changed');
     const snapshot=await observeGraphTree(this.client,root,this.session),histories={},operations=[];
@@ -493,7 +493,7 @@ class BrowserController {
         if(error.rejection)acknowledge(false,{rejection:error.rejection});
         throw error;
       }finally{this.onSendDispatch=undefined;acknowledge(false);}
-      if(!presentationOnly)await this.readContext();}).catch(error=>this.post(message?.type==='process-output'?{type:'process-output-error',id:message.id,channel:message.channel,text:error.message}:{type:'error',text:error.message}));return this.queue;}
+      if(!presentationOnly)await this.readContext(true);}).catch(error=>this.post(message?.type==='process-output'?{type:'process-output-error',id:message.id,channel:message.channel,text:error.message}:{type:'error',text:error.message}));return this.queue;}
   async admit(graph,prompt,binding,version,slashCommand,files=[],workspaceRevision,track=false){
     try{return slashCommand?await this.client.runCommand(this.session,slashCommand.id,slashCommand.arguments,this.model,binding,graph):graph?await this.client.graphRun(this.session,graph.id,graph.revision,prompt,this.model,binding,files,workspaceRevision):track?await this.client.run(this.session,prompt,this.model,binding,undefined,files,workspaceRevision,true):files.length?await this.client.run(this.session,prompt,this.model,binding,undefined,files,workspaceRevision):await this.client.run(this.session,prompt,this.model,binding);}
     catch(error){

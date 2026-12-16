@@ -1521,11 +1521,33 @@ function validateGraphContext(value,run){
 // compacts locally, edits history, retries a mutation or estimates token usage.
 class ContextViewController {
   constructor(client,post,selection,admission=async()=>undefined,id=()=>globalThis.crypto.randomUUID().replaceAll('-','')){this.client=client;this.post=post;this.selection=selection;this.admission=admission;this.id=id;this.epoch=0;this.readOrdinal=0;}
-  invalidate(){clearTimeout(this.timer);this.timer=undefined;this.epoch++;this.record=undefined;this.request=undefined;this.post({type:'context-clear'});}
+  invalidate(){clearTimeout(this.timer);this.timer=undefined;this.observation=undefined;this.epoch++;this.record=undefined;this.request=undefined;this.post({type:'context-clear'});}
   dispose(){this.disposed=true;this.invalidate();}
   current(pin,epoch){const now=this.selection();return !this.disposed&&epoch===this.epoch&&now.enabled===true&&now.session===pin.session&&now.model===pin.model&&now.generation===pin.generation;}
-  async read(){
-    const pin=this.selection(),epoch=this.epoch,ordinal=++this.readOrdinal,current=()=>this.current(pin,epoch)&&ordinal===this.readOrdinal;
+  // Meter refreshes must never hold the host command queue. Coalesce a
+  // burst into one trailing read. Explicit reads supersede both observations.
+  observe(){
+    const pin=this.selection(),epoch=this.epoch;
+    if(this.observation&&this.current(this.observation.pin,this.observation.epoch)){
+      this.observation.again=true;
+      return;
+    }
+    const task=this.observation={pin,epoch,again:false};
+    void this.read(task).then(()=>{
+      if(this.observation!==task)return;
+      this.observation=undefined;
+      if(task.again&&this.current(pin,epoch))this.observe();
+    },error=>{
+      if(this.observation!==task)return;
+      this.observation=undefined;
+      if(this.current(pin,epoch))this.post({type:'error',text:error.message});
+    });
+  }
+  async read(observation){
+    if(!observation)this.observation=undefined;
+    clearTimeout(this.timer);this.timer=undefined;
+    const pin=this.selection(),epoch=this.epoch,ordinal=++this.readOrdinal,
+      current=()=>this.current(pin,epoch)&&ordinal===this.readOrdinal&&!observation?.again;
     if(!pin.enabled||!pin.session||!pin.model){if(this.record)this.invalidate();return;}
     try{
       let value=await this.client.context(pin.session,pin.model);if(!current())return;
@@ -1535,7 +1557,7 @@ class ContextViewController {
         if(value.manual===null||value.manual.id===state.id)value={...value,manual:state};
       }
       this.record=value;this.post({type:'context',record:value});clearTimeout(this.timer);
-      if(value.manual&&['pending','claimed'].includes(value.manual.state))this.timer=setTimeout(()=>this.read().catch(error=>{if(this.current(pin,epoch))this.post({type:'error',text:error.message});}),500);
+      if(value.manual&&['pending','claimed'].includes(value.manual.state))this.timer=setTimeout(()=>{if(this.current(pin,epoch))this.observe();},500);
       return value;
     }catch(error){if(!current())return;if(error.status===409)this.invalidate();throw error;}
   }

@@ -42,6 +42,35 @@ test('context observation conflict clears actions and mutation failure never ret
  const view=new ContextViewController(client,value=>posted.push(value),()=>pin,async()=>undefined,()=> 'request');
  try{await view.read();await assert.rejects(view.compact({...pin,expected_head_revision:4}));assert.equal(calls,1);failRead=true;await assert.rejects(view.read());assert.equal(view.record,undefined);assert.equal(posted.at(-1).type,'context-clear');assert.equal(calls,1);}finally{view.dispose();}
 });
+test('context observation bursts coalesce without blocking a fresh generation or explicit read',async()=>{
+ for(const next of ['coalesce','explicit','selection','dispose']){
+  let resolve,calls=0;
+  const delayed=new Promise(done=>{resolve=done;}),posted=[];
+  let pin={session:'session',model:'model:variant/v1',generation:1,enabled:true};
+  const view=new ContextViewController({context:async()=>++calls===1?delayed:{...record(),head_revision:5}},m=>posted.push(m),()=>pin);
+  try{
+   for(let i=0;i<30;i++)view.observe();
+   assert.equal(calls,1);
+   if(next==='explicit')await view.read();
+   if(next==='selection'){pin={...pin,generation:2};view.observe();assert.equal(calls,2);}
+   if(next==='dispose')view.dispose();
+   resolve(record());await new Promise(done=>setImmediate(done));
+   assert.equal(calls,next==='dispose'?1:2);
+   assert.deepEqual(posted.map(m=>m.record?.head_revision??m.type),next==='dispose'?['context-clear']:[5]);
+  }finally{view.dispose();}
+ }
+});
+test('background context errors are scoped to the current selection',async()=>{
+ const posted=[];let fail;
+ const pin={session:'session',model:'model:variant/v1',generation:1,enabled:true};
+ const view=new ContextViewController({context:()=>new Promise((_,reject)=>{fail=reject;})},m=>posted.push(m),()=>pin);
+ try{
+  view.observe();view.invalidate();fail(new Error('stale'));
+  await new Promise(done=>setImmediate(done));
+  view.observe();fail(new Error('current'));await new Promise(done=>setImmediate(done));
+  assert.deepEqual(posted,[{type:'context-clear'},{type:'error',text:'current'}]);
+ }finally{view.dispose();}
+});
 test('older overlapping same-generation context success/error cannot replace or clear a newer observation',async()=>{
  const pin={session:'session',model:'model:variant/v1',generation:1,enabled:true};
  for(const olderError of [false,true]){
