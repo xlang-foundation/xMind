@@ -120,15 +120,34 @@ int main(int argc,char** argv) {
             require(replay.id==queued.id&&second.session_inbox("inbox").size()==1,"Queue admission must be idempotent and visible across repository connections");
             const auto claimed=first.start_prompt_run("inbox-run","inbox",R"({"content":"Persisted prompt survives refresh and backend reopen"})",{}, {},queued.id);
             const auto inbox_after_claim=second.session_inbox("inbox");
+            const auto full=second.claimed_input("inbox",queued.id);
+            require(full.content==queued.content&&full.run_id==claimed.id&&full.state=="claimed","Claim lookup must identify the original prompt and run");
+            require(second.session_inbox("inbox",queued.id).front().content.empty(),"Status receipts remain content-free");
+            rejects<NotFound>([&]{first.claimed_input("session",queued.id);});
+            rejects<NotFound>([&]{first.claimed_input("inbox",removable.id);});
             require(claimed.state==RunState::queued&&inbox_after_claim.size()==1&&inbox_after_claim[0].state=="claimed"&&inbox_after_claim[0].run_id==claimed.id,"Run admission must atomically claim its exact queued input");
             rejects<Conflict>([&]{second.start_prompt_run("inbox-replay-run","inbox",R"({"content":"Persisted prompt survives refresh and backend reopen"})",{}, {},queued.id);});
             const auto attached=first.enqueue_session_input("queued-input-files","inbox","Queue a file",R"([{"path":"README.md","folder_id":"workspace","name":"README"}])","workspace",4);
+            rejects<NotFound>([&]{second.claimed_input("inbox",attached.id);});
             const auto attached_replay=second.enqueue_session_input("queued-input-files","inbox","Queue a file",R"([{"path":"README.md","folder_id":"workspace","name":"README"}])","workspace",4);
             require(attached.files_json==attached_replay.files_json&&attached.workspace_id=="workspace"&&attached.workspace_revision==4,"Queued attachment references and their workspace revision must survive inbox replay");
             rejects<Conflict>([&]{second.enqueue_session_input("queued-input-files","inbox","Queue a file",R"([{"path":"src/changed.cpp","folder_id":"workspace","name":"changed.cpp"}])","workspace",4);});
             rejects<Conflict>([&]{first.start_prompt_run("queued-input-files-mismatch","inbox",R"({"content":"Queue a file"})",{}, {},attached.id);});
             second.cancel_session_input("inbox",queued.id);
             first.transition("inbox-run",RunState::queued,RunState::cancelled,R"({"reason":"contract_cleanup"})");
+            // Force a real eviction rather than relying on a mocked short list.
+            first.create_session("long-inbox","Claim lookup after window eviction");
+            for(int i=0;i<129;++i){
+                const auto suffix=std::to_string(i);
+                const auto item=first.enqueue_session_input("old-input-"+suffix,"long-inbox","Review "+suffix);
+                const auto run=first.start_prompt_run("old-run-"+suffix,"long-inbox",
+                    nlohmann::json{{"content",item.content}}.dump(),{}, {},item.id);
+                first.transition(run.id,RunState::queued,RunState::cancelled,R"({"reason":"contract_cleanup"})");
+            }
+            const auto window=second.session_inbox("long-inbox");
+            require(window.size()==128&&window.front().id=="old-input-1","Expected first claim outside the visible inbox");
+            const auto oldest=second.claimed_input("long-inbox","old-input-0");
+            require(oldest.run_id=="old-run-0"&&oldest.content=="Review 0","Older claim was lost after eviction");
             first.put_information("agents","coding",R"({"model":"test"})");
             require(second.information("agents","coding")==R"({"model":"test"})","Information must be shared");
             rejects<DatabaseError>([&]{first.put_information("agents","coding","invalid JSON");});

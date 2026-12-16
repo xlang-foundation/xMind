@@ -987,6 +987,20 @@ for(const navigate of [false,true])test('queue receipt behind browser refresh '+
  }finally{view.dispose();for(const stream of streams)stream.resolve({reason:'aborted',cursor:0});}
 });
 
+test('Check queue opens a previously claimed run without dispatching again',async()=>{
+ const posted=[],calls=[],id='pending',prompt='Review the source';
+ const client={recoverQueuedInput:async()=>({id,content:prompt,session_id:'saved',state:'claimed',run_id:'original'}),
+  run:async()=>calls.push('run'),enqueueSessionInput:async()=>calls.push('enqueue')};
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.health={agent_execution:true};view.readContext=async()=>{};
+ view.select=async(...args)=>calls.push(args);
+ try{
+  await view.handle({type:'send',prompt,ticket:'check',checkQueue:id});
+  assert.equal(posted.find(m=>m.ticket==='check').accepted,true);
+  assert.deepEqual(calls,[['saved','original',{inspect:true}]]);
+ }finally{view.dispose();}
+});
+
 test('Check queue never admits a prompt when its receipt expires while idle or busy',async()=>{
  const posted=[],calls=[],prompt='Check this file',id='inbox_saved';
  const client={

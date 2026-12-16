@@ -1080,6 +1080,49 @@ test('a stalled authentication error keeps the HTTP status and stops observation
  }finally{h.subscription.dispose();}
 });
 
+for(const captured of [false,true])test('lost claim outside the inbox window verifies prompt, workspace and run, captured='+captured,async()=>{
+ const {client,identity,handle}=capturedAdmissionFixture(),original=client.fetch;
+ const scope='posix-local-file-v1:8:42',store=submissionStore(),id='pending',content='Build 雪';
+ const receipt={id,session_id:'saved',workspace_id:scope,workspace_revision:1,created_ms:10,state:'claimed',run_id:'original'};
+ const prefix=captured?'/v1/connection-bindings/'+handle:'/v1',base=prefix+'/sessions/saved/inbox';
+ const requests=[];
+ let mode='missing';
+ client.fetch=async(url,options)=>{
+  const {pathname,search}=new URL(url);
+  if(pathname==='/v1/health')return Response.json({inbox_receipts:true,inbox_claim_lookup:true,
+   ...(captured?{local_connection_admission:1,local_connection_inbox:1}:{})});
+  if(!pathname.includes('/inbox')&&!pathname.endsWith('/runs/original'))return original(url,options);
+  requests.push([options.method,pathname+search]);
+  if(options.method==='POST')throw new TypeError('lost acknowledgement');
+  const binding=mode==='foreign'&&search?{...identity,backend_generation:'other'}:identity;
+  if(pathname===prefix+'/runs/original'){
+   const run={id:'original',session_id:'saved',parent_id:mode==='child'?'other':'',node_id:'',graph_root:false,state:'completed'};
+   return Response.json(captured?{binding,run}:run);
+  }
+  if(pathname===base+'/'+id)return Response.json(captured?{binding,session_id:'saved',item:receipt}:receipt);
+  if(pathname!==base||search&&search!=='?claimed_id=pending')throw Error('Unexpected query');
+  const items=search?(mode==='missing'?[]:[{...receipt,content,...(typeof mode==='object'?mode:{})}]):
+   Array.from({length:128},(_,i)=>({...receipt,id:'later_'+i,run_id:'run_'+i,content:'Later'}));
+  return Response.json(captured?{binding,session_id:'saved',items}:{items});
+ };
+ await client.health();client.bindTurnStore(scope,store);
+ const check=()=>client.recoverQueuedInput('saved',content,[],id);
+ const uncertain=e=>e.code==='unconfirmed_queue'&&e.admissionId===id;
+ await assert.rejects(client.enqueueSessionInput('saved',content,id),uncertain);
+ for(mode of [{content:'other'},{id:'other'},{session_id:'other'},{created_ms:11},{run_id:'other'},
+              {workspace_revision:2},{workspace_id:'posix-local-file-v1:8:43'},
+              {files:[{path:'notes',folder_id:'root',name:'notes'}]},'child',...(captured?['foreign']:[])]){
+  await assert.rejects(check(),uncertain);
+  assert.deepEqual([...store.records.values()],[id]);
+ }
+ mode='valid';
+ assert.deepEqual(await check(),{...receipt,content});
+ assert.equal(store.records.size,0);
+ await assert.rejects(check(),/original queue receipt/);
+ assert.deepEqual(requests.filter(([method])=>method!=='GET'),[['POST',base]]);
+ assert.deepEqual(requests.slice(-2),[['GET',base+'?claimed_id=pending'],['GET',prefix+'/runs/original']]);
+});
+
 for(const captured of [false,true])test('lost enqueue reconciles another client cancellation by ID without replay, captured='+captured,async()=>{
  const {client,identity,handle}=capturedAdmissionFixture(),original=client.fetch;
  const scope='posix-local-file-v1:8:42',store=submissionStore(),requests=[];

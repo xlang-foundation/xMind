@@ -72,6 +72,14 @@ void reply(Response& response,const Json& body,int status=200) {
     response.status=status;response.set_content(body.dump(),"application/json");
     response.set_header("Cache-Control","no-store");response.set_header("X-Content-Type-Options","nosniff");
 }
+std::string inbox_claim_filter(const Request& request) {
+    if(request.target.find('?')==std::string::npos&&request.params.empty())return {};
+    const auto id=request.get_param_value("claimed_id");
+    if(request.params.size()!=1||id.empty()||id.size()>128||!request.body.empty()||
+       id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos||
+       !request.target.ends_with("?claimed_id="+id))throw std::invalid_argument("Invalid inbox claim filter");
+    return id;
+}
 bool equal_token(const std::string& a,const std::string& b) {
     std::size_t difference=a.size()^b.size();
     for(std::size_t i=0;i<b.size();++i) difference|=static_cast<unsigned char>(b[i])^(i<a.size()?static_cast<unsigned char>(a[i]):0);
@@ -606,6 +614,7 @@ struct HttpServer::Impl {
             const auto models=executor?executor->models():std::vector<std::string>{};
             auto health=Json{{"status",executor && !executor->healthy()?"degraded":"ok"},{"api_version","v1"},{"core","C++"},{"storage","xlang3-sqlite"},{"session_access_modes",executor!=nullptr},{"session_rename",true},{"session_fork",true},{"active_session_map",true},{"session_inbox_dispatch",executor!=nullptr},{ "skill_controls",executor&&executor->supports_session_skills()},{"agent_selection",executor&&executor->supports_agent_selection()},{"session_model_selection",executor&&executor->supports_session_models()},{"file_edit_proposals",executor&&executor->supports_file_edit_proposals()},{"backend_owner_control",owner_control!=nullptr},{"agent_execution",owner_admission_open() && executor && executor->available()},{"model",models.empty()?"":models.front()},{"provider_profile_admission",executor&&executor->supports_profile_admission()},{"graph_provider_profile_admission",graphs&&graphs->supports_graph_profile_admission()},{"graph_tree_human_input",graphs&&graphs->supports_graph_tree_human_input()},{"owned_child_observation",true},{"agent_delegation",executor&&executor->supports_delegation()},{"agent_planning",executor&&executor->supports_dynamic_planning()},{"context_controls",executor&&executor->supports_context()},{"mcp_elicitation",true}};
             health["inbox_receipts"]=true;
+            health["inbox_claim_lookup"]=true;
             health["watch_jsonl"]=true;
             health["skill_catalogue"]=executor&&executor->supports_skill_catalogue();
             if(executor && executor->supports_dev_servers())health["dev_servers"]=true;
@@ -801,7 +810,11 @@ struct HttpServer::Impl {
         server.Post(R"(/v1/connection-bindings/([0-9a-f]{32})/graph-runs)",guard_errors([this](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Graph admission does not accept query parameters");const auto result=connection_handle(request)->start_graph(connection_input::graph_request(body(request,{"id","session_id","graph_id","graph_revision","prompt","files","model_id","provider_profile_id","expected_provider_revision","expected_workspace_id","expected_workspace_authority_id","expected_workspace_revision"}),new_id()));reply(response,connection_values::bound(result),202);
         }));
-        server.Get(R"(/v1/connection-bindings/([0-9a-f]{32})/sessions/([A-Za-z0-9_-]+)/inbox)",guard_errors([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Inbox does not accept query parameters");reply(response,connection_values::bound(connection_handle(request)->inbox(identifier(request.matches[2]))));}));
+        server.Get(R"(/v1/connection-bindings/([0-9a-f]{32})/sessions/([A-Za-z0-9_-]+)/inbox)",guard_errors([this](const Request& request,Response& response){
+            const auto id=inbox_claim_filter(request),session=identifier(request.matches[2]);
+            const auto handle=connection_handle(request);
+            reply(response,connection_values::bound(id.empty()?handle->inbox(session):handle->claimed_input(session,id)));
+        }));
         server.Post(R"(/v1/connection-bindings/([0-9a-f]{32})/sessions/([A-Za-z0-9_-]+)/inbox)",guard_errors([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Inbox does not accept query parameters");const auto value=body(request,{"id","content","files","expected_workspace_id","expected_workspace_authority_id","expected_workspace_revision"});reply(response,connection_values::bound(connection_handle(request)->enqueue_inbox(identifier(request.matches[2]),connection_input::inbox_request(value,new_id()))),202);}));
         server.Get(R"(/v1/connection-bindings/([0-9a-f]{32})/sessions/([A-Za-z0-9_-]+)/inbox/([A-Za-z0-9_-]+))",guard_errors([this](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos||!request.params.empty()||!request.body.empty())
@@ -1316,7 +1329,13 @@ struct HttpServer::Impl {
             receipt.erase("content");
             reply(response,receipt);
         }));
-        server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/inbox)",guard_errors([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Session inbox does not accept query parameters");Json items=Json::array();for(const auto& item:inbox_service->list(identifier(request.matches[1])))items.push_back(encode(item));reply(response,{{"items",std::move(items)}});}));
+        server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/inbox)",guard_errors([this](const Request& request,Response& response){
+            const auto id=inbox_claim_filter(request),session=identifier(request.matches[1]);
+            Json items=Json::array();
+            if(id.empty())for(const auto& item:inbox_service->list(session))items.push_back(encode(item));
+            else items.push_back(encode(persistence.claimed_input(session,id).get()));
+            reply(response,{{"items",std::move(items)}});
+        }));
         server.Post(R"(/v1/sessions/([A-Za-z0-9_-]+)/inbox)",guard_errors([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Session inbox does not accept query parameters");const auto value=body(request,{"id","content","files","expected_workspace_id","expected_workspace_authority_id","expected_workspace_revision"});reply(response,encode(inbox_service->enqueue(identifier(request.matches[1]),connection_input::inbox_request(value,new_id()))),202);}));
         server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/permissions)",guarded([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Session permission requests do not accept query parameters");const auto session=identifier(request.matches[1]);reply(response,connection_values::permission_requests(session,AgentPermissionGrantStore(persistence).pending(session)));}));
         server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/permission-grants)",guarded([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Session permission grants do not accept query parameters");const auto session=identifier(request.matches[1]);const auto snapshot=AgentPermissionGrantStore(persistence).list(session);auto result=encode(snapshot);result["session_id"]=session;reply(response,std::move(result));}));

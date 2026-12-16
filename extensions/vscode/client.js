@@ -124,6 +124,7 @@ class BackendClient {
   #connectionModelSelectionSupported=false;
   #connectionInboxSupported=false;
   #inboxReceipts=false;
+  #inboxClaimLookup=false;
   #connectionContextSupported=false;
   #connectionSkillsSupported=false;
   #connectionAgentsSupported=false;
@@ -224,6 +225,7 @@ class BackendClient {
     else if(this.#connectionAgentsSupported)throw new Error("The backend agent protocol changed. Reconnect before selecting agents.");
     if(this.#inboxReceipts&&health?.inbox_receipts!==true)throw Error('The queue receipt protocol changed. Reconnect before queuing.');
     this.#inboxReceipts=health?.inbox_receipts===true;
+    this.#inboxClaimLookup=health?.inbox_claim_lookup===true;
     return health;
   }
   async #captureConnection(){
@@ -697,8 +699,9 @@ class BackendClient {
     return validateSessionModel(await this.#sessionModelRequest(id,{model_id:model,provider_profile_id:providerBinding.provider_profile_id,expected_provider_revision:providerBinding.expected_provider_revision,expected_revision:observed.revision}),id);
   }
   createSession(title) { return this.#admitConnection('sessions', { title }); }
-  async #inboxControl(session,body,cancel,beforeDispatch){
-    executionIdentity(session);if(cancel!==undefined)executionIdentity(cancel);if(body?.id!==undefined)executionIdentity(body.id);const path='/sessions/'+encodeURIComponent(session)+'/inbox'+(cancel===undefined?'':'/'+encodeURIComponent(cancel));
+  async #inboxControl(session,body,cancel,beforeDispatch,claim){
+    executionIdentity(session);if(cancel!==undefined)executionIdentity(cancel);if(body?.id!==undefined)executionIdentity(body.id);const path='/sessions/'+encodeURIComponent(session)+'/inbox'+
+      (claim!==undefined?'?claimed_id='+encodeURIComponent(executionIdentity(claim)):cancel===undefined?'':'/'+encodeURIComponent(cancel));
     if(!this.#connectionInboxSupported)return this.request('/v1'+path,body,15000,cancel===undefined?undefined:'DELETE',beforeDispatch);
     const capture=await this.#captureConnection();if(this.#connectionClosed||this.baseUrl!==capture.origin)throw new Error('The captured inbox connection changed.');const value=await this.request('/v1/connection-bindings/'+capture.id+path,body,15000,cancel===undefined?undefined:'DELETE',beforeDispatch);if(this.#connectionClosed||this.baseUrl!==capture.origin)throw new Error('The captured inbox connection changed.');
     exactFields(value,cancel!==undefined?['binding','session_id','id','cancellation_requested']:body?['binding','session_id','item']:['binding','session_id','items']);validateConnectionBindingIdentity(value.binding);if(Object.keys(capture.identity).some(key=>value.binding[key]!==capture.identity[key])||value.session_id!==session)throw new Error('Inbox response belongs to another connection or session.');
@@ -811,6 +814,19 @@ class BackendClient {
         // proof of cancellation or permission to submit another prompt.
         if(!matches.length&&this.#inboxReceipts&&current()){
           const receipt=await this.#inboxReceipt(session,id,scope,value?.expected_workspace_revision);
+          // A long session can push older claims outside the inbox window.
+          // A status receipt alone cannot prove the draft or attachments.
+          if(receipt.state==='claimed'&&this.#inboxClaimLookup&&current()){
+            const result=await this.#inboxControl(session,undefined,undefined,undefined,id);
+            if(result.items?.length!==1)throw Error('Expected one claimed prompt.');
+            const item=verify(result.items[0]);
+            if(item.state!=='claimed'||item.run_id!==receipt.run_id||item.created_ms!==receipt.created_ms||
+               item.workspace_revision!==receipt.workspace_revision)throw Error('Queue claim changed.');
+            const run=validateRunDTO(await this.status(receipt.run_id));
+            if(run.id!==item.run_id||run.session_id!==session||run.parent_id||run.node_id||run.graph_root||
+               await store.get(key)!==id||!current())throw Error('Cannot verify the original queued run.');
+            await clear();return item;
+          }
           if(receipt.state==='cancelled'&&await store.get(key)===id&&current()){
             await store.update(key,undefined);
             cancelled=true;

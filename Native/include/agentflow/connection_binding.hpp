@@ -127,6 +127,7 @@ public:
     ConnectionBindingIdentity identity()const;
     BoundConnectionModels models()const;
     BoundConnectionInbox inbox(const std::string& session)const;
+    BoundConnectionInbox claimed_input(const std::string& session,const std::string& id)const;
     BoundConnectionInboxItem inbox_receipt(const std::string& session,const std::string& id)const;
     BoundConnectionInboxItem enqueue_inbox(const std::string& session,SessionInboxRequest request)const;
     BoundConnectionInboxCancel cancel_inbox(const std::string& session,const std::string& id)const;

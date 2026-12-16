@@ -3054,6 +3054,15 @@ SessionInboxItem Repository::enqueue_session_input(const std::string& id,const s
     if(integer(pending[0][0])>=32||integer(pending[0][1])+static_cast<std::int64_t>(content.size()+files_json.size())>4*1024*1024)throw RunBusy("Session input queue is full");
     const auto created=now_ms();changed_one(db.execute("INSERT INTO session_inbox(id,session_id,content,state,created_ms,files_json,workspace_id,workspace_revision) VALUES(?,?,?,'queued',?,?,?,?)",{id,session_id,content,created,files_json,workspace_id,workspace_revision}));transaction.commit();return {id,session_id,content,"queued",{},created,files_json,workspace_id,workspace_revision};
 }
+SessionInboxItem Repository::claimed_input(const std::string& session_id,const std::string& input_id) {
+    bounded_identity(session_id,128);identifier(input_id);session(session_id);
+    const auto rows=impl_->database.execute(
+        "SELECT content,created_ms,run_id,files_json,workspace_id,workspace_revision FROM session_inbox "
+        "WHERE session_id=? AND id=? AND state='claimed' AND run_id IS NOT NULL",{session_id,input_id}).rows;
+    if(rows.empty())throw NotFound("Claimed session input not found");
+    const auto& row=rows.front();
+    return {input_id,session_id,text(row[0]),"claimed",text(row[2]),integer(row[1]),text(row[3]),text(row[4]),integer(row[5])};
+}
 std::vector<SessionInboxItem> Repository::session_inbox(const std::string& session_id,const std::string& input_id) {
     bounded_identity(session_id,128);session(session_id);std::vector<SessionInboxItem> items;
     if(!input_id.empty()){

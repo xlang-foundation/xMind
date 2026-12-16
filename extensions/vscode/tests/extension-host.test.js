@@ -47,6 +47,11 @@ function harness(options={}) {
     const inboxRoute=target.pathname.match(/^\/v1\/sessions\/([A-Za-z0-9_-]+)\/inbox(?:\/([A-Za-z0-9_-]+))?$/);
     if(inboxRoute){
       const session=inboxRoute[1],id=inboxRoute[2];
+      if(requestOptions.method==='GET'&&options.archivedClaim){
+        const {content,...receipt}=options.archivedClaim;
+        if(id===receipt.id)return {ok:true,json:async()=>receipt};
+        if(target.searchParams.get('claimed_id')===receipt.id)return {ok:true,json:async()=>({items:[options.archivedClaim]})};
+      }
       if(requestOptions.method==='GET'){if(options.inboxReadError)throw options.inboxReadError;return {ok:true,json:async()=>({items:inboxItems.filter(item=>item.session_id===session)})};}
       if(requestOptions.method==='POST'&&options.inboxFull)
         return {ok:false,status:503,json:async()=>({detail:'Agent queue is full'})};
@@ -1282,6 +1287,27 @@ test('selecting an active external run binds the clock before its first replayed
     assert.ok(messages.slice(reset+1,replay).some(m=>m.type==='runs'&&m.selected===active.id&&m.busy),
       'Reset the old run before binding the live selection so the renderer keeps replayed timestamps');
   }finally{view.close();}
+});
+
+test('Check queue selects the older verified claim in the editor',async()=>{
+ const old={id:'old',session_id:'saved',state:'completed',parent_id:'',node_id:'',graph_root:false};
+ const options={health:{agent_execution:true,session_inbox_dispatch:true,inbox_receipts:true,inbox_claim_lookup:true},
+  runs:[old,{...old,id:'latest'}],inboxItems:[]};
+ const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='status'&&m.text==='completed'));
+  const scope=h.backendOwners[0].metadata.workspace_id,prompt='Inspect the filter',id='pending';
+  const key='xmind.pendingQueue.'+require('node:crypto').createHash('sha256').update(JSON.stringify([scope,'saved',prompt])).digest('hex');
+  h.state.set(key,id);
+  options.archivedClaim={id,session_id:'saved',content:prompt,state:'claimed',run_id:old.id,workspace_id:scope,workspace_revision:1,created_ms:10};
+  view.receive({type:'send',prompt,ticket:'check',checkQueue:id});
+  await until(()=>view.posted.some(m=>m.type==='submission-result'&&m.ticket==='check'));
+  assert.equal(view.posted.findLast(m=>m.type==='submission-result').accepted,true);
+  await until(()=>h.state.get('xmind.observedRun')?.inspect===true);
+  assert.equal(view.posted.findLast(m=>m.type==='runs').selected,old.id);
+  assert.equal(h.state.get(key),undefined);assert.equal(options.inboxItems.length,0);
+  assert.ok(!h.requests.includes('/v1/runs'));
+ }finally{view.close();}
 });
 
 test('retry of a saved Send receipt selects the admitted turn without queuing or reposting',async()=>{

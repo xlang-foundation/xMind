@@ -31,6 +31,12 @@ If the button says **Check run** or **Check queue**, xMind could not
 confirm whether the request was saved. Use the button to look up the
 original request before editing the draft. This lookup cannot start work.
 
+If another client already started a queued prompt, **Check queue** opens
+the run that claimed it. The recent inbox holds up to 128 entries.
+For an older claim, a compatible backend can look up that specific entry.
+If xMind cannot match the saved prompt, files and workspace to the run,
+it keeps the draft and leaves the check available.
+
 ### Unsent text during a browser reload
 
 The active composer can transfer a plain text draft across a full reload.

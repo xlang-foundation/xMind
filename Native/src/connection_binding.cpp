@@ -63,6 +63,10 @@ ContextManualStatus request_local_connection_context(RunExecutor& executor,const
     return request.provider?executor.request_context_profile(session,request.id,"local-owner",request.head,request.model,*request.provider):executor.request_context(session,request.id,"local-owner",request.head,request.model);
 }
 BoundConnectionInbox CapturedLocalConnection::inbox(const std::string& session)const{auto life=context_->enter();return {identity_,session,context_->inbox->list(session)};}
+BoundConnectionInbox CapturedLocalConnection::claimed_input(const std::string& session,const std::string& id)const{
+    auto life=context_->enter();
+    return {identity_,session,{context_->store.claimed_input(session,id).get()}};
+}
 BoundConnectionInboxItem CapturedLocalConnection::inbox_receipt(const std::string& session,const std::string& id)const{
     auto life=context_->enter();
     return {identity_,session,context_->store.session_inbox(session,id).get().at(0)};

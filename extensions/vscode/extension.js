@@ -430,7 +430,7 @@ async function activate(context) {
     if(saved.session_id!==sessionId||saved.revision!==observed.revision+1||saved.selected?.model_id!==model||saved.selected.provider_profile_id!==binding.provider_profile_id)throw new Error('Backend conversation model acknowledgement changed.');
     sessionModelState=saved;
   }
-  async function selectSession(id,preferredRun) {
+  async function selectSession(id,preferredRun,inspect=false) {
     stop();
     const version = generation;
     clearGraph();
@@ -475,7 +475,7 @@ async function activate(context) {
     // Older records have no inspection marker. Retain their selection when
     // idle, but do not let an automatic snapshot hide an active CLI turn.
     const active=runs.find(run=>['queued','running','paused'].includes(run.state));
-    inspectedRun=!preferredRun&&selected&&savedRun.inspect===true?selected.id:undefined;
+    inspectedRun=selected&&(preferredRun?inspect:savedRun.inspect===true)?selected.id:undefined;
     const latest = ((preferredRun||inspectedRun)&&selected)||active||selected||runs.at(-1);
     if (latest) {
       runId = latest.id;presentRuns();
@@ -1021,6 +1021,12 @@ async function activate(context) {
           if(message.checkQueue!==undefined&&(!recovered||recovered.id!==message.checkQueue))
             throw new Error('Unable to confirm the original queued prompt. Nothing was sent.');
           if(panel!==view||client!==receiptClient||generation!==receiptVersion)return;
+          if(message.checkQueue&&recovered?.state==='claimed'){
+            acknowledge(true);
+            if(files.length&&promptFiles===files){promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});}
+            await selectSession(sessionId,recovered.run_id,true);
+            return;
+          }
           if(sessionId&&(recovered||busySession())){
             if(message.prompt.startsWith('/'))throw new Error('Workspace commands cannot be queued yet. Wait for the active run to finish, then send the command.');
             // Native dispatch targets the session regardless of inspection. Older

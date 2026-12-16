@@ -107,3 +107,49 @@ Trial 301 exposed an ambiguity. Queue still looked like a submission after a los
 Trial 302 ran `node --test extensions/vscode/tests/{workspace-backend,editor-selection,client,renderer,extension-host}.test.js views/browser/tests/{layout,controller,classic-script}.test.cjs` with XMIND_BROWSER_TEST_ASSETS set to the local benchmark UI directory. All 675 passed with zero skips. The source and dependency inventory before and after was `6ed4aecb934dce2344c8af5a561b155361f4b3b2a702e4004ecc7b8d943e3a23`. The client rejected a different ID before consuming the matching receipt. It rejected the same ID after consumption. The browser controller rejected an expired check both idle and busy. The editor host verified no new run or queue entry. The renderer verified the label, disabled pending action, session isolation, retry and retained cancelled draft.
 
 Trial 303 initially served the old scripts from memory. After an idle service restart all three HTTP responses matched browser.js, chat.js and client.js on disk. The Cinema preview on 5173 was restored and verified. Edge reopened vue-benchmark with CantorServe selected and Send enabled. That live check covers startup. The new button's loss and recovery transitions were tested in automation.
+
+## Recovering a claim outside the recent inbox
+
+The inbox retains at most 128 entries in its list response. The existing
+status endpoint deliberately omits the prompt and attachments. A client
+that lost its acknowledgement previously had no way to verify an older
+claim after it left the list.
+
+When health advertises `inbox_claim_lookup` and `inbox_receipts`, a claimed
+status receipt can be verified with
+`GET /v1/sessions/{session}/inbox?claimed_id={id}`. A captured client
+uses its connection binding for the same request. Only a claimed item
+owned by that session can be returned. The client checks the original
+text and files, workspace, revision, creation time, submission ID and
+root run identity before consuming the receipt. A failed check preserves
+the draft. A successful explicit check selects that run.
+
+### macOS development checks
+
+- Build the seven focused native contracts and application CLI suite as in
+  trial 455. All passed in refactor-455.log. The integrated binary SHA-256
+  was `c363e46ac0c84600a64aa5179938986c5b56ec4db2ffbf39e9b44cc93db5638e`.
+  The [repository test](../../Native/tests/repository_contract.cpp) then
+  added 129 claims and confirmed that the oldest was accessible only by
+  ID after leaving the 128-entry window. Rebuild
+  `agentflow_repository_contract` and run `ctest -R '^xlang_repository_contract$'`.
+  The expanded test passed in capacity-456.log.
+- The [nine Node suites](20261215-edge-draft-recovery.md) passed 772 tests
+  without skips in layout-455.log. The [client tests](../../extensions/vscode/tests/client.test.js)
+  cover both direct and captured reads, foreign bindings, differing
+  attachments, identity mismatches and a child run. The browser controller
+  and VS Code host fixtures verified selection.
+- For the live backend check, use the existing Vue workspace, session
+  `8bea448fc495ddee450605b6a24e4ff7` and claimed input `app291_read`.
+  Seed an in-memory submission store with the original ID under the
+  workspace, session and prompt hash. Filter this ID from the initial
+  list response only. Call `recoverQueuedInput` with the saved prompt and
+  ID. Require exactly five GETs for health, list, status receipt, filtered
+  claim and run. The client recovered `13504e9fbae87b3acfb1de99fe22f6f7`
+  and consumed the receipt. Counts stayed at 653 runs, 326 operations
+  and 42 inbox entries. Empty, duplicate, invalid and unrelated filter
+  parameters returned 400. A missing claim returned 404. This simulated
+  list omission with a real saved claim and real backend responses.
+- The updated local UI and Cinema preview were served from the existing
+  workspace after restart. Interactive Edge, installed editor and
+  cross-platform verification remain open.
