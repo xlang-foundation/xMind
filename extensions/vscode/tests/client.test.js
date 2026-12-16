@@ -1024,6 +1024,28 @@ for(const queue of [false,true])test('ambiguous capacity reply preserves '+(queu
  }
 });
 
+test('unreadable provider key leaves the same draft ready for explicit retry',async()=>{
+ const store=submissionStore(),posts=[];
+ const detail='xMind could not unlock the saved provider key. Restore access to the key or save it again in Settings, then retry.';
+ const client=new BackendClient('http://localhost:8124',()=>token,async(url,options)=>{
+  assert.equal(options.method,'POST');
+  const {id,session_id,prompt}=JSON.parse(options.body);
+  posts.push({id,prompt});
+  if(posts.length===1)return Response.json({detail,code:'provider_key_unavailable'},{status:409});
+  return Response.json({id,session_id,state:'queued',parent_id:'',node_id:'',graph_root:false});
+ });
+ client.bindTurnStore('workspace',store);
+ const send=()=>client.run('current','Run tests',undefined,undefined,undefined,[],undefined,true);
+ await assert.rejects(send(),{message:detail,status:409,rejection:'rejected'});
+ assert.equal(posts.length,1);
+ assert.equal(store.records.size,0);
+ assert.equal((await send()).state,'queued');
+ assert.equal(posts.length,2);
+ assert.equal(posts[0].prompt,posts[1].prompt);
+ assert.notEqual(posts[0].id,posts[1].id);
+ assert.equal(store.records.size,0);
+});
+
 test('only a definite queue rejection releases the prompt after HTTP 503',async()=>{
  const store=submissionStore();let mode='full',posts=0;
  const client=new BackendClient('http://localhost:8124',()=>token,async(url,options)=>{

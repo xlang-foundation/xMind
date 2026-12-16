@@ -964,6 +964,7 @@ if(process.platform!=='win32'){
     expected_workspace_authority_id:authority_id,expected_workspace_revision:1});
    if(scenario==='lost'){res.destroy();return;}
    if(scenario==='conflict')return send({detail:token},409);
+   if(scenario==='lockedKey')return send({code:'provider_key_unavailable',detail:token},409);
    if(scenario.startsWith('busy')){
     const rejection={schema_version:1,request_id,workspace_id,workspace_revision:1,admitted:false,reason:'capacity_full'};
     if(scenario==='busyDuplicate'){
@@ -1067,6 +1068,7 @@ if(process.platform!=='win32'){
   const [code]=await done;
   assert.equal(code,expected,name+' '+err);
   assert.ok(!(out+err).includes(token)&&!(out+err).includes('年 度.ts'));
+  if(name==='lockedKey')assert.match(err,/^provider_key_unavailable \(request /);
   if(name==='invalid')assert.deepEqual(calls,[]);
   assert.equal(writes,['invalid','stale','wrong','noReceipts'].includes(name)?0:1);
   if(!['approval','accepted'].includes(name)){assert.equal(out,'');return;}
@@ -1218,6 +1220,7 @@ if(process.platform!=='win32'){
   await submit('lost',7);
   await submit('mismatch',7);
   await submit('conflict',1);
+  await submit('lockedKey',1);
   await submit('busy',8);
   for(const fault of ['Generic','Duplicate','Foreign','Workspace','Revision','Extra','Admitted','Type','Reason'])
     await submit('busy'+fault,7);

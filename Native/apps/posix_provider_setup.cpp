@@ -26,6 +26,19 @@ class StoredPosixProviderSetup final : public PosixProviderSetup {
     PersistenceService& store_;
     mutable std::mutex mutations_;
 
+    SecretBytes saved_key(const std::string& id) const {
+        // Keep storage availability and profile conflicts distinct from a
+        // missing or unreadable key. Never expose the key path or OS errors.
+        try { return profiles_.credential(id); }
+        catch (const PersistenceBusy&) { throw; }
+        catch (const PersistenceClosed&) { throw; }
+        catch (const DatabaseError&) { throw; }
+        catch (const Conflict&) { throw; }
+        catch (const std::runtime_error&) { throw ProviderKeyUnavailable(); }
+        catch (const std::invalid_argument&) { throw ProviderKeyUnavailable(); }
+        catch (const std::length_error&) { throw ProviderKeyUnavailable(); }
+    }
+
     static void public_model(const std::string& model, const SecretBytes& key) {
         if (model.empty() || model.size() > 256 || model.starts_with("sk-") ||
             model.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:/-") != std::string::npos)
@@ -63,7 +76,7 @@ public:
             throw Conflict("Provider profile changed before session model selection");
         std::optional<SessionModelSelection> selection;
         if (model) {
-            public_model(*model, profiles_.credential(active->id));
+            public_model(*model, saved_key(active->id));
             selection = SessionModelSelection{std::move(*model), active->id, active->route_id};
         }
         return store_.replace_session_model(session, std::move(selection), revision).get();
@@ -100,7 +113,7 @@ public:
         std::lock_guard guard(mutations_);
         const auto state = profiles_.snapshot();
         auto profile = selected_profile(state, session, model, binding);
-        auto key = profiles_.credential(profile.id);
+        auto key = saved_key(profile.id);
         const auto& effective = profile.model;
         public_model(effective, key);
         if (profiles_.snapshot().revision != state.revision) throw Conflict("Provider profile changed before run admission");
@@ -127,14 +140,13 @@ public:
         if (id.empty() || id.size() > 256 || id.starts_with("sk-") ||
             id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:/-") != std::string::npos)
             throw std::invalid_argument("Invalid provider profile identity");
-        if (profiles_.snapshot().revision != expected_revision)
+        const auto state = profiles_.snapshot();
+        if (state.revision != expected_revision)
             throw Conflict("Provider profile discovery revision changed");
         if (key.view().empty()) {
-            try {
-                key = profiles_.credential(id);
-            } catch (const NotFound&) {
+            if (std::ranges::find(state.profiles, id, &SavedProviderProfile::id) == state.profiles.end())
                 throw std::invalid_argument("New provider profile discovery requires a key");
-            }
+            key = saved_key(id);
         }
         auto models = discover_provider_models(catalogue_, key, cancel);
         if (profiles_.snapshot().revision != expected_revision)

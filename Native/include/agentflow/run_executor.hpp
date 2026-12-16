@@ -15,6 +15,9 @@
 namespace agentflow {
 struct RunBusy : std::runtime_error {using std::runtime_error::runtime_error;};
 struct RunUnavailable : std::runtime_error {using std::runtime_error::runtime_error;};
+struct ProviderKeyUnavailable : RunUnavailable {
+    ProviderKeyUnavailable() : RunUnavailable("xMind could not unlock the saved provider key. Restore access to the key or save it again in Settings, then retry.") {}
+};
 struct ProviderProfileAdmission {std::string id;std::int64_t revision=0;};
 // Public workspace-generation binding. This nonce is not the private authority
 // digest used by planning/context and contains no settings or credential data.

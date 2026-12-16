@@ -71,7 +71,13 @@ try{
     await api('runs',{...local,model_id:'original'},409);
     await api('runs',{...local,expected_provider_revision:0},409);
     await api('runs',{session_id:session,prompt:'/server'},409);
-    await api('runs',{...local,prompt:'ordinary model request'},500);
+    const locked={code:'provider_key_unavailable',detail:'xMind could not unlock the saved provider key. Restore access to the key or save it again in Settings, then retry.'};
+    assert.deepEqual(await api('runs',{...local,prompt:'ordinary model request'},409),locked);
+    assert.deepEqual(await api(path,change('other',1),409),locked);
+    const discovery={id:'local',route_id:'openai.compatible',expected_revision:1};
+    assert.deepEqual(await api('provider/profiles/models',discovery,409),locked);
+    await api('provider/profiles/models',{...discovery,id:'new'},400);
+    assert.deepEqual(await api(path),state);
     assert.deepEqual(await api('sessions/'+session+'/runs'),[]);
     const run=await api('runs',local,202);
     let result;

@@ -969,7 +969,15 @@ int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers&
         const auto receipt=client.Post("/v1/application-runs",headers,value.dump(),"application/json");
         if(!receipt)return fail(7,"admission_unconfirmed_retry_same_request");
         if(receipt->status==401||receipt->status==403)return fail(3,"admission_denied");
-        if(receipt->status==409)return fail(1,"submission_conflict");
+        if(receipt->status==409){
+            if(receipt->body.size()<=4096){
+                const auto problem=Json::parse(receipt->body,nullptr,false);
+                if(problem.is_object()&&problem.size()==2&&problem.contains("detail")&&problem["detail"].is_string()&&
+                   problem.contains("code")&&problem["code"]=="provider_key_unavailable")
+                    return fail(1,"provider_key_unavailable");
+            }
+            return fail(1,"submission_conflict");
+        }
         if(receipt->status==400||receipt->status==413||receipt->status==422)return fail(2,"invalid_submission");
         if(receipt->status==404)return fail(1,"session_or_command_unavailable");
         if(receipt->status==503 && receipt->body.size()<=4096){

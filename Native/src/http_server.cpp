@@ -251,6 +251,9 @@ template<class Handler> auto guard_errors(Handler handler) {
         catch(const BackendQuiesced&) {reply(response,{{"detail","Native backend is quiesced; admission is closed"}},503);}
         catch(const RuntimeGenerationDenied&) {reply(response,{{"detail","Native runtime package cannot be qualified"}},409);}
         catch(const RunBusy&) {reply(response,{{"detail","Agent queue is full"}},503);}
+        catch(const ProviderKeyUnavailable& error) {
+            reply(response,{{"detail",error.what()},{"code","provider_key_unavailable"}},409);
+        }
         catch(const RunUnavailable&) {reply(response,{{"detail","Agent executor is unavailable"}},503);}
 #if defined(_WIN32)
         catch(const VcsInitializationFailure& error) {reply(response,{{"detail",error.what()}},error.http_status());}

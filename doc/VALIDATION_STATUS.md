@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Send recovery when the key cannot be opened — 2026-12-16
+
+[Two Edge submissions with a missing test key](evidence/20261216-locked-key.md) preserved the draft and created zero runs. Startup, model selection and Send now identify the credential problem.
+
 ## Local commands and credentials — 2026-12-16
 
 [The missing-key regression and Edge preview check](evidence/20261216-server-credential.md) passed on macOS. Local server commands keep the selected profile and workspace checks without loading the model key.

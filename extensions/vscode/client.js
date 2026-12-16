@@ -123,6 +123,7 @@ class BackendClient {
   static responseError(status,data){
     const error=new Error(typeof data?.detail==='string'?data.detail:`Backend returned ${status}`);
     error.status=status;
+    if(status===409&&data?.code==='provider_key_unavailable')error.code=data.code;
     // Native RunBusy has exactly one field. Other 503 responses may follow
     // a committed write and must keep their identity for reconciliation.
     if(status===503&&data?.detail==='Agent queue is full'&&Object.keys(data).length===1)
@@ -1956,7 +1957,7 @@ class ProviderProfileController {
   models(selected){const choice=this.choice();if(!choice||!this.current(this.epoch))return false;const profile=this.state.profiles.find(value=>value.id===choice.id);this.post({type:'model-list',models:choice.ids.map(id=>({id})),model:selected??profile?.model});return true;}
   async admission(){if(!this.state&&!await this.refresh())throw new Error('Provider profile admission requires profile metadata');if(this.disposed||!this.state||!this.guard())throw new Error('Backend changed before run admission');if(!this.state.active)return undefined;return {provider_profile_id:this.state.active,expected_provider_revision:this.state.revision};}
   async reconcileAdmission(binding,error){
-    if(error?.status!==409||!binding)return false;
+    if(error?.status!==409||error.code==='provider_key_unavailable'||!binding)return false;
     const epoch=this.epoch;if(!await this.refresh()||!this.current(epoch))return false;
     if(this.state.revision===binding.expected_provider_revision&&this.state.active===binding.provider_profile_id)return false;
     this.invalidate({catalogue:true});this.present();const wire=this.wire(this.state.active);if(wire)this.post({type:'provider-wire',wire});return true;
@@ -1989,7 +1990,7 @@ class ProviderProfileController {
         // Another xMind view can update provider metadata while this page is
         // open. Saved-key discovery is read-only, so refresh once and retry
         // only while the selected profile identity and route are unchanged.
-        if(error.status===409&&savedCredential){
+        if(error.status===409&&savedCredential&&error.code!=='provider_key_unavailable'){
           const active=captured.active;
           const refreshed=await this.refresh();if(!this.current(epoch))return true;if(!refreshed)throw error;
           const latest=this.state.profiles.find(value=>value.id===id);
@@ -2020,7 +2021,7 @@ class ProviderProfileController {
       this.models(saved?.model);const confirmation=savedCredential?`Fetched ${this.draft.ids.length} ${saved.provider} models using this profile's saved key. The key stays in local xMind.`:'Choose a model below to save this profile';this.post({type:'settings-state',busy:false,complete:true,text:confirmation});if(savedCredential)this.post({type:'status',text:confirmation});
       if(this.draft.key!==undefined)this.timer=setTimeout(()=>{if(this.current(epoch)){this.invalidate();this.post({type:'settings-state',busy:false,text:'Unsaved key expired · fetch models again'});}},300000);
       return true;
-    }catch(error){if(this.current(epoch)){this.post({type:'settings-state',busy:false,text:error.message});this.post({type:'status',text:`Model discovery failed: ${error.message} Open Settings to retry.`});}throw error;}finally{key=undefined;}
+    }catch(error){if(this.current(epoch)){this.post({type:'settings-state',busy:false,text:error.message});this.post({type:'status',text:error.code==='provider_key_unavailable'?error.message:`Model discovery failed: ${error.message} Open Settings to retry.`});}throw error;}finally{key=undefined;}
   }
   sessionChoice(model){
     const choice=this.choice();

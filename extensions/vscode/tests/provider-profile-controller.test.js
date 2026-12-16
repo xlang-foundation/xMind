@@ -107,6 +107,22 @@ test('saved-credential discovery survives close and conversation discard, with e
  }finally{controller.dispose();}assert.equal(controller.savedCatalogue,undefined);
 });
 
+test('an unavailable local key does not trigger a second discovery or revision refresh',async()=>{
+ const posted=[];let reads=0,calls=0;
+ const error=require('../client').BackendClient.responseError(409,{code:'provider_key_unavailable',detail:'Restore access to the saved key.'});
+ const controller=new ProviderProfileController({
+  providerProfiles:async()=>{reads++;return registry();},
+  discoverProfileModels:async()=>{calls++;throw error;}
+ },value=>posted.push(value));
+ try{
+  await assert.rejects(controller.discover(),{code:'provider_key_unavailable'});
+  assert.equal(await controller.reconcileAdmission({provider_profile_id:'openai',expected_provider_revision:4},error),false);
+  assert.equal(reads,1);assert.equal(calls,1);
+  assert.equal(posted.findLast(value=>value.type==='status').text,error.message);
+  assert.equal(posted.findLast(value=>value.type==='settings-state').busy,false);
+ }finally{controller.dispose();}
+});
+
 test('saved-key discovery refreshes one stale profile revision and retries without changing identity',async()=>{
  let state=registry();const posted=[],calls=[];
  const controller=new ProviderProfileController({providerProfiles:async()=>state,discoverProfileModels:async(...args)=>{calls.push(args);if(calls.length===1){state={...state,revision:5,profiles:[{...state.profiles[0],revision:5}]};throw Object.assign(new Error('Provider profile discovery revision changed'),{status:409});}return {models:[{id:'fresh-model'}]};}},value=>posted.push(value));
