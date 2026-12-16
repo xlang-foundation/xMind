@@ -153,16 +153,45 @@ inline std::string restriction_clause(std::string_view text){
     return clause;
 }
 
+// Treat full-width sentence boundaries like their ASCII equivalents in the
+// policy parser only. Never rewrite the prompt passed to the model or tools.
+inline std::string restriction_punctuation(std::string_view prompt){
+    std::string normalized;
+    normalized.reserve(prompt.size());
+    while(!prompt.empty()){
+        if(prompt.starts_with("。"))normalized+='.';
+        else if(prompt.starts_with("！"))normalized+='!';
+        else if(prompt.starts_with("？"))normalized+='?';
+        else if(prompt.starts_with("；"))normalized+=';';
+        else if(prompt.starts_with("，"))normalized+=',';
+        else{
+            normalized+=prompt.front();
+            prompt.remove_prefix(1);
+            continue;
+        }
+        prompt.remove_prefix(3); // All punctuation above is three UTF-8 bytes.
+    }
+    return normalized;
+}
+inline bool no_tools_clause(std::string_view text){
+    if(text.starts_with("请"))text.remove_prefix(std::string_view("请").size());
+    return text=="不要使用工具"||text=="不要调用工具"||text=="不使用工具"||
+           text=="禁止使用工具"||text=="不要使用任何工具";
+}
+
 // Evaluate the submitted user text once, before attaching guidance or
 // projecting history. Require a standalone instruction or a leading
 // restriction separated from the task by a comma.
-inline bool explicit_no_tools(std::string_view prompt){
+inline bool explicit_no_tools(std::string_view input){
+    const auto normalized=restriction_punctuation(input);
+    std::string_view prompt=normalized;
     const auto start=prompt.find_first_not_of(" \t\r\n");
     if(start==prompt.npos)return false;
     prompt.remove_prefix(start);
     const auto comma=prompt.find(',');
     if(comma!=prompt.npos){
         const auto prefix=restriction_clause(prompt.substr(0,comma));
+        if(no_tools_clause(prefix))return true;
         for(auto phrase:{"without tools","without using tools","without using any tools","without any tools",
                          "do not use tools","do not use any tools","no tools"})
             if(prefix==phrase)return true;
@@ -173,6 +202,7 @@ inline bool explicit_no_tools(std::string_view prompt){
         const auto first=clause.find_first_not_of(" \t\r");
         if(first!=clause.npos && (stop==prompt.npos || prompt[stop]!='?')){
             const auto instruction=restriction_clause(clause);
+            if(no_tools_clause(instruction))return true;
             for(std::string_view phrase:{"no tools","no tools or file changes","no tools, edits or commands",
                 "no tools, edits, or commands","do not use tools","do not use any tools",
                 "without tools","without using tools","without any tools","without using any tools","answer without tools"})
@@ -264,6 +294,10 @@ struct WorkspaceRestrictions {
         if(!imperative&&(text=="edits"||text=="file edits"||text=="file changes"||text=="changes"))edits=true;
     }
     void clause(std::string_view text){
+        if(text.starts_with("请"))text.remove_prefix(std::string_view("请").size());
+        if(text.starts_with("也不要"))text.remove_prefix(std::string_view("也").size());
+        if(text=="不要执行命令"||text=="不要运行命令"||text=="不执行命令")commands=true;
+        if(text=="不要修改文件"||text=="不要编辑文件"||text=="不修改文件")edits=true;
         if(text=="leave existing files untouched"||text=="keep existing files unchanged")existing=true;
         const bool imperative=text.starts_with("do not ");
         if(!imperative&&!text.starts_with("no "))return;
@@ -282,7 +316,9 @@ struct WorkspaceRestrictions {
         object(text,imperative);
     }
 };
-inline WorkspaceRestrictions workspace_restrictions(std::string_view prompt){
+inline WorkspaceRestrictions workspace_restrictions(std::string_view input){
+    const auto normalized=restriction_punctuation(input);
+    std::string_view prompt=normalized;
     WorkspaceRestrictions result;
     while(!prompt.empty()){
         const auto stop=prompt.find_first_of(".!?,;\n");
@@ -335,14 +371,56 @@ inline bool desktop_check_only(std::string_view prompt){
     }
     return check;
 }
+// Choose a fixed instruction from the original prompt. Neither prior replies
+// nor tool output can enable it. It grants no additional capabilities.
+inline bool asks_for_proof(std::string_view prompt){
+    if(prompt.find("证明")!=prompt.npos||prompt.find("反例")!=prompt.npos)return true;
+    std::string word;
+    const auto matches=[&]{
+        return word=="prove"||word=="proof"||word=="disprove"||word=="counterexample"||
+               word=="counterexamples"||word=="invariant"||word=="invariants";
+    };
+    for(char c:prompt){
+        if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');
+        if((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'){
+            if(word.size()<=std::string_view("counterexamples").size())word.push_back(c);
+        }else{
+            if(matches())return true;
+            word.clear();
+        }
+    }
+    return matches();
+}
+inline constexpr std::string_view proof_guidance=
+    " For proofs, give a checkable argument. Test assumptions against counterexamples. "
+    "For an extremum, separate the range of inputs from the range of outputs. Partition the legal "
+    "inputs into exhaustive cases, derive an output bound for each case, and compare all bounds. "
+    "For ordered strings or numbers, consider where a legal input can first differ from the limit "
+    "and how the remaining positions can vary. Check interior inputs as well as endpoints. "
+    "Show a legal witness that attains the best bound. If any case is unresolved, say so. "
+    "Ensure the conclusion, proof and test agree.";
+
 struct TurnToolLimits {
     bool desktop_status_only=false, plan_first=false;
     bool answer_only=false, inspect=false, no_commands=false, automated_only=false;
     bool keep_existing=false;
+    bool proof_requested=false,no_edits=false;
+    void restrict_edits(ModelRequest& request) const {
+        if(!no_edits)return;
+        std::erase_if(request.tools,[](const auto& tool){
+            return tool.name=="create_file"||tool.name=="edit_file";
+        });
+        request.messages.front().content+=" The user prohibits file edits. Do not change files through any tool. Only run requested checks.";
+    }
     SingleSave save=SingleSave::none;
+    void add_guidance(ModelRequest& request) const {
+        request.messages.front().content+=workspace_action_guidance(request);
+        if(proof_requested)request.messages.front().content+=proof_guidance;
+    }
 };
 inline TurnToolLimits turn_limits(std::string_view prompt){
     TurnToolLimits limits;
+    limits.proof_requested=asks_for_proof(prompt);
     limits.answer_only=explicit_no_tools(prompt);
     if(limits.answer_only)return limits;
     limits.desktop_status_only=desktop_check_only(prompt);
@@ -353,11 +431,12 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
         if(opening==lead)limits.plan_first=true;
     const auto restrictions=workspace_restrictions(prompt);
     limits.no_commands=restrictions.commands;
+    limits.no_edits=restrictions.edits;
     limits.keep_existing=restrictions.existing;
     limits.inspect=restrictions.inspection();
     if(limits.inspect)return limits;
     limits.automated_only=no_manual_edits(prompt);
-    limits.save=single_save_limit(prompt);
+    if(!limits.no_edits)limits.save=single_save_limit(prompt);
     if(limits.no_commands&&limits.automated_only)limits.inspect=true;
     return limits;
 }

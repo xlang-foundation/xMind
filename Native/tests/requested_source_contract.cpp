@@ -495,6 +495,45 @@ int main() {
                      "Do not edit files and run tests.", "No command history or edits."})
         assert(!turn_limits(prompt).inspect);
     assert(turn_limits("No tools. No commands or edits.").answer_only);
+    for(const auto prompt:{"请证明算法正确。 No tools.", "请不要使用工具，直接回答。", "Explain！No tools。", "请解释；不要调用工具！"})
+        assert(turn_limits(prompt).answer_only);
+    for(const auto prompt:{"请解释“No tools”。", "不要使用工具？", "No tools？", "请解释“不要使用工具”。"})
+        assert(!turn_limits(prompt).answer_only);
+    assert(turn_limits("请分析。No edits or commands！").inspect);
+    assert(turn_limits("请检查代码。请不要修改文件，也不要运行命令。").inspect);
+    for(const auto prompt:{"Run tests. No edits.", "Run npm test. Do not edit any files.", "请检查代码。请不要修改文件。"}){
+        const auto limits=turn_limits(prompt);
+        assert(limits.no_edits&&!limits.no_commands&&!limits.inspect);
+        auto request=single;
+        limits.restrict_edits(request);
+        assert(std::ranges::none_of(request.tools,[](const auto& t){return t.name=="create_file"||t.name=="edit_file";}));
+        assert(std::ranges::any_of(request.tools,[](const auto& t){return t.name=="run_command";}));
+        ModelCompletion response;
+        response.tool_calls={{"id","run_command","{}"},{"bad","edit_file","{}"}};
+        assert(!tools_offered(request,response));
+    }
+    for(const auto prompt:{"Prove that the binary search terminates. No tools.",
+                          "Give a PROOF for the bound. No edits or commands.",
+                          "Find a counterexample. No tools.", "请证明算法正确。 No tools."}){
+        const auto policy=turn_limits(prompt);
+        assert(policy.proof_requested&&(policy.answer_only||policy.inspect));
+        ModelRequest request;
+        request.messages={{MessageRole::system,"base"},{MessageRole::user,prompt}};
+        request.tools={{"edit_file","edit","{}"},{"read_file","read","{}"},{"run_command","run","{}"}};
+        if(policy.answer_only)restrict_to_answer(request);
+        else restrict_source_inspection(request);
+        policy.add_guidance(request);
+        assert(request.tools.size()==(policy.answer_only?0:1));
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(request,false,retry);
+            const auto& system=wire.messages.front().content;
+            assert(system.find(proof_guidance)!=std::string::npos);
+            assert(system.find("run_command")==std::string::npos&&system.find("edit_file")==std::string::npos);
+            assert(wire.messages.back().content.find(prompt)!=std::string::npos);
+        }
+    }
+    for(const auto prompt:{"Improve logging", "Read proof_generator.cpp", "Compile the waterproofing app."})
+        assert(!turn_limits(prompt).proof_requested);
     const auto new_files=turn_limits("Do not run commands or edit existing files. Create demo.ts.");
     assert(new_files.keep_existing&&new_files.no_commands&&!new_files.inspect);
     assert(turn_limits("No commands and edit files.").no_commands);
