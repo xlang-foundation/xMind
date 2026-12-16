@@ -754,7 +754,7 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   if(order==='transcript-first'){show();actions();}else{actions();show();}
   const panel=record();
   assert.ok(panel);assert.equal(panel.parentElement,doc.querySelector('#history .assistant'));
-  assert.deepEqual([...panel.querySelectorAll('bdi')].map(x=>x.textContent),['Edited intervals.mk','Command · exit 7']);
+  assert.deepEqual([...panel.querySelectorAll('bdi')].map(x=>x.textContent),['Edited intervals.mk','Command · exit 7 · 3 arguments']);
   assert.doesNotMatch(panel.textContent,/PRIVATE|SECRET|fixtureAttack|stdout|script/);
   const button=panel.querySelector('button'),sent=r.posted.length;
   actions();show();assert.equal(record().querySelector('button'),button);
@@ -765,6 +765,16 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   select('elsewhere');assert.equal(record(),null);button.click();assert.equal(r.posted.length,sent+1);
   select();assert.ok(record());actions([]);assert.equal(record(),null);actions();
   assert.match(record().textContent,/1 failed command/);
+  const withArgs=args=>({...cmd,arguments_json:JSON.stringify({...JSON.parse(cmd.arguments_json),arguments:args})});
+  for(const [args,expected] of [[[],'No arguments'],[[''],'1 argument'],[['PRIVATE','SECRET'],'2 arguments']]){
+   actions([withArgs(args)]);
+   assert.equal(record().querySelector('.argument-count').textContent,' · '+expected);
+   assert.doesNotMatch(record().textContent,/PRIVATE|SECRET/);
+  }
+  for(const args of [[null],Array(65).fill('SECRET')]){
+   actions([withArgs(args)]);
+   assert.equal(record().querySelector('.argument-count'),null);
+  }
   const result=processOutcomeFixture();
   result.stdout.byte_count=result.stdout.retained_bytes;result.truncated=false;
   const checked={...cmd,result_json:JSON.stringify(result),reported_tests:{
@@ -838,7 +848,8 @@ test('local recovery report binds process receipts, keeps drafts and never resen
   assert.equal(r.posted.length,before+1);assert.equal(r.posted.at(-1).type,'copy');
   const report=r.posted.at(-1).text;
   assert.match(report,/Model request timed out/);
-  assert.match(report,/Command · exit 1.*450 ms/);
+  assert.match(report,/Command · exit 1.*1 argument.*450 ms/);
+  assert.match(report,/Command · exit 0.*No arguments.*277 ms/);
   assert.match(report,/Command · exit 0.*70 ms/);
   assert.doesNotMatch(report,/SECRET|PRIVATE|fixtureAttack|unrelated|tests passed/);
   assert.equal(draft.value,'Keep this draft');

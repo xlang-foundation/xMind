@@ -1204,6 +1204,11 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
   if(plan&&typeof plan.executable==='string'&&Array.isArray(plan.arguments)){
     const name=plan.executable.split(/[\\/]/).pop();
     if(/^(?:g\+\+|gcc|clang\+\+|clang|cl|c\+\+|cc|rustc|javac)(?:\.exe)?$/i.test(name))detail.push('Compiler');
+    if(plan.executable && plan.arguments.length<=64 && plan.arguments.every(arg=>typeof arg==='string')){
+      const n=plan.arguments.length;
+      facts.argumentCount=n===0?'No arguments':n===1?'1 argument':n+' arguments';
+      detail.unshift(facts.argumentCount);
+    }
     if(repeatsProgram(plan))detail.push('First argument repeats the program name');
   }
   if(Number.isSafeInteger(outcome.elapsed_ms))detail.push(outcome.elapsed_ms+' ms');
@@ -1261,6 +1266,8 @@ function appendRecordedActions(target,runId,actions){
     };
     const receipt=node('bdi',label);
     const facts=operationRows.get(id).facts;
+    if(target!==failedActionList&&facts.argumentCount)
+      receipt.append(node('span',' · '+facts.argumentCount,'argument-count'));
     if(target!==failedActionList&&facts.tests)
       receipt.append(node('br'),node('span',facts.tests,'reported-tests'));
     row.append(receipt,document.createTextNode(' '),button);

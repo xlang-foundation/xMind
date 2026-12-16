@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Argument counts and command reporting — 2026-12-16
+
+[External Edge trials 1354–1356](evidence/20261216-crc-stdin.md#command-reporting-retest) separated a bare invocation (usage, exit 1) from the successful self-test (one argument, exit 0). Both answers matched independent execution. The saved action rows now show argument counts. The earlier unsupported self-test claim remains recorded.
+
 ## C++ binary input and failing-test repair — 2026-12-16
 
 [Mac Edge trials 1335–1353](evidence/20261216-crc-stdin.md) recovered a partial edit with follow-ups after several empty or malformed replies. The final repair turn corrected the checksum, rebuilt and ran the self-test. Independent checks passed 57 text and 14 binary inputs and all six built-in test cases. An earlier turn misreported a usage error as a test failure. The new argument warning and terminal rejection timing still need targeted live retests. R4 remains open.
