@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Rejected writes and dependent calls — 2026-12-16
+
+[Mac Edge and native tests](evidence/20261216-rejected-write.md) reproduced a proposed edit based on nonexistent source and a subsequent provider timeout. The POSIX runner now skips later calls in a response after a write fails. CantorServe history omits rejected edit text and skipped arguments. All 10 focused tests passed. The Vue implementation remains unchanged.
+
 ## Repair turns and Activity replay — 2026-12-16
 
 [Two Vue repair turns](evidence/20261216-repair-turn.md) ended without usable text. Edge showed the more specific empty-reply explanation after restart. The 986 source tests passed, including replay of a quiet tool across three delivery orders. No repair ran. R4 remains open.

@@ -8,6 +8,21 @@
 
 int main() {
     using agentflow::requested_source;
+    for(auto write:{"edit_file","create_file"}){
+        using Json=nlohmann::json;
+        agentflow::WriteBatch batch;
+        int effects=0;
+        auto execute=[&]{++effects;return Json{{"operation_id","done"}};};
+        auto conflict=[]{return Json{{"error",{{"code","content_conflict"}}}};};
+        batch.invoke("read_file",conflict);
+        assert(batch.invoke(write,execute).contains("operation_id"));
+        assert(batch.invoke(write,conflict)["error"]["code"]=="content_conflict");
+        for(auto next:{"run_command","edit_file","create_file","browser_use","read_file"})
+            assert(batch.invoke(next,execute)["error"]["code"]=="skipped_after_write_failure");
+        assert(effects==1);
+        assert(agentflow::WriteBatch{}.invoke("read_file",execute).contains("operation_id"));
+        assert(effects==2);
+    }
     {
         using agentflow::repeated_edit_lines;
         const std::string block="int hours;\nint minutes;\nint seconds;\n";
@@ -496,6 +511,40 @@ int main() {
         assert(next.find("RUN [")==std::string::npos && next.find("new_text")!=std::string::npos);
         work.messages.back().content=R"({"error":{"code":"permission_denied"}})";
         assert(cantorserve::text_actions(work,false,true).messages.back().content.find("old_text")==std::string::npos);
+    }
+    {
+        auto work=history;
+        const std::string draft=R"({"path":"src/名字 file.ts","old_text":"INVENTED_SOURCE","new_text":"REJECTED_SOURCE"})";
+        work.messages.back().content="Fix the failing test without changing its assertions.";
+        work.messages.push_back({MessageRole::assistant,"",{{"edit1","edit_file",draft}}});
+        work.messages.push_back({MessageRole::tool,R"({"error":{"code":"content_conflict"}})",{},"edit1"});
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(work,false,retry);
+            const auto& prior=wire.messages[wire.messages.size()-2].content;
+            const auto& next=wire.messages.back().content;
+            assert(prior.find("INVENTED_SOURCE")==std::string::npos && prior.find("REJECTED_SOURCE")==std::string::npos);
+            assert(prior.find("src/名字 file.ts")!=std::string::npos);
+            assert(next.find("content_conflict")!=std::string::npos && next.find("read_file")!=std::string::npos);
+            assert(next.find("Fix the failing test")!=std::string::npos && next.find("END_EDIT")==std::string::npos);
+            assert(work.messages[3].tool_calls.front().arguments_json==draft);
+        }
+        auto batch=work;
+        batch.messages[3].tool_calls.push_back({"build","run_command",R"({"executable":"make","arguments":[]})"});
+        batch.messages.push_back({MessageRole::tool,R"({"error":{"code":"skipped_after_write_failure"}})",{},"build"});
+        restrict_source_inspection(batch);
+        const auto replay=cantorserve::text_actions(batch);
+        for(const auto& message:replay.messages){
+            assert(message.content.find("INVENTED_SOURCE")==std::string::npos);
+            assert(message.content.find("REJECTED_SOURCE")==std::string::npos);
+            assert(message.content.find("make")==std::string::npos);
+        }
+        assert(replay.messages.back().content.find("skipped_after_write_failure")!=std::string::npos);
+        work.messages.back().tool_call_id="other";
+        const auto foreign=cantorserve::text_actions(work);
+        assert(foreign.messages[foreign.messages.size()-2].content.find("INVENTED_SOURCE")!=std::string::npos);
+        work.messages.back().tool_call_id="edit1";
+        work.messages.back().content=R"({"error":{"code":"permission_denied"}})";
+        assert(cantorserve::text_actions(work).messages.back().content.find("request read_file")==std::string::npos);
     }
     {
         auto work=history;

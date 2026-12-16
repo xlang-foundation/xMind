@@ -38,6 +38,21 @@ inline std::optional<std::string> repeated_edit_lines(std::string_view before,st
     return {};
 }
 
+// Actions later in a model response may depend on a proposed write. Return
+// a result for each skipped call, then let a new response use the actual state.
+class WriteBatch {
+    bool rejected=false;
+public:
+    template<class Execute>
+    nlohmann::json invoke(std::string_view name,Execute execute){
+        if(rejected)return {{"error",{{"code","skipped_after_write_failure"}}}};
+        auto outcome=execute();
+        if((name=="edit_file"||name=="create_file") && outcome.contains("error"))
+            rejected=true;
+        return outcome;
+    }
+};
+
 // Keep private tool diagnostics out of the activity feed. An edit rejected
 // before approval needs specific recovery instructions in the model history.
 inline void describe_edit_failure(nlohmann::json& result,nlohmann::json& receipt){

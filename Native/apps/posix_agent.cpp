@@ -654,6 +654,7 @@ class PosixAgent final : public RunExecutor {
                 }
                 std::vector<std::string> results;
                 versions.advance();
+                WriteBatch writes;
                 bool denied = false, command_failed = false, stale_edit = false;
                 bool repeat_limit=false, edit_saved=false;
                 for (const auto& call : completion.tool_calls) {
@@ -663,13 +664,15 @@ class PosixAgent final : public RunExecutor {
                         edit_saved ? Json{{"error",{{"code","skipped_after_edit_limit"}}}} :
                         stale_edit ? Json{{"error",{{"code","skipped_after_file_conflict"}}}} :
                         command_failed ? Json{{"error",{{"code","skipped_after_command_failure"}}}} :
-                        command_replay.invoke(call,completion.tool_calls.size()==1,
-                            [&]{return tool(versions,call,id,deadline,cancel,guidance);},
-                            [&](const std::string& prior,bool repeated){
-                                repeat_limit=repeated;
-                                (void)store_.append_event(id,"agent.command_repeat_skipped",
-                                    Json{{"previous_operation_id",prior},{"previous_exit_code",command_replay.previous_exit_code()}}.dump()).get();
-                            });
+                        writes.invoke(call.name,[&]{
+                            return command_replay.invoke(call,completion.tool_calls.size()==1,
+                                [&]{return tool(versions,call,id,deadline,cancel,guidance);},
+                                [&](const std::string& prior,bool repeated){
+                                    repeat_limit=repeated;
+                                    (void)store_.append_event(id,"agent.command_repeat_skipped",
+                                        Json{{"previous_operation_id",prior},{"previous_exit_code",command_replay.previous_exit_code()}}.dump()).get();
+                                });
+                        });
                     if(saved_receipt(save_limit,call.name,observation))edit_saved=true;
                     if(call.name=="edit_file" && observation.contains("error") &&
                        observation.at("error").value("code","")=="file_version_conflict")stale_edit=true;

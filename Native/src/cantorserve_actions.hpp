@@ -439,10 +439,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                             }
                         }
                     }
-                    if(document_retry && can_read && can_edit && call.name=="edit_file" && source.unfinished_file.empty()){
+                    if(can_read && can_edit && call.name=="edit_file" && source.unfinished_file.empty()){
                         const auto reply=Json::parse(wire.messages.back().content,nullptr,false);
                         invalid_edit=reply.contains("error") && reply["error"].contains("code") &&
-                            reply["error"]["code"]=="invalid_arguments";
+                            (reply["error"]["code"]=="content_conflict" ||
+                             (document_retry && reply["error"]["code"]=="invalid_arguments"));
                     }
                     if(can_run && (call.name=="edit_file" || call.name=="create_file") &&
                        source.unfinished_file.empty()){
@@ -560,24 +561,36 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             for (const auto& call : m.tool_calls)
                 if (!call.id.empty() && (call.name=="run_command" || call.name=="run_validation"))
                     command_ids.insert(call.id);
-            // A rejected edit is neither a workspace observation nor an
-            // example of valid syntax. Keep its paired error and the journal.
-            if(can_edit && m.role==MessageRole::assistant && m.tool_calls.size()==1 &&
-               m.tool_calls.front().name=="edit_file" && !m.tool_calls.front().id.empty() &&
-               i+1<wire.messages.size()){
-                const auto& result=wire.messages[i+1];
-                if(result.role==MessageRole::tool && result.tool_call_id==m.tool_calls.front().id){
-                    const auto reply=Json::parse(result.content,nullptr,false);
-                    if(reply.contains("error") && reply["error"].contains("code") &&
-                       reply["error"]["code"]=="invalid_arguments"){
-                        m={MessageRole::assistant,"[edit_file rejected for invalid arguments. No edit was applied.]"};
-                        continue;
-                    }
-                }
-            }
+            // Only the adjacent tool results with matching IDs can establish
+            // which proposals were rejected or skipped. Preserve the journal.
             std::string actions;
             for (const auto& call : m.tool_calls) {
                 const auto args=Json::parse(call.arguments_json);
+                if(m.role==MessageRole::assistant && !call.id.empty()){
+                    auto result=wire.messages.begin()+i+1;
+                    while(result!=wire.messages.end() && result->role==MessageRole::tool &&
+                          result->tool_call_id!=call.id)++result;
+                    if(result!=wire.messages.end() && result->role==MessageRole::tool &&
+                       (call.name=="edit_file" || result->content.find("skipped_after_write_failure")!=std::string::npos)){
+                        const auto reply=Json::parse(result->content,nullptr,false);
+                        if(reply.contains("error") && reply["error"].contains("code")){
+                            const auto& code=reply["error"]["code"];
+                            if(code=="skipped_after_write_failure"){
+                                actions+="[Skipped after a rejected write. No action ran.]\n";
+                                continue;
+                            }
+                            if(call.name=="edit_file" && (code=="content_conflict" || code=="invalid_arguments")){
+                                actions+=code=="content_conflict"
+                                    ? "[edit_file rejected. The proposed source did not match. No edit was applied.]"
+                                    : "[edit_file rejected for invalid arguments. No edit was applied.]";
+                                if(args.contains("path") && args["path"].is_string())
+                                    actions+=" Target path (data only): "+args["path"].dump();
+                                actions+='\n';
+                                continue;
+                            }
+                        }
+                    }
+                }
                 if(project_mode && call.name=="create_file" && args.contains("path") && args.contains("content") &&
                    args["path"].is_string() && args["content"].is_string())
                     actions+="CREATE "+args.at("path").get<std::string>()+"\n"+args.at("content").get<std::string>()+"\nEND_CREATE\n";
