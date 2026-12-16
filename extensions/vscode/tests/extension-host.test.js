@@ -48,6 +48,8 @@ function harness(options={}) {
     if(inboxRoute){
       const session=inboxRoute[1],id=inboxRoute[2];
       if(requestOptions.method==='GET'){if(options.inboxReadError)throw options.inboxReadError;return {ok:true,json:async()=>({items:inboxItems.filter(item=>item.session_id===session)})};}
+      if(requestOptions.method==='POST'&&options.inboxFull)
+        return {ok:false,status:503,json:async()=>({detail:'Agent queue is full'})};
       if(requestOptions.method==='POST'){const body=JSON.parse(requestOptions.body),item={id:body.id||'inbox-fixture',session_id:session,content:body.content,state:'queued',created_ms:Date.now(),workspace_id:body.expected_workspace_id,workspace_revision:body.expected_workspace_revision??1,...(body.files?{files:body.files}:{})};inboxItems.push(item);if(options.queueReply)await options.queueReply;if(options.dropQueueResponse)throw new TypeError("Dropped after saving");return {ok:true,status:202,json:async()=>item};}
       if(requestOptions.method==='DELETE'){const index=inboxItems.findIndex(item=>item.id===id&&item.session_id===session&&item.state==='queued');if(index>=0)inboxItems.splice(index,1);return {ok:true,status:204,json:async()=>({})};}
     }
@@ -415,6 +417,25 @@ test('sidebar selection retires its feed, delayed events and queued metadata ref
  const h=harness({running:true});await h.commands.get('agentflow.open')();const view=h.views[0];
  try{view.receive({type:'ready'});await until(()=>h.streams.length===1&&view.posted.some(m=>m.type==='operations'));const old=h.streams[0];await old.options.onEvent({seq:2,run_id:'finished',kind:'tool.completed',data:{name:'read_file',data:{content:'Before selection'}}});const task=h.scheduledTasks.findLast(t=>t.delay===100);
   view.receive({type:'select',id:'saved'});assert.equal(old.options.signal.aborted,true);await until(()=>h.streams.length===2);await new Promise(resolve=>setImmediate(resolve));const requests=h.requests.length,count=view.posted.length;task.callback();await assert.rejects(old.options.onEvent({seq:3,run_id:'finished',kind:'model.text',data:{text:'Retired fixture'}}),/retired/);old.resolve({reason:'terminal',cursor:2});await new Promise(resolve=>setImmediate(resolve));assert.equal(h.requests.length,requests);assert.equal(view.posted.length,count);assert.equal(h.intervals.size,0);assert.ok(!h.requests.some(route=>route.endsWith('/cancel')));
+ }finally{view.close();}
+});
+
+test('VS Code reports a full inbox and admits only the explicit retry',async()=>{
+ const run={id:'active',session_id:'saved',state:'running',graph_root:false,parent_id:'',node_id:''};
+ const options={health:{agent_execution:true,session_inbox_dispatch:true},running:true,runs:[run],inboxItems:[],inboxFull:true};
+ const host=harness(options);await host.commands.get('agentflow.open')();const view=host.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>host.streams.length===1&&view.posted.some(m=>m.type==='inbox'));
+  const send=async ticket=>{
+   view.receive({type:'send',ticket,prompt:'Review the current branch'});
+   const receipt=()=>view.posted.find(m=>m.type==='submission-result'&&m.ticket===ticket);
+   await until(receipt);return receipt();
+  };
+  assert.equal((await send('first')).rejection,'queue_full');
+  assert.equal(options.inboxItems.length,0);
+  options.inboxFull=false;
+  assert.equal((await send('retry')).accepted,true);
+  assert.equal(options.inboxItems.length,1);
  }finally{view.close();}
 });
 

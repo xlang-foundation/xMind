@@ -80,6 +80,15 @@ function validateEditInspection(proposal,inspection) {
   return true;
 }
 class BackendClient {
+  static responseError(status,data){
+    const error=new Error(typeof data?.detail==='string'?data.detail:`Backend returned ${status}`);
+    error.status=status;
+    // Native RunBusy has exactly one field. Other 503 responses may follow
+    // a committed write and must keep their identity for reconciliation.
+    if(status===503&&data?.detail==='Agent queue is full'&&Object.keys(data).length===1)
+      error.capacityFull=true;
+    return error;
+  }
   static async responseJson(response) {
     if(response.status===204)return {};
     const bodyUsedBefore=response.bodyUsed;let bodyLength;
@@ -162,7 +171,7 @@ class BackendClient {
       redirect: 'error'
     });
     const data = await BackendClient.responseJson(response);
-    if (!response.ok) { const error=new Error(typeof data?.detail === 'string' ? data.detail : `Backend returned ${response.status}`);error.status=response.status;throw error; }
+    if(!response.ok)throw BackendClient.responseError(response.status,data);
     return data;
   }
   async health() {
@@ -268,6 +277,19 @@ class BackendClient {
     return this.#oncePerPrompt(session_id,prompt,()=>this.#submitTurn(
       {session_id,prompt,files},{observeOnly:true,expectedWorkspaceRevision,checkRun}));
   }
+  async #checkRejection(error,dispatched,clear,queue){
+    const rejected=error.capacityFull===true||
+      (error.status>=400&&error.status<500&&![408,425].includes(error.status));
+    if(dispatched&&!rejected)return;
+    const cleared=await clear();
+    if(dispatched&&cleared){
+      error.rejection=error.capacityFull?(queue?'queue_full':'busy'):'rejected';
+      if(error.capacityFull)error.message=queue
+        ?'The queue is full. Your draft is kept. Wait for space or cancel a queued prompt, then try again.'
+        :'The workspace is busy. Your draft is kept. Wait for the active run to finish, then send again.';
+    }
+    throw error;
+  }
   async #submitTurn(body,{observeOnly=false,expectedWorkspaceRevision,checkRun}={}){
     const bound=this.#turnStore,{store}=bound,origin=this.baseUrl;
     const current=()=>this.#turnStore===bound&&this.baseUrl===origin&&!this.#connectionClosed&&(!store.current||store.current());
@@ -295,7 +317,7 @@ class BackendClient {
         throw new Error('Run acknowledgement did not match this submission.');
       return run;
     };
-    const clear=async()=>{try{if(await store.get(key)===ticket)await store.update(key,undefined);}catch{/* A retained ID only permits a status read. */}};
+    const clear=async()=>{try{if(await store.get(key)===ticket){await store.update(key,undefined);return true;}}catch{/* A retained ID only permits a status read. */}};
     let dispatched=false;
     const beforeDispatch=()=>{
       if(!current())throw new Error('Workspace changed before sending. Your draft is kept.');
@@ -309,17 +331,7 @@ class BackendClient {
         const run=verify(await this.#admitConnection('runs',{...body,id},beforeDispatch));
         await clear();return run;
       }catch(error){
-        // A definitive rejection may be corrected and submitted again. A
-        // timeout, lost body or server error may follow a committed write.
-        // Native RunBusy is issued before admission. Other 503s stay uncertain.
-        if(error.status===503&&error.message==='Agent queue is full'){
-          await clear();
-          error.message='The workspace is busy. Your draft is kept. Wait for the active run to finish, then send again.';
-          throw error;
-        }
-        if(!dispatched||(error.status>=400&&error.status<500&&![408,425].includes(error.status))){
-          await clear();throw error;
-        }
+        await this.#checkRejection(error,dispatched,clear,false);
       }
     }
     // A retry of an uncertain prompt is observation only, including after
@@ -759,7 +771,7 @@ class BackendClient {
     if(previous===undefined&&!value)return;
     const id=executionIdentity(previous??value?.id);
     const current=()=>this.#turnStore===bound&&this.baseUrl===origin&&!this.#connectionClosed&&(!store.current||store.current());
-    const clear=async()=>{try{if(await store.get(key)===id)await store.update(key,undefined);}catch{/* Keep retries read-only if local storage is unavailable. */}};
+    const clear=async()=>{try{if(await store.get(key)===id){await store.update(key,undefined);return true;}}catch{/* Keep retries read-only if local storage is unavailable. */}};
     const verify=item=>{
       validateInboxItem(item,session);
       const attached=item.files??[];
@@ -781,9 +793,7 @@ class BackendClient {
         }));
         await clear();return item;
       }catch(error){
-        if(!dispatched||(error.status>=400&&error.status<500&&![408,425].includes(error.status))){
-          await clear();throw error;
-        }
+        await this.#checkRejection(error,dispatched,clear,true);
       }
     }
     // A lost acknowledgement can race a claim. A missing item is never

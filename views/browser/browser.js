@@ -45,7 +45,7 @@ async function browserFetch(input,options={}){const runtime=browserRuntime();try
 // committed-event parsing remain shared with the native editor client.
 class BrowserSessionClient extends BackendClient {
   constructor(origin,{fetchImpl=browserFetch,requestSignal=(timeoutMs=15000)=>browserTimeoutSignal(timeoutMs),onOwnerSessionLost}={}){super(origin,()=>{throw new Error('Browser views use session authentication');},fetchImpl);this.requestSignal=requestSignal;this.onOwnerSessionLost=onOwnerSessionLost;}
-  async request(path,body,timeoutMs=15000,method,beforeDispatch){const init={method:method||(body===undefined?'GET':'POST'),headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin',redirect:'error'};const signal=this.requestSignal(timeoutMs);if(signal)init.signal=signal;beforeDispatch?.();const response=await this.fetch(this.baseUrl+path,init);const data=await BackendClient.responseJson(response);if(!response.ok){if(response.status===401&&['Browser view session is no longer active','Open this browser view from local xMind','A browser session is required','Valid browser session required'].includes(data?.detail))this.onOwnerSessionLost?.();const error=new Error(typeof data?.detail==='string'?data.detail:`Backend returned ${response.status}`);error.status=response.status;throw error;}return data;}
+  async request(path,body,timeoutMs=15000,method,beforeDispatch){const init={method:method||(body===undefined?'GET':'POST'),headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin',redirect:'error'};const signal=this.requestSignal(timeoutMs);if(signal)init.signal=signal;beforeDispatch?.();const response=await this.fetch(this.baseUrl+path,init);const data=await BackendClient.responseJson(response);if(!response.ok){if(response.status===401&&['Browser view session is no longer active','Open this browser view from local xMind','A browser session is required','Valid browser session required'].includes(data?.detail))this.onOwnerSessionLost?.();throw BackendClient.responseError(response.status,data);}return data;}
   async openEventStream(path,signal){if(signal?.aborted)throw new Error('Event stream was aborted');const init={method:'GET',headers:{Accept:'text/event-stream'},credentials:'same-origin',redirect:'error'};if(signal)init.signal=browserCombinedTimeoutSignal(signal,35000);return this.fetch(this.baseUrl+path,init);}
 }
 // Thin view controller. All execution, permissions and persistence stay native.
@@ -459,9 +459,9 @@ class BrowserController {
     if(message?.type==='cancel')return this.cancelSelected(message.run_id);
     if(['new','select','select-run','refresh','model','select-provider'].includes(message?.type)){this.contextController?.invalidate();if(['new','select','select-run','refresh'].includes(message?.type)){this.stop();this.operations.clear();}}if(message?.type==='saveProviderKey'){const key=message.key;delete message.key;message={type:message.type,key,profile:message.profile,route:message.route};}this.queue=this.queue.then(async()=>{const presentationOnly=message?.type==='sidebar-session-action'&&(message.action!=='delete'||message.id!==this.session);
       let ticket=message?.type==='send'?message.ticket:undefined;
-      const acknowledge=(accepted,checkRun,queueCancelled,checkQueue)=>{
+      const acknowledge=(accepted,details={})=>{
         if(typeof ticket!=='string')return;
-        this.post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{}),...(queueCancelled?{queueCancelled:true}:{}),...(checkQueue?{checkQueue}:{})});ticket=undefined;
+        this.post({type:'submission-result',ticket,accepted,...details});ticket=undefined;
       };
       try{
         if(selecting&&intent!==this.selectionIntent)return;
@@ -482,9 +482,10 @@ class BrowserController {
       }catch(error){
         if(selecting&&intent===this.selectionIntent&&typeof message.selectionTicket==='string')
           this.post({type:'selection-result',id:message.id,selectionTicket:message.selectionTicket,ready:false});
-        if(error.code==='unconfirmed_run')acknowledge(false,error.admissionId);
-        if(error.code==='unconfirmed_queue')acknowledge(false,undefined,false,error.admissionId);
-        if(error.code==='queue_cancelled')acknowledge(false,undefined,true);
+        if(error.code==='unconfirmed_run')acknowledge(false,{checkRun:error.admissionId});
+        if(error.code==='unconfirmed_queue')acknowledge(false,{checkQueue:error.admissionId});
+        if(error.code==='queue_cancelled')acknowledge(false,{queueCancelled:true});
+        if(error.rejection)acknowledge(false,{rejection:error.rejection});
         throw error;
       }finally{this.onSendDispatch=undefined;acknowledge(false);}
       if(!presentationOnly)await this.readContext();}).catch(error=>this.post(message?.type==='process-output'?{type:'process-output-error',id:message.id,channel:message.channel,text:error.message}:{type:'error',text:error.message}));return this.queue;}

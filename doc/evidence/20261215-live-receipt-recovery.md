@@ -83,3 +83,35 @@ tests without skips in layout-393.log. The served browser.js SHA-256 was
 `3d36a1e07e187f5bc84b33e93c6732e552e06cb114a8e7bae545701bbec5f452`.
 The history pin and races with Send and selection were covered by controller
 tests. This check covers one Mac development deployment.
+
+## Capacity rejection in the browser and VS Code
+
+A full follow-up queue used to leave the client checking an ID that did
+not exist. The [repository](../../Native/src/repository.cpp) checks the
+pending count and UTF-8 byte budget before insertion. The [inbox service](../../Native/src/session_inbox.cpp)
+returns the saved item even if scheduling later fails. The [HTTP handler](../../Native/src/http_server.cpp)
+maps RunBusy to HTTP 503 with a single detail field equal to
+`Agent queue is full`. Both clients now recognize this response for
+Send and Queue. They clear only the matching receipt. A different 503
+preserves the receipt and permits observation only.
+
+On the integrated macOS arm64 checkout, rebuild
+`agentflow_repository_contract` and run
+`ctest -R '^xlang_repository_contract$' --no-tests=error --output-on-failure`
+in the existing build tree. The [native test](../../Native/tests/repository_contract.cpp)
+filled 32 slots, verified RunBusy and a missing rejected ID across two
+SQLite connections, replayed an existing ID at capacity, cancelled one
+entry and admitted one retry. It passed in capacity-454.log.
+
+Repeat the [nine Node suites](20261215-edge-draft-recovery.md). All 768
+tests passed without skips in layout-454.log. The initial DOM assertions
+missed the arrow on both action labels. The corrected checks exercise
+two explicit clicks with different IDs and preserve the draft for reload.
+The VS Code host fixture admits a single follow-up after capacity returns.
+HTTP 408, 425, an empty 503 object and a contradictory 503 body each
+produce one POST across two attempts for each action.
+
+The local UI served the three tested JavaScript files byte for byte.
+The Cinema preview matched its index. These are separate persistence,
+client and deployment checks. No live user queue was filled. Interactive
+Edge, installed VS Code and other platforms remain separate checks.

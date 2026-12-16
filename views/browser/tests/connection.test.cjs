@@ -441,6 +441,42 @@ test('reload restores only a scoped read-only run or queue check and never falls
  }
 });
 
+for(const queued of [false,true])test('capacity rejection preserves a retryable '+(queued?'Queue':'Send')+' draft',async()=>{
+ const text='Run the focused tests',ids=[];
+ const busy={id:'busy',session_id:'existing',state:'running',parent_id:'',graph_root:false};
+ const f=await fixture({withChat:true,nativeReply(url){
+  if(!queued)return;
+  if(url.pathname==='/v1/sessions/existing/runs')return [busy];
+  if(url.pathname==='/v1/runs/busy')return busy;
+  if(url.pathname.startsWith('/v1/runs/busy/'))return [];
+ },fetchReply(url,init){
+  const ok=data=>({ok:true,status:200,json:async()=>data});
+  if(url.pathname==='/v1/models')return ok({models:['test']});
+  if(url.pathname==='/v1/health')return ok({agent_execution:true,session_inbox_dispatch:true});
+  if(init.method==='POST'&&url.pathname===(queued?'/v1/sessions/existing/inbox':'/v1/runs')){
+   ids.push(JSON.parse(init.body).id);
+   return {ok:false,status:503,json:async()=>({detail:'Agent queue is full'})};
+  }
+ }});
+ try{
+  await until(()=>!f.element('send').disabled&&f.element('workspace-control').dataset.switching==='false');
+  f.element('prompt').value=text;
+  for(let count=1;count<=2;count++){
+   f.element('send').click();
+   await until(()=>f.posted.filter(m=>m.type==='submission-result').length===count);
+   assert.equal(ids.length,count);
+   assert.equal(f.element('prompt').value,text);
+   assert.equal(f.element('send').textContent,queued?'Queue ↑':'Send ↑');
+   assert.match(f.element('submission-notice').textContent,queued?/Queue full/:/Workspace busy/);
+  }
+  assert.notEqual(ids[0],ids[1]);
+  const w=f.window;
+  w.dispatchEvent(new w.Event('pagehide'));
+  assert.equal(w.sessionStorage.getItem('xmind.view.reloadCheck.v1'),null);
+  assert.equal(JSON.parse(w.sessionStorage.getItem('xmind.view.reloadDraft.v1')).text,text);
+ }finally{f.close();}
+});
+
 for(const queued of [false,true])test('reload during '+(queued?'Queue':'Send')+' checks the dispatched ID without a second POST',async()=>{
  const text='Review the current branch',key='xmind.view.reloadCheck.v1';
  const busy={id:'busy',session_id:'existing',state:'running',parent_id:'',graph_root:false};

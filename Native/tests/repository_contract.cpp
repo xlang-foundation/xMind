@@ -1,4 +1,5 @@
 #include "agentflow/repository.hpp"
+#include "agentflow/run_executor.hpp"
 #include "agentflow/backend_lease.hpp"
 #include "agentflow/xlang_sqlite.hpp"
 #include "graph_schema_fixture.hpp"
@@ -99,6 +100,15 @@ int main(int argc,char** argv) {
             BackendLease owner(path); Repository first(path,roots),second(path,roots);
             first.create_session("session","shared");
             first.create_session("inbox","durable inbox fixture");
+            for(int i=0;i<32;++i)first.enqueue_session_input("capacity-"+std::to_string(i),"inbox","Fill queue");
+            rejects<RunBusy>([&]{second.enqueue_session_input("capacity-rejected","inbox","Keep draft");});
+            rejects<NotFound>([&]{first.session_inbox("inbox","capacity-rejected");});
+            require(second.enqueue_session_input("capacity-1","inbox","Fill queue").id=="capacity-1","Replay remains available at capacity");
+            first.cancel_session_input("inbox","capacity-0");
+            second.enqueue_session_input("capacity-retry","inbox","Keep draft");
+            require(first.session_inbox("inbox").size()==32,"Released capacity must admit one explicit retry");
+            for(int i=1;i<32;++i)second.cancel_session_input("inbox","capacity-"+std::to_string(i));
+            second.cancel_session_input("inbox","capacity-retry");
             const auto queued=first.enqueue_session_input("queued-input-1","inbox","Persisted prompt survives refresh and backend reopen");
             require(queued.state=="queued"&&queued.run_id.empty(),"New session input must enter the durable queue");
             const auto removable=first.enqueue_session_input("queued-input-remove","inbox","This prompt can still be cancelled");

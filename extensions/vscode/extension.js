@@ -734,9 +734,9 @@ async function activate(context) {
       messages = messages.then(async () => {
         let ticket=message?.type==='send'?message.ticket:undefined;
         let refreshFailed=false;
-        const acknowledge=(accepted,checkRun,queueCancelled,checkQueue)=>{
+        const acknowledge=(accepted,details={})=>{
           if(typeof ticket!=='string'||panel!==view||workspaceBackend.epoch!==workspaceEpoch)return;
-          post({type:'submission-result',ticket,accepted,...(checkRun?{checkRun}:{}),...(queueCancelled?{queueCancelled:true}:{}),...(checkQueue?{checkQueue}:{})});ticket=undefined;
+          post({type:'submission-result',ticket,accepted,...details});ticket=undefined;
         };
         try {
         if (panel !== view||workspaceBackend.epoch!==workspaceEpoch) return;
@@ -1195,9 +1195,10 @@ async function activate(context) {
       } catch (error) {
         if(selecting&&panel===view&&intent===selectionIntent&&typeof message.selectionTicket==='string')
           post({type:'selection-result',id:message.id,selectionTicket:message.selectionTicket,ready:false});
-        if(error.code==='unconfirmed_run')acknowledge(false,error.admissionId);
-        if(error.code==='unconfirmed_queue')acknowledge(false,undefined,false,error.admissionId);
-        if(error.code==='queue_cancelled')acknowledge(false,undefined,true);
+        if(error.code==='unconfirmed_run')acknowledge(false,{checkRun:error.admissionId});
+        if(error.code==='unconfirmed_queue')acknowledge(false,{checkQueue:error.admissionId});
+        if(error.code==='queue_cancelled')acknowledge(false,{queueCancelled:true});
+        if(error.rejection)acknowledge(false,{rejection:error.rejection});
         if(message?.type==='refresh'){
           refreshFailed=true;
           if(panel===view&&workspaceBackend.epoch===workspaceEpoch){

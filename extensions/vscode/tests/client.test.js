@@ -968,6 +968,22 @@ test('a new loopback port reconciles a lost turn before queue or direct admissio
  assert.equal(posts,2);assert.equal(store.records.size,0);
 });
 
+for(const queue of [false,true])test('ambiguous capacity reply preserves '+(queue?'Queue':'Send')+' identity',async()=>{
+ for(const [status,body] of [[503,{detail:'Agent queue is full',admitted:true}],[503,{}],[408,{}],[425,{}]]){
+  const store=submissionStore();let posts=0;
+  const client=new BackendClient('http://localhost:8765',()=>token,async(url,options)=>{
+   if(options.method!=='POST')return Response.json({},{status:404});
+   posts++;return Response.json(body,{status});
+  });
+  client.bindTurnStore('workspace',store);
+  const send=()=>queue?client.enqueueSessionInput('saved','Build','queued'):
+   client.run('saved','Build',undefined,undefined,undefined,[],undefined,true);
+  await assert.rejects(send(),/Could not confirm/);
+  await assert.rejects(send(),/Could not confirm/);
+  assert.equal(posts,1);assert.equal(store.records.size,1);
+ }
+});
+
 test('only a definite queue rejection releases the prompt after HTTP 503',async()=>{
  const store=submissionStore();let mode='full',posts=0;
  const client=new BackendClient('http://localhost:8124',()=>token,async(url,options)=>{

@@ -1156,6 +1156,7 @@ function selectionResult(message){
 function receiptToCheck(){
   return checkReceipt?.text===byId('prompt').value?checkReceipt:undefined;
 }
+let rejectedDraft=false;
 const submissionNotice=node('div');
 submissionNotice.id='submission-notice';submissionNotice.hidden=true;
 submissionNotice.setAttribute('role','alert');
@@ -1207,7 +1208,7 @@ function browserReloadDraft(){
       // Without a durable ID the interrupted POST cannot be safely checked.
       if(!receipt)return;
     }
-    if(!receipt&&(checkReceipt||!submissionNotice.hidden))return;
+    if(!receipt&&(checkReceipt||(!submissionNotice.hidden&&!rejectedDraft)))return;
     const text=byId('prompt').value;
     if(!text.trim()||text.length>262144)return;
     const entry={scope:draftKey,at:Date.now(),text};
@@ -1251,12 +1252,12 @@ function switchDraft(session,workspace){
   // First admission creates a session for the current unassigned draft.
   if(draftKey!==undefined&&(renderedWorkspace!==workspace||renderedSession!=null)){
     if(prompt.value||promptFiles.length)drafts.set(draftKey,{text:prompt.value,files:promptFiles.slice(),
-      revision:draftRevision,attachmentRevision,checkReceipt,notice:submissionNotice.hidden?'':submissionNotice.textContent});
+      revision:draftRevision,attachmentRevision,checkReceipt,rejectedDraft,notice:submissionNotice.hidden?'':submissionNotice.textContent});
     else drafts.delete(draftKey);
     const saved=drafts.get(next);
     drafts.delete(next);
     prompt.value=saved?.text??'';draftRevision=saved?.revision??0;
-    checkReceipt=saved?.checkReceipt;
+    checkReceipt=saved?.checkReceipt;rejectedDraft=!!saved?.rejectedDraft;
     const updateFiles=promptFiles.length||saved?.files.length;
     promptFiles=saved?.files??[];attachmentRevision=saved?.attachmentRevision;
     if(updateFiles)syncDraftFiles();
@@ -1304,8 +1305,13 @@ function finishSend(message){
         draft.checkReceipt={text:submitted.prompt,checkRun:id};
         if(active)checkReceipt=draft.checkReceipt;
       }
+      draft.rejectedDraft=!draft.checkReceipt&&['queue_full','busy','rejected'].includes(message.rejection);
+      if(active)rejectedDraft=draft.rejectedDraft;
       draft.notice=message.queueCancelled?'Queued prompt cancelled. Your draft is kept. Sending again starts a new request.'
         :draft.checkReceipt?receiptNotice(draft.checkReceipt)
+        :message.rejection==='queue_full'?'Queue full. Your prompt was not queued. Wait for space or cancel a queued prompt, then try again.'
+        :message.rejection==='busy'?'Workspace busy. Your prompt was not sent. Wait for a run to finish, then try again.'
+        :message.rejection==='rejected'?'xMind rejected this prompt. Your draft is kept. Review the error before retrying.'
         :submitted.queue?'Queue unconfirmed. Check the queue and conversation before retrying.'
         :'Send unconfirmed. Check the conversation before retrying.';
       if(active){submissionNotice.textContent=draft.notice;submissionNotice.hidden=false;}
@@ -1431,7 +1437,7 @@ function send(){
   const {checkRun,checkQueue}=receiptToCheck()??{};
   if(checkRun||checkQueue||(activeRun||sessionBusy?!!byId('sessions').value:canExecute())){
     const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
-    submissionNotice.hidden=true;
+    submissionNotice.hidden=true;rejectedDraft=false;
     pendingSend={ticket,checkRun,checkQueue,queue:activeRun||sessionBusy,key:draftKey,prompt:prompt.value,files:promptFiles.slice(),revision:draftRevision};
     refreshSendControl();
     try{api.postMessage({type:'send',ticket,expectedSession:renderedSession??null,prompt:prompt.value,files:pendingSend.files,...(checkRun?{checkRun}:{}),...(checkQueue?{checkQueue}:{})});}
@@ -1795,7 +1801,7 @@ window.addEventListener('message',event=>{
   if(['workspace-clear','user','queued-input','draft','graphs','history'].includes(m.type))commandMenu.close();
   if(m.type==='selection-result'){selectionResult(m);return;}
   if(m.type==='submission-disconnected'&&pendingSelection)pendingSelection.failed=true;
-  if(m.type==='workspace-clear'){pendingSelection=undefined;drafts.clear();checkReceipt=undefined;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
+  if(m.type==='workspace-clear'){pendingSelection=undefined;drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
   else if(m.type==='workspace-clear'){stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;attachmentRevision=m.revision;showPromptFiles();}}

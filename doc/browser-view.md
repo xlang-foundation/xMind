@@ -20,6 +20,17 @@ conversation. The draft stays in the composer. No failed command or message
 is resent automatically; review the draft and press Send after reconnection.
 [Recovery validation](evidence/browser-owner-session-recovery-20261029.json).
 
+### When a prompt cannot start
+
+**Queue full** means xMind rejected the follow-up before saving it.
+Wait for space or cancel an unwanted queued prompt. **Workspace busy**
+means the runtime could not start a new run. Both leave the text in the
+composer. When capacity returns, use Send or Queue to try again.
+
+If the button says **Check run** or **Check queue**, xMind could not
+confirm whether the request was saved. Use the button to look up the
+original request before editing the draft. This lookup cannot start work.
+
 ### Unsent text during a browser reload
 
 The active composer can transfer a plain text draft across a full reload.
