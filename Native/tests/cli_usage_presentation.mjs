@@ -44,6 +44,14 @@ export async function verifyCliUsagePresentation(binary) {
     assert.deepEqual(lines(result),Array(2).fill('Input 80 · Output 9 · Reasoning 11 · Total 100 · Cached 20 tokens'));
     const raw=await invoke('json');assert.equal(raw.code,0,raw.stderr);assert.deepEqual(raw.stdout.trim().split(/\r?\n/).map(JSON.parse),fixture.events,'NDJSON preserves every supplied event, including duplicates and intermediate usage');assert.equal(raw.stderr,'');
 
+    set([['tool.completed',{name:'edit_file',data:{skipped:'duplicate_edit',new_text:'PRIVATE'}}],['run.completed']]);
+    result=await invoke();assert.equal(result.code,0,result.stderr);
+    assert.match(result.stderr,/Skipped a duplicate edit/);
+    assert.doesNotMatch(result.stderr,/Finished edit_file|PRIVATE/);
+    set([['tool.completed',{name:'edit_file',data:{elapsed_ms:5}}],['run.completed']]);
+    result=await invoke();assert.equal(result.code,0,result.stderr);
+    assert.match(result.stderr,/Finished edit_file/);
+
     // Two interleaved graph owners must never overwrite each other's usage.
     set([
       ['model.usage',{input_tokens:10,output_tokens:2},'child-a'],

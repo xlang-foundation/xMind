@@ -97,7 +97,7 @@ try{
   assert.equal(caps.watch.max_cursor,Number.MAX_SAFE_INTEGER);
   assert.deepEqual([...caps.watch.event_types,...caps.watch.diagnostic_event_types].sort(),kinds.sort());
   assert.deepEqual([...caps.watch.diagnostic_event_types].sort(),[
-    'agent.command_evidence_required','agent.command_repeat_skipped','agent.command_report_corrected','agent.incomplete_action_retry','agent.model_call_limits','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
+    'agent.command_evidence_required','agent.command_repeat_skipped','agent.command_report_corrected','agent.edit_repeat_skipped','agent.incomplete_action_retry','agent.model_call_limits','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
   ]);
   invoke(['watch','selected','--after','0','--jsonl','--diagnostics','--diagnostics'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl','--stop-on-input','--diagnostics'],1);
@@ -444,6 +444,21 @@ const observer=createServer((req,res)=>{
   page.events=[row(1,'agent.command_evidence_required',{text:token,arguments:[token]}),
                row(2,'agent.command_report_corrected',{draft:token,reason:'private'}),row(19,'run.completed')].filter(e=>e.seq>after);
  }
+ if(mode.startsWith('editSkip')){
+  const enabled=mode!=='editSkipBasic';
+  assert.equal(req.headers['x-xmind-watch-edit-skips'],enabled?'1':undefined);
+  if(mode==='editSkipPage'&&after){res.destroy();return;}
+  const previous_operation_id='a'.repeat(32),activity_id='b'.repeat(32);
+  const skip={previous_operation_id,activity_id,path:token,new_text:token};
+  page.events=[row(1,'operation.succeeded',{operation_id:previous_operation_id}),
+   row(2,'tool.started',{activity_id,name:'edit_file'}),
+   enabled?row(3,'agent.edit_repeat_skipped',skip):row(3,'tool.completed',{activity_id,name:'edit_file'}),
+   ...[{previous_operation_id:null},{activity_id:123},{previous_operation_id:activity_id},
+    {activity_id:activity_id.toUpperCase()},{previous_operation_id:previous_operation_id.slice(1)}]
+    .map((bad,i)=>row(4+i,'agent.edit_repeat_skipped',{...skip,...bad})),
+   row(19,'run.completed')].filter(e=>e.seq>after);
+  if(mode==='editSkipPage'){page.state='running';page.events=page.events.slice(0,3);}
+ }
  if(mode==='skipPage'||mode==='skipResume'||mode==='skipBasic'){
   assert.equal(req.headers['x-xmind-watch-diagnostics'],mode==='skipBasic'?undefined:'1');
   if(mode==='skipPage'&&after){res.destroy();return;}
@@ -533,6 +548,17 @@ try{
  assert.deepEqual((await observe('commandEvidence',1,0,['--diagnostics'])).records.map(e=>e.kind),
    ['agent.command_report_corrected','run.completed']);
  assert.deepEqual((await observe('commandEvidenceBasic',0,0)).records.map(e=>e.kind),['progress','progress','run.completed']);
+ const editPage=await observe('editSkipPage',0,5,['--diagnostics','--tool-receipts']);
+ const editNotice=editPage.records.at(-1);
+ assert.equal(editNotice.kind,'agent.edit_repeat_skipped');
+ assert.deepEqual(editNotice.payload,{activity_id:editPage.records[1].payload.activity_id,
+   previous_operation_id:editPage.records[0].payload.operation_id});
+ const editResume=await observe('editSkipResume',editNotice.seq,0,['--diagnostics']);
+ assert.deepEqual(seen,[3]);
+ assert.deepEqual(editResume.records.map(e=>e.kind),[...Array(5).fill('progress'),'run.completed']);
+ assert.ok(editResume.records.slice(0,-1).every(e=>Object.keys(e.payload).length===0));
+ assert.equal((await observe('editSkipBasic',0,0)).records[2].kind,'tool.completed');
+ console.log('Resumed after one skipped edit with no repeated notice or file contents');
  const skipped=await observe('skipPage',0,5,['--diagnostics']);
  const notice=skipped.records.at(-1);
  assert.equal(notice.kind,'agent.command_repeat_skipped');

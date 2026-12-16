@@ -2219,6 +2219,16 @@ test('editor explains recovery on the selected CLI turn and ignores stale and fo
   assert.doesNotMatch(notice.textContent,/PRIVATE/);
   emit('agent.command_report_corrected',14);assert.match(notice.textContent,/could not confirm/);
   assert.doesNotMatch(notice.textContent,/PRIVATE/);
+  const edited=(seq,name,skipped,run_id=run)=>r.send({type:'event',event:{seq,run_id,kind:'tool.completed',
+    data:{name,data:{skipped,new_text:'PRIVATE'}}}});
+  edited(15,'edit_file','duplicate_edit',other);
+  edited(16,'run_command','duplicate_edit');
+  edited(17,'edit_file','PRIVATE');
+  assert.match(notice.textContent,/could not confirm/);
+  edited(18,'edit_file','duplicate_edit');
+  assert.match(notice.textContent,/Skipped a duplicate edit/);
+  assert.doesNotMatch(notice.textContent,/PRIVATE/);
+  emit('agent.command_repeat_skipped',17);assert.match(notice.textContent,/duplicate edit/);
   select(other);assert.equal(notice.hidden,true);assert.equal(notice.textContent,'');
   emit('agent.incomplete_action_retry',9);assert.equal(notice.hidden,true);
   select(run,'completed');emit('agent.incomplete_action_retry',2);assert.equal(notice.hidden,false);

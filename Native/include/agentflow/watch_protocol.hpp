@@ -31,23 +31,45 @@ inline constexpr std::string_view event_types[]={
 inline constexpr std::string_view diagnostic_types[]={
     "worker.model.provider_error","worker.model.request_timeout","budget.model_call.interrupted",
     "agent.incomplete_action_retry","agent.command_repeat_skipped","agent.model_call_limits",
-    "agent.command_evidence_required","agent.command_report_corrected"
+    "agent.command_evidence_required","agent.command_report_corrected","agent.edit_repeat_skipped"
 };
-inline Json capabilities(bool diagnostics,bool retries,bool skipped_commands,bool limits=false,bool command_recovery=false){
+inline Json capabilities(bool diagnostics,bool retries,bool skipped_commands,bool limits=false,bool command_recovery=false,bool edit_skips=false){
     Json result={{"schema_version",1},{"page_size",page_size},{"max_cursor",max_cursor},
                  {"event_types",Json::array()},{"diagnostic_event_types",Json::array()}};
     for(auto name:event_types)result["event_types"].push_back(std::string(name));
     if(diagnostics)for(auto name:diagnostic_types)
         if((retries||name!="agent.incomplete_action_retry")&&
            (skipped_commands||name!="agent.command_repeat_skipped")&&
+           (edit_skips||name!="agent.edit_repeat_skipped")&&
            (limits||name!="agent.model_call_limits")&&
            (command_recovery||(name!="agent.command_evidence_required"&&name!="agent.command_report_corrected")))
             result["diagnostic_event_types"].push_back(std::string(name));
     return result;
 }
+inline bool duplicate_edit(const Json& data){
+    return data.contains("name") && data.at("name")=="edit_file" &&
+        data.contains("data") && data.at("data").contains("skipped") &&
+        data.at("data").at("skipped")=="duplicate_edit";
+}
 // Project at the backend and again at the application boundary.
-inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false){
+inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false,bool edit_skips=true){
     Json payload=Json::object();
+    // Reuse the existing completion cursor. A skipped activity has no new
+    // operation. Return only its identity and the original write reference.
+    const bool raw_skip=kind=="tool.completed" && duplicate_edit(data);
+    if(kind=="agent.edit_repeat_skipped" || (raw_skip && diagnostics && edit_skips)){
+        const auto& receipt=raw_skip?data.at("data"):data;
+        const auto valid=[](const Json& object,const char* key){
+            if(!object.contains(key)||!object.at(key).is_string())return false;
+            const auto& id=object.at(key).get_ref<const std::string&>();
+            return id.size()==32 && id.find_first_not_of("0123456789abcdef")==std::string::npos;
+        };
+        if(!diagnostics || !edit_skips || !valid(data,"activity_id") || !valid(receipt,"previous_operation_id") ||
+           data.at("activity_id")==receipt.at("previous_operation_id"))
+            return {{"kind","progress"},{"payload",Json::object()}};
+        return {{"kind","agent.edit_repeat_skipped"},{"payload",{
+            {"activity_id",data.at("activity_id")},{"previous_operation_id",receipt.at("previous_operation_id")}}}};
+    }
     const bool diagnostic=diagnostics&&std::ranges::find(diagnostic_types,kind)!=std::end(diagnostic_types);
     const bool interrupted=diagnostic&&kind=="budget.model_call.interrupted";
     const bool retry=diagnostic&&kind=="agent.incomplete_action_retry";

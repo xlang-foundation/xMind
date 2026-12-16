@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Skipped edits in the CLI and editor — 2026-12-15
+
+[Mac replay checks](evidence/20261215-edit-skip-cli.md) covered skipped edit diagnostics, resume, the human console and the VS Code renderer. Both CLI versions replayed all 388 events of the completed Edge turn against both backend versions. A controlled event stream exercised the skip itself.
+
 ## Edit verification on Apple Silicon — 2026-12-15
 
 [The follow-up in Edge](evidence/20261215-edit-readback.md) completed with one new test, one make invocation, a matching readback and a correct final report. All eight native contracts and 980 UI checks passed. The POSIX runtime now checks for identical proposals against the last saved file before requesting approval. The live model did not repeat the proposal. The trial took 7m 2.2s and leaves cross-platform coverage open.

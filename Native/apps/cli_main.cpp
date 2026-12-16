@@ -623,7 +623,10 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
     using Json=nlohmann::json;
     const bool submission=!request_id.empty();
     auto page_headers=headers;
-    if(diagnostics)page_headers.emplace("X-XMind-Watch-Diagnostics","1");
+    if(diagnostics){
+        page_headers.emplace("X-XMind-Watch-Diagnostics","1");
+        page_headers.emplace("X-XMind-Watch-Edit-Skips","1");
+    }
     if(tool_receipts)page_headers.emplace("X-XMind-Watch-Tool-Receipts","1");
     bool check_saved=stop_on_input&&cursor>0;
     const auto fail=[&](int code,const char* reason){
@@ -1035,7 +1038,9 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                     if(data.is_object()&&data.contains("name")&&data["name"].is_string())std::cerr<<"\nUsing "<<terminal_safe_text(data["name"].get_ref<const std::string&>())<<"…\n";
                 }else if(kind=="tool.completed"||kind=="tool.failed"){
                     const auto receipt=data.is_object()?data.find("data"):data.end();
-                    if(validation&&receipt!=data.end()&&receipt->is_object()&&data.value("name",std::string{})=="run_process"&&
+                    if(kind=="tool.completed"&&agentflow::watch_protocol::duplicate_edit(data)){
+                        std::cerr<<"Skipped a duplicate edit. The earlier change was already applied.\n";
+                    }else if(validation&&receipt!=data.end()&&receipt->is_object()&&data.value("name",std::string{})=="run_process"&&
                        receipt->contains("exit_code")&&receipt->at("exit_code").is_number_integer()&&
                        receipt->value("termination",std::string{})=="exited"){
                         std::cerr<<"Validation exited with code "<<receipt->at("exit_code").get<std::int64_t>()<<".\n";
@@ -2361,7 +2366,8 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             if(health.value("watch_jsonl",false))
                 result["watch"]=agentflow::watch_protocol::capabilities(health.value("watch_diagnostics",false),
                     health.value("watch_action_retries",false),health.value("watch_skipped_commands",false),
-                    health.value("watch_call_limits",false),health.value("watch_command_recovery",false));
+                    health.value("watch_call_limits",false),health.value("watch_command_recovery",false),
+                    health.value("watch_skipped_edits",false));
             // ConsoleTransport verifies the directory and owner on every
             // scoped request. Never copy roots, folder lists or credentials.
             if(!client.workspace_id().empty()&&health.value("application_inbox",false)){

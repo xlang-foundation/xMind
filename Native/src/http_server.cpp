@@ -623,6 +623,7 @@ struct HttpServer::Impl {
             health["watch_tool_receipts"]=true;
             health["watch_action_retries"]=true;
             health["watch_skipped_commands"]=true;
+            health["watch_skipped_edits"]=true;
             health["watch_call_limits"]=true;
             health["watch_command_recovery"]=true;
             health["watch_attempt_times"]=true;
@@ -1677,6 +1678,8 @@ struct HttpServer::Impl {
             }
             const bool diagnostics=request.get_header_value_count("X-XMind-Watch-Diagnostics")==1&&
                 request.get_header_value("X-XMind-Watch-Diagnostics")=="1";
+            const bool edit_skips=request.get_header_value_count("X-XMind-Watch-Edit-Skips")==1&&
+                request.get_header_value("X-XMind-Watch-Edit-Skips")=="1";
             const bool tool_receipts=request.get_header_value_count("X-XMind-Watch-Tool-Receipts")==1&&
                 request.get_header_value("X-XMind-Watch-Tool-Receipts")=="1";
             const auto rows=persistence.event_batch(id,after?after-1:0,watch_protocol::page_size+(after?1:0)).get();
@@ -1686,7 +1689,7 @@ struct HttpServer::Impl {
             auto events=Json::array();
             for(const auto& row:rows){
                 if(row.sequence==after)continue;
-                auto event=watch_protocol::project(row.kind,Json::parse(row.json),diagnostics,tool_receipts);
+                auto event=watch_protocol::project(row.kind,Json::parse(row.json),diagnostics,tool_receipts,edit_skips);
                 event["seq"]=row.sequence;
                 event["run_id"]=row.run_id;
                 events.push_back(std::move(event));

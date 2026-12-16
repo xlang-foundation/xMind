@@ -310,6 +310,20 @@
     },
     {
       "properties": {
+        "kind": { "const": "agent.edit_repeat_skipped" },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "activity_id": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+            "previous_operation_id": { "type": "string", "pattern": "^[a-f0-9]{32}$" }
+          },
+          "required": ["activity_id", "previous_operation_id"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
         "kind": { "const": "agent.command_repeat_skipped" },
         "payload": {
           "type": "object",

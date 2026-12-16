@@ -1169,6 +1169,7 @@ as progress. The option does not change event sequences, exit codes or permissio
 | agent.command_evidence_required | xMind rejected a claim about skipping a command and requested a correction. Empty payload. |
 | agent.command_report_corrected | xMind added a warning about an unsupported skip claim to the reply. Empty payload. |
 | agent.command_repeat_skipped | The previous_operation_id of the original command. No command arguments or output. |
+| agent.edit_repeat_skipped | The activity_id of the skipped edit and previous_operation_id of the original write. |
 | agent.incomplete_action_retry | The rejected_attempt ID, action_error category and optional retry_format (json or stream). Older records omit the format. |
 | budget.model_call.interrupted | The attempt_id, was_started flag and server_restart reason when recorded. Without diagnostics the event appears as progress. |
 | run.failed | A recognized reason. HTTP failures may carry status, provider_error_code and retry_at_ms. Stream failures may carry protocol_error_code. Provider timeouts may carry timeout_kind, idle_ms, deadline_ms, elapsed_ms, received_output, phase and response_format. |
@@ -1206,6 +1207,20 @@ propose a failed command that xMind will skip. No new execution is allowed
 during this check. A warning alone does not indicate a retry or a skip.
 Neither notice exposes the draft, command arguments or output. See the
 [replay and metrics check](evidence/20261215-command-replay.md#command-recovery-in-history-and-cli-replay).
+
+When `watch.diagnostic_event_types` includes `agent.edit_repeat_skipped`,
+use the current [watch schema](watch-v1.schema.json) and `--diagnostics`.
+The notice closes the matching `tool.started` activity at the original
+completion cursor. Expect no second completion for that activity. Link
+`previous_operation_id` to the original write within this run. Display
+“Already applied” and continue from the committed sequence. There is no
+new approval, operation or file change. If the original receipt is missing,
+leave its outcome unknown. Use the same options on resume.
+
+Default streams and older clients still receive `tool.completed`. That
+event ends the tool call. Count actual writes from operation outcomes.
+The POSIX guard generates these skips. Discovery describes the ability
+to replay them. See the [compatibility checks](evidence/20261215-edit-skip-cli.md).
 
 When `watch.diagnostic_event_types` includes `agent.command_repeat_skipped`,
 a host with the current schema can request `--diagnostics` and display

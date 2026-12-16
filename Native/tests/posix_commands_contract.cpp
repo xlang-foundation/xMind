@@ -116,6 +116,29 @@ void command_replay_contract(){
         const auto types=watch::capabilities(true,true,enabled).at("diagnostic_event_types");
         require((std::find(types.begin(),types.end(),kind)!=types.end())==enabled,"skip discovery mismatch");
     }
+    const std::string activity(32,'a'),edit_kind="agent.edit_repeat_skipped";
+    const watch::Json skip={{"activity_id",activity},{"previous_operation_id",std::string(32,'b')}};
+    watch::Json edit_event={{"name","edit_file"},{"activity_id",activity},{"operation_id",activity},
+        {"arguments",{{"path","private"}}},{"data",{{"skipped","duplicate_edit"},{"elapsed_ms",7},
+        {"previous_operation_id",std::string(32,'b')},{"new_text","private"}}}};
+    for(bool receipts:{true,false}){
+        auto output=watch::project("tool.completed",edit_event,true,receipts);
+        require(output.at("kind")==edit_kind && output.at("payload")==skip,"edit skip lost or leaked data");
+        require(watch::project(edit_kind,skip,true,receipts)==output,"edit skip changed on replay");
+        require(watch::project("tool.completed",edit_event,false,receipts).at("kind")=="tool.completed","default changed");
+    }
+    require(watch::project("tool.completed",edit_event,true,true,false)==
+            watch::project("tool.completed",edit_event,false,true),"legacy diagnostics changed");
+    for(bool enabled:{true,false}){
+        const auto types=watch::capabilities(true,true,true,true,true,enabled).at("diagnostic_event_types");
+        require((std::find(types.begin(),types.end(),edit_kind)!=types.end())==enabled,"edit skip discovery mismatch");
+    }
+    for(const auto& other:{"tool.started","tool.failed","operation.succeeded"})
+        require(watch::project(other,edit_event,true).at("kind")==other,"unrelated event became a skip");
+    for(auto name:{"create_file","run_command","mcp_call"}){
+        auto unrelated=edit_event;unrelated["name"]=name;
+        require(watch::project("tool.completed",unrelated,true).at("kind")=="tool.completed","unrelated tool became a skip");
+    }
     const ModelMessage prompt{MessageRole::user,"Run /bin/test 1 = 2 and report the result."};
     const ModelMessage command{MessageRole::assistant,"",{{"call","run_command",R"({"executable":"/bin/test","arguments":["1","=","2"]})"}}};
     const ModelMessage observation{MessageRole::tool,"result",{},"call"};

@@ -65,7 +65,9 @@ function selectRecoveryRun(id){
 function observeRecovery(event){
   if(!turnRecovery.isConnected||!recoveryOwner||event.run_id!==recoveryOwner||
      !Number.isSafeInteger(event.seq)||event.seq<=recoverySequence)return;
-  const label=recoveryLabels.get(event.kind);
+  const duplicateEdit=event.kind==='tool.completed'&&event.data?.name==='edit_file'&&
+    event.data?.data?.skipped==='duplicate_edit';
+  const label=duplicateEdit?'Skipped a duplicate edit. The earlier change was already applied.':recoveryLabels.get(event.kind);
   if(!label)return;
   recoverySequence=event.seq;
   const code=event.data?.previous_exit_code;
