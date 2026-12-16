@@ -136,6 +136,7 @@ The examples below define the proposed v1 surface. A calling app passes a litera
 | `xmind exec --workspace DIR --stdin --jsonl --protocol 1` | Accept one bounded JSON envelope with request ID, prompt, optional session ID and workspace revision. Validate before admission. Stream one JSON object per line with no styling or banner. |
 | `xmind sessions --json` and `xmind status RUN --json` | Inspect authorized sessions, pending decisions and durable run status without starting work. |
 | `xmind watch RUN --after SEQ --jsonl` | Replay events strictly after the last acknowledged cursor and follow live events. Report expired cursors explicitly. Never restart inference on reconnect. |
+| [`xmind --workspace DIR outcomes RUN --json`](native-interactive-cli.md#inspect-a-finished-turn-from-an-application) | Let a host recover saved command results and file changes after a disconnect. Preserve failed attempts and distinguish unknown effects from success. |
 | `xmind review RUN OP --json` | Return the pending proposal, its exact target, workspace revision, expiry and review ID to the authorized application. |
 | `xmind decide RUN OP --stdin --json` | Accept an explicit decision bound to the operation, target, revision and authorized caller. Reject stale, mismatched and repeated approvals. |
 | `xmind cancel RUN --json` | Idempotently request cancellation and report confirmed versus pending outcomes. Closing stdout detaches the observer. |

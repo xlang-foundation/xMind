@@ -88,6 +88,7 @@ try{
   invoke(['watch','no-such-run','--after','0','--jsonl'],3,randomBytes(32).toString('hex'));
   assert.deepEqual(caps.json_commands,['capabilities','sessions','status','cancel',
     ...(assets?['enqueue','inbox','cancel-input','review','decide']:[])]);
+  invoke(['outcomes','selected','--json'],2);
   invoke(['review','missing','op','--json'],assets?1:5);
   invoke(['review','missing','op','--json'],3,randomBytes(32).toString('hex'));
   invoke(['decide','missing','op','--stdin','--json'],2);
@@ -167,6 +168,7 @@ async function checkHeadlessRestart(folder){
       assert.ok(!denied.stderr.includes(root)&&!denied.stderr.includes(token));
       const session=cli('sessions','--json')[0];
       assert.equal(session.title,'Terminal caller 雪');
+      assert.ok(scoped.json_commands.includes('outcomes'));
       assert.ok(scoped.json_commands.includes('commands'));
       const menu=cli('--workspace',root,'commands',session.id,'--json');
       assert.equal(menu.schema_version,1);
@@ -713,6 +715,37 @@ if(process.platform!=='win32'){
   if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,
    authority_id:scenario==='changedApproval'&&calls.includes('GET '+recoveryPath)?'b'.repeat(32):authority_id});
   if(req.url==='/v1/workspace/membership')return send({workspace_id,revision:1});
+  if(scenario.startsWith('outcome')){
+   assert.equal(req.method,'GET');
+   if(req.url==='/v1/runs/'+run_id){
+    if(scenario==='outcomeMissing')return send({detail:token},404);
+    if(scenario==='outcomeDenied')return send({detail:token},403);
+    return send({id:run_id,session_id,state:scenario==='outcomeLive'?'running':'failed',
+     parent_id:scenario==='outcomeChild'?'parent':'',node_id:'',graph_root:false});
+   }
+   assert.equal(req.url,'/v1/runs/'+run_id+'/operations');
+   const path='src/年 度.ts',folder_id='folder',after_sha256='b'.repeat(64),before_sha256='a'.repeat(64);
+   const file={workspace_id,path,file_id:'file',after_sha256,before_sha256};
+   const entry=(id,tool,plan,result,state='succeeded')=>({id,run_id,tool,state,workspace_id,
+    arguments_json:JSON.stringify({...plan,private:token}),result_json:JSON.stringify({...result,private:token})});
+   const plan={...file,folder_id,workspace_revision:1,target_workspace_id:workspace_id};
+   const edit=entry('edit','replace_file',plan,file);
+   if(scenario==='outcomeScope')edit.workspace_id='foreign';
+   if(scenario==='outcomeRun')edit.run_id='foreign';
+   if(scenario==='outcomeDuplicate')return send([edit,edit]);
+   const process={operation_id:'cmd',profile_id:'build',exit_code:1,elapsed_ms:0,termination:'exited',process_tree_retired:true};
+   const command=(id,overrides,state)=>entry(id,'run_process',{workspace_id,profile_id:'build',arguments:[token]},
+    {...process,operation_id:id,stdout:token,...overrides},state);
+   const patch={patch_id:'patch',patch_index:0,action:'move'};
+   const to='src/new.ts';
+   return send([edit,entry('move','patch_file',{...plan,...patch,destination_path:to},
+    {...file,...patch,path:to,source_path:path,operation_id:'move',state:'succeeded'}),
+    entry('mismatch','replace_file',plan,{...file,after_sha256:'0'.repeat(64)}),
+    entry('escape','replace_file',{...plan,path:'../'+token},{...file,path:'../'+token}),
+    command('cmd',{}),command('bad',{operation_id:'foreign'}),command('timeout',{termination:'timed_out',exit_code:137},'uncertain'),
+    command('negative',{elapsed_ms:-1}),command('live',{process_tree_retired:false},'executing'),
+    entry('external','mcp_tool',{},{},'uncertain')]);
+  }
   const inboxPath='/v1/sessions/'+session_id+'/inbox';
   if(req.url===inboxPath){
    assert.equal(req.method,'POST');writes++;
@@ -840,6 +873,31 @@ if(process.platform!=='win32'){
   }else assert.equal(rows.at(-1).kind,'run.completed');
  }
  try{
+  for(const [name,status] of Object.entries({outcomeMissing:1,outcomeDenied:3,outcomeLive:5,outcomeChild:5,
+    outcomeScope:3,outcomeRun:5,outcomeDuplicate:5,outcomeValid:0})){
+   scenario=name;calls=[];
+   const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'outcomes',run_id,'--json'],
+    {env,stdio:['ignore','pipe','pipe']});
+   let out='',err='';
+   child.stdout.on('data',x=>out+=x);child.stderr.on('data',x=>err+=x);
+   const [code]=await once(child,'close');
+   assert.equal(code,status,name+' '+err);assert.ok(calls.every(c=>c.startsWith('GET ')));
+   assert.ok(!(out+err).includes(token));assert.ok(!out.includes('\x1b'));
+   if(status){assert.equal(out,'');continue;}
+   const result=JSON.parse(out);
+   assert.equal(result.run_id,run_id);assert.equal(result.session_id,session_id);
+   assert.equal(result.state,'failed');assert.equal(result.workspace_id,workspace_id);
+   const rows=result.operations;
+   assert.equal(rows.length,10);
+   assert.deepEqual(rows[0].change,{action:'update',path:'src/年 度.ts',folder_id:'folder',workspace_revision:1});
+   assert.deepEqual(rows[1].change,{action:'move',source_path:'src/年 度.ts',path:'src/new.ts',folder_id:'folder',workspace_revision:1});
+   assert.equal(rows[2].change,null);assert.equal(rows[3].change,null);
+   assert.deepEqual(rows[4],{operation_id:'cmd',tool:'run_process',state:'succeeded',process:{exit_code:1,elapsed_ms:0,termination:'exited'}});
+   assert.equal(rows[5].process,null);assert.equal(rows[6].state,'uncertain');assert.equal(rows[6].process.termination,'timed_out');
+   assert.equal(rows[7].process,null);assert.equal(rows[8].process,undefined);
+   assert.deepEqual(rows[9],{operation_id:'external',state:'uncertain',tool:'mcp_tool'});
+  }
+  console.log('Scoped terminal operation outcomes, changed paths, uncertainty and redaction passed');
   for(const [name,status] of [['menu',0],['menuDenied',3],['menuForeign',1],['menuRace',1]]){
    scenario=name;calls=[];
    const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'commands',session_id,'--json'],

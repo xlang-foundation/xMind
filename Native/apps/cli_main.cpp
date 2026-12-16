@@ -1,4 +1,5 @@
 #include "agentflow/watch_protocol.hpp"
+#include "application_outcomes.hpp"
 #include "agentflow/console_transport.hpp"
 #include "agentflow/program_entries.hpp"
 #include "agentflow/terminal_key_input.hpp"
@@ -2056,6 +2057,11 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 }catch(const std::exception&){std::cerr<<"Invalid decision input\n";return 2;}
             }
         }
+        else if(command=="outcomes"){
+            if(workspace.empty()||argc!=5||!json_flag||!agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'){
+                std::cerr<<"Usage: --workspace DIR outcomes RUN --json\n";return 2;
+            }
+        }
         else if(application)path="/v1/application-runs";
         else if(menu){
             if(workspace.empty()||argc!=5||!json_flag||!agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'){
@@ -2243,6 +2249,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         agentflow::ConsoleTransport client(port,selected);
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
+        if(command=="outcomes")return agentflow::application_outcomes::read(client,headers,argv[3]);
         if(queue)return application_inbox(client,headers,command,queue_session,queue_id,body);
         if(review||decision)return application_decision(client,headers,argv[3],argv[4],body);
         if(tool_receipts){
@@ -2342,6 +2349,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 if(health.value("exec_jsonl",false))streams.push_back("exec");
             }
             Json commands=Json::array({"capabilities","sessions","status","cancel"});
+            if(!workspace.empty()&&health.value("watch_tool_receipts",false))commands.push_back("outcomes");
             if(health.value("application_inbox",false)){
                 commands.push_back("enqueue");commands.push_back("inbox");commands.push_back("cancel-input");
             }

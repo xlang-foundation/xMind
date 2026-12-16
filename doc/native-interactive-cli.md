@@ -1037,6 +1037,36 @@ No tool arguments, stdout or stderr are added to this receipt. Treat
 nonzero exit code. Keep failed attempts even when the agent later fixes the
 code and completes the turn. See the [Mac replay](evidence/20261215-tool-receipts.md).
 
+### Inspect a finished turn from an application
+
+After a terminal event or a reconnect, check the scoped capability list for
+`outcomes` in `json_commands`. Use the same authenticated backend and workspace
+as the original turn. The lookup issues read-only requests and requires a
+standalone run. Keep using `watch` for active runs.
+
+```sh
+xmind --port "$PORT" --workspace "$DIR" capabilities --json
+xmind --port "$PORT" --workspace "$DIR" outcomes "$RUN_ID" --json
+```
+
+Exit 0 means the lookup worked. Check the returned `state` separately, then
+match `workspace_id`, `session_id` and `run_id` to the saved request. Schema
+version 1 returns an `operations` array keyed by `operation_id`. Keep each
+attempt and its `tool` and `state`, even if a later attempt succeeded.
+
+* For `run_process`, inspect `process.termination`, `exit_code` and `elapsed_ms`.
+  A successful operation can record a failing test command.
+* For create, replace and patch operations, `change` identifies an add,
+  update, delete or move by folder ID, workspace revision and relative path.
+  A move also includes `source_path`. These are historical changes. Inspect the
+  current workspace before taking any new action.
+* A null or absent receipt means unknown. An uncertain operation remains
+  unresolved even when a timeout was recorded. Never replay it automatically.
+
+Exit 1 indicates a missing run, 2 invalid syntax, 3 denied access or scope,
+and 5 an unavailable or unsupported snapshot. No command arguments, process
+output or file contents are returned. See the [Mac check](evidence/20261215-cli-outcomes.md).
+
 ### Opt in to failure diagnostics
 
 First check that `capabilities --json` advertises
