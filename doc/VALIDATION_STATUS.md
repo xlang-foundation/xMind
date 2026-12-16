@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Queued Vue follow-up across Edge and VS Code — 2026-12-16
+
+[Installed sidebar and CLI checks](evidence/20261216-vue-editor-handoff.md) confirmed one queue claim after reload, two independently verified Vue answers and matching usage. A restart accepted the saved turn and rejected a completed run from another session in the isolated macOS profile.
+
 ## Existing C++ build and two retry formats — 2026-12-16
 
 [Mac Edge trials 1357–1364](evidence/20261216-existing-build.md) completed compilation and self-test in a single user turn after a failed baseline. The bare invocation had exit 1 before the self-test passed. Edge and CLI now count both recorded retries without modifying the saved events. The broader R4 and R7 gates remain open.

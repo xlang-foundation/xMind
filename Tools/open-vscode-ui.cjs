@@ -6,7 +6,7 @@
 'use strict';
 const fs=require('node:fs');
 const vscode=require('vscode');
-exports.run=async()=>{
+exports.run=async({afterOpen}={})=>{
   const pipe=process.env.XMIND_UI_TOKEN_PIPE;
   delete process.env.XMIND_UI_TOKEN_PIPE;
   const origin=process.env.XMIND_UI_BACKEND_ORIGIN;
@@ -44,5 +44,8 @@ exports.run=async()=>{
     fs.realpathSync(folder.uri.fsPath)===fs.realpathSync(actual.root)))throw new Error('The selected native workspace was not verified.');
   const packageCheck=installed?{installed:true,version:extension.packageJSON.version,defaultMode:'external'}:{};
   fs.writeFileSync(ready,JSON.stringify({opened:true,location:'sidebar',origin,time:new Date().toISOString(),...packageCheck,scope:'Actual VS Code sidebar provider opened; no live model configured or rendered screenshot verified'})+'\n');
+  // An automated observer can finish the extension test normally after
+  // checking the installed client. Interactive previews stay open.
+  if(afterOpen)return afterOpen();
   await new Promise(()=>{});
 };
