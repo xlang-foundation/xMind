@@ -288,7 +288,7 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
           const remaining = 16384 - current.text.length;
           current.text += payload.text.slice(0, remaining);
           if (payload.text.length > remaining) current.truncated = true;
-        } else if (!['model.usage','agent.model_call_limits','agent.provider_traffic','progress'].includes(kind)) {
+        } else if (!['model.usage','agent.model_call_limits','agent.provider_traffic','agent.work_plan','progress'].includes(kind)) {
           current = undefined;
         }
       }

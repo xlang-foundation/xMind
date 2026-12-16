@@ -1,5 +1,6 @@
 #pragma once
 #include "agentflow/model_provider.hpp"
+#include "agentflow/public_work_plan.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <string_view>
@@ -19,26 +20,12 @@ class WorkPlan {
         static const Json names=Json::array({"inspect","review","report"});
         return names;
     }
-    static const Json& phases(){
-        static const Json names=Json::array({"inspect","design","edit","build","test","debug","run","browser","review","report"});
-        return names;
-    }
 public:
     explicit WorkPlan(bool inspection_only=false):inspection_only_(inspection_only){}
-    static bool valid_steps(const Json& data){
-        if(!data.is_object()||!data.contains("steps")||!data.contains("current")||
-           !data["steps"].is_array()||!data["current"].is_number_unsigned())return false;
-        const auto& steps=data["steps"];
-        const auto index=data["current"].get<std::uint64_t>();
-        if(steps.size()<2||steps.size()>8||!index||index>steps.size())return false;
-        return std::ranges::all_of(steps,[](const auto& step){
-            return step.is_string()&&std::find(phases().begin(),phases().end(),step)!=phases().end();
-        });
-    }
     static std::string summary(const Json& data,unsigned& seen){
-        if(!valid_steps(data)||!data.contains("revision")||!data["revision"].is_number_unsigned())return {};
+        if(!public_work_plan::valid(data))return {};
         const auto revision=data["revision"].get<std::uint64_t>();
-        if(revision<=seen||revision>8)return {};
+        if(revision<=seen)return {};
         seen=static_cast<unsigned>(revision);
         const auto& steps=data["steps"];
         std::string line="Work plan · intent only · "+data["current"].dump()+" of "+std::to_string(steps.size());
@@ -74,7 +61,7 @@ public:
             "Set current to the 1-based phase to work on next. Revise after observations. This does not execute anything.",
             Json{{"type","object"},{"additionalProperties",false},{"required",{"steps","current"}},
                 {"properties",{{"steps",{{"type","array"},{"minItems",2},{"maxItems",8},
-                    {"items",{{"type","string"},{"enum",inspection_only_?inspection_phases():phases()}}}}},
+                    {"items",{{"type","string"},{"enum",inspection_only_?inspection_phases():public_work_plan::phases()}}}}},
                     {"current",{{"type","integer"},{"minimum",1},{"maximum",8}}}}}}.dump()};
         request.tools.push_back(tool);
         if(first){
@@ -96,7 +83,7 @@ private:
             if(event==Json::parse_event_t::key)++keys;
             return true;
         },false);
-        if(keys!=2||args.size()!=2||!valid_steps(args))return invalid();
+        if(keys!=2||args.size()!=2||!public_work_plan::valid_steps(args))return invalid();
         if(inspection_only_){
             for(const auto& step:args.at("steps"))
                 if(std::find(inspection_phases().begin(),inspection_phases().end(),step)==inspection_phases().end())return invalid();

@@ -660,6 +660,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
         page_headers.emplace("X-XMind-Watch-Diagnostics","1");
         page_headers.emplace("X-XMind-Watch-Edit-Skips","1");
         page_headers.emplace("X-XMind-Watch-Provider-Traffic","1");
+        page_headers.emplace("X-XMind-Watch-Work-Plans","1");
     }
     if(tool_receipts)page_headers.emplace("X-XMind-Watch-Tool-Receipts","1");
     bool check_saved=stop_on_input&&cursor>0;
@@ -703,7 +704,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
                 const bool terminal=kind.starts_with("run.")&&protocol::terminal(kind.substr(4));
                 if(terminal&&!finished){raced=true;break;}
                 if(terminal&&kind!="run."+state)return fail(5,"inconsistent_terminal_state");
-                auto record=protocol::project(kind,event.at("payload"),diagnostics,tool_receipts);
+                auto record=protocol::project(kind,event.at("payload"),diagnostics,tool_receipts,true,true,diagnostics);
                 record["schema_version"]=1;
                 record["request_id"]=request_id;
                 record["session_id"]=session;
@@ -2571,7 +2572,8 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 result["watch"]=agentflow::watch_protocol::capabilities(health.value("watch_diagnostics",false),
                     health.value("watch_action_retries",false),health.value("watch_skipped_commands",false),
                     health.value("watch_call_limits",false),health.value("watch_command_recovery",false),
-                    health.value("watch_skipped_edits",false),health.value("watch_provider_traffic",false));
+                    health.value("watch_skipped_edits",false),health.value("watch_provider_traffic",false),
+                    health.value("watch_work_plans",false));
             // ConsoleTransport verifies the directory and owner on every
             // scoped request. Never copy roots, folder lists or credentials.
             if(!client.workspace_id().empty()&&health.value("application_inbox",false)){

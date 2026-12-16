@@ -1280,6 +1280,7 @@ as progress. The option does not change event sequences, exit codes or permissio
 | Event | Additional information when available |
 | --- | --- |
 | agent.model_call_limits | The attempt_id with deadline_ms, idle_ms, run_ms and remaining_ms at dispatch. |
+| agent.work_plan | A complete run checklist with revision, steps and one-based current position. Intent only. |
 | agent.provider_traffic | A sampled body read with attempt_id and original at_ms. A keepalive can produce this event before any answer token. |
 | agent.command_evidence_required | xMind rejected a claim about skipping a command and requested a correction. Empty payload. |
 | agent.command_report_corrected | xMind added a warning about an unsupported skip claim to the reply. Empty payload. |
@@ -1298,6 +1299,16 @@ is `stream` or `json` for the single-document fallback. Update strict validators
 to the current schema before requesting diagnostics. Older records can lack
 both fields. Keep them unknown and inspect earlier operation receipts
 before asking for a read-only verification of any applied change.
+
+For plan updates, check for `agent.work_plan` in `watch.diagnostic_event_types`
+and watch with `--diagnostics`. Direct event-page consumers must also send
+`X-XMind-Watch-Work-Plans: 1` with `X-XMind-Watch-Diagnostics: 1`.
+Save the latest revision alongside the cursor for each run. Replace the
+entire list on a higher revision and ignore older revisions. Each record
+contains two to eight predefined phases. Highlight `steps[current - 1]`.
+A final step cannot prove success. Check the terminal event and tool receipts.
+An unsupported backend, an invalid record or a basic watch yields generic
+progress at the same cursor. A run can have no plan.
 
 Look for `agent.provider_traffic` in `watch.diagnostic_event_types` before
 relying on transport samples. Use the current schema with `--diagnostics`.

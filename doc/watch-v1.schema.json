@@ -287,6 +287,32 @@
     },
     {
       "properties": {
+        "kind": { "const": "agent.work_plan" },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "revision": { "type": "integer", "minimum": 1, "maximum": 8 },
+            "current": { "type": "integer", "minimum": 1, "maximum": 8 },
+            "steps": {
+              "type": "array", "minItems": 2, "maxItems": 8,
+              "items": { "enum": ["inspect","design","edit","build","test","debug","run","browser","review","report"] }
+            }
+          },
+          "allOf": [
+            { "if": { "properties": { "current": { "const": 3 } } }, "then": { "properties": { "steps": { "type": "array", "minItems": 3 } } } },
+            { "if": { "properties": { "current": { "const": 4 } } }, "then": { "properties": { "steps": { "type": "array", "minItems": 4 } } } },
+            { "if": { "properties": { "current": { "const": 5 } } }, "then": { "properties": { "steps": { "type": "array", "minItems": 5 } } } },
+            { "if": { "properties": { "current": { "const": 6 } } }, "then": { "properties": { "steps": { "type": "array", "minItems": 6 } } } },
+            { "if": { "properties": { "current": { "const": 7 } } }, "then": { "properties": { "steps": { "type": "array", "minItems": 7 } } } },
+            { "if": { "properties": { "current": { "const": 8 } } }, "then": { "properties": { "steps": { "type": "array", "minItems": 8 } } } }
+          ],
+          "required": ["revision", "current", "steps"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
         "kind": { "const": "agent.provider_traffic" },
         "payload": {
           "type": "object",

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Application work plan replay — 2026-12-16
+
+[Diagnostic JSONL replay](evidence/20261216-app-plan-replay.md) covers both plan revisions from the Vue run, cursor resume and basic watch fallback after a Mac service restart.
+
 ## Work plan progress — 2026-12-16
 
 [Vue progress verification](evidence/20261216-plan-progress.md) confirms automatic advancement after a source read in Edge and installed VS Code, plus interactive CLI replay. Live edit and test phases still need verification.

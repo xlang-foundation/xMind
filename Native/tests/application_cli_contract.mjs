@@ -101,7 +101,7 @@ try{
   assert.equal(caps.watch.max_cursor,Number.MAX_SAFE_INTEGER);
   assert.deepEqual([...caps.watch.event_types,...caps.watch.diagnostic_event_types].sort(),kinds.sort());
   assert.deepEqual([...caps.watch.diagnostic_event_types].sort(),[
-    'agent.command_evidence_required','agent.command_repeat_skipped','agent.command_report_corrected','agent.edit_repeat_skipped','agent.incomplete_action_retry','agent.model_call_limits','agent.provider_traffic','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
+    'agent.command_evidence_required','agent.command_repeat_skipped','agent.command_report_corrected','agent.edit_repeat_skipped','agent.incomplete_action_retry','agent.model_call_limits','agent.provider_traffic','agent.work_plan','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
   ]);
   invoke(['watch','selected','--after','0','--jsonl','--diagnostics','--diagnostics'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl','--stop-on-input','--diagnostics'],1);
@@ -513,6 +513,15 @@ const observer=createServer((req,res)=>{
   page.events=[row(1,'model.usage',usage),row(2,'conversation.assistant',{content:'ok',usage}),
     row(3,'model.usage',{input_tokens_scope:token,prompt_tokens:1}),row(19,'run.completed')];
  }
+ if(mode==='plans'||mode==='plansBasic'){
+  assert.equal(req.headers['x-xmind-watch-work-plans'],mode==='plans'?'1':undefined);
+  const plan={revision:1,current:1,steps:['inspect','edit','test'],private:token};
+  page.events=[{}, {revision:0},{current:4},{current:1.5},{steps:[token,'test']},{revision:9},
+    {steps:['inspect']},{steps:Array(9).fill('test')},{steps:['inspect',{}]},{revision:2,current:2}]
+    .map((override,i)=>row(i+1,'agent.work_plan',{...plan,...override}));
+  page.events.push(row(19,'run.completed'));
+  page.events=page.events.filter(e=>e.seq>after);
+ }
  if(mode==='traffic'||mode==='trafficBasic'){
   assert.equal(req.headers['x-xmind-watch-provider-traffic'],mode==='traffic'?'1':undefined);
   const sample={attempt_id:'c'.repeat(32),at_ms:1700000010000,private:token};
@@ -584,6 +593,12 @@ try{
  assert.deepEqual(splitUsage.records[1].payload.usage,splitUsage.records[0].payload);
  assert.deepEqual(splitUsage.records[2].payload,{prompt_tokens:1});
  assert.equal((await observe('scopeBasic',0,0)).records[0].payload.input_tokens_scope,undefined);
+ const plans=await observe('plans',0,0,['--diagnostics']);
+ assert.deepEqual(plans.records.map(e=>e.kind),['agent.work_plan',...Array(8).fill('progress'),'agent.work_plan','run.completed']);
+ assert.deepEqual(plans.records[0].payload,{revision:1,current:1,steps:['inspect','edit','test']});
+ const replayPlan=({observed_ms,...record})=>record;
+ assert.deepEqual((await observe('plans',9,0,['--diagnostics'])).records.map(replayPlan),plans.records.slice(9).map(replayPlan));
+ assert.deepEqual((await observe('plansBasic',0,0)).records.slice(0,-1).map(e=>e.kind),Array(10).fill('progress'));
  const traffic=await observe('traffic',0,0,['--diagnostics']);
  assert.deepEqual(traffic.records.map(e=>e.kind),['agent.provider_traffic',...Array(7).fill('progress'),'agent.provider_traffic','run.completed']);
  assert.deepEqual(traffic.records[0].payload,{attempt_id:'c'.repeat(32),at_ms:1700000010000});
