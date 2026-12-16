@@ -709,8 +709,8 @@ if(process.platform!=='win32'){
    const hold=holdDiscovery;holdDiscovery=undefined;
    await new Promise(resolve=>hold(resolve));
   }
-  if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,application_inbox:scenario.startsWith('queue'),
-   watch_tool_receipts:['diagnostic','hostApproval','hostRestart'].includes(scenario),watch_diagnostics:['diagnostic','hostApproval','hostRestart','hostUsage'].includes(scenario),exec_jsonl:scenario!=='readonly'});
+  if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,application_inbox:scenario.startsWith('queue')||scenario.startsWith('outcome'),
+   watch_tool_receipts:scenario.startsWith('outcome')||['diagnostic','hostApproval','hostRestart'].includes(scenario),watch_diagnostics:['diagnostic','hostApproval','hostRestart','hostUsage'].includes(scenario),exec_jsonl:scenario!=='readonly'});
   if(req.url==='/v1/info')return send({version:'test'});
   if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,
    authority_id:scenario==='changedApproval'&&calls.includes('GET '+recoveryPath)?'b'.repeat(32):authority_id});
@@ -720,7 +720,8 @@ if(process.platform!=='win32'){
    if(req.url==='/v1/runs/'+run_id){
     if(scenario==='outcomeMissing')return send({detail:token},404);
     if(scenario==='outcomeDenied')return send({detail:token},403);
-    return send({id:run_id,session_id,state:scenario==='outcomeLive'?'running':'failed',
+    return send({id:run_id,session_id:scenario==='outcomeSession'?'other':session_id,
+     state:scenario==='outcomeLive'?'running':['outcomeSession','outcomeHost'].includes(scenario)?'completed':'failed',
      parent_id:scenario==='outcomeChild'?'parent':'',node_id:'',graph_root:false});
    }
    assert.equal(req.url,'/v1/runs/'+run_id+'/operations');
@@ -1066,6 +1067,27 @@ if(process.platform!=='win32'){
        assert.deepEqual(host().usage(request_id),saved);
        assert.deepEqual(calls,[]);
        assert.equal(writes,1);
+       scenario='outcomeHost';
+       const outcomes=await host().outcomes(connection,request_id);
+       assert.equal(outcomes.state,'completed');
+       assert.equal(outcomes.operations[1].change.source_path,'src/年 度.ts');
+       assert.equal(outcomes.operations[4].process.exit_code,1);
+       assert.equal(outcomes.operations[6].state,'uncertain');
+       assert.equal(outcomes.operations[2].change,null);
+       assert.ok(!JSON.stringify(outcomes).includes(token));
+       for(const mode of ['outcomeSession','outcomeValid']){
+         scenario=mode;
+         await assert.rejects(host().outcomes(connection,request_id),/disagree/);
+       }
+       scenario='outcomeDenied';
+       await assert.rejects(host().outcomes(connection,request_id),{code:3});
+       assert.ok(calls.every(c=>c.startsWith('GET ')));
+       calls=[];
+       await assert.rejects(host('foreign').outcomes(connection,request_id),/Unknown request/);
+       assert.deepEqual(calls,[]);
+       assert.deepEqual(host().usage(request_id),saved);
+       scenario='hostUsage';
+       console.log('Terminal host outcomes verified against saved turn without resubmission');
        const change=usageDb.prepare("UPDATE host_events_v1 SET event=json_set(event,'$.kind',?,'$.payload',json(?)) WHERE seq=?");
        change.run('agent.command_evidence_required','{}',105);
        assert.equal(host().usage(request_id).requests[0].retry_reason,'command_evidence');

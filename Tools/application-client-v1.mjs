@@ -114,3 +114,77 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
     return {code,unconfirmed:true};
   return {code,terminal,checkpoint:cursor.run_id?cursor:undefined};
 }
+
+// Re-read the backend after a terminal checkpoint. Never submit a turn here.
+export async function readTurnOutcomes({program, port, token, workspace, checkpoint, terminal, signal}) {
+  if (!isAbsolute(program) || !isAbsolute(workspace) || !Number.isInteger(port) ||
+      port < 1 || port > 65535 || !token || !terminalCodes.has(terminal) ||
+      !id(checkpoint?.run_id) || !id(checkpoint.session_id))
+    throw Error('Expected a scoped terminal checkpoint');
+  const {run_id, session_id} = checkpoint;
+  async function lookup(...args) {
+    let result;
+    const code = await invoke(program, port, token, ['--workspace', workspace, ...args, '--json'],
+      undefined, value => {
+        if (result !== undefined) throw Error('Duplicate CLI snapshot');
+        result = value;
+      }, signal);
+    if (code !== 0 || result?.schema_version !== 1)
+      throw Object.assign(Error('CLI snapshot unavailable'), {code});
+    return result;
+  }
+  const caps = await lookup('capabilities');
+  const workspace_id = caps.workspace?.workspace_id;
+  if (caps.backend_api !== 'v1' || !Array.isArray(caps.json_commands) ||
+      !caps.json_commands.includes('outcomes') || typeof workspace_id !== 'string' || !workspace_id)
+    throw Error('Scoped CLI outcomes unavailable');
+  const snapshot = await lookup('outcomes', run_id);
+  if (snapshot.workspace_id !== workspace_id || snapshot.run_id !== run_id ||
+      snapshot.session_id !== session_id || 'run.' + snapshot.state !== terminal ||
+      !Array.isArray(snapshot.operations))
+    throw Error('CLI outcomes disagree with saved turn');
+
+  // Only return fields from the public projection, even with a newer binary.
+  const seen = new Set();
+  const text = value => typeof value === 'string' && value.length && !/[\x00-\x1f\x7f]/.test(value);
+  const path = value => text(value) && !/[:\\]/.test(value) &&
+    value.split('/').every(part => part && part !== '.' && part !== '..');
+  const operations = snapshot.operations.map(row => {
+    const {operation_id, tool, state} = row;
+    if (!id(operation_id) || seen.has(operation_id) || !id(tool) ||
+        !['awaiting_approval','ready','executing','denied','expired','cancelled','uncertain','failed','succeeded'].includes(state))
+      throw Error('Invalid operation identity or state');
+    seen.add(operation_id);
+    const result = {operation_id, tool, state};
+    if (row.process !== undefined) {
+      if (tool !== 'run_process' || !['succeeded','failed','uncertain'].includes(state))
+        throw Error('Unexpected process receipt');
+      result.process = null;
+      if (row.process !== null) {
+        const {exit_code, elapsed_ms, termination} = row.process;
+        if (!Number.isSafeInteger(exit_code) || exit_code < 0 || exit_code > 4294967295 ||
+            !Number.isSafeInteger(elapsed_ms) || elapsed_ms < 0 ||
+            !['exited','timed_out','cancelled'].includes(termination))
+          throw Error('Invalid process receipt');
+        result.process = {exit_code, elapsed_ms, termination};
+      }
+    }
+    if (row.change !== undefined) {
+      if (!['create_file','replace_file','patch_file'].includes(tool) || state !== 'succeeded')
+        throw Error('Unexpected change receipt');
+      result.change = null;
+      if (row.change !== null) {
+        const {action, folder_id, workspace_revision, source_path} = row.change;
+        if (!['add','update','move','delete'].includes(action) || !text(folder_id) ||
+            !Number.isSafeInteger(workspace_revision) || workspace_revision < 1 || !path(row.change.path) ||
+            (tool === 'create_file' && action !== 'add') || (tool === 'replace_file' && action !== 'update') ||
+            (action === 'move' && (!path(source_path) || source_path === row.change.path)))
+          throw Error('Invalid file change receipt');
+        result.change = {action, folder_id, workspace_revision, path:row.change.path};
+        if (action === 'move') result.change.source_path = source_path;
+      }
+    }
+    return result;
+  });
+  return {schema_version:1, workspace_id, run_id, session_id, state:snapshot.state, operations};
+}

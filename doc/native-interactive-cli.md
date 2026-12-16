@@ -1039,6 +1039,30 @@ code and completes the turn. See the [Mac replay](evidence/20261215-tool-receipt
 
 ### Inspect a finished turn from an application
 
+With the [Node host store](../Tools/application-store-v1.mjs), reopen the
+original database under the same backend, caller and workspace. Use the
+request ID from your task list. The store derives the run and session from
+its last committed event.
+
+```js
+const saved = await store.resume(connection, request_id);
+if (saved.terminal) {
+  const usage = store.usage(request_id);
+  const snapshot = await store.outcomes(connection, request_id);
+  for (const operation of snapshot.operations) {
+    // Render by operation_id so a refresh replaces the same row.
+    showOperation(operation, usage);
+  }
+}
+```
+
+Usage and the terminal checkpoint remain available offline. Each call to
+`outcomes` reads fresh evidence from the backend and checks it against the
+saved terminal state. If the lookup fails, keep the saved turn and retry
+only the lookup. An unavailable snapshot does not imply zero operations.
+The [Node client](../Tools/application-client-v1.mjs) also exports
+`readTurnOutcomes` for hosts that manage their own checkpoints.
+
 After a terminal event or a reconnect, check the scoped capability list for
 `outcomes` in `json_commands`. Use the same authenticated backend and workspace
 as the original turn. The lookup issues read-only requests and requires a
