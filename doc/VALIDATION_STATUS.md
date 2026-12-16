@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Grouped reads and a queued Vue repair — 2026-12-16
+
+[Edge comparison and independent probe](evidence/20261216-grouped-ranges.md) showed two requested ranges reaching Activity before the model call. A guided pair of edits fixed repeated subscriber counting. After reload Edge retained the completed follow-up and one file receipt. All 11 selected native checks passed. The GC-enabled Vue suite passed 461 of 462 tests. Abandoned computed cleanup still fails.
+
 ## Revision drafts after Deny — 2026-12-16
 
 In Edge on macOS, reload the Vue session and open Tools and changes for the [two denied edits](evidence/20261216-syntax-review.md). Draft revision restored the latest original request exactly in a 728-character draft. Switching to the older run and clicking the button preserved the unsent draft and showed the retention notice. With the composer cleared, the older review restored its own request with the line 208, column 49 warning in a 545-character draft. The composer was cleared and the latest run reselected. No new run appeared in that session. The Vue file digest was unchanged.

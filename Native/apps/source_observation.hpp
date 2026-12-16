@@ -85,6 +85,8 @@ inline SingleSave single_save_limit(std::string_view prompt){
             if(phrase.starts_with("please "))phrase.erase(0,7);
             if(phrase=="make one small edit and stop"||phrase=="make one edit and stop"||
                phrase=="stop after one edit"||phrase=="stop after the first edit"||
+               phrase=="stop after this edit"||phrase=="stop after this single edit"||
+               phrase=="stop after a single edit"||phrase=="stop after one small edit"||
                phrase=="make a single edit and stop")return SingleSave::edit;
             if(phrase.ends_with(" for now"))phrase.resize(phrase.size()-8);
             if(phrase=="create one file and stop"||phrase=="stop after creating the file"||
@@ -251,11 +253,8 @@ inline std::vector<std::string> requested_read_list(std::string_view prompt){
 // Only an explicit, bounded line request in the current user message can
 // select a page. Never resolve locations mentioned by prior model answers.
 struct RequestedRange {std::string path; int offset,limit;};
-inline std::optional<RequestedRange> consume_range(std::string_view& prompt){
+inline std::optional<RequestedRange> consume_span(std::string_view& prompt,bool multiple){
     using namespace std::literals;
-    const bool multiple=prompt.starts_with("lines ");
-    if(!multiple&&!prompt.starts_with("line "))return {};
-    prompt.remove_prefix(multiple?6:5);
     const auto number=[&](){
         int value=0;
         const auto end=prompt.data()+prompt.size();
@@ -275,13 +274,17 @@ inline std::optional<RequestedRange> consume_range(std::string_view& prompt){
         last=number();
         if(last<start||last-start>=200)return {};
     }
+    return RequestedRange{{},start,last-start+1};
+}
+
+inline std::optional<std::string> consume_range_path(std::string_view& prompt){
     if(!prompt.starts_with(" of ")&&!prompt.starts_with(" in "))return {};
     prompt.remove_prefix(4);
     const auto path=requested_source("Read "+std::string(prompt.substr(0,4100)));
     if(!path||path->size()>=4096)return {};
     const bool quoted=prompt.starts_with('"')||prompt.starts_with('\'')||prompt.starts_with('`');
     prompt.remove_prefix(path->size()+(quoted?2:0));
-    return RequestedRange{*path,start,last-start+1};
+    return path;
 }
 
 // Validate the entire list before the first read. Keep the same total line
@@ -297,10 +300,26 @@ inline std::vector<RequestedRange> requested_ranges(std::string_view prompt){
     std::vector<RequestedRange> pages;
     int remaining=200;
     while(pages.size()<4){
-        const auto page=consume_range(prompt);
-        if(!page || page->limit>remaining)return {};
-        remaining-=page->limit;
-        pages.push_back(*page);
+        const bool multiple=prompt.starts_with("lines ");
+        if(!multiple&&!prompt.starts_with("line "))return {};
+        prompt.remove_prefix(multiple?6:5);
+        // A run of numeric spans can share one explicit trailing path.
+        // Resolve the whole group before accepting any of its ranges.
+        const auto first=pages.size();
+        for(;;){
+            const auto page=consume_span(prompt,multiple);
+            if(!page || page->limit>remaining || pages.size()>=4)return {};
+            remaining-=page->limit;
+            pages.push_back(*page);
+            if(!multiple)break;
+            if(prompt.starts_with(", and "))prompt.remove_prefix(6);
+            else if(prompt.starts_with(", "))prompt.remove_prefix(2);
+            else if(prompt.starts_with(" and "))prompt.remove_prefix(5);
+            else break;
+        }
+        const auto path=consume_range_path(prompt);
+        if(!path)return {};
+        for(auto i=first;i<pages.size();++i)pages[i].path=*path;
         if(prompt.empty() || prompt=="." || prompt.starts_with(". ") || prompt.starts_with("\n") ||
            prompt=="?" || prompt.starts_with("? "))return pages;
         if(prompt.starts_with(", and "))prompt.remove_prefix(6);

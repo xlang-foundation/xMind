@@ -141,7 +141,17 @@ int main() {
             pages[1].path==pages[0].path && pages[1].offset==207 && pages[1].limit==26 &&
             pages[2].path=="src/名字 file.cpp" && pages[2].offset==7 && pages[2].limit==1);
         assert(requested_ranges("Read line 2 of a.js and lines 3 to 9 of b.ts.").size()==2);
-        for(auto text:{"Read line 1 of a.ts and lines 2-8 of ../a.ts", "Read line 1 of a.ts and line 0 of b.ts",
+        const auto grouped=requested_ranges("Read lines 110–130 and 207–220 of packages/reactivity/src/dep.ts. Fix the count.");
+        assert(grouped.size()==2 && grouped[0].path=="packages/reactivity/src/dep.ts" &&
+               grouped[1].path==grouped[0].path && grouped[0].offset==110 && grouped[0].limit==21 &&
+               grouped[1].offset==207 && grouped[1].limit==14);
+        const auto mixed=requested_ranges("Read lines 1-3, 7-9, and 20 to 30 in `src/a b.ts`, line 6 of x.js.");
+        assert(mixed.size()==4 && mixed[2].path=="src/a b.ts" && mixed[3].path=="x.js");
+        for(auto text:{"Read lines 1-2 and 3-5 of ../x.ts", "Read lines 1-100 and 101-201 of x.ts",
+            "Read lines 1-2, 3-4, 5-6, 7-8 and 9-10 of a.ts", "Read lines 1-2 and 6-4 of a.ts",
+            "Read lines 1-2 and 0-2 of a.ts", "Read lines 1-2 and 3-4 of a.ts. No tools.",
+            "Read lines 1-2 and 3-4", "Read lines 1-2 and 3-4 of a.ts and line 0 of b.ts",
+            "Read line 1 of a.ts and lines 2-8 of ../a.ts", "Read line 1 of a.ts and line 0 of b.ts",
             "Read line 1 of a.ts, line 2 of b.ts. No tools.", "Read line 1 of a.ts and line 2 of b.ts. Don't open it.",
             "Read lines 1-200 of a.ts, line 1 of b.ts", "Read line 1 of a.ts, line 2 of b.ts, line 3 of c.ts, line 4 of d.ts, line 5 of e.ts"})
             assert(requested_ranges(text).empty());
@@ -354,10 +364,13 @@ int main() {
             assert(!target(std::string("What is in a.js? ")+suffix));
     }
     for(auto task:{"Fix bitcount.cpp. Make one small edit and stop. We will add tests next.",
-                   "Please stop after one edit!","STOP AFTER THE FIRST EDIT","Make a single edit and stop."})
+                   "Please stop after one edit!","STOP AFTER THE FIRST EDIT","Make a single edit and stop.",
+                   "Read lines 207–220 of dep.ts. Fix the count. Stop after this single edit.",
+                   "Please stop after this edit.", "Stop after a single edit.", "Stop after one small edit."})
         assert(single_save_limit(task)==SingleSave::edit);
     for(auto task:{"Do not stop after one edit.","Make one edit and stop?","Explain 'stop after one edit'.",
-                   "Make one edit and stop the server.","Fix this. Run tests."})
+                   "Make one edit and stop the server.","Fix this. Run tests.",
+                   "Do not stop after this single edit.", "Stop after this edit?", "Stop after this edit and run tests."})
         assert(single_save_limit(task)==SingleSave::none);
     auto single=searched;
     single.tools={{"edit_file","edit","{}"},{"read_file","read","{}"},{"run_command","run","{}"},
