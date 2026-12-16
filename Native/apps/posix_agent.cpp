@@ -455,6 +455,7 @@ class PosixAgent final : public RunExecutor {
                 // workspace tool before the model can answer from stale history.
                 auto& latest=request.messages.back();
                 if(!answer_only && turn==0 && latest.role==MessageRole::user){
+                    command_replay.observe_request(latest.content);
                     const auto named=requested_definition(latest.content);
                     auto pages=requested_ranges(latest.content);
                     if(named)pages={{named->path,0,0}};
@@ -567,6 +568,7 @@ class PosixAgent final : public RunExecutor {
                     const auto complete=repair.following_tool()?cantorserve::follow_recovered_tool:
                         repair.use_document()?cantorserve::retry_empty_stream:complete_model;
                     empty_content_state.clear();
+                    auto pending_record=command_replay.execution_record();
                     completion = complete(provider, request, &captured.key, [&](const ModelEvent& event) {
                         if(event.kind=="agent.empty_stream" || event.kind=="agent.empty_document"){
                             const auto shape=Json::parse(event.json,nullptr,false);
@@ -578,7 +580,8 @@ class PosixAgent final : public RunExecutor {
                         if (!first_token && (event.kind == "model.text" || event.kind == "model.refusal" ||
                             event.kind == "model.tool_delta" || event.kind == "model.reasoning"))
                             first_token = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
-                        (void)store_.append_event(id, event.kind, event.json).get();
+                        const auto annotated=CommandReplay::annotate_stream(event,pending_record);
+                        (void)store_.append_event(id, event.kind, annotated?*annotated:event.json).get();
                     }, cancel);
                     if(limits.valid())(void)limits.get();
                     if (correcting_report && !command_replay.safe_correction(completion))
@@ -636,7 +639,8 @@ class PosixAgent final : public RunExecutor {
                     completion.content = command_replay.correction() + completion.content;
                 }
                 if(completion.tool_calls.empty() && completion.refusal.empty()){
-                    const auto record=command_replay.test_record(completion.content)+command_replay.file_record(completion.content);
+                    const auto record=command_replay.execution_record()+command_replay.test_record(completion.content)+
+                        command_replay.file_record(completion.content);
                     if(!record.empty())completion.content.insert(0,record);
                 }
                 const auto response = format_agent_model_assistant(completion, provider.model,

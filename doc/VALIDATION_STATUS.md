@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Command evidence across turns — 2026-12-16
+
+[Edge clarification, failure and correction](evidence/20261216-command-evidence.md) cover a request with no exit, a missing test file with exit 1 and a queued correction with exit 0 and four passing tests. The POSIX agent shows the current turn’s command record during streaming and after reload. All 11 selected native checks passed.
+
 ## Model-supplied tool results — 2026-12-16
 
 [Rejected experiment and Edge replay](evidence/20261216-model-receipts.md) document an invented command receipt with no corresponding operation. The text adapter now rejects recognized receipt imitations. The renderer labels older saved imitations as unverified. A new run produced one recorded command and 462 passing tests. All 11 selected native and 992 client checks passed.

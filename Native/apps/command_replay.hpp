@@ -28,6 +28,8 @@ class CommandReplay {
     std::string applied_files() const {
         return std::to_string(file_changes_) + (file_changes_==1?" file change":" file changes");
     }
+    bool command_requested_=false, command_attempted_=false;
+    std::optional<int> latest_exit_;
     bool saw_failure_ = false;
     std::string latest_tests_;
     static std::string test_exceptions(const Json& result){
@@ -70,6 +72,38 @@ class CommandReplay {
         return code.get<int>();
     }
 public:
+    // A new run starts without evidence, regardless of the conversation history.
+    // Report receipt state independently of what the model says about execution.
+    void observe_request(std::string_view prompt) {
+        const auto first=prompt.find_first_not_of(" \t\r\n");
+        if(first==prompt.npos)return;
+        std::string prefix(prompt.substr(first,32));
+        for(auto& ch:prefix)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+        std::string_view task(prefix);
+        if(task.starts_with("please "))task.remove_prefix(7);
+        command_requested_=task.starts_with("run ") || task.starts_with("execute ") ||
+            task.starts_with("build and run ") || task.starts_with("compile and run ");
+    }
+    std::string execution_record() const {
+        if(!command_requested_&&!command_attempted_)return {};
+        std::string detail;
+        if(!finished_)detail="No command or validation exit was recorded in this turn.";
+        else if(file_changes_&&!exit_after_write_)detail="No command or validation exit was recorded after the latest file change.";
+        else if(!latest_exit_)detail="The latest command or validation attempt has no confirmed exit.";
+        else if(*latest_exit_!=0)detail="The latest command or validation returned exit code "+std::to_string(*latest_exit_)+".";
+        else return {};
+        return "**xMind command record** · "+detail+" Check Activity before relying on the model reply.\n\n";
+    }
+    // The stream contains pending timing markers before any visible prose.
+    // Keep those markers intact and annotate the first visible fragment once.
+    static std::optional<std::string> annotate_stream(const ModelEvent& event,std::string& pending){
+        if(pending.empty() || event.kind!="model.text")return {};
+        auto data=Json::parse(event.json,nullptr,false);
+        if(!data.is_object() || !text(data,"text") || (data.contains("pending") && data["pending"]==true))return {};
+        data["text"]=pending+data["text"].get_ref<const std::string&>();
+        pending.clear();
+        return data.dump();
+    }
     bool repeated() const { return warned_; }
     int previous_exit_code() const { return exit_; }
 
@@ -261,6 +295,11 @@ public:
             prior->second.retried = true;
         }
         Json result = dispatch();
+        if(call.name=="run_command" || call.name=="run_validation"){
+            command_attempted_=true;
+            latest_exit_.reset();
+            latest_tests_.clear();
+        }
         if (id.empty()) {
             if ((call.name=="edit_file" || call.name=="create_file") &&
                 !result.contains("error") && text(result,"operation_id") &&
@@ -275,9 +314,9 @@ public:
             }
             return result;
         }
-        latest_tests_.clear();
         const auto code = exit_code(result);
         if (!code) return result;
+        latest_exit_=*code;
         latest_tests_=test_exceptions(result);
         if(file_changes_)exit_after_write_=*code;
         ++finished_;

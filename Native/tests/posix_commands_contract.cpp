@@ -48,6 +48,48 @@ void reported_tests_contract(){
     Json result={{"operation_id","a"},{"termination","exited"},{"truncated",false},{"process_tree_retired",true},
         {"stdout",{{"data",vitest_output},{"encoding","utf-8"},{"byte_count",vitest_output.size()},{"retained_bytes",vitest_output.size()}}}};
     require(from_result(result,"a")==expected&&from_result(result,"b").is_null(),"test counts crossed operation");
+    {
+        CommandReplay tracked;
+        require(tracked.execution_record().empty(),"ordinary chat was labelled as execution");
+        tracked.observe_request("Explain how to run tests");
+        require(tracked.execution_record().empty(),"discussion treated as execution");
+        tracked.observe_request("  Please RUN make test. Report results.");
+        const auto missing=tracked.execution_record();
+        require(missing.find("No command or validation exit")!=std::string::npos,"missing execution evidence");
+        ModelToolCall invoke{"one","run_command",R"({"executable":"make","arguments":["test"]})"};
+        auto pending=missing;
+        const ModelEvent claim{"model.text",R"({"text":"All tests passed.","index":0})"};
+        require(!CommandReplay::annotate_stream({"model.text",R"({"text":"","pending":true})"},pending)&&
+            !CommandReplay::annotate_stream({"model.usage",claim.json},pending)&&pending==missing,"premature stream notice");
+        const auto shown=CommandReplay::annotate_stream(claim,pending);
+        require(shown&&Json::parse(*shown).at("text")==missing+"All tests passed."&&Json::parse(*shown).at("index")==0&&
+            !CommandReplay::annotate_stream(claim,pending)&&Json::parse(claim.json).at("text")=="All tests passed.",
+            "unverified streaming report or repeated notice");
+        auto send=[&](ModelToolCall call,Json receipt){
+            tracked.invoke(call,false,[&]{return receipt;},[](const auto&,bool){});
+        };
+        Json done={{"operation_id","first"},{"termination","exited"},{"exit_code",0},{"process_tree_retired",true}};
+        send({"read","read_file","{}"},done);
+        require(tracked.execution_record()==missing,"unrelated tool established execution");
+        send(invoke,done);
+        require(tracked.execution_record().empty(),"successful exit lost");
+        send(invoke,{{"error",{{"code","invalid_arguments"}}}});
+        require(tracked.execution_record().find("latest command")!=std::string::npos,"old exit covered a later error");
+        done["exit_code"]=7;
+        send(invoke,done);
+        require(tracked.execution_record().find("exit code 7")!=std::string::npos,"nonzero exit hidden");
+        send({"write","edit_file","{}"},{{"operation_id","w"},{"file_id","f"},{"content_sha256",std::string(64,'a')}});
+        require(tracked.execution_record().find("after the latest file change")!=std::string::npos,"stale verification after write");
+        done["exit_code"]=0;
+        send({"v","run_validation",R"({"profile_id":"check"})"},done);
+        require(tracked.execution_record().empty(),"validation exit ignored");
+        done["process_tree_retired"]=false;
+        send(invoke,done);
+        require(!tracked.execution_record().empty(),"unretired process established success");
+        CommandReplay next;
+        next.observe_request("Run tests");
+        require(next.execution_record()==missing,"earlier turn established execution");
+    }
     CommandReplay replay;
     ModelToolCall test{"t","run_command",R"({"executable":"node","arguments":["test"]})"};
     auto response=result;
