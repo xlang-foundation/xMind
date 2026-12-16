@@ -484,22 +484,23 @@ class PosixAgent final : public RunExecutor {
                 auto& latest=request.messages.back();
                 if(!answer_only && turn==0 && latest.role==MessageRole::user){
                     const auto named=requested_definition(latest.content);
-                    const auto range=requested_range(latest.content);
-                    auto paths=requested_read_list(latest.content);
-                    if(named)paths={named->path};
-                    else if(range)paths={range->path};
-                    if(paths.empty()){
-                        if(auto single=requested_turn_source(request))paths.push_back(*single);
+                    auto pages=requested_ranges(latest.content);
+                    if(named)pages={{named->path,0,0}};
+                    if(pages.empty()){
+                        for(const auto& path:requested_read_list(latest.content))pages.push_back({path,0,0});
+                        if(pages.empty()){
+                            if(auto single=requested_turn_source(request))pages.push_back({*single,0,0});
+                        }
                     }
-                    if(!paths.empty()){
-                        for(const auto& path:paths){
+                    if(!pages.empty()){
+                        for(const auto& [path,offset,limit]:pages){
                             if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
                             if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
                             Json read_args={{"path",path}};
                             if(named)read_args["symbol"]=named->query;
-                            if(range){
-                                read_args["offset"]=range->offset;
-                                read_args["limit"]=range->limit;
+                            if(offset){
+                                read_args["offset"]=offset;
+                                read_args["limit"]=limit;
                             }
                             const ModelToolCall read{operation_id(),"read_file",read_args.dump()};
                             const auto page=tool(versions,read,id,deadline,cancel,guidance);

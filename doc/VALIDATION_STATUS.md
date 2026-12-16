@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Four-file diagnosis and live reconnect — 2026-12-16
+
+[Mac Edge and independent runtime checks](evidence/20261216-multi-range.md) confirmed recovery from HTTP 503, one model call across a mid-stream reload and four exact reads before generation. All 11 selected native tests passed. The model withdrew one incorrect recommendation but still misidentified which cleanup path ran. The Vue GC test remains unresolved.
+
 ## Partial replies and retry — 2026-12-16
 
 [Mac Edge replay](evidence/20261216-stream-preview.md) recovered a failed stream as unfinished plain text. All 989 client tests passed. Two further requests received HTTP 503 before any answer text arrived. Successful live preview and answer quality remain open.

@@ -114,6 +114,20 @@ int main() {
     assert((requested_read_list("Read `My file.ts`, a.cpp, and 'test.rs'.")==std::vector<std::string>{"My file.ts","a.cpp","test.rs"}));
     assert((requested_read_list("Read a.js and a.js, b.js")==std::vector<std::string>{"a.js","b.js"}));
     {
+        const auto pages=requested_ranges("Read lines 108-126 of src/dep.ts, lines 207–232 of src/dep.ts, and line 7 in `src/名字 file.cpp`. Compare them.");
+        assert(pages.size()==3 && pages[0].offset==108 && pages[0].limit==19 &&
+            pages[1].path==pages[0].path && pages[1].offset==207 && pages[1].limit==26 &&
+            pages[2].path=="src/名字 file.cpp" && pages[2].offset==7 && pages[2].limit==1);
+        assert(requested_ranges("Read line 2 of a.js and lines 3 to 9 of b.ts.").size()==2);
+        for(auto text:{"Read line 1 of a.ts and lines 2-8 of ../a.ts", "Read line 1 of a.ts and line 0 of b.ts",
+            "Read line 1 of a.ts, line 2 of b.ts. No tools.", "Read line 1 of a.ts and line 2 of b.ts. Don't open it.",
+            "Read lines 1-200 of a.ts, line 1 of b.ts", "Read line 1 of a.ts, line 2 of b.ts, line 3 of c.ts, line 4 of d.ts, line 5 of e.ts"})
+            assert(requested_ranges(text).empty());
+        const auto requested_range=[](std::string_view prompt)->std::optional<RequestedRange>{
+            auto list=requested_ranges(prompt);
+            if(list.size()!=1)return {};
+            return list.front();
+        };
         const auto page=requested_range("Read lines 458–470 of packages/reactivity/src/effect.ts. Explain the condition.");
         assert(page&&page->path=="packages/reactivity/src/effect.ts"&&page->offset==458&&page->limit==13);
         const auto one=requested_range("Please read line 7 in `src/名字 file.cpp` and quote it.");

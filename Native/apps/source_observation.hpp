@@ -228,11 +228,8 @@ inline std::vector<std::string> requested_read_list(std::string_view prompt){
 // Only an explicit, bounded line request in the current user message can
 // select a page. Never resolve locations mentioned by prior model answers.
 struct RequestedRange {std::string path; int offset,limit;};
-inline std::optional<RequestedRange> requested_range(std::string_view prompt){
+inline std::optional<RequestedRange> consume_range(std::string_view& prompt){
     using namespace std::literals;
-    if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
-    if(!prompt.starts_with("Read ")&&!prompt.starts_with("read "))return {};
-    prompt.remove_prefix(5);
     const bool multiple=prompt.starts_with("lines ");
     if(!multiple&&!prompt.starts_with("line "))return {};
     prompt.remove_prefix(multiple?6:5);
@@ -257,13 +254,40 @@ inline std::optional<RequestedRange> requested_range(std::string_view prompt){
     }
     if(!prompt.starts_with(" of ")&&!prompt.starts_with(" in "))return {};
     prompt.remove_prefix(4);
-    const auto paths=requested_read_list("Read "+std::string(prompt));
-    if(paths.size()!=1)return {};
+    const auto path=requested_source("Read "+std::string(prompt.substr(0,4100)));
+    if(!path||path->size()>=4096)return {};
     const bool quoted=prompt.starts_with('"')||prompt.starts_with('\'')||prompt.starts_with('`');
-    const auto tail=prompt.substr(paths.front().size()+(quoted?2:0));
-    if(!tail.empty() && tail!="." && !tail.starts_with(". ") && !tail.starts_with("\n") &&
-       !tail.starts_with(" and ") && tail!="?" && !tail.starts_with("? "))return {};
-    return RequestedRange{paths.front(),start,last-start+1};
+    prompt.remove_prefix(path->size()+(quoted?2:0));
+    return RequestedRange{*path,start,last-start+1};
+}
+
+// Validate the entire list before the first read. Keep the same total line
+// budget as one page, even for non-contiguous sections of the same file.
+inline std::vector<RequestedRange> requested_ranges(std::string_view prompt){
+    if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
+    if(!prompt.starts_with("Read ")&&!prompt.starts_with("read "))return {};
+    prompt.remove_prefix(5);
+    if(!prompt.starts_with("line ")&&!prompt.starts_with("lines "))return {};
+    std::string lower(prompt);
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+    if(source_read_vetoed(lower))return {};
+    std::vector<RequestedRange> pages;
+    int remaining=200;
+    while(pages.size()<4){
+        const auto page=consume_range(prompt);
+        if(!page || page->limit>remaining)return {};
+        remaining-=page->limit;
+        pages.push_back(*page);
+        if(prompt.empty() || prompt=="." || prompt.starts_with(". ") || prompt.starts_with("\n") ||
+           prompt=="?" || prompt.starts_with("? "))return pages;
+        if(prompt.starts_with(", and "))prompt.remove_prefix(6);
+        else if(prompt.starts_with(", "))prompt.remove_prefix(2);
+        else if(prompt.starts_with(" and ")){
+            prompt.remove_prefix(5);
+            if(!prompt.starts_with("line ")&&!prompt.starts_with("lines "))return pages;
+        }else return {};
+    }
+    return {};
 }
 
 // A direct inspection request can follow a question. Accept a single
