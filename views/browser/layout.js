@@ -304,10 +304,10 @@
   // Snapshot refresh and the event stream can arrive in either order.
   // Only exact operation identities can advance a row past review.
   const operationRank={prepared:1,awaiting_approval:2,ready:3,executing:4,succeeded:5,failed:5,denied:5,cancelled:5,uncertain:5};
-  function advanceOperation(row,state){
+  function advanceOperation(row,state,observed=Date.now()){
     if(!Object.hasOwn(operationRank,state)||operationRank[state]<=(operationRank[row.operationPhase]||0))return;
     row.operationPhase=state;
-    row.updated=Date.now();
+    row.updated=Math.max(row.updated,observed);
   }
   const validExit=code=>Number.isSafeInteger(code)&&code>=-2147483648&&code<=4294967295;
   function reportedTestLabel(value){
@@ -335,10 +335,12 @@
     if(row.boundId){
       const key=operationKey(row.scope,row.boundId);
       if(earlyOperations.has(key)){
-        advanceOperation(row,earlyOperations.get(key));
+        const early=earlyOperations.get(key);
+        advanceOperation(row,early.state,early.observed);
         earlyOperations.delete(key);
       }
-      advanceOperation(row,binding?.state);
+      // A first snapshot may already be present when the saved start is replayed.
+      advanceOperation(row,binding?.state,row.operationPhase?Date.now():row.observed);
       if(row.state==='running'&&row.operationPhase==='awaiting_approval')approvals.add(key);
       else approvals.delete(key);
     }
@@ -357,7 +359,7 @@
       operation==='failed'||conflict||(code!==undefined&&code!==0)?'failed':undefined;
     const awaiting=row.boundId?operation==='awaiting_approval':prepared?.state==='awaiting_approval';
     const phase=outcome||(row.state==='running'?(operation==='succeeded'?'finishing':awaiting?'waiting':prepared&&pendingMcpOperations.has(prepared.id)?'input':activityPhase==='paused'?'paused':'working'):row.state);
-    if(row.card.dataset.phase!==phase)row.updated=Date.now();
+    // Rendering a phase (including replay after reload) is not tool progress.
     row.card.dataset.phase=phase;
     const pending=phase==='waiting'?matches.filter(item=>item.state==='awaiting_approval'):[];
     row.reviewId=pending.length===1?pending[0].id:undefined;
@@ -556,11 +558,11 @@
       const row=[...activityRows.values()].find(item=>item.scope===scope&&item.boundId===data.operation_id);
       const phase=kind.slice('operation.'.length);
       if(row){
-        advanceOperation(row,phase);syncActivity();
+        advanceOperation(row,phase,lastUpdate);syncActivity();
       }else if(!late&&Object.hasOwn(operationRank,phase)){
         const key=operationKey(scope,data.operation_id);
-        if(operationRank[phase]>(operationRank[earlyOperations.get(key)]||0))
-          remember(earlyOperations,key,phase);
+        if(operationRank[phase]>(operationRank[earlyOperations.get(key)?.state]||0))
+          remember(earlyOperations,key,{state:phase,observed:lastUpdate});
       }
       return;
     }
@@ -602,8 +604,11 @@
     if(!row&&kind!=='tool.started'&&!identity){const candidates=[...activityRows].filter(([,item])=>item.scope===scope&&item.name===data.name&&item.state==='running');if(candidates.length===1){key=candidates[0][0];row=candidates[0][1];}}
     if(row && (kind==='tool.started'||(row.state!=='running'&&!(late&&row.state==='interrupted'))))return;
     if(!row){key=key||scope+':display-'+(++activityCounter);row=makeActivityRow(scope,data);activityRows.set(key,row);}
-    if(kind==='tool.started'&&Number.isSafeInteger(toolStartedMs)&&toolStartedMs>0&&toolStartedMs<=received)
-      row.started=toolStartedMs;
+    if(kind==='tool.started'){
+      row.started=Number.isSafeInteger(toolStartedMs)&&toolStartedMs>0&&toolStartedMs<=received?toolStartedMs:lastUpdate;
+      row.updated=row.started;
+      row.observed=lastUpdate;
+    }
     renderActivityRow(row,kind==='tool.started'?'running':kind==='tool.failed'||data.data?.error||(Number.isInteger(data.data?.exit_code)&&data.data.exit_code!==0)?'failed':'completed',kind==='tool.started'?undefined:data.data);trimActivity();if(!late)activityStage='';syncActivity();
   };
   window.addEventListener('message',event=>{

@@ -468,6 +468,37 @@ test('reconnect binds early receipts by run and operation and late results canno
  }finally{win.close();}
 });
 
+test('restored tool activity stays quiet until a fresh operation update in either replay order',()=>{
+ const {activityReceipts}=require('../browser.js');
+ for(const order of ['start','ready','snapshot']){
+  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+  try{
+   let now=10000;
+   win.Date.now=()=>now;
+   const open=()=>activityReceipts(win.sessionStorage,'workspace',()=>now);
+   const event=(seq,kind)=>({type:'event',event:{run_id:'root',seq,kind,data:{operation_id:'op',activity_id:'a',name:'run_command',arguments:{executable:'node'}}}});
+   const start=event(1,'tool.started'),ready=event(2,'operation.ready');
+   const first=open();first.stamp(start);now+=3000;first.stamp(ready);first.flush();
+   now+=19000;
+   const replay=open();
+   win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+   const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+   send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+   const snapshot={type:'operations',operations:[{id:'op',run_id:'root',tool:'run_process',state:'ready'}]};
+   if(order==='snapshot')send(snapshot);
+   for(const message of order==='ready'?[ready,start]:[start,ready])send(replay.stamp(message));
+   const row=doc.querySelector('#activity-running .activity-item');
+   assert.equal(row.dataset.stalled,'true');
+   assert.equal(row.querySelector('small:last-child').textContent,'22s · No update for 19s');
+   send(snapshot);
+   assert.equal(row.dataset.stalled,'true');
+   now+=1000;send(replay.stamp(event(3,'operation.executing')));
+   assert.equal(row.dataset.stalled,'false');
+   assert.equal(row.querySelector('small:last-child').textContent,'23s');
+  }finally{win.close();}
+ }
+});
+
 test('approval duration survives reload separately from the most recent run update',()=>{
  const {activityReceipts}=require('../browser.js');
  const saved=new Map(),storage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
