@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Literal prompts and isolated Vue failure — 2026-12-16
+
+[External Edge on macOS](evidence/20261216-literal-prompt.md) restored the exact prompt after restart. The approved Vitest command and independent rerun both returned exit 1 with three passes and one failure at gc.spec.ts line 48. The shared renderer source suites passed 984/984. The Vue issue remains open.
+
 ## CLI recovery after a rejected reply — 2026-12-16
 
 [Three Mac restart cases](evidence/20261216-host-retry.md) passed with the native CLI, strict schema validation and a controlled HTTP peer. The watch schema now accepts `invalid_edit`. Reopening the parent database preserved both requests and their usage without another submission.

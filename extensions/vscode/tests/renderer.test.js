@@ -1315,6 +1315,20 @@ test('history paging control requests an older page and updates after transcript
   scroll.scrollTop=50;r.send({type:'transcript',history:[1,2,3,4].map(seq=>({id:`msg_${seq}`,role:'user',data:{content:`Message ${seq}`}})),historyHasMore:false,preserveOlder:true,preserveLive:true});assert.equal(button.hidden,true);assert.equal(button.disabled,false);assert.equal(scroll.scrollTop,250,'The same visible transcript item stays at the same viewport position');assert.deepEqual([...doc.querySelectorAll('#history .message-body')].map(item=>item.textContent.trim()),['Message 1','Message 2','Message 3','Message 4']);
  }finally{r.dom.window.close();}
 });
+test('user prompts preserve literal paths, shell syntax and whitespace through history and transcript',()=>{
+  const r=renderer(),doc=r.dom.window.document;
+  try{
+    const content='Run packages/reactivity/__tests__/gc.spec.ts and C:\\project\\__init__.py\n  # check **/*.ts && echo <file>\n<img src=x onerror=bad()>';
+    const history=[{id:'prompt',role:'user',data:{content}},{id:'answer',role:'assistant',data:{content:'**Result**'}}];
+    for(const type of ['history','transcript']){
+      r.send({type,history});
+      const body=doc.querySelector('#history .user .message-body');
+      assert.equal(body.textContent,content);
+      assert.equal(body.childElementCount,0);
+      assert.equal(doc.querySelector('#history .assistant .message-body strong').textContent,'Result');
+    }
+  }finally{r.dom.window.close();}
+});
 test('streaming and restored Markdown preserve generic types and inert HTML source',()=>{
   const r=renderer({batchFrames:true}),doc=r.dom.window.document;
   try{
