@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Edge follow-up after Stop on Apple Silicon — 2026-12-15
+
+[The interval test](evidence/20261215-interval-recovery.md) continued a queued prompt after Stop and reload. Two rejected proposals left the files unchanged. After feedback, xMind added the reviewed test and ran make. Independent checks passed for 1,006 interval cases and 28 input cases. The model then proposed duplicating the test. Denial cancelled the turn, leaving autonomous completion open. The shared clock now distinguishes network idle limits from time since the last visible update.
+
 ## Late queue cancellation on Apple Silicon — 2026-12-15
 
 [The installed editor race test](evidence/20261215-late-queue-cancel.md) delayed one cancellation until the backend started the queued run. Inspect selected that run without stopping it. Edge, VS Code and CLI agreed on completion. Both configured test runs passed 980/980.

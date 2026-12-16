@@ -56,7 +56,7 @@ test('full webpage streams a response, persists a queued follow-up and dispatche
   send('committed',{seq:2,run_id:'root',kind:'agent.model_call_limits',data:{attempt_id,idle_ms:60000,deadline_ms:300000,remaining_ms:540000,run_ms:600000}},2);
   const callClock=document.querySelector('#inspector-activity .live-activity #model-call-clock');
   await until(()=>callClock&&!callClock.hidden&&callClock.textContent.includes('Call limit 300s'));
-  assert.match(callClock.textContent,/Model call 4[2-5]s · Call limit 300s · Idle limit 60s/);
+  assert.match(callClock.textContent,/Model call 4[2-5]s · Call limit 300s · Network idle limit 60s/);
   assert.equal(callClock.closest('[role=status]'),null);
   send('committed',{seq:3,run_id:'root',kind:'model.text',data:{text:'Synthetic full-page streamed reply 雪'}},3);send('committed',{seq:4,run_id:'root',kind:'model.usage',data:{prompt_tokens:5,completion_tokens:3}},4);
   await until(()=>document.getElementById('live').textContent.includes('Synthetic full-page streamed reply 雪')&&document.querySelector('#live .metrics')?.textContent.includes('Out 3'));await new Promise(resolve=>setTimeout(resolve,150));const settled=requests.length;await new Promise(resolve=>setTimeout(resolve,550));assert.equal(requests.length,settled,'Idle page must not issue periodic run polling');assert.equal(requests.filter(route=>route.includes('/stream')).length,1);

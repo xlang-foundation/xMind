@@ -46,8 +46,10 @@ try{
      for(const tick of ticks)tick();
      const elapsed=Math.floor((time-start)/1000);
      const expected='Model call '+elapsed+'s'+(limits?
-      ' · Call limit '+limits.deadline_ms/1000+'s · Idle limit '+limits.idle_ms/1000+'s'+
-      (time-start>=limits.deadline_ms?' · Waiting for backend status':''):'');
+      ' · Call limit '+limits.deadline_ms/1000+'s · Network idle limit '+limits.idle_ms/1000+'s'+
+      // Only lifecycle events are replayed. No traffic or text is simulated.
+      (time-start>=limits.deadline_ms?' · Waiting for backend status':
+       time-start>=limits.idle_ms?' · Network traffic can continue between updates.':''):'');
      assert.equal(clock.hidden,false);
      assert.equal(clock.textContent,expected);
      console.log(id,calls,expected);

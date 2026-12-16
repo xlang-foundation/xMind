@@ -31,9 +31,11 @@ function tickCallClock(now){
   const elapsed=Math.max(0,now-start);
   const fields=['Model call '+Math.floor(elapsed/1000)+'s'];
   if(limits){
-    fields.push('Call limit '+limits.deadline_ms/1000+'s','Idle limit '+limits.idle_ms/1000+'s');
+    fields.push('Call limit '+limits.deadline_ms/1000+'s','Network idle limit '+limits.idle_ms/1000+'s');
     // Crossing a wall-clock estimate never settles or retries a request.
     if(elapsed>=limits.deadline_ms)fields.push('Waiting for backend status');
+    else if(now-Math.max(start,turnUpdate)>=limits.idle_ms&&!cancellingRun)
+      fields.push('Network traffic can continue between updates.');
   }
   const label=fields.join(' · ');
   if(callClock.textContent!==label)callClock.textContent=label;

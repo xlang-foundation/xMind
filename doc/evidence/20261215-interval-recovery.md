@@ -1,0 +1,26 @@
+# Recovering a queued coding task in Edge on 2026-12-15
+
+On macOS 26.7.3 arm64, use the configuration in [the queue test](20261215-late-queue-cancel.md), the existing vue-benchmark workspace, Default permissions and CantorServe gpt-oss-120b-4080x2. Start a fresh session with the existing interval program and Makefile. Local session `01c4c308cb2529ea571efbf9a1456cbf` used the previous clock display.
+
+1. Send “Without using tools, describe the risks of checking command output with grep in a test suite. Include three examples.” Stop while waiting after queuing step 2. Run `2fa7f5a0a20b466b8ade38d495740375` cancelled at event 52682 without reported usage.
+2. Queue “Edit intervals.mk to add a check for the full signed 32-bit endpoint range. Use grep to check for the expected line 4294967295. Leave all existing checks intact and run make -f intervals.mk check.” The queued prompt started once at event 52683. Reload restored both states. Deny run `6a057127b991a68a653f807965caccd2`. Its proposed upper endpoint 4294967295 is outside signed int32. The program returned 2 for that pair.
+3. Send “Edit intervals.mk again. I denied that change because 4294967295 is a length, not a signed endpoint, and grep accepts extra output. Add a full-range test using -2147483648 and 2147483647. Require exit 0 and exactly 4294967295 followed by one newline. Follow the existing first example’s sentinel pattern. Leave all existing checks intact. Run make -f intervals.mk check and report the results.” Deny run `17259457ada948509c1133be80f57db5`. Shell substitution stripped trailing newlines. The check accepted both missing and doubled newlines. All six interval files matched their initial hashes after both denials.
+4. Send “Edit intervals.mk. The last proposal incorrectly accepted both zero and two trailing newlines because command substitution strips them. Add one new recipe by copying the entire output check on line 4, keeping both X sentinels and the exit check. For the new recipe use printf with %s and a newline for the input pair -2147483648 2147483647. Expect 4294967295 followed by one newline. Keep every existing line intact. Run make -f intervals.mk check and report the result.” Run `7c3a0b0155254be2b8fe3edd13f60e9c` added one comment and one recipe.
+
+For steps 3 and 4, pass the reviewed recipe to `make -s -f - check` with a phony check target. Substitute a controlled producer for the executable. Only 4294967295 with one newline and exit 0 should pass. Try zero and two newlines, a wrong digit, an extra line before or after, an extra leading digit, empty output and correct output with exit 1. Step 4 passed all nine probes before approval.
+
+Click to composer clear measured 911, 456, 593 and 591 ms in order. Stop to disabled Cancelling took 413 ms. These are single observations. During step 2 the last visible update was 68 seconds old despite a 60 second network idle limit. Output eventually arrived. The visible clock cannot establish when network bytes arrived.
+
+The revised shared renderer identifies the network idle limit and explains the gap after one interval without visible updates. Backend deadlines and retry behavior are unchanged. Run `node --test --test-concurrency=1 extensions/vscode/tests/*.test.js views/browser/tests/*.test.cjs` with the local runtime, browser fixture and UI assets configured as in the queue test. All 980 passed in 49.43 seconds, including clearing the explanation on renewed progress.
+
+## Independent checks
+
+Edge Activity showed PASS 1006 interval checks after approving `/usr/bin/make -f intervals.mk check`. The five invalid input messages correspond to negative cases. Running `./intervals_test` separately reproduced the count. Run `node Tools/check-interval-input.mjs "$workspace/intervals_demo" 4db7ebce05c3ed5551d6eec93a5db4333bcb01249d563302e36dd81ad1444fab` from the repo with the absolute benchmark path in workspace. All 10 valid and 18 invalid cases passed. The full-range pair printed 4294967295. Among 14,965 hashed files only intervals.mk changed, from SHA-256 c59c1f80025801f8661b83bba64de952add65ee50b89a8cdd0c855d88f460199 to 5d78614c0487b17f39b5d0ddd8ba528d73e8198478d5447956ef50ed6f10ca6d.
+
+This was a guided recovery on one Mac. It required two denials and specific feedback. Autonomous correctness and cross-platform release qualification remain open.
+
+## Open failure after the build
+
+Request 3 read intervals.mk. Request 4 proposed inserting the identical comment and recipe a second time. Denying it cancelled the turn without a final summary. CLI outcomes confirmed a successful edit, successful make (exit 0 in 1,440 ms) and denied second edit. Keep this as a failed completion case. A regression check should prevent repeating a confirmed insertion after a successful build and readback, while permitting distinct follow-up changes.
+
+Edge matched journal usage events 53453, 53482, 53514 and 53703. Input/output pairs were 2925/385, 3331/34, 2749/240 and 4296/427. All four reported zero cache. Edge showed 13,301 input, 1,086 output, 14,387 total, 6m 1.9s model time and 7m 37.5s elapsed. Replaying the four runs with Tools/check-model-clock.mjs exercised the revised renderer. After deploying chat.js and restarting the idle service, Edge restored the cancelled turn and totals.

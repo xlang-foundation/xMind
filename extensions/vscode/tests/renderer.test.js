@@ -1728,7 +1728,7 @@ test('live model clock uses only matching backend times, never infers a timeout 
   event(5,'agent.model_call_limits',{...limits,deadline_ms:32000});
   assert.equal(clock.textContent,'Model call 20s');
   event(6,'agent.model_call_limits',limits);
-  assert.equal(clock.textContent,'Model call 20s · Call limit 30s · Idle limit 10s');
+  assert.equal(clock.textContent,'Model call 20s · Call limit 30s · Network idle limit 10s');
   event(7,'model.reasoning',{text:'SECRET'});
   event(8,'budget.model_call.finished',{attempt_id:next});
   event(9,'budget.model_call.finished',{attempt_id:first},'other');
@@ -1745,11 +1745,16 @@ test('live model clock uses only matching backend times, never infers a timeout 
   event(12,'agent.model_call_limits',{...limits,attempt_id:next,response_format:'json'});
   assert.equal(phase(),'Waiting for complete reply…');
   event(13,'model.http_response',{status:200});assert.equal(phase(),'Receiving complete reply…');
-  assert.equal(clock.textContent,'Model call 0s · Call limit 30s · Idle limit 10s');
-  event(14,'budget.model_call.interrupted',{attempt_id:next});assert.equal(clock.hidden,true);
-  event(15,'budget.model_call.started',{attempt_id:next,at_ms:now});
-  event(16,'run.failed');tick();assert.equal(clock.hidden,true);
-  event(17,'budget.model_call.started',{attempt_id:next,at_ms:now});
+  assert.equal(clock.textContent,'Model call 0s · Call limit 30s · Network idle limit 10s');
+  now+=9999;tick();assert.doesNotMatch(clock.textContent,/between updates/);
+  now+=1;tick();assert.match(clock.textContent,/Network traffic can continue between updates/);
+  assert.equal(phase(),'Receiving complete reply…');
+  assert.equal(r.posted.filter(m=>['send','cancel'].includes(m.type)).length,0);
+  event(14,'model.http_first_body',{});tick();assert.doesNotMatch(clock.textContent,/between updates/);
+  event(15,'budget.model_call.interrupted',{attempt_id:next});assert.equal(clock.hidden,true);
+  event(16,'budget.model_call.started',{attempt_id:next,at_ms:now});
+  event(17,'run.failed');tick();assert.equal(clock.hidden,true);
+  event(18,'budget.model_call.started',{attempt_id:next,at_ms:now});
   run('b');assert.equal(clock.hidden,true);assert.equal(clock.textContent,'');
  }finally{win.close();}
 });
