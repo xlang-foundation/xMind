@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Test counts and single-file instructions — 2026-12-15
+
+[Edge and CLI evidence](evidence/20261215-runner-counts.md) covers Vue reactivity under Default access on macOS. A successful exit included four skipped tests. The command receipt now shows Vitest and Node TAP counts when the complete output supports them. The POSIX agent also limits explicit single-file creation requests to one save. The browser and VS Code source suites passed 982 checks and the final native selection passed 10. Installed extension and cross-platform verification remain open.
+
 ## C++ continuation and malformed edits — 2026-12-15
 
 [Mac recovery exercise](evidence/20261215-bitcount-recovery.md) confirmed the explicit source read before model contact and preserved two rejected attempts without changing the benchmark. After two separately approved edits, all 319 boundary cases passed independently but the turn failed on its final reply. The subsequent one-edit portability request completed after exactly one approved save and one model request. With additional guided turns xMind generated parser tests, compiled the program and correctly reported all three exit codes. Its executable passed 319 independent cases. Its self-test caught five injected faults. A subsequent strict syntax check completed in Edge and matched the CLI. Ten focused native checks and 239 renderer tests passed on the updated sources.

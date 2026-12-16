@@ -1,5 +1,6 @@
 #pragma once
 #include "agentflow/public_usage.hpp"
+#include "agentflow/reported_tests.hpp"
 #include "agentflow/connection_binding.hpp"
 #include "nlohmann/json.hpp"
 namespace agentflow::connection_values {
@@ -38,7 +39,16 @@ inline nlohmann::json run_value(const Run& value){nlohmann::json run={{"id",valu
 inline nlohmann::json bound(const BoundConnectionRun& value){return {{"binding",identity(value.binding)},{"run",run_value(value.run)}};}
 inline nlohmann::json bound(const BoundConnectionRunMessages& value){auto result=bound(BoundConnectionMessages{value.binding,value.session_id,value.page});result["run_id"]=value.run_id;return result;}
 inline nlohmann::json bound(const BoundConnectionChildHistory& value){auto result=bound(BoundConnectionMessages{value.binding,value.session_id,MessagePage{value.messages,{}}});result.erase("has_more");result.erase("next_before");result["parent_id"]=value.parent_id;result["child_id"]=value.child_id;return result;}
-inline nlohmann::json operation(const Operation& value){return {{"id",value.id},{"run_id",value.spec.run_id},{"workspace_id",value.spec.workspace},{"tool",value.spec.tool},{"arguments_json",value.spec.arguments_json},{"resources",value.spec.resources},{"state",to_string(value.state)},{"expires_unix_ms",value.expires_unix_ms},{"decision_actor",value.decision_actor},{"result_json",value.result_json}};}
+inline nlohmann::json operation(const Operation& value){
+    nlohmann::json row={{"id",value.id},{"run_id",value.spec.run_id},{"workspace_id",value.spec.workspace},{"tool",value.spec.tool},{"arguments_json",value.spec.arguments_json},{"resources",value.spec.resources},{"state",to_string(value.state)},{"expires_unix_ms",value.expires_unix_ms},{"decision_actor",value.decision_actor},{"result_json",value.result_json}};
+    if(value.spec.tool=="run_process" && (value.state==OperationState::succeeded||value.state==OperationState::failed)
+       && value.result_json.size()<=2*1024*1024){
+        const auto result=nlohmann::json::parse(value.result_json,nullptr,false);
+        auto counts=reported_tests::from_result(result,value.id);
+        if(!counts.is_null())row["reported_tests"]=std::move(counts);
+    }
+    return row;
+}
 inline nlohmann::json bound(const BoundConnectionOperation& value){return {{"binding",identity(value.binding)},{"operation",operation(value.operation)}};}
 inline nlohmann::json permission_grants(const AgentPermissionGrantSnapshot& value){auto grants=nlohmann::json::array();for(const auto& item:value.grants)grants.push_back({{"id",item.id},{"workspace_id",item.workspace_id},{"policy_binding",item.policy_binding},{"action",item.action},{"resource",item.resource},{"created_unix_ms",item.created_unix_ms}});return {{"revision",value.revision},{"grants",std::move(grants)}};}
 inline nlohmann::json permission_requests(const std::string& session,const std::vector<AgentPermissionPendingRequest>& value){auto requests=nlohmann::json::array();for(const auto& item:value){auto encoded=operation(item.operation);if(item.context)encoded["agent_permission_request"]={{"grantable",true},{"action",item.context->action},{"resource",item.context->resource},{"grant_id",item.context->grant_id}};requests.push_back(std::move(encoded));}return {{"session_id",session},{"requests",std::move(requests)}};}

@@ -410,7 +410,8 @@ class PosixAgent final : public RunExecutor {
             std::optional<SourceObservation> requested_page;
             std::vector<SourceObservation> source_pages;
             std::optional<SourceObservation> declaration_page;
-            bool inspection_only=false, single_edit=false;
+            bool inspection_only=false;
+            auto save_limit=SingleSave::none;
             PosixEditVersions versions;
             CommandReplay command_replay;
             bool correcting_report = false;
@@ -510,8 +511,8 @@ class PosixAgent final : public RunExecutor {
                     inspection_only=source_inspection_only(latest.content);
                 if(!answer_only && inspection_only)restrict_source_inspection(request);
                 if(turn==0 && latest.role==MessageRole::user && !answer_only && !inspection_only)
-                    single_edit=stop_after_one_edit(latest.content);
-                if(single_edit)limit_to_single_edit(request);
+                    save_limit=single_save_limit(latest.content);
+                limit_to_single_save(request,save_limit);
                 // Each projection inserts immediately after the user message.
                 if(declaration_page)declaration_page->project(request);
                 if(requested_page)requested_page->project(request);
@@ -625,7 +626,7 @@ class PosixAgent final : public RunExecutor {
                     completion.content = command_replay.correction() + completion.content;
                 }
                 if(completion.tool_calls.empty() && completion.refusal.empty()){
-                    const auto record=command_replay.file_record(completion.content);
+                    const auto record=command_replay.test_record(completion.content)+command_replay.file_record(completion.content);
                     if(!record.empty())completion.content.insert(0,record);
                 }
                 const auto response = format_agent_model_assistant(completion, provider.model,
@@ -654,7 +655,7 @@ class PosixAgent final : public RunExecutor {
                                 (void)store_.append_event(id,"agent.command_repeat_skipped",
                                     Json{{"previous_operation_id",prior},{"previous_exit_code",command_replay.previous_exit_code()}}.dump()).get();
                             });
-                    if(single_edit && saved_edit_receipt(call.name,observation))edit_saved=true;
+                    if(saved_receipt(save_limit,call.name,observation))edit_saved=true;
                     if(call.name=="edit_file" && observation.contains("error") &&
                        observation.at("error").value("code","")=="file_version_conflict")stale_edit=true;
                     if((call.name=="run_command" || call.name=="run_validation") && (observation.contains("error") ||
@@ -679,7 +680,8 @@ class PosixAgent final : public RunExecutor {
                 }
                 if(edit_saved){
                     if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
-                    (void)store_.complete_run(id,Json{{"content","Saved one edit and stopped as requested. Review the change in Activity. No build or tests ran in this turn."}}.dump()).get();
+                    const std::string saved=save_limit==SingleSave::create?"Created one file":"Saved one edit";
+                    (void)store_.complete_run(id,Json{{"content",saved+" and stopped as requested. Review the change in Activity. No build or tests ran in this turn."}}.dump()).get();
                     return;
                 }
             }

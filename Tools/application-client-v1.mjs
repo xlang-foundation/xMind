@@ -167,6 +167,14 @@ export async function readTurnOutcomes({program, port, token, workspace, checkpo
             !['exited','timed_out','cancelled'].includes(termination))
           throw Error('Invalid process receipt');
         result.process = {exit_code, elapsed_ms, termination};
+        if (row.process.reported_tests !== undefined) {
+          const {runner,total,passed,failed,skipped,todo} = row.process.reported_tests ?? {};
+          if (termination !== 'exited' || !['Vitest','TAP'].includes(runner) ||
+              ![total,passed,failed,skipped,todo].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999) ||
+              total !== passed+failed+skipped+todo)
+            throw Error('Invalid reported test counts');
+          result.process.reported_tests = {runner,total,passed,failed,skipped,todo};
+        }
       }
     }
     if (row.change !== undefined) {

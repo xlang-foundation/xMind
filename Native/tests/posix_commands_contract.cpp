@@ -2,6 +2,7 @@
 #include "../apps/provider_timing.hpp"
 #include "../apps/command_replay.hpp"
 #include "agentflow/watch_protocol.hpp"
+#include "agentflow/reported_tests.hpp"
 #include "../apps/foreground_guard.hpp"
 #include "../src/posix_workspace_files.hpp"
 #include "../src/cantorserve_actions.hpp"
@@ -30,6 +31,44 @@ using namespace std::chrono_literals;
 using Json=nlohmann::json;
 namespace {
 void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
+void reported_tests_contract(){
+    using namespace reported_tests;
+    const std::string vitest_output=" ✓ file (462 tests)\n Test Files  16 passed | 1 skipped (17)\n"
+        "  Tests  458 passed | 4 skipped (462)\n Start at  15:15:19\n Duration  458ms\n";
+    const std::string tap="TAP version 13\r\n1..3\r\n# tests 3\r\n# suites 0\r\n# pass 1\r\n"
+        "# fail 1\r\n# cancelled 0\r\n# skipped 0\r\n# todo 1\r\n# duration_ms 2.345\r\n";
+    const auto expected=Json{{"runner","Vitest"},{"total",462},{"passed",458},{"skipped",4},{"failed",0},{"todo",0}};
+    require(footer(vitest_output)==expected,"Vitest test count vs file count");
+    require(footer(tap)==Json{{"runner","TAP"},{"total",3},{"passed",1},{"failed",1},{"skipped",0},{"todo",1}},"TAP counts");
+    require(footer(vitest_output+tap).is_null()&&footer("Tests 42 passed (42)").is_null()&&
+        footer(vitest_output+"more output").is_null(),"ambiguous or incomplete footer");
+    for(auto bad:{"4 passed (5)","-1 passed (-1)","1 passed | 2 passed (2)","4 passed | (4)",
+                  "100000000 passed (100000000)","1 private (1)"})
+        require(vitest(bad).is_null(),"malformed counts");
+    Json result={{"operation_id","a"},{"termination","exited"},{"truncated",false},{"process_tree_retired",true},
+        {"stdout",{{"data",vitest_output},{"encoding","utf-8"},{"byte_count",vitest_output.size()},{"retained_bytes",vitest_output.size()}}}};
+    require(from_result(result,"a")==expected&&from_result(result,"b").is_null(),"test counts crossed operation");
+    CommandReplay replay;
+    ModelToolCall test{"t","run_command",R"({"executable":"node","arguments":["test"]})"};
+    auto response=result;
+    response["exit_code"]=0;
+    response["reported_tests"]=expected;
+    response["reported_tests"]["raw"]="PRIVATE";
+    const auto run=[&]{replay.invoke(test,false,[&]{return response;},[](const auto&,bool){});};
+    run();
+    require(replay.test_record("All test suites passed successfully.").find("4 skipped")!=std::string::npos&&
+            replay.test_record("458 passed, 4 skipped").empty()&&replay.guidance().find("PRIVATE")==std::string::npos&&
+            replay.guidance().find("458 passed")!=std::string::npos,"misleading test summary");
+    response.erase("reported_tests");
+    run();
+    require(replay.test_record("All tests passed").empty(),"stale test evidence");
+    for(auto change:{Json{{"truncated",true}},Json{{"termination","timed_out"}},Json{{"process_tree_retired",false}}}){
+        auto copy=result;copy.update(change);
+        require(from_result(copy,"a").is_null(),"interrupted test counts");
+    }
+    result["stdout"]["byte_count"]=1;
+    require(from_result(result,"a").is_null(),"bad capture length");
+}
 void unanswered_history_contract(){
     ModelRequest original;
     original.messages={{MessageRole::system,"rules"},{MessageRole::user,"Earlier question"},
@@ -576,6 +615,7 @@ int main(int argc,char** argv){
         require(std::string_view(provider_timeout_phase(TransportTimeoutPhase::request_send))=="request_send" &&
             std::string_view(provider_timeout_phase(TransportTimeoutPhase::response_headers))=="response_headers" &&
             std::string_view(provider_timeout_phase(TransportTimeoutPhase::response_body))=="response_body","lost timeout phase");
+        reported_tests_contract();
         unanswered_history_contract();
         command_history_contract();
         command_replay_contract();

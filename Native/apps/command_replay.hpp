@@ -29,6 +29,21 @@ class CommandReplay {
         return std::to_string(file_changes_) + (file_changes_==1?" file change":" file changes");
     }
     bool saw_failure_ = false;
+    std::string latest_tests_;
+    static std::string test_exceptions(const Json& result){
+        if(!result.contains("reported_tests"))return {};
+        const auto& counts=result.at("reported_tests");
+        if(!counts.is_object())return {};
+        for(auto key:{"passed","failed","skipped","todo","total"}){
+            const auto it=counts.find(key);
+            if(it==counts.end()||!it->is_number_integer()||*it<0||*it>99999999)return {};
+        }
+        const auto passed=counts.at("passed").get<int>(),failed=counts.at("failed").get<int>();
+        const auto skipped=counts.at("skipped").get<int>(),todo=counts.at("todo").get<int>();
+        if(passed+failed+skipped+todo!=counts.at("total")||(!failed&&!skipped&&!todo&&passed))return {};
+        return std::to_string(passed)+" passed, "+std::to_string(failed)+" failed, "+
+               std::to_string(skipped)+" skipped, "+std::to_string(todo)+" todo.";
+    }
 
     static bool text(const Json& result, const char* field) {
         const auto it = result.find(field);
@@ -154,6 +169,8 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(!latest_tests_.empty())info+=" Latest test runner summary: "+latest_tests_+
+            " Distinguish tests from files. Report these counts and the observed exit separately. Never claim all tests or suites passed.";
         if(!file_changes_)return info;
         info+=" This turn applied "+applied_files()+". A later read shows the updated state. "
               "Acknowledge the applied changes even if no further edits are needed.";
@@ -163,6 +180,15 @@ public:
     }
     // Preserve the model answer and distinguish the run's verified effects
     // from an unqualified opening claim. Never infer a write from prose.
+    std::string test_record(std::string reply) const {
+        if(latest_tests_.empty())return {};
+        for(auto& c:reply)if(c>='A'&&c<='Z')c+='a'-'A';
+        for(auto phrase:{"all tests passed","all test suites passed","all suites passed","all tests pass."})
+            if(reply.find(phrase)!=reply.npos)
+                return "**xMind test record** · The latest runner reported "+latest_tests_+
+                       " Its output does not establish that every test passed.\n\n";
+        return {};
+    }
     std::string file_record(std::string_view reply) const {
         if(!file_changes_)return {};
         const auto first=reply.find_first_not_of(" \t\r\n");
@@ -242,14 +268,17 @@ public:
                 failed_.clear();
                 const auto& hash=result.at("content_sha256").get_ref<const std::string&>();
                 if(hash.size()==64 && hash.find_first_not_of("0123456789abcdef")==std::string::npos){
+                    latest_tests_.clear();
                     ++file_changes_;
                     exit_after_write_.reset();
                 }
             }
             return result;
         }
+        latest_tests_.clear();
         const auto code = exit_code(result);
         if (!code) return result;
+        latest_tests_=test_exceptions(result);
         if(file_changes_)exit_after_write_=*code;
         ++finished_;
         Receipt receipt{result.at("operation_id").get<std::string>(),*code};

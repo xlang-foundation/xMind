@@ -310,13 +310,21 @@
     row.updated=Date.now();
   }
   const validExit=code=>Number.isSafeInteger(code)&&code>=-2147483648&&code<=4294967295;
+  function reportedTestLabel(value){
+    const {runner,total,passed,failed,skipped,todo}=value??{};
+    if(!['Vitest','TAP'].includes(runner)||![total,passed,failed,skipped,todo].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
+       total!==passed+failed+skipped+todo)return '';
+    return runner+' reported '+total+(total===1?' test':' tests')+' · '+passed+' passed · '+failed+' failed'+
+      (skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'');
+  }
   function processReceipt(item){
     if(item.tool!=='run_process'||!['succeeded','failed'].includes(item.state))return;
     const result=parseArguments(item.result_json);
     if(!item.id||result?.operation_id!==item.id||result.process_tree_retired!==true||
        !['cancelled','timed_out','exited'].includes(result.termination))return;
     // Never retain stdout, stderr or the command line in the activity cache.
-    return {termination:result.termination,exit:validExit(result.exit_code)?result.exit_code:undefined,
+    const tests=result.termination==='exited'&&result.truncated===false?reportedTestLabel(item.reported_tests):'';
+    return {termination:result.termination,tests,exit:validExit(result.exit_code)?result.exit_code:undefined,
       elapsed:Number.isSafeInteger(result.elapsed_ms)&&result.elapsed_ms>=0?result.elapsed_ms:undefined};
   }
   const syncOperationRows=()=>{
@@ -378,9 +386,21 @@
     const exit=conflict?'Conflicting exits':code===undefined?'':'Exit '+code;
     const toolTime=command&&row.elapsed?row.elapsed+' total':'';
     const processTime=processMs===undefined?'':processMs+' ms process';
-    if(command)row.duration.textContent=[exit,processTime||toolTime].filter(Boolean).join(' · ');
+    const tests=command&&!conflict?receipt?.tests:'';
+    if(command){
+      row.duration.textContent=[exit,processTime||toolTime].filter(Boolean).join(' · ');
+      if(tests){
+        if(!row.testLabel){
+          row.testLabel=make('small',undefined,'activity-test-counts');
+          row.duration.after(row.testLabel);
+        }
+        row.testLabel.textContent=tests;
+      }else if(row.testLabel){
+        row.testLabel.remove();row.testLabel=undefined;
+      }
+    }
     row.summary.title=(row.isMcp?row.card.querySelector('strong').textContent:row.label)+(row.resource?' · '+row.resource:'')+' · '+(phase==='waiting'?'Waiting for approval':phase==='input'?'Waiting for input':phase==='timed_out'?'timed out':phase);
-    for(const field of [exit,processTime,toolTime])if(field)row.summary.title+=' · '+field;
+    for(const field of [exit,processTime,toolTime,tests])if(field)row.summary.title+=' · '+field;
     row.summary.setAttribute('aria-label',row.summary.title);row.card.classList.toggle('needs-review',phase==='waiting');
     }
     activityApprovals=approvals.size;

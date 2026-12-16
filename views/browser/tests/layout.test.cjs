@@ -531,6 +531,16 @@ test('command activity joins exact process receipts in either order and exposes 
   assert.match(rows()[3].getAttribute('aria-label'),/1175 ms process · 13578 ms total/);
   const detail=JSON.parse(rows()[3].parentElement.querySelector('pre:not(.activity-output)').textContent);
   assert.equal(detail.process_elapsed_ms,1175);assert.equal(detail.tool_elapsed_ms,13578);
+  const tap=receipt('tap',1);
+  tap.result_json=JSON.stringify({...JSON.parse(tap.result_json),truncated:false});
+  tap.reported_tests={runner:'TAP',total:3,passed:1,failed:1,skipped:0,todo:1,raw:'PRIVATE'};
+  operations(tap);
+  tool('tap','tool.started');tool('tap','tool.failed',{exit_code:1});
+  assert.match(rows()[4].textContent,/TAP reported 3 tests · 1 passed · 1 failed · 1 todo/);
+  assert.match(rows()[4].getAttribute('aria-label'),/Exit 1.*TAP reported/);
+  operations(tap);
+  assert.equal(rows()[4].querySelectorAll('.activity-test-counts').length,1);
+  assert.match(rows()[4].querySelector('.activity-test-counts').textContent,/1 failed/);
   operations(receipt('b',9));
   assert.match(rows()[1].textContent,/Conflicting exits.*Failed/);
   assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/PRIVATE/);

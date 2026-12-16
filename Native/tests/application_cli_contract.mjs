@@ -782,6 +782,8 @@ if(process.platform!=='win32'){
    if(scenario==='outcomeScope')edit.workspace_id='foreign';
    if(scenario==='outcomeRun')edit.run_id='foreign';
    if(scenario==='outcomeDuplicate')return send([edit,edit]);
+   const output=token+'\nTest Files  1 failed (1)\nTests  1 failed | 2 passed (3)\nStart at  11:00:00\nDuration  2s\n';
+   const stdout={encoding:'utf-8',data:output,byte_count:Buffer.byteLength(output),retained_bytes:Buffer.byteLength(output)};
    const process={operation_id:'cmd',profile_id:'build',exit_code:1,elapsed_ms:0,termination:'exited',process_tree_retired:true};
    const command=(id,overrides,state)=>entry(id,'run_process',{workspace_id,profile_id:'build',arguments:[token]},
     {...process,operation_id:id,stdout:token,...overrides},state);
@@ -791,7 +793,7 @@ if(process.platform!=='win32'){
     {...file,...patch,path:to,source_path:path,operation_id:'move',state:'succeeded'}),
     entry('mismatch','replace_file',plan,{...file,after_sha256:'0'.repeat(64)}),
     entry('escape','replace_file',{...plan,path:'../'+token},{...file,path:'../'+token}),
-    command('cmd',{}),command('bad',{operation_id:'foreign'}),command('timeout',{termination:'timed_out',exit_code:137},'uncertain'),
+    command('cmd',{stdout,truncated:false}),command('bad',{operation_id:'foreign'}),command('timeout',{termination:'timed_out',exit_code:137},'uncertain'),
     command('negative',{elapsed_ms:-1}),command('live',{process_tree_retired:false},'executing'),
     entry('external','mcp_tool',{},{},'uncertain')]);
   }
@@ -941,7 +943,8 @@ if(process.platform!=='win32'){
    assert.deepEqual(rows[0].change,{action:'update',path:'src/年 度.ts',folder_id:'folder',workspace_revision:1});
    assert.deepEqual(rows[1].change,{action:'move',source_path:'src/年 度.ts',path:'src/new.ts',folder_id:'folder',workspace_revision:1});
    assert.equal(rows[2].change,null);assert.equal(rows[3].change,null);
-   assert.deepEqual(rows[4],{operation_id:'cmd',tool:'run_process',state:'succeeded',process:{exit_code:1,elapsed_ms:0,termination:'exited'}});
+   assert.deepEqual(rows[4],{operation_id:'cmd',tool:'run_process',state:'succeeded',process:{exit_code:1,elapsed_ms:0,termination:'exited',
+    reported_tests:{runner:'Vitest',total:3,passed:2,failed:1,skipped:0,todo:0}}});
    assert.equal(rows[5].process,null);assert.equal(rows[6].state,'uncertain');assert.equal(rows[6].process.termination,'timed_out');
    assert.equal(rows[7].process,null);assert.equal(rows[8].process,undefined);
    assert.deepEqual(rows[9],{operation_id:'external',state:'uncertain',tool:'mcp_tool'});
@@ -1120,6 +1123,7 @@ if(process.platform!=='win32'){
        assert.equal(outcomes.state,'completed');
        assert.equal(outcomes.operations[1].change.source_path,'src/年 度.ts');
        assert.equal(outcomes.operations[4].process.exit_code,1);
+       assert.equal(outcomes.operations[4].process.reported_tests.failed,1);
        assert.equal(outcomes.operations[6].state,'uncertain');
        assert.equal(outcomes.operations[2].change,null);
        assert.ok(!JSON.stringify(outcomes).includes(token));

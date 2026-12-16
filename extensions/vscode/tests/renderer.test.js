@@ -1060,6 +1060,24 @@ test('malformed or expired command proposals cannot be allowed',()=>{
   r.send({type:'operations',operations:[{...operation,expires_unix_ms:Date.now()-1000}]});buttons=[...doc.querySelectorAll('#operations button')];assert.ok(buttons.every(button=>button.disabled));r.dom.window.close();
 });
 
+test('runner counts stay separate from the actual exit code and omit unknown fields',()=>{
+  const r=renderer(),doc=r.dom.window.document,op=processProposalFixture(),result=processOutcomeFixture();
+  result.stdout.byte_count=result.stdout.retained_bytes;result.truncated=false;
+  const counts={runner:'Vitest',total:3,passed:2,failed:0,skipped:1,todo:0,raw:'PRIVATE'};
+  const show=reported_tests=>{
+    r.send({type:'operations',operations:[{...op,state:'succeeded',result_json:JSON.stringify(result),reported_tests}]});
+    return doc.querySelector('.process-result').textContent;
+  };
+  try{
+    assert.match(show(counts),/exit 7.*Vitest reported 3 tests · 2 passed · 0 failed · 1 skipped/);
+    assert.doesNotMatch(show(counts),/PRIVATE/);
+    for(const bad of [{runner:'PRIVATE'},{total:4},{passed:2.1},{failed:-1},{total:'3'}])
+      assert.doesNotMatch(show({...counts,...bad}),/reported|PRIVATE/);
+    result.truncated=true;
+    assert.doesNotMatch(show(counts),/reported/);
+  }finally{r.dom.window.close();}
+});
+
 test('command results preserve separate escaped output, hex bytes and actual exit metrics',()=>{
   const r=renderer(),doc=r.dom.window.document,operation=processProposalFixture(),result=processOutcomeFixture();
   r.send({type:'operations',operations:[{...operation,state:'succeeded',result_json:JSON.stringify(result)}]});const view=doc.querySelector('.process-result');

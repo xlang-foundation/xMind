@@ -6,6 +6,7 @@
 #include "../src/development_page.hpp"
 #include "../src/posix_workspace_files.hpp"
 #include "agentflow/context_records.hpp"
+#include "agentflow/reported_tests.hpp"
 #include "agentflow/permission_waiter.hpp"
 #include "agentflow/persistence_service.hpp"
 #include "agentflow/process_executor.hpp"
@@ -519,6 +520,11 @@ std::string PosixValidation::observation(PersistenceService& store,const std::st
             result.erase("stderr");
             return result.dump();
         }
+    }
+    // Summarize complete captures before replacing long channels with excerpts.
+    if(result.contains("operation_id") && result["operation_id"].is_string()){
+        auto counts=reported_tests::from_result(result,result["operation_id"].get_ref<const std::string&>());
+        if(!counts.is_null())result["reported_tests"]=std::move(counts);
     }
     for(const auto* name:{"stdout","stderr"}){
         auto& part=result.at(name);

@@ -1,6 +1,7 @@
 #pragma once
 #include "agentflow/console_transport.hpp"
 #include "agentflow/watch_protocol.hpp"
+#include "agentflow/reported_tests.hpp"
 #include <iostream>
 #include <set>
 #include <vector>
@@ -78,7 +79,10 @@ inline Json process(const Json& op,const Json& plan,const Json& result) {
        !code.is_number_integer()||code<0||code>4294967295LL||
        !ms.is_number_integer()||ms<0||ms>watch_protocol::max_cursor||
        (end!="exited"&&end!="timed_out"&&end!="cancelled"))return nullptr;
-    return {{"termination",end},{"exit_code",code},{"elapsed_ms",ms}};
+    Json summary={{"termination",end},{"exit_code",code},{"elapsed_ms",ms}};
+    auto counts=reported_tests::from_result(result,op.at("id").get_ref<const std::string&>());
+    if(!counts.is_null())summary["reported_tests"]=std::move(counts);
+    return summary;
 }
 inline int read(ConsoleTransport& client,const httplib::Headers& headers,const std::string& run) {
     const auto fail=[](int code,const char* message){std::cerr<<message<<'\n';return code;};

@@ -143,6 +143,29 @@ int main() {
         task.tools.pop_back();
         assert(!project("Build a small C++17 project called shift."));
     }
+    for(bool retry:{false,true}){
+        auto task=history;
+        const auto asks_create=[&](std::string prompt){
+            task.messages.back().content=prompt;
+            auto wire=cantorserve::text_actions(task,false,retry);
+            const auto& text=wire.messages.back().content;
+            if(text.find("END_CREATE")==std::string::npos)return false;
+            assert(text.starts_with(prompt)&&text.find("END_EDIT")==std::string::npos);
+            const auto& rules=wire.messages.front().content;
+            assert(rules.find("read_file")!=std::string::npos && rules.find("create_file")==std::string::npos);
+            assert(rules.find("run_command")==std::string::npos && (rules.find("prior response was empty")!=std::string::npos)==retry);
+            return true;
+        };
+        assert(asks_create("Create vitest.reactivity-gc.config.ts in the workspace root."));
+        assert(asks_create("Please create the file src/naïve.rs with a function."));
+        assert(!asks_create("Create a diagram of src/main.ts."));
+        assert(!asks_create("Explain how to create src/main.ts"));
+        assert(!asks_create("Create ../foo.js"));
+        assert(!asks_create("Create src/main.ts. Plan only."));
+        assert(!asks_create("Create src/main.ts?"));
+        task.tools.erase(task.tools.begin()+2);
+        assert(!asks_create("Create config.js now."));
+    }
     const SourceObservation page{{"file1","read_file",R"({"path":"src/main.ts"})"},
                                  R"({"content":"new project from scratch","has_more":false})"};
     for(auto prompt:{"Without using tools, describe the risks of checking output with grep.",
@@ -235,23 +258,33 @@ int main() {
     }
     for(auto task:{"Fix bitcount.cpp. Make one small edit and stop. We will add tests next.",
                    "Please stop after one edit!","STOP AFTER THE FIRST EDIT","Make a single edit and stop."})
-        assert(stop_after_one_edit(task));
+        assert(single_save_limit(task)==SingleSave::edit);
     for(auto task:{"Do not stop after one edit.","Make one edit and stop?","Explain 'stop after one edit'.",
                    "Make one edit and stop the server.","Fix this. Run tests."})
-        assert(!stop_after_one_edit(task));
+        assert(single_save_limit(task)==SingleSave::none);
     auto single=searched;
     single.tools={{"edit_file","edit","{}"},{"read_file","read","{}"},{"run_command","run","{}"},
                   {"create_file","write","{}"},{"browser_use","browse","{}"},{"mcp","peer","{}"}};
-    limit_to_single_edit(single);
+    limit_to_single_save(single,SingleSave::edit);
     assert(single.tools.size()==2 && single.tools[0].name=="edit_file" && single.tools[1].name=="read_file");
     single.tools.erase(single.tools.begin());
-    limit_to_single_edit(single);
+    limit_to_single_save(single,SingleSave::edit);
     assert(single.tools.size()==1 && single.tools[0].name=="read_file");
     const nlohmann::json receipt={{"operation_id","id"},{"content_sha256","digest"}};
-    assert(saved_edit_receipt("edit_file",receipt));
-    assert(!saved_edit_receipt("read_file",receipt));
-    assert(!saved_edit_receipt("edit_file",{{"error","permission_denied"}}));
-    assert(!saved_edit_receipt("edit_file",{{"skipped","duplicate_edit"}}));
+    assert(saved_receipt(SingleSave::edit,"edit_file",receipt));
+    assert(!saved_receipt(SingleSave::edit,"read_file",receipt));
+    assert(!saved_receipt(SingleSave::edit,"edit_file",{{"error","permission_denied"}}));
+    assert(!saved_receipt(SingleSave::edit,"edit_file",{{"skipped","duplicate_edit"}}));
+    assert(single_save_limit("Create demo.ts. Just create this one config for now.")==SingleSave::create);
+    assert(single_save_limit("Create one file and stop.")==SingleSave::create);
+    assert(single_save_limit("Just create the file and run it.")==SingleSave::none);
+    assert(single_save_limit("Just create the file?")==SingleSave::none);
+    auto creation=history;
+    limit_to_single_save(creation,SingleSave::create);
+    assert(creation.tools.size()==2&&creation.tools[0].name=="read_file"&&creation.tools[1].name=="create_file");
+    assert(saved_receipt(SingleSave::create,"create_file",receipt));
+    assert(!saved_receipt(SingleSave::create,"edit_file",receipt));
+    assert(!saved_receipt(SingleSave::none,"create_file",receipt));
     auto limited=searched;
     limited.tools.push_back({"browser_use","browser","{}"});
     limited.tools.push_back({"list_files","list","{}"});

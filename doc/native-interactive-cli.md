@@ -1134,6 +1134,13 @@ attempt and its `tool` and `state`, even if a later attempt succeeded.
 
 * For `run_process`, inspect `process.termination`, `exit_code` and `elapsed_ms`.
   A successful operation can record a failing test command.
+  When present, `process.reported_tests` holds `runner` (Vitest or TAP),
+  `total`, `passed`, `failed`, `skipped` and `todo`. The CLI reads a single
+  recognizable summary from complete UTF-8 stdout after process exit.
+  Missing counts mean unknown. The runner can print arbitrary output.
+  Keep its counts separate from the observed process exit code and from
+  any independent verification. No test names or raw output are copied
+  into this field.
 * For create, replace and patch operations, `change` identifies an add,
   update, delete or move by folder ID, workspace revision and relative path.
   A move also includes `source_path`. These are historical changes. Inspect the
