@@ -50,3 +50,25 @@ All 10 checks passed in 42.54 seconds. Source hashes matched before and
 after. Installed Mac executable SHA-256 was
 `1f97f2c404dff051859ce986192b2be73b1b413b8635918a4bf97ddc5a129f4a`.
 The managed preview was restored and matched its index file.
+
+## Read-only follow-up on the new build
+
+> Before retrying the Vue GC fix, check the actual implementation in the file where your edit failed. What did you try to change, and what does the source really say? Cite the relevant lines. No edits or commands.
+
+Run `ac67706235a54eafa4bb6a09085c0c4c` in the same Edge session failed
+with provider_incomplete_action (empty). The following correlation IDs
+allow a CantorServe operator to compare the upstream reply with the
+public text returned by the gateway without sharing credentials.
+
+| Transport | Provider request ID | HTTP | Input | Output | Cached |
+| --- | --- | --- | ---: | ---: | ---: |
+| Stream | 6deb35ff239c4c59874fe5653f456ab3 | 200 | 3,414 | 49 | 0 |
+| JSON retry | 6d1402c227414391a52d3978ecbf8501 | 200 | 3,415 | 52 | 0 |
+
+The first request ended after 219.3 seconds. The adapter detected a content
+field and no non-whitespace public text. The JSON retry produced the same
+failure category. Edge showed two requests, 6,930 tokens and 4m 39.2s.
+Neither request produced a tool action. The tracked file hash list matched
+the [earlier check](20261216-repair-turn.md). This does not verify a successful
+model recovery, a live batch skip or a repair. The cause of the missing
+public text is unresolved.
