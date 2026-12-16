@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Completed run review on Apple Silicon — 2026-12-15
+
+[Edge receipt replay](evidence/20261215-completed-actions.md) showed the verified edit and exit code above a conflicting model answer. Both review links opened their saved operations, disappeared on run change and returned on reselection without repeating the edit or command. The original receipt and usage were unchanged.
+
 ## Workspace inspection, review and reporting on Apple Silicon — 2026-12-15
 
 The [Edge recovery run](evidence/20261215-edge-prompt-recovery.md) preserved queued input across a reload. The [follow-up inspection and repair](evidence/20261215-workspace-retry.md) records two empty-response failures, two rejected edits and one assisted repair. The new review panel isolated the changed line in Edge. All nine output probes, 1,006 interval checks and 28 input cases passed. The model misreported whether it made an edit. The later file record correction passed offline replay. Live reporting, provider reliability and release qualification remain open.

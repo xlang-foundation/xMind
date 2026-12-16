@@ -658,6 +658,14 @@ function renderSessionMetrics(turns){
 }
 function renderTranscript(history,records){
   const turns=normalizeTurns(records),byLast=new Map(turns.map(t=>[t.last,t]));
+  clearCompletedActions();
+  const ambiguous=new Set(),seen=new Set();
+  for(const turn of turns){
+    for(const key of ['run:'+turn.run_id,'last:'+turn.last]){
+      if(seen.has(key))ambiguous.add(key);
+      seen.add(key);
+    }
+  }
   indexFailedPrompts(history,turns);
   renderSessionMetrics(turns);
   const opened=new Set([...byId('history').querySelectorAll('.turn-usage[open]')].map(d=>d.dataset.turn));
@@ -684,6 +692,11 @@ function renderTranscript(history,records){
     const final=item.role==='assistant'&&!item.data.tool_calls?.length&&(!!item.data.content||!!item.data.refusal)&&(!next||next.role==='user');
     const card=entry(item.role,item.data,final?container:details(),item.id);
     appendTotals(item,final?card:null);
+    const turn=final&&byLast.get(item.seq);
+    if(turn?.state==='completed'&&turn.run_id&&renderedSession&&turn.session_id===renderedSession&&
+       turn.first>0&&turn.first<turn.last&&item.id==='msg_'+turn.last&&
+       !ambiguous.has('run:'+turn.run_id)&&!ambiguous.has('last:'+turn.last))
+      completedCards.set(turn.run_id,card);
     if(item.role==='assistant'){
       pendingServers.clear();
       for(const call of item.data.tool_calls||[])if(call.name==='dev_server')pendingServers.set(call.id,call);
@@ -693,6 +706,7 @@ function renderTranscript(history,records){
       if(receipt)container.append(receipt);
     }
   }
+  syncCompletedActions();
 }
 function resetLive(){streamHasTools=false;if(live)discardMarkdown(live);byId('live').replaceChildren();live=undefined;streamText='';streamUsage=null;}
 // Each failed turn can refer only to the user message at its saved first
@@ -854,24 +868,31 @@ function recordedAction(item,outcome,verifiedFile){
     return 'File change · applied';
   return verb+' '+path;
 }
-function syncFailedActions(){
-  if(!failedRun||!failedActionList)return;
+function recordedActions(runId){
   const actions=[];
   for(const [id,row] of operationRows)
-    if(row.runId===failedRun&&row.action)actions.push([id,row.action]);
+    if(row.runId===runId&&row.action)actions.push([id,row.action]);
+  return actions;
+}
+function syncFailedActions(){
+  if(!failedRun||!failedActionList)return;
+  const actions=recordedActions(failedRun);
   const signature=JSON.stringify(actions);
   if(failedActionKey===signature)return;
   failedActionKey=signature;
   failedActionList.replaceChildren();failedActionList.hidden=!actions.length;
   if(!actions.length)return;
   failedActionList.append(node('strong','Recorded actions in this run'));
+  appendRecordedActions(failedActionList,failedRun,actions);
+}
+function appendRecordedActions(target,runId,actions){
   const list=node('ol');
   for(const [id,label] of actions){
     const row=node('li'),button=node('button','Review');
     button.type='button';button.setAttribute('aria-label','Review action '+(list.childElementCount+1)+' · '+label);
     button.onclick=()=>{
       const current=operationRows.get(id);
-      if(!button.isConnected||!current||current.runId!==failedRun||byId('runs').value!==failedRun)return;
+      if(!button.isConnected||!current||current.runId!==runId||byId('runs').value!==runId)return;
       byId('details-activity')?.click();
       revealSection(current.section);
       current.section.tabIndex=-1;
@@ -880,7 +901,31 @@ function syncFailedActions(){
     };
     row.append(node('bdi',label),document.createTextNode(' '),button);list.append(row);
   }
-  failedActionList.append(list);
+  target.append(list);
+}
+
+// Operation pages belong to the selected run. Anchor them only to an
+// unambiguous saved assistant reply, independent of model wording.
+const completedCards=new Map();
+let completedPanel,completedSignature;
+function clearCompletedActions(){
+  completedPanel?.remove();
+  completedPanel=completedSignature=undefined;
+  completedCards.clear();
+}
+function syncCompletedActions(){
+  const runId=byId('runs').value,card=completedCards.get(runId);
+  const actions=card?.isConnected?recordedActions(runId):[];
+  const signature=JSON.stringify([runId,actions]);
+  if(signature===completedSignature)return;
+  completedPanel?.remove();
+  completedPanel=undefined;completedSignature=signature;
+  if(!actions.length)return;
+  const compact=actions.length>3;
+  completedPanel=node(compact?'details':'section',undefined,'completed-actions');
+  completedPanel.append(node(compact?'summary':'strong','Recorded actions · '+actions.length));
+  appendRecordedActions(completedPanel,runId,actions);
+  card.prepend(completedPanel);
 }
 function runFailure(data,runId){
   const selected=byId('runs').value;
@@ -1175,7 +1220,7 @@ function operations(items){
     operationRows.set(item.id,{signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile)});sections.push(section);
   }
   for(const [index,section] of sections.entries())if(container.children[index]!==section)container.insertBefore(section,container.children[index]||null);
-  syncFailedActions();
+  syncFailedActions();syncCompletedActions();
   pendingOperations=items.filter(item=>item.state==='awaiting_approval');
   syncOperationActivity();
   refreshPendingApprovals();
@@ -1483,7 +1528,7 @@ function switchDraft(session,workspace){
   const next=JSON.stringify([workspace??null,session??null]);
   const prompt=byId('prompt');
   if(next===draftKey)return;
-  failedPrompts.clear();resetFailure();historySignature=undefined;
+  clearCompletedActions();failedPrompts.clear();resetFailure();historySignature=undefined;
   refreshActiveTurn();
   // First admission creates a session for the current unassigned draft.
   if(draftKey!==undefined&&(renderedWorkspace!==workspace||renderedSession!=null)){
@@ -1697,7 +1742,10 @@ byId('git').onclick=()=>api.postMessage({type:'git-menu'});
 byId('delete-session').onclick=()=>{const selected=byId('sessions').selectedOptions[0];if(!deleteCapability||deletePending||!selected?.dataset.sessionId||selected.dataset.sessionActive==='true'||sessionBusy||activeRun)return;deletePending=true;refreshDeleteControls();api.postMessage({type:'delete-session',id:selected.value});};
 byId('sessions').onchange=()=>{switchDraft(byId('sessions').value,renderedWorkspace);refreshRename();forkPending=false;refreshForkControls();refreshDeleteControls();loadConversation(byId('sessions').value);};byId('send').onclick=send;
 byId('inbox-status').addEventListener('click',event=>{const button=event.target.closest?.('button.inbox-cancel');if(!button||!button.dataset.inboxId)return;button.disabled=true;api.postMessage({type:'cancel-inbox',id:button.dataset.inboxId});});
-byId('runs').onchange=()=>api.postMessage({type:'select-run',id:byId('runs').value});
+byId('runs').onchange=()=>{
+  syncCompletedActions();
+  api.postMessage({type:'select-run',id:byId('runs').value});
+};
 byId('model').onchange=()=>api.postMessage({type:'model',id:byId('model').value});
 function resizePrompt(){const prompt=byId('prompt');prompt.style.height='auto';prompt.style.height=prompt.value?Math.min(180,prompt.scrollHeight)+'px':'';}
 
@@ -2038,7 +2086,7 @@ window.addEventListener('message',event=>{
   if(m.type==='failed-prompt-result'){receiveFailedPrompt(m);return;}
   if(m.type==='selection-result'){selectionResult(m);return;}
   if(m.type==='submission-disconnected'&&pendingSelection)pendingSelection.failed=true;
-  if(m.type==='workspace-clear'){pendingSelection=undefined;failedPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
+  if(m.type==='workspace-clear'){clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
   else if(m.type==='workspace-clear'){stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;attachmentRevision=m.revision;showPromptFiles();}}
@@ -2151,6 +2199,7 @@ window.addEventListener('message',event=>{
     const active=run=>['queued','running','paused'].includes(run?.state);
     refreshActiveTurn(m.busy&&!active(selected)?m.runs.find(active):undefined);
     if(!selected)picker.selectedIndex=-1;
+    syncCompletedActions();
     if(!selected){resetTurn();activeRun=false;progress();stopPending();byId('cancel').hidden=true;}
     renderRunContext(selected);
     if(typeof selected?.state==='string')showRunStatus(selected.state);

@@ -135,6 +135,15 @@ html,body{overflow-x:hidden}
 .response-metrics:hover,.message:focus-within .response-metrics{opacity:.85}
 
 /* Turn accounting is separate from the model identity and individual tool receipts. */
+.completed-actions{margin:0 0 10px;padding:7px 10px;border-left:2px solid var(--vscode-focusBorder,currentColor);background:var(--vscode-textBlockQuote-background);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.completed-actions>strong,.completed-actions>summary{color:var(--vscode-descriptionForeground,inherit);font-weight:600}
+.completed-actions>summary{cursor:pointer}
+.completed-actions>ol{list-style:none;padding:0;margin:4px 0 0}
+.completed-actions li{display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+.completed-actions bdi{min-width:0;white-space:pre-wrap}
+.completed-actions li button{margin:0;padding:2px 4px;background:transparent;color:var(--vscode-textLink-foreground,inherit);border:none;font-size:inherit;cursor:pointer}
+.completed-actions li button:hover{text-decoration:underline}
+.completed-actions li button:focus-visible{outline:1px solid currentColor}
 .turn-usage{margin:10px 0 5px;min-width:0;max-width:100%;font-size:12px;font-variant-numeric:tabular-nums;color:var(--vscode-descriptionForeground,inherit)}
 .turn-usage>summary{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;list-style:none;cursor:pointer;padding:5px 0}
 .turn-usage>summary::-webkit-details-marker{display:none}

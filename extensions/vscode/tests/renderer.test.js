@@ -652,6 +652,44 @@ for(const order of ['history-first','failure-first'])test('edit a failed prompt 
   assert.equal(edit(),null);
  }finally{r.dom.window.close();}
 });
+for(const order of ['transcript-first','operations-first'])test('completed reply links recorded effects without trusting model claims '+order,()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='completed-run',session_id='session';
+ const session=(id=session_id,workspace_id='fixture-root')=>r.send({type:'sessions',selected:id,workspace_id,sessions:[{id,title:id}]});
+ const select=(id=run_id,state='completed')=>r.send({type:'runs',selected:id,runs:[{id,state}]});
+ const plan={workspace_id:'fixture-root',folder_id:'folder',workspace_revision:2,target_workspace_id:'folder',path:'intervals.mk',
+  file_id:'file',before_content:'PRIVATE',after_content:'SECRET',before_sha256:'a'.repeat(64),after_sha256:'b'.repeat(64)};
+ const edit={id:'edit',run_id,workspace_id:plan.workspace_id,tool:'replace_file',state:'succeeded',expires_unix_ms:0,
+  arguments_json:JSON.stringify(plan),result_json:JSON.stringify({path:plan.path,file_id:plan.file_id,after_sha256:plan.after_sha256})};
+ const cmd={...processProposalFixture(),run_id,state:'succeeded',result_json:JSON.stringify(processOutcomeFixture())};
+ const actions=(items=[edit,cmd,{...edit,id:'other',run_id:'elsewhere'}])=>r.send({type:'operations',operations:items});
+ const turn={run_id,session_id,state:'completed',first:5,last:6,requests:[{input:10,output:1,cache:0}]};
+ const show=(turnMetrics=[turn])=>r.send({type:'transcript',turnMetrics,history:[
+   {id:'msg_5',seq:5,role:'user',data:{content:'Edit the file and run tests.'}},
+   {id:'msg_6',seq:6,role:'assistant',data:{content:'No edit needed. All tests passed.'}},
+   {id:'msg_7',seq:7,role:'user',data:{content:'Next'}},
+   {id:'msg_8',seq:8,role:'assistant',data:{content:'Other reply'}}]});
+ const record=()=>doc.querySelector('#history .completed-actions');
+ try{
+  session();select();
+  if(order==='transcript-first'){show();actions();}else{actions();show();}
+  const panel=record();
+  assert.ok(panel);assert.equal(panel.parentElement,doc.querySelector('#history .assistant'));
+  assert.deepEqual([...panel.querySelectorAll('bdi')].map(x=>x.textContent),['Edited intervals.mk','Command · exit 7']);
+  assert.doesNotMatch(panel.textContent,/PRIVATE|SECRET|fixtureAttack|stdout|script/);
+  const button=panel.querySelector('button'),sent=r.posted.length;
+  actions();show();assert.equal(record().querySelector('button'),button);
+  button.click();assert.equal(doc.activeElement.dataset.operationId,'edit');assert.equal(r.posted.length,sent);
+  const picker=doc.getElementById('runs');
+  picker.selectedIndex=-1;picker.dispatchEvent(new r.dom.window.Event('change'));
+  assert.equal(record(),null);assert.equal(r.posted.at(-1).type,'select-run');
+  select('elsewhere');assert.equal(record(),null);button.click();assert.equal(r.posted.length,sent+1);
+  select();assert.ok(record());actions([]);assert.equal(record(),null);actions();
+  for(const bad of [[turn,turn],[{...turn,session_id:'wrong'}],[{...turn,last:7}],[{...turn,state:'failed'}],[{...turn,first:9}]]){
+   show(bad);assert.equal(record(),null);
+  }
+  show();assert.ok(record());session(session_id,'other-workspace');assert.equal(record(),null);
+ }finally{r.dom.window.close();}
+});
 for(const order of ['failure-first','operations-first'])test('failed run shows only its saved changes and command results '+order,()=>{
  const r=renderer(),doc=r.dom.window.document,run_id='failed-run';
  const select=id=>r.send({type:'runs',selected:id,runs:[{id,state:'failed'}]});
