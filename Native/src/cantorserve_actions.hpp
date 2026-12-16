@@ -266,7 +266,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // Text-only models see a tool result as the latest user message. Keep the
     // actual task following browser observations, outside the untrusted payload.
     std::string browser_task,read_task,work_task;
-    bool after_write=false,after_command=false,invalid_edit=false;
+    if(can_run && !project_mode && !command_retry)
+        wire.messages.front().content+=" In ACTION JSON for run_command, exclude the executable from arguments. "
+            "Use an empty array for no arguments. Each supplied string follows the program name.";
+    bool after_write=false,after_command=false,invalid_edit=false,repeated_executable=false;
     std::string literal_page;
     if(!project_mode && !source.recovery_read && latest!=wire.messages.rend() &&
        wire.messages.back().role==MessageRole::tool && latest->content.size()<=4096){
@@ -312,12 +315,19 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                             receipt.contains("operation_id") && receipt["operation_id"].is_string() &&
                             !receipt["operation_id"].get_ref<const std::string&>().empty();
                     }
-                    if(document_retry && can_run && source.unfinished_file.empty() &&
+                    if(can_run && source.unfinished_file.empty() &&
                        (call.name=="run_command" || call.name=="run_validation")){
                         const auto receipt=Json::parse(wire.messages.back().content,nullptr,false);
-                        after_command=receipt.is_object() && !receipt.contains("error") &&
+                        const bool exited=receipt.is_object() && !receipt.contains("error") &&
                             receipt.contains("termination") && receipt["termination"]=="exited" &&
                             receipt.contains("exit_code") && receipt["exit_code"].is_number_integer();
+                        after_command=document_retry && exited;
+                        if(exited && receipt["exit_code"]!=0 && call.name=="run_command"){
+                            const auto args=Json::parse(call.arguments_json,nullptr,false);
+                            repeated_executable=args.contains("executable") && args["executable"].is_string() &&
+                                args.contains("arguments") && args["arguments"].is_array() && !args["arguments"].empty() &&
+                                args["arguments"].front()==args["executable"];
+                        }
                     }
                     if(call.name=="browser_use")browser_task=latest->content;
                     if(call.name=="read_file" || call.name=="search_files" || call.name=="list_files")
@@ -405,6 +415,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.back().content+="\nCurrent user task: "+work_task+
             "\nCheck the receipt above. Do not repeat a successful action. Continue any remaining work. "
             "An edit alone does not verify a build or test. Report only observed outcomes.";
+    if(repeated_executable)
+        wire.messages.back().content+="\nThe first argument repeats the executable. Check whether that was intended. "
+            "Each entry in arguments is passed literally after the program name. Respect the requested arguments.";
     if(command_retry){
         wire.messages.back().content+=
             "\n\nReturn the proposal in your final answer as a single line starting with RUN followed by a JSON "

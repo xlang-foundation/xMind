@@ -400,6 +400,24 @@ int main() {
         restrict_source_inspection(work);
         assert(last().find("RUN [")==std::string::npos);
     }
+    {
+        auto work=history;
+        work.messages.back().content="Run a sample.";
+        const std::string argv=R"({"executable":"./demo","arguments":["./demo","123"]})";
+        work.messages.push_back({MessageRole::assistant,"",{{"example","run_command",argv}}});
+        work.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":2})",{},"example"});
+        for(bool document:{false,true}){
+            const auto wire=cantorserve::text_actions(work,false,document);
+            assert(wire.messages.front().content.find("exclude the executable")!=std::string::npos);
+            assert(wire.messages.back().content.find("first argument repeats")!=std::string::npos);
+            assert(work.messages[3].tool_calls[0].arguments_json==argv);
+        }
+        work.messages.back().content=R"({"termination":"exited","exit_code":0})";
+        assert(cantorserve::text_actions(work).messages.back().content.find("first argument repeats")==std::string::npos);
+        work.messages.back().content=R"({"termination":"exited","exit_code":2})";
+        work.messages[3].tool_calls[0].arguments_json=R"({"executable":"./demo","arguments":["123"]})";
+        assert(cantorserve::text_actions(work).messages.back().content.find("first argument repeats")==std::string::npos);
+    }
     for(const auto status:{0,3}){
         auto work=history;
         work.messages.back().content="Build and test app.cpp.";
