@@ -700,6 +700,7 @@ class PosixAgent final : public RunExecutor {
                         {"elapsed_ms",std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count()},
                         {"deadline_ms",(first_token?provider.deadline:initial_limit).count()},{"idle_ms",provider.idle_timeout.count()},
                         {"response_format",repair.use_document()?"json":"stream"}};
+                    if(first_token)timeout_details["first_token_ms"]=*first_token;
                     if(const auto phase=provider_timeout_phase(timeout.details.phase))timeout_details["phase"]=phase;
                     (void)store_.finish_model_call(id,id,attempt).get();
                     const auto* partial=dynamic_cast<const cantorserve::DraftTimeout*>(&timeout);

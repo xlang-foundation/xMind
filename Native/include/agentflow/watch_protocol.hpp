@@ -232,6 +232,8 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
             if(matches("timeout_kind",{"idle","deadline","unknown"}))payload["timeout_kind"]=data.at("timeout_kind");
             for(const auto key:{"elapsed_ms","deadline_ms","idle_ms"})if(count(key))payload[key]=data.at(key);
             if(data.contains("received_output")&&data.at("received_output").is_boolean())payload["received_output"]=data.at("received_output");
+            if(payload.value("received_output",false)&&count("elapsed_ms")&&count("first_token_ms")&&
+               data.at("first_token_ms")<=data.at("elapsed_ms"))payload["first_token_ms"]=data.at("first_token_ms");
         }
     }
     if(kind=="worker.model.provider_error"||(payload.contains("reason")&&payload.at("reason")=="provider_http_error")){

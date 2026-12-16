@@ -247,6 +247,7 @@
             "deadline_ms": {
               "$ref": "#/definitions/number"
             },
+            "first_token_ms": {"$ref": "#/definitions/number"},
             "received_output": {
               "type": "boolean"
             }

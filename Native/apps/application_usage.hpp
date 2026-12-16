@@ -80,6 +80,14 @@ inline Json request_row(const Json& raw){
     label("action_error",{"empty","output_limit","invalid_action","invalid_edit","invalid_block","invalid_sequence","missing_field"});
     label("retry_format",{"stream","json"});
     label("failure",{"provider_timeout","provider_protocol_error","provider_http_error","provider_incomplete_action"});
+    if(row.value("failure","")=="provider_timeout" && one_of(row.at("status"),{"continued","failed"})){
+        label("timeout_kind",{"deadline","idle","unknown"});
+        label("phase",{"request_send","response_headers","response_body"});
+        label("response_format",{"json","stream"});
+        for(auto key:{"deadline_ms","idle_ms"})if(raw.contains(key))row[key]=counter(raw.at(key));
+        if(raw.contains("received_output")&&raw.at("received_output").is_boolean())
+            row["received_output"]=raw.at("received_output");
+    }
     if(raw.value("input_partial",false))row["input_partial"]=true;
     if(row.contains("input")&&row.contains("cache")&&row.at("cache")>row.at("input"))row.erase("cache");
     // Inclusive input already accounts for cache reads and writes.

@@ -236,6 +236,12 @@
             "json"
           ]
         },
+        "timeout_kind": {"enum": ["deadline", "idle", "unknown"]},
+        "phase": {"enum": ["request_send", "response_headers", "response_body"]},
+        "response_format": {"enum": ["json", "stream"]},
+        "deadline_ms": {"$ref": "#/definitions/count"},
+        "idle_ms": {"$ref": "#/definitions/count"},
+        "received_output": {"type": "boolean"},
         "failure": {
           "enum": [
             "provider_timeout",

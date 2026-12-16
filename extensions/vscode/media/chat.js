@@ -807,7 +807,7 @@ function requestLimits(limits){
     ' · Run limit '+duration(run_ms)+' · Remaining at dispatch '+duration(remaining_ms);
 }
 function requestFailureDetails(r){
-  if(r.status!=='failed')return '';
+  if(r.status!=='failed'&&!(r.status==='continued'&&r.failure==='provider_timeout'))return '';
   if(r.failure==='provider_http_error'&&Number.isInteger(r.http_status)&&r.http_status>=400&&r.http_status<=599){
     const code=r.http_status===429&&r.provider_error_code==='insufficient_quota'?' · Quota exhausted':
       r.http_status===429&&r.provider_error_code==='rate_limit_exceeded'?' · Rate limited':
@@ -851,7 +851,7 @@ function requestMetadata(r,i,sidebar){
   const model=value=>typeof value==='string'&&/^(?!sk-)[a-zA-Z0-9_.:/-]{1,256}$/.test(value);
   const label=model(r.model)?r.model:model(r.requested_model)?'Requested '+r.requested_model:'Model —';
   const status=requestStates.get(r.status)??(r.kind==='retry'?'Retried':'Status —');
-  const failure=r.status==='failed'&&requestFailures.get(r.failure);
+  const failure=(r.status==='failed'||(r.status==='continued'&&r.failure==='provider_timeout'))&&requestFailures.get(r.failure);
   const text='#'+(i+1)+' · '+status+requestRetryDetails(r)+(failure?' · '+failure:'')+' · '+label+(sidebar?' · TTFT '+duration(r.ttft):'');
   const split=validCount(r.uncached)||validCount(r.cache_write)
     ?' · Uncached '+count(r.uncached)+' · Cache write '+count(r.cache_write)+' · Cache read '+count(r.cache):'';

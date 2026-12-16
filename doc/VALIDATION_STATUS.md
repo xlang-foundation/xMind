@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Timeout timing in Edge and CLI — 2026-12-16
+
+[Trials 1314 and 1315](evidence/20261216-timeout-metrics.md) confirmed the first-token measurement survives a file continuation and reload. The two Qwen models were unavailable and the GPT-OSS draft did not finish.
+
 ## Interrupted file recovery — 2026-12-16
 
 [Edge trial 1306](evidence/20261216-file-timeout-recovery.md) verified one bounded continuation and restored timeout history. The follow-up timed out without output. The C++ task remains incomplete.

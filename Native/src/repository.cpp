@@ -3132,9 +3132,9 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                     WHEN e.kind='budget.model_call.finished' AND json_extract(e.payload,'$.was_started')=1
                          THEN json_extract(e.payload,'$.attempt_id') END,
                CASE WHEN e.kind IN ('run.failed','agent.model_call_limits','agent.incomplete_action_retry',
-                   'agent.provider_context_retry') THEN e.payload END,
+                   'agent.provider_context_retry','agent.file_continuation') THEN e.payload END,
                CASE WHEN e.kind IN ('run.failed','agent.command_evidence_required','agent.incomplete_action_retry',
-                   'agent.provider_context_retry','agent.browser_evidence_required') THEN
+                   'agent.provider_context_retry','agent.browser_evidence_required','agent.file_continuation') THEN
                    (SELECT max(prev.seq) FROM events prev WHERE prev.run_id=e.run_id AND prev.seq<e.seq)
                    ELSE e.seq END,a.attempt_id,t.run_id
         FROM turns t JOIN runs r ON r.id=t.run_id AND r.session_id=?
@@ -3206,6 +3206,13 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
             if(!call.contains("ms") && started && stamp && *stamp>=started)call["ms"]=*stamp-started;
             active=false;
         }
+        const auto project_timeout=[&](const Json& safe){
+            for(const auto key:{"phase","response_format","timeout_kind","idle_ms","deadline_ms","received_output"})
+                if(safe.contains(key))call[key]=safe.at(key);
+            if(safe.contains("first_token_ms") && !call.contains("ttft") &&
+               (!call.contains("ms") || safe.at("first_token_ms")<=call.at("ms")))
+                call["ttft"]=safe.at("first_token_ms");
+        };
         // A direct executor closes the attempt just before recording a provider
         // failure. Do not attribute later tool errors or unrelated failures to it.
         if(kind=="run.failed" && finished_seq && text(row[2])=="failed" &&
@@ -3222,8 +3229,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                 call["status"]="failed";
                 call["failure"]=reason;
                 if(reason=="provider_timeout"){
-                    for(const auto key:{"phase","response_format","timeout_kind","idle_ms","deadline_ms","received_output"})
-                        if(safe.contains(key))call[key]=safe.at(key);
+                    project_timeout(safe);
                 }else if(reason=="provider_http_error" && safe.contains("status")){
                     call["http_status"]=safe.at("status");
                     if(safe.contains("provider_error_code"))call["provider_error_code"]=safe.at("provider_error_code");
@@ -3256,7 +3262,18 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
             }
             call["kind"]="retry";call["status"]="retried";
         }
-        if(kind=="agent.file_continuation")call["status"]="continued";
+        if(kind=="agent.file_continuation" && finished_seq && call["status"]=="unconfirmed" &&
+           std::get_if<std::int64_t>(&row[15]) && integer(row[15])==finished_seq){
+            auto raw=Json::parse(text(row[14]),nullptr,false);
+            if(!raw.is_object() || (raw.contains("attempt_id") && raw.at("attempt_id")!=direct_attempt))continue;
+            call["status"]="continued";
+            if(raw.contains("attempt_id") && raw.contains("timeout_kind") && raw.at("timeout_kind")=="deadline"){
+                raw["reason"]="provider_timeout";
+                const auto safe=watch_protocol::project("run.failed",raw,true).at("payload");
+                call["failure"]="provider_timeout";
+                project_timeout(safe);
+            }
+        }
         if(!active || !std::holds_alternative<std::string>(row[8]))continue;
         // The receipt and the streaming event can describe the same call.
         // Replace cumulative values by field instead of charging them twice.

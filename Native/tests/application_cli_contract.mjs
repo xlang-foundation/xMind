@@ -445,8 +445,8 @@ const observer=createServer((req,res)=>{
    mode==='diagnosticPrivate'?{reason:'model_protocol_error',protocol_error_code:token}:
    mode==='diagnosticUncertain'?{reason:'mcp_effect_uncertain',status:503,retry_at_ms:55,protocol_error_code:'chat_rate_limit'}:
    mode==='diagnosticTimeout'?{...stalled,phase:'response_headers',response_format:'json',status:429,retry_at_ms:55}:
-   mode==='diagnosticTimeoutInvalid'?{...stalled,phase:token,response_format:[token]}:
-   mode==='diagnosticTimeoutBody'?{...stalled,phase:'response_body',response_format:'stream',received_output:true}:
+   mode==='diagnosticTimeoutInvalid'?{...stalled,phase:token,response_format:[token],first_token_ms:8}:
+   mode==='diagnosticTimeoutBody'?{...stalled,phase:'response_body',response_format:'stream',received_output:true,first_token_ms:0}:
    mode==='diagnosticUnknown'?{reason:token,status:503,retry_at_ms:5}:
    mode==='diagnosticMalformed'?{...limited,provider_error_code:token,retry_at_ms:'60'}:limited;
   page.events=[
@@ -793,7 +793,7 @@ try{
   ...['chat_quota_exhausted','chat_concurrency_limit','chat_authentication','chat_model_unavailable','chat_context_limit']
     .map(protocol_error_code=>['Chat_'+protocol_error_code,{reason:'provider_protocol_error',protocol_error_code}]),
   ['Private',{reason:'model_protocol_error'}],['Limit',limited],['Timeout',{...stalled,phase:'response_headers',response_format:'json'}],
-  ['TimeoutBody',{...stalled,phase:'response_body',response_format:'stream',received_output:true}],['TimeoutInvalid',stalled],['Uncertain',{reason:'mcp_effect_uncertain'}],['Unknown',{}],['Malformed',{reason:'provider_http_error',status:429}]]){
+  ['TimeoutBody',{...stalled,phase:'response_body',response_format:'stream',received_output:true,first_token_ms:0}],['TimeoutInvalid',stalled],['Uncertain',{reason:'mcp_effect_uncertain'}],['Unknown',{}],['Malformed',{reason:'provider_http_error',status:429}]]){
   const replay=await observe('diagnostic'+name,14,1,['--stop-on-input','--diagnostics']);
   assert.deepEqual(replay.records.map(r=>r.payload),[{state:'failed',...fields}]);
  }
@@ -886,7 +886,7 @@ if(process.platform!=='win32'){
    const rows=[{run_id,session_id,state:'completed',elapsed_ms:5000,content:token,requests:[
     {kind:'retry',status:'retried',retry_reason:'incomplete_action',action_error:'empty',input:12,output:4,cache:0,ms:1300,ttft:500,model:'model-1',secret:token},
     {kind:'reply',status:'completed',input:15,input_partial:true,output:5,cache:6,ms:1400}]},
-    {run_id:'second',session_id,state:'failed',requests:[{kind:'attempt',status:'failed',failure:'provider_timeout',ms:100}]},
+    {run_id:'second',session_id,state:'failed',requests:[{kind:'attempt',status:'failed',failure:'provider_timeout',ms:100,phase:'response_body',received_output:true,ttft:0,timeout_kind:'deadline',response_format:token}]},
     {run_id:'local',session_id,state:'completed',elapsed_ms:30,requests:[]}];
    if(scenario==='sessionUsageMismatch')rows[1].session_id='other';
    if(scenario==='sessionUsageDuplicate')rows.push(rows[0]);
@@ -1147,6 +1147,7 @@ if(process.platform!=='win32'){
    assert.deepEqual(s.elapsed_ms,{value:5030,partial:true,reported:2});
    assert.equal(result.turns[0].requests[0].model,'model-1');
    assert.equal(result.turns[0].requests[0].ttft,500);
+   assert.deepEqual(result.turns[1].requests[0],{kind:'attempt',status:'failed',failure:'provider_timeout',ms:100,ttft:0,phase:'response_body',received_output:true,timeout_kind:'deadline'});
    assert.equal(result.turns[0].requests[0].action_error,'empty');
    assert.equal(result.turns[0].summary.output.value,9);
    assert.equal(result.turns[0].summary.input.partial,true);

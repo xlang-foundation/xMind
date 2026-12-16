@@ -342,6 +342,33 @@ int main(int argc,char** argv) {
             require(aliases.at(6).at("input")==0 && aliases.at(6).at("cache")==0 && !aliases[6].contains("output") &&
                 aliases.at(7).at("cache")==0,"unsafe or duplicate counter accepted");
             store.transition("cache-run",RunState::running,RunState::failed);
+            {
+                const std::string id="continued-draft";
+                store.create_session(id,id);
+                store.start_prompt_run(id,id,R"({"content":"Create a file"})",budget);
+                store.transition(id,RunState::queued,RunState::running);
+                const auto attempt=[&](std::string name){
+                    store.reserve_model_call(id,id,name,ModelCallRole::parent);
+                    store.start_model_call(id,id,name);
+                    store.finish_model_call(id,id,name);
+                };
+                attempt("old");
+                store.append_event(id,"agent.file_continuation",R"({"part":1})");
+                attempt("wrong");
+                store.append_event(id,"agent.file_continuation",R"({"attempt_id":"old","timeout_kind":"deadline"})");
+                attempt("draft");
+                store.append_event(id,"agent.file_continuation",R"({"attempt_id":"draft","timeout_kind":"deadline","phase":"response_body","received_output":true,"first_token_ms":0,"elapsed_ms":100,"secret":"PRIVATE"})");
+                attempt("last");
+                store.transition(id,RunState::running,RunState::failed,
+                    R"({"reason":"provider_timeout","received_output":true,"first_token_ms":200,"elapsed_ms":100})");
+                const auto rows=nlohmann::json::parse(store.history_page(id,{},10).turn_metrics_json).at(0).at("requests");
+                require(rows.size()==4 && rows[0]["status"]=="continued" && !rows[0].contains("failure") &&
+                        rows[1]["status"]=="unconfirmed" && !rows[1].contains("failure") &&
+                        rows[2]["status"]=="continued" && rows[2]["failure"]=="provider_timeout" &&
+                        rows[2]["ttft"]==0 && rows[2]["received_output"]==true && rows[2]["phase"]=="response_body" &&
+                        rows[3]["status"]=="failed" && !rows[3].contains("ttft") &&
+                        rows.dump().find("PRIVATE")==std::string::npos,"Incorrect timeout recovery metrics");
+            }
             const auto failed=[&](std::string id,std::string reason,bool intervening=false){
                 store.create_session(id,id);
                 store.start_prompt_run(id,id,R"({"content":"Check failure"})",budget);
