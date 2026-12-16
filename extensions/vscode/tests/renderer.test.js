@@ -1295,6 +1295,15 @@ test('cache-write badges require supplied safe nonnegative integer counts',()=>{
     }
   }finally{r.dom.window.close();}
 });
+test('stream and saved badges preserve Gemini counts and prefer normalized zeros',()=>{
+  const r=renderer(),doc=r.dom.window.document;try{
+    const usage={promptTokenCount:21,candidatesTokenCount:8,totalTokenCount:32,cachedContentTokenCount:7,thoughtsTokenCount:3};
+    r.send({type:'event',event:{kind:'model.usage',data:usage}});
+    assert.deepEqual([...doc.querySelector('#live .metrics').children].map(el=>el.textContent),['In 21','Out 8','Tok 32','Cache 7','Reason 3']);
+    r.send({type:'history',history:[{role:'assistant',data:{content:'fixture',usage:{...usage,prompt_tokens:0,completion_tokens:0,total_tokens:0,cached_tokens:0,completion_tokens_details:{reasoning_tokens:0}}}}]});
+    assert.deepEqual([...doc.querySelector('#history .metrics').children].map(el=>el.textContent),['In 0','Out 0','Tok 0','Cache 0','Reason 0']);
+  }finally{r.dom.window.close();}
+});
 test('common provider metrics retain input semantics unless native usage marks uncached input',()=>{
   const r=renderer(),doc=r.dom.window.document;try{
     for(const input_tokens_scope of [undefined,'all','UNCACHED',['uncached'],{scope:'uncached'}]){

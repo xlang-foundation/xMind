@@ -188,11 +188,11 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
           if (!current) throw Error('Unattributed model usage');
           if (u.input_tokens_scope === 'uncached') current.split = true;
           const fields = {
-            input: u.prompt_tokens ?? u.input_tokens,
-            output: u.completion_tokens ?? u.output_tokens,
-            cache: u.prompt_tokens_details?.cached_tokens ?? u.input_tokens_details?.cached_tokens ?? u.cache_read_input_tokens,
+            input: u.prompt_tokens ?? u.input_tokens ?? u.promptTokenCount,
+            output: u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount,
+            cache: u.prompt_tokens_details?.cached_tokens ?? u.input_tokens_details?.cached_tokens ?? u.cached_tokens ?? u.cache_read_input_tokens ?? u.cachedContentTokenCount,
             cache_write: u.cache_creation_input_tokens,
-            total: u.total_tokens
+            total: u.total_tokens ?? u.totalTokenCount
           };
           for (const [key, value] of Object.entries(fields))
             if (value !== undefined) current[key] = value;

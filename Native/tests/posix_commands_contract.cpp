@@ -698,6 +698,8 @@ int main(int argc,char** argv){
         require(files.plan_replacement(filename,"new","updated",1,{},&versions).after_content=="updated\nuser\n",
                 "successful edit did not advance version");
         if (folded) versions.verify(files.snapshot_file(alias));
+        const auto hit=watch_protocol::project("model.usage",Json{{"prompt_cache_hit_tokens",7},{"private",42}},true);
+        require(hit.at("payload")==Json{{"cached_tokens",7}},"cache projection lost or leaked metadata");
         const auto reason=watch_protocol::project("run.failed",Json{{"reason","file_version_conflict"},{"private","text"}},true);
         require(reason.at("payload")==Json{{"state","failed"},{"reason","file_version_conflict"}},"CLI conflict projection");
         std::cout<<"File version checks protected concurrent changes before and during review\n";

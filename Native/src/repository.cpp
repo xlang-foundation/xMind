@@ -3239,19 +3239,22 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         if(!active || !std::holds_alternative<std::string>(row[8]))continue;
         // The receipt and the streaming event can describe the same call.
         // Replace cumulative values by field instead of charging them twice.
-        const auto usage=Json::parse(text(row[8]),nullptr,false);
-        if(!usage.is_object())continue;
+        const auto raw=Json::parse(text(row[8]),nullptr,false);
+        if(!raw.is_object())continue;
+        const auto usage=connection_values::public_usage(raw);
         const auto counter=[&](const char* field,const char* path){
             const Json::json_pointer pointer(path);
-            if(usage.contains(pointer) && usage.at(pointer).is_number_integer() && usage.at(pointer)>=0)
+            if(usage.contains(pointer))
                 call[field]=usage.at(pointer);
         };
-        if(usage.contains("input_tokens_scope") && usage.at("input_tokens_scope")=="uncached")
+        if(raw.contains("input_tokens_scope") && raw.at("input_tokens_scope")=="uncached")
             call["input_scope"]="uncached";
         counter("cache_write","/cache_creation_input_tokens");
+        counter("input","/promptTokenCount");counter("output","/candidatesTokenCount");
+        counter("cache","/cachedContentTokenCount");counter("total","/totalTokenCount");
         counter("input","/input_tokens");counter("input","/prompt_tokens");
         counter("output","/output_tokens");counter("output","/completion_tokens");
-        counter("cache","/cache_read_input_tokens");counter("cache","/prompt_cache_hit_tokens");
+        counter("cache","/cache_read_input_tokens");counter("cache","/cached_tokens");
         counter("cache","/input_tokens_details/cached_tokens");counter("cache","/prompt_tokens_details/cached_tokens");
         counter("total","/total_tokens");
     }

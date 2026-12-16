@@ -289,6 +289,17 @@ int main(int argc,char** argv) {
                 "missing writes charged as known zero");
             require(split[2]["input"]==0 && !split[2].contains("input_partial") && split[3]["input"]==100 &&
                 !split[4].contains("input") && split.dump().find("PRIVATE")==std::string::npos,"input scope or range lost");
+            store.reserve_model_call("cache-run","cache-run","stream-only",ModelCallRole::parent);
+            store.start_model_call("cache-run","cache-run","stream-only");
+            store.append_event("cache-run","model.usage",R"({"promptTokenCount":21,"candidatesTokenCount":8,"totalTokenCount":32,"cachedContentTokenCount":7,"thoughtsTokenCount":3})");
+            store.finish_model_call("cache-run","cache-run","stream-only");
+            charge("aliases",R"({"prompt_tokens":0,"promptTokenCount":9,"cached_tokens":0,"output_tokens":9007199254740992})");
+            charge("nested",R"({"prompt_tokens":9,"prompt_cache_hit_tokens":4,"prompt_tokens_details":{"cached_tokens":0}})");
+            const auto aliases=nlohmann::json::parse(store.history_page("cache-metrics",{},10).turn_metrics_json).at(0).at("requests");
+            require(aliases.at(5).at("input")==21 && aliases.at(5).at("output")==8 && aliases.at(5).at("total")==32 &&
+                aliases.at(5).at("cache")==7,"stream-only provider counts lost");
+            require(aliases.at(6).at("input")==0 && aliases.at(6).at("cache")==0 && !aliases[6].contains("output") &&
+                aliases.at(7).at("cache")==0,"unsafe or duplicate counter accepted");
             store.transition("cache-run",RunState::running,RunState::failed);
             const auto failed=[&](std::string id,std::string reason,bool intervening=false){
                 store.create_session(id,id);

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Usage counters on Apple Silicon — 2026-12-15
+
+[Two Edge sessions matched saved usage](evidence/20261215-usage-aliases.md). Alternate provider fields were tested with synthetic events.
+
 ## Send and Stop on Apple Silicon — 2026-12-15
 
 The [context refresh regression and external Edge measurements](evidence/20261215-context-send-latency.md) cover a stalled optional read in both client fixtures, 30 local server status submissions at 646 ms p95 and a live CantorServe cancellation settled in 1,019 ms. The application CLI confirmed all 31 terminal states. Mixed-session qualification remains open.

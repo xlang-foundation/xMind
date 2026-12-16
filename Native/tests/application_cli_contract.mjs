@@ -1131,6 +1131,11 @@ if(process.platform!=='win32'){
        usageDb.exec('DELETE FROM host_events_v1 WHERE seq=108');
        assert.equal(host().usage(request_id).requests[1].status,'unconfirmed');
        const replace=usageDb.prepare("UPDATE host_events_v1 SET event=json_set(event,'$.payload',json(?)) WHERE seq=107");
+       const gemini={promptTokenCount:21,candidatesTokenCount:8,totalTokenCount:32,cachedContentTokenCount:7,thoughtsTokenCount:3};
+       replace.run(JSON.stringify(gemini));
+       assert.deepEqual(host().usage(request_id).totals,{input:33,output:12,cache:13,total:48});
+       replace.run(JSON.stringify({...gemini,prompt_tokens:0,completion_tokens:0,total_tokens:0,cached_tokens:0}));
+       assert.deepEqual(host().usage(request_id).totals,{input:12,output:4,cache:6,total:16});
        const split={input_tokens_scope:'uncached',input_tokens:2,cache_read_input_tokens:21,output_tokens:5};
        replace.run(JSON.stringify(split));
        assert.deepEqual(host().usage(request_id).totals,{input:35,input_partial:true,output:9,cache:27,total:44,total_partial:true});

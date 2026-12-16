@@ -358,12 +358,14 @@ function metricIcon(kind){
 function metrics(el,data={}){
   const usage=data.usage||{},uncached=usage.input_tokens_scope==='uncached',compact=el.classList.contains('response-metrics');el.replaceChildren();
   const add=(kind,label,value,description)=>{const item=node('span',undefined,compact?'response-metric':''),iconOnly=compact&&['input','output','total','cache','cache-write','reason'].includes(kind);if(iconOnly){item.append(node('span',label+(label?' ':''),'metric-label'),document.createTextNode(value));}else item.textContent=label+(label?' ':'')+value;if(compact){item.dataset.metric=kind;if(iconOnly)item.prepend(metricIcon(kind));item.title=description+': '+value;item.setAttribute('aria-label',item.title);}el.append(item);};
-  add('input',compact?(uncached?'In*':'In'):(uncached?'Input (uncached)':'Input'),count(usage.prompt_tokens),uncached?'Uncached input tokens; cache writes and reads excluded':'Input tokens');
-  add('output',compact?'Out':'Output',count(usage.completion_tokens),'Output tokens');add('total',compact?'Tok':'Total',count(usage.total_tokens),'Total tokens');
+  add('input',compact?(uncached?'In*':'In'):(uncached?'Input (uncached)':'Input'),count(usage.prompt_tokens??usage.promptTokenCount),uncached?'Uncached input tokens; cache writes and reads excluded':'Input tokens');
+  add('output',compact?'Out':'Output',count(usage.completion_tokens??usage.candidatesTokenCount),'Output tokens');add('total',compact?'Tok':'Total',count(usage.total_tokens??usage.totalTokenCount),'Total tokens');
   if(Number.isSafeInteger(usage.cache_creation_input_tokens)&&usage.cache_creation_input_tokens>=0)add('cache-write',compact?'CW':'Cache write',count(usage.cache_creation_input_tokens),'Cache write input tokens');
-  if(Number.isSafeInteger(usage.prompt_tokens_details?.cached_tokens))add('cache',compact?'Cache':'Cached',count(usage.prompt_tokens_details.cached_tokens),'Cached input tokens');
+  const cached=usage.prompt_tokens_details?.cached_tokens??usage.input_tokens_details?.cached_tokens??usage.cached_tokens??usage.prompt_cache_hit_tokens??usage.cachedContentTokenCount;
+  if(Number.isSafeInteger(cached)&&cached>=0)add('cache',compact?'Cache':'Cached',count(cached),'Cached input tokens');
   else if(data.provider_context?.provider==='cantorserve')add('cache','Cache','—','CantorServe did not report cached input tokens');
-  if(Number.isSafeInteger(usage.completion_tokens_details?.reasoning_tokens))add('reason',compact?'Reason':'Reasoning',count(usage.completion_tokens_details.reasoning_tokens),'Reasoning tokens');
+  const reasoning=usage.completion_tokens_details?.reasoning_tokens??usage.thoughtsTokenCount;
+  if(Number.isSafeInteger(reasoning)&&reasoning>=0)add('reason',compact?'Reason':'Reasoning',count(reasoning),'Reasoning tokens');
   if(data.model)add('model','',data.model,'Model');
   const profile=profileBadge(data.provider_context);if(profile){if(compact){const full=profile.textContent,short={'chat-completions':'Chat',responses:'Resp','anthropic-messages':'Msgs','gemini-generate-content':'GC'}[data.provider_context.wire];profile.textContent=providerLabel(data.provider_context.provider,data.provider_context.profile_id)+' · '+short;profile.classList.add('response-metric');profile.title=full+'\n'+profile.title;profile.setAttribute('aria-label',full);}el.append(profile);}
   if(Number.isFinite(data.first_token_ms)&&data.first_token_ms>=0)add('ttft',compact?'TTFT':'First token',(data.first_token_ms/1000).toFixed(2)+'s','Time to first token');
