@@ -63,14 +63,39 @@ test('an installed external client ignores stale managed mode without changing u
   assert.equal(settings.backendMode,'managed');
 });
 
-test('Linux client archive passes byte inventory and leaves only the verified package',async t=>{
+test('all external targets ship identical client files and distinct platform manifests',async t=>{
   const {build}=await packager;
   const dir=await mkdtemp(join(tmpdir(),'xmind-vsix-test-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const output=join(dir,'client.vsix');
-  const result=await build('linux-x64',output);
-  assert.equal(result.target,'linux-x64');
-  assert.equal(result.version,source.version);
-  assert.equal(result.sha256,createHash('sha256').update(await readFile(output)).digest('hex'));
-  assert.deepEqual(await readdir(dir),['client.vsix']);
+  const targets=['darwin-arm64','darwin-x64','linux-arm64','linux-x64'];
+  const digests=new Set();
+  for(const target of targets){
+    const output=join(dir,target+'.vsix');
+    const result=await build(target,output);
+    assert.equal(result.target,target);
+    assert.equal(result.version,source.version);
+    assert.equal(result.sha256,createHash('sha256').update(await readFile(output)).digest('hex'));
+    const zip=await require('yauzl').openPromise(output);
+    const files=new Map();
+    let platform;
+    try{
+      for await(const entry of zip.eachEntry()){
+        const stream=await zip.openReadStreamPromise(entry);
+        const bytes=await require('node:stream/consumers').buffer(stream);
+        if(entry.fileName==='extension.vsixmanifest')
+          platform=bytes.toString().match(/TargetPlatform="([^"]+)"/)?.[1];
+        if(!entry.fileName.startsWith('extension/'))continue;
+        assert(!files.has(entry.fileName));
+        files.set(entry.fileName,createHash('sha256').update(bytes).digest());
+      }
+    }finally{zip.close();}
+    assert.equal(platform,target);
+    assert.equal(files.size,result.files);
+    const digest=createHash('sha256');
+    for(const name of [...files.keys()].sort())digest.update(name+'\0').update(files.get(name));
+    assert.equal(result.clientSha256,digest.digest('hex'));
+    digests.add(result.clientSha256);
+  }
+  assert.equal(digests.size,1);
+  assert.deepEqual((await readdir(dir)).sort(),targets.map(target=>target+'.vsix'));
 });

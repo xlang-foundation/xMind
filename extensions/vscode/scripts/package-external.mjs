@@ -87,7 +87,14 @@ export async function build(target,output,version){
     const bytes=await readFile(packagePath);
     await verify(bytes,expected,target);
     await writeFile(destination,bytes,{flag:'wx'});
-    return {target,version:manifest.version,files:expected.size,sha256:createHash('sha256').update(bytes).digest('hex')};
+    // File bytes were verified against the archive above. Hash sorted names
+    // and fixed-width content digests independently of ZIP timestamps,
+    // compression and the target-specific VSIX manifest.
+    const client=createHash('sha256');
+    for(const name of [...expected.keys()].sort())
+      client.update(name+'\0').update(createHash('sha256').update(expected.get(name)).digest());
+    return {target,version:manifest.version,files:expected.size,
+      sha256:createHash('sha256').update(bytes).digest('hex'),clientSha256:client.digest('hex')};
   }finally{await rm(stage,{recursive:true,force:true});}
 }
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url)
