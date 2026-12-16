@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Visible work plans — 2026-12-16
+
+[Edge, interactive CLI and native checks](evidence/20261216-work-plan.md) cover plan-first requests, a deferred source read, reload and corrected Vue citations. The run-level checklist remains separate from dynamic planning. Automatic progress and installed extension verification remain open.
+
 ## Read-only recovery and source reasoning — 2026-12-16
 
 [HTTP retry and Edge evidence](evidence/20261216-inspection-retry.md) covers a deterministic empty stream, a live incorrect answer, four independent Vue checks and a corrected follow-up. Live empty-reply recovery remains unverified.

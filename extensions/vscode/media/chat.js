@@ -351,6 +351,55 @@ function showInterruptedReply(card,runId,data){
     node('pre',provisional.text));
   card.append(details);
 }
+// The agent's phase selection is intent. Only tool receipts establish outcomes.
+const workPhases=new Map(Object.entries({inspect:'Inspect source',design:'Design changes',edit:'Edit files',
+  build:'Build',test:'Run tests',debug:'Debug',run:'Run project',browser:'Check in browser',review:'Review',report:'Report results'}));
+let workOwner,workView,workRevision=0,workTerminal=false;
+function clearWorkPlan(){
+  workView?.remove();workView=undefined;workRevision=0;workTerminal=false;workOwner=undefined;
+}
+function observeWorkPlan(message){
+  if(['workspace-clear','reset-run','user'].includes(message.type)){clearWorkPlan();return;}
+  if(message.type==='runs'){
+    const selected=message.runs.find(r=>r.id===message.selected);
+    if(workOwner!==selected?.id)clearWorkPlan();
+    workOwner=selected?.id;
+    if(['completed','failed','cancelled'].includes(selected?.state))settleWorkPlan();
+    return;
+  }
+  if(!workOwner)return;
+  if(message.type==='status'&&['completed','failed','cancelled'].includes(message.text))settleWorkPlan();
+  const event=message.type==='event'&&message.event;
+  if(!event||event.run_id!==workOwner)return;
+  if(['run.completed','run.cancelled','run.failed'].includes(event.kind))settleWorkPlan();
+  if(event.kind!=='agent.work_plan')return;
+  const {steps,current,revision}=event.data||{};
+  if(!Number.isSafeInteger(revision)||revision<=workRevision||revision>8||
+     !Array.isArray(steps)||steps.length<2||steps.length>8||!steps.every(step=>workPhases.has(step))||
+     !Number.isSafeInteger(current)||current<1||current>steps.length)return;
+  workRevision=revision;
+  if(!workView){
+    workView=node('details',undefined,'work-plan');workView.id='work-plan';workView.open=!workTerminal;
+    (byId('activity-running')||byId('run-activity')).before(workView);
+    workView.append(node('summary'),node('ol'),node('p','Agent intent only. Check tool results for outcomes.','inspection-note'));
+  }
+  const label=workPhases.get(steps[current-1]);
+  workView.firstChild.textContent='Work plan · '+current+' of '+steps.length+' · '+label;
+  const list=workView.querySelector('ol');
+  list.replaceChildren(...steps.map((step,i)=>{
+    const row=node('li'),active=i+1===current;
+    row.append(node(active?'strong':'span',workPhases.get(step)));
+    if(active&&!workTerminal)row.setAttribute('aria-current','step');
+    return row;
+  }));
+  if(workTerminal)settleWorkPlan();
+}
+function settleWorkPlan(){
+  workTerminal=true;
+  if(!workView)return;
+  workView.firstChild.textContent=workView.firstChild.textContent.replace(/^Work plan · /,'Last plan · ');
+  workView.querySelector('[aria-current]')?.removeAttribute('aria-current');
+}
 function appendRunActivity(event){
   if(event)trackInterruptedReply(event);
   if(!event||event.kind==='agent.provider_traffic'||RUN_ACTIVITY_STREAM_KINDS.has(event.kind))return;
@@ -2674,6 +2723,7 @@ window.addEventListener('message',event=>{
   }
   if(m.type==='command-options'){commandMenu.receive(m);return;}
   if(m.type==='workspace-clear'||m.type==='reset-run'){refreshActiveTurn();selectRecoveryRun();}
+  observeWorkPlan(m);
   if(m.type==='event')observeRecovery(m.event);
   if(['workspace-clear','user','queued-input','draft','graphs','history'].includes(m.type))commandMenu.close();
   if(m.type==='failed-prompt-result'){receiveFailedPrompt(m);return;}

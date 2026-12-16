@@ -828,7 +828,10 @@ if(process.platform!=='win32'){
      {seq:13,run_id,kind:'agent.incomplete_action_retry',data:{rejected_attempt:'a'.repeat(32),action_error:'empty',retry_format:'json'}},
      {seq:14,run_id,kind:'model.text',data:{pending:true,text:token}},
      {seq:15,run_id,kind:'model.refusal',data:{pending:true,text:token}},
-     {seq:16,run_id,kind:'run.completed',data:{}}].filter(row=>row.seq>after));
+     {seq:16,run_id,kind:'agent.work_plan',data:{revision:2,steps:['inspect','test'],current:2,raw:token}},
+     {seq:17,run_id,kind:'agent.work_plan',data:{revision:3,steps:['inspect',token],current:1}},
+     {seq:18,run_id,kind:'agent.work_plan',data:{revision:1,steps:['inspect','edit'],current:1}},
+     {seq:19,run_id,kind:'run.completed',data:{}}].filter(row=>row.seq>after));
    }
   }
   if(scenario?.startsWith('menu')){
@@ -1076,6 +1079,7 @@ if(process.platform!=='win32'){
    assert.match(err,/CantorServe · default-model/);
    assert.match(err,/CantorServe · saved-model/);
    assert.match(err,/Access  full · Active  other/);
+   assert.deepEqual(err.match(/Work plan .*$/gm),['Work plan · intent only · 2 of 2 · inspect · [test]']);
    assert.match(err,/Call limit 300000 ms · Network idle limit 60000 ms/);
    assert.deepEqual(err.match(/Provider data received .*$/gm),['Provider data received · 10s into request']);
    assert.match(err,/Incomplete reply skipped/);

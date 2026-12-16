@@ -2,6 +2,7 @@
 #include "../apps/provider_timing.hpp"
 #include "../apps/command_replay.hpp"
 #include "../apps/read_progress.hpp"
+#include "../apps/work_plan.hpp"
 #include "agentflow/watch_protocol.hpp"
 #include "agentflow/reported_tests.hpp"
 #include "../apps/foreground_guard.hpp"
@@ -219,6 +220,75 @@ void command_history_contract(){
     require(cantorserve::text_actions(history).messages.back().content.find(raw)!=std::string::npos,
             "non-command receipt changed");
 }
+void work_plan_contract(){
+    using Json=nlohmann::json;
+    WorkPlan plan;
+    ModelRequest base;
+    base.messages.push_back({MessageRole::system,"Keep existing files."});
+    base.messages.push_back({MessageRole::user,"Make a plan and run checks."});
+    for(auto name:{"read_file","run_command","edit_file"})base.tools.push_back({name,"","{}"});
+    auto request=base;
+    WorkPlan explicit_plan;
+    explicit_plan.offer(request,true);
+    require(request.tools.size()==1&&request.tools.front().name=="update_plan","workspace tool before requested plan");
+    const auto wire=cantorserve::text_actions(request);
+    require(wire.messages.front().content.find("update_plan")!=std::string::npos&&
+        wire.messages.front().content.find("run_command")==std::string::npos,"wire expanded plan capabilities");
+    const ModelToolCall oversized{"bad","update_plan",R"({"steps":["inspect","design","edit","build","test","debug","run","browser","review","report"],"current":1})"};
+    require(explicit_plan.publish(oversized,true).contains("error"),"enum copied into plan");
+    request=base;
+    explicit_plan.offer(request,true);
+    require(request.tools.size()==1&&request.tools[0].name=="update_plan","correction enabled effects");
+    auto exhausted=explicit_plan;
+    require(exhausted.publish(oversized,true).contains("error"),"invalid correction accepted");
+    bool stopped=false;
+    try{exhausted.offer(request,true);}catch(const ModelProtocolError&){stopped=true;}
+    require(stopped&&request.tools.empty(),"unbounded correction");
+    auto initial=explicit_plan.publish({"plan","update_plan",R"({"steps":["inspect","review"],"current":1})"});
+    require(initial.at("revision")==1&&!explicit_plan.pending(true),"plan publication did not release gate");
+    request=base;
+    request.tools.resize(1);
+    explicit_plan.offer(request,true);
+    require(request.tools.size()==1&&request.tools[0].name=="read_file","plan bypassed read-only mode");
+    request=base;
+    plan.offer(request);
+    require(request.tools.size()==4&&request.tools.back().name=="update_plan","missing work plan");
+    auto schema=Json::parse(request.tools.back().input_schema_json);
+    require(schema.at("required")==Json::array({"steps","current"}),"work plan schema");
+    ModelCompletion completion{R"(ACTION {"tool":"update_plan","arguments":{"steps":["inspect","test"],"current":1}})","","stop"};
+    cantorserve::decode_action(completion,request,"first");
+    const auto call=completion.tool_calls.at(0);
+    const auto one=plan.publish(call);
+    require(one.at("revision")==1&&one.at("current")==1,"invalid first revision");
+    request=base;
+    plan.offer(request);
+    require(request.tools.size()==3&&request.messages.front().content.find(one.dump())!=std::string::npos,
+        "plan loop or lost context");
+    plan.observed();
+    require(plan.publish(call).at("skipped")=="unchanged_plan","unchanged plan advanced");
+    for(auto args:{R"({"steps":["inspect","private-marker"],"current":1})",R"({"steps":["test"],"current":1})",
+        R"({"steps":["inspect","test"],"current":3})",R"({"steps":["inspect","test"],"current":0})",
+        R"({"steps":["inspect","test"],"current":1,"current":2})",R"({"steps":["inspect","test"],"current":1,"extra":true})"}){
+        plan.observed();
+        const auto error=plan.publish({"bad","update_plan",args});
+        require(error.contains("error")&&error.dump().find("private-marker")==std::string::npos,"unsafe plan payload");
+    }
+    plan.observed();
+    require(plan.publish({"second","update_plan",R"({"steps":["inspect","test"],"current":2})"}).at("revision")==2,
+        "invalid update changed revision");
+    plan.observed();
+    for(int n=0;n<3;++n){
+        request=base;
+        request.tools.erase(request.tools.begin()+n);
+        plan.offer(request);
+        require(request.tools.size()==2,"plan expanded restricted tools");
+    }
+    request=base;
+    request.unfinished_file="draft";
+    plan.offer(request);
+    require(request.tools.size()==3,"plan interrupted draft");
+}
+
 void read_progress_contract(){
     using Json=nlohmann::json;
     agentflow::ReadProgress progress;
@@ -717,6 +787,7 @@ int main(int argc,char** argv){
         reported_tests_contract();
         unanswered_history_contract();
         command_history_contract();
+        work_plan_contract();
         read_progress_contract();
         command_replay_contract();
         if(argc==4)search_contract(root);

@@ -4,6 +4,7 @@
 #include "provider_timing.hpp"
 #include "command_replay.hpp"
 #include "read_progress.hpp"
+#include "work_plan.hpp"
 #include "desktop_agent.hpp"
 #include "source_observation.hpp"
 #include "agentflow/mcp_client.hpp"
@@ -419,6 +420,7 @@ class PosixAgent final : public RunExecutor {
             cantorserve::ActionRetry repair;
             std::optional<SourceObservation> requested_page;
             std::vector<SourceObservation> source_pages;
+            std::vector<RequestedRange> pending_pages;
             std::optional<SourceObservation> declaration_page;
             const bool inspection_only=policy.inspect;
             const auto save_limit=inspection_only?SingleSave::none:policy.save;
@@ -446,6 +448,7 @@ class PosixAgent final : public RunExecutor {
             }
             CommandReplay command_replay;
             ReadProgress reads;
+            WorkPlan work_plan;
             bool correcting_report = false;
             std::string draft;
             int draft_parts=0;
@@ -493,10 +496,14 @@ class PosixAgent final : public RunExecutor {
                 // Resolve an explicit source read through the normal bounded
                 // workspace tool before the model can answer from stale history.
                 auto& latest=request.messages.back();
-                if(!answer_only && turn==0 && latest.role==MessageRole::user){
-                    command_replay.observe_request(latest.content);
-                    const auto named=turn_definition(request);
-                    auto pages=requested_ranges(latest.content);
+                const bool initial_request=!answer_only && turn==0 && latest.role==MessageRole::user;
+                if(initial_request)command_replay.observe_request(latest.content);
+                if(initial_request && policy.plan_first)pending_pages=planned_read_ranges(latest.content);
+                if((initial_request && !policy.plan_first) || (!pending_pages.empty()&&!work_plan.pending(true))){
+                    const auto named=policy.plan_first?std::nullopt:turn_definition(request);
+                    std::vector<RequestedRange> pages;
+                    if(policy.plan_first)pages.swap(pending_pages);
+                    else pages=requested_ranges(latest.content);
                     if(named)pages={{named->path,0,0}};
                     if(pages.empty()){
                         for(const auto& path:requested_read_list(latest.content))pages.push_back({path,0,0});
@@ -553,10 +560,10 @@ class PosixAgent final : public RunExecutor {
                 else if(policy.no_commands)restrict_commands(request,policy.keep_existing);
                 else if(policy.automated_only)restrict_manual_edits(request);
                 limit_to_single_save(request,save_limit);
-                // Each projection inserts immediately after the user message.
+                // Insert after the user message and any required plan receipts.
                 if(declaration_page)declaration_page->project(request);
                 if(requested_page)requested_page->project(request);
-                for(auto it=source_pages.rbegin();it!=source_pages.rend();++it)it->project(request);
+                for(auto it=source_pages.rbegin();it!=source_pages.rend();++it)it->project(request,policy.plan_first);
                 if(answer_only){
                     if(repair.repairing())request.messages.front().content+=" Return a complete, concise plain text answer.";
                 } else if (draft.empty() && repair.repairing() && !repair.use_document() && inspection_only) {
@@ -580,6 +587,8 @@ class PosixAgent final : public RunExecutor {
                 bound_historical_file_reads(request, nullptr, nullptr, small_context, small_context ? &scope : nullptr);
                 command_replay.annotate_latest_exit(request,correcting_report);
                 request.unfinished_file=draft;
+                if(work_plan.pending(policy.plan_first)||(!correcting_report && !repair.repairing() && !evidence_retry))
+                    work_plan.offer(request,policy.plan_first);
                 auto provider = captured.provider;
                 if(guidance.verify)guidance.verify(cancel);
                 const auto attempt = operation_id();
@@ -633,6 +642,9 @@ class PosixAgent final : public RunExecutor {
                     if(limits.valid())(void)limits.get();
                     if (correcting_report && !command_replay.safe_correction(completion))
                         throw ModelProtocolError("Command report correction cannot dispatch a new action");
+                    if(completion.tool_calls.size()>1 && std::ranges::any_of(completion.tool_calls,
+                        [](const auto& call){return call.name=="update_plan";}))
+                        throw ModelProtocolError("A work plan must be submitted separately");
                     if(!tools_offered(request,completion))
                         throw ModelProtocolError("Model requested an unavailable tool");
                     repair.accepted(completion);
@@ -701,11 +713,18 @@ class PosixAgent final : public RunExecutor {
                 std::vector<std::string> results;
                 versions.advance();
                 WriteBatch writes;
+                Json plan_revision;
                 bool denied = false, command_failed = false, stale_edit = false;
                 bool repeat_limit=false, edit_saved=false;
                 for (const auto& call : completion.tool_calls) {
                     if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
                     if (Clock::now() >= deadline) throw RootBudgetExhausted("Run deadline reached");
+                    if(call.name=="update_plan"){
+                        auto result=work_plan.publish(call,policy.plan_first);
+                        if(result.contains("revision"))plan_revision=result;
+                        results.push_back(Json{{"tool_call_id",call.id},{"content",result.dump()}}.dump());
+                        continue;
+                    }
                     auto observation = reads.stopped() ? Json{{"error",{{"code","skipped_after_read_limit"}}}} :
                         denied ? Json{{"error",{{"code","cancelled_after_denial"}}}} :
                         edit_saved ? Json{{"error",{{"code","skipped_after_edit_limit"}}}} :
@@ -713,7 +732,7 @@ class PosixAgent final : public RunExecutor {
                         command_failed ? Json{{"error",{{"code","skipped_after_command_failure"}}}} :
                         writes.invoke(call.name,[&]{
                             return command_replay.invoke(call,completion.tool_calls.size()==1,
-                                [&]{return tool(versions,call,id,deadline,cancel,guidance);},
+                                [&]{work_plan.observed();return tool(versions,call,id,deadline,cancel,guidance);},
                                 [&](const std::string& prior,bool repeated){
                                     repeat_limit=repeated;
                                     (void)store_.append_event(id,"agent.command_repeat_skipped",
@@ -732,6 +751,7 @@ class PosixAgent final : public RunExecutor {
                     results.push_back(Json{{"tool_call_id",call.id},{"content",observation.dump()}}.dump());
                 }
                 store_.record_tool_turn(id, response, std::move(results)).get();
+                if(!plan_revision.is_null())(void)store_.append_event(id,"agent.work_plan",plan_revision.dump()).get();
                 if(stale_edit){
                     (void)store_.transition(id,state,RunState::failed,R"({"reason":"file_version_conflict"})").get();
                     return;

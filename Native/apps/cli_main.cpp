@@ -1,6 +1,7 @@
 #include "agentflow/watch_protocol.hpp"
 #include "application_outcomes.hpp"
 #include "application_usage.hpp"
+#include "work_plan.hpp"
 #include "agentflow/console_transport.hpp"
 #include "agentflow/program_entries.hpp"
 #include "agentflow/terminal_key_input.hpp"
@@ -1011,6 +1012,7 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
     // Usage events are cumulative provider snapshots, not separate responses.
     // Keep each owner's latest supplied snapshot until its response ends;
     // never deduplicate equal counts across distinct responses or change NDJSON.
+    unsigned work_revision=0;
     std::size_t zero_exits=0,nonzero_exits=0,unknown_exits=0;
     std::map<std::string,Json> pending_usage;
     struct Attempt {std::string id;std::int64_t start,last;};
@@ -1070,7 +1072,10 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
             else {
                 const auto& kind=event["kind"].get_ref<const std::string&>();const auto& data=event["data"];
                 const auto owner=event.at("run_id").get<std::string>();
-                if(kind=="budget.model_call.started"||kind=="agent.provider_traffic"||
+                if(kind=="agent.work_plan"&&owner==run){
+                    const auto line=agentflow::WorkPlan::summary(data,work_revision);
+                    if(!line.empty())std::cerr<<'\n'<<line<<'\n';
+                }else if(kind=="budget.model_call.started"||kind=="agent.provider_traffic"||
                    kind=="agent.incomplete_action_retry"||kind=="agent.model_call_limits"){
                     const auto safe=agentflow::watch_protocol::project(kind,data,true).at("payload");
                     if(kind=="budget.model_call.started"){

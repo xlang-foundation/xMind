@@ -189,6 +189,16 @@ int main() {
         assert(full && full->limit==200);
         const auto follow=requested_ranges("How does that interact with soft removal? Check lines 452-467 of packages/reactivity/src/effect.ts and explain what happens to the dependency count over one stop and reattach cycle. Keep it brief, no changes or commands.");
         assert(follow.size()==1&&follow[0].offset==452&&follow[0].limit==16&&follow[0].path=="packages/reactivity/src/effect.ts");
+        assert(turn_limits("Show your work plan in Activity first. Then review releaseLink.").plan_first);
+        assert(turn_limits("Please start with a plan, then check the code. Read-only.").plan_first);
+        assert(!turn_limits("Plan first. No tools.").plan_first);
+        assert(!turn_limits("Do not show your plan first.").plan_first);
+        assert(!turn_limits("Explain this example: Plan first.").plan_first);
+        const auto deferred=planned_read_ranges("Start with a plan. Then inspect lines 102-108 of packages/reactivity/src/dep.ts and review the previous answer. No edits or commands.");
+        assert(deferred.size()==1&&deferred[0].path=="packages/reactivity/src/dep.ts"&&deferred[0].offset==102&&deferred[0].limit==7);
+        for(auto prompt:{"Show your plan first. Read lines 1-2 in ../a.ts.","Plan first. Then check line 3 in a.ts. Never read it.",
+                         "Plan first. No tools. Read line 4 of a.ts.","Plan first. Example: Read line 4 of a.ts."})
+            assert(planned_read_ranges(prompt).empty());
         const auto guard=requested_ranges("Can a stale dependency delete its replacement? Check lines 102-108 of packages/reactivity/src/dep.ts. Explain the guard in one sentence, no changes or commands.");
         assert(guard.size()==1&&guard[0].path=="packages/reactivity/src/dep.ts"&&guard[0].offset==102&&guard[0].limit==7);
         assert(requested_ranges("Which entry survives? Inspect lines 20-25 of src/Map.ts. Read-only.").size()==1);
@@ -795,6 +805,26 @@ int main() {
         assert(!declaration_line(text+"function lookup(y) {}","lookup"));
         assert(!declaration_line(text,"look"));
         assert(!declaration_line(text,""));
+    }
+    {
+        auto planned=history;
+        planned.messages.back().content="Start with a plan. Then inspect line 103 of src/main.ts.";
+        for(auto id:{"rejected","published"}){
+            planned.messages.push_back({MessageRole::assistant,"",{{id,"update_plan","{}"}}});
+            planned.messages.push_back({MessageRole::tool,"{}",{},id});
+        }
+        const auto receipt=cantorserve::Json{{"path","src/main.ts"},{"offset",103},{"lines_read",1},{"content","return ok"},{"has_more",true}}.dump();
+        SourceObservation{{"pending","read_file",R"({"path":"src/main.ts","offset":103,"limit":1})"},receipt}.project(planned,true);
+        assert(planned.messages.at(6).tool_call_id=="published"&&planned.messages.back().tool_call_id=="pending");
+        restrict_source_inspection(planned);
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(planned,false,retry);
+            const auto& text=wire.messages.back().content;
+            const auto task=text.find("Current user task: Previous conversation is background only. Current request:\n"
+                                      "Start with a plan. Then inspect line 103 of src/main.ts.");
+            assert(task!=std::string::npos && text.find("103 | return ok")<task);
+            assert(text.find("Read missing.ts")==std::string::npos);
+        }
     }
     page.project(first);
     assert(first.messages.size()==5&&first.messages[2].content.find("Current request")!=std::string::npos);

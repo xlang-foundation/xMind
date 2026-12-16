@@ -2673,6 +2673,30 @@ test('a stale edit stops the batch without claiming previous changes were undone
  }finally{r.dom.window.close();}
 });
 
+test('work plan follows the selected run and never presents agent intent as verified results',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ const select=(id,state)=>r.send({type:'runs',runs:[{id,state}],selected:id,busy:state==='running'});
+ const plan=(revision,current,steps=['inspect','edit','test'],run_id='a')=>r.send({type:'event',event:{
+   kind:'agent.work_plan',run_id,data:{revision,current,steps}}});
+ const view=()=>doc.getElementById('work-plan');
+ try{
+  select('a','running');plan(1,1);
+  assert.equal(view().nextElementSibling.id,'run-activity');
+  assert.equal(view().querySelector('[aria-current]').textContent,'Inspect source');
+  assert.match(view().textContent,/Agent intent only/);
+  view().open=false;plan(2,2);plan(1,1);plan(3,4);plan(3,1,['test','private-marker']);
+  plan(3,1,undefined,'b');
+  assert.equal(view().open,false);
+  assert.equal(view().querySelector('[aria-current]').textContent,'Edit files');
+  assert.doesNotMatch(view().textContent,/private-marker|complete|passed/);
+  r.send({type:'event',event:{kind:'run.failed',run_id:'a',data:{}}});
+  assert.match(view().textContent,/Last plan/);assert.equal(view().querySelector('[aria-current]'),null);
+  select('b','completed');assert.equal(view(),null);
+  plan(1,1,undefined,'b');assert.equal(view().open,false);assert.match(view().textContent,/Last plan/);
+  r.send({type:'reset-run'});assert.equal(view(),null);
+ }finally{r.dom.window.close();}
+});
+
 test('repeated reads explain the stop without disclosing file content',()=>{
  const r=renderer();
  try{
