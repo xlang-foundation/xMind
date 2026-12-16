@@ -398,9 +398,8 @@
             "action_error": { "enum": ["empty", "output_limit", "invalid_action", "invalid_sequence", "missing_field", "invalid_block", "invalid_edit"] }
           },
           "required": ["rejected_attempt", "action_error"],
-          "if": { "properties": { "action_error": { "const": "empty" } } },
-          "then": { "properties": { "retry_format": { "const": "json" } } },
-          "else": { "properties": { "retry_format": { "const": "stream" } } },
+          "if": { "required": ["retry_format"], "properties": { "retry_format": { "const": "json" } } },
+          "then": { "properties": { "action_error": { "const": "empty" } } },
           "additionalProperties": false
         }
       }

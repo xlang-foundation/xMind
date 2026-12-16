@@ -186,7 +186,7 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
     if(retry){
         if(!matches("action_error",{"empty","output_limit","invalid_action","invalid_sequence","missing_field","invalid_block","invalid_edit"})||
            (data.contains("retry_format")&&(!matches("retry_format",{"json","stream"})||
-             (data.at("retry_format")=="json")!=(data.at("action_error")=="empty"))))
+             (data.at("retry_format")=="json" && data.at("action_error")!="empty"))))
             return {{"kind","progress"},{"payload",Json::object()}};
         // Older journals did not record a wire format. Never infer one on replay.
         if(data.contains("retry_format"))payload["retry_format"]=data.at("retry_format");

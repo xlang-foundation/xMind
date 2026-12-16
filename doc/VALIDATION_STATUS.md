@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Existing C++ build and two retry formats — 2026-12-16
+
+[Mac Edge trials 1357–1364](evidence/20261216-existing-build.md) completed compilation and self-test in a single user turn after a failed baseline. The bare invocation had exit 1 before the self-test passed. Edge and CLI now count both recorded retries without modifying the saved events. The broader R4 and R7 gates remain open.
+
 ## Argument counts and command reporting — 2026-12-16
 
 [External Edge trials 1354–1356](evidence/20261216-crc-stdin.md#command-reporting-retest) separated a bare invocation (usage, exit 1) from the successful self-test (one argument, exit 0). Both answers matched independent execution. The saved action rows now show argument counts. The earlier unsupported self-test claim remains recorded.

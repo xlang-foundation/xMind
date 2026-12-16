@@ -844,7 +844,7 @@ function requestRetryDetails(r){
   if(r.retry_reason!=='incomplete_action')return '';
   if(!retryErrors.has(r.action_error))return ' · Incomplete reply';
   const format=r.action_error==='empty'&&r.retry_format==='json'?' · JSON retry':
-    r.action_error!=='empty'&&r.retry_format==='stream'?' · Streaming retry':'';
+    r.retry_format==='stream'?' · Streaming retry':'';
   return ' · '+retryErrors.get(r.action_error)+format;
 }
 function requestMetadata(r,i,sidebar){

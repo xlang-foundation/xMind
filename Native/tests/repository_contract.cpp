@@ -296,12 +296,15 @@ int main(int argc,char** argv) {
             retry('e','e',"PRIVATE","json");
             retry('f','f',"empty","json",true);
             retry('9','9',"","");
+            retry('8','8',"empty","stream");
             store.transition("retry-history",RunState::running,RunState::failed);
             const auto retries=nlohmann::json::parse(store.history_page("retry-history",{},10).turn_metrics_json)[0]["requests"];
             require(retries.at(1).value("ttft",-1)==0,"Lost measured first-token timing on rejected stream");
             for(int i:{0,2,3,4,5,6})require(!retries.at(i).contains("ttft"),
                 "Inferred, out-of-range or misattributed retry latency");
-            require(retries.size()==7&&retries[6].value("status","")=="retried"&&
+            require(retries.at(7).at("status")=="retried" && retries[7].at("action_error")=="empty" &&
+                retries[7].at("retry_format")=="stream","Lost streaming recovery after an empty JSON response");
+            require(retries.size()==8&&retries[6].value("status","")=="retried"&&
                 !retries[6].contains("retry_format")&&!retries[6].contains("action_error")&&
                 retries[6].value("retry_reason","")=="incomplete_action",
                 "Preserve id-only historical retries without inventing a reason");

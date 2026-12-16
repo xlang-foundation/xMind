@@ -1010,7 +1010,7 @@ if(process.platform!=='win32'){
     ['budget.model_call.finished',{attempt_id,at_ms:after?6500:4500}]
    ];
    if(!after)events.push(['agent.incomplete_action_retry',{rejected_attempt:attempt_id,
-    action_error:edit?'invalid_edit':'empty',retry_format:edit?'stream':'json'}]);
+    action_error:edit?'invalid_edit':'empty',retry_format:edit||scenario.startsWith('retryDiskStream')?'stream':'json'}]);
    else if(fail)events.push(['run.failed',{reason:'provider_incomplete_action',action_error:'output_limit'}]);
    else events.push(['conversation.assistant',{content:'Recovered',usage}],['run.completed',{}]);
    return send({schema_version:1,request_id,run_id,session_id,after,after_terminal:false,
@@ -1319,7 +1319,7 @@ if(process.platform!=='win32'){
     try{
      if(db.isTransaction===false){
       const open=()=>applicationStore(db,{backend:'fixture',caller:'parent',workspace:root,validate:connection.validate});
-      for(const name of ['retryDiskSuccess','retryDiskFail','retryDiskEdit']){
+      for(const name of ['retryDiskSuccess','retryDiskFail','retryDiskEdit','retryDiskStream']){
        const file=resolve('cli-retry-'+randomBytes(12).toString('hex')+'.sqlite');
        let disk;
        const reopenHost=()=>{
@@ -1338,7 +1338,7 @@ if(process.platform!=='win32'){
         assert.equal(before.model_ms,3500);
         assert.equal(before.requests[0].retry_reason,'incomplete_action');
         assert.equal(before.requests[0].action_error,edit?'invalid_edit':'empty');
-        assert.equal(before.requests[0].retry_format,edit?'stream':'json');
+        assert.equal(before.requests[0].retry_format,edit||name==='retryDiskStream'?'stream':'json');
         scenario=name;
         const startResume=calls.length;
         const result=await host.resume(connection,request_id);

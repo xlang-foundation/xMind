@@ -1165,6 +1165,45 @@ int main() {
         check.messages.back().content="Compile demo.cc and run tests.";
         assert(cantorserve::text_actions(check,false,retry).messages.back().content.find("RUN [")==std::string::npos);
     }
+    {
+        auto task=history;
+        task.messages.back().content="Please compile src/Engine.cpp with g++ and run its self-test. Show failures.";
+        const auto retry=cantorserve::text_actions(task,false,true);
+        assert(retry.messages.front().content.find("Available tools")==std::string::npos);
+        assert(retry.messages.back().content.find("requested compiler invocation")!=std::string::npos);
+        assert(retry.messages.back().content.starts_with(task.messages.back().content));
+        assert(retry.messages.back().content.find("ACTION")==std::string::npos);
+        auto restricted=task;
+        restricted.messages.back().content+=" Do not run anything.";
+        assert(cantorserve::text_actions(restricted,false,true).messages.back().content.find("requested compiler invocation")==std::string::npos);
+        task.messages.push_back({MessageRole::assistant,"",{{"compile","run_command",R"({"executable":"g++","arguments":["src/Engine.cpp","-o","app"]})"}}});
+        task.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":0})",{},"compile"});
+        auto pending=[](const auto& request,bool retry=false){
+            const auto wire=cantorserve::text_actions(request,false,retry);
+            const auto& last=wire.messages.back().content;
+            if(last.find("build alone")==std::string::npos)return false;
+            assert(last.find("RUN [")!=std::string::npos && last.find("ACTION {")==std::string::npos);
+            assert(last.find("src/Engine.cpp")!=std::string::npos);
+            assert(wire.messages[wire.messages.size()-2].content.starts_with("RUN ["));
+            return true;
+        };
+        assert(pending(task)&&pending(task,true));
+        auto bad=task;
+        bad.messages.back().tool_call_id="some-other-id";
+        assert(!pending(bad));
+        bad=task;
+        bad.messages.back().content=R"({"termination":"exited","exit_code":2})";
+        assert(!pending(bad));
+        bad=task;
+        bad.messages[bad.messages.size()-2].tool_calls.front().arguments_json=R"({"executable":"g++","arguments":["src/engine.cpp"]})";
+        assert(!pending(bad));
+        bad=task;
+        bad.messages[bad.messages.size()-3].content+=" Compile only.";
+        assert(!pending(bad));
+        task.messages.push_back({MessageRole::assistant,"",{{"run","run_command",R"({"executable":"./app","arguments":["--self-test"]})"}}});
+        task.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":0})",{},"run"});
+        assert(!pending(task)&&!pending(task,true));
+    }
     for(auto verb:{"Run ","Please run ","Build and run ","Compile and run "}){
         auto command=history;
         command.messages.back().content=std::string(verb)+"the checks with make test";

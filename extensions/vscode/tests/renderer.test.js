@@ -3124,8 +3124,8 @@ test('retry details are fixed labels bound to rejected requests, with legacy for
    assert.equal(rows.length,6);
    assert.match(rows[0],/Retried · Invalid edit · Streaming retry/);
    assert.match(rows[1],/Retried · Output limit reached/);
-   assert.doesNotMatch(rows.slice(1).join(' '),/Streaming retry|JSON retry|PRIVATE|img|Invalid edit/);
-   assert.match(rows[4],/Retried · Empty reply/);
+   assert.doesNotMatch(rows.slice(1,4).concat(rows[5]).join(' '),/Streaming retry|JSON retry|PRIVATE|img|Invalid edit/);
+   assert.match(rows[4],/Retried · Empty reply · Streaming retry/);
    assert.match(rows[5],/Retried · Incomplete reply · Model —/);
   }
  }finally{r.dom.window.close();}
