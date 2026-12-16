@@ -20,6 +20,19 @@ const server=createServer((request,response)=>{
         }
         return;
       }
+      if(request.url==='/follow-command'){
+        assert.equal(body.stream,false);
+        assert.equal(body.stream_options,undefined);
+        assert.equal(body.tools,undefined);
+        const transcript=JSON.stringify(body.messages);
+        assert.match(transcript,/exit_code/);
+        assert.match(transcript,/make/);
+        assert.doesNotMatch(transcript,/previous reply was empty|No action ran from that reply/i);
+        response.writeHead(200,{'Content-Type':'application/json','X-Request-Id':'2123456789abcdef0123456789abcdef'});
+        response.end(JSON.stringify({choices:[{index:0,finish_reason:'stop',message:{role:'assistant',content:'Build finished.'}}],
+          usage:{prompt_tokens:12,completion_tokens:4,total_tokens:16,prompt_tokens_details:{cached_tokens:6}}}));
+        return;
+      }
       if(request.url.startsWith('/recover-')){
         response.setHeader("X-Request-Id",body.stream?"0123456789abcdef0123456789abcdef":"1123456789abcdef0123456789abcdef");
         assert.equal(body.model,'fixture-deployment');
@@ -116,6 +129,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/recover-edit','/recover-edit','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
+  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

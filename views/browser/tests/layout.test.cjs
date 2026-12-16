@@ -332,7 +332,15 @@ test('Activity separates connection from first token and restores the backend st
   emit(12,'budget.model_call.started',{});assert.equal(phase(),'Waiting for model…');
   emit(13,'agent.incomplete_action_retry',{retry_format:'stream'});
   emit(14,'budget.model_call.started',{});assert.equal(phase(),'Waiting for model…');
-  emit(15,'run.completed');assert.equal(tick,undefined);
+  emit(15,'budget.model_call.finished');
+  const attempt_id='c'.repeat(32);
+  emit(16,'budget.model_call.started',{attempt_id});
+  emit(17,'agent.model_call_limits',{attempt_id:'d'.repeat(32),response_format:'json'});
+  assert.equal(phase(),'Waiting for model…');
+  emit(18,'agent.model_call_limits',{attempt_id,response_format:'json'});
+  assert.equal(phase(),'Waiting for complete reply…');
+  emit(19,'model.http_first_body');assert.equal(phase(),'Receiving complete reply…');
+  emit(20,'run.completed');assert.equal(tick,undefined);
  }finally{win.close();}
 });
 

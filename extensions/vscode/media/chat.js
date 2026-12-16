@@ -120,6 +120,11 @@ function observeTurn(event,lastObservedMs){
       if(currentCall&&!currentCall.limits&&event.run_id===turnOwner&&data.attempt_id===currentCall.id&&validRequestLimits(data)){
         currentCall.limits={deadline_ms:data.deadline_ms,idle_ms:data.idle_ms};
         tickCallClock(now);
+        if(data.response_format==='json'||data.response_format==='stream'){
+          documentCall=data.response_format==='json';
+          turnStage=documentCall?'Waiting for complete reply…':'Waiting for model…';
+          break;
+        }
       }
       return;
     case 'run.completed':case 'run.failed':case 'run.cancelled':clearCallClock();return;
@@ -576,7 +581,7 @@ function requestFailureDetails(r){
   const fields=[];
   if(!requestLimits(r.limits)&&r.timeout_kind==='idle')fields.push('Idle limit'+(validCount(r.idle_ms)&&r.idle_ms?' '+duration(r.idle_ms):''));
   if(!requestLimits(r.limits)&&validCount(r.deadline_ms)&&r.deadline_ms)fields.push('Call limit '+duration(r.deadline_ms));
-  if(r.response_format==='json')fields.push('JSON retry');
+  if(r.response_format==='json')fields.push('JSON response');
   if(r.phase==='request_send')fields.push('Sending request');
   if(r.phase==='response_headers')fields.push('Waiting for headers');
   if(r.phase==='response_body')fields.push('Reading response');
@@ -1123,7 +1128,7 @@ function providerTimeoutMessage(data){
   const phase=data.phase==='request_send'?' while sending the request':
     data.phase==='response_headers'?' while waiting for response headers':
     data.phase==='response_body'?' while reading the response body':'';
-  const format=data.response_format==='json'?' The retry requested a single JSON response.':'';
+  const format=data.response_format==='json'?' The call requested a single JSON response.':'';
   return reason+duration+phase+'.'+format+result+' Check earlier tool results in Activity before retrying a smaller step.';
 }
 function stream(text){if(!live){live=node('article',undefined,'message assistant streaming');live.hidden=true;live.append(node('div',undefined,'message-body markdown'),node('div',undefined,'metrics response-metrics'));byId('live').append(live);byId('empty').hidden=true;}streamText+=text;queueMarkdown(live.querySelector('.message-body'),streamText);metrics(live.querySelector('.metrics'),{usage:streamUsage});}

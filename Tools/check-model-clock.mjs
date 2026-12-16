@@ -11,7 +11,7 @@ const require=createRequire(new URL('../extensions/vscode/package.json',import.m
 const {JSDOM}=require('jsdom');
 const db=new DatabaseSync(database,{readOnly:true});
 const events=db.prepare(`SELECT seq,kind,payload FROM events WHERE run_id=? AND kind IN (
- 'run.running','budget.model_call.started','agent.model_call_limits',
+ 'run.running','budget.model_call.started','agent.model_call_limits','model.http_first_body','agent.incomplete_action_retry',
  'budget.model_call.finished','budget.model_call.interrupted',
  'run.completed','run.failed','run.cancelled') ORDER BY seq`);
 try{
@@ -53,6 +53,15 @@ try{
      console.log(id,calls,expected);
     }
     send({type:'event',event:{run_id:id,seq,kind,data}});
+    if(limits?.response_format && (kind==='agent.model_call_limits'||kind==='model.http_first_body')){
+     const json=limits.response_format==='json';
+     assert.ok(json||limits.response_format==='stream');
+     const expected=kind==='agent.model_call_limits'?
+      (json?'Waiting for complete reply…':'Waiting for model…'):
+      (json?'Receiving complete reply…':'Waiting for first token…');
+     assert.equal(doc.getElementById('activity-now').textContent,expected);
+     assert.equal(doc.getElementById('turn-progress-text').textContent,expected);
+    }
     if(kind==='budget.model_call.finished'||kind==='budget.model_call.interrupted')assert.equal(clock.hidden,true);
     if(['run.failed','run.completed','run.cancelled'].includes(kind)){
      terminal=kind;assert.equal(clock.hidden,true);

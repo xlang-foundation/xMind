@@ -10,8 +10,11 @@ using Json = nlohmann::json;
 ModelCompletion retry_empty_stream(const ChatProviderConfig&,const ModelRequest&,const SecretBytes*,
     ChatCompletionStream::Sink,std::stop_token);
 
+ModelCompletion follow_recovered_tool(const ChatProviderConfig&,const ModelRequest&,const SecretBytes*,
+    ChatCompletionStream::Sink,std::stop_token);
+
 namespace detail {
-enum class Exchange { native_stream, text_stream, text_document };
+enum class Exchange { native_stream, text_stream, text_document, text_followup };
 ModelCompletion exchange(const ChatProviderConfig&,const ModelRequest&,const SecretBytes*,
     ChatCompletionStream::Sink,std::stop_token,Exchange);
 }
@@ -129,9 +132,17 @@ public:
     bool begin(const IncompleteAction& error,std::stop_token cancel){
         if(used||cancel.stop_requested())return false;
         used=true;
-        document=std::string_view(incomplete_code(error))=="empty";
+        // A failed JSON follow-up gets the usual single repair over SSE.
+        document=!document && std::string_view(incomplete_code(error))=="empty";
         return true;
     }
+    // After recovering an empty stream, try the next tool result once
+    // without streaming. It is a fresh step, with no retry instructions.
+    void accepted(const ModelCompletion& reply){
+        document=used && document && !reply.tool_calls.empty() && reply.refusal.empty();
+        used=false;
+    }
+    bool following_tool()const{return !used && document;}
     bool repairing()const{return used;}
     bool use_document()const{return document;}
     // A partial file continues over SSE without granting a second repair.

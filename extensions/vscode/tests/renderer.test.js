@@ -1739,12 +1739,17 @@ test('live model clock uses only matching backend times, never infers a timeout 
   assert.equal(r.posted.filter(m=>['send','cancel'].includes(m.type)).length,0);
   event(9,'budget.model_call.finished',{attempt_id:first});assert.equal(clock.hidden,true);
   event(10,'budget.model_call.started',{attempt_id:next,at_ms:now});
-  event(11,'agent.model_call_limits',limits);tick();
-  assert.equal(clock.textContent,'Model call 0s');
-  event(12,'budget.model_call.interrupted',{attempt_id:next});assert.equal(clock.hidden,true);
-  event(13,'budget.model_call.started',{attempt_id:next,at_ms:now});
-  event(14,'run.failed');tick();assert.equal(clock.hidden,true);
+  event(11,'agent.model_call_limits',{...limits,response_format:'json'});tick();
+  const phase=()=>doc.getElementById('turn-progress-text').textContent;
+  assert.equal(phase(),'Waiting for model…');
+  event(12,'agent.model_call_limits',{...limits,attempt_id:next,response_format:'json'});
+  assert.equal(phase(),'Waiting for complete reply…');
+  event(13,'model.http_response',{status:200});assert.equal(phase(),'Receiving complete reply…');
+  assert.equal(clock.textContent,'Model call 0s · Call limit 30s · Idle limit 10s');
+  event(14,'budget.model_call.interrupted',{attempt_id:next});assert.equal(clock.hidden,true);
   event(15,'budget.model_call.started',{attempt_id:next,at_ms:now});
+  event(16,'run.failed');tick();assert.equal(clock.hidden,true);
+  event(17,'budget.model_call.started',{attempt_id:next,at_ms:now});
   run('b');assert.equal(clock.hidden,true);assert.equal(clock.textContent,'');
  }finally{win.close();}
 });
@@ -2398,7 +2403,7 @@ test('request details distinguish timeout evidence and partial cache coverage ac
   for(const root of roots){
    const rows=root.querySelectorAll('.request-meta');
    assert.doesNotMatch(rows[0].textContent,/Waiting for headers/);
-   assert.match(rows[2].textContent,/Idle limit 1m 0.0s · Call limit 5m 0.0s · JSON retry · Waiting for headers · No model output/);
+   assert.match(rows[2].textContent,/Idle limit 1m 0.0s · Call limit 5m 0.0s · JSON response · Waiting for headers · No model output/);
    assert.match(root.textContent,/Cache rate based on 2 of 3 requests/);
    assert.match(root.textContent,/16\.7%/);
    assert.match(root.textContent,/≥2/);
@@ -2412,7 +2417,7 @@ test('request details distinguish timeout evidence and partial cache coverage ac
   show({failure:'provider_http_error',http_status:503,provider_error_code:'insufficient_quota'});
   for(const root of roots)assert.doesNotMatch(root.textContent,/Quota exhausted|Model unavailable/);
   show({failure:'provider_timeout',phase:'PRIVATE',response_format:'PRIVATE',received_output:'false',idle_ms:60000});
-  for(const root of roots)assert.doesNotMatch(root.textContent,/PRIVATE|No model output|Idle limit|JSON retry|Quota exhausted/);
+  for(const root of roots)assert.doesNotMatch(root.textContent,/PRIVATE|No model output|Idle limit|JSON response|Quota exhausted/);
  }finally{r.dom.window.close();}
 });
 

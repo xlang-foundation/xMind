@@ -535,10 +535,12 @@ class PosixAgent final : public RunExecutor {
                     // a database round trip cannot extend the remaining run budget.
                     auto limits=store_.append_event(id,"agent.model_call_limits",Json{
                         {"attempt_id",attempt},{"deadline_ms",provider.deadline.count()},
+                        {"response_format",repair.use_document()?"json":"stream"},
                         {"idle_ms",provider.idle_timeout.count()},
                         {"run_ms",std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()},
                         {"remaining_ms",std::chrono::duration_cast<std::chrono::milliseconds>(deadline-started).count()}}.dump());
-                    const auto complete=repair.use_document()?cantorserve::retry_empty_stream:complete_model;
+                    const auto complete=repair.following_tool()?cantorserve::follow_recovered_tool:
+                        repair.use_document()?cantorserve::retry_empty_stream:complete_model;
                     completion = complete(provider, request, &captured.key, [&](const ModelEvent& event) {
                         if(limits.valid())(void)limits.get();
                         if (!first_token && (event.kind == "model.text" || event.kind == "model.refusal" ||
@@ -551,7 +553,7 @@ class PosixAgent final : public RunExecutor {
                         throw ModelProtocolError("Command report correction cannot dispatch a new action");
                     if(!tools_offered(request,completion))
                         throw ModelProtocolError("Model requested an unavailable tool");
-                    repair = {};
+                    repair.accepted(completion);
                     draft.clear();draft_parts=0;
                 } catch (const TransportTimeout& timeout) {
                     const bool absolute = timeout.details.source==TransportTimeoutSource::deadline;

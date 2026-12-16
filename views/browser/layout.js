@@ -263,7 +263,7 @@
   clockLine.hidden=true;now.after(clockLine);
   const modelClock=byId('model-call-clock');
   if(modelClock)clockLine.after(modelClock);
-  let nextDocument=false,documentCall=false;
+  let nextDocument=false,documentCall=false,formatAttempt;
   let startedAt,lastUpdate,ticker,requestNumber=0,fragments=0,backendStart;
   const seconds=ms=>Math.max(0,Math.floor(ms/1000))+'s';
   function tickActivity(){
@@ -405,7 +405,7 @@
     }
     monitorActivity(busy);
   };
-  const clearActivity=()=>{clearRecovery();monitorActivity(false);nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
+  const clearActivity=()=>{clearRecovery();monitorActivity(false);formatAttempt=undefined;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
   const toolLabel=name=>({'read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
   const cleanTarget=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').split(/[?#]/)[0].slice(0,4096):'';
@@ -514,7 +514,16 @@
     if(!child&&(kind==='model.http_first_body'||(kind==='model.http_response'&&data.status>=200&&data.status<300))){
       activityStage=documentCall?'Receiving complete reply…':'Waiting for first token…';syncActivity();return;
     }
+    if(!child&&kind==='agent.model_call_limits'&&formatAttempt&&formatAttempt===data.attempt_id){
+      formatAttempt=undefined;
+      if(data.response_format==='json'||data.response_format==='stream'){
+        documentCall=data.response_format==='json';
+        activityStage=documentCall?'Waiting for complete reply…':'Waiting for model…';syncActivity();
+      }
+      return;
+    }
     if(!child&&kind==='budget.model_call.finished'){
+      formatAttempt=undefined;
       activityStage='';syncActivity();return;
     }
     if(kind.startsWith('operation.')&&data.operation_id){
@@ -530,6 +539,7 @@
       return;
     }
     if(!child && kind==='budget.model_call.started'){
+      formatAttempt=typeof data.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(data.attempt_id)?data.attempt_id:undefined;
       documentCall=nextDocument;nextDocument=false;
       requestNumber++;fragments=0;activityStage=documentCall?'Waiting for complete reply…':'Waiting for model…';syncActivity();return;
     }

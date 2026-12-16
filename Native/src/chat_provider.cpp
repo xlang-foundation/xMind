@@ -36,13 +36,13 @@ std::string anthropic_model_usage(const std::string& source){
 }
 }
 static ModelCompletion chat_request(const ChatProviderConfig& config,const ModelRequest& request,
-    const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel,bool retry_document) {
+    const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel,std::optional<cantorserve::detail::Exchange> document) {
     const bool text_mode=(request.answer_only || !request.tools.empty()) && config.tools==Capability::supported &&
         config.endpoint=="https://serve.cantorai.com/v1/chat/completions" && config.model=="gpt-oss-120b-4080x2";
-    if(retry_document&&(!text_mode||config.chat_dialect!=ChatDialect::openai||config.wire!=ProviderWire::chat_completions))
+    if(document&&(!text_mode||config.chat_dialect!=ChatDialect::openai||config.wire!=ProviderWire::chat_completions))
         throw std::invalid_argument("Document retry requires CantorServe text actions");
     using cantorserve::detail::Exchange;
-    const auto mode=retry_document?Exchange::text_document:text_mode?Exchange::text_stream:Exchange::native_stream;
+    const auto mode=document.value_or(text_mode?Exchange::text_stream:Exchange::native_stream);
     return cantorserve::detail::exchange(config,request,bearer,std::move(sink),cancel,mode);
 }
 ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,const ModelRequest& request,
@@ -55,7 +55,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     if(config.chat_dialect==ChatDialect::deepseek&&!bearer)throw std::invalid_argument("DeepSeek requires a backend credential");
     cantorserve::PublicText display(!request.unfinished_file.empty());
     ModelCompletion result;
-    if(mode==Exchange::text_document){
+    if(mode==Exchange::text_document||mode==Exchange::text_followup){
         auto document=nlohmann::json::parse(body);
         document["stream"]=false;
         document.erase("stream_options");
@@ -115,11 +115,15 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
 }
 ModelCompletion complete_chat(const ChatProviderConfig& config,const ModelRequest& request,
     const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel){
-    return chat_request(config,request,bearer,std::move(sink),cancel,false);
+    return chat_request(config,request,bearer,std::move(sink),cancel,std::nullopt);
+}
+ModelCompletion cantorserve::follow_recovered_tool(const ChatProviderConfig& config,const ModelRequest& request,
+    const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel){
+    return chat_request(config,project_provider_history(config,request),bearer,std::move(sink),cancel,detail::Exchange::text_followup);
 }
 ModelCompletion cantorserve::retry_empty_stream(const ChatProviderConfig& config,const ModelRequest& request,
     const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel){
-    return chat_request(config,project_provider_history(config,request),bearer,std::move(sink),cancel,true);
+    return chat_request(config,project_provider_history(config,request),bearer,std::move(sink),cancel,detail::Exchange::text_document);
 }
 
 ModelCompletion complete_model(const ChatProviderConfig& config,const ModelRequest& request,const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel){

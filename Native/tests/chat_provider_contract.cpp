@@ -259,6 +259,10 @@ int main(int argc,char** argv) {
             cantorserve::retry_empty_stream(config,request,&secret,[](const ModelEvent&){},{});
             throw std::runtime_error("accepted unpinned retry endpoint");
         }catch(const std::invalid_argument&){}
+        try{
+            cantorserve::follow_recovered_tool(config,request,&secret,[](const ModelEvent&){},{});
+            throw std::runtime_error("accepted unpinned follow-up endpoint");
+        }catch(const std::invalid_argument&){}
         for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed","/recover-command","/recover-edit"}){
             auto input=request;
             if(route=="/recover-edit"){
@@ -273,6 +277,7 @@ int main(int argc,char** argv) {
             auto fixture=config;
             fixture.endpoint=base+route;
             cantorserve::ActionRetry retry;
+            ModelCompletion reply_for_followup;
             int headers=0,bodies=0,usage=0,empty=0,done=0;
             auto sink=[&](const ModelEvent& event){
                 require(event.json.find("private-marker")==std::string::npos&&event.json.find("README")==std::string::npos,
@@ -304,6 +309,7 @@ int main(int argc,char** argv) {
                 }
                 auto reply=cantorserve::detail::exchange(fixture,input,&secret,sink,{},Exchange::text_document);
                 if(route=="/recover-command"){
+                    reply_for_followup=reply;
                     require(reply.tool_calls.size()==1 && reply.tool_calls.front().name=="run_command" &&
                         nlohmann::json::parse(reply.tool_calls.front().arguments_json)==
                             nlohmann::json{{"executable","make"},{"arguments",{"check"}}},"wrong command recovery");
@@ -318,6 +324,29 @@ int main(int argc,char** argv) {
                 require(route=="/recover-short"&&!retry.begin(error,{}),"unexpected third attempt");
             }
             require(headers==2&&bodies==2&&usage==2&&empty==1&&done==(route=="/recover-short"?0:1),"retry receipts");
+            if(route=="/recover-command"){
+                retry.accepted(reply_for_followup);
+                require(retry.following_tool()&&retry.use_document()&&!retry.repairing(),"fresh tool follow-up");
+                auto interrupted=retry;
+                const cantorserve::IncompleteAction empty_reply("Empty text action response");
+                require(interrupted.begin(empty_reply,{})&&!interrupted.use_document()&&
+                    !interrupted.begin(empty_reply,{}),"follow-up retry not bounded");
+                interrupted=retry;
+                interrupted.continue_file();
+                require(!interrupted.use_document(),"file continuation must stream");
+                input.messages.push_back({MessageRole::assistant,"",reply_for_followup.tool_calls});
+                input.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":0})",{},reply_for_followup.tool_calls.front().id});
+                fixture.endpoint=base+"/follow-command";
+                auto result=cantorserve::detail::exchange(fixture,input,&secret,sink,{},Exchange::text_followup);
+                require(result.content=="Build finished."&&result.tool_calls.empty()&&headers==3&&bodies==3&&usage==3&&done==2,
+                    "missing follow-up outcome");
+                auto next=retry;
+                next.accepted(reply_for_followup);
+                require(!next.use_document()&&!next.repairing(),"sticky document mode");
+                retry.accepted(result);
+                require(!retry.use_document()&&!retry.repairing(),"follow-up reset");
+                continue;
+            }
             retry.continue_file();
             const cantorserve::IncompleteAction malformed("Malformed text action");
             require(!retry.use_document()&&!retry.begin(malformed,{}),"continuation renewed repair");
