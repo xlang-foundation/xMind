@@ -1267,6 +1267,11 @@ one incomplete reply and selected a retry. Only a subsequent
 the same run. Submitting again could duplicate work. Without diagnostics the
 retry notice appears as progress.
 
+An empty reply can select `json`. A rejected edit (`invalid_edit`) or another
+nonempty rejection can select `stream`. Older events may omit `retry_format`.
+Use the [watch schema](watch-v1.schema.json) when validating each event. If the
+validator omits `invalid_edit`, the host can stop before saving the retry cursor.
+
 For each run, commit the event and its sequence together. Match
 `rejected_attempt` to the earlier `attempt_id`. Keep usage reported by that
 attempt even if it failed. Count each request once, including after reconnect.

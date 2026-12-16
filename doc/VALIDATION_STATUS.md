@@ -1,5 +1,9 @@
 # xMind validation status
 
+## CLI recovery after a rejected reply — 2026-12-16
+
+[Three Mac restart cases](evidence/20261216-host-retry.md) passed with the native CLI, strict schema validation and a controlled HTTP peer. The watch schema now accepts `invalid_edit`. Reopening the parent database preserved both requests and their usage without another submission.
+
 ## Saved retry details — 2026-12-16
 
 [Edge and CLI replay](evidence/20261216-retry-details.md) confirmed a recorded empty reply and JSON retry on turn 30. Session Metrics preserved all seven retries, including one legacy attempt. The focused native selection passed 10/10 and the browser and VS Code source suites passed 983/983. [Installed VS Code 1.151.0 on Apple Silicon](evidence/20261216-installed-retry.md) matched both views and the saved command receipt. The isolated 0.1.100 install, rollback to 0.1.99, upgrade, uninstall and reinstall preserved the session. Four external client targets passed the archive comparison. Other platform runtime checks remain open.

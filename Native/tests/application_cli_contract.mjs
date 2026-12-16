@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {spawn,spawnSync} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
 import {once} from 'node:events';
+import {existsSync} from 'node:fs';
 import {readFile,realpath,rm,stat} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
@@ -14,8 +15,8 @@ const [program,modules,...rest]=process.argv.slice(2);
 const bundled=modules==='--bundled';
 const [stdlib,assets,workspace,packages,ajv,webModuleDir]=bundled?
   [undefined,undefined,rest[0],undefined,rest[1]]:rest;
-// CTest can run without npm. The explicit AJV lane additionally checks every
-// event against the published schema.
+// CTest can run without npm. Prefer the supplied validator, then the extension's installed copy.
+const localAjv=fileURLToPath(new URL('../../extensions/vscode/node_modules/ajv',import.meta.url));
 function fixtureRecord(value){
  return value?.schema_version===1&&Number.isSafeInteger(value.seq)&&value.seq>0&&
    Number.isSafeInteger(value.observed_ms)&&value.observed_ms>0&&
@@ -26,8 +27,8 @@ const runtime=bundled?[]:['--modules',modules,'--stdlib',stdlib];
 const web=bundled?['--web-port','0','--workspace',workspace]:assets?['--web-port','0','--web-assets',assets,'--workspace',workspace,'--web-packages',packages,
   '--web-module-dir',webModuleDir??fileURLToPath(new URL('../../views/browser/',import.meta.url))]:[];
 let validate;
-if(ajv){
-  const Ajv=createRequire(import.meta.url)(ajv);
+if(ajv||existsSync(localAjv)){
+  const Ajv=createRequire(import.meta.url)(ajv||localAjv);
   validate=new Ajv({strict:false}).compile(JSON.parse(await readFile(new URL('../../doc/watch-v1.schema.json',import.meta.url),'utf8')));
 }
 const db=resolve('cli-'+randomBytes(12).toString('hex')+'.sqlite');
@@ -91,6 +92,9 @@ try{
   assert.equal(caps.features.watch_tool_receipts,true);
   assert.equal(caps.workspace,undefined);
   const schema=JSON.parse(await readFile(new URL('../../doc/watch-v1.schema.json',import.meta.url),'utf8'));
+  const retrySchema=schema.oneOf.find(branch=>branch.properties.kind.const==='agent.incomplete_action_retry');
+  assert.deepEqual([...retrySchema.properties.payload.properties.action_error.enum].sort(),
+    ['empty','invalid_action','invalid_block','invalid_edit','invalid_sequence','missing_field','output_limit']);
   const kinds=schema.oneOf.flatMap(({properties:{kind}})=>kind.enum??[kind.const]);
   assert.equal(caps.watch.schema_version,1);
   assert.equal(caps.watch.page_size,32);
@@ -758,7 +762,7 @@ if(process.platform!=='win32'){
    await new Promise(resolve=>hold(resolve));
   }
   if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,application_inbox:scenario.startsWith('queue')||scenario.startsWith('outcome'),
-   watch_tool_receipts:scenario.startsWith('outcome')||['diagnostic','hostApproval','hostRestart'].includes(scenario),watch_diagnostics:['diagnostic','hostApproval','hostRestart','hostUsage'].includes(scenario),exec_jsonl:scenario!=='readonly'});
+   watch_tool_receipts:scenario.startsWith('outcome')||['diagnostic','hostApproval','hostRestart'].includes(scenario),watch_diagnostics:scenario.startsWith('retryDisk')||['diagnostic','hostApproval','hostRestart','hostUsage'].includes(scenario),exec_jsonl:scenario!=='readonly'});
   if(req.url==='/v1/info')return send({version:'test'});
   if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,
    authority_id:scenario==='changedApproval'&&calls.includes('GET '+recoveryPath)?'b'.repeat(32):authority_id});
@@ -861,6 +865,29 @@ if(process.platform!=='win32'){
     after:9,after_terminal:false,state:'completed',events:[{run_id,seq:14,kind:'run.completed',payload:{}}]});
   }
 
+  if(scenario.startsWith('retryDisk')){
+   assert.equal(req.headers['x-xmind-watch-diagnostics'],'1');
+   assert.equal(req.method,'GET');
+   const after=req.url.endsWith('after=0')?0:4;
+   assert.equal(req.url,'/v1/runs/'+run_id+'/event-page?after='+after);
+   if(after&&scenario.endsWith('Drop'))return res.destroy();
+   const fail=scenario.startsWith('retryDiskFail');
+   const edit=scenario.startsWith('retryDiskEdit');
+   const attempt_id=(after?'2':'1').repeat(32);
+   const usage={prompt_tokens:12,completion_tokens:4,prompt_tokens_details:{cached_tokens:6}};
+   const events=[
+    ['budget.model_call.started',{attempt_id,at_ms:after?5000:1000}],
+    ['model.usage',usage],
+    ['budget.model_call.finished',{attempt_id,at_ms:after?6500:4500}]
+   ];
+   if(!after)events.push(['agent.incomplete_action_retry',{rejected_attempt:attempt_id,
+    action_error:edit?'invalid_edit':'empty',retry_format:edit?'stream':'json'}]);
+   else if(fail)events.push(['run.failed',{reason:'provider_incomplete_action',action_error:'output_limit'}]);
+   else events.push(['conversation.assistant',{content:'Recovered',usage}],['run.completed',{}]);
+   return send({schema_version:1,request_id,run_id,session_id,after,after_terminal:false,
+    state:!after?'running':fail?'failed':'completed',
+    events:events.map(([kind,payload],i)=>({run_id,seq:after+i+1,kind,payload}))});
+  }
   if(scenario==='hostUsage'){
    assert.equal(req.headers['x-xmind-watch-diagnostics'],'1');
    const events=[], first={attempt_id:'1'.repeat(32)},second={attempt_id:'2'.repeat(32)};
@@ -1087,6 +1114,56 @@ if(process.platform!=='win32'){
     try{
      if(db.isTransaction===false){
       const open=()=>applicationStore(db,{backend:'fixture',caller:'parent',workspace:root,validate:connection.validate});
+      for(const name of ['retryDiskSuccess','retryDiskFail','retryDiskEdit']){
+       const file=resolve('cli-retry-'+randomBytes(12).toString('hex')+'.sqlite');
+       let disk;
+       const reopenHost=()=>{
+        disk?.close();
+        disk=new DatabaseSync(file);
+        return applicationStore(disk,{backend:'fixture',caller:'parent',workspace:root,validate:connection.validate});
+       };
+       try{
+        const fail=name==='retryDiskFail',edit=name==='retryDiskEdit';
+        scenario=name+'Drop';calls=[];writes=0;
+        const lost=await reopenHost().start({...connection,diagnostics:true},input);
+        assert.equal(lost.code,5);
+        assert.equal(lost.checkpoint.seq,4);
+        const host=reopenHost();
+        const before=host.usage(request_id);
+        assert.equal(before.model_ms,3500);
+        assert.equal(before.requests[0].retry_reason,'incomplete_action');
+        assert.equal(before.requests[0].action_error,edit?'invalid_edit':'empty');
+        assert.equal(before.requests[0].retry_format,edit?'stream':'json');
+        scenario=name;
+        const startResume=calls.length;
+        const result=await host.resume(connection,request_id);
+        assert.equal(result.code,fail?1:0);
+        assert.deepEqual(calls.slice(startResume).filter(c=>c.includes('/event-page?')),['GET /v1/runs/'+run_id+'/event-page?after=4']);
+        assert.equal(writes,1);
+        assert.equal(calls.filter(c=>c.endsWith('event-page?after=0')).length,1);
+        const saved=host.usage(request_id);
+        assert.deepEqual(saved.requests[0],before.requests[0]);
+        assert.deepEqual(saved.requests.map(r=>r.attempt_id),['1'.repeat(32),'2'.repeat(32)]);
+        assert.deepEqual(saved.requests.map(r=>[r.status,r.elapsed_ms]),[['retried',3500],[fail?'failed':'finished',1500]]);
+        if(fail)assert.equal(saved.requests[1].failure,'provider_incomplete_action');
+        assert.equal(saved.model_ms,5000);
+        assert.equal(saved.recorded_retries,1);
+        assert.deepEqual(saved.totals,{input:24,output:8,cache:12,total:32});
+        assert.equal(saved.terminal,fail?'run.failed':'run.completed');
+        const history=host.events(request_id);
+        assert.deepEqual(history.filter(e=>e.kind.startsWith('run.')).map(e=>e.kind),[saved.terminal]);
+        assert.ok(!history.some(e=>/^(operation|tool)\./.test(e.kind)));
+        calls=[];
+        const offline=reopenHost();
+        assert.equal((await offline.resume({},request_id)).terminal,saved.terminal);
+        assert.deepEqual(offline.usage(request_id),saved);
+        assert.deepEqual(calls,[]);
+       }finally{
+        disk?.close();
+        for(const suffix of ['','-journal','-wal','-shm'])await rm(file+suffix,{force:true});
+       }
+      }
+      console.log('Disk restart after rejected replies preserved both requests and a single submission on success and failure');
       const usageDb=new DatabaseSync(':memory:');
       try{
        const host=(caller='parent')=>applicationStore(usageDb,{backend:'fixture',caller,workspace:root,validate:connection.validate});
