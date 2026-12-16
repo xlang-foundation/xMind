@@ -2747,6 +2747,36 @@ test('conversation loading blocks Enter, ignores stale replies and retries selec
  }finally{win.close();}
 });
 
+test('live public preview survives a matching stream failure without exposing tool drafts',()=>{
+ const r=renderer(),doc=r.dom.window.document,run='d'.repeat(32),attempt_id='b'.repeat(32);
+ const send=(kind,seq,data={})=>r.send({type:'event',event:{kind,seq,data,run_id:run}});
+ const preview=()=>doc.getElementById('reply-preview');
+ try{
+  r.send({type:'runs',selected:run,runs:[{id:run,state:'running'}]});
+  for(const variant of ['stream','timeout','mismatch','done','tool','other','retry','cancel']){
+   r.send({type:'reset-run'});
+   send('budget.model_call.started',1,{attempt_id});
+   send('model.text',2,{pending:true,text:'hidden'});
+   send('model.reasoning',3,{text:'private'});
+   assert.equal(preview(),null);
+   send('model.text',4,{text:'<img>'});
+   send('model.text',5,{text:'draft'});
+   assert.equal(preview()?.querySelector('pre').textContent,'<img>draft');
+   assert.equal(preview().querySelector('img'),null);
+   if(variant==='done')send('model.done',6);
+   if(variant==='tool')send('model.tool_delta',6,{arguments:'private'});
+   if(variant==='cancel')send('run.cancelled',6);
+   send('budget.model_call.finished',7,{attempt_id:variant==='mismatch'?'a'.repeat(32):attempt_id,was_started:true});
+   assert.equal(preview(),null);
+   if(variant==='retry')send('budget.model_call.started',8,{attempt_id:'a'.repeat(32)});
+   send('run.failed',9,variant==='timeout'?{reason:'provider_timeout'}:
+     {reason:'provider_protocol_error',protocol_error_code:variant==='other'?'chat_rate_limit':'chat_stream_error'});
+   const partial=doc.querySelector('#run-failure details pre')?.textContent;
+   assert.equal(partial==='<img>draft',['stream','timeout'].includes(variant),variant);
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('restart inspector preserves only the interrupted public answer as inert text',()=>{
  const r=renderer(),doc=r.dom.window.document,run='app_'+'d'.repeat(64),attempt_id='b'.repeat(32);
  const send=(kind,seq,data={},run_id=run)=>r.send({type:'event',event:{kind,seq,data,run_id}});

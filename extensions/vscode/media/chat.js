@@ -212,36 +212,64 @@ byId('failure-review').onclick=()=>{const card=byId('run-failure');if(!card.hidd
 const processStreams=new Map();
 const processArtifactWidgets=new Map();
 const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
-// Only public answer text from one interrupted request belongs in the
-// failure inspector. It is never a completed assistant message.
+// A preview belongs to one request. Never add it to the transcript or
+// interpret provisional bytes as Markdown, tool arguments or HTML.
 let provisional;
+function clearReplyPreview(){byId('reply-preview')?.remove();}
+function updateReplyPreview(){
+  if(!provisional.text.trim())return;
+  let preview=byId('reply-preview');
+  if(!preview){
+    preview=node('details');preview.id='reply-preview';preview.open=true;
+    preview.append(node('summary','Receiving reply · Unfinished'),node('pre'));
+    byId('live').before(preview);
+  }
+  preview.lastChild.textContent=provisional.text;
+  if(provisional.truncated)preview.firstChild.textContent='Receiving reply · Preview truncated';
+}
 function trackInterruptedReply({kind,run_id,seq,data}){
   if(!run_id||run_id!==byId('runs').value||!Number.isSafeInteger(seq)||seq<1)return;
   if(provisional?.run===run_id&&seq<=provisional.seq)return;
   if(kind==='budget.model_call.started'){
+    clearReplyPreview();
     provisional=typeof data?.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(data.attempt_id)
       ?{run:run_id,attempt:data.attempt_id,seq,text:''}:undefined;
     return;
   }
   if(provisional?.run!==run_id)return;
   provisional.seq=seq;
-  if(kind==='budget.model_call.interrupted'){
+  if(kind==='budget.model_call.finished'){
+    clearReplyPreview();
+    if(!provisional.interrupted&&data?.was_started===true&&data.attempt_id===provisional.attempt)
+      provisional.finished=true;
+    else provisional=undefined;
+  }else if(kind==='budget.model_call.interrupted'){
+    clearReplyPreview();
+    if(provisional.finished){provisional=undefined;return;}
     if(data?.reason==='server_restart'&&data.was_started===true&&data.attempt_id===provisional.attempt)
       provisional.interrupted=true;
     else provisional=undefined;
-  }else if(['model.tool_delta','model.done','budget.model_call.finished','conversation.assistant','conversation.tool_turn','run.completed','run.cancelled'].includes(kind)){
+  }else if(['model.tool_delta','model.done','model.refusal','conversation.assistant','conversation.tool_turn','run.completed','run.cancelled'].includes(kind)){
+    clearReplyPreview();
     provisional=undefined;
-  }else if(!provisional.interrupted&&kind==='model.text'&&!data?.pending&&typeof data?.text==='string'){
+  }else if(kind==='run.failed'){
+    clearReplyPreview();
+  }else if(!provisional.finished&&!provisional.interrupted&&kind==='model.text'&&!data?.pending&&typeof data?.text==='string'){
     const remaining=16384-provisional.text.length;
     provisional.text+=data.text.slice(0,remaining);
     if(data.text.length>remaining)provisional.truncated=true;
+    if(remaining>0)updateReplyPreview();
   }
 }
-function showInterruptedReply(card,runId){
-  if(!provisional?.interrupted||!provisional.text.trim()||provisional.run!==runId||runId!==byId('runs').value)return;
+function showInterruptedReply(card,runId,data){
+  const restart=data?.reason==='server_restart'&&provisional?.interrupted;
+  const failed=provisional?.finished&&(data?.reason==='provider_timeout'||
+    (data?.reason==='provider_protocol_error'&&data.protocol_error_code==='chat_stream_error'));
+  if(!(restart||failed)||!provisional.text.trim()||provisional.run!==runId||runId!==byId('runs').value)return;
   const details=node('details');
   details.append(node('summary',provisional.truncated?'Unfinished reply (truncated preview)':'Unfinished reply'),
-    node('p','Generation stopped when the backend restarted. This text may be incomplete.'),
+    node('p',restart?'Generation stopped when the backend restarted. This text may be incomplete.':
+      'The request ended before this reply was complete. It was excluded from the conversation.'),
     node('pre',provisional.text));
   card.append(details);
 }
@@ -292,7 +320,7 @@ function appendRunActivity(event){
   const output=byId('events');output.appendChild(document.createTextNode(line));runActivityLineLengths.push(line.length);runActivityCharCount+=line.length;
   while(runActivityLineLengths.length>RUN_ACTIVITY_MAX_LINES||runActivityCharCount>RUN_ACTIVITY_MAX_CHARS){runActivityCharCount-=runActivityLineLengths.shift();if(output.firstChild)output.removeChild(output.firstChild);}
 }
-function clearRunActivity(){provisional=undefined;runActivityLineLengths.length=0;runActivityCharCount=0;modelRequestFacts.clear();byId('events').replaceChildren();}
+function clearRunActivity(){clearReplyPreview();provisional=undefined;runActivityLineLengths.length=0;runActivityCharCount=0;modelRequestFacts.clear();byId('events').replaceChildren();}
 let skillSnapshot,skillPending=false;
 const skillRows=new Map();
 function skillControls(){const disabled=skillPending||sessionBusy||activeRun||!skillSnapshot?.selection?.editable;for(const row of skillRows.values())row.button.disabled=disabled;byId('skills-clear').disabled=disabled;}
@@ -1080,7 +1108,7 @@ function runFailure(data,runId){
   const card=byId('run-failure');card.replaceChildren();card.hidden=false;byId('empty').hidden=true;
   byId('failure-notice').hidden=false;
   card.append(node('h4','Selected run failed'));
-  if(data?.reason==='server_restart')showInterruptedReply(card,runId);
+  showInterruptedReply(card,runId,data);
   const observed=modelRequestFacts.get(runId);
   if(data?.reason==='provider_failure'&&observed?.availability)
     data={reason:'provider_http_error',status:observed.status,provider_error_code:observed.providerErrorCode,retry_at_ms:observed.retryAtMs};

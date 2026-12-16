@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Partial replies and retry — 2026-12-16
+
+[Mac Edge replay](evidence/20261216-stream-preview.md) recovered a failed stream as unfinished plain text. All 989 client tests passed. Two further requests received HTTP 503 before any answer text arrived. Successful live preview and answer quality remain open.
+
 ## Source ranges in Activity — 2026-12-16
 
 [Edge verification](evidence/20261216-read-range.md) confirmed the exact 13 lines and file hash. CantorServe returned a stream error after 88 chunks. The answer check failed. All 11 selected native and 988 client tests passed.
