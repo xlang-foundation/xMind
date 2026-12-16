@@ -285,6 +285,8 @@ int main(int argc,char** argv) {
                 nlohmann::json event={{"rejected_attempt",std::string(32,rejected)},{"action_error",reason},{"body","PRIVATE"}};
                 if(reason.empty())event={{"rejected_attempt",std::string(32,rejected)}};
                 if(!format.empty())event["retry_format"]=format;
+                if(id=='b'||gap||id!=rejected)event["first_token_ms"]=0;
+                if(id=='c')event["first_token_ms"]=9007199254740991LL;
                 store.append_event("retry-history","agent.incomplete_action_retry",event.dump());
             };
             retry('a','a',"empty","json");
@@ -296,6 +298,9 @@ int main(int argc,char** argv) {
             retry('9','9',"","");
             store.transition("retry-history",RunState::running,RunState::failed);
             const auto retries=nlohmann::json::parse(store.history_page("retry-history",{},10).turn_metrics_json)[0]["requests"];
+            require(retries.at(1).value("ttft",-1)==0,"Lost measured first-token timing on rejected stream");
+            for(int i:{0,2,3,4,5,6})require(!retries.at(i).contains("ttft"),
+                "Inferred, out-of-range or misattributed retry latency");
             require(retries.size()==7&&retries[6].value("status","")=="retried"&&
                 !retries[6].contains("retry_format")&&!retries[6].contains("action_error")&&
                 retries[6].value("retry_reason","")=="incomplete_action",

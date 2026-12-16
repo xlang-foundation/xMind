@@ -730,7 +730,10 @@ class PosixAgent final : public RunExecutor {
                     draft.clear();
                     (void)store_.finish_model_call(id, id, attempt).get();
                     if (!repair.begin(error,cancel)) throw;
-                    (void)store_.append_event(id,"agent.incomplete_action_retry",Json{{"rejected_attempt",attempt},{"retry_format",repair.use_document()?"json":"stream"},{"action_error",cantorserve::incomplete_code(error)}}.dump()).get();
+                    Json retry={{"rejected_attempt",attempt},{"retry_format",repair.use_document()?"json":"stream"},
+                                {"action_error",cantorserve::incomplete_code(error)}};
+                    if(first_token)retry["first_token_ms"]=*first_token;
+                    (void)store_.append_event(id,"agent.incomplete_action_retry",retry.dump()).get();
                     continue;
                 } catch (const ProviderHttpError& error) {
                     (void)store_.finish_model_call(id, id, attempt).get();

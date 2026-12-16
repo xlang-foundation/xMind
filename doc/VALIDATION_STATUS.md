@@ -1,5 +1,13 @@
 # xMind validation status
 
+## First-token latency on rejected actions — 2026-12-16
+
+The Mac benchmark journal included 13 malformed action retries with output events (7 invalid actions, 5 invalid blocks and 1 invalid edit). The executor discarded the measured first-token time on rejection. New direct-executor retries retain this observation. History accepts only a matching, adjacent retry with an integer measurement within the recorded request duration. Previous runs retain unknown values.
+
+- Trial 1332 passed 25 selected native CTest cases including xlang_repository_contract. Replay covered zero, missing, out-of-range, mismatched and late timing.
+- Trial 1333 passed 1,017 browser and VS Code client tests using Node test concurrency 1. The renderer history test distinguishes measured 1.25s, unknown and measured 0.00s in both views.
+- Trial 1334 installed Mac arm64 runtime SHA-256 `cc1d2db4ebb8cefc8b7ef4f95f0a6f6fc280832057aa3d8e07b5f100673ded03`. POSIX session model checks passed. The cinema preview matched its index after restart. Reloaded Edge and schema-validated CLI usage for the [CRC session](evidence/20261216-crc-single-turn.md) retained 17,425 tokens and 535.6 seconds. A new live malformed stream with a measurable first token remains unverified.
+
 ## C++17 single-turn retest — 2026-12-16
 
 [Edge trials 1327–1331](evidence/20261216-crc-single-turn.md) completed generation, compilation and self-tests from one user prompt under Default permissions. Independent checks passed 57 inputs. One reply required a retry and the first turn took over seven minutes. Repeatability and other platforms remain open.

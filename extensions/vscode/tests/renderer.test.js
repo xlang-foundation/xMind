@@ -2989,6 +2989,23 @@ test('request limits stay on the correct attempt through retries in both metrics
  }finally{r.dom.window.close();}
 });
 
+test('rejected streams keep measured latency distinct from unknown on reload',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
+    turnMetrics:[{first:7,last:7,state:'completed',requests:[
+      {status:'retried',kind:'retry',action_error:'invalid_edit',retry_reason:'incomplete_action',retry_format:'stream',ttft:1250,ms:2200},
+      {status:'retried',kind:'retry',action_error:'empty',retry_reason:'incomplete_action',retry_format:'json',ms:500},
+      {status:'completed',kind:'reply',ttft:0,ms:800}]}]});
+  const rows=doc.getElementById('history').querySelectorAll('tbody tr');
+  const meta=doc.getElementById('inspector-metrics').querySelectorAll('.request-meta');
+  for(const [i,expected] of ['1.25s','—','0.00s'].entries()){
+   assert.equal(rows[i].querySelectorAll('td')[4].textContent,expected);
+   assert.ok(meta[i].textContent.includes('TTFT '+expected));
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('request details distinguish timeout evidence and partial cache coverage across both views',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

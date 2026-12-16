@@ -3275,6 +3275,13 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                     call["retry_reason"]="incomplete_action";
                     call["action_error"]=safe.at("action_error");
                     if(safe.contains("retry_format"))call["retry_format"]=safe.at("retry_format");
+                    // Rejected responses have no assistant receipt. Attribute a measured
+                    // latency only to the matching attempt, within its recorded duration.
+                    const auto latency=raw.find("first_token_ms");
+                    if(raw.contains("rejected_attempt") && latency!=raw.end() && latency->is_number_integer() &&
+                       *latency>=0 && *latency<=watch_protocol::max_cursor && call.contains("ms") &&
+                       *latency<=call.at("ms") && !call.contains("ttft"))
+                        call["ttft"]=*latency;
                 }
             }
             call["kind"]="retry";call["status"]="retried";
