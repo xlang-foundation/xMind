@@ -441,6 +441,63 @@ test('reload restores only a scoped read-only run or queue check and never falls
  }
 });
 
+for(const queued of [false,true])test('reload during '+(queued?'Queue':'Send')+' checks the dispatched ID without a second POST',async()=>{
+ const text='Review the current branch',key='xmind.view.reloadCheck.v1';
+ const busy={id:'busy',session_id:'existing',state:'running',parent_id:'',graph_root:false};
+ let release,id,storage,reads=0,writes=0;
+ const open=()=>fixture({withChat:true,beforeConnect(w){
+  if(storage){
+   w.performance.getEntriesByType=()=>[{type:'reload'}];
+   for(const [k,v] of Object.entries(storage))w.sessionStorage.setItem(k,v);
+  }
+ },nativeReply(url){
+  if(queued&&!storage){
+   if(url.pathname==='/v1/sessions/existing/runs')return [busy];
+   if(url.pathname==='/v1/runs/busy')return busy;
+   if(url.pathname.startsWith('/v1/runs/busy/'))return [];
+  }
+ },fetchReply(url,init){
+  const ok=data=>({ok:true,status:200,json:async()=>data});
+  if(url.pathname==='/v1/models')return ok({models:['test']});
+  if(url.pathname==='/v1/health')return ok({agent_execution:true,session_inbox_dispatch:true,inbox_receipts:true});
+  if(init.method==='POST'&&url.pathname.startsWith('/v1/')){
+   ++writes;
+   assert.equal(url.pathname,queued?'/v1/sessions/existing/inbox':'/v1/runs');
+   id=JSON.parse(init.body).id;
+   return new Promise(resolve=>{release=resolve;});
+  }
+  if(id&&url.pathname===(queued?'/v1/sessions/existing/inbox/':'/v1/runs/')+id){
+   ++reads;
+   return {ok:false,status:404,json:async()=>({detail:'Still pending'})};
+  }
+ }});
+ const first=await open();
+ try{
+  await until(()=>!first.element('send').disabled&&first.element('workspace-control').dataset.switching==='false');
+  first.element('prompt').value=text;
+  first.element('send').click();
+  await until(()=>release);
+  const w=first.window;
+  w.dispatchEvent(new w.Event('pagehide'));
+  assert.equal(w.sessionStorage.getItem('xmind.view.reloadDraft.v1'),null);
+  storage={...w.sessionStorage};
+  const saved=JSON.parse(storage[key]);
+  assert.equal(saved.text,text);
+  assert.equal(saved[queued?'checkQueue':'checkRun'],id);
+ }finally{release?.({ok:false,status:408,json:async()=>({})});first.close();}
+ const second=await open();
+ try{
+  const label=queued?'Check queue':'Check run';
+  await until(()=>second.element('send').textContent===label&&!second.element('send').disabled);
+  assert.equal(second.element('prompt').value,text);
+  const before=reads;
+  second.element('send').click();
+  await until(()=>reads>before&&second.element('send').textContent===label);
+  assert.equal(second.element('prompt').value,text);
+  assert.equal(writes,1);
+ }finally{second.close();}
+});
+
 test('Edge pagehide without navigate skips attached files, page cache and unacknowledged submissions',async()=>{
  let complete;
  const f=await fixture({withChat:true});
@@ -467,8 +524,11 @@ test('Edge pagehide without navigate skips attached files, page cache and unackn
   await until(()=>!pending.element('send').disabled&&pending.element('workspace-control').dataset.switching==='false');
   pending.element('prompt').value='Check the result';
   pending.element('send').click();await until(()=>complete);
+  pending.element('prompt').value='Different draft';
+  pending.element('prompt').dispatchEvent(new pending.window.Event('input'));
   pending.window.dispatchEvent(new pending.window.Event('pagehide'));
   assert.equal(pending.window.sessionStorage.getItem(key),null);
+  assert.equal(pending.window.sessionStorage.getItem('xmind.view.reloadCheck.v1'),null);
   complete({ok:false,status:401,json:async()=>({detail:'Open this browser view from local xMind'})});
  }finally{pending.close();}
 });

@@ -33,11 +33,13 @@ entry can remain in tab storage until xMind loads again or the tab's
 session ends. Keep credentials in Settings.
 
 Drafts in other conversations stay in memory. Finish changing conversations
-and wait for Send to finish before refreshing. Attached files, drafts with
-attachments and pending submissions do not transfer.
+before refreshing. Attached files and drafts with attachments do not transfer.
 
-When the button already says **Check run** or **Check queue**, a reload can
-restore the plain text and the original lookup ID under the same limits.
+If you refresh while Send or Queue is waiting for a reply, xMind can restore
+the unchanged text with **Check run** or **Check queue** once the browser
+has saved the request ID and started sending. The same limits apply when
+refreshing during a check. Pending submissions without a saved ID and
+drafts edited during submission do not transfer.
 The ID travels with the draft in a separate tab storage entry. Check uses
 the saved receipt to look up the original submission. If the receipt is
 unavailable, inspect history before editing the prompt or submitting again.

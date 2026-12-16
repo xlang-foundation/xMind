@@ -145,3 +145,28 @@ Review intervals_test.cpp
 The entire draft matched including the line break. Clear the test text.
 The benchmark journal had 484 completed, 38 cancelled and 86 failed runs
 both before and after. The existing Cinema preview still matched its file.
+
+## Reload during admission
+
+The original page exit handler skipped every pending submission. The client
+had already stored an ID before dispatch but the composer lost the text
+needed to look up that ID. The browser now passes the ID to the matching
+composer ticket at dispatch. An unchanged text draft can then transfer
+as a read-only check while the response is outstanding.
+
+Repeat the nine-suite command above. The integrated macOS development
+checkout passed 763 tests with no skips in layout-453.log. In the two
+[connection tests](../../views/browser/tests/connection.test.cjs) named
+`reload during`, hold the original POST open until page exit. Transfer
+session storage to a fresh page that reports reload. For Queue, make
+the conversation idle on the new page. Verify the matching check button,
+click it and return HTTP 404 for the original ID. The text and check
+button remain, with one total admission POST across both pages. Changing
+the text while Send is pending suppresses the handoff.
+
+The first script requests after updating disk still returned the previous
+version. Requesting `/ui/` refreshed the server's asset snapshot. All
+three served scripts then matched the tested files byte for byte. The
+Cinema preview still matched its index. This verifies the development
+deployment and DOM behavior. A real Edge reload during admission remains
+open because the Mac was locked.

@@ -299,6 +299,7 @@ class BackendClient {
     let dispatched=false;
     const beforeDispatch=()=>{
       if(!current())throw new Error('Workspace changed before sending. Your draft is kept.');
+      store.onDispatch?.(body.session_id,body.prompt,{checkRun:id});
       dispatched=true;
     };
     if(!observeOnly && previous==null){
@@ -775,6 +776,7 @@ class BackendClient {
       try{
         const item=verify(await this.#inboxControl(session,value,undefined,()=>{
           if(!current())throw new Error('Workspace changed before queuing.');
+          store.onDispatch?.(session,content,{checkQueue:id});
           dispatched=true;
         }));
         await clear();return item;

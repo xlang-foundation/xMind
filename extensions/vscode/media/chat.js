@@ -1198,8 +1198,15 @@ function browserReloadDraft(){
     // event. Require positive reload evidence on the receiving page.
     if((navigation&&(navigation.type!=='reload'||navigation.signal?.aborted))||
        event.persisted||!renderedWorkspace||!renderedSession||
-       pendingSelection||pendingSend||promptFiles.length)return;
-    const receipt=receiptToCheck();
+       pendingSelection||promptFiles.length)return;
+    let receipt=receiptToCheck();
+    if(pendingSend){
+      if(pendingSend.key!==draftKey||pendingSend.revision!==draftRevision||
+         pendingSend.prompt!==byId('prompt').value||pendingSend.files.length)return;
+      receipt=receipt??pendingSend.dispatched;
+      // Without a durable ID the interrupted POST cannot be safely checked.
+      if(!receipt)return;
+    }
     if(!receipt&&(checkReceipt||!submissionNotice.hidden))return;
     const text=byId('prompt').value;
     if(!text.trim()||text.length>262144)return;
@@ -1878,6 +1885,9 @@ window.addEventListener('message',event=>{
     }
   }
   else if(m.type==='submission-disconnected'){if(pendingSend)finishSend({ticket:pendingSend.ticket,accepted:false});stopPending();refreshSendControl();}
+  else if(m.type==='submission-dispatched'&&globalThis.xMindView&&pendingSend&&pendingSend.ticket===m.ticket){
+    if(!pendingSend.dispatched)pendingSend.dispatched={checkRun:m.checkRun,checkQueue:m.checkQueue};
+  }
   else if(m.type==='submission-result'){finishSend(m);}
   else if(m.type==='queued-input'){byId('status').textContent=m.item?.state==='claimed'?'Prompt already accepted.':m.item?.hold_reason?'Prompt on hold. Check the queue.':'Prompt saved. It will run after the active turn finishes.';}
   else if(m.type==='queued-input-cancelled'){byId('status').textContent='Queued prompt cancelled.';}

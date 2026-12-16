@@ -470,6 +470,12 @@ class BrowserController {
         if(sendOwner&&(sendOwner.generation!==this.generation||sendOwner.session!==this.session||
            (message.expectedSession!==undefined&&message.expectedSession!==(this.session??null))))
           throw new Error('Conversation changed before Send. Review your draft in the intended conversation.');
+        // Only the serialized Send that owns this prompt may announce its
+        // durable receipt. A reload can interrupt the POST before its reply.
+        if(typeof ticket==='string')this.onSendDispatch=(session,prompt,receipt)=>{
+          if(session===this.session&&prompt===message.prompt&&ticket)
+            this.post({type:'submission-dispatched',ticket,...receipt});
+        };
         await this.command(message,acknowledge);
         if(selecting&&intent===this.selectionIntent&&typeof message.selectionTicket==='string')
           this.post({type:'selection-result',id:message.id,selectionTicket:message.selectionTicket,ready:this.session===message.id&&this.loadingSession===undefined});
@@ -480,7 +486,7 @@ class BrowserController {
         if(error.code==='unconfirmed_queue')acknowledge(false,undefined,false,error.admissionId);
         if(error.code==='queue_cancelled')acknowledge(false,undefined,true);
         throw error;
-      }finally{acknowledge(false);}
+      }finally{this.onSendDispatch=undefined;acknowledge(false);}
       if(!presentationOnly)await this.readContext();}).catch(error=>this.post(message?.type==='process-output'?{type:'process-output-error',id:message.id,channel:message.channel,text:error.message}:{type:'error',text:error.message}));return this.queue;}
   async admit(graph,prompt,binding,version,slashCommand,files=[],workspaceRevision,track=false){
     try{return slashCommand?await this.client.runCommand(this.session,slashCommand.id,slashCommand.arguments,this.model,binding,graph):graph?await this.client.graphRun(this.session,graph.id,graph.revision,prompt,this.model,binding,files,workspaceRevision):track?await this.client.run(this.session,prompt,this.model,binding,undefined,files,workspaceRevision,true):files.length?await this.client.run(this.session,prompt,this.model,binding,undefined,files,workspaceRevision):await this.client.run(this.session,prompt,this.model,binding);}
@@ -899,6 +905,7 @@ else {
     if(generation!==connectionGeneration)return;
     client.bindTurnStore(workspace.workspace_id,{
       authority:workspace.authority_id,
+      onDispatch:(...args)=>made.next.onSendDispatch?.(...args),
       get:key=>sessionStorage.getItem(key),
       update:(key,value)=>value===undefined?sessionStorage.removeItem(key):sessionStorage.setItem(key,value),
       current:()=>generation===connectionGeneration&&activeWorkspaceClient===client&&!workspaceBusy
