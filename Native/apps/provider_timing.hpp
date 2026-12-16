@@ -10,19 +10,28 @@ inline std::chrono::milliseconds provider_call_budget(std::chrono::milliseconds 
     return std::clamp(duration_cast<milliseconds>(deadline-now),milliseconds::zero(),
         std::max(milliseconds::zero(),configured));
 }
-// CantorServe's single JSON fallback may send no bytes while generating
-// the whole answer. It still shares the clipped call and run deadlines.
+// A non-streaming response may withhold headers until generation ends.
+// Silence is expected for the whole (already clipped) call in this mode.
+// Streaming calls still use their independent inactivity timer.
 inline std::chrono::milliseconds provider_idle_budget(std::chrono::milliseconds configured,
         std::chrono::milliseconds call_limit,bool document) {
-    using namespace std::chrono;
-    if(!document)return configured;
-    return std::min(call_limit,std::max(configured,milliseconds{180000}));
+    return document ? call_limit : configured;
 }
 // Per-attempt sampling runs only on actual body delivery, never on a timer.
 // Suppress redundant notifications while normal model events are arriving.
 struct ProviderActivity {
     using Clock=std::chrono::steady_clock;
     Clock::time_point last;
+    std::optional<Clock::time_point> last_pending;
+    // Withheld action bytes carry no public text. Persist the first marker
+    // for TTFT, then refresh progress without a DB round trip for every token.
+    bool publish(std::string_view kind,std::string_view json,Clock::time_point now){
+        last=now;
+        if(kind!="model.text"||json!=R"({"text":"","pending":true})")return true;
+        if(last_pending&&now-*last_pending<std::chrono::seconds(2))return false;
+        last_pending=now;
+        return true;
+    }
     bool sample(Clock::time_point now) {
         if(now-last<std::chrono::seconds(10))return false;
         last=now;

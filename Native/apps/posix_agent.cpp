@@ -623,11 +623,21 @@ class PosixAgent final : public RunExecutor {
                 (void)store_.start_model_call(id, id, attempt).get();
                 const auto started = Clock::now();
                 std::optional<std::int64_t> first_token;
+                const auto initial_limit=provider_call_budget(provider.deadline,deadline,started);
                 ModelCompletion completion;
                 try {
                     // Source reads, guidance and admission all consume the same run budget.
                     if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
-                    provider.deadline=provider_call_budget(provider.deadline,deadline,started);
+                    provider.deadline=initial_limit;
+                    if(!repair.use_document() && captured.profile.provider=="cantorserve"){
+                        // Allow a long answer to finish without giving comment-only
+                        // traffic additional time or extending the root budget.
+                        provider.deadline=provider_call_budget(std::chrono::minutes(8),deadline,started);
+                        if(provider.deadline>initial_limit)
+                            provider.first_output_expired=[&]{
+                                return !first_token && Clock::now()-started>=initial_limit;
+                            };
+                    }
                     if(provider.deadline.count()==0)throw RootBudgetExhausted("Run deadline reached");
                     provider.idle_timeout=provider_idle_budget(provider.idle_timeout,provider.deadline,repair.use_document());
                     // Queue before dispatch. Await persistence with the first event so
@@ -655,7 +665,7 @@ class PosixAgent final : public RunExecutor {
                     provider.observe_body_activity=[&]{observe_traffic(false);};
                     provider.observe_stream_comment=[&]{observe_traffic(true);};
                     completion = complete(provider, request, &captured.key, [&](const ModelEvent& event) {
-                        activity.last=Clock::now();
+                        if(!activity.publish(event.kind,event.json,Clock::now()))return;
                         if(event.kind=="agent.empty_stream" || event.kind=="agent.empty_document"){
                             const auto shape=Json::parse(event.json,nullptr,false);
                             for(const char* name:{"missing","null","empty","whitespace"})
@@ -685,7 +695,7 @@ class PosixAgent final : public RunExecutor {
                         timeout.details.source==TransportTimeoutSource::native_operation?"idle":"unknown"},
                         {"received_output",first_token.has_value()},
                         {"elapsed_ms",std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count()},
-                        {"deadline_ms",provider.deadline.count()},{"idle_ms",provider.idle_timeout.count()},
+                        {"deadline_ms",(first_token?provider.deadline:initial_limit).count()},{"idle_ms",provider.idle_timeout.count()},
                         {"response_format",repair.use_document()?"json":"stream"}};
                     if(const auto phase=provider_timeout_phase(timeout.details.phase))timeout_details["phase"]=phase;
                     (void)store_.finish_model_call(id,id,attempt).get();

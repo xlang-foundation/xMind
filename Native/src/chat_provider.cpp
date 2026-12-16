@@ -84,7 +84,9 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         },config.chat_dialect,config.model);
         bool received_body=false;
         StreamCommentTracker comments;
-        post_event_stream(observed_provider_request({config.endpoint,body,config.deadline,config.idle_timeout},sink),bearer,
+        auto transport=observed_provider_request({config.endpoint,body,config.deadline,config.idle_timeout},sink);
+        transport.first_output_expired=config.first_output_expired;
+        post_event_stream(transport,bearer,
             [&](std::string_view bytes){
                 if(!bytes.empty()){
                     if(config.observe_stream_comment&&comments.comments_only(bytes))config.observe_stream_comment();

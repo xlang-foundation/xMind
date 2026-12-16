@@ -318,6 +318,11 @@ void transfer(const HttpStreamRequest& request, const SecretBytes* credential,
     int running = 0;
     do {
         if (cancel.stop_requested()) throw TransportCancelled("Provider request cancelled");
+        if (request.first_output_expired && request.first_output_expired()) {
+            if (response.headers_complete && !response.success()) throw response.http_failure();
+            throw TransportTimeout("Provider first output timed out", {TransportTimeoutSource::deadline,
+                response.headers_complete ? TransportTimeoutPhase::response_body : TransportTimeoutPhase::response_headers});
+        }
         if (curl_multi_perform(multi.get(), &running) != CURLM_OK) throw TransportError("Native provider transfer failed");
         if (response.failure) std::rethrow_exception(response.failure);
         if (!running) break;

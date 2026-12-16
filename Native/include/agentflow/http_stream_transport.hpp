@@ -64,6 +64,9 @@ struct HttpStreamRequest {
     std::function<void(int,std::string_view)> observe_provider_request;
     // Optional notification of successful body delivery. Never exposes bytes.
     std::function<void()> observe_body_activity;
+    // POSIX model streaming only. A shorter first-output deadline remains
+    // active until a validated model event arrives, even with SSE keepalives.
+    std::function<bool()> first_output_expired;
 };
 // Platform transport, outside the core. HTTPS uses OS certificate verification;
 // unencrypted HTTP is accepted only for explicitly configured loopback endpoints.

@@ -922,7 +922,10 @@ int main(int argc,char** argv){
         const auto end=std::chrono::steady_clock::now()+600s;
         require(provider_call_budget(300s,end,end-540s)==300s,"call limit extended");
         require(provider_idle_budget(60s,300s,false)==60s,"stream idle limit changed");
-        require(provider_idle_budget(60s,300s,true)==180s,"document lacks generation allowance");
+        require(provider_idle_budget(60s,300s,true)==300s,"JSON generation cut short before the call deadline");
+        const auto retry_window=provider_call_budget(300s,end,end-217s);
+        require(provider_idle_budget(60s,retry_window,true)==217s,"JSON fallback ignored the remaining run budget");
+        require(provider_idle_budget(60s,0ms,true)==0ms,"expired fallback received extra time");
         require(provider_idle_budget(60s,120s,true)==120s && provider_idle_budget(60s,855ms,true)==855ms,
             "document exceeded remaining budget");
         require(provider_call_budget(300s,end,end-1250ms)==1250ms,"preparation time ignored");

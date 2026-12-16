@@ -48,6 +48,13 @@ int main(int argc,char** argv) {
             activity.last=start+19s;
             require(!activity.sample(start+28s),"Model output already reported");
             require(activity.sample(start+29s),"Missing later body sample");
+            constexpr auto pending=R"({"text":"","pending":true})";
+            auto published=0;
+            for(int n=0;n<968;++n)
+                if(activity.publish("model.text",pending,start+30s+n*10ms))++published;
+            require(published==5,"Expected first pending marker and four progress samples");
+            require(activity.publish("model.text",R"({"text":"visible"})",start+40s)&&
+                activity.publish("model.usage","{}",start+40s),"Public events must not be throttled");
         }
         {
             using Json=nlohmann::json;
@@ -484,6 +491,28 @@ int main(int argc,char** argv) {
             }
             require(failed&&!observed.done,"HTTP retry hints must not initiate another request");
         }
+#if !defined(_WIN32)
+        for(bool productive:{false,true}){
+            auto limited=config;
+            limited.endpoint=base+(productive?"/slow-output":"/comments-only");
+            limited.deadline=3s;limited.idle_timeout=1s;
+            bool output=false,expired=false;
+            const auto cutoff=std::chrono::steady_clock::now()+300ms;
+            limited.first_output_expired=[&]{return !output&&std::chrono::steady_clock::now()>=cutoff;};
+            try{
+                auto reply=complete_chat(limited,request,&secret,[&](const ModelEvent& event){
+                    if(event.kind=="model.text")output=true;
+                });
+                require(productive&&reply.content=="AB"&&std::chrono::steady_clock::now()>cutoff,
+                    "Active output lost its completion window");
+            }catch(const TransportTimeout& timeout){
+                expired=true;
+                require(!productive&&timeout.details.source==TransportTimeoutSource::deadline&&
+                    timeout.details.phase==TransportTimeoutPhase::response_body,"Incorrect first output timeout");
+            }
+            require(expired!=productive&&output==productive,"Keepalives counted as model output");
+        }
+#endif
         config.deadline=3s;
         config.idle_timeout=300ms;
         for(const std::string route:{"/header-stall","/partial-body-stall"}) {

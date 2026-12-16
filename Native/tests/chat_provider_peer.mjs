@@ -129,6 +129,13 @@ const server=createServer((request,response)=>{
       const stall=request.url==='/header-stall'||request.url==='/partial-body-stall';
       const correlated=request.url==='/chat'||stall;
       response.writeHead(200,{'Content-Type':'text/event-stream',...(correlated?{'X-Request-Id':'0123456789abcdef0123456789abcdef'}:{})});
+      if(request.url==='/slow-output'||request.url==='/comments-only'){
+        const frame=(content,finish_reason=null)=>'data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason}]})+'\n\n';
+        response.write(request.url==='/slow-output'?frame('A'):': waiting\n\n');
+        const timer=setTimeout(()=>response.end(frame('B','stop')+'data: [DONE]\n\n'),600);
+        response.on('close',()=>clearTimeout(timer));
+        return;
+      }
       if(stall) {
         response.flushHeaders();
         if(request.url==='/partial-body-stall') response.write(': private fixture comment\n\ndata: private incomplete frame');
@@ -154,6 +161,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
+  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date',...(process.platform==='win32'?[]:['/comments-only','/slow-output']),'/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
