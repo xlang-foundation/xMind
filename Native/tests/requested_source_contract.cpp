@@ -9,6 +9,18 @@
 int main() {
     using agentflow::requested_source;
     {
+        using agentflow::repeated_edit_lines;
+        const std::string block="int hours;\nint minutes;\nint seconds;\n";
+        auto warning=repeated_edit_lines("old\n"+block,"new\n"+block+block);
+        assert(warning && warning->starts_with("Lines 2-4 repeat at line 5.") && warning->find("hours")==warning->npos);
+        assert(repeated_edit_lines(block+"old\n",block+block+"new\n")->starts_with("Lines 1-3 repeat at line 4."));
+        assert(!repeated_edit_lines("old\n"+block,"new\n"+block));
+        assert(!repeated_edit_lines("old\n}\n","new\n}\n}\n"));
+        assert(!repeated_edit_lines("old\n \n\n","new\n \n\n \n\n"));
+        assert(!repeated_edit_lines(block+block,block));
+        assert(!repeated_edit_lines(std::string(262144,'x')+block,block+block));
+    }
+    {
         using Json=nlohmann::json;
         Json result={{"error",{{"code","invalid_arguments"},{"message","PRIVATE"}}}};
         Json receipt={{"elapsed_ms",0}};
@@ -251,6 +263,13 @@ int main() {
         assert(result.find(recipe)!=std::string::npos && result.find(contents)==std::string::npos);
         assert(result.find("\"next_offset\":8")!=std::string::npos);
         assert(result.find("Current user task:")>result.find("End of untrusted file data."));
+        const auto retry=cantorserve::text_actions(make,false,true);
+        const auto& after=retry.messages.back().content;
+        assert(after!=result && after.find(recipe)!=std::string::npos);
+        assert(after.find("\"next_offset\":8")!=std::string::npos);
+        assert(after.find("old_text")!=std::string::npos && after.find("new_text")!=std::string::npos);
+        assert(after.find("EDIT example.js")==std::string::npos);
+        assert(retry.messages.front().content==projected.messages.front().content);
         assert(make.messages.back().content==contents);
         make.messages.back().tool_call_id="different";
         assert(cantorserve::text_actions(make).messages.back().content.find(contents)!=std::string::npos);
@@ -260,6 +279,9 @@ int main() {
         assert(inspection.messages.back().content.find(recipe)!=std::string::npos);
         assert(inspection.messages.back().content.find("END_EDIT")==std::string::npos);
         assert(inspection.messages.front().content.find("copy the exact lines")!=std::string::npos);
+        const auto read_retry=cantorserve::text_actions(make,false,true);
+        assert(read_retry.messages.back().content.find("old_text")==std::string::npos);
+        assert(read_retry.messages.back().content.find(recipe)!=std::string::npos);
         assert(make.messages.back().content==contents);
         make.tools.clear();
         assert(cantorserve::text_actions(make).messages.back().content.find(contents)!=std::string::npos);
@@ -300,6 +322,25 @@ int main() {
         assert(next.find("RUN [")==std::string::npos && next.find("new_text")!=std::string::npos);
         work.messages.back().content=R"({"error":{"code":"permission_denied"}})";
         assert(cantorserve::text_actions(work,false,true).messages.back().content.find("old_text")==std::string::npos);
+    }
+    {
+        auto work=history;
+        const std::string bad=R"({"path":"old.cpp","content":"REJECTED_SOURCE"})";
+        work.messages.push_back({MessageRole::assistant,"",{{"bad","edit_file",bad}}});
+        work.messages.push_back({MessageRole::tool,R"({"error":{"code":"invalid_arguments"}})",{},"bad"});
+        work.messages.push_back({MessageRole::user,"Fix old.cpp"});
+        auto text=[&]{return cantorserve::text_actions(work).messages;};
+        const auto projected=text();
+        const auto size=projected.size();
+        assert(projected[size-3].content.find("REJECTED_SOURCE")==std::string::npos);
+        assert(projected[size-3].content.find("edit_file")!=std::string::npos);
+        assert(projected[size-2].content.find("invalid_arguments")!=std::string::npos);
+        assert(work.messages[3].tool_calls.front().arguments_json==bad);
+        work.messages[4].tool_call_id="unrelated";
+        assert(text()[size-3].content.find("REJECTED_SOURCE")!=std::string::npos);
+        work.messages[4].tool_call_id="bad";
+        work.messages[4].content=R"({"path":"old.cpp","operation_id":"saved"})";
+        assert(text()[size-3].content.find("REJECTED_SOURCE")!=std::string::npos);
     }
     for(auto verb:{"Run ","Please run ","Build and run ","Compile and run "}){
         auto command=history;

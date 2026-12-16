@@ -222,8 +222,11 @@ class PosixAgent final : public RunExecutor {
                 catch(const ToolContentConflict&){throw ToolEditObservationStale("Edit target changed or is busy");}
             }();
             versions.written(actual);
-            return {{"operation_id",operation},{"path",actual.path},{"file_id",actual.file_id},
+            Json saved{{"operation_id",operation},{"path",actual.path},{"file_id",actual.file_id},
                 {"content_sha256",actual.content_sha256},{"size",actual.content.size()}};
+            if(auto warning=repeated_edit_lines(plan.before.content,actual.content))
+                saved["review_warning"]=*warning;
+            return saved;
         } catch (const PermissionDenied&) {
             return {{"error",{{"code","permission_denied"},{"message","The user denied this operation. It was not executed."}}}};
         } catch (const ProcessBeforeDispatchError&) {

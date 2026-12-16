@@ -8,6 +8,36 @@
 #include <vector>
 
 namespace agentflow {
+// Compare only complete adjacent lines across a changed boundary. Report
+// coordinates, never copy surrounding file contents into a write receipt.
+inline std::optional<std::string> repeated_edit_lines(std::string_view before,std::string_view after){
+    if(before==after || before.size()+after.size()>262144)return {};
+    const auto lines=[](std::string_view text){
+        std::vector<std::string_view> out;
+        while(!text.empty()){
+            auto end=text.find('\n');
+            auto size=end==text.npos?text.size():end+1;
+            out.push_back(text.substr(0,size));
+            text.remove_prefix(size);
+        }
+        return out;
+    };
+    const auto a=lines(before),b=lines(after);
+    std::size_t start=0,left=a.size(),right=b.size();
+    while(start<left && start<right && a[start]==b[start])++start;
+    while(left>start && right>start && a[left-1]==b[right-1]){--left;--right;}
+    for(auto at:{start,right}){
+        for(auto n=std::min({std::size_t{24},right-start,at,b.size()-at});n>=2;--n){
+            const auto end=b.begin()+at;
+            if(!std::equal(end-n,end,end))continue;
+            if(std::count_if(end-n,end,[](auto line){return line.find_first_not_of(" \r\n\t\v\f")!=line.npos;})<2)continue;
+            return "Lines "+std::to_string(at-n+1)+"-"+std::to_string(at)+" repeat at line "+
+                std::to_string(at+1)+". Check the saved file for accidental duplication before reporting success.";
+        }
+    }
+    return {};
+}
+
 // Keep private tool diagnostics out of the activity feed. An edit rejected
 // before approval needs specific recovery instructions in the model history.
 inline void describe_edit_failure(nlohmann::json& result,nlohmann::json& receipt){

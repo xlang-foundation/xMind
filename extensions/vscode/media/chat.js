@@ -1078,6 +1078,16 @@ function fileDelta(section,before,after){
   const delta=node('div',undefined,'file-delta');
   const count=n=>n+(n===1?' line':' lines');
   delta.append(node('strong','Line '+(start+1)+' · Changed range · '+count(left-start)+' → '+count(right-start)));
+  // Check both edges of the new block against unchanged neighboring lines.
+  // Repetition can be intentional, so warn without altering the proposal.
+  boundaries: for(const at of [start,right]){
+    for(let n=Math.min(24,right-start,at,b.length-at);n>=2;n--){
+      const block=b.slice(at-n,at);
+      if(!block.every((line,i)=>line===b[at+i])||block.filter(line=>/\S/.test(line)).length<2)continue;
+      delta.append(node('p','Check for duplicate lines. Lines '+(at-n+1)+'–'+at+' repeat at line '+(at+1)+'.','warning'));
+      break boundaries;
+    }
+  }
   if(left+right-2*start<=24){
     const rows=[];
     for(const [source,end,sign] of [[a,left,'- '],[b,right,'+ ']]){

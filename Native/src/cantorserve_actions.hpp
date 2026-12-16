@@ -347,7 +347,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     }
     const bool starting_project=project_mode && wire.messages.back().role==MessageRole::user;
     std::set<std::string> command_ids;
-    for (auto& m : wire.messages) {
+    for (std::size_t i=0;i<wire.messages.size();++i) {
+        auto& m=wire.messages[i];
         if (m.role == MessageRole::tool) {
             if (command_ids.erase(m.tool_call_id)) compact_command_channels(m.content);
             // A historical receipt is evidence, not another request for an
@@ -366,6 +367,21 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             for (const auto& call : m.tool_calls)
                 if (!call.id.empty() && (call.name=="run_command" || call.name=="run_validation"))
                     command_ids.insert(call.id);
+            // A rejected edit is neither a workspace observation nor an
+            // example of valid syntax. Keep its paired error and the journal.
+            if(can_edit && m.role==MessageRole::assistant && m.tool_calls.size()==1 &&
+               m.tool_calls.front().name=="edit_file" && !m.tool_calls.front().id.empty() &&
+               i+1<wire.messages.size()){
+                const auto& result=wire.messages[i+1];
+                if(result.role==MessageRole::tool && result.tool_call_id==m.tool_calls.front().id){
+                    const auto reply=Json::parse(result.content,nullptr,false);
+                    if(reply.contains("error") && reply["error"].contains("code") &&
+                       reply["error"]["code"]=="invalid_arguments"){
+                        m={MessageRole::assistant,"[edit_file rejected for invalid arguments. No edit was applied.]"};
+                        continue;
+                    }
+                }
+            }
             std::string actions;
             for (const auto& call : m.tool_calls) {
                 const auto args=Json::parse(call.arguments_json);
@@ -431,6 +447,16 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "and each argument as a separate string. No markdown, function call, shell or extra text. "
             "Example syntax for a different task: RUN [\"./example\",\"two words\"]\n"
             "Wait for the command result before reporting success.";
+    }else if(document_retry && !literal_page.empty() && source.unfinished_file.empty()){
+        // The read already succeeded. Retry from the same literal bytes without
+        // suggesting a second action syntax or an unrelated example path.
+        wire.messages.back().content+=
+            "\nThe previous reply was empty. No action ran from it. Use the observed page above. "
+            "Respect the current request and the page boundaries. Answer directly if possible.";
+        if(can_edit)wire.messages.back().content+=
+            " If an edit is requested, propose one ACTION for edit_file with path, a unique literal "
+            "old_text copied from the current page and its new_text replacement. Escape JSON strings. "
+            "Never supply whole-file content for edit_file.";
     }else if(workspace_retry){
         wire.messages.back().content+=
             "\nThe previous reply was empty. No action ran from that reply. Respect the task's limits. "

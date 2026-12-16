@@ -1320,6 +1320,12 @@ test('review isolates changed lines and refuses incomplete file snapshots',()=>{
    r.send({type:'operations',operations:[item]});
    return doc.querySelector('#operations .operation');
  };
+ const block='int hours;\nint minutes;\nint seconds;\n';
+ const overlap=(before_content,after_content)=>show('replace_file',{path:'time.cpp',before_content,after_content}).querySelector('.file-delta').textContent;
+ assert.match(overlap('old\n'+block,'new\n'+block+block),/Lines 2–4 repeat at line 5/);
+ assert.match(overlap(block+'old\n',block+block+'new\n'),/Lines 1–3 repeat at line 4/);
+ assert.doesNotMatch(overlap('old\n'+block,'new\n'+block),/repeat/);
+ assert.doesNotMatch(overlap('old\n}\n','new\n}\n}\n'),/repeat/);
  const before='same\n\tbad <script>\r\nend\n',after='same\n\tgood <img>\nend\n';
  const section=show('replace_file',{path:'recipe.mk',before_content:before,after_content:after});
  const delta=section.querySelector('.file-delta');
