@@ -267,6 +267,43 @@ int main(int argc,char** argv) {
                     "Receipt model, timing and reported zero must survive without the answer");
             store.transition("metrics-run",RunState::running,RunState::failed,R"({"reason":"provider_timeout"})");
             require(calls()==recorded,"A failed turn must not overwrite a completed response");
+            require(recorded[0].value("retry_reason","")=="command_evidence","Missing command retry reason");
+            store.create_session("retry-history","Persist retry details");
+            store.start_prompt_run("retry-history","retry-history",R"({"content":"Check retries"})",budget);
+            store.transition("retry-history",RunState::queued,RunState::running);
+            const auto retry=[&](char id,char rejected,std::string reason,std::string format,bool gap=false){
+                const std::string attempt(32,id);
+                store.reserve_model_call("retry-history","retry-history",attempt,ModelCallRole::parent);
+                store.start_model_call("retry-history","retry-history",attempt);
+                store.append_event("retry-history","model.usage",R"({"prompt_tokens":12,"completion_tokens":4,"prompt_tokens_details":{"cached_tokens":6}})");
+                store.finish_model_call("retry-history","retry-history",attempt);
+                if(gap)store.append_event("retry-history","tool.started",R"({"name":"read_file"})");
+                nlohmann::json event={{"rejected_attempt",std::string(32,rejected)},{"action_error",reason},{"body","PRIVATE"}};
+                if(reason.empty())event={{"rejected_attempt",std::string(32,rejected)}};
+                if(!format.empty())event["retry_format"]=format;
+                store.append_event("retry-history","agent.incomplete_action_retry",event.dump());
+            };
+            retry('a','a',"empty","json");
+            retry('b','b',"invalid_edit","stream");
+            retry('c','c',"output_limit","");
+            retry('d','a',"empty","json");
+            retry('e','e',"PRIVATE","json");
+            retry('f','f',"empty","json",true);
+            retry('9','9',"","");
+            store.transition("retry-history",RunState::running,RunState::failed);
+            const auto retries=nlohmann::json::parse(store.history_page("retry-history",{},10).turn_metrics_json)[0]["requests"];
+            require(retries.size()==7&&retries[6].value("status","")=="retried"&&
+                !retries[6].contains("retry_format")&&!retries[6].contains("action_error")&&
+                retries[6].value("retry_reason","")=="incomplete_action",
+                "Preserve id-only historical retries without inventing a reason");
+            require(retries[0].value("retry_reason","")=="incomplete_action"&&retries[0].value("action_error","")=="empty"&&
+                retries[0].value("retry_format","")=="json"&&retries[1].value("action_error","")=="invalid_edit"&&
+                retries[1].value("retry_format","")=="stream"&&retries[2].value("action_error","")=="output_limit"&&
+                !retries[2].contains("retry_format"),"Lost retry format or invented historical format");
+            for(int i=3;i<6;++i)require(!retries[i].contains("retry_reason")&&!retries[i].contains("retry_format")&&
+                retries[i]["status"]=="unconfirmed","Incorrect retry attribution");
+            require(retries[0]["input"]==12&&retries[0]["cache"]==6&&retries[0]["output"]==4&&
+                retries.dump().find("PRIVATE")==std::string::npos,"Retry altered usage or leaked data");
             store.create_session("cache-metrics","Separate input counters");
             store.start_prompt_run("cache-run","cache-metrics",R"({"content":"Check input"})",budget);
             store.transition("cache-run",RunState::queued,RunState::running);

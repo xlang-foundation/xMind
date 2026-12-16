@@ -2416,7 +2416,7 @@ test('session metrics count failed turns and retries and expose per-request mode
  try{
   const panel=doc.querySelector('#editor-metrics > #inspector-metrics');assert.ok(panel);
   const history=[{role:'user',seq:1,data:{content:'Check'}}];
-  const requests=[{kind:'retry',status:'retried',requested_model:'scheduled-v1',input:20},
+  const requests=[{kind:'retry',status:'retried',requested_model:'scheduled-v1',input:20,retry_reason:'incomplete_action',action_error:'empty',retry_format:'json'},
     {kind:'tool',status:'completed',model:'actual-v2',ttft:1250,ms:2500,input:24,output:3,cache:0},
     {kind:'attempt',status:'unconfirmed',model:'<img src=x>',requested_model:'sk-PRIVATE'}];
   r.send({type:'history',history,turnMetrics:[{first:1,last:1,state:'failed',requests},
@@ -2426,7 +2426,7 @@ test('session metrics count failed turns and retries and expose per-request mode
   for(const root of [panel,doc.getElementById('history')]){
    const rows=root.querySelectorAll('.request-meta');
    assert.equal(rows.length,3);
-   assert.match(rows[0].textContent,/Retried.*Requested scheduled-v1/);
+   assert.match(rows[0].textContent,/Retried · Empty reply · JSON retry.*Requested scheduled-v1/);
    assert.match(rows[1].textContent,/Completed.*actual-v2/);
    assert.match(rows[2].textContent,/Unconfirmed.*Model —/);
    assert.doesNotMatch(rows[2].textContent,/PRIVATE|img/);
@@ -2597,6 +2597,28 @@ test('local server failures identify the corrective action and ignore untrusted 
    r.send({type:'event',event:{kind:'run.failed',data:{reason,port:5173,status:404,message:'PRIVATE'}}});
    const card=doc.getElementById('run-failure');
    assert.equal(card.hidden,false);assert.match(card.textContent,pattern);assert.doesNotMatch(card.textContent,/PRIVATE/);
+  }
+ }finally{r.dom.window.close();}
+});
+
+test('retry details are fixed labels bound to rejected requests, with legacy format left unknown',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const row={kind:'retry',status:'retried',retry_reason:'incomplete_action',action_error:'invalid_edit',retry_format:'stream'};
+  const requests=[row,{...row,action_error:'output_limit',retry_format:undefined},
+   {...row,retry_reason:'PRIVATE',retry_format:'<img src=x>'},
+   {...row,kind:'reply',status:'completed'},{...row,action_error:'empty'},
+   {...row,action_error:undefined,retry_format:undefined}];
+  r.send({type:'history',history:[{role:'user',seq:1,data:{content:'Check'}}],
+    turnMetrics:[{first:1,last:1,state:'failed',requests}]});
+  for(const root of [doc.getElementById('inspector-metrics'),doc.getElementById('history')]){
+   const rows=[...root.querySelectorAll('.request-meta')].map(row=>row.textContent);
+   assert.equal(rows.length,6);
+   assert.match(rows[0],/Retried · Invalid edit · Streaming retry/);
+   assert.match(rows[1],/Retried · Output limit reached/);
+   assert.doesNotMatch(rows.slice(1).join(' '),/Streaming retry|JSON retry|PRIVATE|img|Invalid edit/);
+   assert.match(rows[4],/Retried · Empty reply/);
+   assert.match(rows[5],/Retried · Incomplete reply · Model —/);
   }
  }finally{r.dom.window.close();}
 });

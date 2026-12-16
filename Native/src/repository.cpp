@@ -3131,8 +3131,10 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                          AND a.state='finished' THEN a.attempt_id
                     WHEN e.kind='budget.model_call.finished' AND json_extract(e.payload,'$.was_started')=1
                          THEN json_extract(e.payload,'$.attempt_id') END,
-               CASE WHEN e.kind IN ('run.failed','agent.model_call_limits') THEN e.payload END,
-               CASE WHEN e.kind IN ('run.failed','agent.command_evidence_required') THEN
+               CASE WHEN e.kind IN ('run.failed','agent.model_call_limits','agent.incomplete_action_retry',
+                   'agent.provider_context_retry') THEN e.payload END,
+               CASE WHEN e.kind IN ('run.failed','agent.command_evidence_required','agent.incomplete_action_retry',
+                   'agent.provider_context_retry','agent.browser_evidence_required') THEN
                    (SELECT max(prev.seq) FROM events prev WHERE prev.run_id=e.run_id AND prev.seq<e.seq)
                    ELSE e.seq END,a.attempt_id,t.run_id
         FROM turns t JOIN runs r ON r.id=t.run_id AND r.session_id=?
@@ -3228,11 +3230,30 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                 }
             }
         }
-        // The direct agent closes the rejected draft before requesting
-        // correction. A later report warning alone is not a retry.
-        const bool command_retry=kind=="agent.command_evidence_required" && finished_seq &&
-            call["status"]=="unconfirmed" && std::get_if<std::int64_t>(&row[15]) && integer(row[15])==finished_seq;
-        if(command_retry || kind=="agent.incomplete_action_retry" || kind=="agent.provider_context_retry" || kind=="agent.browser_evidence_required"){
+        // Only the direct executor's immediately preceding rejected attempt
+        // can own this retry. Never attach a late event to another request.
+        if(finished_seq && call["status"]=="unconfirmed" && std::get_if<std::int64_t>(&row[15]) &&
+           integer(row[15])==finished_seq && (kind=="agent.command_evidence_required" ||
+           kind=="agent.browser_evidence_required" || kind=="agent.provider_context_retry" ||
+           kind=="agent.incomplete_action_retry")){
+            if(kind=="agent.command_evidence_required")call["retry_reason"]="command_evidence";
+            else if(kind=="agent.browser_evidence_required")call["retry_reason"]="browser_evidence";
+            else {
+                const auto raw=Json::parse(text(row[14]),nullptr,false);
+                if(!raw.is_object())continue;
+                if(raw.contains("rejected_attempt") && raw.at("rejected_attempt")!=direct_attempt)continue;
+                if(kind=="agent.provider_context_retry")call["retry_reason"]="context_limit";
+                else if(!raw.contains("action_error")&&!raw.contains("retry_format")){
+                    // Legacy journals identify only the broad retry category.
+                    call["retry_reason"]="incomplete_action";
+                }else{
+                    const auto safe=watch_protocol::project(kind,raw,true).at("payload");
+                    if(!safe.contains("action_error"))continue;
+                    call["retry_reason"]="incomplete_action";
+                    call["action_error"]=safe.at("action_error");
+                    if(safe.contains("retry_format"))call["retry_format"]=safe.at("retry_format");
+                }
+            }
             call["kind"]="retry";call["status"]="retried";
         }
         if(kind=="agent.file_continuation")call["status"]="continued";

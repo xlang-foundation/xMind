@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Saved retry details — 2026-12-16
+
+[Edge and CLI replay](evidence/20261216-retry-details.md) confirmed a recorded empty reply and JSON retry on turn 30. Session Metrics preserved all seven retries, including one legacy attempt. The focused native selection passed 10/10 and the browser and VS Code source suites passed 983/983. Installed editor and non-Mac release checks remain open.
+
 ## Source citations during diagnosis — 2026-12-16
 
 [Repeated Edge questions and controls](evidence/20261216-read-only-followup.md#distinguishing-a-retained-dependency-from-a-live-subscriber) cover prior-answer handling, POSIX declaration lookup and absolute lines in CantorServe read-only excerpts. The final Mac run correctly cited dep.ts line 396 and distinguished the observed entry from the unmeasured lifetime of its subscriber. The selected native checks passed 10/10. Earlier empty replies, the inaccurate general diagnosis and the Vue test failure remain recorded. This result applies to the explicit lookup on this Mac.

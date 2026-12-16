@@ -855,7 +855,13 @@ A request starts as `running`. A matching finish changes it to `finished`,
 which confirms only that the model call ended. An immediate retry marker
 changes it to `retried` with `retry_reason` of `incomplete_action` or
 `command_evidence`. Count these markers with `recorded_retries`. Older
-backends may omit them. A directly following provider timeout, HTTP error,
+backends may omit them. A matched `incomplete_action` receipt can include
+`action_error` and `retry_format` on the rejected request. For example,
+`empty` with `json` means xMind requested a JSON retry after an empty
+reply. A missing format stays unknown. Check the following attempt and
+terminal record to see whether the retry ran and how it ended.
+
+A directly following provider timeout, HTTP error,
 protocol error or incomplete action failure marks the request `failed`.
 An explicit interruption yields `interrupted`. A terminal run with an open
 request leaves that request `unconfirmed`. Use the run's terminal event

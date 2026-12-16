@@ -603,12 +603,30 @@ function requestFailureDetails(r){
   if(typeof r.received_output==='boolean')fields.push(r.received_output?'Partial output':'No model output');
   return fields.length?' · '+fields.join(' · '):'';
 }
+const retryErrors=new Map([
+  ['empty','Empty reply'],['output_limit','Output limit reached'],['invalid_action','Invalid action'],
+  ['invalid_sequence','Invalid action sequence'],['missing_field','Missing action field'],
+  ['invalid_block','Invalid action block'],['invalid_edit','Invalid edit']
+]);
+const retryReasons=new Map([
+  ['command_evidence','Command result needed'],['browser_evidence','Browser result needed'],
+  ['context_limit','Context limit reached']
+]);
+function requestRetryDetails(r){
+  if(r.status!=='retried'||r.kind!=='retry')return '';
+  if(retryReasons.has(r.retry_reason))return ' · '+retryReasons.get(r.retry_reason);
+  if(r.retry_reason!=='incomplete_action')return '';
+  if(!retryErrors.has(r.action_error))return ' · Incomplete reply';
+  const format=r.action_error==='empty'&&r.retry_format==='json'?' · JSON retry':
+    r.action_error!=='empty'&&r.retry_format==='stream'?' · Streaming retry':'';
+  return ' · '+retryErrors.get(r.action_error)+format;
+}
 function requestMetadata(r,i,sidebar){
   const model=value=>typeof value==='string'&&/^(?!sk-)[a-zA-Z0-9_.:/-]{1,256}$/.test(value);
   const label=model(r.model)?r.model:model(r.requested_model)?'Requested '+r.requested_model:'Model —';
   const status=requestStates.get(r.status)??(r.kind==='retry'?'Retried':'Status —');
   const failure=r.status==='failed'&&requestFailures.get(r.failure);
-  const text='#'+(i+1)+' · '+status+(failure?' · '+failure:'')+' · '+label+(sidebar?' · TTFT '+duration(r.ttft):'');
+  const text='#'+(i+1)+' · '+status+requestRetryDetails(r)+(failure?' · '+failure:'')+' · '+label+(sidebar?' · TTFT '+duration(r.ttft):'');
   const split=validCount(r.uncached)||validCount(r.cache_write)
     ?' · Uncached '+count(r.uncached)+' · Cache write '+count(r.cache_write)+' · Cache read '+count(r.cache):'';
   return node('div',text+split+requestLimits(r.limits)+requestFailureDetails(r),'request-meta usage-caption');

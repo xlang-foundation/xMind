@@ -1104,6 +1104,11 @@ if(process.platform!=='win32'){
        assert.deepEqual(saved.requests.map(r=>r.attempt_id),['1'.repeat(32),'2'.repeat(32)]);
        assert.equal(observed[0].requests[0].status,'running');
        assert.equal(observed[1].requests[0].retry_reason,'incomplete_action');
+       for(const snapshot of [observed[1],observed[2],saved]){
+        assert.equal(snapshot.requests[0].action_error,'empty');
+        assert.equal(snapshot.requests[0].retry_format,'json');
+       }
+       assert.equal(saved.requests[1].retry_format,undefined);
        assert.equal(observed[2].model_ms_partial,true);
        assert.equal(observed[2].model_ms,3500);
        assert.equal(saved.model_ms,5000);
