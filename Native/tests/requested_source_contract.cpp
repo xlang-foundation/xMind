@@ -187,6 +187,17 @@ int main() {
         assert(one&&one->path=="src/名字 file.cpp"&&one->offset==7&&one->limit==1);
         const auto full=requested_range("read lines 12-211 of src/a.cc");
         assert(full && full->limit==200);
+        const auto follow=requested_ranges("How does that interact with soft removal? Check lines 452-467 of packages/reactivity/src/effect.ts and explain what happens to the dependency count over one stop and reattach cycle. Keep it brief, no changes or commands.");
+        assert(follow.size()==1&&follow[0].offset==452&&follow[0].limit==16&&follow[0].path=="packages/reactivity/src/effect.ts");
+        const auto inspect=requested_ranges("Why is this different? Please inspect line 17 in Src/Example.ts. Read-only.");
+        assert(inspect.size()==1&&inspect[0].path=="Src/Example.ts"&&inspect[0].offset==17);
+        for(auto text:{"How does that work without reading? Check line 7 in a.ts. Read-only.",
+            "What happened? Check line 7 in a.ts. No tools. Read-only.",
+            "How does it work? Check line 7 in ../a.ts. Read-only.",
+            "Example: How does it work? Read line 7 of a.ts. Read-only.",
+            "How does it work? Check line 7 in a.ts and edit it.",
+            "How does it work? Check lines 1-201 of a.ts. Read-only."})
+            assert(requested_ranges(text).empty());
         const auto span=requested_range("Read lines 4 to 7 in mod.js");
         assert(span && span->offset==4);
         for(auto text:{"Read lines 0-3 in app.ts","Read lines 2-1 of app.ts","Read line -1 of app.ts",

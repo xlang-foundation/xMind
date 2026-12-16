@@ -477,12 +477,28 @@ inline std::optional<RequestedRange> diagnostic_context(std::string_view prompt)
 inline std::vector<RequestedRange> requested_ranges(std::string_view prompt){
     if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
     if(auto context=diagnostic_context(prompt))return {*context};
-    if(!prompt.starts_with("Read ")&&!prompt.starts_with("read "))return {};
-    prompt.remove_prefix(5);
-    if(!prompt.starts_with("line ")&&!prompt.starts_with("lines "))return {};
     std::string lower(prompt);
     for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
     if(source_read_vetoed(lower))return {};
+    // An explicit range can follow a short read-only question. Never scan
+    // quoted examples, arbitrary prose or earlier messages for directives.
+    auto directive=std::string_view(lower);
+    if(!directive.starts_with("read ")&&!directive.starts_with("check ")&&!directive.starts_with("inspect ")){
+        const auto split=directive.find("? ");
+        if(split==directive.npos||split>512||!source_inspection_only(prompt))return {};
+        const auto question=directive.substr(0,split);
+        if(question.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789 _-")!=question.npos ||
+           !(question.starts_with("how ")||question.starts_with("why ")||question.starts_with("what ")||
+             question.starts_with("does ")||question.starts_with("is ")))return {};
+        directive.remove_prefix(split+2);
+        if(directive.starts_with("please "))directive.remove_prefix(7);
+    }
+    if(directive.starts_with("read "))directive.remove_prefix(5);
+    else if(directive.starts_with("check "))directive.remove_prefix(6);
+    else if(directive.starts_with("inspect "))directive.remove_prefix(8);
+    else return {};
+    prompt.remove_prefix(prompt.size()-directive.size());
+    if(!prompt.starts_with("line ")&&!prompt.starts_with("lines "))return {};
     std::vector<RequestedRange> pages;
     int remaining=200;
     while(pages.size()<4){

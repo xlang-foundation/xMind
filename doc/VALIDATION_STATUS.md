@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Follow-up source verification — 2026-12-16
+
+[Edge queue, reload and bounded range reads](evidence/20261216-question-ranges.md) records the original empty stream and document retry, the new Mac build and a fresh verified Vue answer.
+
 ## Repeated file pages — 2026-12-16
 
 [Mac read progress checks](evidence/20261216-read-progress.md) cover consecutive unchanged pages and the failure message. Dynamic planning and nested graph input remain unavailable on this Mac.
