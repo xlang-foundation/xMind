@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Edge queue and recovery — 2026-12-16
+
+[Mac rollout and Edge checks](evidence/20261216-edge-queue-restart.md) cover the shared recovery messages, 1,013 browser and extension tests, a queued C++ question across a page reload and a successful manual retry after a CantorServe stream error. Both answers and their usage totals matched independent checks.
+
 ## Interrupted removal on macOS — 2026-12-16
 
 [Five process crash tests](evidence/20261216-removal-crash.md) verified that xMind restores an intact staged file, preserves replacements and modified files, and keeps ambiguous outcomes quarantined. The live server was unchanged.

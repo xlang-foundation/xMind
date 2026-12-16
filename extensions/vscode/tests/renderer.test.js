@@ -1729,6 +1729,28 @@ test('composer stages workspace file references safely and clears them only afte
 test('graph join summary keeps full observed outputs expandable without fabricated aggregate metrics',()=>{
  const r=renderer(),doc=r.dom.window.document;r.send({type:'transcript',history:[{role:'assistant',data:{source:'graph_join',graph_id:'fixture.read',content:'Raw joined JSON text',nodes:[{id:'read',state:'completed',output:{content:'Observed fixture bytes'}}]}}]});const card=doc.querySelector('#history .message');assert.ok(card.textContent.includes('Completed graph fixture.read.'));assert.equal(card.querySelector('.metrics'),null);assert.equal(card.querySelector('details').open,false);assert.ok(card.querySelector('pre').textContent.includes('Observed fixture bytes'));assert.equal(card.querySelector('.markdown'),null);r.dom.window.close();
 });
+test('interrupted deletions distinguish verified recovery from unresolved side effects',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const item=patchFixture('delete'),plan=JSON.parse(item.arguments_json);
+  plan.patch_id='ab1234';plan.posix_removal_version=1;
+  item.id=plan.patch_id+'-0';item.arguments_json=JSON.stringify(plan);
+  const render=(state,receipt)=>{
+   r.send({type:'operations',operations:[{...item,state,result_json:JSON.stringify(receipt)}]});
+   return doc.querySelector('.operation').textContent;
+  };
+  const evidence={reason:'server_restart',rollback:'original_verified',reconciled_unix_ms:12345};
+  const unresolved=render('uncertain',evidence);
+  assert.match(unresolved,/Deletion unresolved/);
+  assert.match(unresolved,/\.xmind-restore-ab1234/);
+  assert.doesNotMatch(unresolved,/verified the original/);
+  assert.doesNotMatch(render('failed',{reason:'server_restart'}),/verified the original/);
+  const verified=render('failed',evidence);
+  assert.match(verified,/verified the original file at its saved path during restart/);
+  assert.doesNotMatch(verified,/Deletion unresolved|\.xmind-restore-/);
+  assert.equal(doc.querySelectorAll('.operation-restore').length,0);
+ }finally{r.dom.window.close();}
+});
 function patchFixture(action,index=0,count=1){
  const plan={patch_id:'fixture-patch',patch_index:index,patch_file_count:count,action,path:'source.txt',parent_id:'synthetic-parent',file_id:'synthetic-file',before_exists:action!=='add',after_exists:action!=='delete',before_content:action==='add'?'':'before\n',after_content:action==='delete'?'':'after\n',before_sha256:'a'.repeat(64),after_sha256:'b'.repeat(64)};
  if(action==='add'||action==='move')plan.create_directories=['new-parent'];if(action==='move'){plan.destination_path='new-parent/moved.txt';plan.destination_parent_id='synthetic-destination-parent';}

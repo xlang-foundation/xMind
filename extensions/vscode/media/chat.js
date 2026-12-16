@@ -1573,6 +1573,20 @@ function operations(items){
     if(item.tool==='patch_file'){
       try{
         patch=patchReview(item);section.append(node('strong',patch.action.toUpperCase()+': '+patch.path+(patch.action==='move'?' → '+patch.destination_path:'')));
+        if(patch.action==='delete'&&patch.posix_removal_version===1){
+          let receipt;
+          try{receipt=JSON.parse(item.result_json);}catch{}
+          if(item.state==='failed'&&receipt?.reason==='server_restart'&&receipt.rollback==='original_verified'&&
+             Number.isSafeInteger(receipt.reconciled_unix_ms)&&receipt.reconciled_unix_ms>0){
+            section.append(node('p','Deletion interrupted. xMind verified the original file at its saved path during restart. The turn stopped.','inspection-note'));
+          }else if(item.state==='uncertain'){
+            section.append(node('p','Deletion unresolved. Check the file and its parent folder before retrying. xMind cannot confirm which version remains.','inspection-note'));
+            if(/^[a-f0-9]{1,96}$/.test(patch.patch_id)){
+              section.append(node('p','A hidden copy may remain in the same folder. Look for this name and compare its contents before moving it.'),
+                node('code','.xmind-restore-'+patch.patch_id));
+            }
+          }
+        }
         if(patch.after_exists)diagnostic=syntaxReview(section,patch.destination_path||patch.path,patch.before_content,patch.after_content);
         for(const [label,key,exists]of [['Before','before_content',patch.before_exists],['After','after_content',patch.after_exists]])section.append(node('div',label+(exists?'':' · absent')),node('pre',patch[key],label.toLowerCase()));
         section.append(node('p','File '+(patch.patch_index+1)+' of '+patch.patch_file_count+'. Each file requires its own approval. This batch is not atomic; completed changes remain if a later file fails or is denied.'));
