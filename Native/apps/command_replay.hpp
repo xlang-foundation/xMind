@@ -23,6 +23,11 @@ class CommandReplay {
     bool warned_ = false;
     int exit_ = 0;
     std::size_t finished_ = 0, skipped_ = 0;
+    std::size_t file_changes_ = 0;
+    std::optional<int> exit_after_write_;
+    std::string applied_files() const {
+        return std::to_string(file_changes_) + (file_changes_==1?" file change":" file changes");
+    }
     bool saw_failure_ = false;
 
     static bool text(const Json& result, const char* field) {
@@ -148,6 +153,34 @@ public:
         }
     }
     std::string guidance() const {
+        auto info=command_guidance();
+        if(!file_changes_)return info;
+        info+=" This turn applied "+applied_files()+". A later read shows the updated state. "
+              "Acknowledge the applied changes even if no further edits are needed.";
+        if(exit_after_write_)info+=" The latest command after the last change returned exit code "+
+            std::to_string(*exit_after_write_)+". Use its receipt. Do not repeat completed verification.";
+        return info;
+    }
+    // Preserve the model answer and distinguish the run's verified effects
+    // from an unqualified opening claim. Never infer a write from prose.
+    std::string file_record(std::string_view reply) const {
+        if(!file_changes_)return {};
+        const auto first=reply.find_first_not_of(" \t\r\n");
+        if(first==reply.npos)return {};
+        reply.remove_prefix(first);
+        const auto end=reply.find_first_of(".!\r\n");
+        if(std::min(end,reply.size())>64)return {};
+        std::string claim(reply.substr(0,end));
+        for(char& ch:claim)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+        for(auto phrase:{"no edit needed","no edits needed","no changes needed","no changes made",
+                         "no edits were made","no changes were made","no files were changed"}){
+            if(claim==phrase)return "**xMind file record** · This turn applied "+applied_files()+
+                ". See Activity for the recorded operations. The model reply below describes the final state.\n\n";
+        }
+        return {};
+    }
+private:
+    std::string command_guidance() const {
         if (!saw_failure_) return {};
         if (skipped_) return " Current turn only: " + std::to_string(finished_) +
             " command or validation exits recorded, " + std::to_string(skipped_) +
@@ -157,6 +190,7 @@ public:
             " duplicate proposals skipped. Never infer an attempt or skip from earlier turns. "
             "If the user explicitly requested a retry, propose that tool call and wait for its receipt before reporting it.";
     }
+public:
     // Keep the model response for inspection. Flag an unsupported duplicate
     // claim separately and never dispatch a tool based on generated prose.
     bool unverified_skip(std::string text) const {
@@ -203,12 +237,19 @@ public:
         if (id.empty()) {
             if ((call.name=="edit_file" || call.name=="create_file") &&
                 !result.contains("error") && text(result,"operation_id") &&
-                text(result,"file_id") && text(result,"content_sha256"))
+                text(result,"file_id") && text(result,"content_sha256")){
                 failed_.clear();
+                const auto& hash=result.at("content_sha256").get_ref<const std::string&>();
+                if(hash.size()==64 && hash.find_first_not_of("0123456789abcdef")==std::string::npos){
+                    ++file_changes_;
+                    exit_after_write_.reset();
+                }
+            }
             return result;
         }
         const auto code = exit_code(result);
         if (!code) return result;
+        if(file_changes_)exit_after_write_=*code;
         ++finished_;
         Receipt receipt{result.at("operation_id").get<std::string>(),*code};
         if (*code!=0) {

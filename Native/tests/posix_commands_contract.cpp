@@ -290,6 +290,28 @@ void command_replay_contract(){
     execute({"create","create_file","{}"},Json{{"operation_id","create"},{"file_id","f"},{"content_sha256","sha"}});
     execute(check,outcome("fixed",0));
     expect_skip(check,"fixed",0,false);
+    cycle=CommandReplay{};
+    const std::string denied="No edit needed. The first demo recipe already captures stdout.";
+    auto applied=Json{{"operation_id","op"},{"file_id","file"},{"content_sha256",std::string(64,'a')}};
+    execute(edit,Json{{"operation_id","op"}});
+    auto rejected=applied;
+    rejected["error"]="denied";
+    execute(edit,rejected);
+    execute({"read","read_file","{}"},applied);
+    require(cycle.file_record(denied).empty() && cycle.guidance().empty(),"unverified write reported");
+    execute(edit,applied);
+    execute(check,outcome("checked",0));
+    execute({"read","read_file","{}"},applied);
+    require(cycle.guidance().find("1 file change")!=std::string::npos &&
+            cycle.guidance().find("exit code 0")!=std::string::npos,"lost edit evidence after reread");
+    require(cycle.file_record(denied).find("1 file change")!=std::string::npos &&
+            !cycle.file_record("  NO CHANGES WERE MADE.").empty() &&
+            cycle.file_record("No further changes needed.").empty() &&
+            cycle.file_record("No edit needed for the other file.").empty(),"wrong scope for file record");
+    execute({"create","create_file","{}"},applied);
+    require(cycle.guidance().find("2 file changes")!=std::string::npos &&
+            cycle.guidance().find("exit code 0")==std::string::npos,"prior exit attributed to a later edit");
+    require(CommandReplay{}.file_record(denied).empty(),"file record leaked across turns");
 }
 void search_contract(const std::string& root) {
     namespace fs=std::filesystem;

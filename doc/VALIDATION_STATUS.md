@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Workspace inspection, review and reporting on Apple Silicon — 2026-12-15
+
+The [Edge recovery run](evidence/20261215-edge-prompt-recovery.md) preserved queued input across a reload. The [follow-up inspection and repair](evidence/20261215-workspace-retry.md) records two empty-response failures, two rejected edits and one assisted repair. The new review panel isolated the changed line in Edge. All nine output probes, 1,006 interval checks and 28 input cases passed. The model misreported whether it made an edit. The later file record correction passed offline replay. Live reporting, provider reliability and release qualification remain open.
+
 ## Application discovery on Apple Silicon — 2026-12-15
 
 [The application CLI checks](evidence/20261215-application-discovery.md) verified workspace revision and access denial, all 29 public and diagnostic event types, and task and subscription IDs containing zero. The upgraded Mac service retained the saved editor turn and restored the preview.
