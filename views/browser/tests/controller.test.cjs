@@ -979,6 +979,25 @@ test('busy browser observes external queue changes without replaying a stale can
  }finally{view.dispose();}
 });
 
+test('claimed cancellation carries the exact run even when handoff advances the browser generation',async()=>{
+ const item={id:'q',session_id:'saved',content:'queued',state:'queued'},posted=[];
+ const client={cancelSessionInput:async()=>{
+   ++view.generation;
+   throw Object.assign(Error('already started'),{claimedRunId:'next'});
+ }};
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.inbox=[item];
+ const request={type:'cancel-inbox',id:'q',ticket:'t',expectedSession:'saved'};
+ try{
+  await view.handle(request);
+  assert.ok(posted.some(m=>m.type==='inbox-cancel-settled'&&m.claimedRunId==='next'&&m.session==='saved'));
+  posted.length=0;view.inbox=[{...item,state:'claimed',run_id:'claimed-before-click'}];
+  await view.handle(request);
+  assert.ok(posted.some(m=>m.type==='inbox-cancel-settled'&&m.claimedRunId==='claimed-before-click'));
+  assert.ok(!posted.some(m=>m.type==='queued-input-cancelled'));
+ }finally{view.dispose();}
+});
+
 test('queue cancellation bypasses a stalled controller and cannot revive a cancelled row',async()=>{
  const item={id:'q1',session_id:'saved',content:'queued',state:'queued'},posted=[],calls=[];
  let release,unblock;

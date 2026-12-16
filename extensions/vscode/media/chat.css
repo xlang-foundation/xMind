@@ -55,6 +55,10 @@ footer>details{flex:0 1 auto;min-height:24px;overflow:auto}
 #operations .a2a-follow-up-input{display:block;width:100%;box-sizing:border-box;resize:vertical;min-height:4.5rem;margin:.5rem 0;padding:.55rem .65rem;border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:4px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);font:inherit}#operations .a2a-follow-up-input[readonly]{opacity:.8}#operations .a2a-follow-up{margin-bottom:.5rem}
 .process-artifact{border:1px solid var(--vscode-panel-border);border-radius:5px;padding:8px;margin:8px 0}.process-artifact-controls{display:flex;gap:6px;flex-wrap:wrap}.process-artifact pre{max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 var(--vscode-editor-font-family);background:var(--vscode-textCodeBlock-background);padding:8px;border-radius:4px}
 
+#inbox-claims:not([hidden]){flex:none;max-height:25vh;overflow:auto;padding:6px 12px;border-inline-start:3px solid var(--vscode-editorWarning-foreground,#d79428);font-size:12px}
+#inbox-claims .inbox-row{flex-wrap:wrap;align-items:center}
+#inbox-claims .inbox-text{flex:1 1 180px}
+#inbox-claims button{padding:4px 8px;font-size:12px}
 .inbox-summary{font-weight:600;margin-bottom:4px}.inbox-row{display:flex;gap:8px;align-items:flex-start;padding:3px 0}.inbox-text{min-width:0;flex:1;overflow-wrap:anywhere}.inbox-cancel{flex:none;padding:2px 7px;font-size:10px}
 
 .permission-grant{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;border:1px solid var(--vscode-panel-border);border-radius:6px;padding:10px;margin:8px 0;overflow-wrap:anywhere}.permission-grant strong,.permission-grant p{grid-column:1}.permission-grant button{grid-column:2;grid-row:1/3;align-self:center}.permission-grants-dialog{width:min(680px,calc(100vw - 36px));max-height:80vh;overflow:auto}

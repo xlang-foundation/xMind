@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Late queue cancellation on Apple Silicon — 2026-12-15
+
+[The installed editor race test](evidence/20261215-late-queue-cancel.md) delayed one cancellation until the backend started the queued run. Inspect selected that run without stopping it. Edge, VS Code and CLI agreed on completion. Both configured test runs passed 980/980.
+
 ## Installed VS Code and Edge on Apple Silicon — 2026-12-15
 
 [Cross-client queue handoff and usage](evidence/20261215-installed-queue-cancel.md) passed with local VSIX 0.1.97. Cancelling in the editor left the Edge follow-up intact. Both clients reported 7,135 tokens across four requests. A read-only replay matched the journal and rejected seven simulated failures.

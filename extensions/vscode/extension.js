@@ -236,10 +236,13 @@ async function activate(context) {
     const current=()=>target===client&&session===sessionId&&version===generation&&!!panel;
     const items=await refreshInbox(target,session,version);
     if(!current())return;
-    if(!items.some(item=>item.id===id&&item.state==='queued'))throw new Error('This prompt is no longer queued.');
-    try{await target.cancelSessionInput(session,id,items.find(item=>item.id===id));}
+    const item=items.find(value=>value.id===id);
+    if(item?.state==='claimed')return item.run_id;
+    if(item?.state!=='queued')throw new Error('This prompt is no longer queued.');
+    try{await target.cancelSessionInput(session,id,item);}
     catch(error){
       if(current())await refreshInbox(target,session,version).catch(()=>{});
+      if(error.claimedRunId)return error.claimedRunId;
       if(current())throw error;
       return;
     }
@@ -247,7 +250,9 @@ async function activate(context) {
     inboxCancellation={};
     const latest=await refreshInbox(target,session,version);
     if(!current())return;
-    if(latest.some(item=>item.id===id))throw Error('Cancellation was not confirmed. Check the queue and active run.');
+    const remaining=latest.find(item=>item.id===id);
+    if(remaining?.state==='claimed')return remaining.run_id;
+    if(remaining)throw Error('Cancellation was not confirmed. Check the queue and active run.');
     post({type:'queued-input-cancelled',id});
   }
   async function drainInbox(){
@@ -711,15 +716,19 @@ async function activate(context) {
       if(message?.type==='cancel-inbox'){
         const {id,ticket,expectedSession}=message,version=generation,owner=client,session=sessionId;
         const attached=()=>panel===view&&workspaceBackend.epoch===workspaceEpoch;
+        let claimedRunId;
         void (async()=>{
           try{
             if(loadingSession!==undefined||!session||expectedSession!==session)
               throw Error('Conversation changed. Check the queue before cancelling.');
-            await cancelQueuedPrompt(id);
+            claimedRunId=await cancelQueuedPrompt(id);
           }catch(error){
             if(attached()&&client===owner&&version===generation&&sessionId===session)
               post({type:'error',text:error.message});
-          }finally{if(attached())post({type:'inbox-cancel-settled',id,ticket});}
+          }finally{
+            if(attached())post({type:'inbox-cancel-settled',id,ticket,session,
+              claimedRunId:owner===client&&session===sessionId?claimedRunId:undefined});
+          }
         })();
         return;
       }

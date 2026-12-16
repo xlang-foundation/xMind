@@ -1612,6 +1612,7 @@ function switchDraft(session,workspace){
   const next=JSON.stringify([workspace??null,session??null]);
   const prompt=byId('prompt');
   if(next===draftKey)return;
+  clearInboxClaims();
   clearCompletedActions();failedPrompts.clear();resetFailure();historySignature=undefined;
   refreshActiveTurn();
   // First admission creates a session for the current unassigned draft.
@@ -1825,6 +1826,28 @@ byId('terminal').onclick=()=>api.postMessage({type:'open-terminal'});
 byId('git').onclick=()=>api.postMessage({type:'git-menu'});
 byId('delete-session').onclick=()=>{const selected=byId('sessions').selectedOptions[0];if(!deleteCapability||deletePending||!selected?.dataset.sessionId||selected.dataset.sessionActive==='true'||sessionBusy||activeRun)return;deletePending=true;refreshDeleteControls();api.postMessage({type:'delete-session',id:selected.value});};
 byId('sessions').onchange=()=>{switchDraft(byId('sessions').value,renderedWorkspace);refreshRename();forkPending=false;refreshForkControls();refreshDeleteControls();loadConversation(byId('sessions').value);};byId('send').onclick=send;
+// A queue row can disappear during handoff before the cancellation reply.
+const pendingInboxCancels=new Map();
+const inboxClaims=node('div');
+inboxClaims.id='inbox-claims';inboxClaims.hidden=true;
+inboxClaims.setAttribute('role','alert');
+byId('inbox-status').after(inboxClaims);
+function clearInboxClaims(){
+  pendingInboxCancels.clear();
+  inboxClaims.replaceChildren();inboxClaims.hidden=true;
+}
+function showInboxClaim(run){
+  if(typeof run!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(run))return;
+  const row=node('div',undefined,'inbox-row');
+  const inspect=node('button','Inspect run'),dismiss=node('button','Dismiss');
+  inspect.type=dismiss.type='button';
+  inspect.onclick=()=>{
+    if(inboxClaims.contains(row))api.postMessage({type:'select-run',id:run});
+  };
+  dismiss.onclick=()=>{row.remove();inboxClaims.hidden=!inboxClaims.childElementCount;};
+  row.append(node('span','The prompt already started. Queue cancellation did not stop run '+run+'.','inbox-text'),inspect,dismiss);
+  inboxClaims.append(row);inboxClaims.hidden=false;
+}
 function settleInboxCancel(button){
   delete button.dataset.ticket;
   button.disabled=false;button.textContent='Cancel';
@@ -1834,10 +1857,11 @@ byId('inbox-status').addEventListener('click',event=>{
   const button=event.target.closest?.('button.inbox-cancel');
   if(!button||button.disabled||!button.dataset.inboxId)return;
   const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
+  pendingInboxCancels.set(button.dataset.inboxId,ticket);
   button.dataset.ticket=ticket;button.disabled=true;button.textContent='Cancelling…';
   button.setAttribute('aria-label','Cancelling queued prompt');
   try{api.postMessage({type:'cancel-inbox',id:button.dataset.inboxId,expectedSession:button.dataset.session,ticket});}
-  catch{settleInboxCancel(button);byId('status').textContent='Cancellation could not be sent. Check the queue.';}
+  catch{pendingInboxCancels.delete(button.dataset.inboxId);settleInboxCancel(button);byId('status').textContent='Cancellation could not be sent. Check the queue.';}
 });
 byId('runs').onchange=()=>{
   syncCompletedActions();
@@ -2183,7 +2207,7 @@ window.addEventListener('message',event=>{
   if(m.type==='failed-prompt-result'){receiveFailedPrompt(m);return;}
   if(m.type==='selection-result'){selectionResult(m);return;}
   if(m.type==='submission-disconnected'&&pendingSelection)pendingSelection.failed=true;
-  if(m.type==='workspace-clear'){clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
+  if(m.type==='workspace-clear'){clearInboxClaims();clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
   else if(m.type==='workspace-clear'){stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;attachmentRevision=m.revision;showPromptFiles();}}
@@ -2234,6 +2258,13 @@ window.addEventListener('message',event=>{
   else if(m.type==='fork-result'){forkPending=false;refreshForkControls();if(!m.success)byId('status').textContent=m.text||'Fork was not created.';else byId('status').textContent='Fork created. The new conversation is selected.';}
   else if(m.type==='inbox'){
     const label=byId('inbox-status'),items=Array.isArray(m.items)?m.items:[],queued=items.filter(item=>item?.state==='queued');
+    // The inbox snapshot may arrive before the response to Cancel.
+    for(const item of items){
+      if(item?.state==='claimed'&&item.session_id===renderedSession&&pendingInboxCancels.has(item.id)){
+        pendingInboxCancels.delete(item.id);
+        showInboxClaim(item.run_id);
+      }
+    }
     label.hidden=!queued.length;
     // Preserve focus when snapshots repeat or an earlier prompt starts.
     const ids=new Set(queued.map(item=>item.id)),rows=new Map();
@@ -2274,10 +2305,15 @@ window.addEventListener('message',event=>{
     }
   }
   else if(m.type==='inbox-cancel-settled'){
+    if(!m.ticket||pendingInboxCancels.get(m.id)!==m.ticket||
+       (m.session!==undefined&&m.session!==renderedSession))return;
+    pendingInboxCancels.delete(m.id);
+    if(m.session&&m.session===renderedSession)showInboxClaim(m.claimedRunId);
     for(const button of byId('inbox-status').querySelectorAll('button.inbox-cancel'))
       if(m.ticket&&button.dataset.ticket===m.ticket&&button.dataset.inboxId===m.id)settleInboxCancel(button);
   }
   else if(m.type==='submission-disconnected'){
+    pendingInboxCancels.clear();
     for(const button of byId('inbox-status').querySelectorAll('button.inbox-cancel'))settleInboxCancel(button);
     if(pendingSend)finishSend({ticket:pendingSend.ticket,accepted:false});stopPending();refreshSendControl();}
   else if(m.type==='submission-dispatched'&&globalThis.xMindView&&pendingSend&&pendingSend.ticket===m.ticket){

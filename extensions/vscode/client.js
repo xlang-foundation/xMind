@@ -859,7 +859,8 @@ class BackendClient {
     if(!current())throw Error('Workspace changed during cancellation.');
     if(confirm){
       const receipt=await this.#inboxReceipt(session_id,input_id,item.workspace_id,item.workspace_revision);
-      if(receipt.state==='claimed')throw Error('This prompt already started. Check the active run before stopping it.');
+      if(receipt.state==='claimed')throw Object.assign(Error('This prompt already started. Check the active run before stopping it.'),
+        {claimedRunId:receipt.run_id});
       if(receipt.state!=='cancelled')throw Error('Cancellation was not confirmed. Check the queue before retrying.');
     }
     if(bound&&item&&current()){

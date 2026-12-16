@@ -1822,6 +1822,38 @@ test('an accepted editor prompt binds the turn clock before initial status polli
  }finally{win.close();}
 });
 
+test('a claimed queue cancellation offers only inspection of the exact run across refreshes',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const select=selected=>r.send({type:'sessions',sessions:[{id:'saved',title:'Current'},{id:'other',title:'Other'}],selected});
+  select('saved');
+  const item={id:'q',session_id:'saved',state:'queued',content:'Example'};
+  r.send({type:'inbox',items:[item]});
+  doc.querySelector('.inbox-cancel').click();
+  const {ticket}=r.posted.at(-1);
+  const settled={type:'inbox-cancel-settled',id:'q',ticket,session:'saved',claimedRunId:'claimed-run'};
+  r.send({type:'inbox',items:[]});
+  const notice=()=>doc.querySelector('#inbox-claims');
+  r.send({...settled,ticket:'stale'});r.send({...settled,session:'other'});
+  assert.ok(notice()?.hidden);
+  r.send(settled);r.send({type:'status',text:'Ready'});r.send({type:'inbox',items:[]});
+  assert.equal(notice().hidden,false);
+  assert.match(notice().textContent,/claimed-run/);
+  assert.equal(r.posted.some(m=>m.type==='cancel'),false);
+  notice().querySelector('button').click();
+  assert.equal(r.posted.at(-1).type,'select-run');assert.equal(r.posted.at(-1).id,'claimed-run');
+  notice().querySelectorAll('button')[1].click();assert.equal(notice().hidden,true);
+  r.send({type:'inbox',items:[item]});doc.querySelector('.inbox-cancel').click();
+  const second=r.posted.at(-1).ticket;
+  r.send({type:'inbox',items:[{...item,state:'claimed',run_id:'new-run'}]});
+  assert.match(notice().textContent,/new-run/);
+  r.send({...settled,ticket:second,claimedRunId:'new-run'});
+  assert.equal(notice().childElementCount,1);
+  select('other');r.send(settled);assert.equal(notice().hidden,true);
+  assert.equal(notice().textContent,'');
+ }finally{r.dom.window.close();}
+});
+
 test('queue cancellation stays pending through snapshots and can retry after a failed read',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

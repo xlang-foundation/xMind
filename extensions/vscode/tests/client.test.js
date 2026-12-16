@@ -1167,7 +1167,7 @@ test('cancellation checks the actual claim, including after loss of the DELETE r
  });
  await client.health();
  const cancel=()=>client.cancelSessionInput('saved','entry',item);
- await assert.rejects(cancel(),/already started/);
+ await assert.rejects(cancel(),{message:/already started/,claimedRunId:'live'});
  drop=true;state='queued';await assert.rejects(cancel(),/not confirmed/);
  state='cancelled';await cancel();
  assert.deepEqual(calls,['DELETE','GET','DELETE','GET','DELETE','GET']);

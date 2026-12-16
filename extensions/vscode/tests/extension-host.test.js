@@ -460,6 +460,21 @@ test('VS Code reports a full inbox and admits only the explicit retry',async()=>
  }finally{view.close();}
 });
 
+test('claimed cancellation in the editor preflight returns the run without issuing Stop',async()=>{
+ const active={id:'active',session_id:'saved',state:'running',graph_root:false,parent_id:'',node_id:''};
+ const item={id:'q',session_id:'saved',content:'queued',state:'queued',created_ms:1};
+ const h=harness({health:{agent_execution:true,session_inbox_dispatch:true},running:true,runs:[active],inboxItems:[item]});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='inbox'));
+  Object.assign(item,{state:'claimed',run_id:'next'});
+  view.receive({type:'cancel-inbox',id:'q',ticket:'t',expectedSession:'saved'});
+  await until(()=>view.posted.some(m=>m.type==='inbox-cancel-settled'));
+  assert.equal(view.posted.find(m=>m.type==='inbox-cancel-settled').claimedRunId,'next');
+  assert.ok(!h.requests.some(path=>path.endsWith('/cancel')||path.endsWith('/inbox/q')));
+ }finally{view.close();}
+});
+
 test('VS Code leaves queued-prompt dispatch to the backend and can cancel pending entries',async()=>{
  const activeRun={id:'active',session_id:'saved',state:'running',graph_root:false,parent_id:'',node_id:''},activeOptions={health:{agent_execution:true,session_inbox_dispatch:true},running:true,runs:[activeRun],inboxItems:[],dropQueueResponse:true},active=harness(activeOptions);
  await active.commands.get('agentflow.open')();const activeView=active.views[0];
