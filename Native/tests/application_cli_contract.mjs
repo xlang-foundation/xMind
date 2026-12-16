@@ -67,6 +67,7 @@ try{
   assert.equal(caps.features.agent_execution,false);
   assert.equal(caps.features.watch_stop_on_input,true);
   assert.equal(caps.features.watch_diagnostics,true);
+  assert.equal(caps.features.watch_attempt_times,true);
   assert.equal(caps.features.watch_tool_receipts,true);
   assert.equal(caps.workspace,undefined);
   const schema=JSON.parse(await readFile(new URL('../../doc/watch-v1.schema.json',import.meta.url),'utf8'));
@@ -410,6 +411,12 @@ const observer=createServer((req,res)=>{
    row(9,'conversation.assistant',{content:'Recovered',usage}),row(19,'run.completed')].filter(e=>e.seq>after);
   if(mode==='retryPage'){page.state='running';page.events=page.events.slice(0,5);}
  }
+ if(mode==='attemptTimes'||mode==='attemptBasic'){
+  const attempt_id='1'.repeat(32);
+  page.events=[...[1000,0,-1,1.5,'123',253402300800000].map((at_ms,i)=>
+   row(i+1,'budget.model_call.started',{attempt_id,at_ms,private:token})),
+   row(7,'budget.model_call.finished',{at_ms:1500}),row(19,'run.completed')];
+ }
  if(mode==='commandEvidence'||mode==='commandEvidenceBasic'){
   assert.equal(req.headers['x-xmind-watch-diagnostics'],mode==='commandEvidence'? '1':undefined);
   page.events=[row(1,'agent.command_evidence_required',{text:token,arguments:[token]}),
@@ -495,6 +502,9 @@ try{
  assert.deepEqual(limits.records.map(e=>e.kind),['agent.model_call_limits',...Array(5).fill('progress'),'run.completed']);
  assert.deepEqual(limits.records[0].payload,{attempt_id:'a'.repeat(32),deadline_ms:10000,idle_ms:90000,remaining_ms:10000,run_ms:600000});
  assert.equal((await observe('limitsBasic',0,0)).records[0].kind,'progress');
+ const times=await observe('attemptTimes',0,0,['--diagnostics']);
+ assert.deepEqual(times.records.slice(0,7).map(e=>e.payload.at_ms),[1000,...Array(6).fill(undefined)]);
+ assert.equal((await observe('attemptBasic',0,0)).records[0].payload.at_ms,undefined);
  const evidence=await observe('commandEvidence',0,0,['--diagnostics']);
  assert.deepEqual(evidence.records.slice(0,2).map(e=>[e.kind,e.payload]),
    [['agent.command_evidence_required',{}],['agent.command_report_corrected',{}]]);
@@ -769,18 +779,18 @@ if(process.platform!=='win32'){
 
   if(scenario==='hostUsage'){
    assert.equal(req.headers['x-xmind-watch-diagnostics'],'1');
-   const events=[], first={attempt_id:'first'},second={attempt_id:'second'};
+   const events=[], first={attempt_id:'1'.repeat(32)},second={attempt_id:'2'.repeat(32)};
    const add=(kind,payload)=>events.push({run_id,seq:events.length+1,kind,payload});
    const usage={prompt_tokens:12,completion_tokens:4,prompt_tokens_details:{cached_tokens:6}};
-   add('budget.model_call.started',first);
+   add('budget.model_call.started',{...first,at_ms:1000});
    add('model.usage',{...usage,completion_tokens:1});
    for(let n=0;n<100;n++)add('model.text',{text:'x'});
    add('model.usage',usage);
-   add('budget.model_call.finished',first);
-   add('agent.incomplete_action_retry',{rejected_attempt:'first',action_error:'empty',retry_format:'json'});
-   add('budget.model_call.started',second);
+   add('budget.model_call.finished',{...first,at_ms:4500});
+   add('agent.incomplete_action_retry',{rejected_attempt:first.attempt_id,action_error:'empty',retry_format:'json'});
+   add('budget.model_call.started',{...second,at_ms:5000});
    add('model.usage',usage);
-   add('budget.model_call.finished',second);
+   add('budget.model_call.finished',{...second,at_ms:6500});
    add('conversation.assistant',{content:'Recovered',usage});
    add('run.completed',{});
    const after=Number(new URL(req.url,'http://localhost').searchParams.get('after'));
@@ -981,7 +991,15 @@ if(process.platform!=='win32'){
        assert.equal(observed[2].totals.input_partial,true);
        assert.equal(observed[2].totals.input,12);
        const saved=host().usage(request_id);
-       assert.deepEqual(saved.requests.map(r=>r.attempt_id),['first','second']);
+       assert.deepEqual(saved.requests.map(r=>r.attempt_id),['1'.repeat(32),'2'.repeat(32)]);
+       assert.equal(observed[0].requests[0].status,'running');
+       assert.equal(observed[1].requests[0].retry_reason,'incomplete_action');
+       assert.equal(observed[2].model_ms_partial,true);
+       assert.equal(observed[2].model_ms,3500);
+       assert.equal(saved.model_ms,5000);
+       assert.equal(saved.model_ms_partial,false);
+       assert.equal(saved.recorded_retries,1);
+       assert.deepEqual(saved.requests.map(r=>[r.status,r.elapsed_ms]),[['retried',3500],['finished',1500]]);
        assert.deepEqual(saved.totals,{input:24,output:8,cache:12,total:32});
        assert.equal(saved.terminal,'run.completed');
        assert.throws(()=>host('foreign').usage(request_id),/Unknown request/);
@@ -990,6 +1008,28 @@ if(process.platform!=='win32'){
        assert.deepEqual(host().usage(request_id),saved);
        assert.deepEqual(calls,[]);
        assert.equal(writes,1);
+       const change=usageDb.prepare("UPDATE host_events_v1 SET event=json_set(event,'$.kind',?,'$.payload',json(?)) WHERE seq=?");
+       change.run('agent.command_evidence_required','{}',105);
+       assert.equal(host().usage(request_id).requests[0].retry_reason,'command_evidence');
+       change.run('agent.command_report_corrected','{}',105);
+       assert.equal(host().usage(request_id).recorded_retries,0);
+       const attempt_id='2'.repeat(32);
+       for(const at_ms of [undefined,4999,5000]){
+        change.run('budget.model_call.finished',JSON.stringify({attempt_id,at_ms}),108);
+        const report=host().usage(request_id);
+        assert.equal(report.model_ms_partial,at_ms!==5000);
+        assert.equal(report.requests[1].elapsed_ms,at_ms===5000?0:undefined);
+       }
+       change.run('budget.model_call.interrupted',JSON.stringify({attempt_id,was_started:true,reason:'server_restart'}),108);
+       assert.equal(host().usage(request_id).requests[1].status,'interrupted');
+       change.run('budget.model_call.finished',JSON.stringify({attempt_id,at_ms:6500}),108);
+       usageDb.exec('DELETE FROM host_events_v1 WHERE seq=109');
+       change.run('run.failed',JSON.stringify({state:'failed',reason:'provider_timeout'}),110);
+       assert.equal(host().usage(request_id).requests[1].failure,'provider_timeout');
+       change.run('run.failed',JSON.stringify({state:'failed',reason:'port_in_use'}),110);
+       assert.equal(host().usage(request_id).requests[1].status,'finished');
+       usageDb.exec('DELETE FROM host_events_v1 WHERE seq=108');
+       assert.equal(host().usage(request_id).requests[1].status,'unconfirmed');
        const replace=usageDb.prepare("UPDATE host_events_v1 SET event=json_set(event,'$.payload',json(?)) WHERE seq=107");
        const split={input_tokens_scope:'uncached',input_tokens:2,cache_read_input_tokens:21,output_tokens:5};
        replace.run(JSON.stringify(split));

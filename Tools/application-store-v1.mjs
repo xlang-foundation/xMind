@@ -141,20 +141,44 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
     const {checkpoint, terminal} = state(id);
     if (!savedDiagnostics(id)) throw Error('Usage requires diagnostics');
     const requests = [];
-    let after = 0, current;
+    let after = 0, current, finished;
     while (checkpoint && after < checkpoint.seq) {
       const rows = readPage(id, after, 100, checkpoint);
       if (!rows.length) throw Error('Missing saved events');
       for (const {kind, payload, seq} of rows) {
         after = seq;
+        // A retry marker immediately follows its rejected attempt, possibly
+        // on another page. Never apply a late marker to an unrelated call.
+        const previous = finished;
+        finished = undefined;
         if (kind === 'budget.model_call.started') {
           if (current) throw Error('Overlapping model calls');
-          current = {seq, attempt_id: payload.attempt_id};
+          current = {seq, attempt_id: payload.attempt_id, status: 'running'};
+          if (payload.at_ms !== undefined) current.started_ms = payload.at_ms;
           requests.push(current);
         } else if (kind === 'budget.model_call.finished' || kind === 'budget.model_call.interrupted') {
           if (current && payload.attempt_id && current.attempt_id && current.attempt_id !== payload.attempt_id)
             throw Error('Mismatched model call');
+          if (current) {
+            current.status = kind === 'budget.model_call.interrupted' ? 'interrupted' : 'finished';
+            if (current.status === 'finished') {
+              finished = current;
+              if (current.attempt_id && payload.attempt_id === current.attempt_id &&
+                  Number.isSafeInteger(current.started_ms) && Number.isSafeInteger(payload.at_ms) &&
+                  payload.at_ms >= current.started_ms)
+                current.elapsed_ms = payload.at_ms - current.started_ms;
+            }
+          }
           current = undefined;
+        } else if (previous && (kind === 'agent.command_evidence_required' ||
+                   (kind === 'agent.incomplete_action_retry' && previous.attempt_id &&
+                    payload.rejected_attempt === previous.attempt_id))) {
+          previous.status = 'retried';
+          previous.retry_reason = kind === 'agent.command_evidence_required' ? 'command_evidence' : 'incomplete_action';
+        } else if (previous && kind === 'run.failed' &&
+                   ['provider_timeout','provider_http_error','provider_protocol_error','provider_incomplete_action'].includes(payload.reason)) {
+          previous.status = 'failed';
+          previous.failure = payload.reason;
         } else if (kind === 'model.usage' || kind === 'conversation.assistant') {
           const u = kind === 'model.usage' ? payload : payload.usage;
           if (!u || !Object.keys(u).length) continue;
@@ -200,7 +224,11 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
       totals[key] = sum(requests.map(r => r[key]));
       if (requests.some(r => r[key] == null || r[key + '_partial'])) totals[key + '_partial'] = true;
     }
-    return {seq: checkpoint?.seq ?? 0, terminal, requests, totals};
+    if (terminal && current) current.status = 'unconfirmed';
+    const model_ms = sum(requests.map(r => r.elapsed_ms));
+    return {seq: checkpoint?.seq ?? 0, terminal, requests, totals, model_ms,
+      model_ms_partial: requests.some(r => r.elapsed_ms == null),
+      recorded_retries: requests.filter(r => r.status === 'retried').length};
   }
 
   function commit(id, event) {

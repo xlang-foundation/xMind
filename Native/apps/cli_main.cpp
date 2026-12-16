@@ -2334,7 +2334,10 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             if(health.value("watch_jsonl",false)){
                 features["watch_stop_on_input"]=true;
                 if(health.value("watch_tool_receipts",false))features["watch_tool_receipts"]=true;
-                if(health.value("watch_diagnostics",false))features["watch_diagnostics"]=true;
+                if(health.value("watch_diagnostics",false)){
+                    features["watch_diagnostics"]=true;
+                    if(health.value("watch_attempt_times",false))features["watch_attempt_times"]=true;
+                }
                 streams.push_back("watch");
                 if(health.value("exec_jsonl",false))streams.push_back("exec");
             }

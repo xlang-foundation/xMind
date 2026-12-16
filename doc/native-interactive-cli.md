@@ -780,14 +780,32 @@ database at a committed cursor. This works offline, including after restart.
 
 ```js
 const snapshot = store.usage(request_id);
-const {seq, terminal, requests, totals} = snapshot;
+const {seq, terminal, requests, totals, recorded_retries, model_ms, model_ms_partial} = snapshot;
 function display(key) {
   if (totals[key] == null) return '—';
   return (totals[key + '_partial'] ? '≥' : '') + totals[key];
 }
 console.log(seq, terminal, requests.length, display('input'), display('output'),
-            display('cache'), display('total'));
+            display('cache'), display('total'), recorded_retries);
+console.log(model_ms == null ? '—' : (model_ms_partial ? '≥' : '') + model_ms + ' ms');
 ```
+
+With `features.watch_attempt_times` and diagnostics, look for `started_ms`
+and `elapsed_ms` on each request. The store subtracts backend timestamps for
+the same attempt. Missing or reversed timestamps leave duration unknown.
+`model_ms` sums known durations, including rejected attempts. It excludes
+gaps between calls, such as time spent waiting for approval. Show a partial
+sum when `model_ms_partial` is true. Never time a replay using `observed_ms`.
+
+A request starts as `running`. A matching finish changes it to `finished`,
+which confirms only that the model call ended. An immediate retry marker
+changes it to `retried` with `retry_reason` of `incomplete_action` or
+`command_evidence`. Count these markers with `recorded_retries`. Older
+backends may omit them. A directly following provider timeout, HTTP error,
+protocol error or incomplete action failure marks the request `failed`.
+An explicit interruption yields `interrupted`. A terminal run with an open
+request leaves that request `unconfirmed`. Use the run's terminal event
+to determine the overall result.
 
 Replace the previous snapshot on refresh. Each entry in `requests` represents
 one started model call, including retries. Its `seq` identifies the start,
@@ -984,7 +1002,7 @@ run. Graph children require separate observation.
 | Kind | Payload |
 | --- | --- |
 | run.queued, run.running, run.paused, run.completed, run.failed, run.cancelled | state |
-| budget.model_call.started, budget.model_call.finished | attempt_id when supplied |
+| budget.model_call.started, budget.model_call.finished | attempt_id when supplied. Diagnostics may include at_ms, the backend Unix timestamp in milliseconds for an identified attempt. |
 | model.text, model.refusal | text or a pending marker. Treat streaming text as provisional. |
 | model.usage | Provider token counts and details. Missing counts are unknown. |
 | tool.started, tool.completed, tool.failed | Available name, activity_id and operation_id. Arguments and raw tool results are excluded. |

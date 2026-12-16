@@ -86,6 +86,11 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
     const auto count=[&](const char* key,std::int64_t max=max_cursor){
         return data.contains(key)&&data.at(key).is_number_integer()&&data.at(key)>=0&&data.at(key)<=max;
     };
+    // Observation time changes on replay. Only expose bounded journal
+    // times for identified attempts when diagnostics were requested.
+    if(diagnostics && (kind=="budget.model_call.started" || kind=="budget.model_call.finished") &&
+       payload.contains("attempt_id") && count("at_ms",253402300799999LL) && data.at("at_ms")>0)
+        payload["at_ms"]=data.at("at_ms");
     const auto matches=[&](const char* key,std::initializer_list<std::string_view> options){
         if(!data.contains(key)||!data.at(key).is_string())return false;
         const auto& value=data.at(key).get_ref<const std::string&>();

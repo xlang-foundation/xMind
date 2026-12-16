@@ -24,3 +24,37 @@ Run `app_2cbc885fae156ce1ef1fd255894e6caddbf3a3df05ac350eacd40dcdcbe4992b` retur
 Edge and the single model.usage record agreed on 2,936 input, 106 output, zero cached and 3,042 total tokens. Edge rounded 68,657 ms to 1m 8.7s.
 
 After completion, restart the idle managed backend with the verified binary and restore the Cinema preview. Discovery now included agent.command_repeat_skipped. In a fresh Node process resume the same run after read_file at 40645 with its original request ID `mac_cpp_359_f5d7f0e6-50e3-43c4-9ce9-e6754ddf0f01`. There were 112 remaining records, one identical usage receipt and exit 0. After 40757 there were zero records and exit 0. Edge retained the completed run and totals. This checks completed history, leaving restart during generation and other platforms as separate gates.
+
+## Parent app request timing
+
+On December 15, the integrated macOS arm64 binary had SHA-256
+`9b2c048605352076c35bc89b8d729e66aeb1911776b410c401bdd621c2c8cc08`.
+The seven focused native contracts and the [application CLI suite](../../Native/tests/application_cli_contract.mjs)
+passed with schema validation. This build includes local changes outside the timing patch.
+
+To reproduce against the retained CantorServe command test, use the original
+vue-benchmark workspace and run
+`app_e1f0ea06395ec994ab40b1b93242ac1bcc24878f6ad1ee13f94ffa2d51c5fd0c`.
+Use `watch RUN_ID --after 0 --jsonl` with and without `--diagnostics`.
+Each stream returned 278 valid records. Only diagnostics included attempt timestamps.
+
+In a fresh [host store](../../Tools/application-store-v1.mjs), reserve the original
+request and session IDs with the [benchmark prompt](../../Tools/check-command-cycle.mjs),
+workspace revision 1 and diagnostics enabled. Use only `resume` with
+`stopOnInput: false`. Throw in the commit callback at sequence 43860,
+close SQLite and reopen. Request three was already marked retried.
+Resume to 43968, close SQLite again and call `resume({}, id)` offline.
+The complete usage snapshots matched, including the completed state,
+one retry, 23,681 input, 612 output, zero cached and 24,293 total tokens.
+
+| Request | Duration in ms | Status |
+| --- | ---: | --- |
+| 1 | 83,159 | Finished |
+| 2 | 81,102 | Finished |
+| 3 | 106,764 | Retried |
+| 4 | 79,726 | Finished |
+| 5 | 86,128 | Finished |
+
+The five calls totaled 436,879 ms. This replay used a completed run.
+It leaves live interruption during generation, fresh Edge comparison,
+shipping application integration and Linux and Windows verification open.

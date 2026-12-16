@@ -275,6 +275,7 @@
         "payload": {
           "type": "object",
           "properties": {
+            "at_ms": { "type": "integer", "minimum": 1, "maximum": 253402300799999 },
             "attempt_id": {
               "$ref": "#/definitions/id"
             }
