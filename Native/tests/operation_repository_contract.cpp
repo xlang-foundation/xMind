@@ -175,7 +175,7 @@ int main(int argc,char** argv) {
 #if defined(_WIN32)
          require(upgraded.credentials("local").size()==1,"v2 migration must preserve encrypted credential metadata");
 #endif
-         XlangSqlite inspect(legacy,roots);require(std::get<std::int64_t>(inspect.execute("PRAGMA user_version").rows[0][0])==35,"Operation schema migration must advance to current version");}
+         XlangSqlite inspect(legacy,roots);require(std::get<std::int64_t>(inspect.execute("PRAGMA user_version").rows[0][0])==36,"Operation schema migration must advance to current version");}
         const auto mcp_recovery_database=(folder.path/"mcp-recovery.sqlite").string();
         {
             Repository store(mcp_recovery_database,roots);using Json=nlohmann::json;

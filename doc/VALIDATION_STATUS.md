@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Queue hold after a failed turn — 2026-12-16
+
+[Mac Edge and CLI trials 1320–1321](evidence/20261216-queue-failure-hold.md) verified a failed root turn held the queued follow-up across restart. Cancellation left one user message and no second run. The CRC-32 build still failed before dispatch.
+
 ## Timeout timing in Edge and CLI — 2026-12-16
 
 [Trials 1314 and 1315](evidence/20261216-timeout-metrics.md) confirmed the first-token measurement survives a file continuation and reload. The two Qwen models were unavailable and the GPT-OSS draft did not finish.

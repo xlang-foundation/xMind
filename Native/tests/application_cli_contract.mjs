@@ -944,6 +944,7 @@ if(process.platform!=='win32'){
   if(req.url===inboxPath+'/'+request_id){
    if(req.method==='DELETE'){writes++;res.writeHead(204);return res.end();}
    assert.equal(req.method,'GET');
+   if(scenario==='queueHeld')return send({id:request_id,session_id,workspace_id,workspace_revision:1,state:'queued',hold_reason:'previous_turn_failed'});
    return send({id:request_id,session_id:scenario==='queueForeign'?'other':session_id,
     workspace_id,workspace_revision:1,state:'claimed',run_id});
   }
@@ -1195,7 +1196,7 @@ if(process.platform!=='win32'){
    assert.deepEqual(menu.commands.filter(c=>c.action==='submit_workspace_command').map(c=>c.id),['team/build']);
   }
   console.log('Scoped command discovery, authority, shadowing and access races passed');
-  for(const [name,status,action] of [['queueLost',7,'enqueue'],['queueRecovered',0,'inbox'],
+  for(const [name,status,action] of [['queueLost',7,'enqueue'],['queueRecovered',0,'inbox'],['queueHeld',0,'inbox'],
       ['queueFull',8,'enqueue'],['queueUnknown',7,'enqueue'],['queueDuplicate',7,'enqueue'],
       ['queueForeign',7,'cancel-input'],['queueClaimed',0,'cancel-input']]){
    scenario=name;calls=[];writes=0;
@@ -1209,6 +1210,7 @@ if(process.platform!=='win32'){
    assert.equal(writes,action==='inbox'?0:1);
    assert.ok(!(out+err).includes(token)&&!(out+err).includes('年 度.ts'));
    if(status)assert.equal(out,'');
+   else if(name==='queueHeld')assert.deepEqual(JSON.parse(out).item,{workspace_id,workspace_revision:1,request_id,state:'queued',hold_reason:'previous_turn_failed'});
    else assert.deepEqual(JSON.parse(out).item,{workspace_id,workspace_revision:1,request_id,state:'claimed',run_id});
   }
   console.log('Queue lost receipt, read-only recovery, capacity and cancellation race passed');

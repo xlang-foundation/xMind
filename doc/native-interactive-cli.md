@@ -729,6 +729,22 @@ prompt allows the next prompt to proceed. If `claimed`, follow its `run_id` with
 Only `cancelled` confirms cancellation. A competing dispatch may have claimed
 the prompt first. Cancelling a queue item never cancels that run.
 
+If a root turn fails, xMind holds every prompt still queued in that session
+when the failure commits. The first affected item reports
+`previous_turn_failed`. Later items can show `earlier_prompt` until they
+reach the front. Check the failed turn, cancel each affected item and submit
+any work still needed under a new ID. A repeated submission with the same
+ID retains its hold. The hold survives restart. It applies even to independent
+follow-ups, since xMind cannot reliably infer dependencies from prose.
+A new prompt queued after the failure waits its turn behind any held items.
+Stopping a run and cancelling a queue item retain their existing behavior.
+
+Schema 36 adds the persisted hold flag. Before upgrading, keep a consistent
+backup of the database and its matching runtime. A schema 35 runtime cannot
+open the upgraded database. To roll back, stop the backend, preserve all newer
+records separately, and use the matching pre-upgrade snapshot with the older
+runtime. Never reset the database version by hand.
+
 The list includes all pending prompts and recent claims up to 128 items.
 Use point lookup for older claims, cancelled items and lost replies. Receipts
 omit prompt content. Exit 1 indicates a conflict or missing item, 2 invalid

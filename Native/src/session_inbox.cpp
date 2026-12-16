@@ -83,6 +83,15 @@ struct SessionInboxService::Impl {
             if(next==items.end()){
                 std::lock_guard lock(queued_sessions_mutex);const auto found=queued_sessions.find(session);if(found!=queued_sessions.end()&&found->second.generation==generation)queued_sessions.erase(found);return;
             }
+            if(next->hold_reason=="previous_turn_failed"){
+                // Only cancellation can release this head. Do not poll the
+                // provider, unlock credentials or submit a held prompt.
+                std::lock_guard lock(queued_sessions_mutex);
+                const auto found=queued_sessions.find(session);
+                if(found!=queued_sessions.end()&&found->second.generation==generation)
+                    found->second.retry_at=std::chrono::steady_clock::time_point::max();
+                return;
+            }
             if(session_has_active_root(session))throw RunBusy("Waiting for the active turn");
             auto admission=admit();
             if(stopping||!executor||!executor->healthy()||!executor->available()||!owner_admission_open())throw RunUnavailable("Queued session execution is not currently available");
@@ -170,7 +179,7 @@ std::vector<SessionInboxItem> SessionInboxService::list(const std::string& sessi
         if(!verified || (!item.workspace_revision && target))item.hold_reason="workspace_unverified";
         else if(!Impl::matches(item,target))item.hold_reason="workspace_changed";
         else if(held)item.hold_reason="earlier_prompt";
-        else if(item.id==locked_input)item.hold_reason="provider_key_unavailable";
+        else if(item.hold_reason.empty() && item.id==locked_input)item.hold_reason="provider_key_unavailable";
         held=held || !item.hold_reason.empty();
     }
     return items;

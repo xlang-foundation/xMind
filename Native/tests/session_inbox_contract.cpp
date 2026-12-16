@@ -68,6 +68,15 @@ int main(int argc,char** argv){
             PersistenceService store(path,paths);
             Owner owner(store,original,4,'a');
             SessionInboxService inbox(store,&owner);
+            store.create_session("failed","Queued during failed build").get();
+            store.start_prompt_run("build","failed",R"({"content":"Compile"})").get();
+            store.transition("build",RunState::queued,RunState::running).get();
+            inbox.enqueue("failed",{"dependent","Run the compiled utility"});
+            inbox.enqueue("failed",{"following","Check the output"});
+            store.transition("build",RunState::running,RunState::failed).get();
+            check(inbox.enqueue("failed",{"dependent","Run the compiled utility"}).hold_reason=="previous_turn_failed",
+                  "Repeated enqueue lost the failure hold");
+            inbox.enqueue("failed",{"fresh","Diagnose the failure"});
             store.create_session("one","Queued session").get();
             store.start_prompt_run("active","one",R"({"content":"Current work"})").get();
             const auto item=inbox.enqueue("one",{"saved","Edit the project"});
@@ -75,6 +84,23 @@ int main(int argc,char** argv){
             conflict([&]{inbox.enqueue("one",{"stale","Wrong folder",{},WorkspaceAdmission{other,owner.authority,4}});});
             conflict([&]{inbox.enqueue("one",{"stale","Wrong revision",{},WorkspaceAdmission{original,owner.authority,3}});});
             store.transition("active",RunState::queued,RunState::cancelled).get();
+        }
+        {
+            PersistenceService store(path,paths);
+            Owner owner(store,original,4,'e');
+            SessionInboxService inbox(store,&owner);
+            const auto held=inbox.list("failed");
+            check(held.size()==3&&held[0].hold_reason=="previous_turn_failed"&&held[1].hold_reason=="earlier_prompt"&&
+                  held[2].hold_reason=="earlier_prompt","Failure batch lost after restart");
+            check(store.session_inbox("failed","dependent").get().front().hold_reason=="previous_turn_failed","Missing point receipt");
+            conflict([&]{store.start_prompt_run("bypass","failed",R"({"content":"Run the compiled utility"})",budget(original),{},"dependent",4).get();});
+            check(store.history("failed").get().size()==1,"Failed dependency appeared in history");
+            inbox.cancel("failed","dependent");
+            check(inbox.list("failed").front().hold_reason=="previous_turn_failed","Tail of failed batch released");
+            inbox.cancel("failed","following");
+            check(inbox.list("failed").front().hold_reason.empty(),"New input inherited an old failure");
+            store.start_prompt_run("diagnose","failed",R"({"content":"Diagnose the failure"})",budget(original),{},"fresh",4).get();
+            store.transition("diagnose",RunState::queued,RunState::cancelled).get();
         }
         for(const bool change_root:{true,false}){
             PersistenceService store(path,paths);

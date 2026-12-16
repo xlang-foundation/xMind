@@ -867,7 +867,7 @@ int application_inbox(agentflow::ConsoleTransport& client,const httplib::Headers
             if(item.contains("hold_reason")){
                 const auto reason=item.at("hold_reason").get<std::string>();
                 if(state!="queued"||(reason!="earlier_prompt"&&reason!="workspace_changed"&&
-                   reason!="workspace_unverified"&&reason!="provider_key_unavailable"))
+                   reason!="workspace_unverified"&&reason!="previous_turn_failed"&&reason!="provider_key_unavailable"))
                     throw std::runtime_error("Invalid hold reason");
                 result["hold_reason"]=reason;
             }
@@ -890,7 +890,7 @@ int application_inbox(agentflow::ConsoleTransport& client,const httplib::Headers
             if(response->status==400||response->status==413)return fail(2,"invalid_submission");
             if(response->status!=202)return fail(7,"enqueue_unconfirmed");
             const auto item=flat_object(response->body,{"id","session_id","content","state","created_ms",
-                "workspace_id","workspace_revision","run_id"});
+                "workspace_id","workspace_revision","run_id","hold_reason"});
             if(item.at("workspace_id")!=client.workspace_id()||item.at("workspace_revision")!=revision||
                item.at("content")!=body.at("prompt")||item.at("state")=="cancelled")
                 return fail(7,"enqueue_unconfirmed");
@@ -910,7 +910,7 @@ int application_inbox(agentflow::ConsoleTransport& client,const httplib::Headers
             if(!attempted&&response&&(response->status==401||response->status==403))return fail(3,"access_denied");
             if(!response||response->status!=200)return fail(attempted?7:5,"inbox_lookup_failed");
             const auto value=input.empty()?Json::parse(response->body):
-                flat_object(response->body,{"id","session_id","state","created_ms","workspace_id","workspace_revision","run_id"});
+                flat_object(response->body,{"id","session_id","state","created_ms","workspace_id","workspace_revision","run_id","hold_reason"});
             if(input.empty()){
                 const auto& items=value.at("items");
                 if(!items.is_array()||items.size()>128)return fail(5,"invalid_inbox");
