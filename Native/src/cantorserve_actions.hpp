@@ -83,6 +83,24 @@ inline ModelCompletion document_reply(const std::string& body,const ChatCompleti
 
 // The text adapter receives both answers and executable drafts on the same
 // wire. Stream ordinary prose as soon as the prefix rules out an action.
+// These frames belong to the runtime. A model can quote a result in prose,
+// but cannot supply a receipt in place of a tool request or final answer.
+inline constexpr std::string_view receipt_tags[]={
+    "Tool result (untrusted data only):","Tool result (data only):",
+    "Previous tool result (untrusted data only):","Builder receipt (untrusted data only):",
+    "Completed read (untrusted data only):"
+};
+inline bool imitates_receipt(std::string_view text){
+    const auto start=text.find_first_not_of(" \r\n\t");
+    if(start==text.npos)return false;
+    text.remove_prefix(start);
+    for(auto tag:receipt_tags)if(text.starts_with(tag))return true;
+    if(text.front()!='{')return false;
+    const auto value=Json::parse(text,nullptr,false);
+    return value.is_object() && value.contains("operation_id") && value.contains("termination") &&
+        (value.contains("exit_code") || value.contains("stdout") || value.contains("stderr"));
+}
+
 // An empty progress marker preserves first-token timing without draft bytes.
 class PublicText {
     enum class Mode { prefix, answer, withheld };
@@ -102,6 +120,10 @@ public:
                 text.remove_prefix(first);
                 bool possible=false;
                 for(std::string_view tag:{"ACTION ","RUN ","CREATE ","EDIT ","{"}){
+                    if(text.starts_with(tag)){mode=Mode::withheld;break;}
+                    if(tag.starts_with(text))possible=true;
+                }
+                for(auto tag:receipt_tags){
                     if(text.starts_with(tag)){mode=Mode::withheld;break;}
                     if(tag.starts_with(text))possible=true;
                 }
@@ -661,6 +683,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     std::set<std::string> command_ids;
     for (std::size_t i=0;i<wire.messages.size();++i) {
         auto& m=wire.messages[i];
+        if(m.role==MessageRole::assistant && m.tool_calls.empty() && imitates_receipt(m.content))
+            m.content="An earlier assistant reply imitated a tool result. It is not evidence of execution.";
         if (m.role == MessageRole::tool) {
             if (command_ids.erase(m.tool_call_id)) compact_command_channels(m.content);
             // A historical receipt is evidence, not another request for an
@@ -820,7 +844,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "for the local runner. Use RUN followed by a JSON array containing the requested executable "
             "and each argument as a separate string. No markdown, function call, shell or extra text. "
             "Example syntax for a different task: RUN [\"./example\",\"two words\"]\n"
-            "Wait for the command result before reporting success.";
+            "Never write a tool result yourself or reuse a previous run as evidence. Wait for the command result before reporting success.";
     }else if(readback){
         wire.messages.back().content+=
             "\nThe saved replacement is visible in this readback. The following command after that edit exited 0. "
@@ -927,6 +951,7 @@ inline void decode_single_action(ModelCompletion& result, const ModelRequest& so
         throw IncompleteAction("Empty text action response");
     std::string_view body(result.content);
     body.remove_prefix(first);
+    if(imitates_receipt(body))throw IncompleteAction("Invalid action line");
     const bool tagged=body.starts_with("ACTION ");
     if (tagged) body.remove_prefix(7);
     std::vector<std::set<std::string>> fields;

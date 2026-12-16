@@ -548,6 +548,19 @@ function processOutput(value){
 }
 function refreshForkControls(){for(const button of forkButtons)button.disabled=!forkCapability||sessionBusy||forkPending||!byId('sessions').value;}
 function refreshDeleteControls(){const button=byId('delete-session'),selected=byId('sessions').selectedOptions[0];if(!button)return;button.hidden=!deleteCapability;button.disabled=!deleteCapability||deletePending||sessionBusy||activeRun||!selected?.dataset.sessionId||selected.dataset.sessionActive==='true';}
+// Preserve older model output for inspection without displaying an imitation
+// of the runtime's receipt format as a verified command outcome.
+function modelReceipt(text){
+  if(typeof text!=='string')return false;
+  const body=text.trimStart();
+  if(/^(?:(?:Previous tool result|Builder receipt|Completed read|Tool result) \(untrusted data only\)|Tool result \(data only\)):/.test(body))return true;
+  if(!body.startsWith('{'))return false;
+  try{
+    const value=JSON.parse(body);
+    return Object.hasOwn(value,'operation_id')&&Object.hasOwn(value,'termination')&&
+      ['exit_code','stdout','stderr'].some(key=>Object.hasOwn(value,key));
+  }catch{return false;}
+}
 function entry(role,data,parent=byId('history'),messageId){
   byId('empty').hidden=true;
   const card=node('article',undefined,'message '+role),meta=node('div',undefined,'message-footer');if(role!=='user'&&role!=='assistant')card.append(node('h4',role));
@@ -562,7 +575,12 @@ function entry(role,data,parent=byId('history'),messageId){
     card.append(node('p','Completed graph '+data.graph_id+'.'),node('p','Observed node outputs are below. Provider metrics remain on the agent responses.','inspection-note'));
     const detail=node('details',undefined,'tool');detail.append(node('summary','Observed join outputs · '+data.nodes.length+' nodes'),node('pre',JSON.stringify(data.nodes,null,2)));card.append(detail);
   }
-  else {const content=node('div',undefined,'message-body markdown');markdown(content,data.content||data.refusal||'');card.append(content);if(data.tool_calls?.length){const detail=node('details',undefined,'tool');detail.append(node('summary',data.tool_calls.length+' tool request(s)'),node('pre',JSON.stringify(data.tool_calls,null,2)));card.append(detail);}if(role==='assistant'){const info=node('div',undefined,'metrics response-metrics');metrics(info,data);info.setAttribute('aria-label','Response metrics');info.title+='\n'+[...info.children].map(item=>item.textContent).join(' · ');meta.append(info);}}
+  else {const content=node('div',undefined,'message-body markdown');if(role==='assistant'&&modelReceipt(data.content)){
+    const raw=node('details',undefined,'model-receipt');
+    raw.append(node('summary','Show original model reply'),node('pre',data.content));
+    content.append(node('strong','Unverified model output'),node('p','The model supplied this result. Check Activity for recorded actions.'),raw);
+  }else markdown(content,data.content||data.refusal||'');
+  card.append(content);if(data.tool_calls?.length){const detail=node('details',undefined,'tool');detail.append(node('summary',data.tool_calls.length+' tool request(s)'),node('pre',JSON.stringify(data.tool_calls,null,2)));card.append(detail);}if(role==='assistant'){const info=node('div',undefined,'metrics response-metrics');metrics(info,data);info.setAttribute('aria-label','Response metrics');info.title+='\n'+[...info.children].map(item=>item.textContent).join(' · ');meta.append(info);}}
   if((role==='user'||role==='assistant')&&typeof messageId==='string'&&/^msg_[1-9][0-9]*$/.test(messageId)){
     const fork=node('button',undefined,'message-fork'),icon=document.createElementNS('http://www.w3.org/2000/svg','svg'),branch=document.createElementNS('http://www.w3.org/2000/svg','path');for(const [key,value]of Object.entries({viewBox:'0 0 24 24',width:'14',height:'14',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))icon.setAttribute(key,value);branch.setAttribute('d','M6 4v16M6 12h5a6 6 0 0 0 6-6V4M3 4h6M3 20h6M14 4h6');icon.append(branch);fork.append(icon,node('span','Fork'));fork.type='button';fork.title='Fork before this message · creates a new session';fork.setAttribute('aria-label','Fork before this message into a new session');card.classList.add('forkable');fork.disabled=!forkCapability||sessionBusy||forkPending;fork.onclick=()=>{if(fork.disabled)return;forkPending=true;refreshForkControls();api.postMessage({type:'fork-session',id:byId('sessions').value,before:messageId});};forkButtons.add(fork);if(role==='user')card.append(fork);else meta.append(fork);
   }

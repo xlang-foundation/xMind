@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Model-supplied tool results — 2026-12-16
+
+[Rejected experiment and Edge replay](evidence/20261216-model-receipts.md) document an invented command receipt with no corresponding operation. The text adapter now rejects recognized receipt imitations. The renderer labels older saved imitations as unverified. A new run produced one recorded command and 462 passing tests. All 11 selected native and 992 client checks passed.
+
 ## Command results while waiting for the model — 2026-12-16
 
 [Live chat and reload checks](evidence/20261216-live-command-results.md) show the selected command's exit code and test counts during an 89-second follow-up call. Edge restored the result mid-turn and replaced the temporary line on completion. The 991 client tests passed.

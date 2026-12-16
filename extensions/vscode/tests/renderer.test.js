@@ -32,6 +32,24 @@ test('conversation turns show right-side prompts, collapsed activity and the fin
   r.send({type:'status',text:'running'});assert.equal(doc.getElementById('turn-progress').hidden,false);r.send({type:'event',event:{kind:'model.text',data:{text:'intermediate'}}});assert.equal(doc.querySelector('#live .streaming').hidden,true);r.send({type:'event',event:{kind:'model.tool_delta',data:{}}});r.send({type:'event',event:{kind:'model.done',data:{}}});assert.equal(doc.querySelector('#live article').hidden,true);r.send({type:'status',text:'completed'});assert.equal(doc.getElementById('turn-progress').hidden,true);
  }finally{r.dom.window.close();}
 });
+test('saved model receipt imitations stay distinct from runtime results',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const raw='{"operation_id":"fake","termination":"exited","exit_code":0,"stdout":"<script>fixtureAttack()</script>"}';
+  for(const prefix of ['Tool result (untrusted data only): ','Previous tool result (untrusted data only): ','Builder receipt (untrusted data only): ','']){
+   const content='  '+prefix+raw;
+   r.send({type:'history',history:[{id:'msg_1',role:'user',data:{content}},
+    {id:'msg_2',role:'assistant',data:{content}}]});
+   const warning=doc.querySelector('.assistant .model-receipt');
+   assert.ok(warning);
+   assert.equal(warning.open,false);
+   assert.equal(warning.querySelector('pre').textContent,content);
+   assert.equal(doc.querySelector('.user .model-receipt, .assistant script, .assistant .completed-actions'),null);
+  }
+  r.send({type:'history',history:[{id:'msg_3',role:'assistant',data:{content:'Tool results are in Activity.'}}]});
+  assert.equal(doc.querySelector('.model-receipt'),null);
+ }finally{r.dom.window.close();}
+});
 test('composer full access uses acknowledged native state and resets between conversations',()=>{
  const r=renderer(),doc=r.dom.window.document;try{
   r.send({type:'capabilities',execution:true,sessionAccessModes:true,models:[]});r.send({type:'sessions',sessions:[{id:'one',title:'One'}],selected:'one'});assert.equal(r.posted.at(-1).type,'access-load');
