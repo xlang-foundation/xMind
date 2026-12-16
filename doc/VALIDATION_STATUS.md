@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Multi-file citations after no-tools review — 2026-12-16
+
+[Controlled Edge comparisons](evidence/20261216-correction.md) reproduced unsupported diagnostic claims even with zero tool calls and identical stored prompts. A context reduction experiment was removed. After restoring the build with numbered current reads, xMind cited five correct locations across three files. The 11 selected native checks passed. Fully independent diagnosis and the Vue fix remain open.
+
 ## Four-file diagnosis and live reconnect — 2026-12-16
 
 [Mac Edge and independent runtime checks](evidence/20261216-multi-range.md) confirmed recovery from HTTP 503, one model call across a mid-stream reload and four exact reads before generation. All 11 selected native tests passed. The model withdrew one incorrect recommendation but still misidentified which cleanup path ran. The Vue GC test remains unresolved.

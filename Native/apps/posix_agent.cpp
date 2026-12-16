@@ -479,6 +479,7 @@ class PosixAgent final : public RunExecutor {
                     request.messages.push_back(std::move(projected));
                 }
                 CommandReplay::isolate_repeated_requests(request);
+                if(answer_only)mark_earlier_claims(request);
                 // Resolve an explicit source read through the normal bounded
                 // workspace tool before the model can answer from stale history.
                 auto& latest=request.messages.back();

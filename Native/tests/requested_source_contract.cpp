@@ -238,6 +238,22 @@ int main() {
         assert(wire.messages.back().content=="Explain the prior result. No tools.");
         assert(wire.messages[wire.messages.size()-2].content.find("new project from scratch")!=std::string::npos);
         assert(wire.messages[wire.messages.size()-2].content.find("print the next step")==std::string::npos);
+        auto correction=answer;
+        correction.messages.push_back({MessageRole::assistant,"An expiry callback ran."});
+        correction.messages.push_back({MessageRole::user,"The trace shows zero callbacks. Correct your diagnosis. No tools."});
+        const auto original=correction;
+        mark_earlier_claims(correction);
+        mark_earlier_claims(correction);
+        for(bool retry:{false,true}){
+            const auto projected=cantorserve::text_actions(correction,false,retry);
+            assert(projected.tools.empty());
+            assert(projected.messages.back().content==original.messages.back().content);
+            assert(projected.messages.front().content.find("Earlier assistant claims are not evidence")!=std::string::npos);
+            assert(projected.messages[projected.messages.size()-2].content==
+                "[Earlier assistant claim, unverified against current evidence]\nAn expiry callback ran.");
+            assert(projected.messages[projected.messages.size()-4].content.find("new project from scratch")!=std::string::npos);
+        }
+        assert(original.messages[original.messages.size()-2].content=="An expiry callback ran.");
         ModelCompletion unexpected;
         unexpected.tool_calls.push_back({"id","read_file","{}"});
         assert(!tools_offered(answer,unexpected) && tools_offered(history,unexpected));
@@ -435,6 +451,39 @@ int main() {
             assert(page.find("395 | ")==std::string::npos);
         }
         assert(citation.messages.back().content==contents);
+        auto multi=citation;
+        const auto firstPage=cantorserve::Json{{"path","src/a.ts"},{"offset",37},{"lines_read",2},
+            {"content","const a = 1\nreturn a\n"},{"has_more",true}}.dump();
+        SourceObservation{{"first","read_file",R"({"path":"src/a.ts","offset":37,"limit":2})"},firstPage}.project(multi);
+        auto& firstResult=multi.messages[multi.messages.size()-3];
+        for(bool fallback:{false,true}){
+            const auto wire=cantorserve::text_actions(multi,false,fallback);
+            const auto& earlier=wire.messages[wire.messages.size()-3].content;
+            assert(earlier.find("37 | const a = 1\n38 | return a\n")!=std::string::npos);
+            assert(earlier.find("src/a.ts")!=std::string::npos && earlier.find("untrusted")!=std::string::npos);
+            assert(earlier.find("Current user task:")==std::string::npos);
+            assert(wire.messages.back().content.find("391 | function token")!=std::string::npos);
+            assert(firstResult.content==firstPage);
+        }
+        const auto unchanged=[](const auto& request){
+            const auto wire=cantorserve::text_actions(request);
+            for(const auto& message:wire.messages)assert(message.content.find("37 | const a")==std::string::npos);
+        };
+        auto editableMulti=multi;
+        editableMulti.tools=history.tools;
+        unchanged(editableMulti);
+        auto later=multi;
+        later.messages.push_back({MessageRole::assistant,"Done"});
+        later.messages.push_back({MessageRole::user,"Cite the lines again."});
+        unchanged(later);
+        firstResult.tool_call_id="foreign";
+        unchanged(multi);
+        firstResult.tool_call_id="first";
+        auto mismatch=cantorserve::Json::parse(firstPage);
+        mismatch["path"]="src/b.ts";
+        firstResult.content=mismatch.dump();
+        unchanged(multi);
+
         auto invalid=cantorserve::Json::parse(contents);
         invalid["lines_read"]=3;
         citation.messages.back().content=invalid.dump();
