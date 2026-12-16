@@ -98,34 +98,51 @@ inline bool saved_receipt(SingleSave limit,std::string_view name,const nlohmann:
         result.contains("operation_id") && result.contains("content_sha256");
 }
 
+// Normalize only a bounded instruction clause. Leave the submitted message,
+// filenames, quoted text and model history intact.
+inline std::string restriction_clause(std::string_view text){
+    const auto first=text.find_first_not_of(" \t\r");
+    if(first==text.npos)return {};
+    text=text.substr(first,text.find_last_not_of(" \t\r")-first+1);
+    if(text.size()>128)return {};
+    std::string clause;
+    for(char c:text){
+        if(c==' '||c=='\t'||c=='\r'){
+            if(clause.back()!=' ')clause+=' ';
+        }else clause+=c>='A'&&c<='Z'?c+'a'-'A':c;
+    }
+    if(clause.starts_with("please "))clause.erase(0,7);
+    for(std::string_view suffix:{" for now"," yet"})
+        if(clause.ends_with(suffix))clause.resize(clause.size()-suffix.size());
+    for(std::string_view prefix:{"don't ","don\xe2\x80\x99t "})
+        if(clause.starts_with(prefix))clause.replace(0,prefix.size(),"do not ");
+    return clause;
+}
+
 // Evaluate the submitted user text once, before attaching guidance or
 // projecting history. Require a standalone instruction or a leading
 // restriction separated from the task by a comma.
 inline bool explicit_no_tools(std::string_view prompt){
-    const auto same=[](std::string_view text,std::string_view phrase){
-        return text.size()==phrase.size() && std::equal(phrase.begin(),phrase.end(),text.begin(),
-            [](char a,char b){return a==(b>='A'&&b<='Z'?b-'A'+'a':b);});
-    };
     const auto start=prompt.find_first_not_of(" \t\r\n");
     if(start==prompt.npos)return false;
     prompt.remove_prefix(start);
     const auto comma=prompt.find(',');
     if(comma!=prompt.npos){
-        const auto prefix=prompt.substr(0,comma);
-        for(auto phrase:{"without tools","without using tools","without using any tools","without any tools"})
-            if(same(prefix,phrase))return true;
+        const auto prefix=restriction_clause(prompt.substr(0,comma));
+        for(auto phrase:{"without tools","without using tools","without using any tools","without any tools",
+                         "do not use tools","do not use any tools","no tools"})
+            if(prefix==phrase)return true;
     }
     while(!prompt.empty()){
         const auto stop=prompt.find_first_of(".!?;\n");
         auto clause=prompt.substr(0,stop);
         const auto first=clause.find_first_not_of(" \t\r");
         if(first!=clause.npos && (stop==prompt.npos || prompt[stop]!='?')){
-            clause=clause.substr(first,clause.find_last_not_of(" \t\r")-first+1);
+            const auto instruction=restriction_clause(clause);
             for(std::string_view phrase:{"no tools","no tools or file changes","no tools, edits or commands",
                 "no tools, edits, or commands","do not use tools","do not use any tools",
-                "don't use tools","don't use any tools","without tools","without using tools",
-                "without any tools","without using any tools","answer without tools","please do not use tools"})
-                if(same(clause,phrase))return true;
+                "without tools","without using tools","without any tools","without using any tools","answer without tools"})
+                if(instruction==phrase)return true;
         }
         if(stop==prompt.npos)break;
         prompt.remove_prefix(stop+1);
@@ -143,20 +160,25 @@ inline void restrict_to_answer(ModelRequest& request){
 // Tighten an explicit source inspection for the entire turn. This only
 // removes capabilities. It never grants access or replaces backend policy.
 inline bool source_inspection_only(std::string_view prompt){
-    while(!prompt.empty() && std::string_view(" \t\r\n.").find(prompt.back())!=prompt.npos)
-        prompt.remove_suffix(1);
-    for(std::string_view ending:{"no edits or shell commands","no edits or commands",
-        "do not edit files or run shell commands","do not edit files or run commands",
-        "do not change files or run commands","do not change files or run shell commands",
-        "do not modify files or run commands","do not modify files or run shell commands",
-        "read only","read-only"}){
-        if(prompt.size()<ending.size())continue;
-        const auto start=prompt.size()-ending.size();
-        const auto boundary=prompt.substr(0,start).find_last_not_of(" \t\r");
-        if(boundary!=prompt.npos && std::string_view(".!?,\n").find(prompt[boundary])==prompt.npos)continue;
-        if(std::equal(ending.begin(),ending.end(),prompt.begin()+start,[](char a,char b){
-            return a==(b>='A'&&b<='Z'?b-'A'+'a':b);
-        }))return true;
+    while(!prompt.empty()){
+        const auto stop=prompt.find_first_of(".!?,;\n");
+        const auto clause=restriction_clause(prompt.substr(0,stop));
+        if(stop==prompt.npos||prompt[stop]!='?'){
+            if(clause=="no edits or shell commands"||clause=="no edits or commands")return true;
+            // "Read only" can describe a field. Keep the original terminal-only rule.
+            if((clause=="read only"||clause=="read-only") &&
+               (stop==prompt.npos||prompt.find_first_not_of(" \t\r\n.!",stop)==prompt.npos))return true;
+            std::string_view rest=clause;
+            for(std::string_view prefix:{"do not edit ","do not change ","do not modify "}){
+                if(!rest.starts_with(prefix))continue;
+                rest.remove_prefix(prefix.size());
+                if(rest.starts_with("any "))rest.remove_prefix(4);
+                if(rest=="files or run commands"||rest=="files or run shell commands")return true;
+                break;
+            }
+        }
+        if(stop==prompt.npos)break;
+        prompt.remove_prefix(stop+1);
     }
     return false;
 }

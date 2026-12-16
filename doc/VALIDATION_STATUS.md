@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Read-only follow-ups — 2026-12-16
+
+[Mac Edge and native checks](evidence/20261216-read-only-followup.md) cover explicit read-only instructions with straight and curly apostrophes and temporary restrictions. The final native selection passed 10/10. Two open-ended CantorServe diagnosis attempts returned empty replies even after fallback. Naming the test produced a source-backed explanation with an overstatement about collection. The independent weak-reference check distinguishes the collected computed object from the retained dependency. The failing Vue test remains unresolved.
+
 ## Test counts and single-file instructions — 2026-12-15
 
 [Edge and CLI evidence](evidence/20261215-runner-counts.md) covers Vue reactivity under Default access on macOS. A successful exit included four skipped tests. The command receipt now shows Vitest and Node TAP counts when the complete output supports them. The POSIX agent also limits explicit single-file creation requests to one save. The browser and VS Code source suites passed 982 checks and the final native selection passed 10. Installed extension and cross-platform verification remain open.

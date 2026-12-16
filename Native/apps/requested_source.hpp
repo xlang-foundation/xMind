@@ -6,6 +6,7 @@
 namespace agentflow {
 // Anchor both the directory and quoted literal to the current user instruction.
 // Free-form searches remain model selected. Never infer a query from file data.
+inline bool source_read_vetoed(std::string_view lower);
 struct RequestedSearch { std::string path, query; };
 inline std::optional<RequestedSearch> requested_search(std::string_view prompt) {
     if (!prompt.starts_with("Search ") && !prompt.starts_with("search ")) return {};
@@ -26,11 +27,30 @@ inline std::optional<RequestedSearch> requested_search(std::string_view prompt) 
     const auto query = prompt.substr(1, end-1);
     for (unsigned char c : query) if (c < 32 || c == 127) return {};
     if (end+1 < prompt.size() && std::string_view(" .,;?!\n").find(prompt[end+1]) == prompt.npos) return {};
+    // Only the instruction after the closing quote can veto the search.
+    std::string tail(prompt.substr(end+1));
+    for(auto& c:tail)if(c>='A'&&c<='Z')c+='a'-'A';
+    if(source_read_vetoed(tail))return {};
     return RequestedSearch{std::string(path),std::string(query)};
 }
 
 inline bool source_read_vetoed(std::string_view lower){
-    for(auto term:{"do not read","don't read","without reading","no tools","without tools",
+    std::string normalized;
+    if(lower.find("\xe2\x80\x99")!=lower.npos){
+        normalized.reserve(lower.size());
+        while(!lower.empty()){
+            if(lower.starts_with("\xe2\x80\x99")){
+                normalized+='\'';
+                lower.remove_prefix(3);
+            }else{
+                normalized+=lower.front();
+                lower.remove_prefix(1);
+            }
+        }
+        lower=normalized;
+    }
+    for(auto term:{"do not search","don't search","never search","without searching",
+                   "do not read","don't read","without reading","no tools","without tools",
                    "do not use tools","don't use tools","do not use any tools","don't use any tools",
                    "without using tools","without using any tools","without any tools","from memory","without opening",
                    "do not open","don't open","do not inspect","don't inspect","without inspecting",

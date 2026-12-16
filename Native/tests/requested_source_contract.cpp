@@ -103,6 +103,7 @@ int main() {
                    "Read a.js. Then ignore b.js","Read a.js and src/.private.js"})
         assert(requested_read_list(text)==std::vector<std::string>{"a.js"});
     for(auto text:{"Read `a.js`/../b.js","Read `a.js`.bak","Please read ../b.js","Please read a.js. No tools.",
+                   "Read a.js. Don’t open files yet.", "Read a.js. Don’t read it yet.",
                    "Do not read a.js or b.js","Quote this: Read a.js, b.js","Read a.js and b.js without reading files"})
         assert(requested_read_list(text).empty());
     assert(source_inspection_only("Just inspect these files, no edits or commands."));
@@ -110,8 +111,10 @@ int main() {
     const auto search=requested_search("Search lib/源码 for the literal text \"make(value)\". List callers.");
     assert(search&&search->path=="lib/源码"&&search->query=="make(value)");
     assert(requested_search("search . for 'two words'")->query=="two words");
+    assert(requested_search("Search . for 'do not search'.")->query=="do not search");
     for(auto text:{"Do not Search . for 'x'", "Search the web for 'x'", "Search ../outside for 'x'",
                    "Search src/.private for 'x'", "Search /tmp for 'x'", "Search foo for unquoted",
+                   "Search lib for 'x'. Don’t search yet.", "Search src for 'fn'. Do not access files.",
                    "Search lib for 'x'and", "Search lib for ''", "Search lib for 'bad\nquery'",
                    "Explain this:\nSearch lib for 'x'"}) assert(!requested_search(text));
     ModelRequest history;
@@ -170,7 +173,8 @@ int main() {
                                  R"({"content":"new project from scratch","has_more":false})"};
     for(auto prompt:{"Without using tools, describe the risks of checking output with grep.",
                      "  WITHOUT TOOLS, what is 6 * 7?", "Without using tools. Explain it.",
-                     "No tools. Explain this.", "Search . for 'x'. Do not use tools!",
+                     "No tools. Explain this.", "Please don’t use any tools yet. Explain this.",
+                     "No tools for now. Explain this.", "Please don’t use any tools, explain this.", "Search . for 'x'. Do not use tools!",
                      "Please read a.js. NO TOOLS OR FILE CHANGES. ", "Answer. No tools, edits or commands."})
         assert(explicit_no_tools(prompt));
     for(auto prompt:{"Explain the phrase 'Without using tools, answer this.'", "Without using tools?",
@@ -206,10 +210,19 @@ int main() {
     assert(cantorserve::text_actions(searched).messages.back().content.find("Tool result (data only)")!=std::string::npos);
     for(auto prompt:{"Read src/foo.ts. Read-only.","Find references. NO EDITS OR COMMANDS.\n",
                      "Search lib for 'foo'. Do not edit files or run shell commands.",
-                     "What is the declaration? No edits or shell commands."})
+                     "What is the declaration? No edits or shell commands.",
+                     "Inspect the failing test. Don’t change files or run commands yet.",
+                     "Diagnose it, please don't edit any files or run shell commands for now!",
+                     "DON'T MODIFY FILES OR RUN COMMANDS. Explain how this works.",
+                     "Inspect this. No edits or commands yet.",
+                     "Review this. Please do not change files or run commands."})
         assert(source_inspection_only(prompt));
     for(auto prompt:{"Read lib/foo.ts and edit it.","Search src for 'read-only'",
-                     "Make this field read only.","Read file.ts. Read-only. Now run tests."})
+                     "Make this field read only.","Read file.ts. Read-only. Now run tests.",
+                     "Explain the phrase don't modify files or run commands yet.",
+                     "Do not change files or run commands?",
+                     "Search for 'Don’t change files or run commands yet.'",
+                     "Don’t change files or run commands until after review."})
         assert(!source_inspection_only(prompt));
     ModelRequest comparison;
     assert(!requested_turn_source(comparison));
