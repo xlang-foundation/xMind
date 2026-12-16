@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Source ranges in Activity — 2026-12-16
+
+[Edge verification](evidence/20261216-read-range.md) confirmed the exact 13 lines and file hash. CantorServe returned a stream error after 88 chunks. The answer check failed. All 11 selected native and 988 client tests passed.
+
 ## Rejected writes and dependent calls — 2026-12-16
 
 [Mac Edge and native tests](evidence/20261216-rejected-write.md) reproduced a proposed edit based on nonexistent source and a subsequent provider timeout. The POSIX runner now skips later calls in a response after a write fails. CantorServe history omits rejected edit text and skipped arguments. All 10 focused tests passed. The Vue implementation remains unchanged.

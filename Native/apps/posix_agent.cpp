@@ -211,6 +211,9 @@ class PosixAgent final : public RunExecutor {
                 auto page=read_page(snapshot,offset,args.value("limit",args.contains("symbol")?24:120));
                 if(args.contains("symbol"))page["declaration_hint"]=args.at("symbol");
                 versions.read(snapshot);
+                // Carry the exact read revision to the receipt, then remove it
+                // before projecting the page into the model conversation.
+                page["content_sha256"]=snapshot.content_sha256;
                 page["workspace_id"] = page["folder_id"] = workspace_.workspace_id;
                 page["workspace_revision"] = 1;
                 return page;
@@ -321,6 +324,11 @@ class PosixAgent final : public RunExecutor {
         }
         if (command && result.contains("exit_code") && result["exit_code"].is_number_integer())
             receipt["exit_code"]=result["exit_code"];
+        if (call.name=="read_file" && !failed) {
+            for(const auto* key:{"offset","lines_read","has_more","content_sha256"})
+                receipt[key]=result.at(key);
+            result.erase("content_sha256");
+        }
         if (call.name=="search_files" && !failed) {
             receipt["matches"]=result.at("matches").size();
             receipt["scanned_files"]=result.at("scanned_files");
@@ -476,8 +484,10 @@ class PosixAgent final : public RunExecutor {
                 auto& latest=request.messages.back();
                 if(!answer_only && turn==0 && latest.role==MessageRole::user){
                     const auto named=requested_definition(latest.content);
+                    const auto range=requested_range(latest.content);
                     auto paths=requested_read_list(latest.content);
                     if(named)paths={named->path};
+                    else if(range)paths={range->path};
                     if(paths.empty()){
                         if(auto single=requested_turn_source(request))paths.push_back(*single);
                     }
@@ -487,6 +497,10 @@ class PosixAgent final : public RunExecutor {
                             if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
                             Json read_args={{"path",path}};
                             if(named)read_args["symbol"]=named->query;
+                            if(range){
+                                read_args["offset"]=range->offset;
+                                read_args["limit"]=range->limit;
+                            }
                             const ModelToolCall read{operation_id(),"read_file",read_args.dump()};
                             const auto page=tool(versions,read,id,deadline,cancel,guidance);
                             if(page.contains("error") && !(named &&

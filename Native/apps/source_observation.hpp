@@ -3,6 +3,7 @@
 #include "requested_source.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
+#include <charconv>
 #include <string>
 #include <utility>
 #include <vector>
@@ -222,6 +223,47 @@ inline std::vector<std::string> requested_read_list(std::string_view prompt){
         else break;
     }
     return paths;
+}
+
+// Only an explicit, bounded line request in the current user message can
+// select a page. Never resolve locations mentioned by prior model answers.
+struct RequestedRange {std::string path; int offset,limit;};
+inline std::optional<RequestedRange> requested_range(std::string_view prompt){
+    using namespace std::literals;
+    if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
+    if(!prompt.starts_with("Read ")&&!prompt.starts_with("read "))return {};
+    prompt.remove_prefix(5);
+    const bool multiple=prompt.starts_with("lines ");
+    if(!multiple&&!prompt.starts_with("line "))return {};
+    prompt.remove_prefix(multiple?6:5);
+    const auto number=[&](){
+        int value=0;
+        const auto end=prompt.data()+prompt.size();
+        const auto parsed=std::from_chars(prompt.data(),end,value);
+        if(parsed.ec!=std::errc{} || value<=0 || prompt.front()=='0')return 0;
+        prompt.remove_prefix(parsed.ptr-prompt.data());
+        return value;
+    };
+    const int start=number();
+    if(!start)return {};
+    int last=start;
+    if(multiple){
+        if(prompt.starts_with('-'))prompt.remove_prefix(1);
+        else if(prompt.starts_with("–"))prompt.remove_prefix("–"sv.size());
+        else if(prompt.starts_with(" to "))prompt.remove_prefix(4);
+        else return {};
+        last=number();
+        if(last<start||last-start>=200)return {};
+    }
+    if(!prompt.starts_with(" of ")&&!prompt.starts_with(" in "))return {};
+    prompt.remove_prefix(4);
+    const auto paths=requested_read_list("Read "+std::string(prompt));
+    if(paths.size()!=1)return {};
+    const bool quoted=prompt.starts_with('"')||prompt.starts_with('\'')||prompt.starts_with('`');
+    const auto tail=prompt.substr(paths.front().size()+(quoted?2:0));
+    if(!tail.empty() && tail!="." && !tail.starts_with(". ") && !tail.starts_with("\n") &&
+       !tail.starts_with(" and ") && tail!="?" && !tail.starts_with("? "))return {};
+    return RequestedRange{paths.front(),start,last-start+1};
 }
 
 // A direct inspection request can follow a question. Accept a single

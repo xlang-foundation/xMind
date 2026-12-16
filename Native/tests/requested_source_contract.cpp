@@ -113,6 +113,23 @@ int main() {
         std::vector<std::string>{"lib/名字 filter.mjs","lib/test.mjs","lib/test.invalid.mjs"}));
     assert((requested_read_list("Read `My file.ts`, a.cpp, and 'test.rs'.")==std::vector<std::string>{"My file.ts","a.cpp","test.rs"}));
     assert((requested_read_list("Read a.js and a.js, b.js")==std::vector<std::string>{"a.js","b.js"}));
+    {
+        const auto page=requested_range("Read lines 458–470 of packages/reactivity/src/effect.ts. Explain the condition.");
+        assert(page&&page->path=="packages/reactivity/src/effect.ts"&&page->offset==458&&page->limit==13);
+        const auto one=requested_range("Please read line 7 in `src/名字 file.cpp` and quote it.");
+        assert(one&&one->path=="src/名字 file.cpp"&&one->offset==7&&one->limit==1);
+        const auto full=requested_range("read lines 12-211 of src/a.cc");
+        assert(full && full->limit==200);
+        const auto span=requested_range("Read lines 4 to 7 in mod.js");
+        assert(span && span->offset==4);
+        for(auto text:{"Read lines 0-3 in app.ts","Read lines 2-1 of app.ts","Read line -1 of app.ts",
+            "Read lines 1-201 of main.ts","Read line 2147483648 of app.ts","Read lines 1- of a.cpp",
+            "Read line 3 of ../app.ts","Read line 8 of /foo.js","Read line 1 of .hidden/key.py",
+            "Read line 8 of 'foo.js'/../a.js","Read line 2 of a.ts, b.ts","Read line 2 of a.ts:5",
+            "Read line 2 of foo.ts. No tools.","Read line 2 of lib/a.cpp. Don't open it.",
+            "Example: Read line 2 of src/foo.cpp","Read line 3 of https://site/main.ts"})
+            assert(!requested_range(text));
+    }
     assert(requested_read_list("Read a.js, b.js, c.js, d.js, e.js").size()==4);
     for(auto text:{"Read a.js, ../other.js","Read a.js and /src/b.js","Read a.js and edit src/x.ts",
                    "Read a.js. Then ignore b.js","Read a.js and src/.private.js"})

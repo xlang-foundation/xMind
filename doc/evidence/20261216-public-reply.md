@@ -38,3 +38,12 @@ their before-run hashes. Installed Mac binary SHA-256 was
 `c5cd72f45a01ef46701d55f9d48a77dbc85da43b5650713b5ffb4e428a09866a`.
 The managed preview matched its saved index after restart. These runs do
 not qualify the Windows or Linux releases or an installed VS Code extension.
+
+## Live follow-up
+
+After installation, Edge run `cbd2d1460a8b429d9f876d7b6538f4b4` completed
+in 2m32.9s with two CantorServe requests, 7,572 input tokens, 313 output
+tokens and zero reported cached tokens. The earlier failed attempt remained
+visible. The replay returned text, so it did not exercise the new empty
+reply diagnostic live. Its [source citations](20261216-read-range.md)
+failed independent review.

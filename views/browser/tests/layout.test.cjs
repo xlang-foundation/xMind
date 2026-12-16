@@ -168,6 +168,34 @@ test('Activity scopes child calls, preserves interrupted outcomes, and bounds fi
  }finally{win.close();}
 });
 
+test('file read receipts distinguish a partial page from EOF and never display source bytes',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  const page={offset:31,lines_read:90,has_more:true,content_sha256:'a'.repeat(64),content:'PRIVATE'};
+  let seq=0;
+  const read=(data,kind='tool.completed')=>{
+   const base={name:'read_file',activity_id:String(seq),arguments:{path:'src/app.ts',offset:2,limit:200}};
+   for(const type of ['tool.started',kind])send({type:'event',event:{run_id:'root',seq:++seq,kind:type,data:{...base,data}}});
+   return doc.querySelector('#activity-finished .activity-item:last-child');
+  };
+  const first=read(page);
+  assert.match(first.querySelector('summary').textContent,/Lines 31–120 · More available/);
+  assert.match(first.querySelector('summary').getAttribute('aria-label'),/Lines 31–120/);
+  assert.match(first.textContent,/a{64}/);
+  assert.match(read({...page,lines_read:1,has_more:false}).textContent,/Line 31 · End of file/);
+  assert.match(read({...page,lines_read:0,has_more:false}).textContent,/No lines · End of file/);
+  for(const bad of [{},{...page,offset:0},{...page,lines_read:201},{...page,lines_read:0},
+                    {...page,offset:Number.MAX_SAFE_INTEGER},{...page,has_more:'PRIVATE'}])
+   assert.doesNotMatch(read(bad).textContent,/Line|More available|End of file|a{64}/);
+  assert.doesNotMatch(read(page,'tool.failed').textContent,/Lines|a{64}/);
+  read({...page,content_sha256:'PRIVATE'});
+  assert.doesNotMatch(doc.getElementById('activity-finished').textContent,/PRIVATE/);
+ }finally{win.close();}
+});
+
 test('compact rows show concurrent files and commands with details closed',()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
  try{
