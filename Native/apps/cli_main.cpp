@@ -1095,7 +1095,7 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                             const auto stamp=safe.at("at_ms").get<std::int64_t>();
                             if(stamp>attempt.last){
                                 attempt.last=stamp;
-                                std::cerr<<"\nProvider data received · "<<(stamp-attempt.start)/1000<<"s into request\n";
+                                std::cerr<<(safe.value("sse_comment",false)?"\nProvider stream comment received · ":"\nProvider data received · ")<<(stamp-attempt.start)/1000<<"s into request\n";
                             }
                         }else{
                             std::cerr<<"Call limit "<<safe.at("deadline_ms")<<" ms · Network idle limit "<<safe.at("idle_ms")<<" ms\n";

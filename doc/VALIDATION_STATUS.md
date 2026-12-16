@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Long waits in Edge — 2026-12-16
+
+[Native, CLI and live CantorServe checks](evidence/20261216-stream-comments.md) distinguish comment-only traffic from answer updates across reload. The model's second answer corrected the C++ boundary value but still gave an invalid proof. Answer quality remains open.
+
 ## Chat stream diagnostics — 2026-12-16
 
 [Provider error classification and Edge replay](evidence/20261216-stream-categories.md) covers explicit quota, concurrency, credential, model availability and context errors after HTTP 200. The historic generic failure remains unclassified.

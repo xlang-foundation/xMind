@@ -161,8 +161,10 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
           // proves a live connection on replay, or starts another request.
           if (current?.attempt_id && current.attempt_id === payload.attempt_id &&
               Number.isSafeInteger(current.started_ms) && Number.isSafeInteger(payload.at_ms) &&
-              payload.at_ms >= current.started_ms && payload.at_ms > (current.last_provider_data_ms ?? 0))
+              payload.at_ms >= current.started_ms && payload.at_ms > (current.last_provider_data_ms ?? 0)) {
             current.last_provider_data_ms = payload.at_ms;
+            if (payload.sse_comment === true) current.last_provider_comment_ms = payload.at_ms;
+          }
         } else if (kind === 'agent.model_call_limits') {
           if (current?.attempt_id && current.attempt_id === payload.attempt_id && !current.limits &&
               payload.deadline_ms <= payload.remaining_ms && payload.remaining_ms <= payload.run_ms) {

@@ -525,11 +525,11 @@ const observer=createServer((req,res)=>{
  }
  if(mode==='traffic'||mode==='trafficBasic'){
   assert.equal(req.headers['x-xmind-watch-provider-traffic'],mode==='traffic'?'1':undefined);
-  const sample={attempt_id:'c'.repeat(32),at_ms:1700000010000,private:token};
+  const sample={attempt_id:'c'.repeat(32),at_ms:1700000010000,private:token,sse_comment:token};
   page.events=[{}, {attempt_id:token},{attempt_id:'A'.repeat(32)},{at_ms:0},{at_ms:2.5},
     {at_ms:253402300800000},{at_ms:token},{at_ms:null}]
     .map((override,i)=>row(i+1,'agent.provider_traffic',{...sample,...override}));
-  page.events.push(row(9,'agent.provider_traffic',{...sample,at_ms:1700000020000}),row(19,'run.completed'));
+  page.events.push(row(9,'agent.provider_traffic',{...sample,at_ms:1700000020000,sse_comment:true}),row(19,'run.completed'));
   page.events=page.events.filter(e=>e.seq>after);
  }
  if(mode==='limits'||mode==='limitsBasic'){
@@ -606,6 +606,7 @@ try{
  const resumedTraffic=await observe('traffic',8,0,['--diagnostics']);
  assert.deepEqual(resumedTraffic.records.map(e=>e.seq),[9,19]);
  assert.deepEqual(resumedTraffic.records[0].payload,traffic.records[8].payload);
+ assert.deepEqual(traffic.records[8].payload,{attempt_id:'c'.repeat(32),at_ms:1700000020000,sse_comment:true});
  assert.deepEqual((await observe('trafficBasic',0,0)).records.slice(0,-1).map(e=>e.kind),Array(9).fill('progress'));
  const limits=await observe('limits',0,0,['--diagnostics']);
  assert.deepEqual(limits.records.map(e=>e.kind),['agent.model_call_limits',...Array(5).fill('progress'),'run.completed']);
@@ -839,7 +840,7 @@ if(process.platform!=='win32'){
      {seq:6,run_id,kind:'budget.model_call.started',data:{attempt_id:'a'.repeat(32),at_ms:1000}},
      {seq:7,run_id,kind:'agent.model_call_limits',data:{attempt_id:'a'.repeat(32),deadline_ms:300000,idle_ms:60000,remaining_ms:400000,run_ms:600000}},
      {seq:8,run_id,kind:'agent.provider_traffic',data:{attempt_id:'b'.repeat(32),at_ms:2000}},
-     {seq:9,run_id,kind:'agent.provider_traffic',data:{attempt_id:'a'.repeat(32),at_ms:11000,private:token}},
+     {seq:9,run_id,kind:'agent.provider_traffic',data:{attempt_id:'a'.repeat(32),at_ms:11000,private:token,sse_comment:true}},
      {seq:10,run_id,kind:'agent.provider_traffic',data:{attempt_id:'a'.repeat(32),at_ms:10000}},
      {seq:11,run_id,kind:'budget.model_call.finished',data:{attempt_id:'a'.repeat(32),at_ms:12000}},
      {seq:12,run_id,kind:'agent.provider_traffic',data:{attempt_id:'a'.repeat(32),at_ms:22000}},
@@ -1019,7 +1020,7 @@ if(process.platform!=='win32'){
    add('budget.model_call.started',{...first,at_ms:1000});
    add('model.usage',{...usage,completion_tokens:1});
    add('agent.model_call_limits',{...first,deadline_ms:300000,idle_ms:60000,remaining_ms:500000,run_ms:600000});
-   add('agent.provider_traffic',{...first,at_ms:3000,raw:token});
+   add('agent.provider_traffic',{...first,at_ms:3000,raw:token,sse_comment:true});
    add('agent.provider_traffic',{...first,at_ms:2000});
    add('agent.provider_traffic',{...second,at_ms:4000});
    for(let n=0;n<96;n++)add('model.text',{text:'x'});
@@ -1099,7 +1100,7 @@ if(process.platform!=='win32'){
    assert.match(err,/Access  full · Active  other/);
    assert.deepEqual(err.match(/Work plan .*$/gm),['Work plan · intent only · 2 of 2 · inspect · [test]']);
    assert.match(err,/Call limit 300000 ms · Network idle limit 60000 ms/);
-   assert.deepEqual(err.match(/Provider data received .*$/gm),['Provider data received · 10s into request']);
+   assert.deepEqual(err.match(/Provider (?:data|stream comment) received .*$/gm),['Provider stream comment received · 10s into request']);
    assert.match(err,/Incomplete reply skipped/);
    assert.match(err,/Command · exit 1 · tool time 11 ms/);
    assert.match(err,/Validation · exit 0 · tool time 11 ms/);
@@ -1379,6 +1380,7 @@ if(process.platform!=='win32'){
        assert.equal(observed[0].requests[0].last_provider_data_ms,undefined);
        for(const result of [observed[1],observed[2],saved]){
         assert.equal(result.requests[0].last_provider_data_ms,3000);
+        assert.equal(result.requests[0].last_provider_comment_ms,3000);
         assert.deepEqual(result.requests[0].limits,{deadline_ms:300000,idle_ms:60000,remaining_ms:500000,run_ms:600000});
         assert.equal(result.requests[1]?.last_provider_data_ms,undefined);
         assert.equal(result.requests[1]?.limits,undefined);

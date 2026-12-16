@@ -83,8 +83,13 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             else if(event.kind!="model.done")sink(event);
         },config.chat_dialect,config.model);
         bool received_body=false;
-        post_event_stream(observed_provider_request({config.endpoint,body,config.deadline,config.idle_timeout},sink,config.observe_body_activity),bearer,
+        StreamCommentTracker comments;
+        post_event_stream(observed_provider_request({config.endpoint,body,config.deadline,config.idle_timeout},sink),bearer,
             [&](std::string_view bytes){
+                if(!bytes.empty()){
+                    if(config.observe_stream_comment&&comments.comments_only(bytes))config.observe_stream_comment();
+                    else if(config.observe_body_activity)config.observe_body_activity();
+                }
                 if(!received_body&&!bytes.empty()){
                     received_body=true;
                     // Mark native body delivery before parsing any SSE frame.

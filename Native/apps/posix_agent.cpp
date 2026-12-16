@@ -655,14 +655,17 @@ class PosixAgent final : public RunExecutor {
                     empty_content_state.clear();
                     auto pending_record=command_replay.execution_record();
                     ProviderActivity activity{started};
-                    provider.observe_body_activity=[&]{
+                    const auto observe_traffic=[&](bool comment){
                         if(!activity.sample(Clock::now()))return;
                         if(limits.valid())(void)limits.get();
                         const auto at=std::chrono::duration_cast<std::chrono::milliseconds>(
                             std::chrono::system_clock::now().time_since_epoch()).count();
-                        (void)store_.append_event(id,"agent.provider_traffic",
-                            Json{{"attempt_id",attempt},{"at_ms",at}}.dump()).get();
+                        Json sample={{"attempt_id",attempt},{"at_ms",at}};
+                        if(comment)sample["sse_comment"]=true;
+                        (void)store_.append_event(id,"agent.provider_traffic",sample.dump()).get();
                     };
+                    provider.observe_body_activity=[&]{observe_traffic(false);};
+                    provider.observe_stream_comment=[&]{observe_traffic(true);};
                     completion = complete(provider, request, &captured.key, [&](const ModelEvent& event) {
                         activity.last=Clock::now();
                         if(event.kind=="agent.empty_stream" || event.kind=="agent.empty_document"){

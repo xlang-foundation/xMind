@@ -66,6 +66,8 @@ struct ChatProviderConfig {
     // Route-owned, exact model input limits used by native Chat projection.
     std::map<std::string,std::uint32_t> model_input_limits;
     std::function<void()> observe_body_activity;
+    // Optional specialization of observe_body_activity for comment-only SSE reads.
+    std::function<void()> observe_stream_comment;
     std::optional<std::uint32_t> max_input_tokens() const {
         if(wire!=ProviderWire::chat_completions)return std::nullopt;
         const auto limit=model_input_limits.find(model);

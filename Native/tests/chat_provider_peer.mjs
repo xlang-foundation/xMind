@@ -138,7 +138,7 @@ const server=createServer((request,response)=>{
         response.end('data: '+JSON.stringify({choices:[{index:0,delta:{content:'partial'}}]})+'\n\n');return;
       }
       // Exceed the native transport read buffer without delivering SSE model data.
-      if(request.url==='/chat') response.write(': private fixture comment\n\n'.repeat(512));
+      if(request.url==='/chat') response.write(': private fixture comment\n\n'.repeat(2048));
       const name=request.url==='/unknown'?'unoffered_tool':'read_file';
       const chunks=[
         {choices:[{index:0,delta:{tool_calls:[{index:0,id:'call-1',type:'function',function:{name,arguments:'{"path":'}}]}}]},

@@ -400,7 +400,9 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
         state.prepare();checked(WinHttpReadData(request.value,buffer.data(),static_cast<DWORD>(std::min<std::size_t>(available,buffer.size())),nullptr),TransportTimeoutPhase::response_body);
         const auto read=state.wait(WINHTTP_CALLBACK_STATUS_READ_COMPLETE,deadline,cancel);if(!read) break;
         if(read>buffer.size() || read>limit-received) throw TransportError("Provider response exceeds configured limit");
-        received+=read;consume(std::string_view(buffer.data(),read));
+        received+=read;
+        if(!mcp&&input.observe_body_activity)input.observe_body_activity();
+        consume(std::string_view(buffer.data(),read));
     }
 }
 void post_event_stream(const HttpStreamRequest& input,const SecretBytes* bearer,

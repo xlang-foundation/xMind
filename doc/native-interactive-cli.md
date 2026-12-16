@@ -1318,8 +1318,15 @@ Missing samples do not establish a disconnect. A sample cannot establish
 that the model generated output. Keep the progress and network clocks
 separate and use the original timestamp even when replaying.
 
-The example store's `usage(id).requests` exposes optional `limits` and
-`last_provider_data_ms` on the corresponding request. The human terminal
+The optional `sse_comment: true` means that the sampled read contained
+only comment bytes and line breaks in the Chat event stream. A comment
+can be a keepalive. It does not prove that generation is advancing.
+Mixed reads and older records carry no classification. Never interpret
+a missing flag as proof of a model token. The event omits the comment
+text. Update strict diagnostic validators to the current schema.
+
+The example store's `usage(id).requests` exposes optional `limits`,
+`last_provider_data_ms` and `last_provider_comment_ms` on the corresponding request. The human terminal
 prints samples relative to the observed start of the matching attempt.
 When resuming mid-request without that start it omits relative times.
 [Mac CLI and observer verification](evidence/20261216-cli-traffic.md)

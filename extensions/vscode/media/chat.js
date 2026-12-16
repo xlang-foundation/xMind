@@ -46,20 +46,32 @@ function clearCallClock(){
   currentCall=undefined;callClock.hidden=true;callClock.textContent='';
   callClock.removeAttribute('data-provider-traffic');
 }
+function providerSampleLabel(now){
+  if(!currentCall||cancellingRun||currentCall.trafficAt<=turnUpdate||!currentCall.trafficAt)return '';
+  const age=Math.max(0,now-currentCall.trafficAt);
+  const label=currentCall.comment?'Stream comment received ':'Provider data received ';
+  return label+Math.floor(age/1000)+'s ago';
+}
+function recentProviderSample(now){
+  return currentCall?.trafficAt>turnUpdate&&!cancellingRun&&turnConnection.hidden&&
+    (!currentCall.limits||(now-currentCall.trafficAt<currentCall.limits.idle_ms&&
+      now-currentCall.start<currentCall.limits.deadline_ms));
+}
 function tickCallClock(now){
   if(!currentCall)return;
   const {start,limits}=currentCall;
   const elapsed=Math.max(0,now-start);
   const fields=['Model call '+Math.floor(elapsed/1000)+'s'];
   // Activity uses this signal only to label silence. It never refreshes a reply timer.
-  const traffic=currentCall.trafficAt>turnUpdate&&!cancellingRun;
+  const traffic=recentProviderSample(now);
   callClock.toggleAttribute('data-provider-traffic',traffic);
   if(limits){
     fields.push('Call limit '+limits.deadline_ms/1000+'s','Network idle limit '+limits.idle_ms/1000+'s');
     // Crossing a wall-clock estimate never settles or retries a request.
     if(elapsed>=limits.deadline_ms)fields.push('Waiting for backend status');
-    else if(traffic)
-      fields.push('Provider data received '+Math.max(0,Math.floor((now-currentCall.trafficAt)/1000))+'s ago');
+    else if(traffic)fields.push(providerSampleLabel(now));
+    else if(providerSampleLabel(now)&&turnConnection.hidden)
+      fields.push(providerSampleLabel(now),'Waiting for backend status');
     else if(now-Math.max(start,turnUpdate)>=limits.idle_ms&&!cancellingRun)
       fields.push('Network traffic can continue between updates.');
   }
@@ -110,9 +122,8 @@ function tickTurn(){
   const now=Date.now(),seconds=stamp=>Math.max(0,Math.floor((now-stamp)/1000))+'s';
   tickCallClock(now);
   const quiet=now-turnUpdate;
-  const traffic=currentCall?.trafficAt;
-  const waiting=traffic>turnUpdate
-    ?'No reply update for '+seconds(turnUpdate)+' · Provider data received '+seconds(traffic)+' ago'
+  const waiting=recentProviderSample(now)
+    ?'No reply update for '+seconds(turnUpdate)+' · '+providerSampleLabel(now)
     :'No update for '+seconds(turnUpdate);
   turnClock.textContent=(hasStart?'Elapsed ':'Observed ')+seconds(turnStart)+' · '+(turnRequests>1?'Request '+turnRequests+' · ':'')+
     (quiet>=15000&&!operationProgress&&!cancellingRun?waiting:'Last update '+seconds(turnUpdate)+' ago');
@@ -169,6 +180,7 @@ function observeTurn(event,lastObservedMs){
        Number.isSafeInteger(data.at_ms)&&data.at_ms>=currentCall.start&&data.at_ms<=now&&
        data.at_ms>(currentCall.trafficAt||0)){
       currentCall.trafficAt=data.at_ms;
+      currentCall.comment=data.sse_comment===true;
       tickTurn();
     }
     return;

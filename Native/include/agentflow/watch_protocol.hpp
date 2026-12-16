@@ -74,7 +74,9 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
         const auto& stamp=data.at("at_ms");
         if(id.size()!=32||id.find_first_not_of("0123456789abcdef")!=std::string::npos||
            !stamp.is_number_integer()||stamp<1||stamp>253402300799999LL)return generic;
-        return {{"kind",kind},{"payload",{{"attempt_id",id},{"at_ms",stamp}}}};
+        Json payload={{"attempt_id",id},{"at_ms",stamp}};
+        if(data.contains("sse_comment")&&data.at("sse_comment")==true)payload["sse_comment"]=true;
+        return {{"kind",kind},{"payload",payload}};
     }
     if(kind=="agent.edit_repeat_skipped" || (raw_skip && diagnostics && edit_skips)){
         const auto& receipt=raw_skip?data.at("data"):data;

@@ -2044,6 +2044,39 @@ test('live model clock uses only matching backend times, never infers a timeout 
  }finally{win.close();}
 });
 
+test('comment-only traffic expires without extending output, asserting a timeout or retrying',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  let now=100000,tick;
+  win.Date.now=()=>now;win.setInterval=fn=>{tick=fn;return 1;};
+  const attempt_id='a'.repeat(32),run_id='sample';
+  const event=(seq,kind,data)=>r.send({type:'event',event:{seq,kind,run_id,data}});
+  const clock=doc.getElementById('model-call-clock'),turn=doc.getElementById('turn-clock');
+  const active=()=>clock.hasAttribute('data-provider-traffic');
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'running'}]});
+  event(1,'budget.model_call.started',{attempt_id,at_ms:now});
+  event(2,'agent.model_call_limits',{attempt_id,idle_ms:60000,deadline_ms:300000,remaining_ms:400000,run_ms:600000});
+  event(3,'model.http_first_body',{});
+  now+=30000;
+  event(4,'agent.provider_traffic',{attempt_id,at_ms:now-1000,sse_comment:true,raw:'PRIVATE'});
+  assert.match(turn.textContent,/No reply update for 30s · Stream comment received 1s ago/);
+  assert.equal(active(),true);
+  r.send({type:'stream-state',run_id,state:'retrying'});tick();
+  assert.equal(active(),false);assert.doesNotMatch(turn.textContent,/comment/);
+  r.send({type:'stream-state',run_id,state:'live'});tick();assert.equal(active(),true);
+  now+=59000;tick();assert.equal(active(),false);
+  assert.match(clock.textContent,/Stream comment received 60s ago · Waiting for backend status/);
+  assert.match(turn.textContent,/No update for 89s/);
+  event(5,'agent.provider_traffic',{attempt_id,at_ms:now,sse_comment:'PRIVATE'});
+  assert.match(turn.textContent,/No reply update for 89s · Provider data received 0s ago/);
+  now+=211000;event(6,'agent.provider_traffic',{attempt_id,at_ms:now,sse_comment:true});
+  assert.equal(active(),false);assert.match(clock.textContent,/Waiting for backend status/);
+  assert.doesNotMatch(clock.textContent,/timed out|failed|PRIVATE/i);
+  assert.equal(doc.getElementById('turn-progress-text').textContent,'Waiting for first token…');
+  assert.equal(r.posted.filter(m=>['send','cancel'].includes(m.type)).length,0);
+ }finally{win.close();}
+});
+
 test('provider traffic belongs to one attempt and cannot renew visible model progress',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document;
  try{

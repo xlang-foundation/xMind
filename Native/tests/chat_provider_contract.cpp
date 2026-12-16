@@ -1,5 +1,6 @@
 #include "../src/cantorserve_actions.hpp"
 #include "../apps/provider_timing.hpp"
+#include "../src/provider_response_observer.hpp"
 #include "agentflow/model_provider.hpp"
 #include <chrono>
 #include <iostream>
@@ -438,12 +439,17 @@ int main(int argc,char** argv) {
         Observation observed;
         const auto observe=[&](const ModelEvent& event){observed.record(event);};
         auto observed_config=config;
-        unsigned deliveries=0;
+        StreamCommentTracker tracker;
+        require(tracker.comments_only(": priv")&&tracker.comments_only("ate\r")&&
+            !tracker.comments_only("\n\r\n")&&!tracker.comments_only("data")&&
+            !tracker.comments_only(": payload\n: ping\n")&&tracker.comments_only(": ping\n\n")&&
+            !tracker.comments_only(": ping\n\ndata: x")&&!tracker.comments_only(": more")&&
+            !tracker.comments_only("\n\n"),"SSE delivery classification lost line boundaries");
+        unsigned deliveries=0,comments=0;
+        observed_config.observe_stream_comment=[&]{++comments;};
         observed_config.observe_body_activity=[&]{++deliveries;};
         const auto result=complete_chat(observed_config,request,&secret,observe);
-#if defined(__APPLE__) || defined(__linux__)
-        require(deliveries>0,"Native Chat body delivery was not reported");
-#endif
+        require(deliveries>0&&comments>0,"Expected separate Chat comment and data deliveries");
         require(observed.status==200,"Actual provider response status and request ID must reach the model event sink");
         require(observed.first_body==1&&observed.events.size()>=3&&observed.events[0]=="model.http_response"&&
             observed.events[1]=="model.http_first_body","The first-body marker must appear once before model data across multiple reads");

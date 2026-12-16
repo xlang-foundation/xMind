@@ -322,6 +322,7 @@
         "payload": {
           "type": "object",
           "properties": {
+            "sse_comment": { "const": true },
             "attempt_id": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
             "at_ms": { "type": "integer", "minimum": 1, "maximum": 253402300799999 }
           },
