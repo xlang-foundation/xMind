@@ -59,7 +59,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         auto document=nlohmann::json::parse(body);
         document["stream"]=false;
         document.erase("stream_options");
-        const auto reply=post_json(observed_provider_request({config.endpoint,document.dump(),config.deadline,config.idle_timeout},sink),
+        const auto reply=post_json(observed_provider_request({config.endpoint,document.dump(),config.deadline,config.idle_timeout},sink,config.observe_body_activity),
             bearer,8*1024*1024,cancel);
         sink({"model.http_first_body","{}"});
         result=cantorserve::document_reply(reply,sink);
@@ -83,7 +83,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             else if(event.kind!="model.done")sink(event);
         },config.chat_dialect,config.model);
         bool received_body=false;
-        post_event_stream(observed_provider_request({config.endpoint,body,config.deadline,config.idle_timeout},sink),bearer,
+        post_event_stream(observed_provider_request({config.endpoint,body,config.deadline,config.idle_timeout},sink,config.observe_body_activity),bearer,
             [&](std::string_view bytes){
                 if(!received_body&&!bytes.empty()){
                     received_body=true;

@@ -756,6 +756,7 @@ function activityReceipts(storage,workspace,now=Date.now){
     dirty=false;written=now();
   }
   function stamp(message){
+    if(message.event?.kind==='agent.provider_traffic')return message;
     if(!['event','owned-event','graph-event'].includes(message.type))return message;
     const {run_id:id,seq}=message.event||{};
     if(typeof id!=='string'||!id||id.length>128||!Number.isSafeInteger(seq)||seq<=0)return message;

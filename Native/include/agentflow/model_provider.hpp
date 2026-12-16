@@ -65,6 +65,7 @@ struct ChatProviderConfig {
     bool omit_plan_revision=false;
     // Route-owned, exact model input limits used by native Chat projection.
     std::map<std::string,std::uint32_t> model_input_limits;
+    std::function<void()> observe_body_activity;
     std::optional<std::uint32_t> max_input_tokens() const {
         if(wire!=ProviderWire::chat_completions)return std::nullopt;
         const auto limit=model_input_limits.find(model);

@@ -38,6 +38,8 @@ function tickCallClock(now){
     fields.push('Call limit '+limits.deadline_ms/1000+'s','Network idle limit '+limits.idle_ms/1000+'s');
     // Crossing a wall-clock estimate never settles or retries a request.
     if(elapsed>=limits.deadline_ms)fields.push('Waiting for backend status');
+    else if(currentCall.trafficAt&&currentCall.trafficAt>turnUpdate&&!cancellingRun)
+      fields.push('Provider data received '+Math.max(0,Math.floor((now-currentCall.trafficAt)/1000))+'s ago');
     else if(now-Math.max(start,turnUpdate)>=limits.idle_ms&&!cancellingRun)
       fields.push('Network traffic can continue between updates.');
   }
@@ -133,6 +135,17 @@ function observeTurn(event,lastObservedMs){
     turnSequence=event.seq;
   }
   const now=Date.now();
+  if(event.kind==='agent.provider_traffic'){
+    // This is a sampled transport observation, never output or evidence of reasoning.
+    const data=event.data;
+    if(currentCall&&event.run_id===turnOwner&&data?.attempt_id===currentCall.id&&
+       Number.isSafeInteger(data.at_ms)&&data.at_ms>=currentCall.start&&data.at_ms<=now&&
+       data.at_ms>(currentCall.trafficAt||0)){
+      currentCall.trafficAt=data.at_ms;
+      tickCallClock(now);
+    }
+    return;
+  }
   turnUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=now?lastObservedMs:now;
   const data=event.data||{};
   switch(event.kind){
@@ -303,7 +316,7 @@ function showInterruptedReply(card,runId,data){
 }
 function appendRunActivity(event){
   if(event)trackInterruptedReply(event);
-  if(!event||RUN_ACTIVITY_STREAM_KINDS.has(event.kind))return;
+  if(!event||event.kind==='agent.provider_traffic'||RUN_ACTIVITY_STREAM_KINDS.has(event.kind))return;
   if(typeof event.run_id==='string'&&/^(?:[a-f0-9]{32}|app_[a-f0-9]{64})$/.test(event.run_id)){
     const detail=event.data,status=detail?.status;
     const workerBinding=typeof detail?.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(detail.attempt_id)&&

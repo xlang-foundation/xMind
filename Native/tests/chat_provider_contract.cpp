@@ -39,6 +39,16 @@ int main(int argc,char** argv) {
     if(argc!=2) return 2;
     try {
         {
+            const auto start=std::chrono::steady_clock::now();
+            ProviderActivity activity{start};
+            require(!activity.sample(start+9999ms),"Body sample emitted too soon");
+            require(activity.sample(start+10s),"Missing quiet body sample");
+            require(!activity.sample(start+11s),"Repeated body sample");
+            activity.last=start+19s;
+            require(!activity.sample(start+28s),"Model output already reported");
+            require(activity.sample(start+29s),"Missing later body sample");
+        }
+        {
             using Json=nlohmann::json;
             std::vector<ModelEvent> events;
             auto sink=[&](const ModelEvent& e){events.push_back(e);};
@@ -420,7 +430,13 @@ int main(int argc,char** argv) {
         }
         Observation observed;
         const auto observe=[&](const ModelEvent& event){observed.record(event);};
-        const auto result=complete_chat(config,request,&secret,observe);
+        auto observed_config=config;
+        unsigned deliveries=0;
+        observed_config.observe_body_activity=[&]{++deliveries;};
+        const auto result=complete_chat(observed_config,request,&secret,observe);
+#if defined(__APPLE__) || defined(__linux__)
+        require(deliveries>0,"Native Chat body delivery was not reported");
+#endif
         require(observed.status==200,"Actual provider response status and request ID must reach the model event sink");
         require(observed.first_body==1&&observed.events.size()>=3&&observed.events[0]=="model.http_response"&&
             observed.events[1]=="model.http_first_body","The first-body marker must appear once before model data across multiple reads");

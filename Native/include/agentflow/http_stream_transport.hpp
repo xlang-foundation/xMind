@@ -62,6 +62,8 @@ struct HttpStreamRequest {
     // Optional backend diagnostic: only a validated server-generated request ID,
     // never arbitrary headers or credential bytes. Observed before body reads.
     std::function<void(int,std::string_view)> observe_provider_request;
+    // Optional notification of successful body delivery. Never exposes bytes.
+    std::function<void()> observe_body_activity;
 };
 // Platform transport, outside the core. HTTPS uses OS certificate verification;
 // unencrypted HTTP is accepted only for explicitly configured loopback endpoints.

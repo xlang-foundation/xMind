@@ -569,7 +569,17 @@ class PosixAgent final : public RunExecutor {
                         repair.use_document()?cantorserve::retry_empty_stream:complete_model;
                     empty_content_state.clear();
                     auto pending_record=command_replay.execution_record();
+                    ProviderActivity activity{started};
+                    provider.observe_body_activity=[&]{
+                        if(!activity.sample(Clock::now()))return;
+                        if(limits.valid())(void)limits.get();
+                        const auto at=std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::system_clock::now().time_since_epoch()).count();
+                        (void)store_.append_event(id,"agent.provider_traffic",
+                            Json{{"attempt_id",attempt},{"at_ms",at}}.dump()).get();
+                    };
                     completion = complete(provider, request, &captured.key, [&](const ModelEvent& event) {
+                        activity.last=Clock::now();
                         if(event.kind=="agent.empty_stream" || event.kind=="agent.empty_document"){
                             const auto shape=Json::parse(event.json,nullptr,false);
                             for(const char* name:{"missing","null","empty","whitespace"})

@@ -368,6 +368,9 @@ test('Activity separates connection from first token and restores the backend st
   emit(5,'model.reasoning',{text:'SECRET'});assert.equal(phase(),'Thinking…');
   emit(6,'model.text',{pending:true});assert.equal(phase(),'Receiving model output…');
   now+=18000;tick();assert.match(clock(),/No update for 18s/);
+  send({type:'event',event:{run_id:'current',kind:'agent.provider_traffic',data:{at_ms:now}}});tick();
+  assert.match(clock(),/No update for 18s/);
+  assert.equal(doc.getElementById('activity-now').dataset.stalled,'true');
   emit(7,'model.usage');tick();assert.match(clock(),/Last update 0s ago/);
   assert.doesNotMatch(doc.querySelector('.live-activity').textContent,/SECRET/);
   emit(8,'agent.incomplete_action_retry',{retry_format:'json'});

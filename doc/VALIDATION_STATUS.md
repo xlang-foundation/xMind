@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Provider traffic during quiet calls — 2026-12-16
+
+[Live Edge clocks and retry](evidence/20261216-provider-activity.md) separated sampled response data from model progress across reload and reset on retry. All 11 selected native and 710 client checks passed. Both attempts returned empty content.
+
 ## Named declaration retry — 2026-12-16
 
 [Same Vue question in Edge](evidence/20261216-path-first-declaration.md) reached line 249 before inference and returned a correct answer in one GPT-OSS request. Earlier failed runs remain available. Provider latency and broader source lookup remain open.

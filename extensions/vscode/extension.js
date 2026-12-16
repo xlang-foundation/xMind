@@ -94,6 +94,7 @@ async function activate(context) {
   // sequence and local observation time, scoped to the backend connection.
   const observationTimes=new WeakMap();
   function observedAt(event){
+    if(event.kind==='agent.provider_traffic')return;
     const {run_id:id,seq}=event;
     if(!client||typeof id!=='string'||!id||id.length>128||!Number.isSafeInteger(seq)||seq<1)return;
     let seen=observationTimes.get(client);

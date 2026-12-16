@@ -210,6 +210,7 @@ struct Response {
         if (success()) {
             if (bytes.size() > limit - received) throw TransportError("Provider response exceeds configured limit");
             received += bytes.size();
+            if (!bytes.empty() && request.observe_body_activity) request.observe_body_activity();
             consume(bytes);
         } else if (status >= 400 && media == "application/json" && !diagnostic_overflow) {
             if (bytes.size() > 32768 - diagnostic.size()) {

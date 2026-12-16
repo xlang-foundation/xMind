@@ -915,6 +915,8 @@ test('reload keeps observed activity time without retaining payloads or sharing 
  let tracker=open();
  tracker.stamp(message(1));time+=200;tracker.stamp(message(4));tracker.flush();
  time+=20000;tracker=open();
+ tracker.stamp({type:'event',event:{seq:5,run_id:'current',kind:'agent.provider_traffic',data:{at_ms:time}}});
+ tracker.flush();tracker=open();
  assert.equal(tracker.stamp(message(1)).lastObservedMs,10200);
  assert.equal(tracker.stamp(message(4)).lastObservedMs,10200);
  assert.equal(open('other').stamp(message(4)).lastObservedMs,time);

@@ -549,6 +549,7 @@
     const kind=event.kind,data=event.data||{},scope=child||event.run_id||activityRun||'root';
     if(!child && activityRun && event.run_id && event.run_id!==activityRun)return;
     const receipt=Number.isSafeInteger(event.seq)?scope+':'+event.seq:undefined;if(receipt&&seenEvents.has(receipt))return;if(receipt){seenEvents.add(receipt);if(seenEvents.size>4096)seenEvents.delete(seenEvents.values().next().value);}
+    if(kind==='agent.provider_traffic')return;
     const late=settledRuns.has(scope);
     if(late&&!kind.startsWith('operation.')&&kind!=='tool.completed'&&kind!=='tool.failed')return;
     const received=Date.now();

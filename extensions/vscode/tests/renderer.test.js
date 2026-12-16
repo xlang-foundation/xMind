@@ -1899,6 +1899,36 @@ test('live model clock uses only matching backend times, never infers a timeout 
  }finally{win.close();}
 });
 
+test('provider traffic belongs to one attempt and cannot renew visible model progress',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  let now=100000,tick;
+  win.Date.now=()=>now;win.setInterval=fn=>{tick=fn;return 1;};
+  const attempt_id='f'.repeat(32),event=(seq,kind,data,run_id='a')=>r.send({type:'event',event:{seq,kind,run_id,data}});
+  const clock=doc.getElementById('model-call-clock'),turn=doc.getElementById('turn-clock');
+  r.send({type:'runs',selected:'a',runs:[{id:'a',state:'running'}]});
+  event(1,'budget.model_call.started',{attempt_id,at_ms:now});
+  event(2,'agent.model_call_limits',{attempt_id,idle_ms:60000,deadline_ms:300000,remaining_ms:400000,run_ms:600000});
+  event(3,'model.http_first_body',{});
+  now+=41000;
+  const traffic={attempt_id,at_ms:now-3000,private:'SECRET'};
+  event(4,'agent.provider_traffic',traffic,'b');
+  event(5,'agent.provider_traffic',{...traffic,attempt_id:'b'.repeat(32)});
+  event(6,'agent.provider_traffic',{...traffic,at_ms:now+100});
+  event(7,'agent.provider_traffic',{...traffic,at_ms:90000});
+  tick();assert.doesNotMatch(clock.textContent,/Provider data/);
+  event(8,'agent.provider_traffic',traffic);
+  event(9,'agent.provider_traffic',{...traffic,at_ms:now-7000});
+  tick();assert.match(clock.textContent,/Provider data received 3s ago/);
+  assert.match(turn.textContent,/No update for 41s/);
+  assert.equal(doc.getElementById('turn-progress-text').textContent,'Waiting for first token…');
+  assert.doesNotMatch(doc.body.textContent,/SECRET/);
+  now+=2000;tick();assert.match(clock.textContent,/received 5s ago/);
+  event(10,'model.text',{text:'OK'});tick();assert.doesNotMatch(clock.textContent,/Provider data/);
+  event(11,'budget.model_call.finished',{attempt_id});assert.equal(clock.hidden,true);
+ }finally{win.close();}
+});
+
 test('inline progress survives polling and restores elapsed time without replaying private text',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document;
  try{
