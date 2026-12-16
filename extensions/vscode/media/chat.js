@@ -1014,6 +1014,33 @@ function providerTimeoutMessage(data){
   return reason+duration+phase+'.'+format+result+' Check earlier tool results in Activity before retrying a smaller step.';
 }
 function stream(text){if(!live){live=node('article',undefined,'message assistant streaming');live.hidden=true;live.append(node('div',undefined,'message-body markdown'),node('div',undefined,'metrics response-metrics'));byId('live').append(live);byId('empty').hidden=true;}streamText+=text;queueMarkdown(live.querySelector('.message-body'),streamText);metrics(live.querySelector('.metrics'),{usage:streamUsage});}
+// Show the changed range before the complete snapshots. Bound work on large
+// files and keep the original bytes available for full review.
+function fileDelta(section,before,after){
+  if(before===after||before.length+after.length>262144)return;
+  const lines=text=>text.match(/[^\n]*\n|[^\n]+$/g)||[];
+  const a=lines(before),b=lines(after);
+  let start=0,left=a.length,right=b.length;
+  while(start<left&&start<right&&a[start]===b[start])start++;
+  while(left>start&&right>start&&a[left-1]===b[right-1]){left--;right--;}
+  const delta=node('div',undefined,'file-delta');
+  const count=n=>n+(n===1?' line':' lines');
+  delta.append(node('strong','Line '+(start+1)+' · Changed range · '+count(left-start)+' → '+count(right-start)));
+  if(left+right-2*start<=24){
+    const rows=[];
+    for(const [source,end,sign] of [[a,left,'- '],[b,right,'+ ']]){
+      for(let i=start;i<end;i++){
+        const line=source[i],closed=line.endsWith('\n');
+        rows.push(sign+(closed?line.slice(0,-1):line).replace(/\r/g,'\\r'));
+        if(!closed)rows.push('\\ No newline at end of file');
+      }
+    }
+    const text=rows.join('\n');
+    if(text.length<=4096)delta.append(node('pre',text));
+  }
+  section.append(delta);
+}
+
 function operations(items){
   currentOperations=items;
   const container=byId('operations'),ids=new Set(items.map(item=>item.id)),sections=[];
@@ -1045,7 +1072,20 @@ function operations(items){
     const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+(item.decision_actor||'Awaiting decision')),node('pre',item.arguments_json));section.append(meta);
     let reviewable=true;
     if(item.tool==='run_process')reviewable=processProposal(section,item);
-    if(['replace_file','create_file'].includes(item.tool)){try{const plan=JSON.parse(item.arguments_json);section.append(node('strong',plan.path));for(const [label,key] of [['Before','before_content'],['After','after_content']])section.append(node('div',label),node('pre',plan[key],label.toLowerCase()));}catch{}}
+    if(['replace_file','create_file'].includes(item.tool)){
+      try{
+        const plan=JSON.parse(item.arguments_json);
+        const before=item.tool==='create_file'&&plan.before_content===undefined?'':plan.before_content;
+        if(typeof plan.path!=='string'||!plan.path.trim()||typeof before!=='string'||typeof plan.after_content!=='string'||
+          (item.tool==='create_file'&&before!==''))throw new Error('Invalid file snapshots');
+        section.append(node('strong',plan.path));
+        if(item.tool==='replace_file')fileDelta(section,before,plan.after_content);
+        section.append(node('div','Before'),node('pre',before,'before'),node('div','After'),node('pre',plan.after_content,'after'));
+      }catch{
+        reviewable=false;
+        section.append(node('p','File review is incomplete. Inspect the recorded operation before proceeding.','inspection-note'));
+      }
+    }
     let patch;
     if(item.tool==='patch_file'){
       try{
@@ -1093,7 +1133,7 @@ function operations(items){
       if(permission?.grantable===true&&typeof permission.action==='string'&&typeof permission.resource==='string'){
         section.append(node('p','Applies only to '+permission.action+' on '+permission.resource+' in this workspace and permission policy.'));
         const grant=node('button','Always allow this resource in this conversation');
-        grant.disabled=Date.now()>=item.expires_unix_ms||(item.tool==='patch_file'&&!reviewable);
+        grant.disabled=Date.now()>=item.expires_unix_ms||!reviewable;
         grant.onclick=()=>{for(const control of section.querySelectorAll('button'))control.disabled=true;api.postMessage({type:'decide',id:item.id,decision:'allow',grantResource:true});};(fileReviewActions||section).append(grant);
       }
     }else{

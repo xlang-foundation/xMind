@@ -1266,6 +1266,32 @@ test('common provider metrics retain input semantics unless native usage marks u
   }finally{r.dom.window.close();}
 });
 
+test('review isolates changed lines and refuses incomplete file snapshots',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ const show=(tool,plan)=>{
+   const item={id:'inspect-'+tool,tool,state:'awaiting_approval',workspace_id:'fixture-root',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify(plan),agent_permission_request:{grantable:true,action:tool,resource:'recipe.mk'}};
+   r.send({type:'operations',operations:[item]});
+   return doc.querySelector('#operations .operation');
+ };
+ const before='same\n\tbad <script>\r\nend\n',after='same\n\tgood <img>\nend\n';
+ const section=show('replace_file',{path:'recipe.mk',before_content:before,after_content:after});
+ const delta=section.querySelector('.file-delta');
+ assert.ok(delta);assert.match(delta.textContent,/Line 2/);
+ assert.ok(delta.textContent.includes('- \tbad <script>\\r\n+ \tgood <img>'));
+ assert.doesNotMatch(delta.textContent,/same|end/);
+ assert.equal(delta.querySelector('script,img'),null);
+ assert.equal(section.querySelector('pre.before').textContent,before);
+ assert.equal(section.querySelector('pre.after').textContent,after);
+ assert.match(show('replace_file',{path:'x',before_content:'x\n',after_content:'x'}).querySelector('.file-delta').textContent,/No newline/);
+ for(const [tool,plan] of [['replace_file',{path:'a',after_content:'b'}],['create_file',{path:'b',after_content:5}],['replace_file',{path:'',before_content:'x',after_content:'x'}]]){
+   const bad=show(tool,plan),buttons=[...bad.querySelectorAll('button')];
+   assert.match(bad.textContent,/incomplete/i);
+   assert.equal(buttons.find(b=>b.textContent==='Deny').disabled,false);
+   assert.ok(buttons.filter(b=>/^(Allow|Always allow)/.test(b.textContent)).every(b=>b.disabled));
+ }
+ r.dom.window.close();
+});
+
 test('pending file comparison sends only an operation ID and remains separate from approval',()=>{
   const r=renderer();r.send({type:'operations',operations:[{id:'fixture-edit',tool:'replace_file',state:'awaiting_approval',workspace_id:'fixture-root',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({path:'file.cpp',before_content:'old',after_content:'new'})}]});
   const buttons=[...r.dom.window.document.querySelectorAll('#operations button')];
