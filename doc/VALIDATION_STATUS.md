@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Command results while waiting for the model — 2026-12-16
+
+[Live chat and reload checks](evidence/20261216-live-command-results.md) show the selected command's exit code and test counts during an 89-second follow-up call. Edge restored the result mid-turn and replaced the temporary line on completion. The 991 client tests passed.
+
 ## Multi-sentence command guidance — 2026-12-16
 
 [Edge replay and command receipts](evidence/20261216-compound-command.md) show the original Vue test-and-report request completing after an empty first response. The final counts and usage matched the receipts and persisted after reload. All 11 selected native tests passed. The turn took 4 minutes 15 seconds.

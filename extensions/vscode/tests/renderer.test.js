@@ -721,6 +721,23 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   for(const bad of [[turn,turn],[{...turn,session_id:'wrong'}],[{...turn,last:7}],[{...turn,state:'failed'}],[{...turn,first:9}]]){
    show(bad);assert.equal(record(),null);
   }
+  const liveResult=()=>doc.getElementById('turn-result');
+  const running=()=>select(run_id,'running');
+  actions([]);
+  if(order==='operations-first'){actions([checked]);running();}else{running();actions([checked]);}
+  assert.equal(liveResult()?.hidden,false);
+  assert.match(liveResult().textContent,/Command · exit 7 · Vitest reported 462 tests · 461 passed · 1 failed/);
+  assert.doesNotMatch(liveResult().textContent,/PRIVATE|SECRET|fixtureAttack|stdout/);
+  actions([checked,{...zero,id:'next',result_json:JSON.stringify({...result,operation_id:'next',exit_code:0})}]);
+  assert.match(liveResult().textContent,/2 commands.*1 failed command.*1 with failing tests/);
+  actions([{...checked,result_json:JSON.stringify({...result,operation_id:'wrong'})}]);
+  assert.equal(liveResult().hidden,true);
+  actions([{...checked,state:'executing'}]);assert.equal(liveResult().textContent,'');
+  actions([cmd]);assert.match(liveResult().textContent,/exit 7/);assert.doesNotMatch(liveResult().textContent,/reported/);
+  actions([skipped]);assert.match(liveResult().textContent,/1 skipped/);
+  select('elsewhere','running');assert.equal(liveResult().textContent,'');
+  running();assert.equal(liveResult().hidden,false);
+  select();assert.equal(liveResult().textContent,'');
   show();assert.ok(record());session(session_id,'other-workspace');assert.equal(record(),null);
  }finally{r.dom.window.close();}
 });

@@ -16,6 +16,10 @@ function stopPending(id){
 const turnClock=document.createElement('div');
 turnClock.id='turn-clock';turnClock.hidden=true;
 byId('turn-progress').after(turnClock);
+const turnResult=document.createElement('div');
+turnResult.id='turn-result';turnResult.className='usage-caption';turnResult.hidden=true;
+turnResult.setAttribute('role','status');
+turnClock.before(turnResult);
 // Browser layout moves this same line into Activity. The provider's idle
 // timeout measures transport traffic, which can include invisible heartbeats.
 const callClock=document.createElement('div');
@@ -89,7 +93,31 @@ function resetTurn(){
   nextDocument=documentCall=false;
   clearCallClock();
   window.clearInterval(turnTimer);turnTimer=undefined;turnOwner=undefined;
+  syncTurnResult();
   hasStart=false;turnRequests=0;turnSequence=0;turnStage='';turnClock.hidden=true;turnClock.textContent='';
+}
+// A model follow-up may take much longer than the command. Show only bound
+// receipts for this turn. Never sum test counts across retries or suites.
+function syncTurnResult(){
+  const selected=byId('runs').value;
+  let text='';
+  if(activeRun&&selected&&selected===turnOwner){
+    let count=0,issues=0,interrupted=0,failedTests=0,incomplete=0;
+    for(const {runId,facts,action} of operationRows.values()){
+      if(runId!==selected||(!Number.isSafeInteger(facts.exit)&&!facts.interrupted))continue;
+      count++;
+      if(facts.interrupted)interrupted++;
+      else if(facts.commandFailed)issues++;
+      else if(facts.testFailure)failedTests++;
+      if(facts.incompleteTests)incomplete++;
+      text=[action,facts.tests].filter(Boolean).join(' · ');
+    }
+    if(count>1)text=[count+' commands',issues&&issues+' failed command'+(issues===1?'':'s'),
+      interrupted&&interrupted+' interrupted',failedTests&&failedTests+' with failing tests',
+      incomplete&&incomplete+' with skipped or todo tests','See Activity'].filter(Boolean).join(' · ');
+  }
+  if(turnResult.textContent!==text)turnResult.textContent=text;
+  turnResult.hidden=!text;
 }
 function monitorTurn(){
   const selected=byId('runs').value;
@@ -153,7 +181,7 @@ function observeTurn(event,lastObservedMs){
 }
 function showRunStatus(text){
   activeRun=['queued','running','paused'].includes(text);
-  monitorTurn();
+  monitorTurn();syncTurnResult();
   if(cancellingRun&&(!activeRun||cancellingRun!==byId('runs').value))stopPending();
   byId('status').textContent=cancellingRun?'Cancelling…':text;progress(text==='paused'?'Waiting for input…':text==='queued'?'Starting…':turnStage||'Working…');syncOperationActivity();skillControls();agentControls();refreshSendControl();byId('cancel').hidden=!activeRun;}
 let renameCapability=false,forkCapability=false,deleteCapability=false,deletePending=false,forkPending=false,renameSnapshot;
@@ -1062,6 +1090,7 @@ function clearCompletedActions(){
   completedCards.clear();
 }
 function syncCompletedActions(){
+  syncTurnResult();
   const runId=byId('runs').value,card=completedCards.get(runId);
   const actions=card?.isConnected?recordedActions(runId):[];
   const facts=actions.map(([id])=>operationRows.get(id).facts);
