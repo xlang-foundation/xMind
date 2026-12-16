@@ -1,5 +1,9 @@
 # xMind validation status
 
+## C++ build recovery in Edge — 2026-12-15
+
+[Bit-count trials](evidence/20261215-bitcount.md). The third attempt recovered after creation and compiled successfully. Empty replies after compilation required a follow-up to run tests and print the example. The resulting executable passed 259 independent valid inputs.
+
 ## Live JSON recovery and expected error exits — 2026-12-15
 
 [ROT13 argument validation](evidence/20261215-rot13-arguments.md). An assisted follow-up verified three commands and the transition from streaming to JSON and back in Edge. The earlier edit and rebuild succeeded but that turn failed before verification.
