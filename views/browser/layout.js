@@ -273,7 +273,9 @@
     const parts=[backendStart?'Elapsed '+seconds(time-backendStart):'Observed '+seconds(time-startedAt)];
     if(requestNumber)parts.push('Request '+requestNumber);
     if(fragments)parts.push(fragments+(fragments===1?' chunk':' chunks'));
-    parts.push(stalled?'No update for '+seconds(quiet):'Last update '+seconds(quiet)+' ago');
+    // The shared call clock validates run, attempt and timestamp before marking traffic.
+    const silence=modelClock?.hasAttribute('data-provider-traffic')?'No reply update for ':'No update for ';
+    parts.push(stalled?silence+seconds(quiet):'Last update '+seconds(quiet)+' ago');
     clockLine.textContent=parts.join(' · ');
     for(const row of activityRows.values())if(row.state==='running'){
       const silent=time-row.updated;

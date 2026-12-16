@@ -532,6 +532,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // actual task following browser observations, outside the untrusted payload.
     std::string browser_task,read_task,work_task;
     bool after_write=false,after_command=false,invalid_edit=false,repeated_executable=false;
+    const bool coverage_review=intent.find("untested")!=intent.npos || intent.find("coverage")!=intent.npos ||
+        intent.find("test cover")!=intent.npos || intent.find("test prove")!=intent.npos ||
+        intent.find("test check")!=intent.npos;
     std::string literal_page,edit_hint;
     bool project_command_ok=false,readback=false;
     if(!source.recovery_read && latest!=wire.messages.rend() &&
@@ -565,7 +568,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                         auto page=Json::parse(wire.messages.back().content,nullptr,false);
                         const auto args=Json::parse(call.arguments_json,nullptr,false);
                         literal_page=source_excerpt(page,args,!can_edit && !can_create &&
-                            (args.contains("symbol") || intent.find("line")!=intent.npos));
+                            (args.contains("symbol") || intent.find("line")!=intent.npos || coverage_review));
                         readback=!literal_page.empty() && can_edit && verified_readback(wire.messages,page);
                     }
                     if(can_read && can_edit && call.name=="edit_file" && source.unfinished_file.empty()){
@@ -774,6 +777,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                 "cannot identify the items counted or prove why the count changed. Describe the failure "
                 "the assertion detects without inventing a cause. "
                 "Do not assume an earlier answer is correct.";
+        if(inspection && coverage_review && !literal_page.empty())
+            wire.messages.back().content+=
+                "\nTrace each assertion through its setup, callbacks and loop iterations. Cite the lines that "
+                "check the behavior. Before claiming a gap, give a concrete faulty behavior that would still "
+                "pass all visible assertions. Limit conclusions to the excerpt if the file is incomplete.";
         wire.messages.back().content+="\nCurrent user task: "+read_task;
     }
     if(project_command_ok){

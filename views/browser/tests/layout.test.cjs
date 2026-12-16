@@ -353,6 +353,7 @@ test('recovery notice explains a skipped action and stays scoped to the selected
 test('Activity separates connection from first token and restores the backend start time',()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
  try{
+  const modelClock=doc.createElement('div');modelClock.id='model-call-clock';doc.body.append(modelClock);
   let tick,now=71000;win.Date.now=()=>now;win.setInterval=fn=>{tick=fn;return 1;};win.clearInterval=()=>{tick=undefined;};
   win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
   const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
@@ -371,6 +372,12 @@ test('Activity separates connection from first token and restores the backend st
   send({type:'event',event:{run_id:'current',kind:'agent.provider_traffic',data:{at_ms:now}}});tick();
   assert.match(clock(),/No update for 18s/);
   assert.equal(doc.getElementById('activity-now').dataset.stalled,'true');
+  modelClock.toggleAttribute('data-provider-traffic',true);tick();
+  assert.match(clock(),/No reply update for 18s/);
+  assert.equal(phase(),'Receiving model output…');
+  assert.equal(doc.getElementById('activity-now').dataset.stalled,'true');
+  modelClock.toggleAttribute('data-provider-traffic',false);tick();
+  assert.match(clock(),/No update for 18s/);
   emit(7,'model.usage');tick();assert.match(clock(),/Last update 0s ago/);
   assert.doesNotMatch(doc.querySelector('.live-activity').textContent,/SECRET/);
   emit(8,'agent.incomplete_action_retry',{retry_format:'json'});

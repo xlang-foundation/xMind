@@ -1917,15 +1917,18 @@ test('provider traffic belongs to one attempt and cannot renew visible model pro
   event(6,'agent.provider_traffic',{...traffic,at_ms:now+100});
   event(7,'agent.provider_traffic',{...traffic,at_ms:90000});
   tick();assert.doesNotMatch(clock.textContent,/Provider data/);
+  assert.equal(clock.hasAttribute('data-provider-traffic'),false);
   event(8,'agent.provider_traffic',traffic);
   event(9,'agent.provider_traffic',{...traffic,at_ms:now-7000});
   tick();assert.match(clock.textContent,/Provider data received 3s ago/);
+  assert.equal(clock.hasAttribute('data-provider-traffic'),true);
   assert.match(turn.textContent,/No reply update for 41s · Provider data received 3s ago/);
   assert.equal(doc.getElementById('turn-progress-text').textContent,'Waiting for first token…');
   assert.doesNotMatch(doc.body.textContent,/SECRET/);
   now+=2000;tick();assert.match(clock.textContent,/received 5s ago/);
   assert.match(turn.textContent,/No reply update for 43s · Provider data received 5s ago/);
   event(10,'model.text',{text:'OK'});tick();assert.doesNotMatch(clock.textContent,/Provider data/);
+  assert.equal(clock.hasAttribute('data-provider-traffic'),false);
   assert.doesNotMatch(turn.textContent,/Provider data/);
   event(11,'budget.model_call.finished',{attempt_id});assert.equal(clock.hidden,true);
  }finally{win.close();}

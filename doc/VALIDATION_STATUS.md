@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Activity on reconnect and Vue coverage review — 2026-12-16
+
+[Installed VS Code 0.1.102 and Edge](evidence/20261216-activity-review.md) showed the same command failures and distinguished reply silence from provider traffic after reload. The queued question ran once. CLI replay matched 117, 59 and 112 events. An incorrect review prompted a change to read-only source presentation. The repeat located the relevant assertion and identified missing callback counts. The four Mac and Linux client packages share one client digest. Only Apple Silicon was exercised live.
+
 ## Mixed command results — 2026-12-16
 
 [Mac Edge and CLI evidence](evidence/20261216-command-recovery.md) shows that a successful version query preserved an earlier syntax check failure. Both answers survived restart. The collapsed Activity summary counted the nonzero exit. CLI replay matched 135 and 44 events. All 11 selected native checks and 995 extension and browser tests passed.

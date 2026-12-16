@@ -28,17 +28,21 @@ turnClock.after(callClock);
 let currentCall;
 function clearCallClock(){
   currentCall=undefined;callClock.hidden=true;callClock.textContent='';
+  callClock.removeAttribute('data-provider-traffic');
 }
 function tickCallClock(now){
   if(!currentCall)return;
   const {start,limits}=currentCall;
   const elapsed=Math.max(0,now-start);
   const fields=['Model call '+Math.floor(elapsed/1000)+'s'];
+  // Activity uses this signal only to label silence. It never refreshes a reply timer.
+  const traffic=currentCall.trafficAt>turnUpdate&&!cancellingRun;
+  callClock.toggleAttribute('data-provider-traffic',traffic);
   if(limits){
     fields.push('Call limit '+limits.deadline_ms/1000+'s','Network idle limit '+limits.idle_ms/1000+'s');
     // Crossing a wall-clock estimate never settles or retries a request.
     if(elapsed>=limits.deadline_ms)fields.push('Waiting for backend status');
-    else if(currentCall.trafficAt&&currentCall.trafficAt>turnUpdate&&!cancellingRun)
+    else if(traffic)
       fields.push('Provider data received '+Math.max(0,Math.floor((now-currentCall.trafficAt)/1000))+'s ago');
     else if(now-Math.max(start,turnUpdate)>=limits.idle_ms&&!cancellingRun)
       fields.push('Network traffic can continue between updates.');

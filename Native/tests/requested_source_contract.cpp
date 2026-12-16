@@ -576,6 +576,23 @@ int main() {
     assert(!declaration_hint("const Tokenizer = 1","Token"));
     assert(!declaration_hint("call(Token)","Token"));
     {
+        auto review=history;
+        review.messages.back().content="Read sample.ts. Explain what this test covers and what remains untested. No edits.";
+        const auto sample=cantorserve::Json{{"path","sample.ts"},{"offset",17},{"lines_read",3},
+            {"content","for (const key of keys) {\n  expect(read(key)).toBe(key)\n}\n"},{"has_more",true}}.dump();
+        SourceObservation{{"case","read_file",R"({"path":"sample.ts"})"},sample}.project(review);
+        assert(cantorserve::text_actions(review).messages.back().content.find("17 | ")==std::string::npos);
+        restrict_source_inspection(review);
+        for(bool fallback:{false,true}){
+            const auto wire=cantorserve::text_actions(review,false,fallback);
+            const auto& result=wire.messages.back().content;
+            assert(result.find("17 | for (const key of keys) {\n18 |   expect(read(key)).toBe(key)")!=std::string::npos);
+            const auto guard=result.find("Trace each assertion");
+            assert(guard>result.find("End of result.") && guard<result.find("Current user task:"));
+        }
+        assert(review.messages.back().content==sample);
+    }
+    {
         auto citation=history;
         citation.messages.back().content="Read src/main.ts and cite the line. Read-only.";
         const auto contents=cantorserve::Json{{"path","src/main.ts"},{"offset",391},{"lines_read",4},
