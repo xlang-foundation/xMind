@@ -303,10 +303,51 @@ inline std::optional<std::string> consume_range_path(std::string_view& prompt){
     return path;
 }
 
+// An explicit diagnostic in a repair request is a source location, not a
+// command. Read a bounded context around it through the ordinary tool.
+inline std::optional<RequestedRange> diagnostic_context(std::string_view prompt){
+    if(!prompt.starts_with("Fix ")&&!prompt.starts_with("fix "))return {};
+    prompt.remove_prefix(4);
+    std::string lower(prompt);
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+    if(source_read_vetoed(lower))return {};
+    const auto at=lower.find(" at ");
+    if(at==lower.npos||at>128)return {};
+    const auto description=std::string_view(lower).substr(0,at);
+    if(description.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789 -_")!=description.npos ||
+       !(description=="error"||description=="warning"||description.ends_with(" error")||
+         description.ends_with(" warning")))return {};
+    prompt.remove_prefix(at+4);
+    std::optional<std::string> path;
+    std::optional<RequestedRange> line;
+    if(prompt.starts_with("line ")){
+        prompt.remove_prefix(5);
+        line=consume_span(prompt,false);
+        path=consume_range_path(prompt);
+    }else{
+        // Compiler-style path:line[:column]. Reject extra components.
+        const auto colon=prompt.find(':');
+        if(colon==prompt.npos||colon>=4096)return {};
+        const auto file=prompt.substr(0,colon);
+        path=requested_source("Read "+std::string(file));
+        if(!path||*path!=file)return {};
+        prompt.remove_prefix(colon+1);
+        line=consume_span(prompt,false);
+        if(prompt.starts_with(':')){
+            prompt.remove_prefix(1);
+            if(!consume_span(prompt,false))return {};
+        }
+    }
+    if(!line||!path||(!prompt.empty()&&prompt!="."&&!prompt.starts_with(". ")))return {};
+    const auto before=std::min(line->offset-1,24);
+    return RequestedRange{*path,line->offset-before,before+33};
+}
+
 // Validate the entire list before the first read. Keep the same total line
 // budget as one page, even for non-contiguous sections of the same file.
 inline std::vector<RequestedRange> requested_ranges(std::string_view prompt){
     if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
+    if(auto context=diagnostic_context(prompt))return {*context};
     if(!prompt.starts_with("Read ")&&!prompt.starts_with("read "))return {};
     prompt.remove_prefix(5);
     if(!prompt.starts_with("line ")&&!prompt.starts_with("lines "))return {};

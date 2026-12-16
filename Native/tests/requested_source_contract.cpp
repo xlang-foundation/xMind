@@ -136,6 +136,21 @@ int main() {
     assert((requested_read_list("Read `My file.ts`, a.cpp, and 'test.rs'.")==std::vector<std::string>{"My file.ts","a.cpp","test.rs"}));
     assert((requested_read_list("Read a.js and a.js, b.js")==std::vector<std::string>{"a.js","b.js"}));
     {
+        const auto repair=requested_ranges("Fix the ESLint no-restricted-syntax error at line 19 of packages/reactivity/src/linkCleanup.ts. Keep existing tests.");
+        assert(repair.size()==1 && repair.front().path=="packages/reactivity/src/linkCleanup.ts" &&
+               repair.front().offset==1 && repair.front().limit==51);
+        const auto diagnostic=requested_ranges("Please fix the compiler warning at line 390 in `src/名字 file.cpp`. Run tests.");
+        assert(diagnostic.size()==1 && diagnostic[0].offset==366 && diagnostic[0].limit==57 &&
+               diagnostic[0].path=="src/名字 file.cpp");
+        const auto location=requested_ranges("Fix error at src/lib.rs:205:13.");
+        assert(location.size()==1 && location[0].offset==181 && location[0].path=="src/lib.rs");
+        for(auto text:{"Fix error at line 5 in ../secret.ts", "Fix error at line 9 of x.ts. Don't read the file.",
+            "Fix error at line 1 in .secret/key.ts", "Fix error at line 0 of a.ts", "Fix warning at file.ts:2147483648",
+            "Fix warning at file.ts:7:0", "Fix error at x.ts:3 and y.ts:5", "Fix error at line 4 of a.ts or b.ts",
+            "Fix warning at line 2 of a.ts.bak", "Fix error at file.ts:1:2:3", "Fix error at line 2 of a.ts. No tools.",
+            "Explain the error at line 3 of file.ts", "Fix a.js instead of the error at line 5 of b.ts",
+            "Fix nothing. Example error at line 1 of a.ts", "Fix error at https://site/file.ts:2"})
+            assert(requested_ranges(text).empty());
         const auto pages=requested_ranges("Read lines 108-126 of src/dep.ts, lines 207–232 of src/dep.ts, and line 7 in `src/名字 file.cpp`. Compare them.");
         assert(pages.size()==3 && pages[0].offset==108 && pages[0].limit==19 &&
             pages[1].path==pages[0].path && pages[1].offset==207 && pages[1].limit==26 &&
