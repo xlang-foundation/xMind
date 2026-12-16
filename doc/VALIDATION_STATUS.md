@@ -1,5 +1,9 @@
 # xMind validation status
 
+## File arguments and denied actions — 2026-12-16
+
+[Edge and native checks](evidence/20261216-file-arguments.md) covered integer bounds before file access, an empty stream and empty document retry, and a denied TypeScript proposal. The next turn read the unchanged file and cited three correct locations. All 11 selected native and 989 client checks passed. The proposed Vue repair failed syntax review and was never applied.
+
 ## Multi-file citations after no-tools review — 2026-12-16
 
 [Controlled Edge comparisons](evidence/20261216-correction.md) reproduced unsupported diagnostic claims even with zero tool calls and identical stored prompts. A context reduction experiment was removed. After restoring the build with numbered current reads, xMind cited five correct locations across three files. The 11 selected native checks passed. Fully independent diagnosis and the Vue fix remain open.

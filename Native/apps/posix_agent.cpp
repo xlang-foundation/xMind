@@ -55,34 +55,13 @@ const std::vector<ModelToolDefinition>& tools() {
         {"search_files", "Find a literal case-sensitive string in visible UTF-8 workspace files. Optional path is a directory, default . for the project. Returns matching lines and paths. Narrow the directory if truncated.",
             R"({"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":256},"path":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":40}},"required":["query"],"additionalProperties":false})"},
         {"read_file", "Read bounded UTF-8 lines. Use offset (1-based) or symbol for a unique named declaration hint. Use next_offset to continue.",
-            R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":1},"symbol":{"type":"string","maxLength":256},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["path"],"additionalProperties":false})"},
+            R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":1,"maximum":2147483647},"symbol":{"type":"string","maxLength":256},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["path"],"additionalProperties":false})"},
         {"create_file", "Create one new UTF-8 file in an existing workspace directory. Never overwrites. Supply the full file content.",
             R"({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"],"additionalProperties":false})"},
         {"edit_file", "Propose one exact literal replacement in an existing workspace file. The user must approve before writing. Use focused old_text copied from read_file.",
             R"({"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string","minLength":1},"new_text":{"type":"string"},"expected_occurrences":{"type":"integer","minimum":1,"maximum":1024}},"required":["path","old_text","new_text"],"additionalProperties":false})"}
     };
     return result;
-}
-
-Json args_for(const ModelToolCall& call) {
-    if (call.arguments_json.size() > 64 * 1024) throw std::invalid_argument("Tool arguments exceed limits");
-    auto args = Json::parse(call.arguments_json);
-    if (call.name == "search_files" && args.is_object() && !args.contains("path")) args["path"] = ".";
-    if (!args.is_object() || !args.contains("path") || !args.at("path").is_string())
-        throw std::invalid_argument("Tool requires a workspace path");
-    for (const auto& [key, value] : args.items()) {
-        if (key == "path") continue;
-        if (call.name == "search_files" && key == "query" && value.is_string()) continue;
-        if (call.name == "search_files" && key == "limit" && value.is_number_integer() && value >= 1 && value <= 40) continue;
-        if (call.name == "create_file" && key == "content" && value.is_string()) continue;
-        if (call.name=="read_file" && key=="symbol" && !args.contains("offset") && value.is_string() &&
-            source_identifier(value.get_ref<const std::string&>()))continue;
-        if (call.name == "read_file" && (key == "limit" || key == "offset") && value.is_number_integer()) continue;
-        if (call.name == "edit_file" && ((key == "old_text" || key == "new_text") && value.is_string())) continue;
-        if (call.name == "edit_file" && key == "expected_occurrences" && value.is_number_integer()) continue;
-        throw std::invalid_argument("Unexpected tool field");
-    }
-    return args;
 }
 
 Json read_page(const WorkspaceSnapshot& snapshot, int offset, int limit) {
@@ -176,7 +155,7 @@ class PosixAgent final : public RunExecutor {
                 return validation_observation(validation_->execute(store_, run, operation,
                     args.at("profile_id").get<std::string>(), expiry, cancel,guidance));
             }
-            const auto args = args_for(call);
+            const auto args = source_tool_arguments(call);
             auto path = args.at("path").get<std::string>();
             if (call.name == "search_files") {
                 if (path.starts_with("./")) path.erase(0,2);

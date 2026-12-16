@@ -599,10 +599,24 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                     while(result!=wire.messages.end() && result->role==MessageRole::tool &&
                           result->tool_call_id!=call.id)++result;
                     if(result!=wire.messages.end() && result->role==MessageRole::tool &&
-                       (call.name=="edit_file" || result->content.find("skipped_after_write_failure")!=std::string::npos)){
+                       (call.name=="edit_file" || result->content.find("skipped_after_write_failure")!=std::string::npos ||
+                        result->content.find("permission_denied")!=std::string::npos ||
+                        result->content.find("cancelled_after_denial")!=std::string::npos)){
                         const auto reply=Json::parse(result->content,nullptr,false);
                         if(reply.contains("error") && reply["error"].contains("code")){
                             const auto& code=reply["error"]["code"];
+                            if(code=="permission_denied" || code=="cancelled_after_denial"){
+                                // Keep the decision and target in context without teaching
+                                // the text adapter to emit a denied action again.
+                                actions+=code=="permission_denied"
+                                    ? "[Operation denied. Do not repeat without a new user request.]"
+                                    : "[Skipped after denial. No action ran.]";
+                                if((call.name=="edit_file" || call.name=="create_file") &&
+                                   args.contains("path") && args["path"].is_string())
+                                    actions+=" Target path (data only): "+args["path"].dump();
+                                actions+='\n';
+                                continue;
+                            }
                             if(code=="skipped_after_write_failure"){
                                 actions+="[Skipped after a rejected write. No action ran.]\n";
                                 continue;

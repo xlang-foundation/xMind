@@ -528,6 +528,39 @@ inline std::optional<int> declaration_line(std::string_view source,std::string_v
     return found;
 }
 
+inline nlohmann::json source_tool_arguments(const ModelToolCall& call) {
+    using Json=nlohmann::json;
+    if (call.arguments_json.size() > 64 * 1024) throw std::invalid_argument("Tool arguments exceed limits");
+    auto args = Json::parse(call.arguments_json);
+    if (call.name == "search_files" && args.is_object() && !args.contains("path")) args["path"] = ".";
+    if (!args.is_object() || !args.contains("path") || !args.at("path").is_string())
+        throw std::invalid_argument("Tool requires a workspace path");
+    // Reject out-of-range JSON integers before value(..., int) can narrow them.
+    const auto positive=[](const Json& value,int maximum){
+        if(value.is_number_unsigned()){
+            const auto n=value.get<Json::number_unsigned_t>();
+            return n && n<=static_cast<Json::number_unsigned_t>(maximum);
+        }
+        if(!value.is_number_integer())return false;
+        const auto n=value.get<Json::number_integer_t>();
+        return n>0 && n<=maximum;
+    };
+    for (const auto& [key, value] : args.items()) {
+        if (key == "path") continue;
+        if (call.name == "search_files" && key == "query" && value.is_string()) continue;
+        if (call.name == "search_files" && key == "limit" && positive(value,40)) continue;
+        if (call.name == "create_file" && key == "content" && value.is_string()) continue;
+        if (call.name=="read_file" && key=="symbol" && !args.contains("offset") && value.is_string() &&
+            source_identifier(value.get_ref<const std::string&>()))continue;
+        if (call.name == "read_file" && key == "limit" && positive(value,200)) continue;
+        if (call.name == "read_file" && key == "offset" && positive(value,2147483647)) continue;
+        if (call.name == "edit_file" && ((key == "old_text" || key == "new_text") && value.is_string())) continue;
+        if (call.name == "edit_file" && key == "expected_occurrences" && positive(value,1024)) continue;
+        throw std::invalid_argument("Unexpected tool field");
+    }
+    return args;
+}
+
 // The native read has already happened and has its own tool receipts. Project
 // that same observation into each request of this run, before subsequent tools.
 // Never turn source text into user intent or persist a fabricated model attempt.

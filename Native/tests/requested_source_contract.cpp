@@ -8,6 +8,28 @@
 
 int main() {
     using agentflow::requested_source;
+    {
+        using Json=nlohmann::json;
+        const auto accepts=[](const char* tool,const char* field,const Json& value){
+            Json args={{"path","src/file.ts"},{field,value}};
+            if(std::string_view(tool)=="edit_file"){args["old_text"]="a";args["new_text"]="b";}
+            if(std::string_view(tool)=="search_files")args["query"]="token";
+            try{
+                return agentflow::source_tool_arguments({"request",tool,args.dump()})==args;
+            }catch(const std::invalid_argument&){return false;}
+        };
+        const auto bounds=[&](const char* tool,const char* field,int maximum){
+            assert(accepts(tool,field,1));
+            assert(accepts(tool,field,maximum));
+            for(const auto& bad:Json::array({0,-1,1.5,true,"1",nullptr,maximum+1LL,
+                    4294967297ULL,-4294967295LL,18446744073709551615ULL}))
+                assert(!accepts(tool,field,bad));
+        };
+        bounds("read_file","offset",2147483647);
+        bounds("read_file","limit",200);
+        bounds("edit_file","expected_occurrences",1024);
+        bounds("search_files","limit",40);
+    }
     for(auto write:{"edit_file","create_file"}){
         using Json=nlohmann::json;
         agentflow::WriteBatch batch;
@@ -625,6 +647,26 @@ int main() {
         work.messages.back().tool_call_id="edit1";
         work.messages.back().content=R"({"error":{"code":"permission_denied"}})";
         assert(cantorserve::text_actions(work).messages.back().content.find("request read_file")==std::string::npos);
+        for(bool retry:{false,true}){
+            auto denied=work;
+            denied.messages[3].tool_calls.push_back({"later","run_command",R"({"executable":"NEVER_RAN","arguments":[]})"});
+            denied.messages.push_back({MessageRole::tool,R"({"error":{"code":"cancelled_after_denial"}})",{},"later"});
+            denied.messages.push_back({MessageRole::user,"Review the current file. Do not apply that change."});
+            const auto projected=cantorserve::text_actions(denied,false,retry);
+            const auto at=projected.messages.size()-4;
+            const auto& prior=projected.messages[at].content;
+            assert(prior.find("REJECTED_SOURCE")==std::string::npos && prior.find("INVENTED_SOURCE")==std::string::npos);
+            assert(prior.find("NEVER_RAN")==std::string::npos);
+            assert(prior.find("denied")!=std::string::npos && prior.find("src/名字 file.ts")!=std::string::npos);
+            assert(projected.messages[at+1].content.find("permission_denied")!=std::string::npos);
+            assert(projected.messages[at+2].content.find("cancelled_after_denial")!=std::string::npos);
+            assert(denied.messages[3].tool_calls[0].arguments_json==draft);
+            denied.messages[4].tool_call_id="foreign";
+            assert(cantorserve::text_actions(denied,false,retry).messages[at].content.find("REJECTED_SOURCE")!=std::string::npos);
+            denied.messages[4].tool_call_id="edit1";
+            denied.messages[3].tool_calls[0]={"edit1","create_file",R"({"path":"a.ts","content":"DENIED_CREATE"})"};
+            assert(cantorserve::text_actions(denied,false,retry).messages[at].content.find("DENIED_CREATE")==std::string::npos);
+        }
     }
     {
         auto work=history;

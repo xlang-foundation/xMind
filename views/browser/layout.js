@@ -416,14 +416,19 @@
     if(!activePhase()||activityRun!==stoppingRun)stoppingRun=undefined;
     const label=stoppingRun?'Cancelling…':activityApprovals?'Waiting for approval · '+activityApprovals:pendingMcpOperations.size?'Waiting for input · '+pendingMcpOperations.size:activityPhase==='paused'?'Paused':executing?'Working'+(activeCount>1?' · '+activeCount:'…'):activityStage||(activityPhase==='running'?'Working…':activityPhase==='queued'?'Starting…':activityPhase==='paused'?'Paused':activityPhase==='completed'?'Completed':activityPhase==='failed'?'Run failed':activityPhase==='cancelled'?'Cancelled':'Ready');
     if(nowText.textContent!==label)nowText.textContent=label;now.dataset.state=activityApprovals||pendingMcpOperations.size||activityPhase==='paused'?'waiting':busy?'running':activityPhase==='failed'?'failed':'idle';
-    byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||activityRows.size>0;finished.hidden=finishedList.children.length===0;finishedLabel.textContent='Finished · '+finishedList.children.length;
+    byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||activityRows.size>0;finished.hidden=finishedList.children.length===0;
+    let finishedText='Finished · '+finishedList.children.length;
     if(activityPhase==='failed'){
       const edits=new Set();
       for(const row of activityRows.values()){
         if(row.scope===activityRun&&row.boundId&&row.operationPhase==='succeeded'&&
            ['edit_file','replace_file','create_file'].includes(row.name))edits.add(row.boundId);
       }
-      if(edits.size)finishedLabel.textContent+=' · '+edits.size+(edits.size===1?' edit applied':' edits applied');
+      if(edits.size)finishedText+=' · '+edits.size+(edits.size===1?' edit applied':' edits applied');
+    }
+    if(finishedLabel.textContent!==finishedText){
+      finishedLabel.textContent=finishedText;
+      finishedLabel.setAttribute('aria-label',finishedText);
     }
     monitorActivity(busy);
   };
@@ -587,6 +592,8 @@
       const code=data?.previous_exit_code;
       recoveryNote.textContent=kind==='agent.command_repeat_skipped'&&Number.isInteger(code)&&code>=0&&code<=255
         ?'Skipped a duplicate command. Previous exit code '+code+'.' :
+        kind==='agent.incomplete_action_retry'&&data.action_error==='empty'&&data.retry_format==='json'
+        ?'The provider returned no usable reply text. It can report output tokens even when the reply is empty. xMind skipped that attempt and requested a complete reply.':
         kind==='agent.incomplete_action_retry'&&data.action_error==='invalid_edit'
         ?'The proposed edit had an invalid format. xMind skipped it and requested a corrected reply.':recoveryReasons.get(kind);
       recoveryNote.hidden=false;return;

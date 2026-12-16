@@ -337,6 +337,15 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   assert.doesNotMatch(note.textContent,/PRIVATE/);
   emit(14,'agent.command_report_corrected');assert.match(note.textContent,/could not confirm/);
   assert.doesNotMatch(note.textContent,/PRIVATE/);
+  const empty=(seq,retry_format)=>send({type:'event',event:{seq,run_id:'app_one',kind:'agent.incomplete_action_retry',
+    data:{action_error:'empty',retry_format,text:'PRIVATE'}}});
+  empty(15,'json');
+  assert.match(note.textContent,/no usable reply text/);
+  assert.match(note.textContent,/output tokens/);
+  assert.match(note.textContent,/complete reply/);
+  assert.doesNotMatch(note.textContent,/PRIVATE/);
+  empty(16,'PRIVATE');
+  assert.doesNotMatch(note.textContent,/requested a complete reply|PRIVATE/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
  }finally{win.close();}
 });
@@ -413,7 +422,11 @@ test('failed run keeps confirmed edits visible without counting denied or unrela
   win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
   const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
   const select=id=>send({type:'runs',selected:id,runs:[{id,state:'running'}]});
-  const summary=()=>doc.querySelector('#activity-finished summary').textContent;
+  const summary=()=>{
+   const label=doc.querySelector('#activity-finished summary');
+   assert.equal(label.getAttribute('aria-label'),label.textContent);
+   return label.textContent;
+  };
   select('root');
   let seq=0;
   for(const [run_id,id,state] of [['root','a','succeeded'],['root','b','denied'],['child','a','succeeded']]){
