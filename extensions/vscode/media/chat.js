@@ -794,25 +794,25 @@ function renderTranscript(history,records){
 function resetLive(){streamHasTools=false;if(live)discardMarkdown(live);byId('live').replaceChildren();live=undefined;streamText='';streamUsage=null;}
 // Each failed turn can refer only to the user message at its saved first
 // sequence. Never guess from the most recent message or copy model context.
-const failedPrompts=new Map();
+const failedPrompts=new Map(),cancelledPrompts=new Map();
 function indexFailedPrompts(history,turns){
-  failedPrompts.clear();
+  failedPrompts.clear();cancelledPrompts.clear();
   const messages=new Map(),seen=new Set();
   for(const item of history)messages.set(item.seq,messages.has(item.seq)?null:item);
   for(const turn of turns){
     const id=turn.run_id,message=messages.get(turn.first);
     if(!id)continue;
-    if(seen.has(id)){failedPrompts.delete(id);continue;}
+    if(seen.has(id)){cancelledPrompts.delete(id);failedPrompts.delete(id);continue;}
     seen.add(id);
-    if(!renderedSession||turn.session_id!==renderedSession||turn.state!=='failed'||
+    if(!renderedSession||turn.session_id!==renderedSession||!['failed','cancelled'].includes(turn.state)||
        turn.first<1||turn.last<turn.first)continue;
-    if(!messages.has(turn.first)&&turn.first<history[0]?.seq){
+    if(turn.state==='failed'&&!messages.has(turn.first)&&turn.first<history[0]?.seq){
       failedPrompts.set(id,{key:draftKey,first:turn.first});continue;
     }
     if(message?.role!=='user'||message.id!=='msg_'+turn.first)continue;
     const text=message.data?.content;
     if(typeof text==='string'&&text.trim()&&text.length<=262144)
-      failedPrompts.set(id,{key:draftKey,first:turn.first,text});
+      (turn.state==='cancelled'?cancelledPrompts:failedPrompts).set(id,{key:draftKey,first:turn.first,text});
   }
   syncFailedPrompt();
 }
@@ -1308,7 +1308,8 @@ function syntaxReview(section,path,before,after){
   const previous=before?inspect(before):null;
   const suffix=previous?' The original also failed at '+previous:
     previous===undefined?' The original could not be checked.':'';
-  note((previous===null?'New ':'')+language+' syntax error at '+proposed+suffix,true);
+  const warning=(previous===null?'New ':'')+language+' syntax error at '+proposed+suffix;
+  note(warning,true);return warning;
 }
 
 function operations(items){
@@ -1318,7 +1319,7 @@ function operations(items){
   for(const item of items){
     const signature=JSON.stringify([item,a2aTaskInspections.get(item.id)||null,a2aTaskResubscriptions.get(item.id)||null,a2aTaskCancellations.get(item.id)||null]),previous=operationRows.get(item.id);
     if(previous?.signature===signature){
-      if(Date.now()>=item.expires_unix_ms)for(const button of previous.section.querySelectorAll('button'))button.disabled=true;
+      if(Date.now()>=item.expires_unix_ms)for(const button of previous.section.querySelectorAll('button:not(.draft-revision)'))button.disabled=true;
       sections.push(previous.section);continue;
     }
     if(previous)previous.section.remove();operationSections.delete(item.id);
@@ -1341,7 +1342,7 @@ function operations(items){
     const section=node('section',undefined,'operation');section.dataset.operationId=item.id;section.append(node('h4',(item.node_id?'Node '+item.node_id+' · ':'')+(item.tool==='run_process'?'Command':item.tool)+' · '+displayState+(item.run_id?' · run '+item.run_id:'')));
     const fileReviewActions=['replace_file','create_file','patch_file'].includes(item.tool)?node('div',undefined,'operation-actions'):null;
     const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+(item.decision_actor||'Awaiting decision')),node('pre',item.arguments_json));section.append(meta);
-    let reviewable=true;
+    let reviewable=true,diagnostic;
     if(item.tool==='run_process')reviewable=processProposal(section,item);
     if(['replace_file','create_file'].includes(item.tool)){
       try{
@@ -1350,7 +1351,7 @@ function operations(items){
         if(typeof plan.path!=='string'||!plan.path.trim()||typeof before!=='string'||typeof plan.after_content!=='string'||
           (item.tool==='create_file'&&before!==''))throw new Error('Invalid file snapshots');
         section.append(node('strong',plan.path));
-        syntaxReview(section,plan.path,before,plan.after_content);
+        diagnostic=syntaxReview(section,plan.path,before,plan.after_content);
         if(item.tool==='replace_file')fileDelta(section,before,plan.after_content);
         section.append(node('div','Before'),node('pre',before,'before'),node('div','After'),node('pre',plan.after_content,'after'));
       }catch{
@@ -1362,7 +1363,7 @@ function operations(items){
     if(item.tool==='patch_file'){
       try{
         patch=patchReview(item);section.append(node('strong',patch.action.toUpperCase()+': '+patch.path+(patch.action==='move'?' → '+patch.destination_path:'')));
-        if(patch.after_exists)syntaxReview(section,patch.destination_path||patch.path,patch.before_content,patch.after_content);
+        if(patch.after_exists)diagnostic=syntaxReview(section,patch.destination_path||patch.path,patch.before_content,patch.after_content);
         for(const [label,key,exists]of [['Before','before_content',patch.before_exists],['After','after_content',patch.after_exists]])section.append(node('div',label+(exists?'':' · absent')),node('pre',patch[key],label.toLowerCase()));
         section.append(node('p','File '+(patch.patch_index+1)+' of '+patch.patch_file_count+'. Each file requires its own approval. This batch is not atomic; completed changes remain if a later file fails or is denied.'));
         if(patch.patch_files){const detail=node('details');detail.append(node('summary','Requested patch files'));const files=node('ol');for(const file of patch.patch_files)files.append(node('li',file.action.toUpperCase()+': '+file.path+(file.action==='move'?' → '+file.destination_path:'')));detail.append(files);section.append(detail);}
@@ -1442,6 +1443,26 @@ function operations(items){
         const update=()=>{const value=note.value.trim(),bytes=new TextEncoder().encode(value).length;reconcile.disabled=!acknowledge.checked||bytes<16||bytes>1024||/[\r\n\0]/.test(value);};acknowledge.onchange=update;note.oninput=update;
         reconcile.onclick=()=>{reconcile.disabled=true;api.postMessage({type:'reconcile-mcp-error',id:item.id,note:note.value.trim()});};section.append(reconcile);
       }
+    }
+    if(fileReviewActions&&reviewable&&item.state==='denied'&&item.run_id){
+      const button=node('button','Draft revision','draft-revision');
+      button.title='Start a follow-up from the original request. Review and send it yourself.';
+      button.onclick=()=>{
+        const saved=cancelledPrompts.get(item.run_id),status=byId('status');
+        if(!button.isConnected||operationRows.get(item.id)?.section!==section)return;
+        if(!saved||saved.key!==draftKey||byId('runs').value!==item.run_id){
+          status.textContent='Select the cancelled run and load its original request first.';return;
+        }
+        if(!draftAvailable()||pendingPrompt){
+          status.textContent='Your draft is kept. Finish or clear it before drafting a revision.';return;
+        }
+        const text='Original request:\n'+saved.text+'\n\nThe proposed edit was denied.'+
+          (diagnostic?' '+diagnostic:'')+' Recheck the current files and earlier actions before proposing a revised edit.\n\nReview feedback: ';
+        if(text.length>262144){status.textContent='The original request is too long for a revision draft.';return;}
+        restoreFailedText(text);
+        status.textContent='Add your feedback and review the request before sending. Reattach any files you need.';
+      };
+      fileReviewActions.append(button);
     }
     operationExtras(section,item,reviewable,fileReviewActions);
     if(fileReviewActions?.childElementCount){const before=section.querySelector('pre.before'),anchor=before?.previousSibling||section.querySelector('.inspection-note')||null;section.insertBefore(fileReviewActions,anchor);}
@@ -1757,7 +1778,7 @@ function switchDraft(session,workspace){
   const prompt=byId('prompt');
   if(next===draftKey)return;
   clearInboxClaims();
-  clearCompletedActions();failedPrompts.clear();resetFailure();historySignature=undefined;
+  clearCompletedActions();failedPrompts.clear();cancelledPrompts.clear();resetFailure();historySignature=undefined;
   refreshActiveTurn();
   // First admission creates a session for the current unassigned draft.
   if(draftKey!==undefined&&(renderedWorkspace!==workspace||renderedSession!=null)){
@@ -2351,7 +2372,7 @@ window.addEventListener('message',event=>{
   if(m.type==='failed-prompt-result'){receiveFailedPrompt(m);return;}
   if(m.type==='selection-result'){selectionResult(m);return;}
   if(m.type==='submission-disconnected'&&pendingSelection)pendingSelection.failed=true;
-  if(m.type==='workspace-clear'){clearInboxClaims();clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
+  if(m.type==='workspace-clear'){clearInboxClaims();clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();cancelledPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
   else if(m.type==='workspace-clear'){stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;attachmentRevision=m.revision;showPromptFiles();}}

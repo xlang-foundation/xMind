@@ -1471,6 +1471,30 @@ test('review isolates changed lines and refuses incomplete file snapshots',()=>{
  r.dom.window.close();
 });
 
+test('denied file review drafts only the selected cancelled request and safe diagnostics',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document,prompt=doc.getElementById('prompt');
+ const run_id='declined',session_id='review',turn={run_id,session_id,state:'cancelled',first:7,last:9,requests:[]};
+ const history=turnMetrics=>r.send({type:'history',history:[{seq:7,id:'msg_7',role:'user',data:{content:'Fix the cleanup 雪'}}],turnMetrics});
+ const item={id:'old-edit',run_id,tool:'replace_file',state:'denied',workspace_id:'fixture-root',expires_unix_ms:1,
+    arguments_json:JSON.stringify({path:'PRIVATE.ts',before_content:'',after_content:'const PRIVATE: string;'})};
+ const show=()=>r.send({type:'operations',operations:[item]});
+ const revision=()=>[...doc.querySelectorAll('#operations button')].find(b=>b.textContent==='Draft revision');
+ try{
+  win.eval(require('../scripts/review-asset.cjs')().toString());
+  r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:session_id}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'cancelled'}]});
+  show();history([turn]);show();
+  assert.ok(revision());assert.equal(revision().disabled,false);
+  prompt.value='Keep this';revision().click();assert.equal(prompt.value,'Keep this');prompt.value='';
+  history([turn,turn]);revision().click();assert.equal(prompt.value,'');
+  history([{...turn,session_id:'other'}]);revision().click();assert.equal(prompt.value,'');
+  history([turn]);const n=r.posted.length;revision().click();
+  assert.match(prompt.value,/Fix the cleanup 雪/);assert.match(prompt.value,/Missing initializer/);
+  assert.doesNotMatch(prompt.value,/PRIVATE/);assert.equal(r.posted.length,n);
+  const stale=revision();prompt.value='';r.send({type:'operations',operations:[]});stale.click();assert.equal(prompt.value,'');
+ }finally{win.close();}
+});
+
 test('bundled file review detects new JS and TypeScript syntax errors without executing the proposal',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document;
  try{

@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Revision drafts after Deny — 2026-12-16
+
+In Edge on macOS, reload the Vue session and open Tools and changes for the [two denied edits](evidence/20261216-syntax-review.md). Draft revision restored the latest original request exactly in a 728-character draft. Switching to the older run and clicking the button preserved the unsent draft and showed the retention notice. With the composer cleared, the older review restored its own request with the line 208, column 49 warning in a 545-character draft. The composer was cleared and the latest run reselected. No new run appeared in that session. The Vue file digest was unchanged.
+
+The action requires a loaded original message and the selected cancelled turn. It leaves attachments out and never submits. The regression failed before implementation. Local serial trial 830 passed 991 client tests with unchanged inputs and both inventory tests passed separately. Trial 831 served chat.js SHA-256 `2653f44178e66d7919d80dc6ac78157b7577e7e052df781617ec6c7ae1acae7a`. Installed editor behavior and a successful repair remain unverified.
+
 ## Syntax review before approval — 2026-12-16
 
 [Edge review of two Vue edits](evidence/20261216-syntax-review.md) caught a missing initializer and showed the limits of a successful parse. Both edits were declined. The Vue GC failure remains open. All 990 local client checks and both inventory tests passed.
