@@ -373,6 +373,7 @@ class PosixAgent final : public RunExecutor {
         std::optional<std::int64_t> retry_at_ms;
         std::string provider_error_code,action_error_code,protocol_error_code,empty_content_state;
         Json timeout_details;
+        Json rejected_timing;
         try {
             if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
             (void)store_.transition(id, state, RunState::running).get();
@@ -729,7 +730,10 @@ class PosixAgent final : public RunExecutor {
                 } catch (const cantorserve::IncompleteAction& error) {
                     draft.clear();
                     (void)store_.finish_model_call(id, id, attempt).get();
-                    if (!repair.begin(error,cancel)) throw;
+                    if (!repair.begin(error,cancel)) {
+                        if(first_token)rejected_timing={{"rejected_attempt",attempt},{"first_token_ms",*first_token}};
+                        throw;
+                    }
                     Json retry={{"rejected_attempt",attempt},{"retry_format",repair.use_document()?"json":"stream"},
                                 {"action_error",cantorserve::incomplete_code(error)}};
                     if(first_token)retry["first_token_ms"]=*first_token;
@@ -898,6 +902,7 @@ class PosixAgent final : public RunExecutor {
             if (retry_at_ms) detail["retry_at_ms"] = *retry_at_ms;
             if (failure=="provider_incomplete_action"){
                 detail["action_error"]=action_error_code;
+                if(rejected_timing.is_object())detail.update(rejected_timing);
                 if(action_error_code=="empty" && !empty_content_state.empty())
                     detail["content_state"]=empty_content_state;
             }

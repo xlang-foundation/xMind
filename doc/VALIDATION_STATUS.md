@@ -1,5 +1,9 @@
 # xMind validation status
 
+## C++ binary input and failing-test repair — 2026-12-16
+
+[Mac Edge trials 1335–1353](evidence/20261216-crc-stdin.md) recovered a partial edit with follow-ups after several empty or malformed replies. The final repair turn corrected the checksum, rebuilt and ran the self-test. Independent checks passed 57 text and 14 binary inputs and all six built-in test cases. An earlier turn misreported a usage error as a test failure. The new argument warning and terminal rejection timing still need targeted live retests. R4 remains open.
+
 ## First-token latency on rejected actions — 2026-12-16
 
 The Mac benchmark journal included 13 malformed action retries with output events (7 invalid actions, 5 invalid blocks and 1 invalid edit). The executor discarded the measured first-token time on rejection. New direct-executor retries retain this observation. History accepts only a matching, adjacent retry with an integer measurement within the recorded request duration. Previous runs retain unknown values.

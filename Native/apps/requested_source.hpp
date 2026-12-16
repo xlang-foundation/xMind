@@ -80,6 +80,32 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
         std::string lower(prompt);
         for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
         if(source_read_vetoed(lower))return {};
+        // A path-first edit must bind an imperative directly to one file.
+        // Keep the original case and pass the exact path through the same
+        // extension, quoting and workspace-relative checks below.
+        const bool path_first=!edit && lower.starts_with("in ");
+        if(path_first){
+            const auto target=prompt.substr(3);
+            if(target.empty())return {};
+            const char delimiter=target.front();
+            const bool quoted=delimiter=='\''||delimiter=='"'||delimiter=='`';
+            const auto end=quoted?target.find(delimiter,1):target.find_first_of(", ");
+            if(!end || end==target.npos || end>4097)return {};
+            if(!quoted && target.substr(0,end).find_first_of("\r\n;:?")!=target.npos)return {};
+            const auto size=end+(quoted?1u:0u);
+            auto action=std::string_view(lower).substr(3+size);
+            if(action.starts_with(", "))action.remove_prefix(2);
+            else if(action.starts_with(" "))action.remove_prefix(1);
+            else return {};
+            if(action.starts_with("please "))action.remove_prefix(7);
+            bool imperative=false;
+            for(auto verb:{"add "sv,"insert "sv,"fix "sv,"update "sv,"refactor "sv,"replace "sv}){
+                if(action.starts_with(verb)&&action.size()>verb.size()){imperative=true;break;}
+            }
+            if(!imperative)return {};
+            prompt=target.substr(0,size);
+            edit=true;
+        }
         // Distinguish "strengthen src/test.ts" from "strengthen tests in src/test.ts".
         if(!edit&&(lower.starts_with("strengthen ")||lower.starts_with("improve "))){
             const auto target=prompt.substr(lower.find(' ')+1);
@@ -100,7 +126,7 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
                 edit=true;
                 break;
             }
-        }else{
+        }else if(!path_first){
             // A function target can precede the path. Require an explicit
             // function spelling or a declaration kind, never arbitrary prose.
             const auto split=lower.find(" in ");

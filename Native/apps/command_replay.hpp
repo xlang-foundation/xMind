@@ -34,6 +34,7 @@ class CommandReplay {
     bool command_requested_=false, command_attempted_=false;
     std::optional<int> latest_exit_;
     bool saw_failure_ = false;
+    bool failed_without_arguments_ = false;
     std::string latest_tests_;
     static std::string test_exceptions(const Json& result){
         if(!result.contains("reported_tests"))return {};
@@ -96,6 +97,8 @@ public:
         else if(*latest_exit_!=0)detail="The latest command or validation returned exit code "+std::to_string(*latest_exit_)+".";
         else if(!unresolved_.empty())detail=earlier_exits();
         else return {};
+        if(failed_without_arguments_ && (!file_changes_ || exit_after_write_))
+            detail+=" The program ran with no arguments. This exit cannot verify a run with a flag.";
         return "**xMind command record** · "+detail+" Check Activity before relying on the model reply.\n\n";
     }
     // The stream contains pending timing markers before any visible prose.
@@ -207,6 +210,10 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(failed_without_arguments_ && (!file_changes_ || exit_after_write_))
+            info+=" The last program ran with no arguments. No option was passed. A usage message alone cannot "
+                  "establish a test result. Check the requested mode against the actual arguments before reporting. "
+                  "If the requested check remains and is permitted, propose the correct invocation for review.";
         if(latest_exit_==0 && !unresolved_.empty())
             info+=" "+earlier_exits()+" Check earlier results against the task before claiming success.";
         if(!latest_tests_.empty())info+=" Latest test runner summary: "+latest_tests_+
@@ -309,6 +316,7 @@ public:
         if(call.name=="run_command" || call.name=="run_validation"){
             command_attempted_=true;
             latest_exit_.reset();
+            failed_without_arguments_=false;
             latest_tests_.clear();
         }
         if (id.empty()) {
@@ -328,6 +336,10 @@ public:
         const auto code = exit_code(result);
         if (!code) return result;
         latest_exit_=*code;
+        // A nonempty command key validates the literal argument array. Never
+        // infer the invocation from untrusted stdout or usage examples.
+        failed_without_arguments_=*code!=0 && call.name=="run_command" &&
+            Json::parse(call.arguments_json).at("arguments").empty();
         latest_tests_=test_exceptions(result);
         if(file_changes_)exit_after_write_=*code;
         ++finished_;

@@ -72,6 +72,22 @@ void reported_tests_contract(){
             tracked.invoke(call,false,[&]{return receipt;},[](const auto&,bool){});
         };
         Json done={{"operation_id","first"},{"termination","exited"},{"exit_code",0},{"process_tree_retired",true}};
+        {
+            CommandReplay check;
+            auto result=done;
+            result["exit_code"]=1;
+            result["stderr"]={{"data","Usage: demo --self-test PRIVATE"}};
+            check.invoke({"bare","run_command",R"({"executable":"./demo","arguments":[]})"},true,
+                         [&]{return result;},[](const auto&,bool){});
+            require(check.execution_record().find("no arguments")!=std::string::npos &&
+                    check.execution_record().find("PRIVATE")==std::string::npos &&
+                    check.guidance().find("No option was passed")!=std::string::npos,"missing invocation scope");
+            result["operation_id"]="with-flag";
+            check.invoke({"explicit","run_command",R"({"executable":"./demo","arguments":["--self-test"]})"},true,
+                         [&]{return result;},[](const auto&,bool){});
+            require(check.execution_record().find("no arguments")==std::string::npos &&
+                    check.guidance().find("No option was passed")==std::string::npos,"stale invocation scope");
+        }
         send({"read","read_file","{}"},done);
         require(tracked.execution_record()==missing,"unrelated tool established execution");
         send(invoke,done);

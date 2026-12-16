@@ -3223,6 +3223,17 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
             if(!call.contains("ms") && started && stamp && *stamp>=started)call["ms"]=*stamp-started;
             active=false;
         }
+        // A rejected response has no assistant receipt. Its clock belongs
+        // only to the matching direct attempt, within its recorded duration.
+        const auto project_rejected_timing=[&](const Json& raw){
+            if(direct_attempt.empty() || !raw.contains("rejected_attempt") ||
+               raw.at("rejected_attempt")!=direct_attempt)return;
+            const auto latency=raw.find("first_token_ms");
+            if(latency!=raw.end() && latency->is_number_integer() &&
+               *latency>=0 && *latency<=watch_protocol::max_cursor && call.contains("ms") &&
+               *latency<=call.at("ms") && !call.contains("ttft"))
+                call["ttft"]=*latency;
+        };
         const auto project_timeout=[&](const Json& safe){
             for(const auto key:{"phase","response_format","timeout_kind","idle_ms","deadline_ms","received_output"})
                 if(safe.contains(key))call[key]=safe.at(key);
@@ -3245,6 +3256,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                reason=="provider_http_error" || reason=="provider_protocol_error"){
                 call["status"]="failed";
                 call["failure"]=reason;
+                if(reason=="provider_incomplete_action")project_rejected_timing(raw);
                 if(reason=="provider_timeout"){
                     project_timeout(safe);
                 }else if(reason=="provider_http_error" && safe.contains("status")){
@@ -3275,13 +3287,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                     call["retry_reason"]="incomplete_action";
                     call["action_error"]=safe.at("action_error");
                     if(safe.contains("retry_format"))call["retry_format"]=safe.at("retry_format");
-                    // Rejected responses have no assistant receipt. Attribute a measured
-                    // latency only to the matching attempt, within its recorded duration.
-                    const auto latency=raw.find("first_token_ms");
-                    if(raw.contains("rejected_attempt") && latency!=raw.end() && latency->is_number_integer() &&
-                       *latency>=0 && *latency<=watch_protocol::max_cursor && call.contains("ms") &&
-                       *latency<=call.at("ms") && !call.contains("ttft"))
-                        call["ttft"]=*latency;
+                    project_rejected_timing(raw);
                 }
             }
             call["kind"]="retry";call["status"]="retried";

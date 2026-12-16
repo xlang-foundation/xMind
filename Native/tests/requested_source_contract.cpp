@@ -77,6 +77,14 @@ int main() {
     assert(requested_source("Read `My file.ts` and test")=="My file.ts");
     assert(requested_source("Read \"src/app.js.test.ts\"")=="src/app.js.test.ts");
     assert(requested_source("Fix intervals.cpp so invalid inputs fail.")=="intervals.cpp");
+    assert(requested_source("In main.cpp add a self-test for binary data. Rebuild and run the tests.")=="main.cpp");
+    assert(requested_source("Please in `src/My 名字.ts`, please update the tests.")=="src/My 名字.ts");
+    assert(requested_source("In src/Parser.rs, fix a bug in the parser.")=="src/Parser.rs");
+    for(auto prompt:{"In ../main.cpp add a test.","In src/.private.ts fix a test.","In x.cpp.bak add a test.",
+                     "In main.cpp, explain the code.","In main.cpp and other.cpp add tests.",
+                     "In main.cpp add tests. Do not read files.","In main.cpp, add tests without using tools.",
+                     "In `a.cpp`b.cpp fix a bug.","In main.cpp: add tests.","In https://example.org/a.cpp add a test."})
+        assert(!requested_source(prompt));
     assert(requested_source("Rewrite packages/reactivity/__tests__/computedReattach.spec.ts as one test.")==
            "packages/reactivity/__tests__/computedReattach.spec.ts");
     assert(requested_source("Please rewrite `src/My tests.ts`. No commands.")=="src/My tests.ts");
@@ -1232,6 +1240,23 @@ int main() {
         const auto text=last();
         assert(text.find("RUN [")!=std::string::npos && text.find("as ACTION")==std::string::npos);
         assert(text.find("Current user task: Fix app.cpp and run the tests.")!=std::string::npos);
+        auto with_history=work;
+        with_history.messages.insert(with_history.messages.end()-3,{
+            {MessageRole::assistant,"",{{"prev","run_command",R"({"executable":"make","arguments":["clean-check"]})"}}},
+            {MessageRole::tool,R"({"termination":"exited","exit_code":0})",{},"prev"}});
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(with_history,false,retry);
+            const auto& system=wire.messages.front().content;
+            const auto& prior=wire.messages[wire.messages.size()-5].content;
+            const auto& last=wire.messages.back().content;
+            assert((system.find("ACTION JSON for run_command")!=std::string::npos)==retry);
+            assert((system.find("only the literal RUN")!=std::string::npos)==!retry);
+            assert((prior.find(R"(RUN ["make","clean-check"])")!=std::string::npos)==!retry);
+            assert((prior.find(R"("tool":"run_command")")!=std::string::npos)==retry);
+            assert((last.find("remaining requested changes")!=std::string::npos)==!retry);
+            assert((last.find("one complete ACTION")!=std::string::npos)==retry);
+            assert(last.find(receipt.dump())!=std::string::npos);
+        }
         auto verified=work;
         verified.messages.push_back({MessageRole::assistant,"",{{"cmd","run_command",R"({"executable":"make","arguments":[]})"}}});
         verified.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":0})",{},"cmd"});
