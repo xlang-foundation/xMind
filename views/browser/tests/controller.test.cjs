@@ -782,7 +782,7 @@ test('browser observes nested histories operations and live events through valid
 
 test('browser human input rejects missing or descendant owner even when the root node name matches',async()=>{
  const calls=[],posted=[],view=new BrowserController({graphInput:async(...args)=>calls.push(args)},message=>posted.push(message));view.readContext=async()=>{};view.runId='root';view.graph={checkpoint_revision:4,checkpoint:{nodes:[{id:'answer',state:'waiting_human'}]}};view.poll=async()=>{};view.watch=()=>{};
- try{for(const owner of [undefined,'nested-child']){const count=posted.length;await view.handle({type:'graph-input',root:'root',owner,node:'answer',revision:4,input_json:'{}'});assert.equal(posted.length,count+1);assert.equal(posted.at(-1).type,'error');assert.match(posted.at(-1).text,/Refresh/);}assert.deepEqual(calls,[]);await view.handle({type:'graph-input',root:'root',owner:'root',node:'answer',revision:4,input_json:'{}'});assert.deepEqual(calls,[['root','answer','{}',4]]);}finally{view.dispose();}
+ try{for(const owner of [undefined,'nested-child']){const count=posted.length;await view.handle({type:'graph-input',root:'root',owner,node:'answer',revision:4,input_json:'{}'});assert.equal(posted.length,count+1);assert.equal(posted.at(-1).type,'error');assert.match(posted.at(-1).text,/Refresh/);assert.equal(posted.at(-1).action.owner,owner);assert.ok(!('input_json' in posted.at(-1).action));}assert.deepEqual(calls,[]);await view.handle({type:'graph-input',root:'root',owner:'root',node:'answer',revision:4,input_json:'{}'});assert.deepEqual(calls,[['root','answer','{}',4]]);}finally{view.dispose();}
 });
 
 test('browser submits nested answers only from the validated owner and both displayed revisions',async()=>{

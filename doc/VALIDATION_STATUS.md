@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Action error ownership — 2026-12-16
+
+[Scoped failures and question drafts](evidence/20261216-action-errors.md) passed renderer checks with repeated snapshots, changed questions and stale rejections. The installed editor confirmed a cross-session server refusal. The owner conversation returned HTTP 200 in Edge.
+
 ## Observer isolation — 2026-12-16
 
 [Two installed editor trials](evidence/20261216-observer-isolation.md) withheld four stream bodies each while Edge followed real CantorServe turns. The updated editor recovered the result, retained the unsent draft and restored Send. Focused regressions cover pending controls and background run notices.

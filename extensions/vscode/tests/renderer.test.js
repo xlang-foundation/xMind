@@ -422,6 +422,30 @@ test('nested dynamic plans render under their admitting parent agent with actual
   const owner=record.nested_plans[0];owner.plan.state_sequence++;owner.plan.ready=[];owner.plan.claimed=['inner'];owner.plan.nodes[0].state='claimed';owner.plan.nodes[0].child_run_id='inner-leaf';owner.plan.nodes[0].child_state='completed';const innerRun={id:'inner-leaf',session_id:record.run.session_id,state:'completed',parent_id:record.run.id,node_id:'nested-node-inner',graph_root:false};r.send({type:'owned-children',parent:record.run,children:[{run:ownerRun,kind:'dynamic_agent',plan_id:record.plan.id,node_label:'read',preset_id:'workspace.inspect',preset_revision:1},{run:innerRun,kind:'dynamic_agent',plan_id:owner.plan.id,node_label:'inner',preset_id:'workspace.inspect',preset_revision:1}],histories:{'leaf-read':[{role:'assistant',data:{content:'Outer agent inspected the source.',usage:{prompt_tokens:21,completion_tokens:6}}}],'inner-leaf':[{role:'assistant',data:{content:'Nested agent read the module.',usage:{prompt_tokens:34,completion_tokens:8}}}]}});record.nested_plans.push(nestedDepthTwoPlanFixture(record));r.send({type:'plan',record});assert.match(parent.textContent,/Nested plan · active · revision 1/);assert.match(parent.textContent,/inner · agent · claimed \/ completed/);assert.match(parent.querySelectorAll('.nested-owner-history')[1].textContent,/Nested agent read the module/);assert.match(parent.querySelectorAll('.nested-owner-history')[1].querySelector('.metrics').textContent,/In 34Out 8/);assert.equal(parent.querySelectorAll('.nested-plan').length,2);const deepest=parent.querySelectorAll('.nested-plan')[1];assert.match(deepest.textContent,/Owner inner-leaf · run running/);assert.match(deepest.textContent,/deep · agent · pending/);assert.match(deepest.querySelector('.nested-call-metrics').textContent,/Input tokens 5Output tokens 2/);
  }finally{r.dom.window.close();}
 });
+test('nested question refresh preserves only the same draft and pending submission',()=>{
+ const r=renderer(),doc=r.dom.window.document,record=planFixture(),nested=nestedWaitPlanFixture(record);
+ record.nested_plans.push(nested);
+ try{
+  const refresh=()=>r.send({type:'plan',record});
+  const current=()=>doc.querySelector('.nested-plan .plan-input');
+  r.send({type:'runs',runs:[record.run],selected:record.run.id,busy:true});refresh();
+  const form=current(),input=form.querySelector('textarea');
+  form.closest('details').open=true;input.value='Keep this answer';input.focus();
+  const submit=()=>form.dispatchEvent(new r.dom.window.Event('submit',{cancelable:true}));
+  nested.plan.state_sequence++;refresh();
+  assert.equal(current(),form);assert.ok(form.closest('details').open);assert.equal(doc.activeElement,input);
+  submit();assert.equal(r.posted.at(-1).expected_state_sequence,9);
+  const count=r.posted.length;refresh();submit();assert.equal(r.posted.length,count);
+  r.send({type:'error',text:'Background read failed'});assert.ok(form.querySelector('button').disabled);
+  const action={...r.posted.at(-1)};delete action.input_json;
+  r.send({type:'error',text:'Stale',action:{...action,published_event_seq:50}});assert.ok(form.querySelector('button').disabled);
+  r.send({type:'error',text:'Rejected',action});
+  assert.equal(form.querySelector('button').disabled,false);
+  nested.questions[0].published_event_seq++;refresh();
+  assert.equal(current().querySelector('textarea').value,'');submit();assert.equal(r.posted.length,count);
+ }finally{r.dom.window.close();}
+});
+
 test('nested human questions render an answer form bound to the nested plan revision',()=>{
  const r=renderer(),doc=r.dom.window.document,record=planFixture();record.nested_plans.push(nestedWaitPlanFixture(record));try{r.send({type:'runs',runs:[record.run],selected:record.run.id,busy:true});r.send({type:'plan',record});const form=doc.querySelector('.nested-plan .plan-input');assert.ok(form);form.querySelector('textarea').value='Nested answer';form.dispatchEvent(new r.dom.window.Event('submit',{cancelable:true}));assert.deepEqual(JSON.parse(JSON.stringify(r.posted.at(-1))),{type:'plan-input',root:record.run.id,plan_id:'plan-nested',request:'nested-question',backend_node_id:'nested-node-ask',definition_revision:1,published_event_seq:51,input_json:'{"answer":"Nested answer"}',expected_revision:1,expected_state_sequence:8});}finally{r.dom.window.close();}
 });
@@ -441,7 +465,10 @@ test('human answer keeps raw numeric lexemes and draft across observations, bind
   r.send({type:'runs',runs:[record.run],selected:record.run.id,busy:true});r.send({type:'plan',record});const form=doc.querySelector('.plan-input'),input=form.querySelector('textarea'),raw='{"quantity":1.00000000000000000001,"answer":"<img src=x onerror=fixtureAttack()>"}';form.querySelector('select').value='json';input.value=raw;
   record.plan.state_sequence++;r.send({type:'plan',record});assert.equal(doc.querySelector('.plan-input'),form);assert.equal(input.value,raw);
   form.dispatchEvent(new r.dom.window.Event('submit',{cancelable:true}));assert.deepEqual(JSON.parse(JSON.stringify(r.posted.at(-1))),inputMessage(record,raw));assert.equal(form.querySelector('button').disabled,true);
-  r.send({type:'error',text:'Strict backend rejected this input'});assert.equal(input.value,raw);input.value='[]';const count=r.posted.length;form.dispatchEvent(new r.dom.window.Event('submit',{cancelable:true}));assert.equal(r.posted.length,count);assert.match(form.textContent,/JSON object/);
+  r.send({type:'error',text:'Refresh failed'});assert.ok(form.querySelector('button').disabled);
+  const action={...r.posted.at(-1)};delete action.input_json;
+  r.send({type:'error',action:{...action,request:'another'},text:'Rejected'});assert.ok(form.querySelector('button').disabled);
+  r.send({type:'error',action,text:'Strict backend rejected this input'});assert.equal(form.querySelector('button').disabled,false);assert.equal(input.value,raw);input.value='[]';const count=r.posted.length;form.dispatchEvent(new r.dom.window.Event('submit',{cancelable:true}));assert.equal(r.posted.length,count);assert.match(form.textContent,/JSON object/);
   r.send({type:'reset-run'});input.value=raw;form.dispatchEvent(new r.dom.window.Event('submit',{cancelable:true}));assert.equal(r.posted.length,count);assert.equal(doc.getElementById('plan-view').hidden,true);
  }finally{r.dom.window.close();}
 });
@@ -1656,6 +1683,29 @@ test('top-right settings dialog clears key input and leaves model selection in t
   const model=doc.getElementById('model');model.value='fixture-returned-model';model.dispatchEvent(new r.dom.window.Event('change'));assert.equal(r.posted.at(-1).id,'fixture-returned-model');r.dom.window.close();
 });
 function graphRenderFixture(){return {type:'graph',record:{run:{id:'fixture-root',state:'paused'},graph_id:'fixture.flow',graph_revision:2,checkpoint_revision:4,spec:{nodes:[{id:'answer',type:'human',prompt:'Choose input <script>fixtureAttack()</script>'},{id:'worker',type:'agent'}]},checkpoint:{nodes:[{id:'answer',state:'waiting_human'},{id:'worker',state:'completed'}]}},children:[{id:'child-worker',parent_id:'fixture-root',node_id:'worker',state:'completed'}],histories:{'child-worker':[{role:'assistant',data:{content:'**Synthetic child response**',model:'fixture-model',usage:{prompt_tokens:12,completion_tokens:7,total_tokens:19},elapsed_ms:1400}}]}};}
+test('background errors cannot release pending graph input or provider settings',()=>{
+ const r=renderer(),doc=r.dom.window.document,fixture=graphRenderFixture();
+ try{
+  r.send(fixture);
+  const form=doc.querySelector('.graph-input'),submit=form.querySelector('button'),save=doc.getElementById('settings-save');
+  const send=()=>form.dispatchEvent(new r.dom.window.Event('submit',{cancelable:true}));
+  const dialog=doc.getElementById('provider-settings');dialog.open=true;save.disabled=true;
+  doc.getElementById('settings-status').textContent='Fetching models…';
+  send();const count=r.posted.length;
+  const failure={type:'error',text:'Refresh failed'};
+  r.send(failure);
+  assert.ok(save.disabled&&submit.disabled);
+  assert.equal(doc.getElementById('settings-status').textContent,'Fetching models…');
+  r.send(fixture);send();assert.equal(r.posted.length,count);
+  const action={type:'graph-input',root:'fixture-root',owner:'fixture-root',node:'answer',revision:4,owner_revision:4};
+  for(const mismatch of [{owner:'other'},{node:'other'},{revision:3},{owner_revision:3},{root:'other'}]){
+   r.send({...failure,action:{...action,...mismatch}});assert.ok(submit.disabled);
+  }
+  r.send({...failure,action});assert.equal(submit.disabled,false);assert.ok(save.disabled);
+  r.send({...failure,action:{type:'saveProviderKey'}});assert.equal(save.disabled,false);
+ }finally{r.dom.window.close();}
+});
+
 test('graph human form preserves a draft across checkpoints and sends raw input with the displayed revision',()=>{
  const r=renderer(),doc=r.dom.window.document,fixture=graphRenderFixture();r.send(fixture);const input=doc.querySelector('.graph-input textarea');input.value='{"path":"left.txt","path":"right.txt"}';fixture.record.checkpoint_revision=5;r.send(fixture);assert.equal(doc.querySelector('.graph-input textarea'),input);assert.equal(input.value,'{"path":"left.txt","path":"right.txt"}');
  doc.querySelector('.graph-input').dispatchEvent(new r.dom.window.Event('submit',{cancelable:true}));assert.equal(r.posted.at(-1).type,'graph-input');assert.equal(r.posted.at(-1).root,'fixture-root');assert.equal(r.posted.at(-1).owner,'fixture-root');assert.equal(r.posted.at(-1).node,'answer');assert.equal(r.posted.at(-1).revision,5);assert.equal(r.posted.at(-1).input_json,input.value);assert.equal(doc.querySelector('#graph-view script'),null);

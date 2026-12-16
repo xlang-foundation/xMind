@@ -224,6 +224,16 @@ test('subscription replacement aborts stale observation and cannot deliver its e
 test('subscription retirement, origin change and disposal prevent delayed retries',async()=>{
  for(const retire of [h=>h.retire(),h=>h.client.baseUrl='http://127.0.0.1:8766',h=>h.subscription.dispose()]){let calls=0;const h=subscriptionHarness(async()=>{calls++;return {reason:'reconnect',cursor:0};});h.subscription.watch(h.binding);await subscriptionTick();assert.equal(h.tasks.length,1);const task=h.tasks.shift();retire(h);task.callback();await subscriptionTick();assert.equal(calls,1);assert.equal(h.errors.length,0);h.subscription.dispose();}
 });
+test('action error scope omits provider keys, submitted answers and remote messages',()=>{
+ const {actionError}=require('../client');
+ for(const type of ['plan-input','plan-resume','graph-input','graph-resume','context-compact','saveProviderKey',
+                    'inspect-a2a-task','resubscribe-a2a-task','cancel-a2a-task','follow-up-a2a-task']){
+  const result=actionError({type,id:'op',root:'run',request:'question',input_json:'PRIVATE',key:'PRIVATE',message:'PRIVATE'},'Rejected');
+  assert.equal(result.action.type,type);assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+ }
+ assert.deepEqual(actionError({type:'send'},'Failed'),{type:'error',text:'Failed'});
+});
+
 test('stream health permits snapshot checks during sustained capacity failures and clears on validated delivery',async()=>{
  for(const recovery of ['observation','event','auth']){
   const states=[],after=[];

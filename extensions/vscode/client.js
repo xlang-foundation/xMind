@@ -5,6 +5,27 @@
 const streamOnlyEventKinds=new Set(['model.text','model.refusal','model.tool_delta','model.reasoning','model.usage','model.finish','model.done','process.output']);
 function eventRequiresSnapshot(event){return !streamOnlyEventKinds.has(event.kind);}
 
+// Return only the binding needed to release the failed action. Never echo
+// provider credentials, form input, prompts or remote reply text.
+function actionError(message,text){
+  const error={type:'error',text};
+  if(!message)return error;
+  const {type,id,root,plan_id,request,revision,owner,node,owner_revision,session,model}=message;
+  switch(type){
+    case 'process-output':return {type:'process-output-error',id,channel:message.channel,text};
+    case 'graph-input':error.action={type,root,owner,node,revision,owner_revision};break;
+    case 'graph-resume':error.action={type,root,revision};break;
+    case 'plan-input':error.action={type,root,plan_id,request,backend_node_id:message.backend_node_id,
+      definition_revision:message.definition_revision,published_event_seq:message.published_event_seq};break;
+    case 'plan-resume':error.action={type,root,plan_id,expected_revision:message.expected_revision,expected_state_sequence:message.expected_state_sequence};break;
+    case 'context-compact':error.action={type,session,model,expected_head_revision:message.expected_head_revision};break;
+    case 'saveProviderKey':error.action={type};break;
+    case 'inspect-a2a-task':error.action={type,id,includeArtifacts:message.includeArtifacts===true};break;
+    case 'resubscribe-a2a-task':case 'cancel-a2a-task':case 'follow-up-a2a-task':error.action={type,id};break;
+  }
+  return error;
+}
+
 // Run snapshots and session approvals arrive independently. A late pending
 // list must not revive a decided operation after the selected run changes.
 class ApprovalHistory {
@@ -2050,5 +2071,5 @@ class ProviderProfileController {
     return true;
   }
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={ApprovalHistory,handleRemoteSnapshotInspection,handleRemoteRunInspection,handleConnectionAuthentication,BackendClient,SessionHistoryPager,EventStreamSubscription,eventRequiresSnapshot,backendOrigin,validateToken,validateEditInspection,validateVcsStatus,validateVcsBase,validateVcsDiff,validateConnectionProfiles,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanning,validatePlanObservation,validateOwnedChild,validatePlanInputText,validateContextObservation,validateContextRequest,validateGraphContext,ContextViewController,SkillViewController,validateSessionSkills,validateSkillCatalogue,AgentSelectionController,validateAgentCatalogue,validateSessionAgent,validateSessionModel,validateMcpAuthorizationServers,validateMcpResourceCatalog,validateMcpAuthorizationAttempt,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection};
-else globalThis.XMindBackend={ApprovalHistory,handleRemoteSnapshotInspection,handleRemoteRunInspection,handleConnectionAuthentication,BackendClient,SessionHistoryPager,EventStreamSubscription,eventRequiresSnapshot,backendOrigin,validateToken,validateEditInspection,validateVcsStatus,validateVcsBase,validateVcsDiff,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanning,validatePlanObservation,validateOwnedChild,validatePlanInputText,validateContextObservation,validateContextRequest,validateGraphContext,ContextViewController,SkillViewController,validateSessionSkills,validateSkillCatalogue,AgentSelectionController,validateAgentCatalogue,validateSessionAgent,validateSessionModel,validateMcpAuthorizationServers,validateMcpResourceCatalog,validateMcpAuthorizationAttempt,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection};
+if(typeof module!=='undefined'&&module.exports)module.exports={actionError,ApprovalHistory,handleRemoteSnapshotInspection,handleRemoteRunInspection,handleConnectionAuthentication,BackendClient,SessionHistoryPager,EventStreamSubscription,eventRequiresSnapshot,backendOrigin,validateToken,validateEditInspection,validateVcsStatus,validateVcsBase,validateVcsDiff,validateConnectionProfiles,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanning,validatePlanObservation,validateOwnedChild,validatePlanInputText,validateContextObservation,validateContextRequest,validateGraphContext,ContextViewController,SkillViewController,validateSessionSkills,validateSkillCatalogue,AgentSelectionController,validateAgentCatalogue,validateSessionAgent,validateSessionModel,validateMcpAuthorizationServers,validateMcpResourceCatalog,validateMcpAuthorizationAttempt,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection};
+else globalThis.XMindBackend={actionError,ApprovalHistory,handleRemoteSnapshotInspection,handleRemoteRunInspection,handleConnectionAuthentication,BackendClient,SessionHistoryPager,EventStreamSubscription,eventRequiresSnapshot,backendOrigin,validateToken,validateEditInspection,validateVcsStatus,validateVcsBase,validateVcsDiff,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanning,validatePlanObservation,validateOwnedChild,validatePlanInputText,validateContextObservation,validateContextRequest,validateGraphContext,ContextViewController,SkillViewController,validateSessionSkills,validateSkillCatalogue,AgentSelectionController,validateAgentCatalogue,validateSessionAgent,validateSessionModel,validateMcpAuthorizationServers,validateMcpResourceCatalog,validateMcpAuthorizationAttempt,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection};

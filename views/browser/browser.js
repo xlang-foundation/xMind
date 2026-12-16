@@ -21,6 +21,7 @@ const BrowserTerminalView=typeof module!=='undefined'&&module.exports?require('.
 const parseWorkspaceCommand=typeof module!=='undefined'&&module.exports?require('../../extensions/vscode/client').parseWorkspaceCommand:globalThis.XMindBackend.parseWorkspaceCommand;
 const McpAuthorizationController=typeof module!=='undefined'&&module.exports?require('../../extensions/vscode/client').McpAuthorizationController:globalThis.XMindBackend.McpAuthorizationController;
 const SessionHistoryPager=typeof module!=='undefined'&&module.exports?require('../../extensions/vscode/client').SessionHistoryPager:globalThis.XMindBackend.SessionHistoryPager;
+const actionError=typeof module!=='undefined'&&module.exports?require('../../extensions/vscode/client').actionError:globalThis.XMindBackend.actionError;
 const eventRequiresSnapshot=typeof module!=='undefined'&&module.exports?require('../../extensions/vscode/client').eventRequiresSnapshot:globalThis.XMindBackend.eventRequiresSnapshot;
 function browserRuntime(){return typeof window==='undefined'?globalThis:window;}
 function promptSessionTitle(prompt){return Array.from(prompt.replace(/\s+/gu,' ').trim()).slice(0,64).join('');}
@@ -528,7 +529,8 @@ class BrowserController {
         if(error.rejection)acknowledge(false,{rejection:error.rejection});
         throw error;
       }finally{this.onSendDispatch=undefined;acknowledge(false);}
-      if(!presentationOnly)await this.readContext(true);}).catch(error=>this.post(message?.type==='process-output'?{type:'process-output-error',id:message.id,channel:message.channel,text:error.message}:{type:'error',text:error.message}));return this.queue;}
+      if(!presentationOnly)await this.readContext(true).catch(error=>this.post({type:'error',text:error.message}));
+    }).catch(error=>this.post(actionError(message,error.message)));return this.queue;}
   async admit(graph,prompt,binding,version,slashCommand,files=[],workspaceRevision,track=false){
     try{return slashCommand?await this.client.runCommand(this.session,slashCommand.id,slashCommand.arguments,this.model,binding,graph):graph?await this.client.graphRun(this.session,graph.id,graph.revision,prompt,this.model,binding,files,workspaceRevision):track?await this.client.run(this.session,prompt,this.model,binding,undefined,files,workspaceRevision,true):files.length?await this.client.run(this.session,prompt,this.model,binding,undefined,files,workspaceRevision):await this.client.run(this.session,prompt,this.model,binding);}
     catch(error){

@@ -1744,6 +1744,50 @@ function planResponseMetrics(el,response){
   if(response.model)el.append(node('span',response.model));if(Number.isFinite(response.first_token_ms)&&response.first_token_ms>=0)el.append(node('span','First token '+(response.first_token_ms/1000).toFixed(2)+'s'));if(Number.isFinite(response.elapsed_ms)&&response.elapsed_ms>=0)el.append(node('span',(response.elapsed_ms/1000).toFixed(2)+'s'));
   el.title='Original provider-supplied counters and backend-measured timings. Missing counters remain unavailable; totals and token scope are never inferred.';
 }
+function nestedQuestionForm(planId,childId,question,binding){
+  const form=node('form',undefined,'plan-input'),format=node('select'),input=node('textarea');
+  const button=node('button','Send answer','primary'),error=node('p','','plan-input-error');
+  for(const [kind,label] of [['text','Written answer'],['json','Structured JSON']]){
+    const option=node('option',label);option.value=kind;format.append(option);
+  }
+  format.setAttribute('aria-label','Answer format for '+childId);
+  input.setAttribute('aria-label','Answer for '+childId);
+  input.placeholder='Write your answer…';input.maxLength=16384;
+  format.onchange=()=>{error.textContent='';input.placeholder=format.value==='json'?'{}':'Write your answer…';};
+  button.type='submit';
+  form.append(node('p','Your answer continues this task. File changes and external tools keep their separate approvals.',
+    'inspection-note'),format,input,error,button);
+  const row={form,button,request:question.id,planId,submitting:false};
+  form.onsubmit=event=>{
+    event.preventDefault();
+    if(nestedPlanRows.get(binding)!==row||!form.isConnected||!planSelected()||button.disabled)return;
+    const owner=displayedPlan.nested_plans.find(entry=>entry.plan.id===planId);
+    const current=owner?.questions.find(entry=>entry.id===row.request);
+    if(!current||current.state!=='waiting'||current.backend_node_id!==question.backend_node_id||
+       current.definition_revision!==question.definition_revision||current.published_event_seq!==question.published_event_seq)return;
+    try{
+      let raw;
+      if(format.value==='text'){
+        if(!input.value.trim())throw new Error('Enter an answer.');
+        raw=JSON.stringify({answer:input.value});
+      }else if(format.value==='json'){
+        const parsed=JSON.parse(input.value);
+        if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Error('Enter a valid JSON object.');
+        raw=input.value;
+      }else throw new Error('Choose an answer format.');
+      if(new TextEncoder().encode(raw).length>16384)throw new Error('Your answer is too long. Use a shorter answer.');
+      error.textContent='';row.submitting=true;button.disabled=true;
+      api.postMessage({type:'plan-input',root:displayedPlan.run.id,plan_id:planId,request:question.id,
+        backend_node_id:question.backend_node_id,definition_revision:question.definition_revision,
+        published_event_seq:question.published_event_seq,input_json:raw,expected_revision:owner.plan.revision,
+        expected_state_sequence:owner.plan.state_sequence});
+    }catch(problem){
+      row.submitting=false;planControls();
+      error.textContent=problem instanceof SyntaxError?'Enter a valid JSON object.':problem.message;
+    }
+  };
+  return row;
+}
 function planView(value){
   if(!value?.plan){clearPlan();return;}
   if(displayedPlan?.run.id!==value.run.id||displayedPlan?.plan.id!==value.plan.id){clearPlan();
@@ -1753,6 +1797,11 @@ function planView(value){
     resume.onclick=()=>{if(!planSelected()||!planCanResume(displayedPlan)||resume.disabled)return;resume.disabled=true;resume.dataset.submitting='true';api.postMessage({type:'plan-resume',root:displayedPlan.run.id,plan_id:displayedPlan.plan.id,expected_revision:displayedPlan.plan.revision,expected_state_sequence:displayedPlan.plan.state_sequence});};
     byId('plan-view').append(heading,summary,ledger,tasks,resume);
   }
+  const focusedQuestion=document.activeElement?.closest('.nested-plan .plan-input')?document.activeElement:null;
+  const previousQuestions=new Map(nestedPlanRows);
+  const expandedOwners=new Set([...byId('plan-view').querySelectorAll('.nested-plan[open]')].map(el=>el.dataset.owner));
+  const sameRevision=displayedPlan?.plan?.revision===value.plan.revision&&
+    displayedPlan?.plan?.state_sequence===value.plan.state_sequence;
   displayedPlan=value;nestedPlanRows.clear();byId('plan-view').hidden=false;byId('empty').hidden=true;
   const plan=value.plan;byId('plan-heading').textContent='Agent plan · revision '+plan.revision+' · '+plan.state;
   const summary=byId('plan-summary');summary.replaceChildren(node('p','Plan '+plan.id+' · observed state '+plan.state_sequence,'inspection-note'));
@@ -1767,14 +1816,37 @@ function planView(value){
   for(const call of value.calls){const card=node('section',undefined,'plan-call');card.append(node('strong',call.name+' · '+call.state),node('p','Accepted call '+call.id+' · provider call '+call.provider_tool_call_id+' · originating attempt '+call.origin_attempt_id,'inspection-note'));
     if(call.pending){card.append(node('p','Actual model response held until this plan call reports its result.','inspection-note'));if(call.response&&Object.keys(call.response).length){const info=node('div',undefined,'metrics');planResponseMetrics(info,call.response);card.append(info);}}ledger.append(card);}
   const appendChildHistory=(container,childId,label)=>{if(!ownedObservation||ownedObservation.parent_id!==value.run.id)return;const child=ownedObservation.children.find(item=>item.run.id===childId),history=ownedObservation.histories[childId];if(!child||!Array.isArray(history)||!history.length)return;const transcript=node('details',undefined,'nested-owner-history');transcript.append(node('summary',label+' · '+child.run.state+' · '+history.length+' saved messages'));for(const message of history)if(message.role!=='user')entry(message.role,message.data,transcript);container.append(transcript);};
-  const renderNestedOwner=owner=>{const detail=node('details',undefined,'nested-plan');detail.append(node('summary','Nested plan · '+owner.plan.state+' · revision '+owner.plan.revision));detail.append(node('p','Owner '+owner.owner_run_id+' · run '+owner.run.state+' · plan '+owner.plan.id+' · depth '+owner.depth,'inspection-note'));appendChildHistory(detail,owner.owner_run_id,'Nested owner history');
-    const children=node('ul');for(const child of owner.plan.nodes){const item=node('li',child.id+' · '+child.type+' · '+child.state+(child.child_state?' / '+child.child_state:''));if(child.type==='agent')item.append(node('span',' · '+child.preset+' · '+child.objective,'inspection-note'));else if(child.type==='tool')item.append(node('span',' · '+child.tool,'inspection-note'));else item.append(node('span',' · '+child.question,'inspection-note'));const question=owner.questions.find(entry=>entry.id===child.human_request_id);if(child.type==='human'&&question?.state==='waiting'&&['paused','running'].includes(value.run.state)){const form=node('form',undefined,'plan-input'),format=node('select'),input=node('textarea'),button=node('button','Send answer','primary'),error=node('p','','plan-input-error');for(const [kind,label]of [['text','Written answer'],['json','Structured JSON']]){const option=node('option',label);option.value=kind;format.append(option);}format.setAttribute('aria-label','Answer format for '+child.id);input.setAttribute('aria-label','Answer for '+child.id);input.placeholder='Write your answer…';input.maxLength=16384;format.onchange=()=>{error.textContent='';input.placeholder=format.value==='json'?'{}':'Write your answer…';};button.type='submit';form.append(node('p','Your answer continues this task. File changes and external tools keep their separate approvals.','inspection-note'),format,input,error,button);const row={button,request:question.id,planId:owner.plan.id,submitting:false};nestedPlanRows.set(question.id,row);form.onsubmit=event=>{event.preventDefault();const currentOwner=displayedPlan?.nested_plans.find(entry=>entry.plan.id===row.planId),current=currentOwner?.questions.find(entry=>entry.id===row.request);if(!planSelected()||!currentOwner||!current||current.state!=='waiting'||current.backend_node_id!==question.backend_node_id||current.definition_revision!==question.definition_revision||current.published_event_seq!==question.published_event_seq||button.disabled)return;try{let raw;if(format.value==='text'){if(!input.value.trim())throw new Error('Enter an answer.');raw=JSON.stringify({answer:input.value});}else if(format.value==='json'){const parsed=JSON.parse(input.value);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Error('Enter a valid JSON object.');raw=input.value;}else throw new Error('Choose an answer format.');if(new TextEncoder().encode(raw).length>16384)throw new Error('Your answer is too long. Use a shorter answer.');error.textContent='';row.submitting=true;button.disabled=true;api.postMessage({type:'plan-input',root:value.run.id,plan_id:owner.plan.id,request:question.id,backend_node_id:question.backend_node_id,definition_revision:question.definition_revision,published_event_seq:question.published_event_seq,input_json:raw,expected_revision:owner.plan.revision,expected_state_sequence:owner.plan.state_sequence});}catch(problem){error.textContent=problem instanceof SyntaxError?'Enter a valid JSON object.':problem.message;}};item.append(form);}children.append(item);if(child.type==='agent'&&child.child_run_id)appendChildHistory(item,child.child_run_id,'Agent history · '+child.id);for(const nested of value.nested_plans)if(nested.parent_plan_id===owner.plan.id&&nested.parent_node_label===child.id)item.append(renderNestedOwner(nested));}detail.append(children);
+  const renderNestedOwner=owner=>{const detail=node('details',undefined,'nested-plan');
+    detail.dataset.owner=owner.plan.id;detail.open=expandedOwners.has(owner.plan.id);
+    detail.append(node('summary','Nested plan · '+owner.plan.state+' · revision '+owner.plan.revision));detail.append(node('p','Owner '+owner.owner_run_id+' · run '+owner.run.state+' · plan '+owner.plan.id+' · depth '+owner.depth,'inspection-note'));appendChildHistory(detail,owner.owner_run_id,'Nested owner history');
+    const children=node('ul');
+    for(const child of owner.plan.nodes){
+      const item=node('li',child.id+' · '+child.type+' · '+child.state+(child.child_state?' / '+child.child_state:''));
+      if(child.type==='agent')item.append(node('span',' · '+child.preset+' · '+child.objective,'inspection-note'));
+      else if(child.type==='tool')item.append(node('span',' · '+child.tool,'inspection-note'));
+      else item.append(node('span',' · '+child.question,'inspection-note'));
+      const question=owner.questions.find(entry=>entry.id===child.human_request_id);
+      if(child.type==='human'&&question?.state==='waiting'&&['paused','running'].includes(value.run.state)){
+        const binding=JSON.stringify([owner.plan.id,question.id,question.backend_node_id,
+          question.definition_revision,question.published_event_seq]);
+        const row=previousQuestions.get(binding)||nestedQuestionForm(owner.plan.id,child.id,question,binding);
+        nestedPlanRows.set(binding,row);
+        item.append(row.form);
+      }
+      children.append(item);
+      if(child.type==='agent'&&child.child_run_id)appendChildHistory(item,child.child_run_id,'Agent history · '+child.id);
+      for(const nested of value.nested_plans){
+        if(nested.parent_plan_id===owner.plan.id&&nested.parent_node_label===child.id)item.append(renderNestedOwner(nested));
+      }
+    }
+    detail.append(children);
     if(owner.plan.halted)detail.append(node('p','Nested work has an uncertain outcome and is halted for inspection.','inspection-note'));for(const call of owner.calls){const callEntry=node('p',call.name+' · '+call.state+' · '+call.id,'inspection-note');detail.append(callEntry);if(call.pending&&call.response){const info=node('div',undefined,'metrics nested-call-metrics');planResponseMetrics(info,call.response);detail.append(info);}}return detail;};
   for(const task of plan.nodes){let row=planRows.get(task.backend_node_id);
     if(!row){const card=node('details',undefined,'graph-node plan-node');card.dataset.node=task.id;const heading=node('summary'),body=node('div');card.append(heading,body);row={card,heading,body};planRows.set(task.backend_node_id,row);byId('plan-tasks').append(card);}
     row.heading.textContent=task.id+' · '+task.type+' · '+task.state+(task.child_state?' / '+task.child_state:'');
     const question=value.questions.find(question=>question.id===task.human_request_id);
-     const definitionSignature=JSON.stringify([task.type,task.definition_revision,task.claim_id,task.objective,task.question,task.preset,task.tool,task.arguments_json,task.depends_on]);
+     const definitionSignature=JSON.stringify([task.type,task.definition_revision,task.claim_id,task.objective,task.question,task.preset,task.tool,task.arguments_json,task.depends_on,
+       question?.backend_node_id,question?.definition_revision,question?.published_event_seq]);
     if(!row.rendered||row.request!==question?.id||row.definitionSignature!==definitionSignature){row.body.replaceChildren();row.form=undefined;row.button=undefined;row.request=question?.id;row.submitting=false;row.rendered=true;row.definitionSignature=definitionSignature;
        const toolDescription=task.type==='tool'?(task.tool?.startsWith('mcp_')?'MCP action · '+task.tool+' · controller approval required':'Read-only workspace tool · '+task.tool+' · no model call'):'';
        row.body.append(node('p',task.type==='human'?task.question:task.type==='tool'?toolDescription:task.objective,'plan-objective'));
@@ -1788,7 +1860,7 @@ function planView(value){
     if(waiting&&!row.form){const form=node('form',undefined,'plan-input'),format=node('select'),input=node('textarea'),button=node('button','Send answer','primary'),error=node('p','','plan-input-error');
       format.setAttribute('aria-label','Answer format for '+task.id);for(const [value,label]of [['text','Written answer'],['json','Structured JSON']]){const option=node('option',label);option.value=value;format.append(option);}format.value='text';input.setAttribute('aria-label','Answer for '+task.id);input.placeholder='Write your answer…';input.maxLength=16384;format.onchange=()=>{row.error.textContent='';input.placeholder=format.value==='json'?'{}':'Write your answer…';};button.type='submit';form.append(node('p','Your answer continues this task. File changes, commands and external tools keep their separate approvals.','inspection-note'),format,input,error,button);row.body.append(form);Object.assign(row,{form,format,input,button,error});
       const binding={root:value.run.id,plan_id:plan.id,request:question.id,backend_node_id:question.backend_node_id,definition_revision:question.definition_revision,published_event_seq:question.published_event_seq};
-      form.onsubmit=event=>{event.preventDefault();const current=displayedPlan?.questions.find(item=>item.id===binding.request);if(!planSelected()||displayedPlan.plan.id!==binding.plan_id||!current||current.backend_node_id!==binding.backend_node_id||current.definition_revision!==binding.definition_revision||current.published_event_seq!==binding.published_event_seq||button.disabled)return;
+      form.onsubmit=event=>{event.preventDefault();const current=displayedPlan?.questions.find(item=>item.id===binding.request);if(!form.isConnected||row.form!==form||!planSelected()||displayedPlan.plan.id!==binding.plan_id||!current||current.backend_node_id!==binding.backend_node_id||current.definition_revision!==binding.definition_revision||current.published_event_seq!==binding.published_event_seq||button.disabled)return;
         try{let raw;
           if(format.value==='text'){if(!input.value.trim())throw new Error('Enter an answer.');raw=JSON.stringify({answer:input.value});}
           else if(format.value==='json'){const parsed=JSON.parse(input.value);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Error('Enter a valid JSON object.');raw=input.value;}
@@ -1799,7 +1871,8 @@ function planView(value){
     row.body.querySelector('.plan-observation')?.remove();if(task.outcome_json){const detail=node('details',undefined,'plan-observation');detail.append(node('summary','Recorded outcome · '+task.effect_state),node('pre',task.outcome_json));row.body.append(detail);}
     row.body.querySelectorAll(':scope > .nested-plan').forEach(detail=>detail.remove());for(const owner of value.nested_plans)if(owner.parent_plan_id===plan.id&&owner.parent_node_label===task.id)row.body.append(renderNestedOwner(owner));
   }
-  const resume=byId('plan-resume');resume.hidden=!planCanResume(value);delete resume.dataset.submitting;planControls();
+  const resume=byId('plan-resume');resume.hidden=!planCanResume(value);if(!sameRevision)delete resume.dataset.submitting;planControls();
+  if(focusedQuestion?.isConnected&&document.activeElement===document.body)focusedQuestion.focus({preventScroll:true});
 }
 const needsModelSelection=()=>!!profileState&&(!profileState.active||!byId('model').value);
 const canExecute=()=>byId('workflow').value?workflowExecutable:execution&&!needsModelSelection();
@@ -2048,12 +2121,57 @@ const refreshSendControl=()=>{
   if(activeRun||sessionBusy)return show('Queue ↑','Queue this prompt after the active turn',!byId('sessions').value);
   show('Send ↑',!byId('workflow').value&&needsModelSelection()?'Choose a model in the sidebar footer':'Send · Enter',!canExecute());
 };
+// A background read or another control's failure never acknowledges a write.
+function releaseFailedAction(action,text){
+  const {type,root,plan_id,request}=action;
+  if(type==='saveProviderKey'){
+    if(settings.open){byId('settings-status').textContent=text;byId('settings-save').disabled=false;}
+  }else if(type==='context-compact'){
+    if(contextSubmitting&&displayedContext&&displayedContext.session_id===action.session&&
+       displayedContext.model_id===action.model&&displayedContext.head_revision===action.expected_head_revision)
+      contextView(displayedContext);
+  }else if(type==='plan-input'&&displayedPlan?.run.id===root&&root&&request){
+    const owner=displayedPlan.plan.id===plan_id?displayedPlan:displayedPlan.nested_plans.find(item=>item.plan.id===plan_id);
+    const question=owner?.questions.find(q=>q.id===request);
+    if(!question||question.backend_node_id!==action.backend_node_id||question.definition_revision!==action.definition_revision||
+       question.published_event_seq!==action.published_event_seq)return;
+    const rows=owner===displayedPlan?planRows:nestedPlanRows;
+    for(const row of rows.values())if(row.request===request&&(rows===planRows||row.planId===plan_id))row.submitting=false;
+    planControls();
+  }else if(type==='plan-resume'&&root&&displayedPlan?.run.id===root){
+    const plan=displayedPlan.plan;
+    if(plan.id!==plan_id||plan.revision!==action.expected_revision||plan.state_sequence!==action.expected_state_sequence)return;
+    delete byId('plan-resume').dataset.submitting;planControls();
+  }else if(type==='graph-input'&&root&&observedGraph===root){
+    for(const row of graphRows.values()){
+      const sent=row.pending;
+      if(sent&&sent.node===action.node&&sent.owner===action.owner&&sent.revision===action.revision&&
+         sent.owner_revision===action.owner_revision){
+        row.pending=undefined;if(row.form)row.button.disabled=false;
+      }
+    }
+  }else if(type==='graph-resume'&&root&&displayedGraph?.run.id===root&&displayedGraph.checkpoint_revision===action.revision){
+    const resume=byId('graph-resume');
+    delete resume.dataset.submitting;resume.disabled=resume.hidden||byId('runs').value!==root;
+  }else{
+    const section=operationRows.get(action.id)?.section;
+    if(!section)return;
+    if(type==='inspect-a2a-task'){
+      const button=section.querySelectorAll('button.a2a-inspect')[action.includeArtifacts?1:0];
+      if(button)button.disabled=false;
+    }else if(type==='resubscribe-a2a-task'||type==='cancel-a2a-task'||type==='follow-up-a2a-task'){
+      const selector=type==='cancel-a2a-task'?'.a2a-cancel':type==='resubscribe-a2a-task'?'.a2a-resubscribe':'.a2a-follow-up,.a2a-follow-up-input';
+      for(const control of section.querySelectorAll(selector))control.disabled=false;
+    }
+  }
+}
 function clearGraph(){clearPlan();clearOwned();graphRows.clear();observedGraph=undefined;displayedGraph=undefined;byId('graph-view').replaceChildren();byId('graph-view').hidden=true;}
 function graphView(record,children,histories,graphs=[],treeInput=false){
   const root=record.run.id;if(observedGraph!==root){clearGraph();observedGraph=root;const heading=node('h3',record.graph_id+' · revision '+record.graph_revision);byId('graph-view').append(heading);}
   displayedGraph=record;
-  let resume=byId('graph-resume');if(!resume){resume=node('button','Resume ready graph','primary');resume.id='graph-resume';byId('graph-view').append(resume);resume.onclick=()=>{if(resume.disabled||displayedGraph?.run.id!==byId('runs').value||displayedGraph?.context?.resumable!==true||displayedGraph.run.state!=='paused')return;resume.disabled=true;api.postMessage({type:'graph-resume',root:displayedGraph.run.id,revision:displayedGraph.checkpoint_revision});};}
-  resume.hidden=record.context?.enabled!==true||record.context?.resumable!==true||record.run.state!=='paused';resume.disabled=resume.hidden||byId('runs').value!==record.run.id;
+  let resume=byId('graph-resume');if(!resume){resume=node('button','Resume ready graph','primary');resume.id='graph-resume';byId('graph-view').append(resume);resume.onclick=()=>{if(resume.disabled||displayedGraph?.run.id!==byId('runs').value||displayedGraph?.context?.resumable!==true||displayedGraph.run.state!=='paused')return;resume.disabled=true;resume.dataset.submitting=String(displayedGraph.checkpoint_revision);api.postMessage({type:'graph-resume',root:displayedGraph.run.id,revision:displayedGraph.checkpoint_revision});};}
+  resume.hidden=record.context?.enabled!==true||record.context?.resumable!==true||record.run.state!=='paused';if(resume.dataset.submitting!==String(record.checkpoint_revision))delete resume.dataset.submitting;
+  resume.disabled=resume.hidden||byId('runs').value!==record.run.id||resume.dataset.submitting!==undefined;
   let clock=byId('graph-clock');if(!clock){clock=node('p',undefined,'inspection-note');clock.id='graph-clock';byId('graph-view').append(clock);}clock.hidden=!Number.isSafeInteger(record.context?.remaining_active_ms);clock.textContent=clock.hidden?'':'Remaining active allowance '+(record.context.remaining_active_ms/1000).toFixed(3)+'s · closed backend clock';
   byId('graph-view').hidden=false;
   for(const observed of [{record,path:[]},...graphs]){const graph=observed.record,path=observed.path,definitions=new Map(graph.spec.nodes.map(n=>[n.id,n]));
@@ -2064,9 +2182,19 @@ function graphView(record,children,histories,graphs=[],treeInput=false){
     const waiting=definition.type==='human'&&state.state==='waiting_human'&&['paused','running'].includes(record.run.state);
     if(waiting&&graph.run.id!==root&&(treeInput!==true||graph.run.state!=='paused')){row.form=undefined;row.body.replaceChildren(node('p','This nested step is waiting. Answer submission is unavailable for this run.','inspection-note'));continue;}
     if(waiting){
+      if(row.owner!==graph.run.id){row.owner=graph.run.id;row.form=undefined;row.pending=undefined;}
       if(!row.form){row.body.replaceChildren();row.body.append(node('p',definition.prompt||'Provide input'));const form=node('form',undefined,'graph-input'),label=node('label','JSON input'),input=node('textarea'),button=node('button','Submit answer','primary');input.setAttribute('aria-label','JSON input for '+key);input.placeholder='{}';input.maxLength=65536;button.type='submit';label.append(input);form.append(label,node('p','Input supplies data; it does not approve tools or commands.','inspection-note'),button);row.body.append(form);row.form=form;row.input=input;row.button=button;
-        form.onsubmit=event=>{event.preventDefault();button.disabled=true;api.postMessage({type:'graph-input',root:observedGraph,owner:graph.run.id,node:state.id,revision:Number(form.dataset.revision),owner_revision:Number(form.dataset.ownerRevision),input_json:input.value});};
-      }row.form.dataset.revision=String(record.checkpoint_revision);row.form.dataset.ownerRevision=String(graph.checkpoint_revision);row.button.disabled=false;
+        form.onsubmit=event=>{
+          event.preventDefault();
+          if(button.disabled||row.form!==form||!form.isConnected||observedGraph!==root)return;
+          button.disabled=true;
+          row.pending={root,owner:graph.run.id,node:state.id,revision:Number(form.dataset.revision),owner_revision:Number(form.dataset.ownerRevision)};
+          api.postMessage({type:'graph-input',...row.pending,input_json:input.value});
+        };
+      }
+      if(row.pending&&(row.pending.revision!==record.checkpoint_revision||row.pending.owner_revision!==graph.checkpoint_revision||
+         row.pending.owner!==graph.run.id))row.pending=undefined;
+      row.form.dataset.revision=String(record.checkpoint_revision);row.form.dataset.ownerRevision=String(graph.checkpoint_revision);row.button.disabled=!!row.pending;
     }else{
       const signature=JSON.stringify(state.output);if(row.form||row.outputSignature!==signature){row.form=undefined;row.body.replaceChildren();if(state.output!==undefined){const detail=node('details');detail.append(node('summary','Observed output'),node('pre',JSON.stringify(state.output,null,2)));row.body.append(detail);}row.outputSignature=signature;}
     }
@@ -2773,7 +2901,10 @@ window.addEventListener('message',event=>{
     stopPending();progress('Stop unconfirmed');byId('status').textContent='Stop was not confirmed. Check the selected run before trying again.';
   }
   else if(m.type==='status')showRunStatus(m.text);
-  else if(m.type==='error'){for(const button of document.querySelectorAll('button.a2a-inspect,button.a2a-resubscribe,button.a2a-cancel,button.a2a-follow-up'))button.disabled=false;for(const input of document.querySelectorAll('textarea.a2a-follow-up-input'))input.disabled=false;for(const row of graphRows.values())if(row.button)row.button.disabled=false;for(const row of planRows.values())row.submitting=false;for(const row of nestedPlanRows.values())row.submitting=false;const graphResume=byId('graph-resume');if(graphResume)graphResume.disabled=displayedGraph?.run.id!==byId('runs').value||displayedGraph?.context?.resumable!==true;const resume=byId('plan-resume');if(resume)delete resume.dataset.submitting;planControls();if(displayedContext)contextView(displayedContext);byId('status').textContent=m.text;if(settings.open){byId('settings-status').textContent=m.text;byId('settings-save').disabled=false;}}
+  else if(m.type==='error'){
+    byId('status').textContent=m.text;
+    if(m.action)releaseFailedAction(m.action,m.text);
+  }
   // Keep review position stable while backend-owned effects await a decision.
   // The notice navigates to the proposal; it never sends an approval itself.
   syncOperationActivity();
