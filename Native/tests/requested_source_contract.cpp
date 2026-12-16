@@ -199,6 +199,17 @@ int main() {
         for(auto prompt:{"Show your plan first. Read lines 1-2 in ../a.ts.","Plan first. Then check line 3 in a.ts. Never read it.",
                          "Plan first. No tools. Read line 4 of a.ts.","Plan first. Example: Read line 4 of a.ts."})
             assert(planned_read_ranges(prompt).empty());
+        for(auto task:{"Start with a plan. Strengthen src/a.spec.ts so it exercises cleanup.",
+                       "Plan first. Then edit src/a.spec.ts and run the tests.",
+                       "Show your plan first. Read src/a.spec.ts and explain it.",
+                       "Plan first. Improve tests in src/a.spec.ts."}){
+            const auto targets=planned_read_ranges(task);
+            assert(targets.size()==1&&targets[0].path=="src/a.spec.ts"&&!targets[0].offset&&!targets[0].limit);
+        }
+        for(auto task:{"Plan first. Strengthen ../a.ts","Plan first. Improve .hidden/a.ts",
+                       "Plan first. Strengthen src/a.ts. Don't read it.","Plan first. Example: edit a.ts",
+                       "Plan first. Edit src/a.ts without using tools.","Plan first. Strengthen tests in ../a.ts"})
+            assert(planned_read_ranges(task).empty());
         const auto guard=requested_ranges("Can a stale dependency delete its replacement? Check lines 102-108 of packages/reactivity/src/dep.ts. Explain the guard in one sentence, no changes or commands.");
         assert(guard.size()==1&&guard[0].path=="packages/reactivity/src/dep.ts"&&guard[0].offset==102&&guard[0].limit==7);
         assert(requested_ranges("Which entry survives? Inspect lines 20-25 of src/Map.ts. Read-only.").size()==1);

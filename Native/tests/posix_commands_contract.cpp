@@ -234,6 +234,13 @@ void work_plan_contract(){
     const auto wire=cantorserve::text_actions(request);
     require(wire.messages.front().content.find("update_plan")!=std::string::npos&&
         wire.messages.front().content.find("run_command")==std::string::npos,"wire expanded plan capabilities");
+    const auto retry=cantorserve::text_actions(request,false,true);
+    require(retry.tools.empty()&&retry.messages.back().content.starts_with(base.messages.back().content)&&
+        retry.messages.back().content.find(R"(ACTION {"tool":"update_plan")")!=std::string::npos&&
+        retry.messages.back().content!=wire.messages.back().content&&
+        retry.messages.front().content.find("run_command")==std::string::npos,"plan retry lost scope or repeated empty request");
+    require(cantorserve::text_actions(base,false,true).messages.back().content.find("No plan was saved")==std::string::npos,
+            "ordinary action retry requested a plan");
     const ModelToolCall oversized{"bad","update_plan",R"({"steps":["inspect","design","edit","build","test","debug","run","browser","review","report"],"current":1})"};
     require(explicit_plan.publish(oversized,true).contains("error"),"enum copied into plan");
     request=base;
@@ -336,6 +343,17 @@ void work_plan_progress_contract(){
     };
     auto save=Json{{"operation_id","op"},{"path","src/example.ts"},{"content_sha256",std::string(64,'a')}};
     auto skipped=save;skipped["skipped"]="duplicate_edit";
+    WorkPlan designed;
+    designed.publish({"plan","update_plan",R"({"steps":["design","edit","test","report"],"current":1})"});
+    WorkPlan::Batch duplicate,saved;
+    const ModelToolCall edit{"call","edit_file",R"({"path":"src/example.ts"})"};
+    duplicate.add(edit,skipped);
+    saved.add(edit,save);
+    require(designed.advance(duplicate).is_null()&&designed.advance(saved).at("current")==3,
+            "design must yield to a recorded edit only");
+    WorkPlan pending;
+    pending.publish({"plan","update_plan",R"({"steps":["design","inspect","edit","test"],"current":1})"});
+    require(pending.advance(saved).is_null(),"design skipped a pending inspection");
     require(observe("edit_file",skipped).is_null()&&observe("edit_file",save).at("current")==2,"bad edit progress");
     Json command={{"operation_id","op"},{"termination","exited"},{"exit_code",0}};
     require(observe("run_command",command).is_null(),"zero exit promoted into test evidence");

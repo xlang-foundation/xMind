@@ -990,6 +990,17 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "The last line was cut off and removed. Continue from the next line of this same file. "
             "Return only the missing raw lines followed by END_CREATE on its own line. No heading, repeated lines, commands or markdown."});
     }
+    // A plan-only request has no workspace tools, so the normal empty
+    // workspace retry guidance never applies. Give a concrete wire shape
+    // without granting tools or selecting the model's phases for it.
+    if(document_retry && source.tools.size()==1 && source.tools.front().name=="update_plan" &&
+       wire.messages.back().role==MessageRole::user && source.unfinished_file.empty()){
+        wire.messages.back().content+=
+            "\nYour last reply was empty. No plan was saved. Write a visible one-line answer now. "
+            "Use this format, replacing the placeholders with the relevant allowed phase names "
+            "for this task, in order. Include additional steps if needed. Do not explain the plan.\n"
+            R"(ACTION {"tool":"update_plan","arguments":{"steps":["FIRST","NEXT"],"current":1}})";
+    }
     return wire;
 }
 

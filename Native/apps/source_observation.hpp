@@ -560,7 +560,15 @@ inline std::vector<RequestedRange> planned_read_ranges(std::string_view prompt){
     if(start==prompt.npos)return {};
     prompt.remove_prefix(start);
     if(prompt.starts_with("Then ")||prompt.starts_with("then "))prompt.remove_prefix(5);
-    return requested_ranges(prompt);
+    auto pages=requested_ranges(prompt);
+    if(!pages.empty())return pages;
+    if(prompt.starts_with("Read ")||prompt.starts_with("read ")||
+       prompt.starts_with("Please read ")||prompt.starts_with("please read ")){
+        for(const auto& path:requested_read_list(prompt))pages.push_back({path,0,0});
+    }else if(auto target=requested_source(prompt)){
+        pages.push_back({*target,0,0});
+    }
+    return pages;
 }
 
 inline bool explicit_source_request(std::string_view prompt){

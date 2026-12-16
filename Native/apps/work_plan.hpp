@@ -149,8 +149,12 @@ public:
     Json advance(const Batch& batch){
         if(!revision_||revision_>=8)return nullptr;
         review_observed_=false;
-        const auto index=current_.at("current").get<std::size_t>();
+        auto index=current_.at("current").get<std::size_t>();
         const auto& steps=current_.at("steps");
+        // Design has no tool receipt. When the very next planned edit has
+        // already been saved, align the cursor without skipping any checks.
+        if(index<steps.size()&&steps[index-1]=="design"&&steps[index]=="edit"&&batch.phase()=="edit")
+            ++index;
         if(index>=steps.size()||batch.phase().empty()||steps[index-1]!=batch.phase())return nullptr;
         review_observed_=steps[index]=="review"&&index+1<steps.size()&&steps[index+1]=="report";
         current_["current"]=index+1;

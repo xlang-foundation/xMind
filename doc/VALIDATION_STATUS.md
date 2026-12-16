@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Plan-first editing and test recovery — 2026-12-16
+
+[Edge and application CLI evidence](evidence/20261216-plan-edit.md) records four failures, a successful shorter follow-up with two scoped approvals, and a negative control for the new Vue assertion. The original prompt still needs a successful rerun.
+
 ## Application work plan replay — 2026-12-16
 
 [Diagnostic JSONL replay](evidence/20261216-app-plan-replay.md) covers both plan revisions from the Vue run, cursor resume and basic watch fallback after a Mac service restart.

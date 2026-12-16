@@ -80,6 +80,16 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
         std::string lower(prompt);
         for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
         if(source_read_vetoed(lower))return {};
+        // Distinguish "strengthen src/test.ts" from "strengthen tests in src/test.ts".
+        if(!edit&&(lower.starts_with("strengthen ")||lower.starts_with("improve "))){
+            const auto target=prompt.substr(lower.find(' ')+1);
+            const auto first=target.substr(0,target.find_first_of(" \t\r\n"));
+            if(first.find_first_of("./`'\"")!=first.npos){
+                prompt=target;
+                edit=true;
+                lower.erase(0,lower.find(' ')+1);
+            }
+        }
         // A continuation may follow an interrupted write. Resolve only the
         // explicit target of the current instruction, never a prior tool path.
         if(!edit){
