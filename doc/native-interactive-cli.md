@@ -1097,6 +1097,23 @@ No tool arguments, stdout or stderr are added to this receipt. Treat
 nonzero exit code. Keep failed attempts even when the agent later fixes the
 code and completes the turn. See the [Mac replay](evidence/20261215-tool-receipts.md).
 
+### Read command exits in the terminal
+
+In human output, `/watch RUN_ID` identifies the attached run and session.
+Use `/history` separately to see the conversation. For each observed
+`run_command` or `run_validation` result, the terminal shows the reported
+exit code if supplied and the tool interval if available. Tool time can
+include approval. A failed tool is marked separately, even with exit 0.
+Missing or invalid exit codes are unavailable.
+
+At the end of observation the terminal counts zero, nonzero and unavailable
+codes separately. The counts cover the command and validation results seen
+by this watcher, including observed children. A cursor excludes earlier
+events. No summary means no matching completion events were observed.
+The run status still describes the conversation. For authoritative process
+termination and reported test counts use `outcomes` below. JSON and JSONL
+consumers keep their existing formats.
+
 ### Inspect a finished turn from an application
 
 With the [Node host store](../Tools/application-store-v1.mjs), reopen the

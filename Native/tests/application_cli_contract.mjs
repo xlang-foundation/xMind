@@ -744,6 +744,20 @@ if(process.platform!=='win32'){
   calls.push(req.method+' '+req.url);
   assert.ok(req.headers.authorization==='Bearer '+token);
   const send=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
+  if(scenario==='humanWatch'){
+   assert.equal(req.method,'GET');
+   if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',agent_execution:true});
+   if(req.url==='/v1/sessions/'+session_id+'/history')return send([{role:'user',data:{content:token}}]);
+   if(req.url==='/v1/sessions/'+session_id+'/inbox')return send({items:[]});
+   if(req.url==='/v1/runs/'+run_id)return send({id:run_id,session_id,state:'completed',graph_root:false,parent_id:'',private:token});
+   if(req.url.startsWith('/v1/runs/'+run_id+'/events?after=')){
+    const after=Number(req.url.split('=').at(-1));
+    const tool=(seq,kind,name,exit_code)=>({seq,run_id,kind,data:{name,arguments:{private:token},data:{exit_code,elapsed_ms:11,stdout:token}}});
+    return send([tool(1,'tool.failed','run_command',1),tool(2,'tool.completed','run_validation',0),
+     tool(3,'tool.completed','read_file',77),tool(4,'tool.failed','run_command',token),
+     tool(5,'tool.completed','run_command',4294967296),{seq:6,run_id,kind:'run.completed',data:{}}].filter(row=>row.seq>after));
+   }
+  }
   if(scenario?.startsWith('menu')){
    assert.equal(req.method,'GET');
    if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',application_inbox:true,
@@ -951,6 +965,35 @@ if(process.platform!=='win32'){
   }else assert.equal(rows.at(-1).kind,'run.completed');
  }
  try{
+  {
+   scenario='humanWatch';calls=[];
+   const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'chat'],
+    {env:{...env,XMIND_CLI_OUTPUT:'human'},stdio:['pipe','pipe','pipe']});
+   let out='',err='';
+   child.stdout.on('data',x=>out+=x);child.stderr.on('data',x=>err+=x);
+   child.stdin.end('/watch '+run_id+'\n/exit\n');
+   const [code]=await once(child,'close');
+   assert.equal(code,0);
+   assert.ok(calls.every(c=>c.startsWith('GET ')));
+   assert.ok(!(out+err).includes(token));
+   assert.match(err,/Attached to run app_run in session selected/);
+   assert.match(err,/Command · exit 1 · tool time 11 ms/);
+   assert.match(err,/Validation · exit 0 · tool time 11 ms/);
+   assert.match(err,/Observed command exits · 1 zero · 1 nonzero · 2 unavailable/);
+   assert.doesNotMatch(out+err,/exit 77|4294967296|run_attached|turn_finished/);
+   const machine=spawn(program,['--port',String(backend.address().port),'--workspace',root,'chat'],
+    {env:{...env,XMIND_CLI_OUTPUT:'json'},stdio:['pipe','pipe','pipe']});
+   let lines='',notes='';
+   machine.stdout.on('data',x=>lines+=x);machine.stderr.on('data',x=>notes+=x);
+   machine.stdin.end('/watch '+run_id+'\n/exit\n');
+   assert.equal((await once(machine,'close'))[0],0);
+   const json=lines.trim().split(/\r?\n/).map(JSON.parse);
+   assert.deepEqual(json.slice(0,3).map(x=>x.type),['session','history','run_attached']);
+   assert.equal(json.at(-1).type,'turn_finished');
+   assert.equal(json.filter(x=>x.kind==='tool.failed').length,2);
+   assert.doesNotMatch(notes,/Observed command exits|Attached to run/);
+   assert.ok(calls.every(c=>c.startsWith('GET ')));
+  }
   for(const [name,status] of Object.entries({outcomeMissing:1,outcomeDenied:3,outcomeLive:5,outcomeChild:5,
     outcomeScope:3,outcomeRun:5,outcomeDuplicate:5,outcomeValid:0})){
    scenario=name;calls=[];

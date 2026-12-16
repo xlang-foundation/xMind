@@ -978,6 +978,7 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
     // Usage events are cumulative provider snapshots, not separate responses.
     // Keep each owner's latest supplied snapshot until its response ends;
     // never deduplicate equal counts across distinct responses or change NDJSON.
+    std::size_t zero_exits=0,nonzero_exits=0,unknown_exits=0;
     std::map<std::string,Json> pending_usage;
     const auto flush_usage=[&](const std::string& owner){
         const auto found=pending_usage.find(owner);if(found==pending_usage.end())return;
@@ -1040,6 +1041,24 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                     const auto receipt=data.is_object()?data.find("data"):data.end();
                     if(kind=="tool.completed"&&agentflow::watch_protocol::duplicate_edit(data)){
                         std::cerr<<"Skipped a duplicate edit. The earlier change was already applied.\n";
+                    }else if(data.is_object() && data.contains("name") &&
+                             (data.at("name")=="run_command" || data.at("name")=="run_validation")){
+                        // Use the same bounded numeric receipt as JSONL. The tool
+                        // interval can include approval time and process startup.
+                        const auto projected=agentflow::watch_protocol::project(kind,data,false,true);
+                        const auto values=projected.at("payload").value("data",Json::object());
+                        std::cerr<<(data.at("name")=="run_command"?"Command":"Validation");
+                        if(values.contains("exit_code")){
+                            const auto code=values.at("exit_code").get<std::int64_t>();
+                            if(code==0)++zero_exits;else ++nonzero_exits;
+                            std::cerr<<" · exit "<<code;
+                        }else{
+                            ++unknown_exits;
+                            std::cerr<<" · exit unavailable";
+                        }
+                        if(values.contains("elapsed_ms"))std::cerr<<" · tool time "<<values.at("elapsed_ms").get<std::int64_t>()<<" ms";
+                        if(kind=="tool.failed")std::cerr<<" · tool failed";
+                        std::cerr<<'\n';
                     }else if(validation&&receipt!=data.end()&&receipt->is_object()&&data.value("name",std::string{})=="run_process"&&
                        receipt->contains("exit_code")&&receipt->at("exit_code").is_number_integer()&&
                        receipt->value("termination",std::string{})=="exited"){
@@ -1066,7 +1085,15 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
         const auto value=state["state"].get<std::string>();
         if(value=="completed" || value=="failed" || value=="cancelled") {
             // A transition can commit between the event query and status query.
-            emit();if(human){while(!pending_usage.empty())flush_usage(pending_usage.begin()->first);std::cerr<<(value=="completed"?"\nRun completed.\n":value=="cancelled"?"\nRun cancelled.\n":"\nRun failed.\n");}return value=="completed"?0:value=="cancelled"?2:1;
+            emit();
+            if(human){
+                while(!pending_usage.empty())flush_usage(pending_usage.begin()->first);
+                if(zero_exits||nonzero_exits||unknown_exits)
+                    std::cerr<<"\nObserved command exits · "<<zero_exits<<" zero · "<<nonzero_exits
+                             <<" nonzero · "<<unknown_exits<<" unavailable\n";
+                std::cerr<<(value=="completed"?"\nRun completed.\n":value=="cancelled"?"\nRun cancelled.\n":"\nRun failed.\n");
+            }
+            return value=="completed"?0:value=="cancelled"?2:1;
         }
         if(value!="queued" && value!="running" && value!="paused")throw std::runtime_error("Unknown backend run state");
         if(interactive){
@@ -1443,9 +1470,10 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             if(!session.empty()&&session!=owner){std::cerr<<"Select the run's conversation with /session first, or use /new before attaching.\n";continue;}
             const auto saved=request("/v1/sessions/"+owner+"/history");if(!saved.is_array())throw std::runtime_error("Invalid attached conversation history");
             session=owner;
-            std::cout<<Json{{"type","session"},{"session_id",session}}.dump()<<'\n'<<Json{{"type","history"},{"session_id",session},{"history",saved}}.dump()<<'\n'<<Json{{"type","run_attached"},{"run",run}}.dump()<<'\n'<<std::flush;
+            if(human)std::cerr<<"Attached to run "<<id<<" in session "<<session<<".\n";
+            else std::cout<<Json{{"type","session"},{"session_id",session}}.dump()<<'\n'<<Json{{"type","history"},{"session_id",session},{"history",saved}}.dump()<<'\n'<<Json{{"type","run_attached"},{"run",run}}.dump()<<'\n'<<std::flush;
             const auto watched=watch_run(client,headers,id,0,graphAttachment,true,&input);if(watched==run_detached)return exit_status();last_result=watched;profile_result=0;
-            std::cout<<Json{{"type","turn_finished"},{"run_id",id},{"exit_status",last_result}}.dump()<<'\n'<<std::flush;
+            if(!human)std::cout<<Json{{"type","turn_finished"},{"run_id",id},{"exit_status",last_result}}.dump()<<'\n'<<std::flush;
             if(drain_inbox())return exit_status();
             continue;
         }

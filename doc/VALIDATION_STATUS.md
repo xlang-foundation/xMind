@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Terminal command exits and attachment — 2026-12-16
+
+[Human CLI, JSONL, application lookup and Edge](evidence/20261216-terminal-exits.md) agreed on three saved turns. Human attachment now prints the selected run and session without dumping the history. The terminal summarizes observed command exit codes separately from run status. All 11 selected native tests passed.
+
 ## Command evidence across turns — 2026-12-16
 
 [Edge clarification, failure and correction](evidence/20261216-command-evidence.md) cover a request with no exit, a missing test file with exit 1 and a queued correction with exit 0 and four passing tests. The POSIX agent shows the current turn’s command record during streaming and after reload. All 11 selected native checks passed.
