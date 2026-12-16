@@ -201,6 +201,25 @@ int main(int argc,char** argv) {
             require(continued.find("add the todo via the browser")!=std::string::npos &&
                     continued.find("older screenshot task")==std::string::npos &&
                     web.messages.back().content=="untrusted","Browser continuation lost the latest task");
+            {
+                ModelRequest named;
+                named.tools={{"read_file","read","{}"},{"create_file","write","{}"},{"run_command","run","{}"}};
+                const auto focused=[&](std::string prompt,bool retry=false){
+                    named.messages={{MessageRole::user,prompt}};
+                    const auto wire=cantorserve::text_actions(named,false,retry);
+                    const auto& task=wire.messages.back().content;
+                    require(named.messages.back().content==prompt&&task.find(prompt)!=task.npos,"Dropped task constraints");
+                    return task.find("CREATE relative/path.ext")!=task.npos&&
+                        task.find("README.md")==task.npos&&wire.messages.front().content.find("run_command")==std::string::npos;
+                };
+                for(auto prompt:{"Create a small C++17 utility in src/Hash.cpp that accepts text. Compile and run it.",
+                                 "Please create a file named Runner.ts","Create an executable script called `task.sh`."})
+                    require(focused(prompt)&&focused(prompt,true),"Described output did not use a single file proposal");
+                for(auto prompt:{"Create a test for the function in parser.cpp","Create a module in ../escape.js",
+                                 "Create a report from logs in data.txt","Create a utility in main.cpp. Plan only.",
+                                 "Create a file named /tmp/output.txt","Create a project in app.js"})
+                    require(!focused(prompt),"Ambiguous or restricted output received creation guidance");
+            }
             auto writer=original;writer.tools={{"create_file","write","{}"}};
             ModelCompletion cut{"CREATE test.js\nconst x=1;\nconso","","length"};
             try{cantorserve::decode_action(cut,writer,"c");}

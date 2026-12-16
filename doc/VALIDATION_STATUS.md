@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Single-file coding request — 2026-12-16
+
+[Edge trial 1302](evidence/20261216-described-file.md) reached the 480-second stream limit before a complete proposal. Local contract tests passed. R4 remains open.
+
 ## First-output deadline visibility — 2026-12-16
 
 [Activity, Metrics and CLI replay](evidence/20261216-first-output-limits.md) agreed about the first-output cutoff. The live stream continued past five minutes and reached the eight-minute call limit without a complete action. The C++ benchmark remains open.

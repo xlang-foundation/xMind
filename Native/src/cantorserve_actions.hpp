@@ -212,6 +212,34 @@ inline void compact_command_channels(std::string& content) {
 
 // Select the raw file protocol only for a request to create a project.
 // An explanation or a reference to another project's name needs normal tools.
+// Match a described single artifact only when its opening clause names
+// a relative file. "Create a test for the function in foo.cpp" describes
+// an existing input, so do not infer an output path from that wording.
+inline std::string_view described_file(std::string_view task){
+    if(task.starts_with("a "))task.remove_prefix(2);
+    else if(task.starts_with("an "))task.remove_prefix(3);
+    else if(task.starts_with("the "))task.remove_prefix(4);
+    else return {};
+    const auto split=task.find_first_of(".;:!?\r\n");
+    for(std::string_view link:{" in "," named "," called "}){
+        auto pos=task.find(link);
+        if(pos==task.npos||pos>96||pos>split)continue;
+        const auto subject=task.substr(0,pos);
+        const auto noun=subject.substr(subject.rfind(' ')+1);
+        if(noun!="file"&&noun!="program"&&noun!="utility"&&noun!="script"&&
+           noun!="module"&&noun!="tool"&&noun!="executable"&&noun!="cli"&&noun!="command")continue;
+        for(auto other:{" for "," from "," using "," with "," and "," or "," of "," existing "," in "})
+            if(subject.find(other)!=subject.npos)return {};
+        task.remove_prefix(pos+link.size());
+        auto path=task.substr(0,task.find_first_of(" \t\r\n"));
+        if(path.ends_with('.')||path.ends_with(','))path.remove_suffix(1);
+        if(path.size()>2&&path.front()=='`'&&path.back()=='`')path=path.substr(1,path.size()-2);
+        if(path.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_./-")!=path.npos)return {};
+        return path;
+    }
+    return {};
+}
+
 inline bool project_creation(std::string_view intent){
     const auto first=intent.find_first_not_of(" \t\r\n");
     if(first==intent.npos)return false;
@@ -518,9 +546,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             for(auto restriction:{"do not create","don't create","do not write","don't write","plan only","no changes",
                                   "without writing","read-only","no file changes","no tools","without using tools"})
                 if(task.find(restriction)!=task.npos)return false;
+            const auto described=described_file(task);
             for(std::string_view prefix:{"the file ","a file ","file "})
                 if(task.starts_with(prefix)){task.remove_prefix(prefix.size());break;}
-            auto path=task.substr(0,task.find_first_of(" \t\r\n"));
+            auto path=described.empty()?task.substr(0,task.find_first_of(" \t\r\n")):described;
             if(path.ends_with('.'))path.remove_suffix(1);
             if(path.empty()||path.starts_with('/')||path.find("..")!=path.npos||
                path.find_first_of(":?*|<>\\\"")!=path.npos)return false;
@@ -918,6 +947,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "\nWhen ready to propose the requested new file for approval, return a single block without markdown."
             " Use the requested relative path and raw file contents, without JSON escaping. Format:\n"
             "CREATE relative/path.ext\nraw content\nEND_CREATE\n"
+            "Keep the source concise. Generate large repetitive data in code when appropriate. "
             "Stop at END_CREATE. Never overwrite an existing file."
             " Respect the task limits and wait for the creation receipt before claiming success.";
     }else if(workspace_retry && inspection_retry){
