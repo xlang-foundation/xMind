@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Installed VS Code and Edge on Apple Silicon — 2026-12-15
+
+[Cross-client queue handoff and usage](evidence/20261215-installed-queue-cancel.md) passed with local VSIX 0.1.97. Cancelling in the editor left the Edge follow-up intact. Both clients reported 7,135 tokens across four requests. A read-only replay matched the journal and rejected seven simulated failures.
+
 ## Cancel during a live turn — 2026-12-15
 
 [Queue cancellation in Edge](evidence/20261215-queue-cancel.md) survived two reloads. The cancelled prompt had no run or history entry. The remaining prompt ran once. CLI receipts and provider usage matched. All 977 configured browser and editor checks passed.
