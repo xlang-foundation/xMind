@@ -111,6 +111,11 @@ std::string_view model_protocol_diagnostic(const ModelProtocolError& error) {
         {"Chat provider rejected a tool call","chat_tool_invalid"},
         {"Chat provider reported a protocol error","chat_upstream_protocol_error"},
         {"Chat provider reported a rate limit","chat_rate_limit"},
+        {"Chat provider reported insufficient quota","chat_quota_exhausted"},
+        {"Chat provider reported a concurrency limit","chat_concurrency_limit"},
+        {"Chat provider rejected the API key","chat_authentication"},
+        {"Chat provider reported an unavailable model","chat_model_unavailable"},
+        {"Chat provider reported a context limit","chat_context_limit"},
         {"Invalid model usage","chat_usage_invalid"},
         {"Invalid model token count","chat_usage_invalid"},
         {"Choice data after its finish reason","chat_data_after_finish"},
@@ -237,6 +242,11 @@ struct ChatCompletionStream::Impl {
                 if(code=="tool_call_truncated")throw ModelProtocolError("Chat provider truncated a tool call");
                 if(code=="invalid_tool_call")throw ModelProtocolError("Chat provider rejected a tool call");
                 if(code=="provider_protocol_error")throw ModelProtocolError("Chat provider reported a protocol error");
+                if(code=="insufficient_quota")throw ModelProtocolError("Chat provider reported insufficient quota");
+                if(code=="concurrency_limit_exceeded")throw ModelProtocolError("Chat provider reported a concurrency limit");
+                if(code=="invalid_api_key")throw ModelProtocolError("Chat provider rejected the API key");
+                if(code=="model_unavailable")throw ModelProtocolError("Chat provider reported an unavailable model");
+                if(code=="context_length_exceeded")throw ModelProtocolError("Chat provider reported a context limit");
                 if(code=="rate_limit_exceeded")throw ModelProtocolError("Chat provider reported a rate limit");
             }
             throw ModelProtocolError("Chat stream reported an error");

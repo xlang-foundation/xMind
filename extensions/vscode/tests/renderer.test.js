@@ -638,6 +638,11 @@ test('both native run paths explain stream failures without copying provider tex
     ['chat_provider_error_event',/stream error or an invalid response/],
     ['chat_event_invalid',/invalid event/],['chat_stream_error',/error in the response stream/],
     ['chat_tool_truncated',/cut off a tool call/],['chat_tool_invalid',/invalid tool call/],
+    ['chat_quota_exhausted',/insufficient quota/],
+    ['chat_concurrency_limit',/concurrency limit/],
+    ['chat_authentication',/rejected the API key/],
+    ['chat_model_unavailable',/model is unavailable/],
+    ['chat_context_limit',/model context limit/],
     ['chat_upstream_protocol_error',/protocol error/],['chat_rate_limit',/rate limit/]]){
     r.send({type:'event',event:{kind:'run.failed',data:{reason,protocol_error_code,message:'private provider text'}}});
     assert.match(card.textContent,expected);assert.equal(card.querySelector('pre').textContent,protocol_error_code);
@@ -3133,7 +3138,9 @@ test('live public preview survives a matching stream failure without exposing to
  const preview=()=>doc.getElementById('reply-preview');
  try{
   r.send({type:'runs',selected:run,runs:[{id:run,state:'running'}]});
-  for(const variant of ['stream','timeout','mismatch','done','tool','other','retry','cancel']){
+  const preserved=['chat_stream_error','chat_quota_exhausted','chat_concurrency_limit',
+      'chat_authentication','chat_model_unavailable','chat_context_limit'];
+  for(const variant of [...preserved,'timeout','mismatch','done','tool','other','retry','cancel']){
    r.send({type:'reset-run'});
    send('budget.model_call.started',1,{attempt_id});
    send('model.text',2,{pending:true,text:'hidden'});
@@ -3150,9 +3157,9 @@ test('live public preview survives a matching stream failure without exposing to
    assert.equal(preview(),null);
    if(variant==='retry')send('budget.model_call.started',8,{attempt_id:'a'.repeat(32)});
    send('run.failed',9,variant==='timeout'?{reason:'provider_timeout'}:
-     {reason:'provider_protocol_error',protocol_error_code:variant==='other'?'chat_rate_limit':'chat_stream_error'});
+     {reason:'provider_protocol_error',protocol_error_code:variant==='other'?'chat_rate_limit':preserved.includes(variant)?variant:'chat_stream_error'});
    const partial=doc.querySelector('#run-failure details pre')?.textContent;
-   assert.equal(partial==='<img>draft',['stream','timeout'].includes(variant),variant);
+   assert.equal(partial==='<img>draft',[...preserved,'timeout'].includes(variant),variant);
   }
  }finally{r.dom.window.close();}
 });

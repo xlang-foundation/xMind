@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Chat stream diagnostics — 2026-12-16
+
+[Provider error classification and Edge replay](evidence/20261216-stream-categories.md) covers explicit quota, concurrency, credential, model availability and context errors after HTTP 200. The historic generic failure remains unclassified.
+
 ## Edge queue and recovery — 2026-12-16
 
 [Mac rollout and Edge checks](evidence/20261216-edge-queue-restart.md) cover the shared recovery messages, 1,013 browser and extension tests, a queued C++ question across a page reload and a successful manual retry after a CantorServe stream error. Both answers and their usage totals matched independent checks.

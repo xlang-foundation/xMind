@@ -342,7 +342,8 @@ function trackInterruptedReply({kind,run_id,seq,data}){
 function showInterruptedReply(card,runId,data){
   const restart=data?.reason==='server_restart'&&provisional?.interrupted;
   const failed=provisional?.finished&&(data?.reason==='provider_timeout'||
-    (data?.reason==='provider_protocol_error'&&data.protocol_error_code==='chat_stream_error'));
+    (data?.reason==='provider_protocol_error'&&['chat_stream_error','chat_quota_exhausted','chat_concurrency_limit',
+      'chat_authentication','chat_model_unavailable','chat_context_limit'].includes(data.protocol_error_code)));
   if(!(restart||failed)||!provisional.text.trim()||provisional.run!==runId||runId!==byId('runs').value)return;
   const details=node('details');
   details.append(node('summary',provisional.truncated?'Unfinished reply (truncated preview)':'Unfinished reply'),
@@ -1073,6 +1074,11 @@ const chatStreamMessages=new Map([
   ['chat_tool_truncated','The provider cut off a tool call before it was complete.'],
   ['chat_tool_invalid','The provider reported an invalid tool call.'],
   ['chat_upstream_protocol_error','The provider reported a protocol error while generating the response.'],
+  ['chat_quota_exhausted','The provider reported insufficient quota. Check the project quota before retrying.'],
+  ['chat_concurrency_limit','The provider reached its concurrency limit. Wait for another request to finish before retrying.'],
+  ['chat_authentication','The provider rejected the API key. Check the saved credential in Settings.'],
+  ['chat_model_unavailable','The selected model is unavailable. Check its status or choose another model.'],
+  ['chat_context_limit','The request exceeds the model context limit. Reduce the attached context or choose a larger context window.'],
   ['chat_rate_limit','The provider reported a rate limit during streaming. Wait for capacity before retrying.']
 ]);
 const protocolDiagnosticCodes=new Set([

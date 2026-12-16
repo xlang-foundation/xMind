@@ -44,6 +44,13 @@ int main() {
             {R"({"error":{"code":"provider_protocol_error"}})","chat_upstream_protocol_error"},
             {R"({"error":{"code":"rate_limit_exceeded"}})","chat_rate_limit"},
             {R"({"error":{"code":"private","message":"private"},"choices":[]})","chat_stream_error"},
+            {R"({"error":{"code":"insufficient_quota","message":"private"}})","chat_quota_exhausted"},
+            {R"({"error":{"code":"concurrency_limit_exceeded","message":"private"}})","chat_concurrency_limit"},
+            {R"({"error":{"code":"invalid_api_key","message":"private"}})","chat_authentication"},
+            {R"({"error":{"code":"model_unavailable","message":"private"}})","chat_model_unavailable"},
+            {R"({"error":{"code":"context_length_exceeded","message":"private"}})","chat_context_limit"},
+            {R"({"error":{"code":"insufficient_quota_extra"}})","chat_stream_error"},
+            {R"({"error":{"code":["invalid_api_key"]}})","chat_stream_error"},
             {R"({"error":{"code":42}})","chat_stream_error"},
             {R"({"error":null})","chat_stream_error"}}){
             bool completed=false,rejected=false;

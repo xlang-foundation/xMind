@@ -213,6 +213,11 @@
                 "chat_tool_truncated",
                 "chat_tool_invalid",
                 "chat_upstream_protocol_error",
+                "chat_quota_exhausted",
+                "chat_concurrency_limit",
+                "chat_authentication",
+                "chat_model_unavailable",
+                "chat_context_limit",
                 "chat_rate_limit"
               ]
             },

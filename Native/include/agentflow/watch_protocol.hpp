@@ -213,7 +213,9 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
         payload["reason"]=data.at("reason");
         if(matches("reason",{"provider_protocol_error","model_protocol_error"})&&
            matches("protocol_error_code",{"chat_provider_error_event","chat_event_invalid","chat_stream_error",
-               "chat_tool_truncated","chat_tool_invalid","chat_upstream_protocol_error","chat_rate_limit"}))
+               "chat_tool_truncated","chat_tool_invalid","chat_upstream_protocol_error","chat_rate_limit",
+               "chat_quota_exhausted","chat_concurrency_limit","chat_authentication",
+               "chat_model_unavailable","chat_context_limit"}))
             payload["protocol_error_code"]=data.at("protocol_error_code");
         if(payload.at("reason")=="provider_timeout"){
             if(matches("phase",{"request_send","response_headers","response_body"}))payload["phase"]=data.at("phase");

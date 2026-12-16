@@ -1426,6 +1426,23 @@ event from an explicit error. Do not infer quota exhaustion or retry a
 command from this code. Check earlier tool receipts first.
 See the [stream diagnostic checks](evidence/20261215-stream-diagnostics.md).
 
+An explicit Chat stream error can arrive after HTTP headers and partial
+tool arguments. The parser rejects the entire response before dispatch.
+These additional diagnostic values depend on an exact string in
+`error.code`. Update strict watch validators before enabling diagnostics.
+
+| Stream error code | Watch diagnostic | Recovery |
+| --- | --- | --- |
+| `insufficient_quota` | `chat_quota_exhausted` | Check the project's available quota. |
+| `concurrency_limit_exceeded` | `chat_concurrency_limit` | Wait for another request to finish. |
+| `invalid_api_key` | `chat_authentication` | Check the selected provider's saved credential. |
+| `model_unavailable` | `chat_model_unavailable` | Check model availability or select another model. |
+| `context_length_exceeded` | `chat_context_limit` | Reduce context or select a larger context window. |
+
+Unknown codes remain `chat_stream_error`. Do not infer a more specific
+cause from provider text or an earlier attempt. Inspect previous actions
+before resubmitting. Any unfinished public reply is for inspection only.
+
 After a backend restart, resume observation from the last committed cursor.
 For newly recovered turns, interrupted model attempts precede the terminal
 run.failed event. The was_started flag records local dispatch state. It cannot

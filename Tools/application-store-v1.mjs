@@ -271,7 +271,8 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
         if (kind === 'run.failed') {
           const restart = current.interrupted && payload.reason === 'server_restart';
           const broken = current.finished && (payload.reason === 'provider_timeout' ||
-            (payload.reason === 'provider_protocol_error' && payload.protocol_error_code === 'chat_stream_error'));
+            (payload.reason === 'provider_protocol_error' && ['chat_stream_error','chat_quota_exhausted','chat_concurrency_limit',
+              'chat_authentication','chat_model_unavailable','chat_context_limit'].includes(payload.protocol_error_code)));
           if ((!restart && !broken) || !current.text.trim()) return;
           const {attempt_id, truncated} = current;
           const text = truncated ? current.text.replace(/[\uD800-\uDBFF]$/, '') : current.text;
