@@ -573,7 +573,30 @@ retain their [installed-binary scope](evidence/native-interactive-chat-local-ins
 
 ## Discovery for application callers
 
-Use an argument vector with an explicit local backend port on macOS and Linux.
+On macOS and Linux a trusted parent can launch `xmind` in the project root
+with no arguments. Set `XMIND_BACKEND_PORT` to the running local backend's
+numeric API port and `XMIND_AUTH_TOKEN` to its authentication token in that
+child's environment. Use the API port, which can change after restart.
+The browser UI has a separate port. Keep these settings local to the child.
+The console connects to loopback and verifies the working directory against
+the backend. Pass `--workspace DIR` to select an explicit project root.
+
+```js
+const child = spawn(program, [], {
+  cwd: projectRoot,
+  env: {...process.env, XMIND_BACKEND_PORT: String(apiPort), XMIND_AUTH_TOKEN: token},
+  stdio: 'inherit',
+  shell: false
+});
+```
+
+For automation, use the same environment with `capabilities --json`.
+The `exec` protocol still requires its own `--workspace DIR`.
+An explicit `--port` overrides the inherited port and keeps its existing
+scope rules. Supply `--workspace DIR` alongside it for workspace checks.
+Neither method starts a server. See the [Mac terminal check](evidence/20261216-console-environment.md).
+
+For explicit connection arguments, use the following commands.
 Supply the existing backend token through XMIND_AUTH_TOKEN in the child environment.
 Never include it in the arguments or diagnostic logs. These read-only calls accept
 an explicit JSON flag and work with redirected stdout.

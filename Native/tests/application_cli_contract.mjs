@@ -186,6 +186,32 @@ async function checkHeadlessRestart(folder){
       const scoped=cli('--workspace',root,'capabilities','--json');
       assert.deepEqual(scoped.workspace,{workspace_id:metadata.workspace_id,workspace_revision:membership.revision});
       assert.ok(!JSON.stringify(scoped).includes(metadata.authority_id));
+      const attached=(args=[],cwd=root,selected=String(port),auth=token)=>{
+        const child=spawnSync(resolve(program),args,{cwd,input:'/exit\n',encoding:'utf8',timeout:5000,
+          env:{...env,XMIND_CLI_OUTPUT:'human',XMIND_BACKEND_PORT:selected,XMIND_AUTH_TOKEN:auth}});
+        assert.ifError(child.error);
+        assert.ok(!(child.stdout+child.stderr).includes(token));
+        return child;
+      };
+      const interactive=attached();
+      assert.equal(interactive.status,0,interactive.stderr);
+      assert.match(interactive.stderr,/xMind chat/);
+      const caps=['capabilities','--json'];
+      assert.deepEqual(JSON.parse(attached(caps).stdout).workspace,scoped.workspace);
+      assert.equal(attached(caps,resolve(root,'..')).status,3);
+      assert.deepEqual(JSON.parse(attached(['--workspace',root,...caps],resolve(root,'..')).stdout).workspace,scoped.workspace);
+      assert.equal(attached(caps,root,String(port),randomBytes(32).toString('hex')).status,3);
+      assert.equal(attached(caps,root,String(port),'').status,2);
+      for(const bad of ['','0','-1','65536','12junk','localhost:80']){
+        const invalid=attached(caps,root,bad);
+        assert.equal(invalid.status,2);
+        assert.equal(invalid.stdout,'');
+      }
+      assert.equal(attached(['--profile-root',root,...caps]).status,2);
+      assert.equal(attached(['--port',String(port),'--workspace',root,...caps],root,'bad').status,0);
+      const usage=attached(['--help']).stdout;
+      assert.match(usage,/XMIND_BACKEND_PORT/);
+      assert.doesNotMatch(usage,/discovers or starts its persistent local workspace profile/);
       const denied=spawnSync(program,['--port',String(port),'--workspace',resolve(root,'..'),'capabilities','--json'],
         {env,encoding:'utf8',timeout:5000});
       assert.equal(denied.status,3);assert.equal(denied.stdout,'');

@@ -33,18 +33,24 @@ void help(){
         "  xmind [connection options] capabilities --json\n"
         "  xmind [connection options] --workspace DIR commands SESSION --json\n"
         "  xmind [connection options] sessions --json | status RUN --json | cancel RUN --json\n"
+#if defined(_WIN32)
         "  xmind ipc --endpoint lrpc:PORT host | connections list | connections save REV JSON_ARRAY | connections select ID REV | connections open ID REV | connections session-create ID REV SESSION TITLE | connections session-open ID REV SESSION | connections messages ID REV SESSION BEFORE_SEQUENCE COUNT | connections run-submit ID REV JSON_OBJECT | connections run-start ID REV RUN SESSION PROMPT | connections run-open ID REV RUN | connections run-cancel ID REV RUN | connections operations ID REV SESSION RUN | connections operation ID REV SESSION RUN OPERATION | connections operation-decide ID REV SESSION RUN OPERATION allow|deny | connections graphs ID REV | connections graph-children ID REV ROOT | connections graph-open ID REV ROOT | connections graph-submit ID REV JSON_OBJECT | connections graph-input ID REV ROOT NODE JSON_INPUT CHECKPOINT_REV | connections graph-tree-input ID REV ROOT OWNER NODE JSON_INPUT ROOT_REV OWNER_REV | connections graph-resume ID REV ROOT CHECKPOINT_REV | connections events ID REV SESSION RUN JSON_CURSOR | session create ID TITLE | session open ID | run open ID | run start ID SESSION PROMPT | run cancel ID\n"
+#endif
 #if defined(__APPLE__) || defined(__linux__)
+        "  xmind [--workspace DIR] [COMMAND ARGS...]  (XMIND_BACKEND_PORT and XMIND_AUTH_TOKEN)\n"
         "  xmind serve --db FILE --workspace DIR [--port PORT] [--web-port PORT]  (installed package)\n"
 #endif
         "  xmind serve --db FILE --modules DIR --stdlib DIR [--agent-execution thread|process-read|process-code] [server options]\n"
+#if defined(_WIN32)
         "  xmind [--workspace DIR] [--profile-root DIR] [--config FILE] [--python-tools-config FILE] [--language-server-config FILE] [--process-config FILE] [--mcp-config FILE] [COMMAND ARGS...]\n"
-        "  xmind --port PORT [--workspace DIR] [COMMAND ARGS...]\n"
+
         "  xmind [local profile options] profile-info\n"
         "  xmind [local profile options] workspaces\n"
         "  xmind [local profile options] workspace init\n"
         "  xmind --workspace DIR workspace info\n"
         "  xmind --workspace DIR workspace add-folder FOLDER\n"
+#endif
+        "  xmind --port PORT [--workspace DIR] [COMMAND ARGS...]\n"
         "  xmind [connection options] mcp-auth\n"
         "  xmind [connection options] mcp-login SERVER\n"
         "  xmind [connection options] mcp-refresh SERVER\n"
@@ -58,17 +64,21 @@ void help(){
         "  xmind [connection options] git-branches [FOLDER_ID]\n"
         "  xmind [connection options] git-base [FOLDER_ID]\n"
         "  xmind [connection options] git-diff MODE [BASE [CONTEXT]] [--folder-id ID]\n"
+        "  xmind schema-worker   (private bounded schema protocol)\n"
+#if defined(_WIN32)
         "  xmind view --ready-file FILE [local profile options]\n"
         "  xmind web --assets DIR [--workspace DIR] [--profile-root DIR] [--packages DIR] [--config FILE] [--mcp-config FILE]\n"
         "  xmind pip [pip arguments]   (embedded xlang3 package installer)\n"
         "  xmind admin [native administration arguments]\n"
-        "  xmind schema-worker   (private bounded schema protocol)\n"
         "  xmind client-auth get|put|seed|delete DIRECTORY ORIGIN   (private host credential bridge; token via stdin)\n"
         "  xmind worker         (private xlang3 agent tool worker)\n\n"
         "Without --port, the console discovers or starts its persistent local workspace profile.\n"
         "workspace init uses --workspace (or the current directory) as the first folder. Add folders later with workspace add-folder; workspace info lists IDs accepted by Git commands.\n"
         "--config selects provider YAML; --python-tools-config selects trusted embedded xlang3 tools; --language-server-config selects trusted LSP servers; --process-config selects trusted process profiles; --mcp-config selects trusted MCP servers. --agent-execution selects thread, process-read or process-code for the managed backend.\n"
         "--upgrade-backend safely replaces the managed profile runtime when the current owner supports it.\n"
+#else
+        "Without --port, set XMIND_BACKEND_PORT to the local API port. The workspace defaults to the current directory.\n"
+#endif
         "Explicit --port attaches to an operator-selected backend using XMIND_AUTH_TOKEN.\n"
         "No key is accepted on the command line. Worker execution is private to the local runtime.\n"
         "Closing the console leaves backend runs alive; /cancel explicitly cancels a run.\n";
@@ -166,6 +176,17 @@ int dispatch(int argc,char** argv){
         else if(option=="--agent-execution")options.agent_execution=value;
         else options.graphs_config=value;
     }
+#if defined(__APPLE__) || defined(__linux__)
+    // An embedding host can bind a child console to its authenticated
+    // backend. Never search the project for credentials or guess a port.
+    const bool inherited_port=!named_port && std::getenv("XMIND_BACKEND_PORT")!=nullptr;
+    if(inherited_port){
+        port=std::to_string(port_number(std::getenv("XMIND_BACKEND_PORT")));
+        const auto* auth=std::getenv("XMIND_AUTH_TOKEN");
+        if(!auth||!*auth)throw std::invalid_argument("Set XMIND_AUTH_TOKEN for the local client");
+        named_port=true;
+    }
+#endif
     if(named_port&&(!options.profile_root.empty()||!options.provider_config.empty()||!options.graphs_config.empty()||!options.python_tools_config.empty()||!options.language_server_config.empty()||!options.process_config.empty()||!options.mcp_config.empty()||options.approved_edits||options.agent_execution||options.upgrade_backend))throw std::invalid_argument("Local profile launch options cannot change an explicitly selected backend");
     if(first<argc&&std::string_view(argv[first])=="exec"){
         const int end=argc-(std::string_view(argv[argc-1])=="--tool-receipts"?1:0);
@@ -179,7 +200,10 @@ int dispatch(int argc,char** argv){
 #if defined(_WIN32)
     if(!named_port)profile=[options]{return agentflow::connect_local_profile(options);};
 #else
-    if(!named_port)throw std::invalid_argument("Managed local profiles currently require Windows; use an explicit backend port");
+    if(!named_port)throw std::invalid_argument("Select the local backend with --port or XMIND_BACKEND_PORT and set XMIND_AUTH_TOKEN");
+#if defined(__APPLE__) || defined(__linux__)
+    if(inherited_port && workspace.empty())workspace=path_text(std::filesystem::current_path());
+#endif
 #endif
     if(first<argc&&std::string_view(argv[first])=="profile-info"){
         if(named_port||first+1!=argc)throw std::invalid_argument("profile-info requires a managed local profile and no command arguments");

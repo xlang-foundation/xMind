@@ -1,5 +1,9 @@
 # xMind validation status
 
+## POSIX console connection from a parent — 2026-12-16
+
+[Mac terminal and application checks](evidence/20261216-console-environment.md) exercised a child-scoped PATH, a no-argument console launch and workspace-bound attachment to saved Edge turns. All 11 selected native tests passed. Permanent installation, managed startup and Linux execution remain open.
+
 ## Terminal command exits and attachment — 2026-12-16
 
 [Human CLI, JSONL, application lookup and Edge](evidence/20261216-terminal-exits.md) agreed on three saved turns. Human attachment now prints the selected run and session without dumping the history. The terminal summarizes observed command exit codes separately from run status. All 11 selected native tests passed.
