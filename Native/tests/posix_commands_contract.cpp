@@ -356,6 +356,8 @@ void compiler_followup_contract(){
     ModelRequest request;
     request.tools={{"run_command","","{}"},{"create_file","","{}"},{"edit_file","","{}"}};
     for(const auto* task:{"Build a small C++17 command-line tool called tally. Include automated tests and run the tests.",
+                          "Build a small C++17 command-line tool called encode in this workspace. Include automated tests, compile it, run the tests and show me an example. Keep the project in new files and leave existing files alone.",
+                          "Create a C++ CLI named transform with tests. Run tests. Do not modify existing files.",
                           "Create a C++ CLI named scale with tests. Compile and run tests."}){
         request.messages={{MessageRole::system,"rules"},{MessageRole::user,task}};
         for(bool retry:{false,true}){
@@ -369,6 +371,7 @@ void compiler_followup_contract(){
                           "Build a C++ CLI named scale. Plan only. Run tests.",
                           "Create a test for a C++ command-line tool called scale. Run tests.",
                           "Build a C++ CLI named latest from my current sources and run its tests.",
+                          "Build a C++ CLI named scale with tests using existing sources. Leave existing files alone.",
                           "Build a C++ CLI named scale.cpp with tests.",
                           "Build a C++ CLI named scale.cpp from source. Run tests."}){
         request.messages={{MessageRole::system,"rules"},{MessageRole::user,task}};

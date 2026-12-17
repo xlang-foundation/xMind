@@ -335,7 +335,18 @@ inline bool project_creation(std::string_view intent){
         auto name=tail.substr(0,tail.find_first_of(" \t\n"));
         if(name.ends_with('.')||name.ends_with(','))name.remove_suffix(1);
         if(name.empty()||name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=intent.npos)return false;
-        if(intent.find("existing")!=intent.npos||intent.find("from source")!=intent.npos)return false;
+        if(intent.find("from source")!=intent.npos)return false;
+        // Preserve the user's original text. Only distinguish file protection
+        // from references to existing inputs when selecting the builder format.
+        for(auto at=intent.find("existing");at!=intent.npos;at=intent.find("existing",at+8)){
+            const auto before=intent.substr(0,at);
+            const auto after=intent.substr(at);
+            if(before.ends_with("leave ") && (after.starts_with("existing files alone") ||
+                after.starts_with("existing files unchanged") || after.starts_with("existing files untouched")))continue;
+            if((before.ends_with("do not modify ") || before.ends_with("don't modify ")) &&
+               after.starts_with("existing files"))continue;
+            return false;
+        }
         for(auto phrase:{"with tests","with unit tests","with automated tests","include tests",
                          "include automated tests","include unit tests","write tests","add tests"})
             if(tail.find(phrase)!=tail.npos)return true;
