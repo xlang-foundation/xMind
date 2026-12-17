@@ -3711,6 +3711,22 @@ test('session metrics count failed turns and retries and expose per-request mode
  }finally{r.dom.window.close();}
 });
 
+test('session empty replies count explicit failures and retries without double counting output',()=>{
+ const r=renderer(),doc=r.dom.window.document,panel=doc.getElementById('inspector-metrics');
+ try{
+  const show=requests=>r.send({type:'history',history:[{role:'user',seq:1,data:{content:'Check'}}],
+   turnMetrics:[{first:1,last:1,state:'failed',requests}]});
+  const totals=()=>Object.fromEntries([...panel.querySelectorAll('dt')].map(el=>[el.textContent,el.nextElementSibling.textContent]));
+  const failed={status:'failed',failure:'provider_incomplete_action',action_error:'empty',output:45};
+  const retry={kind:'retry',status:'retried',retry_reason:'incomplete_action',action_error:'empty'};
+  const other=[{...failed,status:'completed',output:0},{...failed,failure:'provider_timeout',output:2},
+   {...retry,retry_reason:'command_evidence',output:3},{...failed,action_error:'invalid_block',output:5}];
+  show([...other,failed,retry]);
+  assert.equal(totals()['Empty replies'],'2');assert.equal(totals().Output,'≥55');
+  assert.match(panel.textContent,/1 retried · 1 failed · ≥45/);
+  show(other);assert.equal(totals()['Empty replies'],undefined);
+ }finally{r.dom.window.close();}
+});
 test('retry details are fixed labels bound to rejected requests, with legacy format left unknown',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

@@ -227,3 +227,126 @@ retries and 30m 19.3s. The journal contained twenty usage records,
 seven empty streams and four empty documents. All eleven empty replies
 occurred in the last fourteen requests. The shape and token counts
 alone cannot identify where response text was lost.
+
+## Identical prompts in fresh conversations
+
+Both comparisons used /new in external Edge, Default permissions,
+the same CantorServe model, the exact sixth-turn prompt and the same
+three existing generated files in vue-benchmark. These are assisted
+recovery comparisons. Neither is a fresh project generation success.
+
+The initial comparison in session 5481abc1726a90ad7477f30cc51b81f3,
+run c0813aaf35ac45d88aa5d134df648683, used the turn-six build.
+Request counts (input/output/cached) were 1715/41/0, 374/69/0,
+2385/45/0 and 2283/45/0. Approved operation
+305d3c9c29976176eb71d177a9398249 ran
+`g++ -std=c++17 test_spanmerge.cpp spanmerge.cpp -o test_spanmerge`.
+It exited 1 in 443 ms. Requests one, three and four had empty content.
+The turn failed in 2m 25.9s. Long history is not required for this failure.
+
+The new build restricts the first inspection after a matching failed
+compile to one read. Selection requires a source named in the request,
+the compiler arguments and the recorded error locations. On a valid
+model selection the existing read_file tool returns up to 60 lines.
+Native requested source, POSIX command and chat provider checks passed
+in 19.42s. All 320 renderer and layout checks passed.
+
+Installed binary b7b404bad4d8cf0f4086c476d25922b254b5c6f44c93dd98015757044abcc2b4
+and served chat.js be2f8eb53ee756c62fa08507856293a525f5d7bbf7d58bc81928e9accd9d73a2.
+All compared records persisted across restart (1,777 runs, 984 operations,
+7,860 messages, 106,908 events and 112 inbox entries). After reload
+Edge Metrics showed three empty replies with two retries and one
+terminal failure. Those replies accounted for 131 of 200 output tokens,
+already included in 6,957 total tokens. The preview returned HTTP 200.
+
+The paired run a53f1bf042274d5d9f2562d1849c751b in new session
+21f3687f9f7435a66210ab78ce3ca1aa started with the same three source
+hashes. The first two requests had identical counts to the first
+comparison and produced the same command. Approved operation
+2e28c9a5e1e81ea48c55ab914cc69e32 exited 1. The next request returned
+empty content (2393/45/0). The focused retry (471/32/0) selected
+test_spanmerge.cpp. The read matched its pre-run SHA-256. Request
+five (2810/221/0) proposed operation 0e10a1347cd4c0e3c987aa8f0b3c431e.
+Approved four extra pairs of parentheses, leaving every assertion
+intact. New test SHA-256
+911120df0bd508b67ba97437550671b27ddc2682003d56a790e57b1768f67769.
+Removing just the new parentheses in a read-only pipeline reproduced
+the original digest. Independently ran these checks before the rebuild.
+
+```sh
+clang++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsyntax-only "$w/test_spanmerge.cpp" "$w/spanmerge.cpp"
+clang++ -std=c++17 "$w/test_spanmerge.cpp" "$w/spanmerge.cpp" -o "$d/spanmerge-suite138"
+node doc/evidence/20261217-spanmerge-check.mjs "$w/spanmerge"
+```
+
+Syntax passed. Both files still defined main, so linking failed.
+The unchanged CLI passed 76 cases. Request six (3329/31/0) proposed
+the same compile again after the edit. Approved operation
+f7155ba64f5e11a37d66d2cc69eb07e2 exited 1 and recorded the duplicate
+main diagnostic in message 7871. No external edit or hint was supplied.
+
+Requests seven and eight returned empty content (3626/54/0,
+3540/57/0). Edge showed eight requests, 18,258 input, 550 output,
+zero cached and 6m 54.0s. Four empty replies accounted for 197 output
+tokens. This was a partial repair and a failed turn.
+
+## Linker recovery
+
+After a duplicate entry point failure, the adapter offers two to four
+named compiler inputs for inspection. It excludes the -o output and
+does not derive paths from temporary object names. A mandatory work
+plan still takes precedence. An optional plan no longer suppresses the
+read selection. Regression cases exercised macOS and GNU diagnostic
+strings on macOS. The three native contracts passed in 19.46s.
+The installed SHA-256 was
+76afdcfc84aaefc522a71f5ca6df343b1f1a55c54555bdbc8f7a32ce017b30e1.
+Comparison against the pre-restart backup preserved 1,780 runs, 988
+operations, 7,873 messages, 107,058 events and 112 inbox entries.
+Restored the same preview through Edge with HTTP 200. Edit prompt
+restored the previous request exactly. Sent it unchanged in the
+same conversation for run c0c177c851254aa0987f45374e14d981.
+
+Both responses were empty. Edge showed 5,523 input, 108 output, 0
+cached and 1m 50.3s. No tools ran. For both turns together Edge
+showed six empty replies with 305 of 658 reported output tokens.
+
+Repeated the same prompt in fresh session 037e2228ba4ca07dfb67650447f966bb,
+run 1981c904210f486b8e4570953ed16be3, retaining all four assertion fixes.
+Operation ee5b9e075b2c1b5c2aeb6dd501c7ee49 ran the same approved g++
+command and failed to link. The first selection request returned empty
+content (407/34/0). Its retry (447/51/0) selected both named sources.
+Tool messages 7881 and 7882 retained 45 lines of test_spanmerge.cpp
+and 60 of 73 lines of spanmerge.cpp with next_offset 61. The original
+source hashes matched. Edge displayed Drafting an edit in both views.
+The first replacement failed exact matching. After reading the header,
+the second attempted the same unmatched text. Neither reached approval.
+
+The subsequent build extends compiler inspection to 120 lines per
+file for one or two reads and retains the existing 240-line aggregate
+maximum. Other list selections still request 60 lines. It carries the
+link failure into edit guidance and recognizes an exact reread target
+after a batch only when adjacent results match distinct read IDs in
+order. Negative tests include mismatched results and stale tool IDs.
+The three native suites passed in 19.44s with binary SHA-256
+8ad531e764fe01e1f59bd835a125abcdc0b420d7c213bbba66931895be0ee5e3.
+
+Run 1981c904210f486b8e4570953ed16be3 reread all 73 lines on request
+ten (message 7890). Its eleventh request timed out in response_headers
+after 101,067 ms against 100,955 ms remaining. The run failed at
+10m 0.1s. Edge displayed four retried empty replies, 156 output tokens
+for those replies, and partial totals of 24,382 input, 578 output and
+zero cached across ten reported requests. No files changed.
+
+Installed the subsequent build after confirming no pending work. All
+1,784 runs, 990 operations, 7,892 messages, 107,249 events and 112
+inbox entries persisted. Preview HTTP 200. Repeated the same prompt
+under Default permissions in fresh session c95d0c443a628e37bc4625287100e4af,
+run be5b6a94d6774691b6f550ac9237ffa1. Verified identical input hashes.
+
+Reviewed and approved operation f0dc33374ce1c4db5caeedd9c5531573 in Edge.
+The compiler returned exit 1 with a duplicate main. The first selection
+reply was empty. The next selected both sources. Messages 7899 and
+7900 contained all 45 and 73 lines respectively, both with has_more
+false and no truncated lines. This verifies the larger read allowance.
+The requested-source, POSIX commands and chat provider contracts passed.
+The browser layout and renderer suites passed 320 tests together.

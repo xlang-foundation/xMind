@@ -60,10 +60,15 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         if(!pages&&!focus_repair_discovery(*inspection))inspection.reset();
     }
     std::vector<std::string> listed;
-    if(mode==Exchange::text_followup||(text_mode&&!inspection&&request.messages.size()>=3&&
-        request.messages.back().role==MessageRole::tool&&request.messages[request.messages.size()-3].role==MessageRole::user)){
+    bool compiler_read=false;
+    if(text_mode&&!inspection&&request.messages.size()>=3&&request.messages.back().role==MessageRole::tool){
         inspection=request;
         listed=focus_listed_sources(*inspection,mode==Exchange::text_document);
+        if(listed.empty()){
+            const bool document=mode!=Exchange::text_stream;
+            listed=focus_compile_read(*inspection,document);
+            compiler_read=!listed.empty();
+        }
         if(listed.empty())inspection.reset();
     }
     const auto& offered=inspection?*inspection:request;
@@ -144,8 +149,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         for(int i=0;i<4;++i)id<<std::setw(8)<<static_cast<std::uint32_t>(source());
         try{
             if(pages)repair_page_proposal(result,*pages,id.str());
-            if(!listed.empty()&&mode==Exchange::text_document)single_listed_read(result,listed,id.str());
-            else if(!listed.empty())listed_read_proposals(result,listed,id.str());
+            if(!listed.empty()&&(mode==Exchange::text_document||(compiler_read&&mode==Exchange::text_followup)))single_listed_read(result,listed,id.str(),compiler_read);
+            else if(!listed.empty())listed_read_proposals(result,listed,id.str(),compiler_read);
             else cantorserve::decode_action(result,offered,id.str(),config.omit_plan_revision);
         }catch(const cantorserve::RejectedEdit& error){
             sink(error.diagnostic(mode==Exchange::text_document||mode==Exchange::text_followup));

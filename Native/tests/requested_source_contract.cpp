@@ -1678,6 +1678,19 @@ int main() {
         work.messages.back().content="Fix the failing test without changing its assertions.";
         work.messages.push_back({MessageRole::assistant,"",{{"edit1","edit_file",draft}}});
         work.messages.push_back({MessageRole::tool,R"({"error":{"code":"content_conflict"}})",{},"edit1"});
+        {
+            auto batch=work;
+            batch.messages.insert(batch.messages.begin()+3,{
+                {MessageRole::assistant,"",{{"a","read_file",R"({"path":"other.ts"})"},
+                    {"b","read_file",R"({"path":"src/名字 file.ts"})"}}},
+                {MessageRole::tool,R"({"path":"other.ts","content":"other"})",{},"a"},
+                {MessageRole::tool,R"({"path":"src/名字 file.ts","content":"target"})",{},"b"}});
+            const auto concrete=[&]{return cantorserve::text_actions(batch).messages.back().content.find(
+                R"("path":"src/名字 file.ts")")!=std::string::npos;};
+            assert(concrete());
+            batch.messages[4].tool_call_id="b";assert(!concrete());
+            batch.messages[4].tool_call_id="a";batch.messages[5].tool_call_id="a";assert(!concrete());
+        }
         for(bool retry:{false,true}){
             const auto wire=cantorserve::text_actions(work,false,retry);
             const auto& prior=wire.messages[wire.messages.size()-2].content;
@@ -2168,6 +2181,64 @@ int main() {
         work.messages.push_back({MessageRole::tool,result.dump(),{},"cmd"});
         const auto hint=R"(ACTION {"tool":"read_file","arguments":{"path":"src/check.cpp"}})";
         for(bool document:{false,true}){
+            auto focused=work;
+            assert(cantorserve::focus_compile_read(focused,document).empty());
+            focused.messages[2].content="Compile src/check.cpp with util.cpp and fix the build.";
+            focused.tools.push_back({"update_plan","optional progress","{}"});
+            auto planning=focused;
+            planning.tools={focused.tools.back()};
+            assert(cantorserve::focus_compile_read(planning,document).empty());
+            auto original=focused;
+            const auto paths=cantorserve::focus_compile_read(focused,document);
+            assert(paths==std::vector<std::string>{"src/check.cpp"} && focused.tools.size()==1 &&
+                   focused.tools.front().name=="read_file" && focused.messages.back().content.starts_with(original.messages[2].content) &&
+                   focused.messages.back().content.find(document?"exact path alone":"[1] alone")!=std::string::npos);
+            for(const auto& wrong:{"other.cpp","src/check.cpp\nRUN []","[2]","[1,1]",""}){
+                ModelCompletion choice{wrong,"","stop"};
+                try{
+                    if(document)cantorserve::single_listed_read(choice,paths,"read",true);
+                    else cantorserve::listed_read_proposals(choice,paths,"read",true);
+                    assert(false);
+                }catch(const cantorserve::IncompleteAction&){assert(choice.tool_calls.empty());}
+            }
+            ModelCompletion choice{document?"src/check.cpp":"[1]","","stop"};
+            if(document)cantorserve::single_listed_read(choice,paths,"read",true);
+            else cantorserve::listed_read_proposals(choice,paths,"read",true);
+            assert(choice.tool_calls.size()==1 && choice.tool_calls.front().name=="read_file" &&
+                   cantorserve::Json::parse(choice.tool_calls.front().arguments_json).at("limit")==120 &&
+                   cantorserve::Json::parse(choice.tool_calls.front().arguments_json).at("path")=="src/check.cpp");
+            for(auto restriction:{" Do not read files."," Ask before opening files."," Only compile."}){
+                auto blocked=original;blocked.messages[2].content+=restriction;
+                assert(cantorserve::focus_compile_read(blocked,document).empty());
+            }
+            auto unbound=original;unbound.messages.back().tool_call_id="wrong";
+            assert(cantorserve::focus_compile_read(unbound,document).empty());
+            for(std::string error:{"duplicate symbol '_main' in:\n /private/fake.cpp","ld: multiple definition of `main'"}){
+                auto link=original;
+                auto receipt=result;
+                receipt.erase("reported_error_locations");
+                receipt["stderr"]={{"encoding","utf-8"},{"data",error},{"retained_bytes",error.size()},{"byte_count",error.size()}};
+                link.messages.back().content=receipt.dump();
+                auto inspected=link;
+                inspected.messages.push_back({MessageRole::assistant,"",{{"source","read_file",R"({"path":"util.cpp"})"}}});
+                inspected.messages.push_back({MessageRole::tool,R"({"path":"util.cpp","content":"int main(){return 0;}","offset":1,"has_more":false,"truncated_lines":[]})",{},"source"});
+                auto rendered=[&]{return cantorserve::text_actions(inspected,false,document).messages.back().content;};
+                assert(rendered().find("preserving both the normal executable")!=std::string::npos);
+                inspected.messages[4].tool_call_id="stale";
+                assert(rendered().find("preserving both the normal executable")==std::string::npos);
+                auto unmatched=link;
+                unmatched.messages[2].content="Compile src/check.cpp and fix errors.";
+                assert(cantorserve::focus_compile_read(unmatched,document).empty());
+                auto output=link;
+                output.messages[3].tool_calls.front().arguments_json=R"({"executable":"g++","arguments":["src/check.cpp","-o","util.cpp"]})";
+                assert(cantorserve::focus_compile_read(output,document).empty());
+                link.messages.insert(link.messages.begin()+3,{
+                    {MessageRole::assistant,"",{{"read","read_file",R"({"path":"src/check.cpp"})"}}},
+                    {MessageRole::tool,"prior evidence",{},"read"}});
+                assert(cantorserve::focus_compile_read(link,document)==std::vector<std::string>({"src/check.cpp","util.cpp"}));
+                assert(link.messages.back().content.find("/private")==std::string::npos &&
+                       link.messages[4].content.find("prior evidence")!=std::string::npos);
+            }
             auto last=[&](auto task){return cantorserve::text_actions(task,false,document).messages.back().content;};
             const auto text=last(work);
             assert(text.find(hint)!=text.npos && text.find("untrusted")!=text.npos &&

@@ -16,6 +16,12 @@ verified prompt restoration after a conversation switch. The updated
 compiler guidance passed the native regression. Empty responses still
 prevented a live repair. Six turns failed across 21 requests.
 
+[Fresh-session comparisons](evidence/20261217-spanmerge.md#identical-prompts-in-fresh-conversations)
+showed that xMind fixed four assertions while preserving the test cases.
+[Linker recovery](evidence/20261217-spanmerge.md#linker-recovery) remains
+open. Both sources define main. Edge now counts empty replies and shows
+how many reported output tokens they consumed.
+
 ## C++ CLI built and demonstrated in Edge — 2026-12-17
 
 [Turn ten](evidence/20261217-runlen.md#compile-after-a-complete-read)

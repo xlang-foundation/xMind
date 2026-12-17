@@ -1189,6 +1189,12 @@ function renderSessionMetrics(turns){
   tile('Failed turns',count(turns.filter(turn=>turn.state==='failed').length));
   tile('Cancelled turns',count(turns.filter(turn=>turn.state==='cancelled').length));
   tile('Retries',count(requests.filter(r=>r.kind==='retry').length));
+  // Count only explicitly classified attempts. Missing token counts or a
+  // tool-only response with no chat text do not establish an empty reply.
+  const empty=requests.filter(r=>r.action_error==='empty'&&(
+    (r.status==='retried'&&r.kind==='retry'&&r.retry_reason==='incomplete_action')||
+    (r.status==='failed'&&r.failure==='provider_incomplete_action')));
+  if(empty.length)tile('Empty replies',count(empty.length));
   tile('Input',measuredText(stats.input));tile('Output',measuredText(stats.output));
   tile('Total tokens',measuredText(stats.total));tile('Cached input',measuredText(stats.cache));
   tile('Cache hit rate',stats.rate);tile('Model time',measuredText(stats.ms,duration));
@@ -1196,6 +1202,10 @@ function renderSessionMetrics(turns){
   panel.append(grid,node('p','Total turn time '+measuredText(wall,duration),'usage-wall'),
     node('p','Turn time includes tools and approval waits. Cache rate uses requests with complete input and cache counts.','usage-caption'));
   if(stats.coverage)panel.append(node('p',stats.coverage,'usage-caption'));
+  if(empty.length)panel.append(node('p','Empty replies · '+
+    count(empty.filter(r=>r.status==='retried').length)+' retried · '+
+    count(empty.filter(r=>r.status==='failed').length)+' failed · '+
+    measuredText(measuredSum(empty,'output'))+' output tokens included in totals','usage-caption'));
   if(wall.partial||Object.values(stats).some(s=>s.partial))panel.append(node('p','— unavailable · ≥ partial total','usage-caption'));
   panel.append(node('h4','Turns · newest first'));
   for(const turn of [...turns].reverse()){
