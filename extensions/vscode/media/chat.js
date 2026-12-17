@@ -1500,6 +1500,12 @@ function runFailure(data,runId){
   const streamMessage=protocolFailure&&chatStreamMessages.get(data.protocol_error_code);
   card.append(node('p',localServerFailure(data)??(data?.reason==='provider_incomplete_action'
     ?incompleteReplyMessage(data.action_error,data.content_state)
+    :data?.reason==='browser_tab_unavailable'
+    ?'No browser tab is shared with this session. Select a tab in Settings → Browser use and send a new request.'
+    :data?.reason==='browser_binding_changed'
+    ?'Browser access changed during this turn. Check earlier actions in Activity, confirm the tab in Settings → Browser use and send a new request.'
+    :data?.reason==='desktop_status_unavailable'
+    ?'Desktop status is unavailable in this runtime. Access was not checked.'
     :streamMessage
     ?streamMessage+' xMind discarded this response. Check earlier tool results before trying again.'
     :data?.reason==='skill_guidance_changed'

@@ -3525,6 +3525,24 @@ test('revoked browser approvals explain the stopped action on replay and never i
  }finally{r.dom.window.close();}
 });
 
+test('missing device access shows a scoped failure and does not repeat a request',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  for(const [reason,message] of [
+   ['browser_tab_unavailable',/No browser tab is shared.*Settings.*Browser use.*new request/],
+   ['browser_binding_changed',/Browser access changed.*earlier actions.*new request/],
+   ['desktop_status_unavailable',/Desktop status is unavailable.*Access was not checked/]
+  ]){
+   r.send({type:'event',event:{kind:'run.failed',run_id:'run',data:{reason,message:'PRIVATE'}}});
+   const card=doc.getElementById('run-failure');
+   assert.equal(card.hidden,false);
+   assert.match(card.textContent,message);
+   assert.doesNotMatch(card.textContent,/PRIVATE|Execution failed\. Inspect/);
+   assert.ok(!r.posted.some(m=>m.type==='send'));
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('browser check summaries distinguish MCP delivery from verified assertion results on replay',()=>{
  const r=renderer(),doc=r.dom.window.document,run='check-run',card=doc.getElementById('run-failure');
  try{

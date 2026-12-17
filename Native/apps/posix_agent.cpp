@@ -532,7 +532,7 @@ class PosixAgent final : public RunExecutor {
                     return;
                 }
 #endif
-                (void)store_.complete_run(id,Json{{"content","Desktop status is unavailable in this runtime. Access was not checked."}}.dump()).get();
+                (void)store_.transition(id,state,RunState::failed,R"({"reason":"desktop_status_unavailable"})").get();
                 return;
             }
             CommandReplay command_replay;
@@ -564,8 +564,10 @@ class PosixAgent final : public RunExecutor {
                 if(policy.browser_only){
                     if(turn==0)authorized_browser=binding;
                     if(binding.empty()||binding!=authorized_browser){
-                        (void)store_.complete_run(id,Json{{"content",
-                            "The selected browser is unavailable or changed. I stopped. Select a tab in Settings → Browser use and send a new request."}}.dump()).get();
+                        // A required tool was unavailable. Do not publish an
+                        // assistant answer or release queued work as a success.
+                        const auto reason=turn==0?"browser_tab_unavailable":"browser_binding_changed";
+                        (void)store_.transition(id,state,RunState::failed,Json{{"reason",reason}}.dump()).get();
                         return;
                     }
                 }

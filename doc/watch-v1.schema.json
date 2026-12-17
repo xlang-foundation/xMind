@@ -196,6 +196,9 @@
                 "server_request_failed",
                 "server_invalid_command",
                 "server_browser_disabled",
+                "browser_tab_unavailable",
+                "browser_binding_changed",
+                "desktop_status_unavailable",
                 "server_command_restricted",
                 "server_commands_disabled"
               ]

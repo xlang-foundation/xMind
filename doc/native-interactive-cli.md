@@ -1489,6 +1489,14 @@ retry of each failed command. A confirmed file creation or edit clears
 earlier failures. A new user turn starts fresh. Each retry still goes
 through the usual permission checks.
 
+When a POSIX direct-agent turn requires a shared browser, `run.failed`
+can carry `browser_tab_unavailable` before the first model request or
+`browser_binding_changed` if access disappears or changes on a later step.
+Inspect earlier outcomes, confirm the tab in Settings → Browser use and
+wait for a new user request. Do not retry on a different tab automatically.
+`desktop_status_unavailable` means xMind could not check desktop access.
+These reasons require `watch --diagnostics` and an updated watch v1 validator.
+
 A POSIX direct-agent turn can end with `run.failed` and diagnostic reason
 `file_version_conflict`. Update strict watch validators before enabling
 diagnostics. The edit did not apply and xMind skipped later actions in the

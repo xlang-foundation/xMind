@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Unavailable browser in Edge and CLI — 2026-12-16
+
+[Disconnected turn replay](evidence/20261216-browser-agent.md#disconnected-turn-replay) now reports failure in Edge, persisted metrics, CLI watch and outcomes. The original completed record remains intact. Testing a tab change during a live turn and an unavailable desktop peer remains open.
+
 ## Attached tab through CantorServe — 2026-12-16
 
 [Live Edge attachment](evidence/20261216-browser-agent.md#existing-tab-through-webui-and-cantorserve) initially required a follow-up. After correcting explicit browser-only wording, a disconnected turn requested tab selection without model or tool calls. With a fresh attachment the same prompt navigated, read the page and answered correctly in one turn. All four turns and their metrics survived reload. The prior detached endpoint was unavailable after the service restart.
