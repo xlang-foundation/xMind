@@ -19,7 +19,7 @@ void check(bool ok, std::string what) {
 #ifdef __APPLE__
 // The parent owns a disposable Edge profile. A separate controller has no
 // managed connection and must discover, select and release one existing tab.
-static void existing_tab(int port, std::string selected, std::string other) {
+static void existing_tab(int port, std::string selected, std::string other, const std::string &base) {
   const Json discover={{"action","discover"},{"session","visitor"},{"port",port}};
   auto found=browser_settings(discover);
   check(!found.at("managed").get<bool>() && browser_binding("visitor").empty(),
@@ -38,6 +38,13 @@ static void existing_tab(int port, std::string selected, std::string other) {
                    Json{{"action","close_tab"}},Json{{"action","new_tab"}}})
     check(browser_action(binding,args).contains("error"),"attached tab escaped scope");
   auto read=[&]{return browser_action(binding,{{"action","snapshot"}});};
+  auto redirected=browser_action(binding,{{"action","navigate"},{"url",base+"/redirect"}});
+  check(redirected.at("error").at("code")=="browser_origin_changed" &&
+        browser_binding("visitor").empty(),"redirect retained attached browser access");
+  refuse(binding);
+  binding=select(binding);
+  check(read().at("heading")=="Unapproved destination","external destination was closed");
+  browser_action(binding,{{"action","navigate"},{"url",base+"/"}});
   auto page=read();
   check(page.at("title")=="Test","unexpected attached page");
   Json query;
@@ -79,12 +86,26 @@ static void existing_tab(int port, std::string selected, std::string other) {
 #endif
 int main(int argc,char** argv) {
 #ifdef __APPLE__
-  if(argc==5 && std::string(argv[1])=="--existing-tab"){
-    try {existing_tab(std::stoi(argv[2]),argv[3],argv[4]);return 0;}
+  if(argc==6 && std::string(argv[1])=="--existing-tab"){
+    try {existing_tab(std::stoi(argv[2]),argv[3],argv[4],argv[5]);return 0;}
     catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
   }
 #endif
   httplib::Server server;
+  httplib::Server destination;
+  destination.Get("/private", [](const auto &,auto &r){
+    r.set_content("<h1>Unapproved destination</h1>", "text/html");
+  });
+  const int other_port=destination.bind_to_any_port("127.0.0.1");
+  check(other_port>0,"bind redirect peer");
+  std::jthread peer([&]{destination.listen_after_bind();});
+  destination.wait_until_ready();
+  const auto redirected="http://127.0.0.1:"+std::to_string(other_port)+"/private?code=PRIVATE";
+  server.Get("/redirect", [&](const auto &,auto &r){r.set_redirect(redirected);});
+  server.Get("/local", [](const auto &,auto &r){r.set_redirect("/second");});
+  server.Get("/delayed", [&](const auto &,auto &r){
+    r.set_content("<script>setTimeout(()=>location.replace('"+redirected+"'),500)</script>","text/html");
+  });
   server.Get("/labels", [](const auto &, auto &r) {
     r.set_content(R"HTML(<!doctype html><title>Labels</title>
       <label>Show: <input placeholder="Search name..."><select><option>All</option></select></label>
@@ -175,6 +196,28 @@ int main(int argc,char** argv) {
       return result;
     };
     auto wait = [&](std::string text) { action("wait", {{"text", text}}); };
+    auto blocked=[&](const Json &result,const std::string &old){
+      check(result.contains("error") && result.at("error").value("code","")=="browser_origin_changed",
+            "cross-origin navigation accepted");
+      check(result.dump().find("PRIVATE")==std::string::npos &&
+            result.dump().find("Unapproved destination")==std::string::npos,"redirect disclosed destination");
+      check(browser_binding("one").empty(),"redirect retained permission");
+      bool refused=false;
+      try{browser_action(old,{{"action","snapshot"}});}catch(const BrowserNotDispatched&){refused=true;}
+      check(refused,"redirected tab readable through old permission");
+      const auto selected=browser_settings({{"action","select"},{"session","one"},
+        {"binding",old},{"target",first.at("target")}});
+      check(selected.at("binding")!=old,"reselection reused old permission");
+      wait("Unapproved destination");
+    };
+    action("navigate",{{"url",base+"/local"}});
+    wait("Second");
+    auto old_browser=browser_binding("one");
+    blocked(browser_action(old_browser,{{"action","navigate"},{"url",base+"/redirect"}}),old_browser);
+    action("navigate",{{"url",base+"/delayed"}});
+    old_browser=browser_binding("one");
+    std::this_thread::sleep_for(900ms);
+    blocked(browser_action(old_browser,{{"action","accessibility"}}),old_browser);
     action("navigate", {{"url", base + "/labels"}});
     wait("Labels ready");
     const auto labels = action("accessibility");
@@ -324,7 +367,7 @@ int main(int argc,char** argv) {
     wait("Ready");
     std::string mode="--existing-tab",debug=std::to_string(first.at("port").get<int>()),
                 target=next.get<std::string>(),other=prev.get<std::string>();
-    char *params[]={argv[0],mode.data(),debug.data(),target.data(),other.data(),nullptr};
+    char *params[]={argv[0],mode.data(),debug.data(),target.data(),other.data(),base.data(),nullptr};
     char *environment[]={nullptr};
     pid_t visitor;
     check(posix_spawn(&visitor,argv[0],nullptr,nullptr,params,environment)==0,"spawn visitor");
@@ -387,5 +430,6 @@ int main(int argc,char** argv) {
     }
   std::this_thread::sleep_for(450ms);
   server.stop();
+  destination.stop();
   return rc;
 }

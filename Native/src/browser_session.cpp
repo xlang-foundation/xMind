@@ -29,6 +29,7 @@ struct Cdp;
 bool web(const std::string &);
 struct Connection {
   std::string owner, id, endpoint, target;
+  std::string navigation_origin;
   std::string engine = "google";
   int next = 0;
   bool vision = false;
@@ -243,6 +244,7 @@ void revoke_target(Connection &c) {
   // Keep the browser for explicit reselection or disconnect in Settings.
   // Selection rotates the binding again, so old actions cannot be revived.
   c.target.clear();
+  c.navigation_origin.clear();
   c.live.reset();
   c.upload = nullptr;
   c.image.clear();
@@ -393,6 +395,7 @@ Json browser_settings(const Json &args) {
   if (op == "select") {
     auto c = active;
     c.target = args.at("target").get<std::string>();
+    c.navigation_origin.clear();
     c.live.reset();
     c.upload = nullptr;
     c.image.clear();

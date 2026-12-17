@@ -80,6 +80,7 @@ static Json tab_action(Connection &c, const Json &args) {
   if (op == "close_tab")
     control.call("Target.closeTarget", {{"targetId", c.target}});
   c.target = next;
+  c.navigation_origin.clear();
   c.live.reset();
   c.id = nonce();
   c.upload = nullptr;
@@ -186,11 +187,7 @@ static Json accessibility(Cdp &b, bool pdf) {
         "This viewer exposes no PDF text. Scanned documents need OCR.");
   return {{"text", text}};
 }
-static Json operate(Connection &c, const Json &args) {
-  const auto op = args.at("action").get<std::string>();
-  if (op == "tabs" || op == "new_tab" || op == "switch_tab" ||
-      op == "close_tab")
-    return tab_action(c, args);
+static void ensure_browser_link(Connection &c) {
   if (!c.live) {
     auto link = std::make_shared<Cdp>(c.endpoint);
     attach(*link, c);
@@ -199,6 +196,23 @@ static Json operate(Connection &c, const Json &args) {
       link->call("Emulation.setFocusEmulationEnabled", {{"enabled", true}});
     c.live = link;
   }
+}
+struct OriginChanged {};
+static void check_navigation(Connection &c) {
+  if (c.navigation_origin.empty())return;
+  ensure_browser_link(c);
+  const auto frame=c.live->call("Page.getFrameTree").at("frameTree").at("frame");
+  // Compare the browser's canonical serialization, including the slash.
+  // A hostname prefix or a different port must never count as a match.
+  if (!frame.value("url","").starts_with(c.navigation_origin))
+    throw OriginChanged{};
+}
+static Json operate(Connection &c, const Json &args) {
+  const auto op = args.at("action").get<std::string>();
+  if (op == "tabs" || op == "new_tab" || op == "switch_tab" ||
+      op == "close_tab")
+    return tab_action(c, args);
+  ensure_browser_link(c);
   auto &b = *c.live;
   auto info =
       b.call("Target.getTargetInfo", {{"targetId", c.target}}).at("targetInfo");
@@ -266,17 +280,31 @@ static Json operate(Connection &c, const Json &args) {
                                        httplib::encode_uri_component(
                                            args.at("text").get<std::string>())
                                  : args.at("url").get<std::string>();
+    // Resolve default ports, IDNs and host aliases using the browser's URL
+    // parser in a world where page scripts cannot replace the constructor.
+    auto root=b.call("Page.getFrameTree").at("frameTree").at("frame").at("id");
+    auto world=b.call("Page.createIsolatedWorld",
+                      {{"frameId",root},{"worldName","xmind-controls"}})
+                    .at("executionContextId").get<int>();
+    auto origin=b.evaluate("new URL("+Json(target).dump(-1,' ',true)+").origin",world).get<std::string>();
+    if (!web(origin))return problem("Choose a regular web address.");
+    c.navigation_origin=origin+"/";
     auto response = b.call("Page.navigate", {{"url", target}});
     if (response.contains("errorText"))
       return problem("Navigation failed.");
-    if (response.contains("loaderId"))
+    if (response.contains("loaderId")) {
+      bool committed=false;
       for (int attempt = 0; attempt < 50; ++attempt) {
         std::this_thread::sleep_for(60ms);
         auto frame = b.call("Page.getFrameTree").at("frameTree").at("frame");
         if (frame.value("loaderId", "") ==
-            response.at("loaderId").get<std::string>())
+            response.at("loaderId").get<std::string>()) {
+          committed=true;
           break;
+        }
       }
+      if (!committed)return problem("Navigation could not be confirmed.");
+    }
     return {{"navigation", "started"}, {"next", "snapshot"}};
   }
   if (op == "reload" || op == "back" || op == "forward") {
@@ -292,6 +320,7 @@ static Json operate(Connection &c, const Json &args) {
         return problem("No web page in that direction.");
       b.call("Page.navigateToHistoryEntry",
              {{"entryId", entries[index].at("id")}});
+      c.navigation_origin.clear();
     }
     return {{"navigation", "started"}, {"next", "snapshot"}};
   }
@@ -368,6 +397,7 @@ static Json operate(Connection &c, const Json &args) {
   }
   if (op == "key" || op == "enter") {
     b.key(op == "enter" ? "Enter" : args.at("text").get<std::string>());
+    if (op=="enter" || args.at("text")=="Enter")c.navigation_origin.clear();
     return {{"dispatched", op}, {"next", "snapshot"}};
   }
   if (op == "download") {
@@ -409,6 +439,7 @@ static Json operate(Connection &c, const Json &args) {
       b.mouse("mouseMoved", x + dx * i / 12, y + dy * i / 12, 1);
   }
   b.mouse("mouseReleased", dest.at("x"), dest.at("y"), 0);
+  if (op=="click")c.navigation_origin.clear();
   if (op == "download")
     return {{"requested", point["label"]}, {"next", "downloads"}};
   if (op == "click" && point.value("search", false)) {
@@ -438,11 +469,17 @@ Json browser_action(const std::string &binding, const Json &args) {
     for (auto &[owner, c] : connections) {
       if (c.id == binding && !c.target.empty()) {
         try {
+          check_navigation(c);
           auto result = operate(c, args);
+          check_navigation(c);
           // Repair only truncated UTF-8 at bounded diagnostic string
           // boundaries.
           return Json::parse(
               result.dump(-1, ' ', false, Json::error_handler_t::replace));
+        } catch (const OriginChanged &) {
+          revoke_target(c);
+          return {{"error",{{"code","browser_origin_changed"},
+                   {"message","The page changed site. Review and select the tab again in Settings."}}}};
         } catch (...) {
           c.live.reset();
           throw;

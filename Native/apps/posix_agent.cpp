@@ -40,6 +40,7 @@ namespace {
 using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
+struct BrowserOriginChanged {};
 constexpr auto run_timeout = 600s;
 constexpr int max_calls = 16;
 
@@ -421,8 +422,12 @@ class PosixAgent final : public RunExecutor {
             receipt["skipped_entries"]=result.at("skipped_entries");
             receipt["truncated"]=result.at("truncated");
         }
+        const bool origin_changed=call.name=="browser_use" && result.contains("error") &&
+            result.at("error").is_object() && result.at("error").value("code","")=="browser_origin_changed";
+        if(origin_changed)receipt["failure_code"]="browser_origin_changed";
         event["data"]=std::move(receipt);
         (void)store_.append_event(run,failed?"tool.failed":"tool.completed",event.dump()).get();
+        if(origin_changed)throw BrowserOriginChanged{};
         return result;
     }
 
@@ -1203,6 +1208,8 @@ class PosixAgent final : public RunExecutor {
         } catch (const ProcessOutcomeUnrecorded&) {
             fault_ = true;
             return;
+        } catch (const BrowserOriginChanged&) {
+            failure = "browser_origin_changed";
         } catch (const BrowserBindingChanged&) {
             failure = "browser_binding_changed";
         } catch (const ProcessEffectUncertain&) {

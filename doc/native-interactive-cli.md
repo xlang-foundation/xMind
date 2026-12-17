@@ -1569,6 +1569,10 @@ can carry `browser_tab_unavailable` before the first model request or
 `browser_binding_changed` if access disappears or changes on a later step.
 Inspect earlier outcomes, confirm the tab in Settings → Browser use and
 wait for a new user request. Do not retry on a different tab automatically.
+When navigation or search reaches a different origin, expect
+`browser_origin_changed` in the failed tool receipt and run reason.
+Delivery of the MCP response can succeed even when the browser action
+fails. Require explicit tab reselection before continuing.
 When the shared browser changes during approval, the POSIX direct agent
 withdraws the pending operation or unused grant. Expect an operation state
 of `cancelled` and a run state of `failed` with `browser_binding_changed`.

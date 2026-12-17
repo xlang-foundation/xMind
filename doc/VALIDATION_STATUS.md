@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Browser redirect recovery on macOS — 2026-12-17
+
+[Edge redirect checks](evidence/20261217-browser-redirect.md) confirmed that
+two cross-origin redirects stopped before a model request. Explicit tab
+reselection restored a direct cinema read with CantorServe. This covers
+part of R9. Linux and Windows still require independent verification.
+
 ## Turn deadline replay on macOS — 2026-12-17
 
 [Edge and CLI replay](evidence/20261217-edge-accessibility.md#replaying-a-timeout-limited-by-the-turn-budget)

@@ -56,6 +56,13 @@ int main() {
             reply["result"] = {{"value", !request.at("params")
                                               .value("expression", "")
                                               .starts_with("!!")}};
+          if (method == "Page.getFrameTree")
+            reply["frameTree"]["frame"] = {{"id", "root"}, {"url", info.at("url")}};
+          if (method == "Page.createIsolatedWorld")
+            reply["executionContextId"] = 7;
+          if (method == "Runtime.evaluate" &&
+              request.at("params").value("expression", "").starts_with("new URL("))
+            reply["result"]["value"] = "https://example.org";
           if (method == "Browser.close")
             ++closed;
           if (method == "Page.navigate" &&
@@ -117,7 +124,7 @@ int main() {
     auto nav = Json{{"action", "navigate"}, {"url", "https://example.org/"}};
     auto messages = browser_action(binding, {{"action", "console"}}).at("messages");
     check(messages == Json::array({Json{{"level", "error"}, {"arguments", 1}}}));
-    browser_action(binding, nav);
+    check(browser_action(binding, nav).at("navigation") == "started");
     select["binding"] = binding;
     auto next = browser_settings(select);
     refused = false;
