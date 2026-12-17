@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Attached prompts across reload on macOS — 2026-12-17
+
+[Send and Queue recovery](evidence/20261217-attachment-reload.md) covers a missing response in controlled tests and two live CantorServe turns in Edge. Both answers and all 3,804 tokens survived reload.
+
 ## Denied edit and corrected build on macOS — 2026-12-17
 
 [Edge recovery and usage audit](evidence/20261217-interval-queue-revision.md) verified one queued delivery, unchanged bytes after denial, an approved revision, a successful rebuild and six matching usage records. The model misquoted one Makefile escape in its answer.

@@ -467,6 +467,8 @@ test('reload restores only a scoped read-only run or queue check and never falls
   }finally{f.close();}
  }
  for(const [extra,type] of [[{checkRun},'navigate'],[{checkRun,checkQueue}],[{}],[{checkQueue:'../bad'}],
+  [{checkRun,files:[{folder_id:'root',path:'../private'}]}],
+  [{checkQueue,files:[{path:'a',folder_id:'root',content:'private'}]}],
   [{checkRun,scope:'another'}],[{checkRun,at:Date.now()-61000}]]){
   const f=await open({...entry,...extra},type);
   try{
@@ -560,16 +562,30 @@ test('session expiry during '+(queued?'Queue':'Send')+(rejected?' rejection perm
  }finally{f.close();}
 });
 
-for(const queued of [false,true])test('reload during '+(queued?'Queue':'Send')+' checks the dispatched ID without a second POST',async()=>{
+for(const attached of [false,true])for(const queued of [false,true])test('reload during '+(queued?'Queue':'Send')+(attached?' with attached file':'')+' checks the dispatched ID without a second POST',async()=>{
  const text='Review the current branch',key='xmind.view.reloadCheck.v1';
- const busy={id:'busy',session_id:'existing',state:'running',parent_id:'',graph_root:false};
- let release,id,storage,reads=0,writes=0;
+ const busy={id:'busy',session_id:'existing',state:'running',parent_id:'',node_id:'',graph_root:false};
+ let release,id,storage,reads=0,writes=0,confirmed=false;
  const open=()=>fixture({withChat:true,beforeConnect(w){
   if(storage){
    w.performance.getEntriesByType=()=>[{type:'reload'}];
    for(const [k,v] of Object.entries(storage))w.sessionStorage.setItem(k,v);
   }
  },nativeReply(url){
+  if(confirmed){
+   const run={...busy,id:queued?'claimed-turn':id,state:'completed'};
+   if(url.pathname==='/v1/sessions/existing/runs')return [run];
+   if(url.pathname==='/v1/runs/'+run.id)return run;
+   if(url.pathname.startsWith('/v1/runs/'+run.id+'/'))return [];
+   if(queued&&url.pathname==='/v1/sessions/existing/inbox')return {items:[{
+    id,session_id:'existing',run_id:run.id,state:'claimed',created_ms:1,content:text,
+    workspace_id:'windows-local-file-v1:synthetic',workspace_revision:1,files:JSON.parse(storage[key]).files
+   }]};
+  }
+  if(url.pathname==='/v1/workspace/membership'){
+   const workspace_id='windows-local-file-v1:synthetic';
+   return {workspace_id,primary_folder_id:workspace_id,revision:1,folders:[{folder_id:workspace_id,root:'D:\\Projects\\Example'}]};
+  }
   if(queued&&!storage){
    if(url.pathname==='/v1/sessions/existing/runs')return [busy];
    if(url.pathname==='/v1/runs/busy')return busy;
@@ -585,7 +601,7 @@ for(const queued of [false,true])test('reload during '+(queued?'Queue':'Send')+'
    id=JSON.parse(init.body).id;
    return new Promise(resolve=>{release=resolve;});
   }
-  if(id&&url.pathname===(queued?'/v1/sessions/existing/inbox/':'/v1/runs/')+id){
+  if(!confirmed&&id&&url.pathname===(queued?'/v1/sessions/existing/inbox/':'/v1/runs/')+id){
    ++reads;
    return {ok:false,status:404,json:async()=>({detail:'Still pending'})};
   }
@@ -593,6 +609,11 @@ for(const queued of [false,true])test('reload during '+(queued?'Queue':'Send')+'
  const first=await open();
  try{
   await until(()=>!first.element('send').disabled&&first.element('workspace-control').dataset.switching==='false');
+  if(attached){
+   const attach=()=>first.element('workspace-files').querySelector('button[aria-label="Attach README.md"]');
+   await until(attach);attach().click();
+   await until(()=>first.element('prompt-files').textContent.includes('README.md'));
+  }
   first.element('prompt').value=text;
   first.element('send').click();
   await until(()=>release);
@@ -602,6 +623,7 @@ for(const queued of [false,true])test('reload during '+(queued?'Queue':'Send')+'
   storage={...w.sessionStorage};
   const saved=JSON.parse(storage[key]);
   assert.equal(saved.text,text);
+  if(attached)assert.deepEqual(saved.files,[{path:'README.md',folder_id:'windows-local-file-v1:synthetic',name:'README.md'}]);
   assert.equal(saved[queued?'checkQueue':'checkRun'],id);
  }finally{release?.({ok:false,status:408,json:async()=>({})});first.close();}
  const second=await open();
@@ -609,12 +631,39 @@ for(const queued of [false,true])test('reload during '+(queued?'Queue':'Send')+'
   const label=queued?'Check queue':'Check run';
   await until(()=>second.element('send').textContent===label&&!second.element('send').disabled);
   assert.equal(second.element('prompt').value,text);
+  if(attached){
+   assert.equal(second.element('prompt-files').textContent,'');
+   assert.match(second.element('submission-notice').textContent,/1 original file/);
+  }
   const before=reads;
   second.element('send').click();
   await until(()=>reads>before&&second.element('send').textContent===label);
   assert.equal(second.element('prompt').value,text);
+  if(attached){
+   second.window.dispatchEvent(new second.window.Event('pagehide'));
+   assert.deepEqual(JSON.parse(second.window.sessionStorage.getItem(key)).files,JSON.parse(storage[key]).files);
+   second.element('prompt').value='New prompt';
+   second.element('prompt').dispatchEvent(new second.window.Event('input'));
+   assert.equal(second.element('prompt-files').textContent,'');
+   assert.equal(second.element('send').textContent,'Send ↑');
+  }
   assert.equal(writes,1);
  }finally{second.close();}
+ if(!attached)return;
+ const third=await open();
+ try{
+  const label=queued?'Check queue':'Check run';
+  await until(()=>third.element('send').textContent===label&&!third.element('send').disabled);
+  // A fresh attachment, even of the same path, belongs to the next draft.
+  const attach=()=>third.element('workspace-files').querySelector('button[aria-label="Attach README.md"]');
+  await until(attach);attach().click();
+  await until(()=>third.element('prompt-files').textContent.includes('README.md'));
+  confirmed=true;
+  third.element('send').click();
+  await until(()=>third.element('prompt').value==='');
+  assert.equal(writes,1);
+  assert.match(third.element('prompt-files').textContent,/README.md/);
+ }finally{third.close();}
 });
 
 test('Edge pagehide without navigate skips attached files, page cache and unacknowledged submissions',async()=>{

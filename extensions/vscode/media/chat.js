@@ -2467,6 +2467,17 @@ function refreshActiveTurn(target){
 // its original draft. Browser refresh can hand off one unsent text draft.
 const drafts=new Map();
 let draftKey,renderedSession,renderedWorkspace,attachmentRevision;
+// A receipt may need the original references to check the attachment hash.
+// Never restore these as staged files or carry them into a new submission.
+function receiptFilesValid(files){
+  return Array.isArray(files)&&files.length>0&&files.length<=32&&files.every(file=>
+    file&&typeof file==='object'&&!Array.isArray(file)&&
+    Object.keys(file).every(key=>['path','folder_id','name'].includes(key))&&
+    typeof file.path==='string'&&file.path.length<=4096&&!/^[A-Za-z]:/.test(file.path)&&
+    !/[\\\x00-\x1f]/.test(file.path)&&file.path.split('/').every(part=>part&&part!=='.'&&part!=='..')&&
+    typeof file.folder_id==='string'&&file.folder_id.length>0&&file.folder_id.length<=256&&
+    (file.name===undefined||typeof file.name==='string'&&file.name.length<=255));
+}
 function browserReloadDraft(){
   if(!globalThis.xMindView)return;
   const key='xmind.view.reloadDraft.v1',maxAge=60000;
@@ -2493,20 +2504,27 @@ function browserReloadDraft(){
     // event. Require positive reload evidence on the receiving page.
     if((navigation&&(navigation.type!=='reload'||navigation.signal?.aborted))||
        event.persisted||!renderedWorkspace||!renderedSession||
-       pendingSelection||promptFiles.length)return;
+       pendingSelection)return;
     let receipt=receiptToCheck();
+    let files=receipt?.files;
     if(pendingSend){
       if(pendingSend.key!==draftKey||pendingSend.revision!==draftRevision||
-         pendingSend.prompt!==byId('prompt').value||pendingSend.files.length)return;
+         pendingSend.prompt!==byId('prompt').value)return;
       receipt=receipt??pendingSend.dispatched;
+      files=pendingSend.files;
       // Without a durable ID the interrupted POST cannot be safely checked.
       if(!receipt)return;
     }
+    if(promptFiles.length&&(!receipt||JSON.stringify(promptFiles)!==JSON.stringify(files)))return;
     if(!receipt&&(checkReceipt||(!submissionNotice.hidden&&!rejectedDraft)))return;
     const text=byId('prompt').value;
     if(!text.trim()||text.length>262144)return;
     const entry={scope:draftKey,at:Date.now(),text};
     if(receipt){
+      if(files?.length){
+        if(!receiptFilesValid(files))return;
+        entry.files=files;
+      }
       if(receipt.checkRun)entry.checkRun=receipt.checkRun;
       else if(receipt.checkQueue)entry.checkQueue=receipt.checkQueue;
       else return;
@@ -2520,6 +2538,7 @@ function browserReloadDraft(){
        !Number.isSafeInteger(entry.at)||entry.at>Date.now()||Date.now()-entry.at>maxAge||
        typeof entry.text!=='string'||entry.text.length>262144||!entry.text.trim()||
        prompt.value||promptFiles.length||pendingSend||checkReceipt)return;
+    if(entry.files!==undefined&&(!recovery||!receiptFilesValid(entry.files)))return;
     if(recovery){
       const {checkRun,checkQueue}=entry;
       if(typeof checkRun==='string'&&/^[a-f0-9]{32}$/.test(checkRun)&&checkQueue===undefined)
@@ -2527,6 +2546,8 @@ function browserReloadDraft(){
       else if(typeof checkQueue==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(checkQueue)&&checkRun===undefined)
         checkReceipt={text:entry.text,checkQueue};
       else return;
+      checkReceipt.files=entry.files??[];
+      checkReceipt.restored=true;
       submissionNotice.textContent=receiptNotice(checkReceipt);
       submissionNotice.hidden=false;
     }
@@ -2571,8 +2592,10 @@ function switchDraft(session,workspace){
   refreshSendControl();
 }
 function receiptNotice(receipt){
-  return receipt.checkQueue?'Queue unconfirmed. Use Check queue to look up the original prompt without sending another.'
-    :'Send unconfirmed. Use Check run to find the original request without sending another.';
+  const n=receipt.files?.length;
+  return (receipt.checkQueue?'Queue unconfirmed. Use Check queue to look up the original prompt without sending another.'
+    :'Send unconfirmed. Use Check run to find the original request without sending another.')+
+    (n?' Checking '+n+' original file reference'+(n===1?'':'s')+'.':'');
 }
 function finishSend(message){
   if(!pendingSend||message.ticket!==pendingSend.ticket)return;
@@ -2589,7 +2612,7 @@ function finishSend(message){
         draft.text='';
         if(active){prompt.value='';commandMenu.close();resizePrompt();}
       }
-      if(submitted.files.length){
+      if(submitted.files.length&&!submitted.restored){
         draft.files=draft.files.filter(file=>!submitted.files.some(sent=>sent.path===file.path&&sent.folder_id===file.folder_id));
         if(active){promptFiles=draft.files;syncDraftFiles();}
       }
@@ -2601,10 +2624,10 @@ function finishSend(message){
         draft.checkReceipt=undefined;
         if(active)checkReceipt=undefined;
       }else if(typeof queued==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(queued)){
-        draft.checkReceipt={text:submitted.prompt,checkQueue:queued};
+        draft.checkReceipt={text:submitted.prompt,checkQueue:queued,files:submitted.files,restored:submitted.restored};
         if(active)checkReceipt=draft.checkReceipt;
       }else if(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)){
-        draft.checkReceipt={text:submitted.prompt,checkRun:id};
+        draft.checkReceipt={text:submitted.prompt,checkRun:id,files:submitted.files,restored:submitted.restored};
         if(active)checkReceipt=draft.checkReceipt;
       }
       draft.rejectedDraft=!draft.checkReceipt&&['queue_full','busy','rejected'].includes(message.rejection);
@@ -2819,11 +2842,11 @@ function send(){
     return;
   }
   if(pendingSend||!prompt.value.trim())return;
-  const {checkRun,checkQueue}=receiptToCheck()??{};
+  const {checkRun,checkQueue,files:originalFiles,restored}=receiptToCheck()??{};
   if(checkRun||checkQueue||(activeRun||sessionBusy?!!byId('sessions').value:canExecute())){
     const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
     submissionNotice.hidden=true;rejectedDraft=false;
-    pendingSend={ticket,checkRun,checkQueue,queue:activeRun||sessionBusy,key:draftKey,prompt:prompt.value,files:promptFiles.slice(),revision:draftRevision};
+    pendingSend={ticket,checkRun,checkQueue,restored,queue:activeRun||sessionBusy,key:draftKey,prompt:prompt.value,files:(originalFiles??promptFiles).slice(),revision:draftRevision};
     refreshSendControl();
     try{api.postMessage({type:'send',ticket,expectedSession:renderedSession??null,prompt:prompt.value,files:pendingSend.files,...(checkRun?{checkRun}:{}),...(checkQueue?{checkQueue}:{})});}
     catch{finishSend({ticket});byId('status').textContent='Could not contact xMind. Your draft is kept.';}
