@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Failed request metrics — 2026-12-16
+
+[Edge session replay](evidence/20261216-terminal-action-metrics.md) reconciled 105 started requests and 102 usage receipts. All eleven incomplete-action failures matched their available categories. Live CLI and installed editor parity for these labels remain open.
+
 ## Browser use and local upgrade — 2026-12-16
 
 The [managed Edge follow-up](evidence/20261216-browser-upgrade.md#managed-edge-follow-up-after-diagnostic-upgrade) passed navigation and filtering across two turns, including restored Activity and usage. The [earlier failures](evidence/20261216-browser-upgrade.md#browser-only-json-retry) remain unresolved.
