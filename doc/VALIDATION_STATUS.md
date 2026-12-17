@@ -2,7 +2,7 @@
 
 ## Denied edit and corrected build on macOS — 2026-12-17
 
-[Edge recovery and usage audit](evidence/20261217-interval-recovery.md) verified one queued delivery, unchanged bytes after denial, an approved revision, a successful rebuild and six matching usage records. The model misquoted one Makefile escape in its answer.
+[Edge recovery and usage audit](evidence/20261217-interval-queue-revision.md) verified one queued delivery, unchanged bytes after denial, an approved revision, a successful rebuild and six matching usage records. The model misquoted one Makefile escape in its answer.
 
 ## Queue review and missing commands on macOS — 2026-12-17
 

@@ -93,5 +93,5 @@ It does not detect every fabricated statement. The approval check used
 Default permissions. The separate denied-edit and build recovery track
 remains to be repeated after these queue changes.
 
-Follow-up on December 17 — the [denial and revision exercise](20261217-interval-recovery.md)
+Follow-up on December 17 — the [denial and revision exercise](20261217-interval-queue-revision.md)
 passed with a discrepancy in the model's quoted Makefile snippet.
