@@ -705,6 +705,12 @@ int main() {
         assert(!tools_offered(request,response));
     }
     for(const auto prompt:{"Use the browser only. Show the count.","Only use the connected browser.",
+                           "Using only the attached browser tab, open http://127.0.0.1:5173/ and tell me the heading.",
+                           "Please use only the attached tab. Read the heading.",
+                           "Use the attached browser only, then stop.",
+                           "Only use the existing browser tab. Read the title.",
+                           "Read the current page in the attached browser tab. No other tools.",
+                           "Using only the connected browser, read the page.",
                            "Please use only the browser, then stop.","Verify in the browser. No other tools.",
                            "只用浏览器。读取网页。"}){
         auto policy=turn_limits(prompt);
@@ -742,6 +748,10 @@ int main() {
         assert(request.tools.empty());
     }
     assert(!turn_limits("Use the browser only?").browser_only);
+    assert(!turn_limits("Only use the attached tab?").browser_only);
+    assert(!turn_limits("Explain using only the attached browser tab in the manual.").browser_only);
+    assert(!turn_limits("Do not use the attached browser only.").browser_only);
+    assert(turn_limits("Using only the attached browser tab, read it. No tools.").answer_only);
     assert(!turn_limits("Edit the app and verify in the browser.").browser_only);
     assert(turn_limits("Only use the browser. No tools.").answer_only);
     for(const auto prompt:{"Prove that the binary search terminates. No tools.",

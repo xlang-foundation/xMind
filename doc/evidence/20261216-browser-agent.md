@@ -33,3 +33,23 @@ Expand the usage summaries for turns 39 and 40. Compare the three rows per turn 
 | 40 | Reply | 5842 | 39 | 90448 | 92562 |
 
 Trial br1500 also passed the standalone POSIX agent compile and requested source contract on this Mac with 65 warnings, two inventory tests and the optional peer syntax check. The release still needs deployment and replay of the new binary, public search, real existing-tab revocation, the benchmark repair flow, and Linux and Windows qualification.
+
+## Existing tab through WebUI and CantorServe
+
+Session 46d40e35fb41783dd778144fc2b66c79 used external Edge, the Vue benchmark, Default access and CantorServe gpt-oss-120b-4080x2. In Settings → Browser use, launch a visible Edge with remembered login and image sharing off. Leave open and detach. Choose Existing browser, find tabs on the same loopback port and share only the blank tab. This exercises attachment to an already running disposable browser. It does not use a personal profile.
+
+> Using only the attached browser tab, open http://127.0.0.1:5173/ and tell me the page heading, total count and first name you see. Leave the page open.
+
+On dbdf765a31b38c434b01eb092912cc29845f9d29f9520132ff00224f2c50d6ec run d49155084b974846be68d093450f8801 navigated once with approval. The next stream and JSON retry each reported 28 completion tokens with empty content. No snapshot ran. Edge reported failure after 126.9 seconds, three requests, 6,547 input, 142 output and zero cached.
+
+> Read the current page in the attached browser tab. What heading, total and first name are visible? Do not navigate away or use files.
+
+Follow-up d255b2fd88d349118fc3299afcbff7c7 recovered from an empty stream, requested a snapshot and read the same tab without renavigating. Operation 1b3e002656bc8984b5923618705c71a7 returned Film Actors & Actresses, Total: 1593 and Amguulan. The answer matched a separate visible Edge tab's heading, link count and first link. Three requests used 9,637 input, 130 output and zero cached over 172.1 seconds. This required a follow-up. Disconnect and Find tabs still listed Chinese & Hong Kong Film Actors without authorizing control. Disconnect again.
+
+The original wording failed the new browser-only assertion in br1574. Trial br1575 recognized the attached-tab clause and passed native_requested_source_contract, native_browser_session_contract and native_posix_commands_contract serially in 9.87 seconds. Input manifest 4c0eced402919903eb1455a76eba6dce2023ac8a4688654079f6d062d8fc0a39 was stable. The tests include questions, mixed coding tasks, the no-tools override and the browser-only request and retry tool sets.
+
+Upgrade1576 installed 1c8e76fffb2d781804c236ef28f4d51f6a5033a56c78a03773e1748ebded16b8. The prior run, operation, inbox and event rows matched the backup. With no shared tab, repeat the first prompt. Run 0bb71bdeae0f4b68a27fed7a0ce8ae89 returned a local instruction to select a tab with zero model calls and zero operations. The old debugging endpoint was unavailable after service restart. Repeat the launch, detach, discovery and selection steps with a fresh test browser.
+
+Send the original prompt again in this conversation with the new tab shared. Run 6439c66acc744b05bcc4ec8824e75e66 finished in 218.9 seconds with three requests, 12,389 input, 162 output, zero cached and no retry. Approve only browser_use navigate to the supplied URL (53b44cbe74dc807003332707d289d6da) and snapshot (80cf3bc9ec3cc4dca96b440b836c1ea5). Both used the new binding. The receipt and answer agreed with the independent Edge count, first name and heading. The same answer was present in earlier history, so the two fresh operations are essential evidence. This was a single-turn retest in an existing conversation.
+
+Settings showed Chinese & Hong Kong Film Actors on the selected tab. Disconnect and reload the WebUI. Metrics restored four turns, nine requests, two retries, one failed turn, 28,573 input, 434 output and zero cached. The journal agreed on requests, usage, failed turn and retries. The workspace inventory matched cinema1557.green. The test does not establish arbitrary natural language policy recognition, survival of the separate debugging endpoint across service restarts or cross-platform qualification.

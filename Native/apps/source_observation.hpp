@@ -459,11 +459,21 @@ inline bool explicit_browser_only(std::string_view prompt){
         const auto end=remaining.find_first_of(".,!?;\n");
         if(end==remaining.npos||remaining[end]!='?'){
             const auto clause=restriction_clause(remaining.substr(0,end));
-            for(const auto* instruction:{"browser only","use the browser only","use only the browser",
-                    "only use the browser","only use the connected browser","use only the connected browser",
-                    "use the connected browser only","只用浏览器","仅使用浏览器"})
-                if(clause==instruction)return true;
-            browser|=clause.find("the browser")!=clause.npos||clause.find("the connected browser")!=clause.npos;
+            if(clause=="browser only"||clause=="只用浏览器"||clause=="仅使用浏览器")return true;
+            // Bind an explicit restriction to the selected tab. Merely
+            // mentioning a browser in a mixed coding task is not a restriction.
+            for(const std::string_view target:{"the browser","the browser tab","the connected browser",
+                    "the connected browser tab","the attached browser","the attached browser tab",
+                    "the existing browser","the existing browser tab","the attached tab","the selected tab"}){
+                browser|=clause.find(target)!=clause.npos;
+                const std::string_view text=clause;
+                if(text.ends_with(target)){
+                    const auto lead=text.substr(0,text.size()-target.size());
+                    if(lead=="only use "||lead=="use only "||lead=="using only ")return true;
+                }
+                if(text.starts_with("use ")&&text.ends_with(" only")&&
+                   text.substr(4,text.size()-9)==target)return true;
+            }
             no_other|=clause=="no other tools"||clause=="do not use other tools";
         }
         if(end==remaining.npos)break;

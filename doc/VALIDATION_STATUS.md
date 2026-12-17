@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Attached tab through CantorServe — 2026-12-16
+
+[Live Edge attachment](evidence/20261216-browser-agent.md#existing-tab-through-webui-and-cantorserve) initially required a follow-up. After correcting explicit browser-only wording, a disconnected turn requested tab selection without model or tool calls. With a fresh attachment the same prompt navigated, read the page and answered correctly in one turn. All four turns and their metrics survived reload. The prior detached endpoint was unavailable after the service restart.
+
 ## Existing Edge tab reconnect — 2026-12-16
 
 [Two-controller Edge test](evidence/20261216-native-browser.md#existing-edge-tab-and-stale-controls) reproduced stale control reuse on tab reselection and reconnect. Both corrected trials passed with identical binaries. The attached controller was confined to the selected tab and detaching left the page intact. This covers the Mac native controller.
