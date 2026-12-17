@@ -2,7 +2,7 @@
 
 ## Cinema coding exercise — 2026-12-16
 
-[Eleven unassisted Edge attempts](evidence/20261216-cinema-repair.md) failed to complete the Unicode search repair. With targeted follow-ups, xMind wrote a failing regression test and fixed the implementation. All nine tests passed independently and Edge returned the same result for both spellings. Unassisted repair remains open.
+[Eleven unassisted Edge attempts](evidence/20261216-cinema-repair.md) failed to complete the Unicode search repair. With targeted follow-ups, xMind wrote a failing regression test and fixed the implementation. All nine tests passed independently and Edge returned the same result for both spellings. The upgraded Activity view showed nine tests for the saved two-file run and six for a fresh single-file request. Unassisted repair remains open.
 
 ## Failed request metrics — 2026-12-16
 

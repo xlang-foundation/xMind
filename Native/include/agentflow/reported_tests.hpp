@@ -66,7 +66,7 @@ inline Json footer(View output){
         const auto end=output.find('\n');
         const auto line=trim(output.substr(0,end));
         if(!line.empty()){
-            if(line.starts_with("Tests ")||line.starts_with("# tests "))++summaries;
+            if(line.starts_with("Tests ")||line.starts_with("# tests ")||line.starts_with("ℹ tests "))++summaries;
             for(std::size_t i=1;i<tail.size();++i)tail[i-1]=tail[i];
             tail.back()=line;
         }
@@ -77,13 +77,21 @@ inline Json footer(View output){
     if(tail[4].starts_with("Test Files ")&&tail[5].starts_with("Tests ")&&
        tail[6].starts_with("Start at ")&&tail[7].starts_with("Duration "))
         return vitest(trim(tail[5].substr(6)));
-    constexpr std::array<View,8> tags={"# tests ","# suites ","# pass ","# fail ","# cancelled ","# skipped ","# todo ","# duration_ms "};
+    const bool node=tail[0].starts_with("ℹ tests ");
+    const View prefix=node?"ℹ ":"# ";
+    constexpr std::array<View,8> tags={"tests ","suites ","pass ","fail ","cancelled ","skipped ","todo ","duration_ms "};
     for(std::size_t i=0;i<tags.size();++i){
+        if(!tail[i].starts_with(prefix))return nullptr;
+        tail[i].remove_prefix(prefix.size());
         if(!tail[i].starts_with(tags[i]))return nullptr;
         tail[i].remove_prefix(tags[i].size());
     }
+    const auto duration=tail[7];
+    const auto dot=duration.find('.');
+    if(duration.empty()||duration.find_first_not_of("0123456789.")!=View::npos||
+       dot==0||dot==duration.size()-1||dot!=duration.rfind('.'))return nullptr;
     if(number(tail[1])<0||number(tail[4])!=0)return nullptr;
-    return Counts{number(tail[0]),number(tail[2]),number(tail[3]),number(tail[5]),number(tail[6])}.summary("TAP");
+    return Counts{number(tail[0]),number(tail[2]),number(tail[3]),number(tail[5]),number(tail[6])}.summary(node?"Node":"TAP");
 }
 inline Json from_result(const Json& receipt,const std::string& id){
     if(!receipt.is_object()||!receipt.contains("operation_id")||receipt["operation_id"]!=id||

@@ -719,6 +719,11 @@ test('command activity joins exact process receipts in either order and exposes 
   operations(tap);
   assert.equal(rows()[4].querySelectorAll('.activity-test-counts').length,1);
   assert.match(rows()[4].querySelector('.activity-test-counts').textContent,/1 failed/);
+  const node=receipt('node',0);
+  node.result_json=JSON.stringify({...JSON.parse(node.result_json),truncated:false});
+  node.reported_tests={runner:'Node',total:6,passed:6,failed:0,skipped:0,todo:0};
+  operations(node);tool('node','tool.started');tool('node','tool.completed',{exit_code:0});
+  assert.match(rows()[5].textContent,/Node reported 6 tests · 6 passed · 0 failed/);
   operations(receipt('b',9));
   assert.match(rows()[1].textContent,/Conflicting exits.*Failed/);
   assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/PRIVATE/);

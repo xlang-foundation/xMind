@@ -198,7 +198,7 @@ export async function readTurnOutcomes({program, port, token, workspace, checkpo
         result.process = {exit_code, elapsed_ms, termination};
         if (row.process.reported_tests !== undefined) {
           const {runner,total,passed,failed,skipped,todo} = row.process.reported_tests ?? {};
-          if (termination !== 'exited' || !['Vitest','TAP'].includes(runner) ||
+          if (termination !== 'exited' || !['Vitest','TAP','Node'].includes(runner) ||
               ![total,passed,failed,skipped,todo].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999) ||
               total !== passed+failed+skipped+todo)
             throw Error('Invalid reported test counts');

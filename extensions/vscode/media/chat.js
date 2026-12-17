@@ -683,7 +683,7 @@ function processArtifactPage(message){
 function processArtifactError(message){const widget=processArtifactWidgets.get(message?.id+':'+message?.channel);if(!widget)return;widget.box.dataset.busy='false';widget.status.textContent='Could not load saved output: '+(typeof message.text==='string'?message.text:'backend request failed');}
 function reportedTestLabel(value){
   const {runner,total,passed,failed,skipped,todo}=value??{};
-  if(!['Vitest','TAP'].includes(runner)||![total,passed,failed,skipped,todo].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
+  if(!['Vitest','TAP','Node'].includes(runner)||![total,passed,failed,skipped,todo].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
      total!==passed+failed+skipped+todo)return '';
   return runner+' reported '+total+(total===1?' test':' tests')+' · '+passed+' passed · '+failed+' failed'+
     (skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'');

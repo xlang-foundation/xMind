@@ -36,7 +36,7 @@ class CommandReplay {
     bool saw_failure_ = false;
     bool failed_without_arguments_ = false;
     std::string latest_tests_;
-    static std::string test_exceptions(const Json& result){
+    static std::string test_summary(const Json& result){
         if(!result.contains("reported_tests"))return {};
         const auto& counts=result.at("reported_tests");
         if(!counts.is_object())return {};
@@ -46,7 +46,7 @@ class CommandReplay {
         }
         const auto passed=counts.at("passed").get<int>(),failed=counts.at("failed").get<int>();
         const auto skipped=counts.at("skipped").get<int>(),todo=counts.at("todo").get<int>();
-        if(passed+failed+skipped+todo!=counts.at("total")||(!failed&&!skipped&&!todo&&passed))return {};
+        if(passed+failed+skipped+todo!=counts.at("total"))return {};
         return std::to_string(passed)+" passed, "+std::to_string(failed)+" failed, "+
                std::to_string(skipped)+" skipped, "+std::to_string(todo)+" todo.";
     }
@@ -217,7 +217,7 @@ public:
         if(latest_exit_==0 && !unresolved_.empty())
             info+=" "+earlier_exits()+" Check earlier results against the task before claiming success.";
         if(!latest_tests_.empty())info+=" Latest test runner summary: "+latest_tests_+
-            " Distinguish tests from files. Report these counts and the observed exit separately. Never claim all tests or suites passed.";
+            " Distinguish tests from files. Report these counts and the observed exit separately. Limit claims to this invocation. Do not imply the entire project was tested.";
         if(!file_changes_)return info;
         info+=" This turn applied "+applied_files()+". A later read shows the updated state. "
               "Acknowledge the applied changes even if no further edits are needed.";
@@ -230,10 +230,10 @@ public:
     std::string test_record(std::string reply) const {
         if(latest_tests_.empty())return {};
         for(auto& c:reply)if(c>='A'&&c<='Z')c+='a'-'A';
-        for(auto phrase:{"all tests passed","all test suites passed","all suites passed","all tests pass."})
+        for(auto phrase:{"all tests passed","all test suites passed","all suites passed","all tests pass","all tests now pass","all tests have passed","all suites now pass"})
             if(reply.find(phrase)!=reply.npos)
                 return "**xMind test record** · The latest runner reported "+latest_tests_+
-                       " Its output does not establish that every test passed.\n\n";
+                       " These counts cover only that invocation. Check Activity for the command and its scope.\n\n";
         return {};
     }
     std::string file_record(std::string_view reply) const {
@@ -340,7 +340,7 @@ public:
         // infer the invocation from untrusted stdout or usage examples.
         failed_without_arguments_=*code!=0 && call.name=="run_command" &&
             Json::parse(call.arguments_json).at("arguments").empty();
-        latest_tests_=test_exceptions(result);
+        latest_tests_=test_summary(result);
         if(file_changes_)exit_after_write_=*code;
         ++finished_;
         Receipt receipt{result.at("operation_id").get<std::string>(),*code};

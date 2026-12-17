@@ -1196,6 +1196,7 @@ test('runner counts stay separate from the actual exit code and omit unknown fie
     return doc.querySelector('.process-result').textContent;
   };
   try{
+    assert.match(show({...counts,runner:'Node'}),/exit 7.*Node reported 3 tests · 2 passed · 0 failed/);
     assert.match(show(counts),/exit 7.*Vitest reported 3 tests · 2 passed · 0 failed · 1 skipped/);
     assert.doesNotMatch(show(counts),/PRIVATE/);
     for(const bad of [{runner:'PRIVATE'},{total:4},{passed:2.1},{failed:-1},{total:'3'}])

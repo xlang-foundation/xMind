@@ -322,7 +322,7 @@
   const validExit=code=>Number.isSafeInteger(code)&&code>=-2147483648&&code<=4294967295;
   function reportedTestLabel(value){
     const {runner,total,passed,failed,skipped,todo}=value??{};
-    if(!['Vitest','TAP'].includes(runner)||![total,passed,failed,skipped,todo].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
+    if(!['Vitest','TAP','Node'].includes(runner)||![total,passed,failed,skipped,todo].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
        total!==passed+failed+skipped+todo)return '';
     return runner+' reported '+total+(total===1?' test':' tests')+' · '+passed+' passed · '+failed+' failed'+
       (skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'');

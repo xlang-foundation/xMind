@@ -40,6 +40,12 @@ void reported_tests_contract(){
         "  Tests  458 passed | 4 skipped (462)\n Start at  15:15:19\n Duration  458ms\n";
     const std::string tap="TAP version 13\r\n1..3\r\n# tests 3\r\n# suites 0\r\n# pass 1\r\n"
         "# fail 1\r\n# cancelled 0\r\n# skipped 0\r\n# todo 1\r\n# duration_ms 2.345\r\n";
+    const std::string spec="✔ example (0.1ms)\nℹ tests 6\nℹ suites 0\nℹ pass 6\nℹ fail 0\n"
+        "ℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 3.582584\n";
+    require(footer(spec)==Json{{"runner","Node"},{"total",6},{"passed",6},{"failed",0},{"skipped",0},{"todo",0}},"Node spec counts");
+    require(footer(spec+tap).is_null()&&footer(tap+spec).is_null()&&footer(spec+spec).is_null()&&
+        footer(spec.substr(0,spec.find("ℹ pass"))+tap.substr(tap.find("# pass"))).is_null()&&
+        footer(spec.substr(0,spec.find("3.582584"))+"3.5.1").is_null(),"ambiguous Node counts");
     const auto expected=Json{{"runner","Vitest"},{"total",462},{"passed",458},{"skipped",4},{"failed",0},{"todo",0}};
     require(footer(vitest_output)==expected,"Vitest test count vs file count");
     require(footer(tap)==Json{{"runner","TAP"},{"total",3},{"passed",1},{"failed",1},{"skipped",0},{"todo",1}},"TAP counts");
@@ -154,6 +160,12 @@ void reported_tests_contract(){
     require(replay.test_record("All test suites passed successfully.").find("4 skipped")!=std::string::npos&&
             replay.test_record("458 passed, 4 skipped").empty()&&replay.guidance().find("PRIVATE")==std::string::npos&&
             replay.guidance().find("458 passed")!=std::string::npos,"misleading test summary");
+    response["reported_tests"]=footer(spec);
+    run();
+    require(replay.test_record("All tests now pass, confirming the fix.").find("6 passed")!=std::string::npos&&
+            replay.test_record("All tests passed.").find("only that invocation")!=std::string::npos&&
+            replay.test_record("Six cases passed in this file.").empty()&&
+            replay.guidance().find("6 passed")!=std::string::npos,"green run scope");
     response.erase("reported_tests");
     run();
     require(replay.test_record("All tests passed").empty(),"stale test evidence");
