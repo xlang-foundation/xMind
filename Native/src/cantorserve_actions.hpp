@@ -319,14 +319,29 @@ inline bool project_creation(std::string_view intent){
     if(intent.find("from scratch")!=intent.npos||intent.find("new project")!=intent.npos)return true;
     intent.remove_prefix(intent.find(' ')+1);
     if(!intent.starts_with("a ")&&!intent.starts_with("an "))return false;
-    const auto project=intent.find("project ");
-    if(project==intent.npos||project>96||intent[project-1]!=' ')return false;
-    const auto description=intent.substr(0,project);
-    if(description.find_first_of(".,;:!?\n")!=intent.npos)return false;
-    for(auto other:{" for "," of "," the "," existing "," in "," from "," using "," and "})
-        if(description.find(other)!=intent.npos)return false;
-    const auto tail=intent.substr(project+8);
-    return tail.starts_with("called ")||tail.starts_with("named ");
+    for(std::string_view noun:{"project ","cli ","command-line tool ","command line tool "}){
+        const auto pos=intent.find(noun);
+        if(pos==intent.npos||pos>96||!pos||intent[pos-1]!=' ')continue;
+        const auto description=intent.substr(0,pos);
+        if(description.find_first_of(".,;:!?\n")!=intent.npos)return false;
+        for(auto other:{" for "," of "," the "," existing "," in "," from "," using "," and "})
+            if(description.find(other)!=intent.npos)return false;
+        auto tail=intent.substr(pos+noun.size());
+        if(!tail.starts_with("called ")&&!tail.starts_with("named "))continue;
+        if(noun=="project ")return true;
+        // A named tool with its own tests is a project. A named source
+        // file or a request to build existing code still needs inspection.
+        tail.remove_prefix(tail.find(' ')+1);
+        auto name=tail.substr(0,tail.find_first_of(" \t\n"));
+        if(name.ends_with('.')||name.ends_with(','))name.remove_suffix(1);
+        if(name.empty()||name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=intent.npos)return false;
+        if(intent.find("existing")!=intent.npos||intent.find("from source")!=intent.npos)return false;
+        for(auto phrase:{"with tests","with unit tests","with automated tests","include tests",
+                         "include automated tests","include unit tests","write tests","add tests"})
+            if(tail.find(phrase)!=tail.npos)return true;
+        return false;
+    }
+    return false;
 }
 
 // CantorServe's GPT-OSS profile supports streaming text but rejects native tools.
@@ -1465,6 +1480,12 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     }else if(can_run && !continuing && !named_create && !project_mode && !project_command_ok && !build_retry)
         wire.messages.front().content+=" In ACTION JSON for run_command, exclude the executable from arguments. "
             "Use an empty array for no arguments. Each supplied string follows the program name.";
+    if(project_mode && tests_requested && !source.answer_only && intent.find("c++")!=intent.npos)
+        wire.messages.front().content+=
+            "\nFor a new C++ CLI with tests, plan exactly one main per executable. "
+            "Keep the implementation reusable. If using conditional compilation, write the complete guard "
+            "including #endif in the same file proposal. A compiler flag alone does not create tests. "
+            "Build and run the actual assertions before reporting a pass.";
     if(command_prompt && ctest_request && !source.answer_only)
         wire.messages.front().content+=
             "\nCTest runs from the workspace root. Preserve the requested build directory with --test-dir PATH. "

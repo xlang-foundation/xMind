@@ -354,6 +354,27 @@ void reported_tests_contract(){
 }
 void compiler_followup_contract(){
     ModelRequest request;
+    request.tools={{"run_command","","{}"},{"create_file","","{}"},{"edit_file","","{}"}};
+    for(const auto* task:{"Build a small C++17 command-line tool called tally. Include automated tests and run the tests.",
+                          "Create a C++ CLI named scale with tests. Compile and run tests."}){
+        request.messages={{MessageRole::system,"rules"},{MessageRole::user,task}};
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(request,false,retry);
+            require(wire.messages.back().content.find("CREATE filename")!=std::string::npos&&
+                    wire.messages.front().content.find("one main")!=std::string::npos,
+                    "new C++ CLI lost project format or test entry point guidance");
+        }
+    }
+    for(const auto* task:{"Build a wrapper for an existing C++ CLI named scale. Run tests.",
+                          "Build a C++ CLI named scale. Plan only. Run tests.",
+                          "Create a test for a C++ command-line tool called scale. Run tests.",
+                          "Build a C++ CLI named latest from my current sources and run its tests.",
+                          "Build a C++ CLI named scale.cpp with tests.",
+                          "Build a C++ CLI named scale.cpp from source. Run tests."}){
+        request.messages={{MessageRole::system,"rules"},{MessageRole::user,task}};
+        require(cantorserve::text_actions(request).messages.back().content.find("CREATE filename")==std::string::npos,
+                "existing source or restricted task treated as a new project");
+    }
     request.tools={{"run_command","","{}"},{"read_file","","{}"},{"edit_file","","{}"}};
     for(const auto* task:{"Run the first two CTest tests in the existing xlang3/build directory and tell me which passed. Leave the source files unchanged.",
                           "Please run CTest in out/debug", "Rerun CTest in build"}){

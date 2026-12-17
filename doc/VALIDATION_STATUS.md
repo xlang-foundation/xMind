@@ -1,5 +1,9 @@
 # xMind validation status
 
+## C++ project recovery in Edge — 2026-12-17
+
+[The first request timed out](evidence/20261217-runlen.md) with an incomplete conditional. A follow-up repaired the source and ran five assertions. An independent rebuild passed 61 valid inputs. The new project recognition passed its native regression test. Single-request completion remains open.
+
 ## Shared recovery and Mac upgrade — 2026-12-17
 
 [The paired backend and client update](evidence/20261217-mcp-dispatch.md#recovery-from-the-shared-client-and-local-upgrade) passed nine recovery cases and 1,112 client and browser tests. The Mac service and isolated VS Code profile were updated. Edge restored the conversation, and the preview passed startup and status checks. The live journal retained all prior records in the five compared tables.
