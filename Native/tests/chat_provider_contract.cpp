@@ -95,6 +95,84 @@ int main(int argc,char** argv) {
                 other.messages.back().content=text;
                 require(!cantorserve::focus_repair_discovery(other)&&other.tools.size()==5,"Wrong task narrowed");
             }
+            const auto listing=[&]{
+                auto req=repair;
+                req.messages.push_back({MessageRole::assistant,"",{{"ls","list_files",R"({"path":"src"})"}}});
+                req.messages.push_back({MessageRole::tool,R"({"path":"src","truncated":false,"entries":[{"name":"名字 filter.mjs","kind":"file"},{"name":"../bad","kind":"file"},{"name":"test.mjs","kind":"file"},{"name":".env","kind":"file"},{"name":"sub","kind":"directory"}]})",{},"ls"});
+                return req;
+            };
+            auto selection=listing();
+            // The runtime restores the optional plan tool after a recovered
+            // call. A mandatory plan, by contrast, removes the read tools.
+            WorkPlan optional;
+            optional.offer(selection);
+            require(selection.tools.size()==6,"Expected optional planning after a directory read");
+            auto required=listing();
+            WorkPlan mandatory;
+            mandatory.offer(required,true);
+            require(cantorserve::focus_listed_sources(required).empty()&&required.tools.size()==1&&
+                required.tools[0].name=="update_plan","Mandatory planning bypassed");
+            const auto paths=cantorserve::focus_listed_sources(selection);
+            require(paths==std::vector<std::string>{"src/名字 filter.mjs","src/test.mjs"}&&selection.tools.size()==1&&
+                selection.tools.front().name=="read_file"&&selection.messages.back().content.starts_with(repair.messages.back().content),
+                "Unexpected discovery menu");
+            ModelCompletion batch{"[2,1]","","stop"};
+            cantorserve::listed_read_proposals(batch,paths,"local");
+            require(batch.tool_calls.size()==2&&batch.tool_calls[0].id!=batch.tool_calls[1].id&&
+                Json::parse(batch.tool_calls[1].arguments_json)["path"]==paths[0],"Unexpected read mapping");
+            for(auto value:{"[1,1]","[1,3]","[1,0]","[1,-1]","[1,1.5]","[true]","[]","[1] file","[1,2,3,4,5]"}){
+                ModelCompletion bad{value,"","stop"};
+                try{cantorserve::listed_read_proposals(bad,paths,"local");throw std::runtime_error("Invalid menu accepted");}
+                catch(const ModelProtocolError&){}
+                require(bad.tool_calls.empty(),"Partial batch escaped");
+            }
+            for(int kind=0;kind<5;++kind){
+                auto bad=listing();
+                if(kind==0)bad.messages.back().tool_call_id="stale";
+                if(kind==1)bad.messages[2].tool_calls[0].arguments_json=R"({"path":"other"})";
+                if(kind==2)bad.messages.back().role=MessageRole::user;
+                if(kind==3)bad.messages.back().content=R"({"path":"src","truncated":true,"entries":[{"kind":"file","name":"a"}]})";
+                if(kind==4)bad.messages[1].content="Please fix a bug elsewhere and run tests.";
+                require(cantorserve::focus_listed_sources(bad).empty()&&bad.tools.size()==5,"Stale or unrelated listing trusted");
+            }
+            auto inspected=listing();
+            inspected.messages.push_back({MessageRole::assistant,"",{{"read","read_file",R"({"path":"src/test.mjs"})"}}});
+            inspected.messages.push_back({MessageRole::tool,R"({"path":"src/test.mjs","offset":1,"has_more":false,"truncated_lines":[],"content":"test('one');"})",{},"read"});
+            auto compact=inspected;
+            const auto pages=cantorserve::focus_repair_pages(compact);
+            require(pages&&pages->remaining.size()==1&&compact.tools.size()==2&&
+                compact.messages.back().content.find("test('one');")!=std::string::npos,"Missing observed test source");
+            ModelCompletion more{"[1]","","stop"};
+            cantorserve::repair_page_proposal(more,*pages,"more");
+            require(more.tool_calls.size()==1&&Json::parse(more.tool_calls[0].arguments_json)["path"]=="src/名字 filter.mjs",
+                "Unseen file selection changed");
+            ModelCompletion change{"EDIT src/test.mjs\nOLD\ntest('one');\nNEW\ntest('one');\ntest('two');\nEND_EDIT","","stop"};
+            cantorserve::repair_page_proposal(change,*pages,"edit");
+            cantorserve::decode_action(change,compact,"edit");
+            require(change.tool_calls.size()==1&&change.tool_calls[0].name=="edit_file","Observed edit rejected");
+            for(auto bad:{"EDIT src/名字 filter.mjs\nOLD\na\nNEW\nb\nEND_EDIT","RUN [1]","[2]"}){
+                ModelCompletion rejected{bad,"","stop"};
+                try{cantorserve::repair_page_proposal(rejected,*pages,"bad");throw std::runtime_error("Unseen edit accepted");}
+                catch(const ModelProtocolError&){}
+            }
+            auto regression=inspected;
+            regression.messages[1].content="In src, add a failing regression test and fix the bug.";
+            const auto append=cantorserve::focus_repair_pages(regression);
+            require(append&&append->append_path=="src/test.mjs"&&regression.messages.back().content.find("BEGIN_TEST")!=std::string::npos,"Missing append-only test");
+            ModelCompletion addition{"BEGIN_TEST\ntest('two');\nEND_TEST\n","","stop"};
+            cantorserve::repair_page_proposal(addition,*append,"append");
+            cantorserve::decode_action(addition,regression,"append");
+            require(addition.tool_calls.size()==1&&addition.tool_calls[0].name=="edit_file","Expected one test edit");
+            const auto appended=Json::parse(addition.tool_calls[0].arguments_json);
+            require(appended["path"]=="src/test.mjs"&&appended["old_text"]=="test('one');"&&
+                    appended["new_text"]=="test('one');\n\ntest('two');\n","Original test changed");
+            for(auto text:{"BEGIN_TEST\nEND_TEST","BEGIN_TEST\nx","BEGIN_TEST\nx\nEND_TEST\nRUN []","EDIT src/test.mjs\nOLD\nx\nNEW\ny\nEND_EDIT"}){
+                ModelCompletion bad{text,"","stop"};
+                try{cantorserve::repair_page_proposal(bad,*append,"bad");throw std::runtime_error("Unsafe append accepted");}
+                catch(const ModelProtocolError&){}
+            }
+            inspected.messages.back().tool_call_id="other";
+            require(!cantorserve::focus_repair_pages(inspected),"Stale page accepted");
             auto planned=repair;
             planned.tools.push_back({"update_plan","plan","{}"});
             require(!cantorserve::focus_repair_discovery(planned),"Plan lost during discovery");

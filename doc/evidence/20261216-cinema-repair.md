@@ -43,3 +43,34 @@ Run 41398add375d42d7b0009a6bb844a4e4 in session 64af9ddb3d5d545231465aebc43ab6a6
 | fcac664707344f5d99c91793e65b45c9 | 1820 | 60 | Empty stream |
 
 The listing succeeded and Edge showed the correct path. Totals matched the journal at 5,835 input and 171 output. The post-run workspace manifest matched the baseline. None of the six trials reached a regression test, edit or test execution. R4 remains open. Next verify selection of a source file against an actual directory receipt before accepting any edit.
+
+## Selecting files from a recovered listing
+
+For each trial below, repeat the same original prompt in a new Edge session in the existing workspace. Keep the same provider, model and access mode. Use the original preview session to stop and start port 5173 across upgrades. Confirm each preview launch and each proposed change separately.
+
+- br1530 passed 16 focused native checks in 49.19 s and the visible Edge controller exercise. The input manifest remained 2745ab6aac3d65fd9227037b74817b18293548536108053a245937535dc22721. Upgrade1531 installed 4e74d76f99628c8253477ebf097be303abb48387d364d0ac42ef774d97d7c59a. Run d237a95414894de7ad8a82a8954f614c failed after listing cinema, 5,835 input, 171 output and 0 cached across four requests in 121.2 s. The optional update_plan tool prevented source selection. The synthetic test had omitted it.
+- br1532 covered both the optional and required WorkPlan offers. A required plan removes source tools and precludes selection. The 16 native checks passed in 49.05 s and the visible Edge exercise passed. Input manifest 1cae6c61acc0948353c8c1cc1cfb82f12aced6f699d2a6365ebebbad9cdb7859 remained stable. Upgrade1533 installed cb276126e991c8c5a9a45f954a3a7f61f498a6e597e834da39807b14f124511f. Both upgrades preserved existing run, operation, event and inbox rows.
+- Run 4ed2d41729634101946c6033fa75fec1 reached three reads after the directory listing. Edge showed find.mjs lines 1–35, search.mjs lines 1–17 and filter.test.mjs lines 1–23. The selection request took 452 input and 55 output tokens. The next stream and document were empty. This failed turn consumed 8,217 input, 252 output and 0 cached in 164.2 s over five calls. It did not edit or test.
+
+## Post-read recovery
+
+Trial br1534 passed 16 focused native checks in 48.99 s and the visible Edge exercise with stable manifest 3f50f46a58fd22a6264a3a93d204fa5a1bd8dd0a9311ebb20fd97cd834994369. Upgrade1535 installed a0c867b55739c3d0c727fef43c7d027db903b75a128fadb5d17b40297b4a2cb6 and preserved all earlier rows checked. These trials kept the directory listing and three reads from br1532.
+
+- Run 055b24b44dc8480f9aabb0e651c23a5c failed after 163.2 s. Request five e3a8225c425847428a2cf6f5a1a5628a returned HTTP 503. Only four of five calls reported usage, at least 5,464 input, 183 output and 0 cached.
+- Run a13dddfac1b741a3ac077212ce987e5d failed in 238.8 s, 6,828 input, 774 output and 0 cached. The fifth request 457eebf923c445e0ae8f291be4cb9ca3 returned HTTP 200 and reported 1,364 input and 591 output. Validation rejected the edit. The available evidence does not distinguish an invalid block from an edit to an unobserved file. No rejected draft was logged. Neither trial wrote a file or ran tests.
+
+Trial br1536 constrained regression-test recovery to an append against observed test source. The 16 native checks passed in 49.06 s, and the visible Edge controller check passed. Stable input manifest 4eb8d822d9412bc87165acd84a18feb6a3e8d13f2a703eca29ede3fd1b71b5a6. Upgrade1537 installed d36ca45fa9ef052d7c5a62eb1435209e484c91967e3b320d2415cbadd130fd55 and preserved earlier rows. Run 95c6f36c195545f9aea902cd764dbcee listed the directory and read the same three files. The next stream and document were empty. Five calls took 122.3 s with 6,135 input, 240 output and 0 cached. All eleven unassisted trials failed. The append recovery has contract coverage only.
+
+## Assisted follow-up in Edge
+
+In session 105c08c5ec58e467d2c76cb5405f6539, send “Please add just the regression test to cinema/filter.test.mjs for the same Lü Yunfeng search bug. Leave the implementation alone for now.”
+
+Run 7ee4059e226f4fd5b12baca962993c2c read the test and proposed a seven-line addition. After approval, operation 3385d39d130b1feaadc3a5735bb723f9 changed only cinema/filter.test.mjs (SHA-256 4d2cb8ec57fb83275339fb27e5b30ab6117d0c96a22af254b18292a4587425d7). An independent run of both suites passed eight cases and failed the new assertion on line 29. Through Edge, approve the proposed `node cinema/filter.test.mjs`. Operation b56bf2fd2c9bd6b8185a913259573dcd exited 1 with the same actual false and expected true.
+
+While waiting for the third response, queue “Edit `cinema/名字 filter.mjs` so matchesName treats canonically equivalent Unicode spellings the same for both names and queries. Preserve the existing case, whitespace and invalid-input behavior. Change only this file.” The prior turn reported the failure correctly (11,099 input, 393 output, 0 cached, 261 s). The queue advanced automatically. Run 80a21edb7f6decfffbdf2ef837b529f1 read the six-line helper. Operation 708089273ac36221b75e5e6997adce77 replaced one line with three after review, normalizing both operands to NFC before lowercasing. The final helper SHA-256 was 25403841806644202ff758de183dc05d6305e66cafb2116ee28d035646bb244a.
+
+After reload in external Edge both spellings returned exactly Lü Yunfeng, and clearing the search restored 1,593 entries. Independent Node checks passed all nine tests and all five affected names with NFD on either side and uppercase padded NFD queries. Plain Lu did not match Lü. Invalid inputs and blank queries retained their earlier behavior. Only the test and helper differed from the baseline inventory. Repeating the inventory after independent tests produced identical results.
+
+Operation ce9e214089be10ad7184ae8572d2089e reran the single test file through xMind and exited 0 with six passes. The edit turn completed in 208.2 s with 11,602 input, 239 output and 0 cached. Its “All tests now pass” statement omitted that only one file had run. Future summaries should name the verified scope.
+
+Queue “Run node --test cinema/filter.test.mjs cinema/filter.invalid.test.mjs and report the results.” Run ebadd2938b3d10bfead15cc26eab4761 started automatically. After approval operation 07cecbff6f1c31fc07b2a63793e637de ran both files and exited 0 in 155 ms. Edge showed nine passes and zero failures in both the captured output and final answer. Two model requests recorded 8,948 input, 217 output and 0 cached. All three guided turns completed and the final workspace inventory remained unchanged from the reviewed repair. R4 remains open for the original unassisted task.
