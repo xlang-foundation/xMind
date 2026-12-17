@@ -2,7 +2,7 @@
 
 ## Ambiguous edits and held prompts on macOS — 2026-12-17
 
-[Edge coding and recovery checks](evidence/20261217-edit-conflict.md) preserve two failed attempts and a successful corrective turn. xMind edited one file, ran both Node test files and correctly reported 13 passes. Independent checks found 13 distinct test names. The shared UI restored held prompt text after confirmed cancellation without sending or replacing a draft. The installed editor and other platforms still need live checks.
+[Edge coding and recovery checks](evidence/20261217-edit-conflict.md) preserve two failed attempts and a successful corrective turn. xMind edited one file, ran both Node test files and correctly reported 13 passes. Independent checks found 13 distinct test names. The shared UI restored held prompt text after confirmed cancellation without sending or replacing a draft. The [installed VS Code checks](evidence/20261217-editor-auth.md) confirmed reconnection and held draft recovery on this Mac. Edge and the isolated editor showed the correct answer on a repeated attachment-only review after excluding older reads. Linux and Windows still need live verification.
 
 ## No-tools instructions and quoted source on macOS — 2026-12-17
 

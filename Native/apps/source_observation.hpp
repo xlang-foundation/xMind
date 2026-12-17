@@ -321,6 +321,37 @@ inline void restrict_to_answer(ModelRequest& request){
         "Distinguish what happened in this run from a general rule.";
 }
 
+// Only the submitted instruction can narrow the evidence for a review.
+// Neither attachment text nor a previous turn can select this scope.
+inline bool attachment_only_review(std::string_view prompt){
+    const auto first=restriction_clause(prompt.substr(0,prompt.find_first_of(".!?;\n")));
+    for(std::string_view start:{"read only ","use only ","answer only from ","answer using only ",
+                                "based only on ","using only "}){
+        if(!first.starts_with(start))continue;
+        auto object=std::string_view(first).substr(start.size());
+        for(std::string_view article:{"the ","these ","this ","my "})
+            if(object.starts_with(article)){object.remove_prefix(article.size());break;}
+        return object=="attachment" || object=="attachments" || object.starts_with("attached ") ||
+               object.starts_with("attachments,") || object.starts_with("attachment,");
+    }
+    return false;
+}
+
+inline void isolate_attachment_review(ModelRequest& request){
+    if(!request.answer_only || !request.tools.empty() || request.messages.empty() ||
+       request.messages.front().role!=MessageRole::system ||
+       request.messages.back().role!=MessageRole::user)return;
+    // Drop whole earlier exchanges, including paired calls and stale reads.
+    // Preserve trusted guidance and leave the stored transcript untouched.
+    auto& messages=request.messages;
+    const auto end=messages.end()-1;
+    messages.erase(std::remove_if(messages.begin(),end,[](const auto& message){
+        return message.role!=MessageRole::system && message.role!=MessageRole::developer;
+    }),end);
+    messages.front().content+=" Use only the current attached file snapshots as source evidence. "
+        "Read through the end of each file. Preserve literal whitespace when interpreting strings.";
+}
+
 // Parse standalone prohibitions on the original user turn. A conjunction
 // applies only to recognized objects, never to arbitrary text from a file.
 struct WorkspaceRestrictions {
@@ -574,6 +605,7 @@ struct AttachedBrowserEvidence {
 };
 
 struct TurnToolLimits {
+    bool attachment_review=false;
     bool browser_only=false;
     std::string page_read_url;
     bool desktop_status_only=false, plan_first=false;
@@ -617,7 +649,10 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     TurnToolLimits limits;
     limits.proof_requested=asks_for_proof(prompt);
     limits.answer_only=explicit_no_tools(prompt);
-    if(limits.answer_only)return limits;
+    if(limits.answer_only){
+        limits.attachment_review=attachment_only_review(prompt);
+        return limits;
+    }
     limits.browser_only=explicit_browser_only(prompt);
     if(limits.browser_only){
         limits.page_read_url=explicit_page_read(prompt);

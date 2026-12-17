@@ -397,6 +397,35 @@ int main() {
         task.tools.erase(task.tools.begin()+2);
         assert(!asks_create("Create config.js now."));
     }
+    {
+        const std::string question="Read only the attached test file. Which test checks a blank query? No tools.";
+        for(auto text:{question.c_str(),"Please use only these attachments. No tools.",
+                       "Answer only from the attached files, no tools or changes."})
+            assert(turn_limits(text).attachment_review);
+        for(auto text:{"Compare the earlier result with the attached file. No tools.",
+                       "Read only the attached test file and run it.",
+                       "Explain 'read only the attachment'. No tools."})
+            assert(!turn_limits(text).attachment_review);
+        ModelRequest original;
+        original.messages={{MessageRole::system,"Agent"},{MessageRole::user,"Read previous version"},
+            {MessageRole::assistant,"",{{"old","read_file",R"({"path":"filter.js"})"}}},
+            {MessageRole::tool,"STALE_BYTES",{},"old"},{MessageRole::assistant,"Stale answer"},
+            {MessageRole::developer,"Trusted constraint"},{MessageRole::user,question}};
+        auto review=original;
+        restrict_to_answer(review);
+        isolate_attachment_review(review);
+        assert(review.messages.size()==3 && review.messages[1].role==MessageRole::developer &&
+               review.messages[1].content=="Trusted constraint" && review.messages.back().content==question);
+        review.messages.back().content+="\nCurrent source: check(null, '   ')";
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(review,false,retry);
+            assert(wire.tools.empty() && wire.messages.back().content.find("check(null, '   ')")!=std::string::npos);
+            for(const auto& m:wire.messages)assert(m.content.find("STALE_BYTES")==std::string::npos &&
+                m.content.find("Stale answer")==std::string::npos);
+        }
+        isolate_attachment_review(original);
+        assert(original.messages.size()==7 && original.messages[3].content=="STALE_BYTES");
+    }
     const SourceObservation page{{"file1","read_file",R"({"path":"src/main.ts"})"},
                                  R"({"content":"new project from scratch","has_more":false})"};
     for(auto prompt:{"Without using tools, describe the risks of checking output with grep.",
