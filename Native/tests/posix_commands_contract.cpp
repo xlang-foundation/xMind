@@ -284,6 +284,40 @@ void reported_tests_contract(){
     response.erase("reported_tests");
     run();
     require(replay.test_record("All tests passed").empty(),"stale test evidence");
+    {
+        const auto reply="All existing tests plus the new regression test passed, for a total of **1006** interval checks.";
+        auto build=result;
+        build["exit_code"]=0;
+        build["stdout"]["data"]="PRIVATE\n./checks\nPASS 1006 interval checks\n";
+        for(const auto* exe:{"make","/usr/bin/make","gmake","ninja"}){
+            CommandReplay driver;
+            ModelToolCall call{"build","run_command",Json{{"executable",exe},{"arguments",{"check"}}}.dump()};
+            auto invoke=[&]{return driver.invoke(call,false,[&]{return build;},[](const auto&,bool){});};
+            auto observed=invoke();
+            require(observed==build&&driver.guidance().find("child program")!=std::string::npos&&
+                driver.guidance().find("PRIVATE")==std::string::npos,"build count guidance missing or derived from raw output");
+            auto record=driver.test_record(reply);
+            require(record.find("combined total")!=std::string::npos&&record.find("PRIVATE")==std::string::npos&&
+                record.find("1006")==std::string::npos,"unqualified aggregate after build command");
+            require(driver.test_record("The child program reported 1006 checks. The separate recipe also passed.").empty()&&
+                driver.test_record("The binary reported a total of 1006 checks. The recipe passed separately.").empty()&&
+                driver.test_record("It took a total of 10 seconds to run the tests.").empty(),"qualified count or duration flagged");
+            driver.invoke({"edit","edit_file","{}"},false,[]{return Json{{"operation_id","w"},{"file_id","f"},
+                {"content_sha256",std::string(64,'a')}};},[](const auto&,bool){});
+            require(driver.test_record(reply).empty(),"stale build total after edit");
+        }
+        CommandReplay cmake;
+        cmake.invoke({"cm","run_command",R"({"executable":"cmake","arguments":["--build","out"]})"},false,
+            [&]{return build;},[](const auto&,bool){});
+        require(!cmake.test_record("Combined total: 42 tests").empty(),"cmake build summary");
+        cmake.invoke({"later","run_command",R"({"executable":"cmake","arguments":["--version"]})"},false,
+            [&]{return build;},[](const auto&,bool){});
+        require(cmake.test_record(reply).empty(),"stale build summary after next command");
+        CommandReplay direct;
+        direct.invoke({"test","run_command",R"({"executable":"./checks","arguments":[]})"},false,
+            [&]{return build;},[](const auto&,bool){});
+        require(direct.test_record(reply).empty(),"stdout inferred a build command");
+    }
     for(auto change:{Json{{"truncated",true}},Json{{"termination","timed_out"}},Json{{"process_tree_retired",false}}}){
         auto copy=result;copy.update(change);
         require(from_result(copy,"a").is_null(),"interrupted test counts");

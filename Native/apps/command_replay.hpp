@@ -59,6 +59,24 @@ class CommandReplay {
     bool saw_failure_ = false;
     bool failed_without_arguments_ = false;
     std::string latest_tests_;
+    bool build_driver_=false;
+    // A command driver can launch several independent test programs. Never
+    // promote a number from its output to a verified aggregate.
+    static bool claims_combined_count(std::string_view reply){
+        while(!reply.empty()){
+            const auto end=reply.find_first_of(".!?\n");
+            const auto sentence=reply.substr(0,end);
+            const bool combined=sentence.find("combined total")!=sentence.npos ||
+                sentence.find("overall total")!=sentence.npos ||
+                (sentence.find("total of ")!=sentence.npos &&
+                 (sentence.find(" plus ")!=sentence.npos || sentence.find("including ")!=sentence.npos));
+            if(combined&&sentence.find_first_of("0123456789")!=sentence.npos&&
+               (sentence.find("test")!=sentence.npos||sentence.find("check")!=sentence.npos))return true;
+            if(end==reply.npos)break;
+            reply.remove_prefix(end+1);
+        }
+        return false;
+    }
     static std::string test_summary(const Json& result){
         if(!result.contains("reported_tests"))return {};
         const auto& counts=result.at("reported_tests");
@@ -294,6 +312,9 @@ public:
                   "If the requested check remains and is permitted, propose the correct invocation for review.";
         if(latest_exit_==0 && !unresolved_.empty())
             info+=" "+earlier_exits()+" Check earlier results against the task before claiming success.";
+        if(build_driver_)info+=" Attribute each test count to the child program that printed it. "
+            "Describe build recipe checks separately. A passing build does not establish a combined total. "
+            "Never include a new recipe check in a child program's count.";
         if(!latest_tests_.empty())info+=" Latest test runner summary: "+latest_tests_+
             " Distinguish tests from files. Report these counts and the observed exit separately. Limit claims to this invocation. Do not imply the entire project was tested.";
         if(!file_changes_)return info;
@@ -306,8 +327,15 @@ public:
     // Preserve the model answer and distinguish the run's verified effects
     // from an unqualified opening claim. Never infer a write from prose.
     std::string test_record(std::string reply) const {
-        if(latest_tests_.empty())return {};
+        if(latest_tests_.empty()&&!build_driver_)return {};
         for(auto& c:reply)if(c>='A'&&c<='Z')c+='a'-'A';
+        if(build_driver_&&claims_combined_count(reply)){
+            std::string note="**xMind test record** · xMind could not verify a combined total. "
+                "A child program’s count can exclude checks performed by the build recipe.";
+            if(!latest_tests_.empty())note+=" The latest runner reported "+latest_tests_;
+            return note+" See Activity for the command output.\n\n";
+        }
+        if(latest_tests_.empty())return {};
         for(auto phrase:{"all tests passed","all test suites passed","all suites passed","all tests pass","all tests now pass","all tests have passed","all suites now pass"})
             if(reply.find(phrase)!=reply.npos)
                 return "**xMind test record** · The latest runner reported "+latest_tests_+
@@ -405,6 +433,7 @@ public:
             command_attempted_=true;
             latest_exit_.reset();
             failed_without_arguments_=false;
+            build_driver_=false;
             latest_tests_.clear();
         }
         if (id.empty()) {
@@ -415,6 +444,7 @@ public:
                 const auto& hash=result.at("content_sha256").get_ref<const std::string&>();
                 if(hash.size()==64 && hash.find_first_not_of("0123456789abcdef")==std::string::npos){
                     latest_tests_.clear();
+                    build_driver_=false;
                     ++file_changes_;
                     exit_after_write_.reset();
                 }
@@ -426,8 +456,15 @@ public:
         latest_exit_=*code;
         // A nonempty command key validates the literal argument array. Never
         // infer the invocation from untrusted stdout or usage examples.
-        failed_without_arguments_=*code!=0 && call.name=="run_command" &&
-            Json::parse(call.arguments_json).at("arguments").empty();
+        if(call.name=="run_command"){
+            const auto args=Json::parse(call.arguments_json);
+            const auto& argv=args.at("arguments");
+            failed_without_arguments_=*code!=0&&argv.empty();
+            const auto& executable=args.at("executable").get_ref<const std::string&>();
+            const auto name=std::string_view(executable).substr(executable.rfind('/')+1);
+            build_driver_=name=="make"||name=="gmake"||name=="ninja"||
+                (name=="cmake"&&!argv.empty()&&argv.front()=="--build");
+        }
         latest_tests_=test_summary(result);
         if(file_changes_)exit_after_write_=*code;
         ++finished_;

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Build counts and queued follow-up — 2026-12-17
+
+[Edge and VS Code on macOS](evidence/20261217-build-count-scope.md) agreed on one approved build, one automatic follow-up and 5,025 tokens. The answer separated the regression from the check count but omitted the program that reported it. Both focused native tests passed.
+
 ## Held edits after empty model replies — 2026-12-17
 
 [Live Edge recovery](evidence/20261217-held-edit.md) preserved two empty replies, a held queue entry and a denied proposal. The assisted revision rebuilt successfully. All seven request receipts matched after reload. The model conflated Makefile checks with the binary’s own count.
