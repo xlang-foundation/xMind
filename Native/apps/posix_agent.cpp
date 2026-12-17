@@ -671,9 +671,9 @@ class PosixAgent final : public RunExecutor {
                             }
                         }
                     }
-                    protect_server_history(projected);
                     request.messages.push_back(std::move(projected));
                 }
+                protect_server_history(request);
                 if(policy.attachment_review && !attachment_context.empty())isolate_attachment_review(request);
                 CommandReplay::isolate_repeated_requests(request);
                 if(answer_only)mark_earlier_claims(request);

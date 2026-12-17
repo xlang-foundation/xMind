@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Stop and queued handoff on macOS — 2026-12-17
+
+[The external Edge exercise](evidence/20261217-stop-handoff.md) checked
+two approval cancellations, a separate queued cancellation and automatic
+handoff to CantorServe. Both pending commands stayed unexecuted. The first
+question exposed a missing port in the model's conversation history. The
+retest returned the correct requested port without tools. All 816 Node
+checks and both native contracts passed on the Mac.
+
 ## Send and Queue after browser session expiry — 2026-12-17
 
 In the browser connection fixture, dropping the POST response and returning

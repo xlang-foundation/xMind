@@ -1023,6 +1023,30 @@ int main(int argc,char** argv){
             protect_server_history(message);
             require(message.content=="[Local development server command. Arguments withheld.]","local command leaked through history");
         }
+        {
+            const std::string prompt="Without using any tools, what port did my last server start request specify?";
+            const std::string start="/server start 5174 /private node secret.js --password PRIVATE --port 6000";
+            auto history=[&](const std::string& command,const std::string& question,bool answer_only=true){
+                ModelRequest request;
+                request.answer_only=answer_only;
+                request.messages={{MessageRole::user,"/server start 5555 / node older.js"},
+                    {MessageRole::user,command},{MessageRole::user,question}};
+                protect_server_history(request);
+                require(request.messages.front().content=="[Local development server command. Arguments withheld.]","older command exposed");
+                require(request.messages.back().content==question,"changed question");
+                return request.messages[1].content;
+            };
+            const auto safe="[Local server start request for port 5174. Other arguments withheld. This request does not confirm execution.]";
+            const auto hidden="[Local development server command. Arguments withheld.]";
+            require(history(start,prompt)==safe&&history(start,"Which port was in the previous /server request?")==safe,
+                    "no-tools port question lost validated port or leaked arguments");
+            require(history(start,prompt,false)==hidden&&history(start,"What port does this project normally use?")==hidden&&
+                    history(start,"What portfolio used the last server?")==hidden,
+                    "server port disclosed on unrelated turn");
+            for(const auto* command:{"/server input 5174 name PRIVATE expect","/server start 5174 /","/server start 5174 / node\nPRIVATE",
+                                     "/server start 65536 / node","/server check 5174 PRIVATE"})
+                require(history(command,prompt)==hidden,"invalid or private history exposed");
+        }
         for(const auto* prompt:{"/server status","/server stop 1023","/server restart 65536",
                 "/server stop +5173","/server status 5173/","/server stop 5173 now",
                 "/server start 5173 /","/server start 5173 / \"node\"script",

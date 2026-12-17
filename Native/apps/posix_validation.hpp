@@ -94,6 +94,39 @@ inline void protect_server_history(ModelMessage& message) {
         message=ModelMessage{MessageRole::user,"[Local development server command. Arguments withheld.]"};
 }
 
+// Keep raw server arguments out of every provider projection. Only a
+// conversation-only question about the last server port can use the
+// validated start port. This is intent, never a process or HTTP receipt.
+inline void protect_server_history(ModelRequest& request) {
+    ModelMessage* latest=nullptr;
+    ModelMessage* server=nullptr;
+    for(auto& message:request.messages){
+        if(message.role!=MessageRole::user)continue;
+        latest=&message;
+        if(local_server_prompt(message.content))server=&message;
+    }
+    int port=0;
+    if(request.answer_only && request.tools.empty() && server && latest!=server &&
+       latest->content.size()<=1024){
+        auto question=latest->content;
+        for(auto& c:question)if(c>='A'&&c<='Z')c+='a'-'A';
+        const auto phrase=[&](std::string_view words){
+            const auto pos=question.find(words);
+            constexpr std::string_view boundary=" \t,.?!";
+            return pos!=question.npos && (!pos||boundary.find(question[pos-1])!=boundary.npos) &&
+                (pos+words.size()==question.size()||boundary.find(question[pos+words.size()])!=boundary.npos);
+        };
+        if((phrase("what port")||phrase("which port"))&&
+           (phrase("last server")||phrase("previous server")||phrase("last /server")||phrase("previous /server"))){
+            const auto parsed=parse_local_server(server->content,false,false);
+            if(parsed.action=="start"&&parsed.error.empty())port=parsed.port;
+        }
+    }
+    for(auto& message:request.messages)protect_server_history(message);
+    if(port)server->content="[Local server start request for port "+std::to_string(port)+
+        ". Other arguments withheld. This request does not confirm execution.]";
+}
+
 // Keep the activity row and the root command in agreement. Publish only
 // known failure categories, never the server output or browser page text.
 inline std::string server_failure(std::string_view action,const nlohmann::json& result) {
