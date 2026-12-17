@@ -22,3 +22,15 @@ Based on fcd94008, rebuild the two browser targets. Run native_browser_session_c
 - The loopback fixture rejected malformed padding and 524,289 decoded bytes, preserving the previous binding. Staging 524,288 bytes rotated the binding. Both sizes had the same encoded length.
 
 These checks ran against the rebuilt controller. The separate live WebUI service was left running on its previous binary.
+
+## Recheck controls after focus and pointer movement
+
+On macOS arm64 start from d3754194 with the changes in this commit. Use the staged source mirror and compile xmind_browser_session_contract, xmind_browser_edge_contract and xmind serially. Run native_browser_session_contract via CTest followed by the visible Edge command above. The HTTP fixture uses only local controls and an isolated profile. No provider requests are involved.
+
+- Trial br1564 used the original controller with two new cases. A focus handler queued a microtask that transferred focus to another input. A mouseenter handler replaced a button with an identically labelled button. The fixture recorded both unexpected events, printing `diverted input=1 replaced click=1`. The visible test failed.
+- Trial br1565 rechecked the active element and pointer target before dispatch. Both counters became zero. The session and visible Edge tests passed.
+- Trial br1566 extended the check to redirected Enter, an explicit key and a field renamed on focus. It required errors for all five invalid actions and no unexpected page events. It also typed into a same-origin iframe and an open shadow tree, checking retained input. Both tests passed. The visible controller exercise continued through drag, upload, download, dialog, mobile viewport, navigation, tabs and PDF. Input manifest d8c4a2c32ab744c51e8defe3001e3c71bad975fafc14f8f799170aa0f9e49d20 and the binary hashes including Edge remained unchanged during validation.
+
+Upgrade1567 installed Mac xmind SHA-256 74e54741863cb77ba71418b1ac7d31037edfe305666cece4b1eed1a687affaf2. The pre-upgrade runs, operations, events and inbox rows matched after restart. External Edge restored the existing server conversation and the approved local cinema preview displayed 1,593 records.
+
+The native controller now checks the focus chain and the same DOM node and coordinates after preparatory events. This reduces exposure to page changes. CDP verification and dispatch are separate commands, so a later race is still possible. These are component tests and a live upgrade check. Attached-tab takeover, changes mid-drag, provider-driven interaction on this build and other OS releases still require evidence.

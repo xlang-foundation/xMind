@@ -30,12 +30,17 @@ int main() {
  <input type="file" id="file" onchange="document.querySelector('p').textContent=this.files[0].name">
  <a download="test.txt" href="/sample">Download</a>
  <div id="host"></div>
- <iframe srcdoc="<button onclick='this.innerText=&quot;frameok&quot;'>Frame</button>"></iframe>
+ <iframe srcdoc="<button onclick='this.innerText=&quot;frameok&quot;'>Frame</button><input placeholder='Frame field'>"></iframe>
  <button onmousedown="window.moving=true">Drag</button>
  <button onmouseup="if(window.moving)document.querySelector('p').textContent='dropped'">Drop</button>
+ <input placeholder="Redirect" onfocus="queueMicrotask(()=>document.getElementById('other').focus())">
+ <input id="other" oninput="document.querySelector('p').textContent+=' unexpected input'" onkeydown="document.querySelector('p').textContent+=' unexpected key'">
+ <input placeholder="Changed field" onfocus="this.name='different'" oninput="document.querySelector('p').textContent+=' unexpected input'">
+ <button onmouseenter="this.replaceWith(document.getElementById('replacement').content.cloneNode(true))">Original</button>
+ <template id="replacement"><button onclick="document.querySelector('p').textContent+=' unexpected click'">Original</button></template>
  <div style="height:1800px"></div>
  <script>
- document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<button onclick="this.innerText=\'shadowok\'">Shadow</button>';
+ document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<button onclick="this.innerText=\'shadowok\'">Shadow</button><input placeholder="Shadow field">';
  console.error('contract-message');fetch('/sample');
  </script>)HTML",
         "text/html");
@@ -136,6 +141,27 @@ int main() {
         selected = control.at("selected") == "Female" &&
                    control.at("options") == Json::array({"All", "Female", "Duplicate", "Duplicate"});
     check(selected, "fresh dropdown snapshot");
+    auto diverted = browser_action(browser_binding("one"),
+        {{"action","type"},{"index",idx("Redirect")},{"text","test input"}});
+    auto diverted_key = browser_action(browser_binding("one"),
+        {{"action","key"},{"index",idx("Redirect")},{"text","Enter"}});
+    auto redirected_enter = browser_action(browser_binding("one"),
+        {{"action","enter"},{"index",idx("Redirect")}});
+    auto changed = browser_action(browser_binding("one"),
+        {{"action","type"},{"index",idx("Changed field")},{"text","test input"}});
+    auto replaced = browser_action(browser_binding("one"),
+        {{"action","click"},{"index",idx("Original")}});
+    s = action("snapshot");
+    const auto observed = s.at("text").get<std::string>();
+    std::cerr << "diverted input=" << (observed.find("unexpected input") != std::string::npos)
+              << " replaced click=" << (observed.find("unexpected click") != std::string::npos) << " ";
+    check(diverted.contains("error") && replaced.contains("error") &&
+          diverted_key.contains("error") && redirected_enter.contains("error") && changed.contains("error") &&
+          observed.find("female changed") != std::string::npos && observed.find("unexpected")==std::string::npos,
+          "redirected keyboard or replaced pointer target");
+    for (auto field : {"Frame field", "Shadow field"})
+      check(action("type", {{"index",idx(field)},{"text","scope test"}}).at("matches")==true,
+            "valid input through nested focus chain");
     action("click", at("Insert"));
     wait("clicked");
     action("hover", at("Hover"));

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Native browser target checks — 2026-12-16
+
+[Visible Edge regression](evidence/20261216-native-browser.md#recheck-controls-after-focus-and-pointer-movement) reproduced typing into a different field and clicking a replacement button. The updated native controller refused both actions, redirected keys and a renamed field. Valid frame and shadow input passed. The Mac service was updated and the preview restored.
+
 ## CLI browser assertions — 2026-12-16
 
 [The reference app and updated Mac CLI](evidence/20261215-cli-outcomes.md#isolated-edge-checks) matched all four saved Edge assertions, including the failed expectation on a successful MCP exchange. The journal stayed unchanged. Three native CLI suites passed.

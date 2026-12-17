@@ -8,7 +8,9 @@ inline constexpr char browser_dom[]=R"JS(
  if(document.getElementById('provider-settings'))return {error:'xMind cannot operate its own settings.'};
  const state=root.__xmindNodes??={ids:new WeakMap(),nodes:new Map()};
  const label=e=>String(e.getAttribute('aria-label')||e.placeholder||e.innerText||e.title||e.name||e.id||'').trim().slice(0,140);
- const shown=e=>e.isConnected&&e.getClientRects().length&&getComputedStyle(e).visibility==='visible'&&!e.disabled;
+ const shown=e=>e.isConnected&&e.getClientRects().length&&getComputedStyle(e).visibility==='visible'&&!e.matches(':disabled');
+ const identity=e=>JSON.stringify([e.id,e.name,e.type,e.getAttribute('role'),e.target,
+   e.formAction,e.formTarget,e.form?.action,e.form?.target,e.isContentEditable]);
  const sensitive=e=>/password|hidden/.test(e.type)||/password|one-time-code|cc-|token|secret|api.key/i.test([label(e),e.name,e.autocomplete].join(' '));
  const choices=e=>Array.from(e.options).filter(o=>!o.matches(':disabled')&&!o.closest('[hidden]')&&
    getComputedStyle(o).display!=='none'&&getComputedStyle(o).visibility==='visible');
@@ -22,7 +24,7 @@ inline constexpr char browser_dom[]=R"JS(
    const register=e=>{
     let index=state.ids.get(e);
     if(index===undefined){index=next++;state.ids.set(e,index)}
-    state.nodes.set(index,{e,href:e.href,label:label(e)});
+    state.nodes.set(index,{e,href:e.href,label:label(e),identity:identity(e)});
     return index;
    };
    const results=(google?Array.from(document.querySelectorAll('#search a[href]')).filter(e=>e.querySelector('h3')):bing?Array.from(document.querySelectorAll('#b_results .b_algo h2 a[href]')):[])
@@ -60,7 +62,7 @@ inline constexpr char browser_dom[]=R"JS(
      code:Array.from(main?.querySelectorAll('pre')||[]).slice(0,3).map(p=>p.innerText.slice(0,500)).filter(Boolean)};
  }
  const saved=state.nodes.get(a.index),e=saved?.e;
- if(!e||!shown(e)||e.href!==saved.href||label(e)!==saved.label)return {error:'Stale control. Read a new snapshot.'};
+ if(!e||!shown(e)||e.href!==saved.href||label(e)!==saved.label||identity(e)!==saved.identity)return {error:'Stale control. Read a new snapshot.'};
  if(sensitive(e)||e.type==='file'&&a.action!=='upload')return {error:'Sensitive controls require manual input.'};
  if(e.href&&!/^https?:\/\//i.test(e.href)&&a.action!=='download')return {error:'Unsupported link.'};
  if(a.action==='upload'){
@@ -74,8 +76,19 @@ inline constexpr char browser_dom[]=R"JS(
  if(a.action==='type'&&(!['text','textarea','search','url','email','tel','number'].includes(e.type)&&!e.isContentEditable||e.readOnly))
    return {error:'Choose an editable text field.'};
  if(a.check)return {matches:(e.isContentEditable?e.innerText:e.value)===a.text};
- if(a.action!=='drag')e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+ if(!a.verify&&a.action!=='drag')e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
  if(['key','type','enter'].includes(a.action)){
+   if(a.verify){
+     // Do not reclaim focus. Follow the active chain out of shadow trees
+     // and same-origin frames, whose local activeElement may be stale.
+     for(let node=e;node;){
+       const scope=node.getRootNode();
+       if(scope.activeElement!==node)return {error:'Focus changed. Read a new snapshot.'};
+       if(scope===document)return {focused:true};
+       node=scope.host||scope.defaultView?.frameElement;
+     }
+     return {error:'Control left the selected page. Read a new snapshot.'};
+   }
    e.focus();
    if(e.getRootNode().activeElement!==e)return {error:'Control cannot receive keyboard input.'};
    if(a.action==='type'){
@@ -108,7 +121,7 @@ inline constexpr char browser_dom[]=R"JS(
    return {matches:e.isConnected&&e.selectedOptions[0]===option,next:'snapshot'};
  }
  const search=!!(e.href&&(bing||google));
- if(search&&a.action==='click')e.target='_self';
+ if(search&&a.action==='click'&&a.verify)e.target='_self';
  return {x,y,search,label:saved.label};
 })
 )JS";

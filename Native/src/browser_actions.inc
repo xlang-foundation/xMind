@@ -313,6 +313,15 @@ static Json operate(Connection &c, const Json &args) {
   auto point = b.dom(input);
   if (point.contains("error") || op == "upload" || op == "select")
     return point;
+  // Focus and pointer movement can run page handlers. Reobserve without
+  // scrolling or refocusing before sending any input to the selected tab.
+  if (op == "type" || op == "key" || op == "enter") {
+    auto focus = b.dom({{"action",op},{"index",args.at("index")},{"verify",true}});
+    if (focus.contains("error"))
+      return focus;
+    if (!focus.value("focused",false))
+      return problem("Focus changed. Read a new snapshot.");
+  }
   if (op == "type") {
     b.call("Input.insertText", {{"text", args.at("text")}});
     input["check"] = true;
@@ -341,6 +350,18 @@ static Json operate(Connection &c, const Json &args) {
   b.mouse("mouseMoved", x, y, 0);
   if (op == "hover")
     return {{"dispatched", "hover"}, {"next", "snapshot"}};
+  const auto current = b.dom({{"action",op},{"index",args.at("index")},{"verify",true}});
+  if (current.contains("error"))
+    return current;
+  if (current.at("x") != x || current.at("y") != y)
+    return problem("Control moved. Read a new snapshot.");
+  if (op == "drag") {
+    const auto target = b.dom({{"action","drag"},{"index",args.at("to")},{"verify",true}});
+    if (target.contains("error"))
+      return target;
+    if (target.at("x") != dest.at("x") || target.at("y") != dest.at("y"))
+      return problem("Drop target moved. Read a new snapshot.");
+  }
   b.mouse("mousePressed", x, y, 1);
   if (op == "drag") {
     double dx = dest.at("x").get<double>() - x,
