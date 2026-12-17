@@ -15,9 +15,8 @@ In the browser, enter `/mcp` and choose **Open**. Under **MCP servers**,
 choose **Use in chat**. This inserts the server prefix and returns focus
 to the composer. To keep an existing draft, open Settings and expand
 Advanced instead. Send the message when ready. The picker reads only
-configuration metadata. Enabled describes configuration, not live
-connection health. To test the server first,
-choose **Check connection**. This starts a temporary process, negotiates
+configuration metadata. Enabled means the server is permitted to start.
+To test the server first, choose **Check connection**. This starts a temporary process, negotiates
 MCP, validates the catalogue and closes the connection. The result shows
 the negotiated version, advertised tools, resources or prompts, and the
 names of available entries. Refresh clears the result. A successful check
@@ -29,9 +28,20 @@ request.
 Start a prompt with `@mcp:docs Find the installation instructions`.
 Only that server's catalogue is offered for the turn. Plain prompts
 leave the peer stopped. Restricted prompts, unavailable IDs and disabled
-servers reject explicit selection. To disable a server, set enabled to
-false and restart the backend. Increase revision when changing a server.
-Use distinct IDs for different servers.
+servers reject explicit selection.
+
+Choose **Disable** to block the server across all chats on this backend.
+The backend stores the choice by server ID in SQLite. It survives a
+restart and changes to the launcher's configuration revision. Pending
+approval is cancelled. Processes already started and effects already
+sent may finish. **Enable** allows new requests. It never resumes an
+old approval. If another tab changed access, use **Refresh** and review
+the current state before making a new choice.
+
+A server disabled by the launcher cannot be enabled in Settings. To
+change trusted commands or arguments, update the launcher's configuration,
+increase revision and restart the backend. Use distinct IDs for different
+servers.
 
 Selecting a peer starts a native process with the user's OS authority
 before tool approval. Install trusted programs outside writable projects.
@@ -44,7 +54,7 @@ The configuration accepts up to 16 servers, 64 arguments per command
 and 64 KiB total. Discovery has a ten-second deadline, 32 exposed
 definitions and a 32 KiB description and schema budget per turn.
 Results above 16 KiB are omitted from model context. This startup
-setting does not enable HTTP, credential binding or live reconfiguration.
+setting does not enable HTTP, credential binding or command editing from the UI.
 
 ## POSIX registry schema limits
 

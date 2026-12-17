@@ -283,3 +283,44 @@ raw responses, paths and schemas stay out of this report. A server can
 still run arbitrary startup code. Only configure trusted programs.
 This evidence covers the Mac browser and shared client tests. Installed
 editor parity, other platforms and authenticated HTTP remain open.
+
+## Disabling a server during approval
+
+Use the release fixture and Default permissions in Edge. In two tabs
+open /mcp while release is enabled. In the first tab choose Disable.
+Use in chat and Check connection became unavailable. The second tab's
+old Check connection request failed. Enable in the first tab. Disable
+in the stale tab was rejected even though both tabs now showed Enabled.
+Refresh restored the second tab's controls. Access updates require both
+the launcher configuration revision and the current saved access revision.
+
+In a new conversation send “@mcp:release Save the note “Permission
+review” once using the release tool. If access is revoked, stop.”
+CantorServe gpt-oss-120b-4080x2 returned a proposal in 17.96 s with
+556 input, 65 output and 0 cached tokens. While the first tab displayed
+the exact note and Allow tool, click Disable in the second tab.
+Run 780179175d374fc0aa4bd1c3603eb05e failed with the visible reason
+“Server access changed. Check MCP settings before starting a new request.”
+The operation was cancelled. Its journal had one awaiting approval event,
+one cancellation, no ready or executing event and no request ID.
+The release note retained its previous hash, inode, length and mtime.
+
+Open /mcp in the first tab. The server showed Disabled. Choose Enable
+and Check connection. Discovery succeeded and the old action remained
+cancelled. The local-mcp-access-v1 entry for release was enabled at
+revision 5. The temporary tab was closed. The cinema preview returned 200.
+
+Repeat the native and JavaScript commands in the earlier sections.
+Four native checks passed in 6.79 s and 502 JavaScript tests in 6.96 s.
+The native dispatch test also exercises an independent peer, denial of
+stale access tokens, conflicting saved records, a launcher-disabled peer,
+pending revocation and reopening the same database at a new launcher
+revision. The installed Mac binary SHA-256 was
+f4c5ce799efdf497228f05757ef531cfaf709f469aead28046b2b7386b2ac03d.
+The three served scripts matched their installed bytes. SQL EXCEPT after
+the upgrade preserved all 1,716 runs, 929 operations, 7,674 messages,
+104,751 events and 112 inbox rows from the checked backup.
+
+Revocation does not roll back dispatched effects or stop arbitrary code
+already running in a peer. Command editing remains launcher-owned. The
+installed editor, Windows and Linux still need separate acceptance.

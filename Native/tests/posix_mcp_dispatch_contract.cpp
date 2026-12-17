@@ -84,10 +84,41 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         cantorserve::decode_action(completion,request,"fixture-call");
         require(completion.tool_calls.size()==1,"MCP proposal decoding");
         const auto& call=completion.tool_calls.front();
+        // Disable while the permission waiter is live. Re-enabling cannot
+        // revive a request admitted against the previous access revision.
+        auto old=servers.capture(id);
+        auto pending=std::async(std::launch::async,[&]{
+            const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
+                (std::chrono::system_clock::now()+5s).time_since_epoch()).count();
+            return connection->invoke("revoke","run",call,expiry,Clock::now()+5s,{});
+        });
+        while(pending.wait_for(10ms)!=std::future_status::ready)try{
+            if(store.operation("revoke").get().state!=OperationState::awaiting_approval)continue;
+            servers.set_enabled(store,id,7,1,false);
+            break;
+        }catch(const NotFound&){}
+        try{pending.get();throw std::runtime_error("revoked approval remained valid");}
+        catch(const PermissionRevoked&){}
+        require(store.operation("revoke").get().state==OperationState::cancelled&&marker.lines().size()==1,"revoked effect dispatched");
+        PosixMcpServers restored(config(setting).c_str());restored.restore(store);
+        require(restored.access_state(id)==std::pair<bool,std::int64_t>{false,2},"disabled setting lost");
+        try{restored.select("@mcp:fixture append",true);throw std::runtime_error("disabled prompt accepted");}
+        catch(const std::invalid_argument&){}
+        try{restored.inspect(id,7,store,workspace,Clock::now()+5s);throw std::runtime_error("disabled check accepted");}
+        catch(const Conflict&){}
+        for(auto* target:{&restored,&off})try{
+            target->set_enabled(store,id,7,1,true);throw std::runtime_error("stale or launcher-disabled enable");
+        }catch(const Conflict&){}
+        servers.set_enabled(store,id,7,2,true);
+        try{restored.set_enabled(store,id,7,2,true);throw std::runtime_error("stale database mutation");}
+        catch(const Conflict&){}
+        try{servers.open(id,store,workspace,Clock::now()+5s,{},old);throw std::runtime_error("old authority revived");}
+        catch(const Conflict&){}
+        connection=servers.open(id,store,workspace,Clock::now()+5s,{});
         auto job=std::async(std::launch::async,[&]{
             const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
                 (std::chrono::system_clock::now()+5s).time_since_epoch()).count();
-            return connection->registry->invoke(mode,"run",call.name,call.arguments_json,expiry,Clock::now()+5s);
+            return connection->invoke(mode,"run",call,expiry,Clock::now()+5s,{});
         });
         while(job.wait_for(10ms)!=std::future_status::ready)try{
             const auto proposal=store.operation(mode).get();
@@ -101,6 +132,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         }catch(const NotFound&){}
         const auto receipt=Json::parse(job.get());
         require(marker.lines()==std::vector<std::string>{"fixture","record "+receipt.at("request_id").get<std::string>()},"configured write");
+        servers.set_enabled(store,id,7,3,false);
         return;
     }
     McpStdioClient client({argv[4],argv[1],{argv[5],mode,marker.path,browser_check_schema().dump()},{}});
@@ -231,6 +263,16 @@ int main(int argc,char** argv){
                 store.start_prompt_run("run","session",R"({"content":"dispatch fixture"})").get();
                 store.transition("run",RunState::queued,RunState::running).get();
                 exercise(store,workspace,argv,mode);
+            }
+            if(std::string_view(mode)=="configured"){
+                PersistenceService reopened(journal.path,{argv[2],argv[3]});
+                PosixMcpServers servers(R"({"servers":[{"id":"fixture","revision":8,"enabled":true,"transport":"stdio","executable":"/nonexistent","working_directory":"/"}]})");
+                servers.restore(reopened);
+                require(servers.access_state("fixture")==std::pair<bool,std::int64_t>{false,4},"reopening lost disabled server");
+                try{servers.set_enabled(reopened,"fixture",7,4,true);throw std::runtime_error("old config enabled new server");}
+                catch(const Conflict&){}
+                servers.set_enabled(reopened,"fixture",8,4,true);
+                require(servers.access_state("fixture")==std::pair<bool,std::int64_t>{true,5},"explicit re-enable failed");
             }
             unlink(lock.c_str());
         }

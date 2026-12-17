@@ -1073,6 +1073,9 @@ const turnStopLabels=new Map([
   ['workspace_effect_uncertain','An earlier operation has an unknown outcome. Check the workspace before continuing.'],
   ['file_effect_uncertain','The file operation has an unknown outcome. Inspect the file before retrying.'],
   ['permission_expired','Permission expired. Review the proposed action before granting access again.'],
+  ['mcp_access_revoked','Server access changed. Check MCP settings before starting a new request.'],
+  ['mcp_catalogue_changed','The server or its tools changed. Review MCP settings before trying again.'],
+  ['mcp_not_dispatched','The MCP action was not sent. Check the server and its permissions.'],
   ['mcp_effect_uncertain','The MCP tool may have acted. Verify the result before retrying.'],
   ['mcp_transport_error','Communication with the MCP server failed. Check the tool outcome before retrying.'],
   ['mcp_protocol_error','The MCP response could not be validated. Check the tool outcome before retrying.'],
@@ -3363,6 +3366,17 @@ function renderMcpSettings(message){
       api.postMessage({type:'mcp-check',server:peer.id,revision:peer.revision});
     };
     const actions=node('div',undefined,'mcp-actions');actions.append(check);row.append(actions);
+    if(Number.isSafeInteger(peer.access_revision)){
+      const toggle=node('button',peer.enabled?'Disable':'Enable');
+      toggle.type='button';toggle.disabled=!!message.busy;
+      toggle.onclick=()=>{
+        if(!settings.open||!row.isConnected||toggle.disabled)return;
+        toggle.disabled=true;
+        api.postMessage({type:'mcp-enabled',server:peer.id,revision:peer.revision,access:peer.access_revision,enabled:!peer.enabled});
+      };
+      actions.append(toggle);
+      if(peer.enabled)row.append(node('p','Disabling affects all chats on this backend. Actions already sent may still finish.','hint'));
+    }
     const report=message.check;
     if(message.checking===peer.id)row.append(node('p','Checking connection…','hint'));
     else if(report?.server_id===peer.id&&report.revision===peer.revision){

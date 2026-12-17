@@ -68,6 +68,9 @@ test('view forwards only allowed planning requests at the configured native orig
   for(const path of ['/v1/mcp/servers','/v1/mcp/authorization/servers','/v1/mcp/authorization/attempts/login-1'])assert.equal((await fetch(expectedOrigin+path,{headers:{Cookie:cookie,'Sec-Fetch-Site':'same-origin'}})).status,200);
   assert.equal((await fetch(expectedOrigin+'/v1/mcp/resources',{headers:{Cookie:cookie,'Sec-Fetch-Site':'same-origin'}})).status,200);const forwardedResources=observed.find(value=>value.path==='/v1/mcp/resources');assert.equal(forwardedResources.authorization,'View '+credential);assert.equal(forwardedResources.viewOrigin,expectedOrigin);
   assert.equal((await fetch(expectedOrigin+'/v1/mcp/resource?location%5Bdirectory%5D=C%3A%5C%5CTestProj',{headers:{Cookie:cookie,'Sec-Fetch-Site':'same-origin'}})).status,404,'The browser does not expose OpenCode-shaped resource routes');
+  const change=JSON.stringify({server_id:'tools.peer',expected_config_revision:3,expected_access_revision:1,enabled:false});
+  assert.equal((await fetch(expectedOrigin+'/v1/mcp/servers/enabled',{method:'POST',headers:{...sameOrigin,Cookie:cookie},body:change})).status,200);
+  assert.equal(observed.find(r=>r.path==='/v1/mcp/servers/enabled').input,change);
   const checkBody=JSON.stringify({server_id:'tools.peer',expected_config_revision:3});
   assert.equal((await fetch(expectedOrigin+'/v1/mcp/servers/check',{method:'POST',headers:{...sameOrigin,Cookie:cookie},body:checkBody})).status,200);
   assert.equal(observed.find(r=>r.path==='/v1/mcp/servers/check').input,checkBody);

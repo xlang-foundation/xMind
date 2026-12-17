@@ -71,6 +71,12 @@ public:
     virtual SessionAgentState select_session_agent(const std::string&,std::optional<AgentDefinitionMetadata>,std::int64_t){throw RunUnavailable("Conversation agent selection is unavailable");}
     virtual SessionModelState session_model(const std::string&)const{throw RunUnavailable("Conversation model selection is unavailable");}
     virtual SessionModelState select_session_model(const std::string&,std::optional<std::string>,std::int64_t,ProviderProfileAdmission){throw RunUnavailable("Conversation model selection is unavailable");}
+    virtual std::pair<bool,std::int64_t> mcp_access(const std::string&)const{
+        throw RunUnavailable("Local MCP settings unavailable");
+    }
+    virtual void set_mcp_enabled(const std::string&,std::int64_t,std::int64_t,bool){
+        throw RunUnavailable("Local MCP settings unavailable");
+    }
     virtual std::string inspect_mcp_server(const std::string&,std::int64_t){
         throw RunUnavailable("Local MCP inspection is unavailable");
     }

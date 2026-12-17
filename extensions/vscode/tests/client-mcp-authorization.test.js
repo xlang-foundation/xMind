@@ -87,3 +87,28 @@ test('MCP checks ignore stale and disabled choices, serialize and drop late repl
  const count=posted.length;controller.dispose();finish({server_id:'docs',revision:3,state:'unavailable'});
  await check;assert.equal(posted.length,count);
 });
+
+test('MCP access uses both revisions and discards stale controls on an unconfirmed response',async()=>{
+ const {McpAuthorizationController}=require('../client');
+ const posted=[],changes=[];
+ const peer={id:'release',transport:'stdio',prompt_selection:true,revision:7,access_revision:2,enabled:true};
+ const client=new BackendClient('http://localhost:8765',()=>token,async(url,options)=>{
+   if(url.endsWith('/authorization/servers'))return {ok:true,json:async()=>({servers:[]})};
+   if(url.endsWith('/mcp/servers'))return {ok:true,json:async()=>({servers:[peer],runtime_state:'per_run'})};
+   assert.equal(url,client.baseUrl+'/v1/mcp/servers/enabled');assert.equal(options.method,'POST');
+   const body=JSON.parse(options.body);changes.push(body);
+   return {ok:true,json:async()=>({server_id:'release',revision:7,access_revision:3,enabled:body.enabled})};
+ });
+ const controller=new McpAuthorizationController(client,message=>posted.push(message));
+ await controller.read();
+ const change={server:'release',revision:7,access:2,enabled:false};
+ await controller.setEnabled({...change,access:1});await controller.setEnabled({...change,revision:8});
+ await controller.setEnabled({...change,enabled:true});assert.equal(changes.length,0);
+ await controller.setEnabled(change);
+ assert.deepEqual(changes,[{server_id:'release',expected_config_revision:7,expected_access_revision:2,enabled:false}]);
+ assert.deepEqual(posted.at(-1).promptServers,[{id:'release',revision:7,access_revision:3,enabled:false}]);
+ await controller.setEnabled({...change,enabled:true,access:3});
+ assert.deepEqual(posted.at(-1).promptServers,[]);
+ assert.match(posted.at(-1).error,/Refresh/);
+ controller.dispose();
+});

@@ -550,6 +550,15 @@ class BackendClient {
     if(typeof path!=='string'||!path||path.length>32768||/[\x00-\x1f]/.test(path)||!(/^[A-Za-z]:[\\/]/.test(path)||/^\\\\[^\\/]+[\\/][^\\/]+/.test(path)))throw new Error('Provider configuration must be an absolute local path');
     planInteger(expected_revision);return validateProviderProfiles(await this.#providerSetupRequest('import',{path,expected_revision}),true);
   }
+  async setMcpEnabled(id,revision,access,enabled){
+    mcpServerIdentity(id);planInteger(revision,1);planInteger(access,1);
+    if(typeof enabled!=='boolean')throw new Error('Invalid MCP access change');
+    const saved=await this.request('/v1/mcp/servers/enabled',{server_id:id,expected_config_revision:revision,expected_access_revision:access,enabled});
+    mcpFields(saved,['server_id','revision','access_revision','enabled']);
+    if(saved.server_id!==id||saved.revision!==revision||saved.access_revision!==access+1||saved.enabled!==enabled)
+      throw new Error('Unexpected MCP access receipt');
+    return saved;
+  }
   async checkMcpServer(id,revision) {
     mcpServerIdentity(id);planInteger(revision,1);
     const result=await this.request('/v1/mcp/servers/check',{server_id:id,expected_config_revision:revision});
@@ -578,13 +587,15 @@ class BackendClient {
     const ids=new Set(),peers=[];
     for(const server of value.servers){
       const selectable=server?.prompt_selection===true;
-      mcpFields(server,['id','revision','enabled','transport',...(selectable?['prompt_selection']:[])]);
+      const editable=selectable&&Object.hasOwn(server,'access_revision');
+      mcpFields(server,['id','revision','enabled','transport',...(selectable?['prompt_selection']:[]),...(editable?['access_revision']:[])]);
+      if(editable)planInteger(server.access_revision,1);
       const id=mcpServerIdentity(server.id);
       if(ids.has(id)||!Number.isSafeInteger(server.revision)||server.revision<1||typeof server.enabled!=='boolean'||
           !['http','stdio'].includes(server.transport)||(selectable&&server.transport!=='stdio'))
         throw new Error('Invalid MCP server summary');
       ids.add(id);
-      if(selectable)peers.push({id,revision:server.revision,enabled:server.enabled});
+      if(selectable)peers.push({id,revision:server.revision,enabled:server.enabled,...(editable?{access_revision:server.access_revision}:{})});
     }
     return peers;
   }
@@ -1913,6 +1924,25 @@ class McpAuthorizationController {
       await this.persist();if(this.active(epoch))this.present();
     }catch(error){if(!this.active(epoch))return;if(error.status===404){this.available=false;this.servers=[];this.error=this.promptServers.length?'':'MCP login setup is unavailable on this backend.';}else this.error=error.message;this.present();}
     finally{this.loading=false;if(this.active(epoch)){this.present();this.arm();}}
+  }
+  async setEnabled({server,revision,access,enabled}){
+    const epoch=this.epoch;
+    const peer=this.promptServers?.find(value=>value.id===server);
+    if(!this.active(epoch)||this.loading||this.busy||!peer||!Number.isSafeInteger(access)||
+       peer.revision!==revision||peer.access_revision!==access||enabled!==!peer.enabled)return;
+    this.busy=true;this.error='';this.lastCheck=undefined;this.present();
+    try{
+      const result=await this.client.setMcpEnabled(server,revision,access,enabled);
+      if(!this.active(epoch))return;
+      this.promptServers=this.promptServers.map(value=>value===peer?{...value,enabled,access_revision:result.access_revision}:value);
+    }catch{
+      if(!this.active(epoch))return;
+      this.promptServers=[];
+      this.error='Server access could not be confirmed. Refresh before trying again.';
+    }finally{
+      this.busy=false;
+      if(this.active(epoch)){this.present();this.arm();}
+    }
   }
   async check(serverId,revision){
     const epoch=this.epoch;

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## MCP access changes across chats — 2026-12-17
+
+[Two Edge tabs and a live CantorServe turn](evidence/20261217-mcp-dispatch.md#disabling-a-server-during-approval) verified stale change rejection, cross-tab revocation during approval and safe re-enabling. The native contract also reopened the database and verified the saved choice. Four native and 502 shared client, renderer, host and route checks passed.
+
 ## MCP connection check in Settings — 2026-12-17
 
 [Two Edge checks](evidence/20261217-mcp-dispatch.md#explicit-connection-check-in-edge) negotiated the local release peer and listed its tool. Refresh cleared the result. The prior release note and operation count were unchanged. Four native contracts and 500 client, host, renderer and route checks passed.

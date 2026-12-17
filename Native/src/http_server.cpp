@@ -1277,11 +1277,31 @@ struct HttpServer::Impl {
             Json configured=Json::array();
             for(const auto& item:mcp_servers){
                 Json public_server={{"id",item.id},{"revision",item.revision},{"enabled",item.enabled},{"transport",item.transport}};
-                if(item.prompt_selection)public_server["prompt_selection"]=true;
+                if(item.prompt_selection&&executor){
+                    public_server["prompt_selection"]=true;
+                    const auto [enabled,revision]=executor->mcp_access(item.id);
+                    public_server["enabled"]=enabled;
+                    if(item.enabled)public_server["access_revision"]=revision;
+                }
                 configured.push_back(std::move(public_server));
             }
             response.set_header("Cache-Control","no-store");
             reply(response,{{"servers",configured},{"runtime_state","per_run"}});
+        }));
+        server.Post("/v1/mcp/servers/enabled",guarded([this](const Request& request,Response& response){
+            if(request.target.find('?')!=std::string::npos||!request.params.empty())
+                throw std::invalid_argument("MCP access changes do not accept query parameters");
+            const auto input=body(request,{"server_id","expected_config_revision","expected_access_revision","enabled"});
+            if(!input.contains("enabled")||!input.at("enabled").is_boolean())throw std::invalid_argument("Expected boolean enabled");
+            const auto id=string_field(input,"server_id",64);
+            const auto revision=graph_revision(input,"expected_config_revision");
+            const auto expected=graph_revision(input,"expected_access_revision");
+            if(!executor||!std::any_of(mcp_servers.begin(),mcp_servers.end(),[&](const auto& server){
+                return server.prompt_selection&&server.enabled&&server.id==id&&server.revision==revision;
+            }))throw Conflict("Refresh MCP settings before changing access");
+            executor->set_mcp_enabled(id,revision,expected,input.at("enabled").get<bool>());
+            response.set_header("Cache-Control","no-store");
+            reply(response,{{"server_id",id},{"revision",revision},{"access_revision",expected+1},{"enabled",input.at("enabled")}});
         }));
         server.Post("/v1/mcp/servers/check",guarded([this](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos||!request.params.empty())

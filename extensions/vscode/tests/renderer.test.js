@@ -4237,3 +4237,21 @@ test('MCP inspection requires an explicit click and renders only the selected re
    show({server_id:'release',state:'unavailable',revision:3});assert.match(list.textContent,/Could not discover/);assert.equal(list.querySelector('li'),null);
  }finally{r.dom.window.close();}
 });
+
+test('MCP server controls respect launcher locks and wait for a backend receipt',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+   doc.getElementById('settings').click();
+   const show=peer=>r.send({type:'mcp-authorization',available:false,promptServers:[peer],servers:[]});
+   const peer={id:'release',revision:3,enabled:false};
+   const buttons=()=>[...doc.querySelectorAll('#mcp-servers button')];
+   show(peer);assert.deepEqual(buttons().map(b=>b.disabled),[true,true]);
+   show({...peer,enabled:true,access_revision:4});
+   const disable=buttons().find(b=>b.textContent==='Disable');disable.click();disable.click();
+   assert.deepEqual(JSON.parse(JSON.stringify(r.posted.filter(m=>m.type==='mcp-enabled'))),
+     [{type:'mcp-enabled',server:'release',revision:3,access:4,enabled:false}]);
+   assert.equal(doc.querySelector('#mcp-servers').textContent.includes('Enabled'),true);
+   show({...peer,access_revision:5});assert.deepEqual(buttons().map(b=>b.disabled),[true,true,false]);
+   assert.equal(buttons().at(-1).textContent,'Enable');
+ }finally{r.dom.window.close();}
+});

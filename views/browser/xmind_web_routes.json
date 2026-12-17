@@ -32,6 +32,7 @@
     "/v1/terminals/[a-f0-9]{32}/(?:input|resize|close)",
     "/v1/a2a/agents/(?:register|[A-Za-z0-9_.-]{1,64}/(?:enabled|remove))",
     "/v1/mcp/servers/check",
+    "/v1/mcp/servers/enabled",
     "/v1/mcp/authorization/(?:renewals|attempts(?:/[A-Za-z0-9_-]{1,128}/cancel)?)",
     "/v1/connection-bindings/[a-f0-9]{32}/(?:sessions|runs|events|runs/[A-Za-z0-9_-]+/cancel|providers/(?:select|save|models|import)|workspace/(?:files|file|find)|graph-runs(?:/[A-Za-z0-9_-]+/(?:resume|human/[A-Za-z0-9_.-]+|invocations/[A-Za-z0-9_-]+/human/[A-Za-z0-9_.-]+))?)",
     "/v1/connection-bindings/[a-f0-9]{32}/sessions/[A-Za-z0-9_-]+/(?:messages|inbox|skills|agent|model|commands|context/compact|permissions/[A-Za-z0-9_-]+/reply)",

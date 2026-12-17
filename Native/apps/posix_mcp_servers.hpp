@@ -5,12 +5,26 @@
 #include "nlohmann/json.hpp"
 #include <map>
 #include <set>
+#include <mutex>
 
 namespace agentflow {
 // Launcher-owned snapshot. Never resolve a command from workspace or prompt text.
 class PosixMcpServers {
     using Json=nlohmann::json;
-    struct Server {McpStdioConfiguration command;std::int64_t revision;bool enabled;};
+    using Flag=std::shared_ptr<std::atomic<bool>>;
+    static constexpr auto category="local-mcp-access-v1";
+    struct Access {
+        std::mutex mutex;
+        std::optional<std::string> saved;
+        std::int64_t revision=1;
+        Flag revoked=std::make_shared<std::atomic<bool>>(false);
+    };
+    struct Server {
+        McpStdioConfiguration command;
+        std::int64_t revision;
+        bool enabled;
+        std::shared_ptr<Access> access=std::make_shared<Access>();
+    };
     std::map<std::string,Server> servers_;
 public:
     explicit PosixMcpServers(const char* source){
@@ -31,7 +45,7 @@ public:
                 auto& cmd=server.command;
                 cmd.executable=item.at("executable").get<std::string>();
                 cmd.working_directory=item.at("working_directory").get<std::string>();
-                if(server.revision<=0||!cmd.executable.starts_with('/')||!cmd.working_directory.starts_with('/')||
+                if(server.revision<=0||server.revision>9007199254740991LL||!cmd.executable.starts_with('/')||!cmd.working_directory.starts_with('/')||
                    cmd.executable.find('\0')!=std::string::npos||cmd.working_directory.find('\0')!=std::string::npos)throw std::invalid_argument("path");
                 if(item.contains("arguments")){
                     const auto& args=item.at("arguments");
@@ -46,6 +60,51 @@ public:
             }
         }catch(...){throw std::invalid_argument("Invalid XMIND_MCP_CONFIG stdio configuration");}
     }
+    // Called once before publishing the startup snapshot. A disabled ID stays
+    // disabled across launcher revisions. Only the launcher can admit a program.
+    void restore(PersistenceService& store){
+        for(auto& [id,server]:servers_){
+            auto& access=*server.access;
+            try{access.saved=store.information(category,id).get();}
+            catch(const NotFound&){continue;}
+            const auto value=Json::parse(*access.saved);
+            if(!value.is_object()||value.size()!=2||!value.at("revision").is_number_unsigned()||
+                value.at("revision")<2||value.at("revision")>9007199254740991LL||!value.at("enabled").is_boolean())
+                throw Conflict("Invalid saved MCP access state");
+            access.revision=value.at("revision").get<std::int64_t>();
+            access.revoked->store(!value.at("enabled").get<bool>());
+        }
+    }
+    std::pair<bool,std::int64_t> access_state(const std::string& id)const{
+        const auto& server=servers_.at(id);
+        auto& access=*server.access;
+        std::lock_guard lock(access.mutex);
+        return {server.enabled&&!access.revoked->load(),access.revision};
+    }
+    void set_enabled(PersistenceService& store,const std::string& id,std::int64_t revision,std::int64_t expected,bool enabled)const{
+        const auto found=servers_.find(id);
+        if(found==servers_.end()||!found->second.enabled||found->second.revision!=revision)
+            throw Conflict("MCP configuration changed or is disabled");
+        auto& access=*found->second.access;
+        std::lock_guard lock(access.mutex);
+        const bool currently_enabled=!access.revoked->load();
+        if(access.revision!=expected||expected>=9007199254740991LL||currently_enabled==enabled)
+            throw Conflict("Refresh the MCP server list before changing access");
+        auto next=Json{{"enabled",enabled},{"revision",expected+1}}.dump();
+        auto replacement=std::make_shared<std::atomic<bool>>(!enabled);
+        store.compare_information(category,id,next,access.saved).get();
+        access.revoked->store(true);
+        access.revoked=std::move(replacement);
+        access.saved=std::move(next);
+        ++access.revision;
+    }
+    Flag capture(const std::string& id)const{
+        if(id.empty())return {};
+        const auto& server=servers_.at(id);
+        std::lock_guard lock(server.access->mutex);
+        if(!server.enabled||server.access->revoked->load())throw Conflict("MCP server disabled");
+        return server.access->revoked;
+    }
     template<class Visit>
     void visit_metadata(Visit visit)const{
         for(const auto& [id,server]:servers_)visit(id,server.revision,server.enabled);
@@ -56,33 +115,45 @@ public:
         const auto end=prompt.find_first_of(" \t\r\n");
         const std::string id(prompt.substr(0,end));
         const auto found=servers_.find(id);
-        if(!allowed||found==servers_.end()||!found->second.enabled||end==prompt.npos||
+        if(!allowed||found==servers_.end()||!access_state(id).first||end==prompt.npos||
            prompt.find_first_not_of(" \t\r\n",end)==prompt.npos)
             throw std::invalid_argument("Select an enabled MCP server and enter a permitted task");
         return id;
     }
     struct Connection {
+        Flag revoked;
         McpStdioClient client;
         std::unique_ptr<McpToolRegistry> registry;
         std::vector<ModelToolDefinition> tools;
         Connection(const Server& server,const std::string& id,PersistenceService& store,McpWorkspace& files,
-                   McpToolClient::Deadline deadline,std::stop_token cancel):client(server.command){
+                   McpToolClient::Deadline deadline,std::stop_token cancel,Flag flag):revoked(std::move(flag)),client(server.command){
             client.connect(deadline,cancel);
-            registry=std::make_unique<McpToolRegistry>(client,store,files,"external-"+id,server.revision,deadline,cancel);
+            registry=std::make_unique<McpToolRegistry>(client,store,files,"external-"+id,server.revision,deadline,cancel,nullptr,revoked);
             tools=registry->definitions();
             std::size_t bytes=0;
             for(const auto& tool:tools)bytes+=tool.name.size()+tool.description.size()+tool.input_schema_json.size();
             if(tools.empty()||tools.size()>32||bytes>32768)throw McpProtocolError("MCP catalogue unavailable or too large");
         }
+        std::string invoke(const std::string& operation,const std::string& run,const ModelToolCall& call,
+                           std::int64_t expiry,McpToolClient::Deadline deadline,std::stop_token cancel,
+                           InstructionPrecondition guard={}){
+            const auto bound=[this]{return !revoked->load();};
+            guard.before_effect=[bound,verify=guard.before_effect](const std::string& op,std::stop_token token){
+                if(verify)verify(op,token);
+                if(!bound())throw PermissionRevoked("MCP server disabled");
+            };
+            return registry->invoke(operation,run,call.name,call.arguments_json,expiry,deadline,cancel,guard,bound);
+        }
     };
     std::string inspect(const std::string& id,std::int64_t revision,PersistenceService& store,McpWorkspace& files,
                         McpToolClient::Deadline deadline)const{
         const auto entry=servers_.find(id);
-        if(entry==servers_.end()||!entry->second.enabled||entry->second.revision!=revision)
+        if(entry==servers_.end()||!access_state(id).first||entry->second.revision!=revision)
             throw Conflict("Refresh MCP settings before checking this server");
         Json report={{"server_id",id},{"revision",revision}};
         try{
             const auto connection=open(id,store,files,deadline,{});
+            if(connection->revoked->load())throw Conflict("MCP access changed");
             const auto& peer=connection->client.server();
             const auto capabilities=Json::parse(peer.capabilities_json);
             auto supported=Json::array();
@@ -99,10 +170,12 @@ public:
         return report.dump();
     }
     std::unique_ptr<Connection> open(const std::string& id,PersistenceService& store,McpWorkspace& files,
-        McpToolClient::Deadline deadline,std::stop_token cancel)const{
+        McpToolClient::Deadline deadline,std::stop_token cancel,Flag admitted={})const{
+        auto current=capture(id);
+        if(admitted&&admitted!=current)throw Conflict("MCP access changed");
         const auto& server=servers_.at(id);
         if(!server.enabled)throw McpProtocolError("Disabled MCP server");
-        return std::make_unique<Connection>(server,id,store,files,deadline,cancel);
+        return std::make_unique<Connection>(server,id,store,files,deadline,cancel,std::move(current));
     }
 };
 }

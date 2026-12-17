@@ -614,6 +614,7 @@ class BrowserController {
       }
       return;
     }
+    if(message.type==='mcp-enabled')return this.mcpController?.setEnabled(message);
     if(message.type==='mcp-check')return this.mcpController?.check(message.server,message.revision);
     if(message.type==='mcp-refresh')return this.readMcp();
     if(message.type==='mcp-resources-refresh'){
