@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Recovery after a denied file edit — 2026-12-16
+
+[Mac Edge trials 1435–1441](evidence/20261216-denied-revision.md) confirmed a denied edit left the Vue file unchanged. After reload, Draft revision retained the file selector, a new approval applied the revised line, and xMind ran 31 passing tests. Independent TypeScript and Vitest checks passed. The earlier two-location change failed and is recorded separately.
+
 ## Planned read-only source review — 2026-12-16
 
 [Trials 1427–1434](evidence/20261216-read-only-plan.md) reproduced a read-only instruction order bug. After the fix, the same Edge review used one request in 1m 47.9s versus three in 4m 31.5s. A two-file follow-up corrected an unsupported assumption and agreed with an independent in-memory check. These timings are individual observations.

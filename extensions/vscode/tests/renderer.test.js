@@ -1635,8 +1635,17 @@ test('denied file review drafts only the selected cancelled request and safe dia
   history([turn,turn]);revision().click();assert.equal(prompt.value,'');
   history([{...turn,session_id:'other'}]);revision().click();assert.equal(prompt.value,'');
   history([turn]);const n=r.posted.length;revision().click();
-  assert.match(prompt.value,/Fix the cleanup 雪/);assert.match(prompt.value,/Missing initializer/);
+  assert.match(prompt.value,/^Fix the cleanup 雪\n\nThe proposed edit was denied\./);assert.match(prompt.value,/Missing initializer/);
+  assert.match(prompt.value,/Review feedback: $/);
   assert.doesNotMatch(prompt.value,/PRIVATE/);assert.equal(r.posted.length,n);
+  for(const text of ['Read lines 213-232 of src/a.ts. Only edit this file. Make one edit and stop.','  /server start 8888 / node app.js']){
+   prompt.value='';
+   r.send({type:'history',history:[{seq:7,id:'msg_7',role:'user',data:{content:text}}],turnMetrics:[turn]});
+   const before=r.posted.length;
+   revision().click();
+   assert.ok(prompt.value.startsWith((text.includes('/server')?'Original request:\n':'')+text+'\n\n'));
+   assert.equal(r.posted.length,before);
+  }
   const stale=revision();prompt.value='';r.send({type:'operations',operations:[]});stale.click();assert.equal(prompt.value,'');
  }finally{win.close();}
 });

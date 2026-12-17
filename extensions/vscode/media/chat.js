@@ -1728,7 +1728,10 @@ function operations(items){
         if(!draftAvailable()||pendingPrompt){
           status.textContent='Your draft is kept. Finish or clear it before drafting a revision.';return;
         }
-        const text='Original request:\n'+saved.text+'\n\nThe proposed edit was denied.'+
+        // Keep direct source selectors at the start so native single-file limits
+        // survive resubmission. Never turn quoted slash commands into commands.
+        const original=saved.text.trimStart().startsWith('/')?'Original request:\n'+saved.text:saved.text;
+        const text=original+'\n\nThe proposed edit was denied.'+
           (diagnostic?' '+diagnostic:'')+' Recheck the current files and earlier actions before proposing a revised edit.\n\nReview feedback: ';
         if(text.length>262144){status.textContent='The original request is too long for a revision draft.';return;}
         restoreFailedText(text);

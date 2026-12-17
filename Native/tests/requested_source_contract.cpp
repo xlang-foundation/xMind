@@ -504,6 +504,17 @@ int main() {
         assert(!turn_limits("Now run the test.").edit_target);
         const auto ranged=turn_limits("Read lines 213-230 of packages/shared/__tests__/normalizeProp.spec.ts. Fix TS18047 in the new test. Only change this file. Stop after one edit.");
         assert(ranged.edit_target==limits.edit_target && ranged.save==SingleSave::edit);
+        {
+            const std::string task="Read lines 213-232 of packages/shared/__tests__/normalizeProp.spec.ts. Update the test name. Only edit this file. Make one edit and stop.";
+            const std::string feedback="\n\nThe proposed edit was denied. Recheck the current files and earlier actions before proposing a revised edit.\n\nReview feedback: Use a shorter test name.";
+            const auto quoted=turn_limits("Original request:\n"+task+feedback);
+            assert(quoted.unresolved_target && quoted.inspect);
+            const auto revised=turn_limits(task+feedback);
+            assert(revised.edit_target==limits.edit_target && revised.save==SingleSave::edit);
+            const auto pages=requested_ranges(task+feedback);
+            assert(pages.size()==1&&pages.front().offset==213&&pages.front().limit==20);
+            assert(turn_limits(task+feedback+" Do not edit files or run commands.").inspect);
+        }
         assert(turn_limits("Read lines 2-4 and 6-8 of `src/a b.ts`. Only change this file.").edit_target=="src/a b.ts");
         assert(turn_limits("Fix error at src/lib.rs:205:13. Only edit this file.").edit_target=="src/lib.rs");
         for(auto task:{"Plan first. Then edit src/a.ts and run tests. Only change this file.",
