@@ -532,7 +532,11 @@ class BrowserController {
         if(error.code==='queue_cancelled')acknowledge(false,{queueCancelled:true});
         if(error.rejection)acknowledge(false,{rejection:error.rejection});
         throw error;
-      }finally{this.onSendDispatch=undefined;acknowledge(false);}
+      }finally{
+        this.onSendDispatch=undefined;acknowledge(false);
+        if(!this.disposed&&message?.type==='new'&&typeof message.creationTicket==='string')
+          this.post({type:'creation-settled',creationTicket:message.creationTicket});
+      }
       if(!presentationOnly)await this.readContext(true).catch(error=>this.post({type:'error',text:error.message}));
     }).catch(error=>this.post(actionError(message,error.message)));return this.queue;}
   async admit(graph,prompt,binding,version,slashCommand,files=[],workspaceRevision,track=false){
@@ -806,6 +810,10 @@ else {
     if(message.type==='workspace-session-list'){void readWorkspaceSessions(message.workspace_id);return;}
     if(message.type==='workspace-session-select'){void openWorkspaceSession(message.workspace_id,message.id);return;}
     if(message.type==='ready'&&!controller){post({type:'status',text:'Restoring saved provider settings from the local xMind backend…'});connect();return;}if(message.type==='select'&&message.id!==controller?.session)void closeBrowserTerminal('Conversation changed · terminal closed');if(message.type==='prompt-files-change'){if(Array.isArray(message.files)&&message.files.length<=32&&message.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){stagedWorkspaceFiles=message.files.map(file=>({...file}));for(const button of workspaceFiles?.querySelectorAll('.workspace-file-attach')||[])button.setAttribute('aria-pressed',String(stagedWorkspaceFiles.some(item=>item.folder_id===button.dataset.folderId&&item.path===button.dataset.workspacePath)));}return;}if(message.type==='attach-files'){browserFileInput.value='';browserFileInput.click();return;}if(!controller&&message.type==='cancel'){post({type:'cancel-error',run_id:message.run_id});return;}
+    if(!controller&&message.type==='new'){
+      post({type:'creation-settled',creationTicket:message.creationTicket});
+      post({type:'error',text:'Connect to the local runtime before creating a conversation.'});return;
+    }
     if(!controller&&message.type==='select'){
       post({type:'selection-result',id:message.id,selectionTicket:message.selectionTicket,ready:false});return;
     }

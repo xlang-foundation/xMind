@@ -2169,7 +2169,13 @@ function reviewShortcut(input){
 function revealSection(section){
   for(let parent=section;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
 }
-let pendingSend,checkReceipt,pendingSelection,draftRevision=0;
+let pendingSend,checkReceipt,pendingSelection,pendingCreation,draftRevision=0;
+function settleCreation(ticket){
+  if(!pendingCreation||pendingCreation!==ticket)return;
+  pendingCreation=undefined;
+  byId('new').disabled=false;
+  refreshSendControl();
+}
 function loadConversation(id){
   const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
   pendingSelection={id,ticket,failed:false};
@@ -2376,6 +2382,7 @@ const refreshSendControl=()=>{
       if(focused&&!disabled)control.focus({preventScroll:true});
     }
   };
+  if(pendingCreation)return show('Creating…','Waiting for the new conversation',true);
   if(byId('prompt').value.trimEnd()==='/help')return show('Open →','Open command help without a model request',false);
   const review=reviewShortcut(byId('prompt').value);
   if(review)return show('Open →','Open '+review+' without a model request',false);
@@ -2507,6 +2514,7 @@ function graphEvent(message){
 byId('workflow').onchange=()=>{workflowExecutable=!!byId('workflow').selectedOptions[0]?.dataset.executable;api.postMessage({type:'graph-select',id:byId('workflow').value});refreshSendControl();};
 function showPromptFiles(){const list=byId('prompt-files');list.replaceChildren();list.hidden=!promptFiles.length;for(const file of promptFiles){const item=node('span',file.path,'prompt-file');const remove=node('button','×');remove.type='button';remove.title='Remove '+file.path;remove.setAttribute('aria-label','Remove '+file.path);remove.onclick=()=>{promptFiles=promptFiles.filter(value=>value!==file);showPromptFiles();api.postMessage({type:'prompt-files-change',files:promptFiles});};item.append(remove);list.append(item);}}
 function send(){
+  if(pendingCreation)return;
   const prompt=byId('prompt'),target=panelTarget(prompt.value);
   if(prompt.value.trimEnd()==='/help'){commandMenu.help();return;}
   if(reviewShortcut(prompt.value)){
@@ -2549,7 +2557,16 @@ function send(){
     try{api.postMessage({type:'send',ticket,expectedSession:renderedSession??null,prompt:prompt.value,files:pendingSend.files,...(checkRun?{checkRun}:{}),...(checkQueue?{checkQueue}:{})});}
     catch{finishSend({ticket});byId('status').textContent='Could not contact xMind. Your draft is kept.';}
   }else if(!byId('workflow').value&&needsModelSelection()){byId('status').textContent='Choose a model in the sidebar footer before sending. Your prompt is kept.';byId(byId('model').disabled?'footer-provider':'model').focus();}}
-for(const type of ['new','refresh'])byId(type).onclick=()=>api.postMessage({type});
+byId('refresh').onclick=()=>api.postMessage({type:'refresh'});
+byId('new').onclick=()=>{
+  if(pendingCreation)return;
+  const creationTicket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
+  pendingCreation=creationTicket;
+  byId('new').disabled=true;
+  refreshSendControl();
+  try{api.postMessage({type:'new',creationTicket});}
+  catch{settleCreation(creationTicket);byId('status').textContent='Could not contact xMind. Your draft is kept.';}
+};
 byId('cancel').onclick=()=>{
   const id=byId('runs').value;
   if(!id||!activeRun||cancellingRun)return;
@@ -2973,6 +2990,8 @@ window.addEventListener('message',event=>{
   if(m.type==='event')observeRecovery(m.event);
   if(['workspace-clear','user','queued-input','draft','graphs','history'].includes(m.type))commandMenu.close();
   if(m.type==='failed-prompt-result'){receiveFailedPrompt(m);return;}
+  if(m.type==='creation-settled'){settleCreation(m.creationTicket);return;}
+  if(m.type==='submission-disconnected'||m.type==='workspace-clear')settleCreation(pendingCreation);
   if(m.type==='selection-result'){selectionResult(m);return;}
   if(m.type==='submission-disconnected'&&pendingSelection)pendingSelection.failed=true;
   if(m.type==='workspace-clear'){clearInboxClaims();clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();cancelledPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}

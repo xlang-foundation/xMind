@@ -1292,7 +1292,10 @@ async function activate(context) {
         }
         if (panel === view&&workspaceBackend.epoch===workspaceEpoch) post(actionError(message,error.message));
       }
-        finally{acknowledge(false);if(!refreshFailed&&panel===view&&workspaceBackend.epoch===workspaceEpoch)await readContext(true).catch(error=>{if(workspaceBackend.epoch===workspaceEpoch)post({type:'error',text:error.message});});} });
+        finally{
+          if(message?.type==='new'&&typeof message.creationTicket==='string'&&panel===view&&workspaceBackend.epoch===workspaceEpoch)
+            post({type:'creation-settled',creationTicket:message.creationTicket});
+          acknowledge(false);if(!refreshFailed&&panel===view&&workspaceBackend.epoch===workspaceEpoch)await readContext(true).catch(error=>{if(workspaceBackend.epoch===workspaceEpoch)post({type:'error',text:error.message});});} });
     }, null, context.subscriptions);
   }
   function open() {

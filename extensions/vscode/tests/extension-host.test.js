@@ -1765,3 +1765,11 @@ for(const phase of ['startup','background','pinned'])test('editor follows active
   assert.ok(!h.requests.includes('/v1/runs'));assert.equal(h.decisions.length,0);
  }finally{view.close();}
 });
+
+test('VS Code settles the new conversation ticket after handling creation',async()=>{
+ const h=harness();await h.activation;await h.commands.get('agentflow.open')();
+ const view=h.views[0];view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='history'));
+ view.receive({type:'new',creationTicket:'new-1'});
+ await until(()=>view.posted.some(m=>m.type==='creation-settled'));
+ assert.deepEqual(view.posted.filter(m=>m.type==='creation-settled').map(m=>m.creationTicket),['new-1']);
+});

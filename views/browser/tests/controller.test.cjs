@@ -1305,3 +1305,25 @@ test('background discovery follows an external turn after local work and respect
   }finally{release();view.dispose();}
  }
 });
+
+test('new conversation settles the matching composer ticket on success and failure',async()=>{
+ for(const failed of [false,true]){
+  const posted=[];
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const view=new BrowserController({createSession:async()=>{
+   await gate;if(failed)throw Error('Creation failed');return {id:'next'};
+  }},m=>posted.push(m));
+  view.select=async id=>posted.push({type:'selected',id});
+  view.readContext=async()=>{};
+  try{
+   const done=view.handle({type:'new',creationTicket:'new-1'});
+   await new Promise(resolve=>setImmediate(resolve));
+   assert.equal(posted.some(m=>m.type==='creation-settled'),false);
+   release();await done;
+   assert.deepEqual(posted.filter(m=>m.type==='creation-settled'),[{type:'creation-settled',creationTicket:'new-1'}]);
+   if(failed)assert.ok(posted.some(m=>m.type==='error'));
+   else assert.ok(posted.findIndex(m=>m.type==='selected')>=0&&posted.findIndex(m=>m.type==='selected')<posted.findIndex(m=>m.type==='creation-settled'));
+  }finally{view.dispose();}
+ }
+});

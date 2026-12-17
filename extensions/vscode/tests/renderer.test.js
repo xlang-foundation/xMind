@@ -3616,3 +3616,25 @@ test('browser check summaries distinguish MCP delivery from verified assertion r
   render(ok,{},{error:{message:'PRIVATE'}});check('outcome unavailable');
  }finally{r.dom.window.close();}
 });
+
+test('new conversation blocks duplicate creation and stale Send until its own acknowledgement',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ const prompt=doc.getElementById('prompt'),button=()=>doc.getElementById('send'),fresh=doc.getElementById('new');
+ const select=selected=>r.send({type:'sessions',sessions:['old','next'].map(id=>({id,title:id})),selected});
+ try{
+  select('old');r.send({type:'capabilities',execution:true,models:[{id:'model'}],model:'model'});
+  prompt.value='old draft';prompt.dispatchEvent(new win.Event('input'));
+  fresh.click();fresh.click();
+  const created=r.posted.filter(m=>m.type==='new');
+  assert.equal(created.length,1);assert.ok(created[0].creationTicket);
+  select('old');r.send({type:'creation-settled',creationTicket:'stale'});
+  assert.equal(button().textContent,'Creating…');assert.ok(button().disabled);
+  prompt.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  assert.equal(r.posted.filter(m=>m.type==='send').length,0);
+  select('next');assert.equal(prompt.value,'');assert.ok(button().disabled);
+  r.send({type:'creation-settled',creationTicket:created[0].creationTicket});
+  assert.ok(!button().disabled);select('old');assert.equal(prompt.value,'old draft');
+  fresh.click();r.send({type:'submission-disconnected'});
+  assert.equal(fresh.disabled,false);assert.equal(prompt.value,'old draft');
+ }finally{win.close();}
+});
