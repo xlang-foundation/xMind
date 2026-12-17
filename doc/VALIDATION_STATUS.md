@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Process output loss and MCP discovery — 2026-12-17
+
+The [Mac fault and CLI checks](evidence/20261217-output-loss-and-mcp-cli.md)
+verified that interrupted output capture preserves quarantine across
+turns. MCP discovery rejects unexpected fields and returns exit 3 on
+access denial. Five native suites, 321 UI tests and the MCP access
+exercise passed. Ten repeats did not reproduce the earlier intermittent
+process failure. Its cause remains open.
+
 ## C++ follow-up repairs in Edge — 2026-12-17
 
 In the [byte histogram trial](evidence/20261217-bytefreq.md), the first
