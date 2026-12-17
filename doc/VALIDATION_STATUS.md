@@ -13,8 +13,11 @@ Run the four cases with the generated browser assets available under
 `XMIND_BROWSER_TEST_ASSETS` using
 `node --test --test-name-pattern='session expiry during' views/browser/tests/connection.test.cjs`.
 All 513 renderer, connection, controller, layout and classic script checks
-passed on macOS. Session expiry was simulated in the DOM fixture. Live
-Edge verification of this failure path remains open.
+passed on macOS. A [follow-up in external Edge](evidence/20261217-edge-reconnect.md)
+verified recovery through session expiry and reload with simulated HTTP
+failures. Edge replayed one POST with the same ID after a socket closed.
+The client now checks the original run when the native server reports that
+it already exists. The expanded suite including client tests passed 652/652.
 
 ## Read-only file and page comparisons on macOS — 2026-12-17
 

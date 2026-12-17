@@ -321,6 +321,9 @@ class BackendClient {
       {session_id,prompt,files},{observeOnly:true,expectedWorkspaceRevision,checkRun}));
   }
   async #checkRejection(error,dispatched,clear,queue){
+    // Edge may replay a POST when a reused socket closes before headers.
+    // A duplicate ID can mean the first attempt committed. Verify by GET.
+    if(dispatched&&!queue&&error.status===409&&error.message==='Run already exists')return;
     const rejected=error.capacityFull===true||
       (error.status>=400&&error.status<500&&![408,425].includes(error.status));
     if(dispatched&&!rejected)return;

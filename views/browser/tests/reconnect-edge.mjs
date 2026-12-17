@@ -1,0 +1,83 @@
+// Manual Edge exercise. Serve the generated UI against an in-memory HTTP fixture.
+// No native runtime, credentials, model calls or workspace files are used.
+import {createServer} from 'node:http';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+
+const assets=process.env.XMIND_BROWSER_TEST_ASSETS;
+if(!assets)throw Error('Set XMIND_BROWSER_TEST_ASSETS to the generated browser UI directory');
+const page=readFileSync(join(assets,'index.html'));
+const workspace={workspace_id:'posix-local-file-v1:edge-fixture',root:'/fixture',name:'Reconnect test'};
+const session={id:'existing',title:'Session expiry test'};
+const busy={id:'busy',session_id:session.id,state:'running',parent_id:'',graph_root:false};
+
+function serve(queued){
+  let id,reads=0,writes=0;
+  const replay=!queued&&process.argv.includes('--socket-close');
+  const mode=queued?'Queue':'Send';
+  const admission=queued?'/v1/sessions/existing/inbox':'/v1/runs';
+  const server=createServer(async(req,res)=>{
+    const base='http://127.0.0.1:'+server.address().port;
+    if(req.headers.host!==base.slice(7)||(req.headers.origin&&req.headers.origin!==base)){
+      res.writeHead(403).end();return;
+    }
+    const path=new URL(req.url,base).pathname;
+    res.setHeader('Cache-Control','no-store');
+    const json=(value,status=200)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(value));
+    if(path==='/ui/')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(page);
+    if(/^\/ui\/[a-z-]+\.(js|css)$/.test(path)){
+      try{
+        const data=readFileSync(join(assets,path.slice(4)));
+        return res.writeHead(200,{'Content-Type':path.endsWith('.js')?'text/javascript':'text/css'}).end(data);
+      }catch{return json({},404);}
+    }
+    if(req.method==='POST'&&path===admission){
+      let body='';
+      for await(const chunk of req){body+=chunk;if(body.length>65536)return res.destroy();}
+      ++writes;
+      let received;
+      try{received=JSON.parse(body).id;}catch{return json({},400);}
+      if(typeof received!=='string'||!(queued?/^inbox_[0-9a-f]{32}$/:/^[0-9a-f]{32}$/).test(received))return json({},400);
+      if(writes>1){
+        if(replay&&writes===2&&received===id&&reads===0){
+          console.log(mode,'socket replay with identical ID',id);
+          return json({detail:'Run already exists'},409);
+        }
+        console.error(mode,'unexpected POST',received);
+        process.exitCode=1;
+        return json({},409);
+      }
+      id=received;
+      console.log(mode,'drop POST response',id);
+      if(replay)return res.destroy();
+      // Sending headers before cutting the body avoids automatic transport retries.
+      res.writeHead(202,{'Content-Type':'application/json','Content-Length':'80'});
+      res.write('{',()=>res.destroy());
+      return;
+    }
+    if(id&&path===admission+'/'+id&&req.method==='GET'){
+      ++reads;
+      console.log(mode,'GET',id,{reads,writes,status:reads===1?401:404});
+      return reads===1?json({detail:'Browser view session is no longer active'},401):json({detail:'Still pending'},404);
+    }
+    switch(path){
+      case '/ui/session':return json({connected:true});
+      case '/ui/workspaces':return json({selected_workspace_id:workspace.workspace_id,workspaces:[{...workspace,folders:[{...workspace,folder_id:workspace.workspace_id,ordinal:0}]}]});
+      case '/v1/workspace':return json({workspace_id:workspace.workspace_id,root:workspace.root,configured:true,authority_id:'b'.repeat(32)});
+      case '/v1/workspace/files':return json({path:'.',workspace_id:workspace.workspace_id,entries:[],truncated:false});
+      case '/v1/health':return json({agent_execution:true,session_inbox_dispatch:true,inbox_receipts:true});
+      case '/v1/models':return json({models:['fixture']});
+      case '/v1/graphs':return json({graphs:[]});
+      case '/v1/sessions':return json([session]);
+      case '/v1/sessions/existing/messages':return json({messages:[],has_more:false,next_before:null});
+      case '/v1/sessions/existing/permissions':return json({session_id:session.id,requests:[]});
+      case '/v1/sessions/existing/inbox':return json({items:[]});
+      case '/v1/sessions/existing/runs':return json(queued&&!id?[busy]:[]);
+      case '/v1/runs/busy':return json(busy);
+      default:return path.startsWith('/v1/runs/busy/')?json([]):json({},404);
+    }
+  });
+  server.listen(0,'127.0.0.1',()=>console.log(mode,'http://127.0.0.1:'+server.address().port+'/ui/'));
+}
+serve(false);
+serve(true);

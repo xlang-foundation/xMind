@@ -844,6 +844,27 @@ test('observation never creates a turn and preserves attachment and workspace ch
  assert.deepEqual(await observe(7),run);assert.equal(store.records.size,0);
  assert.equal(await observe(7),undefined);assert.deepEqual(calls,['POST','GET','GET']);
 });
+test('a duplicate run conflict reconciles the original ID and never admits a fresh run',async()=>{
+ const store=submissionStore(),client=new BackendClient('http://127.0.0.1:12345',()=>token,async(url,init)=>{
+  if(init.method==='POST'){
+   ++writes;
+   const {id,session_id}=JSON.parse(init.body);
+   run={id,session_id,state:'running',parent_id:'',node_id:'',graph_root:false};
+   return {ok:false,status:409,json:async()=>({detail:'Run already exists'})};
+  }
+  assert.equal(new URL(url).pathname,'/v1/runs/'+run.id);
+  return {ok:true,status:200,json:async()=>++reads===1?{...run,session_id:'other'}:run};
+ });
+ let writes=0,reads=0,run;
+ client.bindTurnStore('workspace',store);
+ const send=()=>client.run('saved','Review the current branch',undefined,undefined,undefined,[],undefined,true);
+ await assert.rejects(send(),e=>e.code==='unconfirmed_run'&&e.admissionId===run.id);
+ assert.deepEqual([...store.records.values()],[run.id]);
+ assert.deepEqual(await send(),run);
+ assert.equal(store.records.size,0);
+ assert.equal(writes,1);
+ assert.equal(reads,2);
+});
 test('a committed turn survives a dropped HTTP response and a new client without replaying POST',async()=>{
  const store=submissionStore(),calls=[];let run,mode='missing';
  const server=http.createServer(async(req,res)=>{
