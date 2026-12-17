@@ -141,3 +141,33 @@ test('rejected latency needs an adjacent matching attempt and a valid duration',
     for (const id of [key,key+'fail']) assert.equal(host.usage(id).requests[0].first_token_ms,expected);
   }
 });
+
+test('only an adjacent provider timeout supplies request details across a saved page boundary', t => {
+  const {host,open,save}=fixture(t);
+  const timeout={state:'failed',reason:'provider_timeout',phase:'response_body',response_format:'stream',
+    timeout_kind:'deadline',idle_ms:60,deadline_ms:10,elapsed_ms:11,received_output:true,first_token_ms:0};
+  const failed=['run.failed',timeout];
+  const padding=Array.from({length:97},()=>['progress',{}]);
+  save('page',[...padding,...call(12,0),failed]);
+  const saved=host.usage('page');
+  const [request]=saved.requests;
+  assert.equal(request.status,'failed');
+  assert.equal(request.failure,'provider_timeout');
+  for(const field of ['phase','response_format','timeout_kind','idle_ms','deadline_ms','received_output','first_token_ms'])
+    assert.equal(request[field],timeout[field],field);
+  assert.equal(request.elapsed_ms,10);
+  assert.equal(saved.model_ms,10);
+  assert.deepEqual(open().sessionUsage('session',['page']).turns[0].requests,[request]);
+  save('late',[...call(12,0),['progress',{}],failed]);
+  assert.equal(host.usage('late').requests[0].status,'finished');
+  assert.equal(host.usage('late').requests[0].timeout_kind,undefined);
+  assert.equal(host.usage('late').failure_reason,'provider_timeout');
+  for(const [id,extra] of [['noOutput',{received_output:false}],['lateToken',{first_token_ms:11}],
+    ['invalidLatency',{elapsed_ms:1,first_token_ms:2}],['other',{reason:'provider_protocol_error'}]]){
+    save(id,[...call(12,0),['run.failed',{...timeout,...extra}]]);
+    const [row]=host.usage(id).requests;
+    assert.equal(row.first_token_ms,undefined);
+    if(id==='other')assert.equal(row.phase,undefined);
+    if(id==='noOutput')assert.equal(row.received_output,false);
+  }
+});

@@ -244,6 +244,17 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
                    ['provider_timeout','provider_http_error','provider_protocol_error','provider_incomplete_action'].includes(payload.reason)) {
           previous.status = 'failed';
           previous.failure = payload.reason;
+          if (payload.reason === 'provider_timeout') {
+            // Keep the final request's observed phase separate from its
+            // configured limits. Only the finish event sets model duration.
+            for (const key of ['phase','response_format','timeout_kind','idle_ms','deadline_ms','received_output'])
+              if (Object.hasOwn(payload, key)) previous[key] = payload[key];
+            if (payload.received_output === true && previous.first_token_ms == null &&
+                Number.isSafeInteger(payload.first_token_ms) && payload.first_token_ms >= 0 &&
+                Number.isSafeInteger(payload.elapsed_ms) && payload.first_token_ms <= payload.elapsed_ms &&
+                (previous.elapsed_ms == null || payload.first_token_ms <= previous.elapsed_ms))
+              previous.first_token_ms = payload.first_token_ms;
+          }
         } else if (kind === 'model.usage' || kind === 'conversation.assistant') {
           const u = kind === 'model.usage' ? payload : payload.usage;
           if (!u || !Object.keys(u).length) continue;

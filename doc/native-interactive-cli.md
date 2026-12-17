@@ -1090,6 +1090,16 @@ An explicit interruption yields `interrupted`. A terminal run with an open
 request leaves that request `unconfirmed`. Use the run's terminal event
 to determine the overall result.
 
+For a directly following provider timeout, the offline request can include
+`timeout_kind`, `phase`, `response_format`, `idle_ms`, `deadline_ms` and
+`received_output`. Keep false distinct from missing. Compare these fields
+with the request's configured `limits` to understand which timer expired.
+The timeout can supply a missing `first_token_ms` when output arrived and
+the latency fits the measured duration. The host counts model time once
+from the finished attempt. A later timeout separated by a tool event
+stays at turn scope. Consult fresh operation outcomes before retrying
+work. See the [offline restart check](evidence/20261217-cli-offline-timeout.md).
+
 Replace the previous snapshot on refresh. Each entry in `requests` represents
 one started model call, including retries. Its `seq` identifies the start,
 and `attempt_id` identifies the provider attempt when available. A missing

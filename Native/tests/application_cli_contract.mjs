@@ -1053,7 +1053,8 @@ if(process.platform!=='win32'){
    const after=req.url.endsWith('after=0')?0:4;
    assert.equal(req.url,'/v1/runs/'+run_id+'/event-page?after='+after);
    if(after&&scenario.endsWith('Drop'))return res.destroy();
-   const fail=scenario.startsWith('retryDiskFail');
+   const timeout=scenario.startsWith('retryDiskTimeout');
+   const fail=timeout||scenario.startsWith('retryDiskFail');
    const edit=scenario.startsWith('retryDiskEdit');
    const attempt_id=(after?'2':'1').repeat(32);
    const usage={prompt_tokens:12,completion_tokens:4,prompt_tokens_details:{cached_tokens:6}};
@@ -1064,6 +1065,8 @@ if(process.platform!=='win32'){
    ];
    if(!after)events.push(['agent.incomplete_action_retry',{rejected_attempt:attempt_id,
     action_error:edit?'invalid_edit':scenario.startsWith('retryDiskPlan')?'missing_plan':'empty',retry_format:edit||scenario.startsWith('retryDiskStream')?'stream':'json'}]);
+   else if(timeout)events.push(['run.failed',{reason:'provider_timeout',timeout_kind:'idle',phase:'response_body',
+    response_format:'json',idle_ms:1000,deadline_ms:30000,elapsed_ms:1490,received_output:true,first_token_ms:420,private:token}]);
    else if(fail)events.push(['run.failed',{reason:'provider_incomplete_action',action_error:'output_limit'}]);
    else events.push(['conversation.assistant',{content:'Recovered',usage}],['run.completed',{}]);
    return send({schema_version:1,request_id,run_id,session_id,after,after_terminal:false,
@@ -1430,7 +1433,7 @@ if(process.platform!=='win32'){
        assert.equal(writes,0);
        assert.throws(()=>open().state(request_id),/Unknown request/);
       }
-      for(const name of ['retryDiskSuccess','retryDiskFail','retryDiskEdit','retryDiskPlan','retryDiskStream']){
+      for(const name of ['retryDiskSuccess','retryDiskFail','retryDiskTimeout','retryDiskEdit','retryDiskPlan','retryDiskStream']){
        const file=resolve('cli-retry-'+randomBytes(12).toString('hex')+'.sqlite');
        let disk;
        const reopenHost=()=>{
@@ -1439,7 +1442,7 @@ if(process.platform!=='win32'){
         return applicationStore(disk,{backend:'fixture',caller:'parent',workspace:root,validate:connection.validate});
        };
        try{
-        const fail=name==='retryDiskFail',edit=name==='retryDiskEdit';
+        const timeout=name==='retryDiskTimeout',fail=timeout||name==='retryDiskFail',edit=name==='retryDiskEdit';
         scenario=name+'Drop';calls=[];writes=0;
         const lost=await reopenHost().start({...connection,diagnostics:true},input);
         assert.equal(lost.code,5);
@@ -1461,9 +1464,19 @@ if(process.platform!=='win32'){
         assert.deepEqual(saved.requests[0],before.requests[0]);
         assert.deepEqual(saved.requests.map(r=>r.attempt_id),['1'.repeat(32),'2'.repeat(32)]);
         assert.deepEqual(saved.requests.map(r=>[r.status,r.elapsed_ms]),[['retried',3500],[fail?'failed':'finished',fail?1500:1483]]);
-        if(fail)assert.equal(saved.requests[1].failure,'provider_incomplete_action');
+        if(timeout){
+         const row=saved.requests[1];
+         assert.equal(row.failure,'provider_timeout');
+         assert.equal(row.phase,'response_body');
+         assert.equal(row.response_format,'json');
+         assert.equal(row.timeout_kind,'idle');
+         assert.equal(row.received_output,true);
+         assert.equal(row.idle_ms,1000);
+         assert.equal(row.deadline_ms,30000);
+         assert.ok(!JSON.stringify(saved).includes(token));
+        }else if(fail)assert.equal(saved.requests[1].failure,'provider_incomplete_action');
         assert.equal(saved.model_ms,fail?5000:4983);
-        assert.equal(saved.requests[1].first_token_ms,fail?undefined:1200);
+        assert.equal(saved.requests[1].first_token_ms,timeout?420:fail?undefined:1200);
         assert.equal(saved.recorded_retries,1);
         assert.deepEqual(saved.totals,{input:24,output:8,cache:12,total:32});
         assert.equal(saved.terminal,fail?'run.failed':'run.completed');

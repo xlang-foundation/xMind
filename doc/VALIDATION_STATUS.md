@@ -1,5 +1,9 @@
 # xMind validation status
 
+## CLI recovery after a timeout — 2026-12-17
+
+[The Mac CLI and reference host](evidence/20261217-cli-offline-timeout.md) retained the second request’s timeout details across a disconnect and offline reopen. The controlled backend recorded one submission.
+
 ## Installed Mac renderer — 2026-12-17
 
 [The isolated VS Code profile upgraded to 0.1.123](evidence/20261217-installed-recovery.md). All 271 renderer tests passed against the installed payload. Live sidebar attachment remains open.
