@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Scoped edits in an existing conversation — 2026-12-16
+
+[Mac Edge trials 1398–1402](evidence/20261216-long-session-edit.md) returned to the original session after six failed turns and a cancellation. Turn 13 edited the current Vue test and turn 14 ran it successfully. The full Vue TypeScript check and 31 tests passed independently. Reloaded metrics matched CLI usage, including two missing request counts. Long-session repeatability remains open.
+
 ## Vue suite selection, repair and retest — 2026-12-16
 
 [Edge trials 1377–1397](evidence/20261216-vue-suite-edit.md) recovered a Vue test addition with follow-ups, preserved a denied edit across reload, and verified 31 tests and the full Vue TypeScript check. The fresh session's usage matched the CLI. The first conversation retained several provider failures, including a 300-second timeout and two failed repair turns. Single-turn and long-session reliability remain open.

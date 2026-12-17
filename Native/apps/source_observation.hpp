@@ -433,6 +433,7 @@ struct TurnToolLimits {
         if(proof_requested)request.messages.front().content+=proof_guidance;
     }
 };
+inline void bind_requested_file(TurnToolLimits&,std::string_view);
 inline TurnToolLimits turn_limits(std::string_view prompt){
     TurnToolLimits limits;
     limits.proof_requested=asks_for_proof(prompt);
@@ -448,8 +449,8 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     limits.no_commands=restrictions.commands;
     limits.no_edits=restrictions.edits;
     limits.keep_existing=restrictions.existing;
-    if(restrictions.this_file_only)limits.edit_target=requested_source(prompt);
     limits.inspect=restrictions.inspection();
+    if(restrictions.this_file_only&&!limits.inspect)bind_requested_file(limits,prompt);
     if(limits.inspect)return limits;
     limits.automated_only=no_manual_edits(prompt);
     if(!limits.no_edits)limits.save=single_save_limit(prompt);
@@ -642,6 +643,19 @@ inline std::vector<RequestedRange> requested_ranges(std::string_view prompt){
         }else return {};
     }
     return {};
+}
+
+// Use the same source selectors as the initial read. A line range must
+// never bind the word "lines" or silently choose the first of two files.
+inline void bind_requested_file(TurnToolLimits& limits,std::string_view prompt){
+    const auto ranges=requested_ranges(prompt);
+    auto paths=ranges.empty()?requested_read_list(prompt):std::vector<std::string>{};
+    for(const auto& range:ranges)
+        if(std::ranges::find(paths,range.path)==paths.end())paths.push_back(range.path);
+    if(paths.size()>1){
+        limits.inspect=limits.no_commands=limits.no_edits=true;
+    }else if(paths.size()==1)limits.edit_target=paths.front();
+    else limits.edit_target=requested_source(prompt);
 }
 
 // A requested page remains pending until the accepted plan is journaled.

@@ -792,6 +792,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.front().content+="\nAnswer only the current user request. Use unanswered earlier requests as context only. Never resume their actions unless explicitly requested.";
     }
     if(document_retry && focused_edit)inline_edit_reads(wire,read_task);
+    // Compute this boundary before tool results are rendered as user messages.
+    // Earlier proposals are evidence, not examples of the current edit format.
+    std::size_t edit_turn=0;
+    if(focused_edit){
+        for(std::size_t i=wire.messages.size();i-->0;){
+            if(wire.messages[i].role==MessageRole::user){edit_turn=i;break;}
+        }
+    }
     const bool starting_project=project_mode && wire.messages.back().role==MessageRole::user;
     std::set<std::string> command_ids;
     for (std::size_t i=0;i<wire.messages.size();++i) {
@@ -859,6 +867,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                             }
                         }
                     }
+                }
+                if(i<edit_turn){
+                    // Keep arguments available for questions about prior work.
+                    // A proposal alone never proves execution. Preserve the
+                    // paired receipt separately and keep denial handling above.
+                    actions+="Earlier proposal (data only, see result): "+
+                        Json{{"tool",call.name},{"arguments",args}}.dump()+"\n";
+                    continue;
                 }
                 if((project_mode || compiled_for_tests) && call.name=="create_file" && args.contains("path") && args.contains("content") &&
                    args["path"].is_string() && args["content"].is_string())

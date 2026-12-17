@@ -494,6 +494,15 @@ int main() {
         assert(!turn_limits("Run the tests separately.").no_commands);
         assert(!turn_limits("I will ask you to run it later if this fails.").no_commands);
         assert(!turn_limits("Now run the test.").edit_target);
+        const auto ranged=turn_limits("Read lines 213-230 of packages/shared/__tests__/normalizeProp.spec.ts. Fix TS18047 in the new test. Only change this file. Stop after one edit.");
+        assert(ranged.edit_target==limits.edit_target && ranged.save==SingleSave::edit);
+        assert(turn_limits("Read lines 2-4 and 6-8 of `src/a b.ts`. Only change this file.").edit_target=="src/a b.ts");
+        assert(turn_limits("Fix error at src/lib.rs:205:13. Only edit this file.").edit_target=="src/lib.rs");
+        for(auto task:{"Read line 2 of a.js and lines 3 to 9 of b.ts. Only edit this file.",
+                       "Read a.js and b.ts. Only change this file."}){
+            const auto ambiguous=turn_limits(task);
+            assert(ambiguous.inspect && ambiguous.no_commands && ambiguous.no_edits && !ambiguous.edit_target);
+        }
     }
     for(auto task:{"Use the formatter on src/a.ts. Don’t edit the code by hand.",
                    "Please don't edit by hand. Run the formatter.", "No manual edits, use the linter.",
@@ -963,6 +972,35 @@ int main() {
             assert(task.find("Stop after this single edit.")!=std::string::npos);
         }
         assert(focused.messages.back().content==contents);
+        auto resumed=focused;
+        resumed.messages.insert(resumed.messages.begin()+1,{
+            {MessageRole::user,"Build the old project."},
+            {MessageRole::assistant,"",{{"cmd","run_command",R"({"executable":"node","arguments":["check.js"]})"}}},
+            {MessageRole::tool,R"({"exit_code":1})",{},"cmd"},
+            {MessageRole::user,"Edit test.mk."},
+            {MessageRole::assistant,"",{{"earlier","edit_file",R"({"path":"test.mk","old_text":"before","new_text":"saved"})"}}},
+            {MessageRole::tool,R"({"operation_id":"prior-edit","path":"test.mk"})",{},"earlier"},
+            {MessageRole::user,"Try another change."},
+            {MessageRole::assistant,"",{{"denied","edit_file",R"({"path":"test.mk","new_text":"DENIED_PROPOSAL"})"}}},
+            {MessageRole::tool,R"({"error":{"code":"permission_denied"}})",{},"denied"}
+        });
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(resumed,false,retry);
+            for(auto i:{2,5}){
+                assert(wire.messages[i].content.starts_with("Earlier proposal (data only"));
+                assert(wire.messages[i].content.find("ACTION ")==std::string::npos);
+            }
+            assert(wire.messages[2].content.find("check.js")!=std::string::npos);
+            assert(wire.messages[3].content.find("exit_code")!=std::string::npos);
+            assert(wire.messages[5].content.find("saved")!=std::string::npos);
+            assert(wire.messages[6].content.find("prior-edit")!=std::string::npos);
+            assert(wire.messages[8].content.find("DENIED_PROPOSAL")==std::string::npos);
+            assert(wire.messages[9].content.find("permission_denied")!=std::string::npos);
+            assert(wire.messages.back().content.find(recipe)!=std::string::npos);
+            assert(wire.messages.back().content.find("END_EDIT")!=std::string::npos);
+            if(!retry)assert(wire.messages[wire.messages.size()-2].content.starts_with("ACTION "));
+        }
+        assert(resumed.messages[8].tool_calls[0].arguments_json.find("DENIED_PROPOSAL")!=std::string::npos);
         const auto stream=cantorserve::text_actions(focused);
         const auto retry_page=cantorserve::text_actions(focused,false,true);
         assert(stream.messages.size()==6 && retry_page.messages.size()==4);
