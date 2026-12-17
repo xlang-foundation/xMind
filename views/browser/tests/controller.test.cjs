@@ -1082,6 +1082,23 @@ test('queue cancellation bypasses a stalled controller and cannot revive a cance
  }finally{unblock();release?.({items:[]});view.dispose();}
 });
 
+test('an external queue observed between active runs respects explicit browser inspection',async()=>{
+ const old={id:'old',session_id:'saved',state:'completed',parent_id:''};
+ const next={...old,id:'next',state:'running'};
+ const item={id:'external',session_id:'saved',content:'Check the build',state:'queued'};
+ const view=new BrowserController({sessionInbox:async()=>({items:[{...item}]}),
+  status:async()=>next,runs:async()=>[old,next]},()=>{});
+ view.session='saved';view.runId=view.inspectedRun=old.id;view.runs=[old];
+ view.health={session_inbox_dispatch:true};view.poll=async()=>{};view.watch=()=>{};
+ try{
+  await view.refreshInbox();
+  Object.assign(item,{state:'claimed',run_id:next.id});
+  await view.refreshInbox();
+  await new Promise(resolve=>setTimeout(resolve,350));
+  assert.equal(view.runId,old.id);
+ }finally{view.dispose();}
+});
+
 test('a CLI queue claim keeps the older inspected browser run selected',async()=>{
  const old={id:'old',session_id:'saved',state:'completed',parent_id:''};
  const active={...old,id:'active',state:'running'},next={...active,id:'next'};

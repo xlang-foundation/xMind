@@ -193,7 +193,7 @@ async function activate(context) {
     const signature=JSON.stringify([session,version,observed.items]);
     if(background&&inboxSignature===signature)return observed.items;
     inboxSignature=signature;
-    inboxSelection.observe(observed.items,session,version,runId,sessionRuns);
+    inboxSelection.observe(observed.items,session,version,runId,sessionRuns,inspectedRun);
     post({type:'inbox',items:observed.items});scheduleInboxObservation(target,session,version,observed.items);return observed.items;
   }
   function scheduleInboxObservation(target,session,version,items){
@@ -464,8 +464,6 @@ async function activate(context) {
     const history = await historyPager.select(id);
     if (version !== generation || !panel) return;
     post({ type: 'history', ...history });
-    await refreshInbox(client,id,version);
-    if(version!==generation||!panel)return;
     const runs = await client.runs(id);
     if (version !== generation || !panel) return;
     await refreshSessionPermissions(client,id,version);schedulePermissionRefresh(version);
@@ -493,8 +491,13 @@ async function activate(context) {
     const active=runs.find(run=>['queued','running','paused'].includes(run.state));
     inspectedRun=selected&&(preferredRun?inspect:savedRun.inspect===true)?selected.id:undefined;
     const latest = ((preferredRun||inspectedRun)&&selected)||active||selected||runs.at(-1);
+    // A queued claim can arrive while metadata is loading. Restore the
+    // inspection before an inbox read can record a follow intent or arm its timer.
+    runId=latest?.id;
+    await refreshInbox(client,id,version);
+    if(version!==generation||!panel)return;
     if (latest) {
-      runId = latest.id;presentRuns();
+      presentRuns();
       await context.workspaceState.update(runStateKey,{...connectionState(),session_id:id,id:runId,...(inspectedRun?{inspect:true}:{})});
       if(version!==generation || !panel) return;
       // History already includes completed messages; replay events in a separate log.

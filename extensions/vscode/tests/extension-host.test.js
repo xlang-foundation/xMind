@@ -1559,6 +1559,28 @@ test('busy editor discovers CLI queue additions and cancellations without a seco
  }finally{view.close();}
 });
 
+test('editor restores the inspected run before following a queued claim on startup',async()=>{
+ const old={id:'old',session_id:'saved',state:'completed',parent_id:'',node_id:'',graph_root:false};
+ const next={...old,id:'next',state:'running'};
+ const options={health:{agent_execution:true,active_session_map:true,session_inbox_dispatch:true},runs:[old],
+  inboxItems:[{id:'external',session_id:'saved',content:'Check the build',state:'queued',created_ms:1}]};
+ const h=harness(options);
+ h.state.set('xmind.observedRun',{url:'http://127.0.0.1:8765',session_id:'saved',id:old.id,inspect:true});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});
+  await until(()=>h.scheduledTasks.some(task=>task.delay===5000));
+  const observe=h.scheduledTasks.findLast(task=>task.delay===250);
+  assert.ok(observe);
+  options.runs=[old,next];
+  Object.assign(options.inboxItems[0],{state:'claimed',run_id:next.id});
+  await observe.callback();
+  assert.equal(view.posted.findLast(m=>m.type==='runs').selected,old.id);
+  assert.equal(h.state.get('xmind.observedRun').inspect,true);
+  assert.ok(!view.posted.some(m=>m.type==='queued-started'));
+ }finally{view.close();}
+});
+
 test('an external queue claim does not replace the earlier run inspected in VS Code',async()=>{
  const old={id:'old',session_id:'saved',state:'completed',parent_id:'',graph_root:false};
  const active={...old,id:'active',state:'running'},next={...active,id:'next'};
