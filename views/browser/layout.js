@@ -254,7 +254,7 @@
   backPage.type=nextPage.type='button';
   paging.append(backPage,range,nextPage);earlier.append(earlierLabel,paging,earlierPage);
   finishedList.before(earlier);
-  const archive=[],archivedKeys=new Set(),pageSize=25;
+  const archive=[],archivedKeys=new Map(),archivedOperations=new Map(),pageSize=25;
   let pageStart=0,pageEnd=0,earlierFailures=0;
   function updateRange(){
     earlier.hidden=!archive.length;
@@ -265,16 +265,20 @@
     const text=pageEnd?(pageStart+1)+'–'+pageEnd:'';
     if(range.textContent!==text)range.textContent=text;
   }
+  function paintEarlier(card,saved){
+    card.dataset.state=saved.state;card.dataset.phase=saved.phase;
+    const label=make('span',undefined,'activity-tool-label');
+    label.append(make('strong',saved.title));
+    for(const text of saved.notes)label.append(make('small',text,'activity-test-counts'));
+    card.firstElementChild.replaceChildren(label,make('span',saved.outcome,'activity-tool-state'));
+    card.lastElementChild.textContent=saved.detail;
+  }
   function showPage(start,end){
     pageStart=start;pageEnd=end;
     earlierPage.replaceChildren(...archive.slice(start,end).map(saved=>{
       const card=make('details',undefined,'activity-item'),summary=make('summary');
-      card.dataset.state=saved.state;card.dataset.phase=saved.phase;
-      const label=make('span',undefined,'activity-tool-label');
-      label.append(make('strong',saved.title));
-      for(const text of saved.notes)label.append(make('small',text,'activity-test-counts'));
-      summary.append(label,make('span',saved.outcome,'activity-tool-state'));
-      card.append(summary,make('pre',saved.detail));
+      card.append(summary,make('pre'));
+      paintEarlier(card,saved);
       return card;
     }));
     updateRange();
@@ -285,7 +289,7 @@
   backPage.onclick=()=>{if(pageStart>0)showPage(Math.max(0,pageStart-pageSize),pageStart);};
   nextPage.onclick=()=>{if(pageEnd<archive.length)showPage(pageEnd,Math.min(archive.length,pageEnd+pageSize));};
   function clearEarlier(){
-    archive.length=0;archivedKeys.clear();earlierFailures=0;earlier.open=false;showPage(0,0);
+    archive.length=0;archivedKeys.clear();archivedOperations.clear();earlierFailures=0;earlier.open=false;showPage(0,0);
   }
   // Display only fixed descriptions. Model drafts and provider errors can contain private input.
   const recoveryNote=make('p',undefined,'activity-recovery');
@@ -412,8 +416,12 @@
   }
   const syncOperationRows=()=>{
     const approvals=new Set([...operationStates.values()].filter(item=>item.state==='awaiting_approval'&&!settledRuns.has(item.run)).map(item=>operationKey(item.run,item.id)));
-    for(const row of activityRows.values()){
-    const matches=[...operationStates.values()].filter(item=>item.run===row.scope&&(row.boundId?item.id===row.boundId:row.isMcp?item.tool==='mcp_tool'&&item.alias===row.name:item.tool===(row.name==='edit_file'?'replace_file':row.name)&&item.path===row.args.path&&(!row.args.folder_id||item.folder===row.args.folder_id)&&(!item.profile||!row.args.profile||item.profile===row.args.profile))),prepared=matches.filter(item=>['awaiting_approval','executing','prepared'].includes(item.state)).at(-1),binding=matches.at(-1);
+    for(const row of activityRows.values())syncOperationRow(row,approvals);
+    activityApprovals=approvals.size;
+  };
+  function syncOperationRow(row,approvals){
+    const bound=row.boundId&&operationStates.get(operationKey(row.scope,row.boundId));
+    const matches=row.boundId?(bound?[bound]:[]):[...operationStates.values()].filter(item=>item.run===row.scope&&(row.isMcp?item.tool==='mcp_tool'&&item.alias===row.name:item.tool===(row.name==='edit_file'?'replace_file':row.name)&&item.path===row.args.path&&(!row.args.folder_id||item.folder===row.args.folder_id)&&(!item.profile||!row.args.profile||item.profile===row.args.profile))),prepared=matches.filter(item=>['awaiting_approval','executing','prepared'].includes(item.state)).at(-1),binding=matches.at(-1);
     if(row.isMcp){
       const peer=binding?.tool==='mcp_tool'&&binding.alias===row.name?binding:undefined;
       row.card.querySelector('strong').textContent=peer?.peerTool?
@@ -534,9 +542,7 @@
     const detail=phase==='failed'&&assertion?.startsWith('failed')?assertion.slice('failed · '.length):assertion;
     for(const field of [exit,processTime,toolTime,tests,row.readRange,detail])if(field)row.summary.title+=' · '+field;
     row.summary.setAttribute('aria-label',row.summary.title);row.card.classList.toggle('needs-review',phase==='waiting');
-    }
-    activityApprovals=approvals.size;
-  };
+  }
   let stoppingRun,terminalSnapshot,streamNotice;
   const streamLabels=new Map([
     ['retrying','Reconnecting to live updates…'],
@@ -675,7 +681,7 @@
     });
     return row;
   }
-  const renderActivityRow=(row,state,result)=>{
+  const renderActivityRow=(row,state,result,archived=false)=>{
     if(state==='completed'&&!row.isMcp&&row.name==='edit_file'&&result?.skipped==='duplicate_edit')
       state='skipped';
     const prior=row.state;row.state=state;row.card.dataset.state=state;row.stateLabel.textContent=state==='running'?'Running':state==='completed'?'Done':state==='failed'?'Failed':'Interrupted';
@@ -692,7 +698,7 @@
       if(follow){finished.hidden=false;finished.open=true;}
       if(follow&&typeof finishedList.moveBefore==='function'&&row.card.isConnected)
         finishedList.moveBefore(row.card,null);
-      else finishedList.append(row.card);
+      else if(!archived)finishedList.append(row.card);
       if(follow){
         if(document.activeElement!==focused)focused.focus({preventScroll:true});
         focused.scrollIntoView?.({block:'nearest',inline:'nearest'});
@@ -743,18 +749,58 @@
     }
     row.evidence=evidence;row.detail.textContent=JSON.stringify(evidence,null,2);
   };
+  function saveEarlier(saved,row){
+    if(saved.state==='failed')earlierFailures--;
+    Object.assign(saved,{state:row.card.dataset.state,phase:row.card.dataset.phase,
+      toolState:row.state,resource:row.resource,elapsed:row.elapsed,readRange:row.readRange,
+      fixed:[...row.summary.querySelectorAll('small')].filter(el=>
+        el!==row.duration&&el!==row.testLabel&&el!==row.checkLabel).map(el=>el.textContent),
+      title:row.summary.querySelector('strong').textContent,
+      notes:[...row.summary.querySelectorAll('small')].map(el=>el.textContent).filter(Boolean),
+      outcome:row.stateLabel.textContent,detail:row.detail.textContent,
+      operationPhase:row.operationPhase,receipt:row.receipt,check:row.check});
+    if(saved.state==='failed')earlierFailures++;
+    if(saved.index>=pageStart&&saved.index<pageEnd)
+      paintEarlier(earlierPage.children[saved.index-pageStart],saved);
+  }
+  // Reuse the current-row projection only when an exact binding advances.
+  // The temporary card never enters the live list or receives focus.
+  function reconcileEarlier(key){
+    const saved=archivedOperations.get(key);
+    if(!saved)return;
+    const binding=operationStates.get(key),early=earlyOperations.get(key);
+    const rank=operationRank[saved.operationPhase]||0;
+    if(!(operationRank[binding?.state]>rank||operationRank[early?.state]>rank||
+       (binding?.receipt&&(!saved.receipt||(binding.receipt.reconciled&&!saved.receipt.reconciled)))||
+       (binding?.check&&binding.check!==saved.check)))return;
+    refreshEarlier(saved);
+  }
+  function refreshEarlier(saved,completion){
+    const row=makeActivityRow(saved.scope,{name:saved.name,operation_id:saved.boundId,arguments:{action:saved.action}});
+    Object.assign(row,{state:saved.toolState,resource:saved.resource,elapsed:saved.elapsed,
+      readRange:saved.readRange,evidence:JSON.parse(saved.detail),operationPhase:saved.operationPhase,
+      receipt:saved.receipt,check:saved.check});
+    row.card.dataset.state=saved.state;
+    row.summary.querySelector('strong').textContent=saved.title;
+    for(const text of saved.fixed)row.duration.before(make('small',text));
+    row.duration.textContent=saved.elapsed||'';
+    row.detail.textContent=saved.detail;
+    if(completion)renderActivityRow(row,completion.state,completion.result,true);
+    syncOperationRow(row,new Set());
+    saveEarlier(saved,row);
+    updateRange();
+  }
   function trimActivity(){
     while(finishedList.childElementCount>100){
       const card=[...finishedList.children].find(item=>!item.contains(document.activeElement));
       const entry=[...activityRows].find(([,row])=>row.card===card);
       if(!entry)return;
       const [key,row]=entry;
-      const {state,phase}=card.dataset;
-      archive.push({state,phase,title:row.summary.querySelector('strong').textContent,
-        notes:[...row.summary.querySelectorAll('small')].map(el=>el.textContent).filter(Boolean),
-        outcome:row.stateLabel.textContent,detail:row.detail.textContent});
-      archivedKeys.add(key);
-      if(state==='failed')earlierFailures++;
+      const saved={index:archive.length,scope:row.scope,name:row.name,boundId:row.boundId,
+        action:row.args.action==='navigate'?'navigate':undefined};
+      saveEarlier(saved,row);
+      archive.push(saved);archivedKeys.set(key,saved);
+      if(row.boundId)archivedOperations.set(operationKey(row.scope,row.boundId),saved);
       card.remove();activityRows.delete(key);updateRange();
     }
   }
@@ -824,10 +870,11 @@
       if(row){
         if(executionObserved&&!row.executionObserved)row.executionObserved=executionObserved;
         advanceOperation(row,phase,lastUpdate);syncActivity();
-      }else if((!late||replay)&&Object.hasOwn(operationRank,phase)){
+      }else if((!late||replay||archivedOperations.has(operationKey(scope,data.operation_id)))&&Object.hasOwn(operationRank,phase)){
         const key=operationKey(scope,data.operation_id);
         if(operationRank[phase]>(operationRank[earlyOperations.get(key)?.state]||0))
           remember(earlyOperations,key,{state:phase,observed:lastUpdate,executionObserved});
+        if(archivedOperations.has(key)){reconcileEarlier(key);syncActivity();}
       }
       return;
     }
@@ -876,7 +923,18 @@
     }
     if(!['tool.started','tool.completed','tool.failed'].includes(kind))return;
     const identity=data.activity_id||data.call_id||data.plan_node_id;let key=identity?scope+':'+identity:undefined,row=key&&activityRows.get(key);
-    if(key&&archivedKeys.has(key))return;
+    const saved=key?archivedKeys.get(key):data.operation_id&&archivedOperations.get(operationKey(scope,data.operation_id));
+    const toolState=kind==='tool.started'?(late?'interrupted':'running'):
+      kind==='tool.failed'||data.data?.error||(Number.isInteger(data.data?.exit_code)&&data.data.exit_code!==0)?'failed':'completed';
+    if(saved){
+      // A terminal status can precede the last tool event during replay.
+      if(late&&saved.toolState==='interrupted'&&kind!=='tool.started'&&saved.name===data.name&&
+         (!data.operation_id||data.operation_id===saved.boundId)){
+        refreshEarlier(saved,{state:toolState,result:data.data});
+        syncActivity();
+      }
+      return;
+    }
     if(!row&&kind!=='tool.started'&&!identity){
       const candidates=[...activityRows.values()].filter(item=>item.scope===scope&&item.name===data.name&&
         (data.operation_id?item.boundId===data.operation_id:item.state==='running'));
@@ -889,7 +947,9 @@
       row.updated=row.started;
       row.observed=lastUpdate;
     }
-    renderActivityRow(row,kind==='tool.started'?(late?'interrupted':'running'):kind==='tool.failed'||data.data?.error||(Number.isInteger(data.data?.exit_code)&&data.data.exit_code!==0)?'failed':'completed',kind==='tool.started'?undefined:data.data);if(!late)activityStage='';syncActivity();
+    renderActivityRow(row,toolState,kind==='tool.started'?undefined:data.data);
+    if(!late)activityStage='';
+    syncActivity();
   };
   window.addEventListener('message',event=>{
     if(event.source!==window||event.origin!==location.origin)return;const message=event.data;if(!message||typeof message!=='object')return;
@@ -913,10 +973,12 @@
       const limit=args.timeout_ms;
       const commandLimit=item.tool==='run_process'&&args.background===false&&Number.isSafeInteger(limit)&&limit>0&&limit<=86400000?
         'Limit '+limit/1000+'s':undefined;
-      if(old){old.state=item.state;if(check)old.check=check;if(receipt)old.receipt=receipt;old.commandLimit=commandLimit;continue;}
+      if(old){old.state=item.state;if(check)old.check=check;if(receipt)old.receipt=receipt;old.commandLimit=commandLimit;reconcileEarlier(key);continue;}
       const browser=item.tool==='mcp_tool'&&args.peer_tool==='browser_use'?parseArguments(args.arguments_json):null;
       const origin=browser?.action==='navigate'?resourceLabel({url:browser.url}):'';
-      operationStates.set(key,{id:item.id,receipt,check,commandLimit,origin,alias:args.alias,peerTool:peerIdentifier(args.peer_tool||args.peer_name),server:peerIdentifier(args.server_config_id),run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
+      operationStates.set(key,{id:item.id,receipt,check,commandLimit,origin,alias:args.alias,peerTool:peerIdentifier(args.peer_tool||args.peer_name),server:peerIdentifier(args.server_config_id),run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});
+      reconcileEarlier(key);
+    }syncActivity();}
     else if(message.type==='mcp-inputs'){
       pendingMcpOperations.clear();
       for(const {run_id,operation_id} of message.requests||[]){

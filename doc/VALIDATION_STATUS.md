@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Late Activity results — 2026-12-17
+
+[Edge verification and regression tests](evidence/20261217-earlier-receipts.md) cover delayed failures in expanded historical rows.
+
 ## Earlier Activity in Edge — 2026-12-17
 
 [The 128-action fixture](evidence/20261217-activity-pages.md) retained the first failure across reload and kept keyboard focus at both page boundaries. All 1,084 configured browser and extension tests passed.

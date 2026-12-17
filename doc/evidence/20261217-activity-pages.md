@@ -44,3 +44,5 @@ The local log is history-full-82.log. The served layout.js SHA-256 was
 791949d0e6d96f0072c1aaf9a7a240efa1563177b7f4e8a23608ef898b3551f5
 and layout.css SHA-256 was
 e12821235cacc815f09207ffea40bf39d2b5541db453f77a7427ff16c4f5d0a0.
+
+[Follow-up verification](20261217-earlier-receipts.md) covers delayed results after paging.

@@ -10,6 +10,7 @@ const page=readFileSync(join(assets,'index.html'));
 const workspace={workspace_id:'posix-local-file-v1:edge-fixture',root:'/fixture',name:'Reconnect test'};
 const session={id:'existing',title:'Session expiry test'};
 const longActivity=process.argv.includes('--long-activity');
+const lateActivity=longActivity&&process.argv.includes('--late-activity');
 const progress=longActivity||process.argv.includes('--retry-progress');
 const busy={id:'busy',session_id:session.id,state:'running',parent_id:'',node_id:'',graph_root:false};
 
@@ -32,10 +33,11 @@ function serve(queued){
   if(longActivity){
     events.length=0;
     for(let i=0;i<128;i++){
-      const call={activity_id:'read-'+i,name:'read_file',arguments:{path:'src/file-'+i+'.js'}};
+      const call=lateActivity&&i===3?{activity_id:'row-3',operation_id:'command-3',name:'run_command',
+        arguments:{executable:'make'}}:{activity_id:'read-'+i,name:'read_file',arguments:{path:'src/file-'+i+'.js'}};
       events.push({seq:2*i+1,run_id:busy.id,kind:'tool.started',data:call},
         {seq:2*i+2,run_id:busy.id,kind:i?'tool.completed':'tool.failed',
-         data:{...call,data:{elapsed_ms:i+1,offset:1,lines_read:2,has_more:false}}});
+         data:{...call,data:call.operation_id?{exit_code:0,elapsed_ms:230}:{elapsed_ms:i+1,offset:1,lines_read:2,has_more:false}}});
     }
   }
   let id,reads=0,writes=0;
@@ -112,6 +114,17 @@ function serve(queued){
         for(const event of events)if(event.seq>after){
           res.write('id: '+event.seq+'\n');
           frame('committed',event);
+        }
+        // Press Enter after expanding the earlier make command in Edge.
+        if(lateActivity&&events.length===256){
+          const deliver=()=>{
+            if(events.length===256)events.push({seq:257,run_id:busy.id,kind:'operation.failed',
+              data:{operation_id:'command-3'}});
+            res.write('id: 257\n');
+            frame('committed',events[256]);
+          };
+          process.stdin.once('data',deliver);
+          res.once('close',()=>process.stdin.off('data',deliver));
         }
         const timer=setInterval(()=>res.write(': heartbeat\n\n'),1500);
         res.once('close',()=>clearInterval(timer));

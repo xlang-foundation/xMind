@@ -1100,3 +1100,54 @@ test('older activity pages preserve failures, focus, redaction and scope during 
   assert.doesNotMatch(history.textContent,/task-/);
  }finally{win.close();}
 });
+
+test('earlier commands reconcile late receipts in place without replaying or stealing focus',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const select=id=>send({type:'runs',selected:id,runs:[{id,state:'running'}]});
+  const emit=(kind,id,data={})=>send({type:'event',event:{run_id:'root',kind,data:{
+    name:'run_command',activity_id:'row-'+id,operation_id:id,arguments:{executable:'make',arguments:['PRIVATE']},data}}});
+  const receipt=(id,run_id='root',bind=id,review=false)=>({
+    run_id,id,tool:'run_process',state:review?'failed':'succeeded',arguments_json:JSON.stringify({profile_id:'make'}),
+    result_json:JSON.stringify({operation_id:bind,profile_id:'make',process_tree_retired:true,stdout:'PRIVATE',
+     exit_code:review?137:0,elapsed_ms:123,truncated:false,termination:review?'timed_out':'exited',
+     ...(review?{output_artifact:{operation_id:id,state:'complete'},
+       reconciliation:{acknowledges_possible_side_effects:true,reconciled_unix_ms:420,note:'PRIVATE'}}:{})}),
+    reported_tests:{runner:'CTest',total:2,passed:1,failed:1,skipped:0,todo:0}});
+  const ops=(...operations)=>send({type:'operations',operations});
+  select('root');
+  emit('tool.started','first');emit('tool.completed','first',{exit_code:0,elapsed_ms:230});
+  emit('tool.started','second');emit('operation.uncertain','second');emit('tool.failed','second');
+  emit('tool.started','late');
+  // The status snapshot settles all 101 live tools before their events.
+  for(let i=0;i<100;i++)emit('tool.started','n'+i);
+  send({type:'status',text:'failed'});
+  const older=doc.getElementById('activity-earlier');
+  older.querySelector('summary').click();
+  const [row,second]=older.querySelectorAll('.activity-item');
+  const focus=row.querySelector('summary');focus.focus();focus.click();
+  ops(receipt('first','foreign'),receipt('first','root','wrong'));
+  assert.doesNotMatch(row.textContent,/CTest/);
+  const arrive=()=>ops(receipt('first'),receipt('second','root','second',true));
+  arrive();arrive();ops();
+  assert.equal(doc.activeElement,focus);assert.ok(row.open);
+  assert.match(row.textContent,/Exit 0 · 123 ms process.*CTest.*Tests failed/);
+  assert.equal(JSON.parse(row.querySelector('pre').textContent).tool_elapsed_ms,230);
+  assert.match(second.textContent,/Exit 137.*Timed out/);
+  assert.doesNotMatch(older.textContent,/PRIVATE|Uncertain/);
+  assert.match(older.querySelector('summary').textContent,/2 failed/);
+  const delayed=older.querySelectorAll('.activity-item')[2];
+  assert.match(delayed.textContent,/Interrupted/);
+  emit('tool.completed','late',{elapsed_ms:620,exit_code:3,stdout:'PRIVATE'});
+  emit('tool.completed','late',{elapsed_ms:1,exit_code:0});
+  assert.match(delayed.textContent,/Exit 3 · 620 ms total.*Failed/);
+  assert.doesNotMatch(delayed.textContent,/PRIVATE/);
+  assert.match(older.querySelector('summary').textContent,/3 failed/);
+  assert.equal(doc.activeElement,focus);
+  assert.equal(doc.querySelectorAll('#activity-running .activity-item').length,0);
+  select('other');arrive();
+  assert.equal(older.querySelectorAll('.activity-item').length,0);
+ }finally{win.close();}
+});
