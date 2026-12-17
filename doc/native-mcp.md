@@ -1,5 +1,26 @@
 # Native MCP implementation boundary
 
+## Reviewing an MCP tool error from the CLI
+
+Inspect the operation, its request ID, the workspace and any external
+effects. Use this only after confirming that the peer returned a tool
+error and you understand the consequences of releasing quarantine.
+
+```sh
+xmind --port "$port" operation "$operation"
+xmind --port "$port" reconcile-mcp-error "$operation" --acknowledge-possible-side-effects "$note"
+```
+
+In CLI chat use the same arguments after /reconcile-mcp-error.
+Write a single-line audit note of 16 to 1,024 bytes without secrets.
+The note is saved and command arguments may be visible in shell history.
+The backend requires a failed or cancelled owner and a correlated MCP
+error reply. Acknowledgment marks the operation failed, leaves the run
+unchanged and never reruns the tool. A lost reply, unverified output or
+process record cannot be released with this command. Inspect the saved
+operation if the acknowledgment is interrupted. Use matching CLI and
+backend builds that support the expected_tool field.
+
 ## Managing server access from a parent application
 
 Use an authenticated native API connection. Pass the token through

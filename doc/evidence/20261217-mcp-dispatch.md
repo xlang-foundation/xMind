@@ -430,3 +430,35 @@ The normal automated contract passed again after consolidating imports
 and tightening fixture argument and child checks. The interactive runs
 preceded those test-only edits. These checks cover rendered discovery and
 revocation, not tool execution or platform release acceptance.
+
+## CLI recovery checks the operation type before mutation
+
+Use the existing isolated native build on macOS. Build xmind and
+xmind_posix_mcp_dispatch_contract together. The SDK argument points to
+the bin directory containing modules and lib/python3.14.
+
+```sh
+node Native/tests/mcp_recovery_cli_contract.mjs "$build/Native" "$sdk" "$previous_binary"
+node Native/tests/mcp_recovery_cli_contract.mjs "$build/Native" "$sdk"
+```
+
+The previous binary f4c5ce799efdf497228f05757ef531cfaf709f469aead28046b2b7386b2ac03d
+returned exit 1 from reconcile-process on an MCP error but changed the
+operation from uncertain to failed. The assertion in mcp106-old.log
+caught this on a separate temporary journal. The live store was untouched.
+
+Candidate 515eb722a2735468b48322b281ca4b5ef772fac297e764d752ed02bfb82e8adc
+passed all six combinations of direct and interactive CLI with a recorded
+peer error, a disconnected peer and a seeded retired process receipt.
+The first two cases use actual stdio dispatch in a separate C++ process.
+The test reopens each store under the native HTTP server. A mismatched
+command, wrong flag and short note preserved the original operation.
+A correlated error and the retired process each accepted one audit note,
+retained their receipts and refused replay. A disconnect remained uncertain.
+Every owning run stayed failed and the history and run list stayed intact.
+
+The four focused native contracts for POSIX MCP, dispatch, JSON Schema and
+wire passed, including timeout and cancellation. The CLI access test also
+passed with the rebuilt binary. This is a paired CLI and backend check.
+Older views may still submit untyped acknowledgments for compatibility.
+Older strict servers reject the new field. No fallback is attempted.

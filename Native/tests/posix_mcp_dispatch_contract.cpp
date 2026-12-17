@@ -31,7 +31,7 @@ struct Temporary {
         return result;
     }
 };
-void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** argv,const std::string& mode){
+void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** argv,const std::string& mode,bool defer_recovery=false){
     Temporary marker(argv[1]);
     std::ofstream(marker.path)<<"fixture\n";
     if(mode=="configured"){
@@ -220,6 +220,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
             record.at("reason")== (mode=="peer-error"?"mcp_peer_reported_tool_error":"mcp_output_schema_rejected")&&
             saved.result_json.find("PRIVATE")==std::string::npos,"invalid structured output exposed");
         store.transition("run",RunState::running,RunState::failed).get();
+        if(defer_recovery){client.shutdown();return;}
         try{
             auto resolved=store.reconcile_acknowledged_mcp_error(mode,"local-owner","Observed the marker and reviewed the failed tool").get();
             require(mode=="peer-error"&&resolved.state==OperationState::failed&&
@@ -251,9 +252,12 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
 }
 }
 int main(int argc,char** argv){
-    if(argc!=6)return 2;
+    const bool recovery=argc==7&&std::string_view(argv[6])=="--cli-recovery";
+    if(argc!=6&&!recovery)return 2;
     try{
-        for(auto mode:{"configured","complete","regex","reference","bad-type","peer-error","changed","invalid-output","notify","drift","duplicate","refresh-loss","stable","disconnect","malformed","timeout","cancel"}){
+        std::vector<std::string> modes={"configured","complete","regex","reference","bad-type","peer-error","changed","invalid-output","notify","drift","duplicate","refresh-loss","stable","disconnect","malformed","timeout","cancel"};
+        if(recovery)modes={"peer-error","disconnect","process"};
+        for(const auto& mode:modes){
             Temporary journal(argv[1]);
             const auto lock=journal.path+".backend-lock";
             {
@@ -262,7 +266,26 @@ int main(int argc,char** argv){
                 store.create_session("session","MCP dispatch").get();
                 store.start_prompt_run("run","session",R"({"content":"dispatch fixture"})").get();
                 store.transition("run",RunState::queued,RunState::running).get();
-                exercise(store,workspace,argv,mode);
+                if(mode=="process"){
+                    // Seed only a retired process receipt to test the inverse mismatch.
+                    const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
+                        (std::chrono::system_clock::now()+10s).time_since_epoch()).count();
+                    OperationSpec spec{"run",argv[1],"run_process",R"({"command":"fixture"})"};
+                    store.request_operation(mode,spec,expiry).get();
+                    store.decide_operation(mode,OperationDecision::allow,"fixture-controller").get();
+                    store.claim_operation(mode,spec).get();
+                    store.begin_process_output(mode,"run").get();
+                    store.finish_process_output(mode,"run",true).get();
+                    store.finish_operation(mode,OperationState::uncertain,
+                        R"({"termination":"timed_out","process_tree_retired":true,"output_artifact":{"operation_id":"process","state":"complete","stdout_bytes":0,"stderr_bytes":0}})").get();
+                }else exercise(store,workspace,argv,mode,recovery);
+                if(recovery&&mode!="peer-error")
+                    store.transition("run",RunState::running,RunState::failed).get();
+            }
+            if(recovery){
+                std::cout<<Json{{"mode",mode},{"db",journal.path}}.dump()<<std::endl;
+                std::string done;
+                require(std::getline(std::cin,done)&&done=="done","CLI recovery check aborted");
             }
             if(std::string_view(mode)=="configured"){
                 PersistenceService reopened(journal.path,{argv[2],argv[3]});
