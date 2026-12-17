@@ -117,3 +117,71 @@ The first streamed reply produced `agent.invalid_proposal` with just
 `shape=edit_multiple` and `transport=stream`. Edge displayed the repeated
 marker or additional action warning through the automatic retry. No
 operation was proposed by the rejected attempt.
+
+## Completing the change after timeout
+
+The next edit could not match its source. A later proposal added the
+labeled static input. After approval, the old JavaScript still created
+a second input. A second mismatch and a provider deadline ended the
+turn at ten minutes. The failure card linked the one applied edit. The
+last request only had 9,267 ms left. The UI reported partial totals.
+
+Continue in the same session `b8f9786bc1dca2fc52c44f61d0244848`.
+Send “Edit cinema/index.html to fix the duplicate search box. Keep the
+visible Search name field already in the HTML and make it drive the
+filter. Remove the extra search box inside Gender. Make only this one
+change.” Run `56665de3affa48e8b3b15b09f02c4bc1` replaced six lines with
+the lookup of the existing element. It recovered from an empty response
+and completed in 5m 9.2s. The UI reported three requests, 9,763 input,
+618 output and zero cached tokens. Only one file operation succeeded.
+
+Verify the three approved edits in order using the before and after
+SHA-256 values in the local operation receipts. The rejected operation
+is excluded. The after-content hashes matched each next before-hash,
+from the original page to the final file on disk.
+
+| Operation | Outcome |
+| --- | --- |
+| `dea108c41f74bac50d9aa4287f423471` | Changed Show to Gender |
+| `9552c7c4f69849a5bb1c3dd425cd0915` | Added the static search control |
+| `44093a9869620481e325b938c0589b2e` | Removed the duplicate and bound the filter |
+
+Final cinema/index.html SHA-256 was
+`d26ad7b40bb94e03f36917949be4885d4da97cbbcdf8291b24786f260932ee79`.
+The benchmark lives outside the tracked xMind source files. No manual
+benchmark edits were used.
+
+In independent Edge, reload the site. There is exactly one textbox
+“Search name:” and one combobox “Gender:”. Before and after, the displayed
+count and actual number of actor links matched at each step.
+
+| Step | Expected and observed |
+| --- | ---: |
+| Initial | 1593 |
+| Enter bai | 13 |
+| Choose Male | 5 |
+| Choose Female | 8 |
+| Choose All | 13 |
+| Clear the textbox | 1593 |
+
+From the benchmark root, `node --test cinema/filter*.test.mjs` passed
+14 of 14 again. These unit tests cover name matching. Edge separately
+verified the labels and live filtering.
+
+For xMind's own check connect a fresh managed Edge and send “Using only
+the attached browser tab, open http://127.0.0.1:5173/ and report the
+number and accessible names of the textboxes and dropdowns at the top
+of the page.” Run `cbf57023cbbd466282033c633f4e6963` used separate
+approvals for navigation and accessibility. Operation
+`d344b0827a5c51569a632bf9f44039a2` returned the correct names in the
+first 100 nodes, with truncation marked. This observation covers the
+form at the top of the page.
+
+The answer reported one textbox “Search name:” and one dropdown
+“Gender:”. The UI showed one CantorServe request, 1,626 input, 119 output,
+0 cached and 1,745 total in 1m 2.4s. Settings confirmed Disconnected after
+closing the managed browser. The ordinary Edge tabs remained open.
+
+This is a recovered multi-turn Mac result. It does not prove single-turn
+reliability, a user-supplied existing-tab workflow, unexpected redirect
+handling, or Linux and Windows qualification.

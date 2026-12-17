@@ -6,6 +6,11 @@
 reproduced an unnamed dropdown missing from the browser tool. The native
 Edge exercise and four macOS contracts passed. With the new build, the
 browser-only turn reported both control names seen independently in Edge.
+The [follow-up after timeout](evidence/20261217-edge-accessibility.md#completing-the-change-after-timeout)
+completed the change through approved xMind edits. Independent Edge checks,
+a fresh xMind accessibility observation and 14 benchmark tests passed.
+The follow-up builds also passed the provider contract and 506 UI tests.
+The initial attempt and intermediate edits did not complete the task alone.
 
 ## Managed Edge loss and WebUI reconnect on macOS — 2026-12-17
 
