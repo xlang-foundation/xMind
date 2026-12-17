@@ -1,5 +1,9 @@
 # xMind validation status
 
+## CLI browser assertions — 2026-12-16
+
+[The reference app and updated Mac CLI](evidence/20261215-cli-outcomes.md#isolated-edge-checks) matched all four saved Edge assertions, including the failed expectation on a successful MCP exchange. The journal stayed unchanged. Three native CLI suites passed.
+
 ## Isolated Edge checks and failure reporting — 2026-12-16
 
 [Browser assertion evidence](evidence/20261216-desktop-approval.md#isolated-edge-assertion-results) records the local checker setup, three passes and a deliberate mismatch. The mismatch exposed a misleading success label in recovery. Edge now restores the failed assertion and reports a fresh passing check correctly. All 424 targeted tests passed.

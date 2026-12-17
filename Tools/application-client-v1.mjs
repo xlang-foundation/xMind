@@ -185,6 +185,18 @@ export async function readTurnOutcomes({program, port, token, workspace, checkpo
       throw Error('Invalid operation identity or state');
     seen.add(operation_id);
     const result = {operation_id, tool, state};
+    if (row.browser_check !== undefined) {
+      if (tool !== 'mcp_tool' || state !== 'succeeded')
+        throw Error('Unexpected browser receipt');
+      result.browser_check = null;
+      if (row.browser_check !== null) {
+        const {passed, reason} = row.browser_check;
+        if (typeof passed !== 'boolean' || (reason !== undefined && (passed || reason !== 'expect')))
+          throw Error('Invalid browser receipt');
+        result.browser_check = {passed};
+        if (reason !== undefined) result.browser_check.reason = reason;
+      }
+    }
     if (row.process !== undefined) {
       if (tool !== 'run_process' || !['succeeded','failed','uncertain'].includes(state))
         throw Error('Unexpected process receipt');

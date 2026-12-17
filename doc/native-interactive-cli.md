@@ -1343,6 +1343,13 @@ attempt and its `tool` and `state`, even if a later attempt succeeded.
   update, delete or move by folder ID, workspace revision and relative path.
   A move also includes `source_path`. These are historical changes. Inspect the
   current workspace before taking any new action.
+* For the isolated `xmind-browser` peer, `state: "succeeded"` means the
+  MCP exchange finished. Check `browser_check.passed` separately. A failed
+  text expectation returns `{"passed":false,"reason":"expect"}`. Other
+  failures omit the reason. A pass requires a matching peer receipt, HTTP
+  success, zero page errors and confirmation of the requested interactions.
+  This is the peer's report. The projection omits page text, URLs and input.
+  See [Mac CLI and Edge comparison](evidence/20261215-cli-outcomes.md#isolated-edge-checks).
 * A null or absent receipt means unknown. An uncertain operation remains
   unresolved even when a timeout was recorded. Never replay it automatically.
 

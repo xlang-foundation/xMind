@@ -84,6 +84,39 @@ inline Json process(const Json& op,const Json& plan,const Json& result) {
     if(!counts.is_null())summary["reported_tests"]=std::move(counts);
     return summary;
 }
+// A successful MCP exchange can carry a failed assertion. Expose only the
+// bound check result, never arguments, page content or arbitrary peer errors.
+inline Json browser_check(const Json& op,const Json& plan) {
+    const auto result=parse(op.at("result_json").get_ref<const std::string&>());
+    const auto& revision=plan.at("config_revision");
+    const auto& request=result.at("request_id").get_ref<const std::string&>();
+    if(!revision.is_number_integer()||revision<1||revision>watch_protocol::max_cursor||
+       !result.at("config_revision").is_number_integer()||result.at("config_revision")!=revision||
+       result.at("server_config_id")!=plan.at("server_config_id")||result.at("operation_id")!=op.at("id")||
+       result.at("acknowledged_by_peer")!=true||!watch_protocol::identity(request))return nullptr;
+    const auto reply=parse(result.at("response_json").get_ref<const std::string&>());
+    if(reply.at("jsonrpc")!="2.0"||reply.at("id")!=request||reply.contains("error"))return nullptr;
+    const auto& body=reply.at("result");
+    const auto& content=body.at("content");
+    if((body.contains("isError")&&body.at("isError")!=false)||!content.is_array()||
+       content.size()!=1||content.at(0).at("type")!="text")return nullptr;
+    const auto page=parse(content.at(0).at("text").get_ref<const std::string&>());
+    if(page.at("passed")==false){
+        Json failure={{"passed",false}};
+        if(page.contains("reason")&&page.at("reason")=="expect")failure["reason"]="expect";
+        return failure;
+    }
+    const auto args=parse(plan.at("arguments_json").get_ref<const std::string&>());
+    const auto& status=page.at("status");
+    if(page.at("passed")!=true||!page.at("errors").is_number_integer()||page.at("errors")!=0||
+       !status.is_number_integer()||status<200||status>=300||!args.is_object()||!args.contains("url")||
+       args.contains("placeholder")!=args.contains("type")||page.at("typed")!=args.contains("type")||
+       page.at("clicked")!=args.contains("click")||page.at("matched")!=args.contains("expect"))return nullptr;
+    for(const auto& [key,value]:args.items())
+        if((key!="url"&&key!="placeholder"&&key!="type"&&key!="click"&&key!="expect")||
+           !value.is_string()||value.get_ref<const std::string&>().empty())return nullptr;
+    return Json{{"passed",true}};
+}
 inline int read(ConsoleTransport& client,const httplib::Headers& headers,const std::string& run) {
     const auto fail=[](int code,const char* message){std::cerr<<message<<'\n';return code;};
     try{
@@ -126,6 +159,15 @@ inline int read(ConsoleTransport& client,const httplib::Headers& headers,const s
                     receipt=command?process(op,plan,result):file_change(op,plan,result);
                 }catch(const std::exception&){/* Never emit raw evidence or parser errors. */}
                 row[command?"process":"change"]=std::move(receipt);
+            }
+            if(tool=="mcp_tool"&&phase=="succeeded"){
+                try{
+                    const auto plan=parse(op.at("arguments_json").get_ref<const std::string&>());
+                    if(plan.at("server_config_id")=="xmind-browser"&&plan.at("peer_tool")=="browser_check"){
+                        row["browser_check"]=nullptr;
+                        row["browser_check"]=browser_check(op,plan);
+                    }
+                }catch(const std::exception&){/* Unreadable evidence cannot establish a pass. */}
             }
             rows.push_back(std::move(row));
         }

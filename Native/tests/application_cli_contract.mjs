@@ -929,13 +929,28 @@ if(process.platform!=='win32'){
     {...process,operation_id:id,stdout:token,...overrides},state);
    const patch={patch_id:'patch',patch_index:0,action:'move'};
    const to='src/new.ts';
+   const check=(id,observation,overrides={},rpc={})=>{
+    const plan={peer_tool:'browser_check',server_config_id:'xmind-browser',config_revision:1,
+      arguments_json:JSON.stringify({url:'http://127.0.0.1:5173/',expect:token})};
+    const response={jsonrpc:'2.0',id:'req',result:{content:[{type:'text',text:typeof observation==='string'?observation:JSON.stringify(observation)}]},...rpc};
+    return entry(id,'mcp_tool',plan,{operation_id:id,acknowledged_by_peer:true,request_id:'req',
+      server_config_id:plan.server_config_id,config_revision:1,response_json:JSON.stringify(response),...overrides});
+   };
+   const ok={passed:true,matched:true,typed:false,clicked:false,errors:0,status:200,text:token};
    return send([edit,entry('move','patch_file',{...plan,...patch,destination_path:to},
     {...file,...patch,path:to,source_path:path,operation_id:'move',state:'succeeded'}),
     entry('mismatch','replace_file',plan,{...file,after_sha256:'0'.repeat(64)}),
     entry('escape','replace_file',{...plan,path:'../'+token},{...file,path:'../'+token}),
     command('cmd',{stdout,truncated:false}),command('bad',{operation_id:'foreign'}),command('timeout',{termination:'timed_out',exit_code:137},'uncertain'),
     command('negative',{elapsed_ms:-1}),command('live',{process_tree_retired:false},'executing'),
-    entry('external','mcp_tool',{},{},'uncertain')]);
+    entry('external','mcp_tool',{},{},'uncertain'),
+    check('page',ok),check('missing',{passed:false,reason:'expect'}),check('unknown',{passed:false,reason:token}),
+    check('wrongop',ok,{operation_id:'other'}),check('wrongserver',ok,{server_config_id:'other'}),
+    check('wrongrevision',ok,{config_revision:2}),check('wrongrequest',ok,{request_id:'other'}),
+    check('unconfirmed',ok,{acknowledged_by_peer:false}),check('rpcerror',ok,{},{error:{message:token}}),
+    check('unmatched',{...ok,matched:false}),check('pageerrors',{...ok,errors:1}),
+    check('badstatus',{...ok,status:404}),check('duplicate','{"passed":true,"passed":false}'),
+    entry('ordinary','mcp_tool',{peer_tool:'other'},{})]);
   }
   const inboxPath='/v1/sessions/'+session_id+'/inbox';
   if(req.url===inboxPath){
@@ -1181,7 +1196,7 @@ if(process.platform!=='win32'){
    assert.equal(result.run_id,run_id);assert.equal(result.session_id,session_id);
    assert.equal(result.state,'failed');assert.equal(result.workspace_id,workspace_id);
    const rows=result.operations;
-   assert.equal(rows.length,10);
+   assert.equal(rows.length,24);
    assert.deepEqual(rows[0].change,{action:'update',path:'src/年 度.ts',folder_id:'folder',workspace_revision:1});
    assert.deepEqual(rows[1].change,{action:'move',source_path:'src/年 度.ts',path:'src/new.ts',folder_id:'folder',workspace_revision:1});
    assert.equal(rows[2].change,null);assert.equal(rows[3].change,null);
@@ -1190,6 +1205,11 @@ if(process.platform!=='win32'){
    assert.equal(rows[5].process,null);assert.equal(rows[6].state,'uncertain');assert.equal(rows[6].process.termination,'timed_out');
    assert.equal(rows[7].process,null);assert.equal(rows[8].process,undefined);
    assert.deepEqual(rows[9],{operation_id:'external',state:'uncertain',tool:'mcp_tool'});
+   assert.deepEqual(rows[10].browser_check,{passed:true});
+   assert.deepEqual(rows[11],{operation_id:'missing',state:'succeeded',tool:'mcp_tool',browser_check:{passed:false,reason:'expect'}});
+   assert.deepEqual(rows[12].browser_check,{passed:false});
+   for(const row of rows.slice(13,23))assert.equal(row.browser_check,null,row.operation_id);
+   assert.equal(rows[23].browser_check,undefined);
   }
   console.log('Scoped terminal operation outcomes, changed paths, uncertainty and redaction passed');
   for(const [name,status] of [['menu',0],['menuDenied',3],['menuForeign',1],['menuRace',1]]){
@@ -1497,6 +1517,9 @@ if(process.platform!=='win32'){
        assert.equal(outcomes.operations[4].process.reported_tests.failed,1);
        assert.equal(outcomes.operations[6].state,'uncertain');
        assert.equal(outcomes.operations[2].change,null);
+       assert.deepEqual(outcomes.operations[10].browser_check,{passed:true});
+       assert.deepEqual(outcomes.operations[11].browser_check,{passed:false,reason:'expect'});
+       assert.equal(outcomes.operations[13].browser_check,null);
        assert.ok(!JSON.stringify(outcomes).includes(token));
        for(const mode of ['outcomeSession','outcomeValid']){
          scenario=mode;
