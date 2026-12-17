@@ -2,7 +2,7 @@
 
 ## Attached edit recovery and execution order on macOS — 2026-12-17
 
-[Four-turn Edge exercise](evidence/20261217-attached-revision.md) recorded a premature build proposal, an intentionally denied edit and an assisted successful revision. The separate POSIX execution-order guard passed three native tests. Live candidate qualification remains open.
+[Four-turn Edge exercise](evidence/20261217-attached-revision.md) recorded a premature build proposal, an intentionally denied edit and an assisted successful revision. The separate POSIX execution-order guard passed three native tests. The [live Mac follow-up](evidence/20261217-live-ordered-edit.md) passed one attached edit and build with approval recovery and verified request totals.
 
 ## Attached prompts across reload on macOS — 2026-12-17
 

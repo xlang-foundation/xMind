@@ -63,7 +63,7 @@ d="$PWD/.agentflow/macos-web-capability"
 db="$d/vue-benchmark.sqlite"
 w="$d/vue-benchmark"
 node Tools/check-interval-recovery.mjs "$db" 93a64ee14c92b046ddc233100fdadabe "$d/interval74.before"
-node Tools/check-interval-recovery.mjs "$db" 15b9a0f5c06ac80273439ee1d144bd0b "$w/intervals.mk" --attached-hex
+node Tools/check-interval-recovery.mjs "$db" 15b9a0f5c06ac80273439ee1d144bd0b "$d/interval75.before" --attached-hex
 node Tools/check-interval-input.mjs "$w/intervals_demo" 4db7ebce05c3ed5551d6eec93a5db4333bcb01249d563302e36dd81ad1444fab
 ```
 
@@ -101,3 +101,6 @@ build="$d/.native-source-179/build"
 cmake --build "$build" --target xmind xmind_posix_commands_contract -j 2
 ctest --test-dir "$build" -j 1 --output-on-failure -R '^(native_posix_commands_contract|native_edit_skip_replay|native_posix_owner_loss_contract)$'
 ```
+
+The [live follow-up](20261217-live-ordered-edit.md) installed this candidate.
+The earlier audit now uses the preserved pre-follow-up Makefile.
