@@ -1016,7 +1016,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     const bool coverage_review=intent.find("untested")!=intent.npos || intent.find("coverage")!=intent.npos ||
         intent.find("test cover")!=intent.npos || intent.find("test prove")!=intent.npos ||
         intent.find("test check")!=intent.npos;
-    std::string literal_page,edit_hint;
+    std::string literal_page,edit_hint,observed_read;
+    bool counted_edit=false;
     bool project_command_ok=false,readback=false,compiled_for_tests=false;
     const bool tests_requested=(intent.find("run tests")!=intent.npos ||
         intent.find("run the tests")!=intent.npos || intent.find("run the self-test")!=intent.npos ||
@@ -1061,6 +1062,22 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                         literal_page=source_excerpt(page,args,!can_edit && !can_create &&
                             (args.contains("symbol") || intent.find("line")!=intent.npos || coverage_review));
                         readback=!literal_page.empty() && can_edit && verified_readback(wire.messages,page);
+                        // The literal EDIT block always means one match. Use the existing
+                        // counted JSON tool only for an explicit request and a complete page.
+                        if(can_edit && !readback && !literal_page.empty() && !source.answer_only && !project_mode &&
+                           (!args.contains("offset") || args["offset"]==1) &&
+                           page.contains("offset") && page["offset"]==1 &&
+                           page.contains("has_more") && page["has_more"]==false &&
+                           page.contains("truncated_lines") && page["truncated_lines"]==Json::array() &&
+                           !source_excerpt(page,args,true,true).empty() &&
+                           (intent.find("both occurrences")!=intent.npos || intent.find("all occurrences")!=intent.npos ||
+                            intent.find("every occurrence")!=intent.npos)){
+                            counted_edit=std::ranges::any_of(source.tools,[](const auto& tool){
+                                if(tool.name!="edit_file")return false;
+                                const auto schema=Json::parse(tool.input_schema_json,nullptr,false);
+                                return schema.contains("properties") && schema["properties"].contains("expected_occurrences");
+                            });
+                        }
                     }
                     if(can_read && can_edit && call.name=="edit_file" && source.unfinished_file.empty()){
                         const auto reply=Json::parse(wire.messages.back().content,nullptr,false);
@@ -1068,6 +1085,24 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                             (reply["error"]["code"]=="content_conflict" || reply["error"]["code"]=="duplicate_binding" ||
                              (document_retry && reply["error"]["code"]=="invalid_arguments"));
                         if(invalid_edit && reply["error"]["code"]=="content_conflict"){
+                            // Only illustrate a concrete read for the same target already
+                            // observed this turn. Never replay a proposed write or tool data.
+                            const auto edit=Json::parse(call.arguments_json,nullptr,false);
+                            if(edit.contains("path") && edit["path"].is_string() && !edit.contains("folder_id")){
+                                for(auto prev=latest.base();prev+1<it;++prev){
+                                    if(prev->role!=MessageRole::assistant || prev->tool_calls.size()!=1)continue;
+                                    const auto& read=prev->tool_calls.front();
+                                    const auto& receipt=*(prev+1);
+                                    if(read.name!="read_file" || read.id.empty() || receipt.role!=MessageRole::tool ||
+                                       receipt.tool_call_id!=read.id)continue;
+                                    const auto args=Json::parse(read.arguments_json,nullptr,false);
+                                    const auto page=Json::parse(receipt.content,nullptr,false);
+                                    if(args.contains("folder_id") || !args.contains("path") || args["path"]!=edit["path"] ||
+                                       source_excerpt(page,args,false).empty())continue;
+                                    observed_read="ACTION "+Json{{"tool","read_file"},{"arguments",{{"path",args["path"]}}}}.dump();
+                                    break;
+                                }
+                            }
                             const auto& error=reply.at("error");
                             if(error.contains("reason") && error.at("reason")=="too_many_matches")
                                 edit_hint="\nMultiple occurrences matched. Do not raise expected_occurrences. "
@@ -1140,7 +1175,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // For an edit-only turn with verified source, keep ONE representation
     // for the write across both stream and document attempts. The read
     // schemas still let the model request missing pages or disambiguate.
-    const bool focused_edit=can_read && can_edit && !readback && !literal_page.empty() &&
+    const bool focused_edit=can_read && can_edit && !readback && !counted_edit && !literal_page.empty() &&
         !project_mode && !source.answer_only && !source.recovery_read && source.unfinished_file.empty() &&
         std::ranges::all_of(source.tools,[](const auto& t){
             return t.name=="read_file" || t.name=="list_files" || t.name=="search_files" || t.name=="edit_file";
@@ -1368,11 +1403,16 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "Use only the command requested above. No shell, markdown or explanation. If the command is ambiguous, "
             "ask a short clarification question instead. Wait for an actual receipt before reporting results.";
     }else if(invalid_edit){
+        if(document_retry)wire.messages.back().content+="\nThe previous reply was empty. No action ran from it.";
         wire.messages.back().content+=edit_hint;
         wire.messages.back().content+=
-            "\nThe edit was rejected before approval. If the task still permits it, request read_file "
-            "for the current target first. Then use edit_file with a unique literal old_text and new_text, "
-            "never a whole-file content field. Propose only one complete ACTION at a time.";
+            "\nThe edit was rejected before approval. A later edit_file needs a unique literal old_text and new_text, "
+            "never a whole-file content field. If the task still permits a read, propose only a fresh read now. "
+            "Wait for the result before proposing any edit or command. Print one line in the final answer without Markdown. ";
+        wire.messages.back().content+=observed_read.empty()
+            ? "Use the actual target path and preserve any folder_id:\n"
+              R"(ACTION {"tool":"read_file","arguments":{"path":"<relative path>"}})"
+            : "Use this previously observed target:\n"+observed_read;
     }else if(named_build_complete && !compiled_for_tests){
         wire.messages.back().content+=
             "\nThe compiler exited successfully. The build alone does not verify the requested tests. "
@@ -1446,6 +1486,13 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "\nThe saved replacement is visible in this readback. The following command after that edit exited 0. "
             "Do not insert the same change again. Compare the command output with the request. "
             "If the requested work is complete, report the observed results now. Otherwise take only a distinct remaining step.";
+    }else if(counted_edit){
+        if(document_retry)wire.messages.back().content+="\nThe previous reply was empty. No action ran from it.";
+        wire.messages.back().content+=
+            "\nOnly if the user requests the identical replacement at every match in this file, "
+            "count the exact literal matches in the complete source above. If the count agrees with the request, "
+            "propose one ACTION JSON line for edit_file with path, old_text, new_text and the integer expected_occurrences "
+            "for approval. Never guess or increase the count to bypass a conflict. If the scope is unclear, ask first.";
     }else if(focused_edit){
         if(document_retry)wire.messages.back().content+="\nThe previous reply was empty. No action ran from it.";
         wire.messages.back().content+=

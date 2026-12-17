@@ -1239,6 +1239,34 @@ int main() {
             assert(task.find("Stop after this single edit.")!=std::string::npos);
         }
         assert(focused.messages.back().content==contents);
+        for(bool retry:{false,true}){
+            auto counted=focused;
+            counted.messages[2].content="Read test.mk and replace both occurrences of beta with gamma.";
+            auto page=cantorserve::Json::parse(contents);
+            page.erase("next_offset");
+            page["content"]="beta\nbeta\n";
+            page["offset"]=1;
+            page["lines_read"]=2;
+            page["has_more"]=false;
+            page["truncated_lines"]=cantorserve::Json::array();
+            auto guide=[&]{
+                counted.messages.back().content=page.dump();
+                return cantorserve::text_actions(counted,false,retry).messages.back().content;
+            };
+            assert(guide().find("expected_occurrences")==std::string::npos);
+            for(auto& t:counted.tools)if(t.name=="edit_file")
+                t.input_schema_json=R"({"properties":{"expected_occurrences":{"type":"integer"}}})";
+            const auto task=guide();
+            assert(task.find("expected_occurrences")!=std::string::npos && task.find("END_EDIT")==std::string::npos);
+            page["has_more"]=true;
+            assert(guide().find("expected_occurrences")==std::string::npos);
+            page["has_more"]=false;
+            page["truncated_lines"]={1};
+            assert(guide().find("expected_occurrences")==std::string::npos);
+            page["truncated_lines"]=cantorserve::Json::array();
+            counted.messages[2].content="Replace the first beta only.";
+            assert(guide().find("expected_occurrences")==std::string::npos);
+        }
         auto resumed=focused;
         resumed.messages.insert(resumed.messages.begin()+1,{
             {MessageRole::user,"Build the old project."},
@@ -1410,9 +1438,32 @@ int main() {
         ambiguous.messages.back().content=R"({"error":{"code":"content_conflict","reason":"too_many_matches"}})";
         for(bool retry:{false,true}){
             const auto wire=cantorserve::text_actions(ambiguous,false,retry);
-            assert(wire.messages.back().content.find("unique adjacent statement")!=std::string::npos);
+            const auto& recovery=wire.messages.back().content;
+            assert(recovery.find("unique adjacent statement")!=std::string::npos);
+            assert(recovery.ends_with(R"(ACTION {"tool":"read_file","arguments":{"path":"<relative path>"}})"));
+            assert((recovery.find("previous reply was empty")!=std::string::npos)==retry);
+            assert(recovery.find("REJECTED_SOURCE")==std::string::npos);
             const auto& prior=wire.messages[wire.messages.size()-2].content;
             assert(prior.find("Too many matches")!=std::string::npos && prior.find("REJECTED_SOURCE")==std::string::npos);
+        }
+        auto observed=ambiguous;
+        observed.messages.insert(observed.messages.end()-2,{
+            {MessageRole::assistant,"",{{"r","read_file",R"({"path":"src/名字 file.ts"})"}}},
+            {MessageRole::tool,R"({"path":"src/名字 file.ts","content":"UNTRUSTED"})",{},"r"}});
+        for(bool retry:{false,true}){
+            auto guidance=[&]{return cantorserve::text_actions(observed,false,retry).messages.back().content;};
+            const auto text=guidance();
+            assert(text.ends_with(R"(ACTION {"arguments":{"path":"src/名字 file.ts"},"tool":"read_file"})"));
+            assert(text.find("UNTRUSTED")==std::string::npos);
+            auto& receipt=observed.messages[4];
+            receipt.tool_call_id="wrong";
+            assert(guidance().find("<relative path>")!=std::string::npos);
+            receipt.tool_call_id="r";
+            auto& args=observed.messages[3].tool_calls.front().arguments_json;
+            const auto saved=args;
+            args=R"({"path":"src/名字 file.ts","folder_id":"other"})";
+            assert(guidance().find("<relative path>")!=std::string::npos);
+            args=saved;
         }
         auto collision=work;
         collision.messages.back().content=R"({"error":{"code":"duplicate_binding"}})";
