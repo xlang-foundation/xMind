@@ -9,7 +9,8 @@ if(!assets)throw Error('Set XMIND_BROWSER_TEST_ASSETS to the generated browser U
 const page=readFileSync(join(assets,'index.html'));
 const workspace={workspace_id:'posix-local-file-v1:edge-fixture',root:'/fixture',name:'Reconnect test'};
 const session={id:'existing',title:'Session expiry test'};
-const progress=process.argv.includes('--retry-progress');
+const longActivity=process.argv.includes('--long-activity');
+const progress=longActivity||process.argv.includes('--retry-progress');
 const busy={id:'busy',session_id:session.id,state:'running',parent_id:'',node_id:'',graph_root:false};
 
 // Replay the order observed in the live empty-stream recovery, holding
@@ -28,9 +29,18 @@ function retryEvents(){
 }
 function serve(queued){
   const events=progress?retryEvents():[];
+  if(longActivity){
+    events.length=0;
+    for(let i=0;i<128;i++){
+      const call={activity_id:'read-'+i,name:'read_file',arguments:{path:'src/file-'+i+'.js'}};
+      events.push({seq:2*i+1,run_id:busy.id,kind:'tool.started',data:call},
+        {seq:2*i+2,run_id:busy.id,kind:i?'tool.completed':'tool.failed',
+         data:{...call,data:{elapsed_ms:i+1,offset:1,lines_read:2,has_more:false}}});
+    }
+  }
   let id,reads=0,writes=0;
   const replay=!queued&&process.argv.includes('--socket-close');
-  const mode=progress?'Retry progress':queued?'Queue':'Send';
+  const mode=longActivity?'Long activity':progress?'Retry progress':queued?'Queue':'Send';
   const admission=queued?'/v1/sessions/existing/inbox':'/v1/runs';
   const server=createServer(async(req,res)=>{
     const base='http://127.0.0.1:'+server.address().port;

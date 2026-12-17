@@ -1055,3 +1055,48 @@ test('Activity binds browser checks to the exact tool receipt in either arrival 
   }finally{win.close();}
  }
 });
+
+test('older activity pages preserve failures, focus, redaction and scope during new completions',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const select=id=>send({type:'runs',selected:id,runs:[{id,state:'running'}]});
+  const tool=(n,kind)=>send({type:'event',event:{kind,run_id:'root',data:{name:'read_file',activity_id:'a'+n,
+   arguments:{path:'src/task-'+n+'.js?PRIVATE',content:'PRIVATE'},data:{elapsed_ms:n,offset:1,lines_read:2,has_more:false,raw:'PRIVATE'}}}});
+  const finish=n=>{tool(n,'tool.started');tool(n,n===0?'tool.failed':'tool.completed');};
+  select('root');
+  tool('active','tool.started');
+  for(let i=0;i<128;i++)finish(i);
+  const history=doc.getElementById('activity-finished'),older=doc.getElementById('activity-earlier');
+  assert.equal(doc.querySelectorAll('#activity-running .activity-item').length,1);
+  assert.equal(history.querySelectorAll('.activity-item').length,100);
+  assert.match(history.querySelector('summary').textContent,/28 earlier/);
+  assert.equal(older.hidden,false);
+  older.querySelector('summary').click();
+  const page=()=>[...older.querySelectorAll('.activity-item')];
+  assert.equal(page().length,25);
+  assert.match(page()[0].textContent,/task-3\.js/);
+  const back=older.querySelector('button');
+  back.focus();back.click();
+  assert.equal(doc.activeElement,back);
+  assert.equal(back.getAttribute('aria-disabled'),'true');
+  back.click();assert.equal(page().length,3);
+  assert.match(page()[0].textContent,/task-0\.js.*Failed/s);
+  assert.match(page()[1].textContent,/Lines 1–2/);
+  const first=page()[0].querySelector('summary');
+  first.focus();first.click();
+  finish(128);finish(0);
+  assert.equal(doc.activeElement,first);
+  assert.equal(page()[0].open,true);
+  assert.equal(page().length,3);
+  assert.doesNotMatch(older.textContent,/PRIVATE/);
+  assert.equal(older.querySelectorAll('.activity-item[data-state=failed]').length,1);
+  assert.match(history.querySelector('summary').textContent,/29 earlier/);
+  older.querySelectorAll('button')[1].click();
+  assert.match(page()[0].textContent,/task-3\.js/);
+  select('other');
+  assert.equal(older.hidden,true);assert.equal(page().length,0);
+  assert.doesNotMatch(history.textContent,/task-/);
+ }finally{win.close();}
+});

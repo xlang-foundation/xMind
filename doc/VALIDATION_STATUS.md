@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Earlier Activity in Edge — 2026-12-17
+
+[The 128-action fixture](evidence/20261217-activity-pages.md) retained the first failure across reload and kept keyboard focus at both page boundaries. All 1,084 configured browser and extension tests passed.
+
 ## Activity assertions on macOS — 2026-12-17
 
 [Edge displayed the saved passing and failing browser checks](evidence/20261217-activity-assertions.md). A controlled command with exit zero and failing tests retained both results. All 1,083 configured browser and extension tests passed.

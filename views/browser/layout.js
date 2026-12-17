@@ -244,6 +244,49 @@
   const now=make('div',undefined,'activity-now'),nowDot=make('span',undefined,'activity-dot'),nowText=make('span','Ready');now.id='activity-now';now.setAttribute('role','status');now.setAttribute('aria-live','polite');nowDot.setAttribute('aria-hidden','true');now.append(nowDot,nowText);
   const runningList=make('div'),finished=make('details',undefined,'activity-finished'),finishedLabel=make('summary','Finished'),finishedList=make('div'),activityEmpty=make('p','Tool calls and file operations will appear here as xMind works.','inspector-empty');
   runningList.id='activity-running';finished.id='activity-finished';finished.append(finishedLabel,finishedList);finished.hidden=true;liveActivity.append(now,runningList,finished,activityEmpty);activity.prepend(liveActivity);
+  // Retain only projected text and evidence for older rows. Never keep
+  // detached tool cards, command tails, raw arguments or review controls.
+  const earlier=make('details'),earlierLabel=make('summary'),earlierPage=make('div');
+  const paging=make('div',undefined,'activity-paging'),range=make('span');
+  const backPage=make('button','Older'),nextPage=make('button','Newer');
+  earlier.id='activity-earlier';earlier.hidden=true;
+  range.setAttribute('role','status');
+  backPage.type=nextPage.type='button';
+  paging.append(backPage,range,nextPage);earlier.append(earlierLabel,paging,earlierPage);
+  finishedList.before(earlier);
+  const archive=[],archivedKeys=new Set(),pageSize=25;
+  let pageStart=0,pageEnd=0,earlierFailures=0;
+  function updateRange(){
+    earlier.hidden=!archive.length;
+    earlierLabel.textContent='Earlier activity · '+archive.length+(earlierFailures?' · '+earlierFailures+' failed':'');
+    // Native disabled would drop keyboard focus when reaching either end.
+    backPage.setAttribute('aria-disabled',String(pageStart===0));
+    nextPage.setAttribute('aria-disabled',String(pageEnd>=archive.length));
+    const text=pageEnd?(pageStart+1)+'–'+pageEnd:'';
+    if(range.textContent!==text)range.textContent=text;
+  }
+  function showPage(start,end){
+    pageStart=start;pageEnd=end;
+    earlierPage.replaceChildren(...archive.slice(start,end).map(saved=>{
+      const card=make('details',undefined,'activity-item'),summary=make('summary');
+      card.dataset.state=saved.state;card.dataset.phase=saved.phase;
+      const label=make('span',undefined,'activity-tool-label');
+      label.append(make('strong',saved.title));
+      for(const text of saved.notes)label.append(make('small',text,'activity-test-counts'));
+      summary.append(label,make('span',saved.outcome,'activity-tool-state'));
+      card.append(summary,make('pre',saved.detail));
+      return card;
+    }));
+    updateRange();
+  }
+  earlierLabel.addEventListener('click',()=>{
+    if(!earlier.open)showPage(Math.max(0,archive.length-pageSize),archive.length);
+  });
+  backPage.onclick=()=>{if(pageStart>0)showPage(Math.max(0,pageStart-pageSize),pageStart);};
+  nextPage.onclick=()=>{if(pageEnd<archive.length)showPage(pageEnd,Math.min(archive.length,pageEnd+pageSize));};
+  function clearEarlier(){
+    archive.length=0;archivedKeys.clear();earlierFailures=0;earlier.open=false;showPage(0,0);
+  }
   // Display only fixed descriptions. Model drafts and provider errors can contain private input.
   const recoveryNote=make('p',undefined,'activity-recovery');
   recoveryNote.hidden=true;now.after(recoveryNote);
@@ -523,6 +566,7 @@
   const syncActivity=()=>{
     if(settledRuns.has(activityRun))activityPhase=settledRuns.get(activityRun);
     syncOperationRows();
+    trimActivity();
     const executing=[...activityRows.values()].find(row=>row.state==='running'),activeCount=[...activityRows.values()].filter(row=>row.state==='running').length,busy=activePhase()||!!executing;
     if(!activePhase()||activityRun!==stoppingRun)stoppingRun=undefined;
     const notice=busy&&streamNotice;
@@ -532,8 +576,8 @@
     const working=activeCount>1?'Working · '+activeCount:executing&&executingCommand(executing)?'Running command':'Working…';
     const label=notice?(stoppingRun?'Cancellation unconfirmed · ':'')+notice:stoppingRun?'Cancelling…':activityApprovals?'Waiting for approval · '+activityApprovals:pendingMcpOperations.size?'Waiting for input · '+pendingMcpOperations.size:activityPhase==='paused'?'Paused':executing?working:activityStage||(activityPhase==='running'?'Working…':activityPhase==='queued'?'Starting…':activityPhase==='paused'?'Paused':activityPhase==='completed'?'Completed':activityPhase==='failed'?'Run failed':activityPhase==='cancelled'?'Cancelled':'Ready');
     if(nowText.textContent!==label)nowText.textContent=label;now.dataset.state=notice||activityApprovals||pendingMcpOperations.size||activityPhase==='paused'?'waiting':busy?'running':activityPhase==='failed'?'failed':'idle';
-    byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||activityRows.size>0;finished.hidden=finishedList.children.length===0;
-    let finishedText='Finished · '+finishedList.children.length;
+    byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||activityRows.size>0;finished.hidden=finishedList.children.length===0&&!archive.length;
+    let finishedText='Finished · '+finishedList.children.length+(archive.length?' recent · '+archive.length+' earlier'+(earlierFailures?' ('+earlierFailures+' failed)':''):'');
     const history=[...activityRows.values()].filter(row=>row.state!=='running');
     const failedTests=history.filter(row=>row.evidence?.assertion_failed&&row.kind==='command').length;
     const failedChecks=history.filter(row=>row.evidence?.browser_check?.startsWith('failed')).length;
@@ -553,7 +597,7 @@
     }
     monitorActivity(busy);
   };
-  const clearActivity=()=>{clearRecovery();monitorActivity(false);formatAttempt=liveAttempt=finishedAttempt=undefined;modelSequence=0;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();terminalSnapshot=streamNotice=undefined;pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
+  const clearActivity=()=>{clearRecovery();monitorActivity(false);formatAttempt=liveAttempt=finishedAttempt=undefined;modelSequence=0;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();clearEarlier();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();terminalSnapshot=streamNotice=undefined;pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
   const toolLabel=name=>({'read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
   const cleanTarget=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').split(/[?#]/)[0].slice(0,4096):'';
@@ -699,7 +743,21 @@
     }
     row.evidence=evidence;row.detail.textContent=JSON.stringify(evidence,null,2);
   };
-  const trimActivity=()=>{while(activityRows.size>100){const oldest=[...activityRows].find(([,row])=>row.state!=='running'&&!row.card.contains(document.activeElement));if(!oldest)break;oldest[1].card.remove();activityRows.delete(oldest[0]);}};
+  function trimActivity(){
+    while(finishedList.childElementCount>100){
+      const card=[...finishedList.children].find(item=>!item.contains(document.activeElement));
+      const entry=[...activityRows].find(([,row])=>row.card===card);
+      if(!entry)return;
+      const [key,row]=entry;
+      const {state,phase}=card.dataset;
+      archive.push({state,phase,title:row.summary.querySelector('strong').textContent,
+        notes:[...row.summary.querySelectorAll('small')].map(el=>el.textContent).filter(Boolean),
+        outcome:row.stateLabel.textContent,detail:row.detail.textContent});
+      archivedKeys.add(key);
+      if(state==='failed')earlierFailures++;
+      card.remove();activityRows.delete(key);updateRange();
+    }
+  }
   const flushOutput=()=>{outputFrame=undefined;for(const row of activityRows.values())if(row.outputDirty){row.outputDirty=false;const follow=row.output.scrollHeight-row.output.scrollTop-row.output.clientHeight<24;row.output.hidden=false;row.output.textContent=row.tail;if(follow)row.output.scrollTop=row.output.scrollHeight;}};
   const handleActivityEvent=(event,child,lastObservedMs,toolStartedMs,executionObservedMs)=>{
     if(!event||typeof event.kind!=='string')return;
@@ -818,6 +876,7 @@
     }
     if(!['tool.started','tool.completed','tool.failed'].includes(kind))return;
     const identity=data.activity_id||data.call_id||data.plan_node_id;let key=identity?scope+':'+identity:undefined,row=key&&activityRows.get(key);
+    if(key&&archivedKeys.has(key))return;
     if(!row&&kind!=='tool.started'&&!identity){
       const candidates=[...activityRows.values()].filter(item=>item.scope===scope&&item.name===data.name&&
         (data.operation_id?item.boundId===data.operation_id:item.state==='running'));
@@ -830,7 +889,7 @@
       row.updated=row.started;
       row.observed=lastUpdate;
     }
-    renderActivityRow(row,kind==='tool.started'?(late?'interrupted':'running'):kind==='tool.failed'||data.data?.error||(Number.isInteger(data.data?.exit_code)&&data.data.exit_code!==0)?'failed':'completed',kind==='tool.started'?undefined:data.data);trimActivity();if(!late)activityStage='';syncActivity();
+    renderActivityRow(row,kind==='tool.started'?(late?'interrupted':'running'):kind==='tool.failed'||data.data?.error||(Number.isInteger(data.data?.exit_code)&&data.data.exit_code!==0)?'failed':'completed',kind==='tool.started'?undefined:data.data);if(!late)activityStage='';syncActivity();
   };
   window.addEventListener('message',event=>{
     if(event.source!==window||event.origin!==location.origin)return;const message=event.data;if(!message||typeof message!=='object')return;

@@ -291,3 +291,9 @@ body select option:disabled{color:#9ea9ba}
 @keyframes activity-pointer{0%,100%{transform:translate(2px,1px)}50%{transform:translate(-1px,-1px)}}
 @keyframes activity-caret{0%,100%{opacity:1}50%{opacity:.12}}
 @keyframes activity-drop{0%{transform:translateY(-3px);opacity:.2}65%,100%{transform:translateY(2px);opacity:1}}
+#activity-earlier{margin:0 0 12px;padding:0;border:0;background:none}
+#activity-earlier>summary{cursor:pointer;color:#a7bad2;font-size:12px;padding:6px 0}
+.activity-paging{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;font-variant-numeric:tabular-nums}
+.activity-paging button{font-size:11px;padding:4px 8px}
+#activity-earlier [data-state=failed] .activity-tool-state{color:#f4a6a6}
+.activity-paging button[aria-disabled=true]{opacity:.55;cursor:default}
