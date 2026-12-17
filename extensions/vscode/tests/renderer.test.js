@@ -2534,6 +2534,30 @@ test('command titles distinguish dispatch success from the process exit and matc
  }finally{r.dom.window.close();}
 });
 
+test('only a confirmed held cancellation can restore full text to an empty draft without sending',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const select=selected=>r.send({type:'sessions',sessions:[{id:'saved',title:'Current'},{id:'other',title:'Other'}],selected});
+  select('saved');
+  const prompt=doc.getElementById('prompt'),notice=doc.getElementById('inbox-claims');
+  const item={id:'q',session_id:'saved',state:'queued',hold_reason:'previous_turn_failed',content:'<b>draft</b> '+'source '.repeat(45)+'名字',files:[{path:'example.js'}]};
+  const cancel=()=>{
+   r.send({type:'inbox',items:[item]});doc.querySelector('.inbox-cancel').click();
+   const {ticket}=r.posted.at(-1);r.send({type:'inbox',items:[]});
+   return {type:'queued-input-cancelled',id:'q',ticket,session:'saved',heldText:item.content};
+  };
+  const result=cancel();
+  r.send({...result,session:'other'});r.send({...result,ticket:'stale'});assert.equal(notice.hidden,true);
+  r.send(result);r.send(result);
+  assert.equal(notice.children.length,1);assert.equal(notice.querySelector('b'),null);
+  const edit=notice.querySelector('button'),count=r.posted.length;
+  prompt.value='current draft';edit.click();assert.equal(prompt.value,'current draft');
+  prompt.value='';edit.click();assert.equal(prompt.value,item.content);
+  assert.equal(r.posted.length,count);assert.equal(notice.hidden,true);
+  prompt.value='';r.send(cancel());const stale=notice.querySelector('button');select('other');stale.click();
+  assert.equal(notice.hidden,true);assert.equal(prompt.value,'');
+ }finally{r.dom.window.close();}
+});
 test('a claimed queue cancellation offers only inspection of the exact run across refreshes',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

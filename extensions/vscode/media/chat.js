@@ -2588,6 +2588,23 @@ function showInboxClaim(run){
   row.append(node('span','The prompt already started. Queue cancellation did not stop run '+run+'.','inbox-text'),inspect,dismiss);
   inboxClaims.append(row);inboxClaims.hidden=false;
 }
+function offerHeldDraft(text){
+  const row=node('div',undefined,'inbox-row'),edit=node('button','Edit cancelled prompt'),dismiss=node('button','Dismiss');
+  edit.type=dismiss.type='button';
+  const close=()=>{row.remove();inboxClaims.hidden=!inboxClaims.childElementCount;};
+  dismiss.onclick=close;
+  edit.onclick=()=>{
+    if(!inboxClaims.contains(row))return;
+    if(!draftAvailable()){
+      byId('status').textContent='Finish or clear your current draft before restoring this prompt.';
+      byId('prompt').focus();return;
+    }
+    close();restoreFailedText(text);
+  };
+  row.append(node('span','Cancelled · '+text.slice(0,100)+(text.length>100?'…':'')+
+    ' · Text only. Reattach files before sending.','inbox-text'),edit,dismiss);
+  inboxClaims.append(row);inboxClaims.hidden=false;
+}
 function settleInboxCancel(button){
   delete button.dataset.ticket;
   button.disabled=false;button.textContent='Cancel';
@@ -3048,7 +3065,7 @@ window.addEventListener('message',event=>{
       if(item.hold_reason){
         const reason=item.hold_reason==='workspace_changed'?'Workspace changed. Return to the original workspace or cancel this prompt.':
           item.hold_reason==='provider_key_unavailable'?'Cannot unlock the saved provider key. Restore access or save it again in Settings. This prompt will retry automatically.':
-          item.hold_reason==='previous_turn_failed'?'An earlier turn failed. Check its results, then cancel this prompt and resend it if still needed.':
+          item.hold_reason==='previous_turn_failed'?'An earlier turn failed. Review its results, then cancel this prompt to edit its text and resend if needed.':
           item.hold_reason==='earlier_prompt'?'Waiting for an earlier held prompt.':'Cannot verify the original workspace. Cancel and resend after checking the project.';
         text.append(node('strong','On hold · '+reason,'inbox-hold'));
       }
@@ -3075,7 +3092,12 @@ window.addEventListener('message',event=>{
   }
   else if(m.type==='submission-result'){finishSend(m);}
   else if(m.type==='queued-input'){byId('status').textContent=m.item?.state==='claimed'?'Prompt already accepted.':m.item?.hold_reason?'Prompt on hold. Check the queue.':'Prompt saved. It will run after the active turn finishes.';}
-  else if(m.type==='queued-input-cancelled'){byId('status').textContent='Queued prompt cancelled.';}
+  else if(m.type==='queued-input-cancelled'){
+    if(!m.ticket||pendingInboxCancels.get(m.id)!==m.ticket||!m.session||m.session!==renderedSession)return;
+    pendingInboxCancels.delete(m.id);
+    byId('status').textContent='Queued prompt cancelled.';
+    if(typeof m.heldText==='string'&&m.heldText.trim()&&m.heldText.length<=1048576)offerHeldDraft(m.heldText);
+  }
   else if(m.type==='queued-started'){byId('status').textContent='Queued prompt started';}
   else if(m.type==='runs'){
     sessionBusy=m.busy;refreshArchiveControls();refreshForkControls();refreshDeleteControls();skillControls();agentControls();byId('run-picker').hidden=!m.runs.length;

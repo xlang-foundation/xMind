@@ -1072,7 +1072,7 @@ test('claimed cancellation carries the exact run even when handoff advances the 
 });
 
 test('queue cancellation bypasses a stalled controller and cannot revive a cancelled row',async()=>{
- const item={id:'q1',session_id:'saved',content:'queued',state:'queued'},posted=[],calls=[];
+ const item={id:'q1',session_id:'saved',content:'queued',state:'queued',hold_reason:'previous_turn_failed'},posted=[],calls=[];
  let release,unblock;
  const client={sessionInbox:async()=>({items:[]}),cancelSessionInput:async(...args)=>calls.push(args)};
  const view=new BrowserController(client,m=>posted.push(m));
@@ -1087,7 +1087,7 @@ test('queue cancellation bypasses a stalled controller and cannot revive a cance
   assert.deepEqual(calls,[['saved','q1',item]]);
   await pending;release({items:[item]});await slow;
   assert.deepEqual(view.inbox,[]);
-  assert.ok(posted.some(m=>m.type==='queued-input-cancelled'&&m.id==='q1'));
+  assert.ok(posted.some(m=>m.type==='queued-input-cancelled'&&m.id==='q1'&&m.session==='saved'&&m.ticket==='one'&&m.heldText===item.content));
   view.inbox=[item];
   await view.handle({...request,expectedSession:'another'});
   assert.equal(calls.length,1);

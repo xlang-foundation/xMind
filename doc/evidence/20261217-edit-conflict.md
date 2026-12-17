@@ -30,3 +30,21 @@ This time the first proposal reached approval directly. The exact-count diagnost
 Running `node --test --test-concurrency=1 cinema/filter.invalid.test.mjs cinema/filter.test.mjs` independently gave 13 passes but only 12 unique test names. The newly requested null-name case duplicated an existing test in the other file. The previous attachment-only comparison was insufficient to identify a project-wide coverage gap. Require unique cases as well as passing tests.
 
 A follow-up queued during generation was held after failure. After inspecting the saved change, cancel the held entry and submit the same correction asking for a null name with a spaces-only query. The original queued item inbox_07858e5667124944bb545851934cffcb remains cancelled.
+
+## Corrective turn
+
+Run fc39d52d7a684070b3e77f86e7a4b055 came from the same Edge conversation. The first model stream had no usable text. The retry requested a read of the file at 794ab35d. In Default mode the reviewer approved edit 3adfe7e2561825218288e04884b42945 and command 94f4c91f4c25ab67dd13e9b8f1bb63c2 individually. The command used Node 26.12.0 in the workspace root with literal arguments `--test cinema/filter.invalid.test.mjs cinema/filter.test.mjs`. Activity showed exit 0, 13 passed, none failed, cancelled or skipped, and no stderr.
+
+Independent checks against the initial attachment and disk confirmed the new source starts with the entire original file and adds only the test of matchesName(null, '   ') returning false. All 13 test names are distinct. Serial execution of both files also passed 13/13. The SHA-256 of the final file was 7542b8fa5e32d77311a8bb50c2c62747f7d20b128fab11a1a9e99d3c4af1f65e. Only the expected test file differed across the inventory. This is a recovery across multiple user turns. It does not establish reliable first-attempt completion.
+
+After reload, the five requests in the completed turn showed 17,862 input and 401 output tokens, 0 cached, 18,263 total, and 369 seconds elapsed. The five rows showed 3,515/55, 3,274/52, 3,796/209, 4,110/42 and 3,167/43 input/output. All matched the journal totals. Across all 11 turns including four failures, the Metrics tab and journal agreed on 20 requests, 61,954 input, 2,760 output and zero cached. The answer reported 13 passed and zero failed.
+
+## Recovering the text of a held prompt
+
+The original correction above had to be retyped after cancelling the held prompt. The shared renderer now offers **Edit cancelled prompt** after the controller confirms cancellation of a prompt held because its predecessor failed. This restores text only. Review the saved changes and reattach files before sending. The recovery option is temporary and is cleared on switching conversations or reloading after cancellation.
+
+Run `node --test --test-concurrency=1 extensions/vscode/tests/renderer.test.js extensions/vscode/tests/extension-host.test.js views/browser/tests/controller.test.cjs`. All 551 tests passed. They cover ticket and session matching, claim races, existing drafts, Unicode, expired controls and both controllers. The installed VS Code extension has not been tested live for this change.
+
+On the same runtime with updated chat.js (8843aa0c) and browser.js (eb2f7d83), open preview session 4359707cf1123cf6be73a58f3239e8af. During approval of the normal preview start, queue a header question with the oversized Vue bundle, then queue a 275-character text question ending in a Unicode marker and a no-tools instruction. Approve only the preview launch. Verify the site loads and reload the xMind page.
+
+The first queued item produced run 1d01518187214167d22fdb221f166a64 with zero model requests. The second item remained on hold across reload. Enter a scratch draft, cancel the held prompt, and click Edit cancelled prompt. The scratch draft survived. After clearing it and clicking again, the entire original string matched including 名字 beyond the preview cutoff. The recovery option disappeared. Clear the test draft without sending. In the journal inbox_013c86542f99448d8ec5df74486e9d7d was cancelled with no run ID, and the conversation contained zero matching messages. The cinema page showed 1,593 entries.

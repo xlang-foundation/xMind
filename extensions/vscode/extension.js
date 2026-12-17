@@ -234,7 +234,7 @@ async function activate(context) {
     await refreshInbox(target,session,version);if(target!==client||session!==sessionId||version!==generation||!panel)return;
     post({type:'queued-input',item});if(!busySession())await drainInbox();
   }
-  async function cancelQueuedPrompt(id){
+  async function cancelQueuedPrompt(id,ticket){
     const target=client,session=sessionId,version=generation;if(!target||!session||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new Error('Select a queued prompt in this conversation.');
     const current=()=>target===client&&session===sessionId&&version===generation&&!!panel;
     const items=await refreshInbox(target,session,version);
@@ -256,7 +256,8 @@ async function activate(context) {
     const remaining=latest.find(item=>item.id===id);
     if(remaining?.state==='claimed')return remaining.run_id;
     if(remaining)throw Error('Cancellation was not confirmed. Check the queue and active run.');
-    post({type:'queued-input-cancelled',id});
+    post({type:'queued-input-cancelled',id,session,ticket,
+      heldText:item.hold_reason==='previous_turn_failed'?item.content:undefined});
   }
   async function drainInbox(){
     if(health?.session_inbox_dispatch===true||inboxDispatching||!panel||!client||!sessionId||busySession()||health?.agent_execution!==true)return;
@@ -753,7 +754,7 @@ async function activate(context) {
           try{
             if(loadingSession!==undefined||!session||expectedSession!==session)
               throw Error('Conversation changed. Check the queue before cancelling.');
-            claimedRunId=await cancelQueuedPrompt(id);
+            claimedRunId=await cancelQueuedPrompt(id,ticket);
           }catch(error){
             if(attached()&&client===owner&&version===generation&&sessionId===session)
               post({type:'error',text:error.message});

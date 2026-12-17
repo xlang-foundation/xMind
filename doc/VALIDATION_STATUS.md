@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Ambiguous edits and held prompts on macOS — 2026-12-17
+
+[Edge coding and recovery checks](evidence/20261217-edit-conflict.md) preserve two failed attempts and a successful corrective turn. xMind edited one file, ran both Node test files and correctly reported 13 passes. Independent checks found 13 distinct test names. The shared UI restored held prompt text after confirmed cancellation without sending or replacing a draft. The installed editor and other platforms still need live checks.
+
 ## No-tools instructions and quoted source on macOS — 2026-12-17
 
 [Edge follow-up and renderer checks](evidence/20261217-posix-prompt-files.md#no-tools-follow-up-on-december-17) confirmed a trailing no-tools instruction prevented all reads and a queued follow-up read one file. The saved assertion now displays its exact internal spaces. Only the controlled provider test exercised the new retry path.

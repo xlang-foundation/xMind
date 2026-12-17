@@ -497,7 +497,10 @@ test('VS Code leaves queued-prompt dispatch to the backend and can cancel pendin
   activeView.receive({...cancel,expectedSession:'other',ticket:'stale'});
   await until(()=>activeView.posted.some(m=>m.type==='inbox-cancel-settled'&&m.ticket==='stale'));
   assert.equal(activeOptions.inboxItems.length,1);
+  activeOptions.inboxItems[0].hold_reason='previous_turn_failed';
   activeView.receive({...cancel,ticket:'again'});await until(()=>activeOptions.inboxItems.length===0&&activeView.posted.some(message=>message.type==='queued-input-cancelled'));
+  const confirmed=activeView.posted.find(message=>message.type==='queued-input-cancelled');
+  assert.equal(confirmed.ticket,'again');assert.equal(confirmed.session,'saved');assert.equal(confirmed.heldText,queued.content);
  }finally{activeView.close();}
  let admission;const pending={id:'inbox-restart',session_id:'saved',content:'Recover queued VS Code prompt',state:'queued',created_ms:1};
  const recoveredOptions={health:{agent_execution:true,session_inbox_dispatch:true},runs:[],inboxItems:[pending],onAdmission:body=>{admission=body;return {ok:true,status:202,json:async()=>({id:'recovered-queued-run',session_id:'saved',state:'queued',graph_root:false,parent_id:'',node_id:''})};}},recovered=harness(recoveredOptions);
