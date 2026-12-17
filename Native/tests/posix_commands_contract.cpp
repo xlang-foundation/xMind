@@ -1,6 +1,7 @@
 #include "../apps/posix_validation.hpp"
 #include "../apps/provider_timing.hpp"
 #include "../apps/command_replay.hpp"
+#include "../apps/posix_prompt_files.hpp"
 #include "../apps/read_progress.hpp"
 #include "../apps/work_plan.hpp"
 #include "../apps/saved_edit.hpp"
@@ -788,6 +789,35 @@ void search_contract(const std::string& root) {
     fs::create_symlink(dir/"visible.ts",dir/".ignore");
     try{files.search_files("x");throw std::runtime_error("linked ignore accepted");}catch(const ToolFileError&){}
 
+    {
+        const PromptFileAttachment first{"visible.ts",files.identity(),"visible.ts"};
+        const PromptFileAttachment unicode{"名字.ts",files.identity(),"名字.ts"};
+        Json input={{"content","Explain these files"}};
+        auto captured=capture_posix_prompt_files(input,files,{first,unicode},false);
+        require(!captured.unavailable && captured.versions.observed("visible.ts") &&
+            input.at("content")=="Explain these files\n\nAttached workspace files:\n- visible.ts\n- 名字.ts" &&
+            input["files"].at(1).at("content")==files.snapshot_file("名字.ts").content,"attachment identity and ordering");
+        write("visible.ts","updated");
+        require(input["files"].at(0).at("content")=="unrelated\nfoo.bar foo.bar\nfooXbar\nfoo.bar\n","snapshot changed after admission");
+        try{captured.versions.verify(files.snapshot_file("visible.ts"));throw std::runtime_error("stale attachment allowed edit");}
+        catch(const ToolEditObservationStale&){}
+        write("half.txt",std::string(512*1024,'x'));
+        Json boundary={{"content","Check"}};
+        require(!capture_posix_prompt_files(boundary,files,{{"half.txt"}},false).unavailable,"attachment boundary");
+        const auto reject=[&](std::vector<PromptFileAttachment> items){
+            Json prompt={{"content","Check"}};
+            try{capture_posix_prompt_files(prompt,files,items,false);throw std::runtime_error("invalid attachment admitted");}
+            catch(const std::invalid_argument&){}
+            require(prompt.size()==1,"partial attachment admission");
+        };
+        for(auto path:{"../escape","/absolute","link.ts","linked",".hidden.ts","binary","large","missing"})reject({{path}});
+        reject({first,first});reject({{"visible.ts","other"}});reject({first,{"half.txt"}});
+        reject(std::vector<PromptFileAttachment>(33,first));
+        Json queued={{"content","Check"}};
+        require(capture_posix_prompt_files(queued,files,{first,{"missing"}},true).unavailable &&
+            !queued["files"][0].contains("content") && queued["files"][1].at("unavailable")==true &&
+            queued["files"][0].at("name")==first.name,"queued capture retained partial contents or lost identity");
+    }
     SkillContext skills(files);
     const auto catalogue=[&]{return Json::parse(skills.catalogue_json()).at("skills");};
     require(catalogue().empty(),"missing skill directory");

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Workspace attachments on macOS — 2026-12-17
+
+[Edge attachment tests](evidence/20261217-posix-prompt-files.md) cover Send, queue admission and recovery from an oversized file. Stored contents matched the workspace. One answer misstated Unicode behavior and a separate model response failed validation. Both attempts remain in the record.
+
 ## Browser target loss on macOS — 2026-12-16
 
 [Closed tab and endpoint tests](evidence/20261216-browser-agent.md#closed-tab-and-endpoint-tests) cover external closure of a real disposable Edge tab, loss of the test endpoint and a delayed response after reselection. The installed WebUI cancelled an old approval on reselection. A fresh authorized read succeeded through CantorServe. An external window closure during WebUI approval still needs a live test.
