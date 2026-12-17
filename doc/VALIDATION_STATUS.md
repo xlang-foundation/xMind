@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Edge accessibility observations — 2026-12-17
+
+[The cinema accessibility audit](evidence/20261217-edge-accessibility.md)
+reproduced an unnamed dropdown missing from the browser tool. The native
+Edge exercise and four macOS contracts passed. With the new build, the
+browser-only turn reported both control names seen independently in Edge.
+
 ## Managed Edge loss and WebUI reconnect on macOS — 2026-12-17
 
 [Managed browser loss and reconnect checks](evidence/20261217-browser-loss.md)

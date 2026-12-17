@@ -117,17 +117,56 @@ static std::string read_pdf(Cdp &b) {
   return browser_pdf_text(read.at("result").value("value", ""));
 }
 #endif
+static bool ax_control(std::string_view role) {
+  // Empty names are meaningful on interactive nodes. Keep anonymous layout
+  // nodes out of the limited observation and never fall back to field values.
+  for (auto candidate : {"button", "checkbox", "combobox", "link", "listbox",
+                         "menuitem", "menuitemcheckbox", "menuitemradio",
+                         "option", "radio", "searchbox", "slider", "spinbutton",
+                         "switch", "tab", "textbox", "togglebutton", "treeitem"})
+    if (role == candidate)
+      return true;
+  return false;
+}
+// Chromium can expose typed text as StaticText below an editable control.
+static bool ax_field(const Json &node, std::string_view role) {
+  if (role == "combobox" && node.contains("properties"))
+    for (const auto &property : node.at("properties"))
+      if (property.value("name", "") == "editable")
+        return true;
+  return role == "textbox" || role == "searchbox" || role == "spinbutton";
+}
 static Json accessibility(Cdp &b, bool pdf) {
   b.call("Accessibility.enable");
   auto tree = b.call("Accessibility.getFullAXTree");
+  // CDP lists shallow siblings before nested fields. Traverse in reading
+  // order so a long list below a form cannot crowd it out of the report.
+  std::map<std::string, const Json *> remaining;
+  std::vector<std::string> pending;
+  for (const auto &node : tree.at("nodes")) {
+    auto id = node.at("nodeId").get<std::string>();
+    remaining.emplace(id, &node);
+    if (!node.contains("parentId"))
+      pending.push_back(id);
+  }
   Json nodes = Json::array();
   std::string text;
-  for (auto &node : tree.at("nodes")) {
+  while (!pending.empty()) {
+    auto item = remaining.extract(pending.back());
+    pending.pop_back();
+    if (item.empty())
+      continue;
+    const auto &node = *item.mapped();
+    auto role = node.value("role", Json::object()).value("value", "");
+    if (!ax_field(node, role) && node.contains("childIds")) {
+      const auto &ids = node.at("childIds");
+      for (auto it = ids.rbegin(); it != ids.rend(); ++it)
+        pending.push_back(it->get<std::string>());
+    }
     if (node.value("ignored", false))
       continue;
-    auto role = node.value("role", Json::object()).value("value", "");
     auto name = node.value("name", Json::object()).value("value", "");
-    if (name.empty() || role == "InlineTextBox")
+    if (role == "InlineTextBox" || (name.empty() && (pdf || !ax_control(role))))
       continue;
     if (pdf) {
       if (role == "StaticText" || role == "paragraph")
@@ -135,9 +174,9 @@ static Json accessibility(Cdp &b, bool pdf) {
       if (text.size() > 12000)
         break;
     } else {
-      nodes.push_back({{"role", role}, {"name", name.substr(0, 180)}});
       if (nodes.size() == 100)
-        break;
+        return {{"nodes", nodes}, {"truncated", true}};
+      nodes.push_back({{"role", role}, {"name", name.substr(0, 180)}});
     }
   }
   if (!pdf)

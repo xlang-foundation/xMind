@@ -790,6 +790,10 @@ int main() {
         AttachedBrowserEvidence evidence;
         assert(turn_limits("Using only the attached browser tab, open http://127.0.0.1:5173/ and tell me the second and third names listed on the page. Leave the page open.").page_read_url=="http://127.0.0.1:5173/");
         assert(turn_limits("Use the browser only. Open https://example.org/Case and summarize the article.").page_read_url=="https://example.org/Case");
+        assert(turn_limits("Use the browser only. Open https://example.org/ and report the accessible names of the form controls.").page_accessibility);
+        assert(turn_limits("Using only the attached browser tab, open https://example.org/ and tell me what a screen reader calls the dropdown.").page_accessibility);
+        assert(!turn_limits("Use the browser only. Open https://example.org/aria-label and read the title.").page_accessibility);
+        assert(!turn_limits("Use the browser only. Open https://example.org/ and report accessible names then click the link.").page_accessibility);
         for(auto prompt:{"Use the browser only. Do not open https://example.org/ and read it.",
                          "Explain using only the browser, open https://example.org/ and read it.",
                          "Use the browser only. Open https://user@example.org and read it.",

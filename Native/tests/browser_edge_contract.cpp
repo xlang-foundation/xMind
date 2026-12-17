@@ -85,6 +85,15 @@ int main(int argc,char** argv) {
   }
 #endif
   httplib::Server server;
+  server.Get("/labels", [](const auto &, auto &r) {
+    r.set_content(R"HTML(<!doctype html><title>Labels</title>
+      <label>Show: <input placeholder="Search name..."><select><option>All</option></select></label>
+      <label for="named">Gender</label><select id="named"><option>All</option></select>
+      <input value="private-field-value"><button></button>
+      <select hidden><option>Hidden option</option></select>
+      <p>Labels ready</p>
+      <script>for(let n=0;n<105;n++) document.body.append(document.createElement('button'))</script>)HTML","text/html");
+  });
   server.Get("/", [](const auto &, auto &r) {
     r.set_content(
         R"HTML(<!doctype html><meta name="viewport" content="width=device-width"><title>Test</title>
@@ -166,6 +175,24 @@ int main(int argc,char** argv) {
       return result;
     };
     auto wait = [&](std::string text) { action("wait", {{"text", text}}); };
+    action("navigate", {{"url", base + "/labels"}});
+    wait("Labels ready");
+    const auto labels = action("accessibility");
+    auto count_name = [&](std::string role, std::string name) {
+      int count = 0;
+      for (const auto &node : labels.at("nodes"))
+        if (node.at("role") == role && node.at("name") == name)
+          ++count;
+      return count;
+    };
+    check(count_name("combobox","") == 1, "missing unnamed visible dropdown");
+    check(count_name("combobox","Gender") == 1, "missing named dropdown");
+    check(count_name("button","") > 0, "missing unnamed button");
+    check(labels.at("nodes").size()==100 && labels.value("truncated",false),
+          "partial accessibility report presented as complete");
+    check(count_name("textbox","") == 1, "missing unnamed text field");
+    check(labels.dump().find("private-field-value")==std::string::npos,
+          "field value exposed as a name");
     action("navigate", {{"url", base + "/"}});
     wait("Ready");
     auto s = action("snapshot");

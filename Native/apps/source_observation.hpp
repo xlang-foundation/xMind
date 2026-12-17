@@ -608,6 +608,7 @@ struct TurnToolLimits {
     bool attachment_review=false;
     bool browser_only=false;
     std::string page_read_url;
+    bool page_accessibility=false;
     bool desktop_status_only=false, plan_first=false;
     bool answer_only=false, inspect=false, no_commands=false, automated_only=false;
     bool keep_existing=false;
@@ -656,6 +657,14 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     limits.browser_only=explicit_browser_only(prompt);
     if(limits.browser_only){
         limits.page_read_url=explicit_page_read(prompt);
+        if(!limits.page_read_url.empty()){
+            // Examine only the requested observation. A URL path containing
+            // "accessibility" does not imply a request for the AX tree.
+            auto task=std::string(prompt.substr(prompt.find(limits.page_read_url)+limits.page_read_url.size()));
+            for(auto& c:task)if(c>='A'&&c<='Z')c+='a'-'A';
+            for(auto term:{"screen reader","screen-reader","accessible name","accessibility tree","aria label","aria-label"})
+                if(task.find(term)!=task.npos)limits.page_accessibility=true;
+        }
         return limits;
     }
     limits.desktop_status_only=desktop_check_only(prompt);
