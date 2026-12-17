@@ -947,7 +947,9 @@ if(process.platform!=='win32'){
    if(scenario==='outcomeScope')edit.workspace_id='foreign';
    if(scenario==='outcomeRun')edit.run_id='foreign';
    if(scenario==='outcomeDuplicate')return send([edit,edit]);
-   const output=token+'\nTest Files  1 failed (1)\nTests  1 failed | 2 passed (3)\nStart at  11:00:00\nDuration  2s\n';
+   const output=scenario==='outcomeHost'?token+'\nTest project /private\n1/2 Test #1: pass ...   Passed    0.01 sec\n'+
+     '2/2 Test #2: hidden ...***Failed    0.01 sec\n50% tests passed, 1 tests failed out of 2\n'+
+     'Total Test time (real) =   0.02 sec\nThe following tests FAILED:\n2 - hidden (Failed)\n':token+'\nTest Files  1 failed (1)\nTests  1 failed | 2 passed (3)\nStart at  11:00:00\nDuration  2s\n';
    const stdout={encoding:'utf-8',data:output,byte_count:Buffer.byteLength(output),retained_bytes:Buffer.byteLength(output)};
    const process={operation_id:'cmd',profile_id:'build',exit_code:1,elapsed_ms:0,termination:'exited',process_tree_retired:true};
    const command=(id,overrides,state)=>entry(id,'run_process',{workspace_id,profile_id:'build',arguments:[token]},
@@ -1567,7 +1569,7 @@ if(process.platform!=='win32'){
        assert.equal(outcomes.state,'completed');
        assert.equal(outcomes.operations[1].change.source_path,'src/年 度.ts');
        assert.equal(outcomes.operations[4].process.exit_code,1);
-       assert.equal(outcomes.operations[4].process.reported_tests.failed,1);
+       assert.deepEqual(outcomes.operations[4].process.reported_tests,{runner:'CTest',total:2,passed:1,failed:1,skipped:0,todo:0});
        assert.equal(outcomes.operations[6].state,'uncertain');
        assert.equal(outcomes.operations[2].change,null);
        assert.deepEqual(outcomes.operations[10].browser_check,{passed:true});

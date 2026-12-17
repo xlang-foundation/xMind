@@ -37,6 +37,22 @@ namespace {
 void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
 void reported_tests_contract(){
     using namespace reported_tests;
+    const std::string project="Test project /tmp/work\r\n";
+    const std::string one="1/1 Test #7: example ....   Passed    0.01 sec\r\n";
+    const std::string time="Total Test time (real) =   0.01 sec\r\n";
+    const std::string green=project+one+"100% tests passed, 0 tests failed out of 1\r\n"+time;
+    const std::string mixed=project+"1/4 Test #1: ok ...   Passed    0.00 sec\n"
+        "2/4 Test #2: bad ...***Failed    0.00 sec\n3/4 Test #3: skip ...***Skipped   0.00 sec\n"
+        "4/4 Test #4: off ...***Not Run (Disabled)   0.00 sec\n67% tests passed, 1 tests failed out of 3\n"+time+
+        "The following tests did not run:\n3 - skip (Skipped)\n4 - off (Disabled)\nThe following tests FAILED:\n2 - bad (Failed)\n";
+    require(footer(green)==Json{{"runner","CTest"},{"total",1},{"passed",1},{"failed",0},{"skipped",0},{"todo",0}},"CTest older summary");
+    require(footer(mixed)==Json{{"runner","CTest"},{"total",4},{"passed",1},{"failed",1},{"skipped",2},{"todo",0}},"CTest mixed summary");
+    require(footer(project+one+"100% tests passed out of 1\n"+time)==footer(green),"CTest 4 summary");
+    for(const auto& bad:{green+green,green+"unrelated",green+mixed,project+"100% tests passed out of 1\n"+time,
+        project+one+"100% tests passed out of 2\n"+time,project+one+"0% tests passed out of 1\n"+time,
+        project+one+"100% tests passed out of 1\n",project+one+one+"100% tests passed out of 1\n"+time})
+        require(footer(bad).is_null(),"ambiguous CTest summary");
+
     const std::string vitest_output=" ✓ file (462 tests)\n Test Files  16 passed | 1 skipped (17)\n"
         "  Tests  458 passed | 4 skipped (462)\n Start at  15:15:19\n Duration  458ms\n";
     const std::string tap="TAP version 13\r\n1..3\r\n# tests 3\r\n# suites 0\r\n# pass 1\r\n"

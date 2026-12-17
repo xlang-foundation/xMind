@@ -1,5 +1,9 @@
 # xMind validation status
 
+## CTest result reporting — 2026-12-17
+
+[Mac runner and client checks](evidence/20261217-ctest-reporting.md) cover failures, skips, disabled tests and the separate command exit code. Live Edge qualification is open.
+
 ## Fork context and review navigation — 2026-12-17
 
 [Edge and shared renderer checks](evidence/20261217-fork-and-approval.md) cover inherited history, usage scope and opening a pending action from chat while Metrics is selected.

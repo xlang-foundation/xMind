@@ -58,7 +58,93 @@ inline Json vitest(View text){
     }
     return seen?counts.summary("Vitest"):Json(nullptr);
 }
+// CTest includes skips in its percentage and excludes disabled cases from
+// its denominator. Reconcile the numbered rows before reporting either.
+inline Json ctest(View output){
+    Counts counts;
+    int rows=0,disabled=0,listedSkipped=0,listedFailed=0;
+    enum class Stage { project, results, timing, done, skips, failures };
+    auto stage=Stage::project;
+    auto seconds=[](View s){
+        if(!s.ends_with(" sec"))return false;
+        s=trim(s.substr(0,s.size()-4));
+        auto dot=s.find('.');
+        return dot!=s.npos&&number(s.substr(0,dot))>=0&&number(s.substr(dot+1))>=0;
+    };
+    while(!output.empty()){
+        auto end=output.find('\n');
+        auto line=trim(output.substr(0,end));
+        output=end==output.npos?View{}:output.substr(end+1);
+        if(line.empty())continue;
+        if(line.starts_with("Test project ")){
+            if(stage!=Stage::project)return nullptr;
+            stage=Stage::results;
+            continue;
+        }
+        if(stage==Stage::project)continue;
+        if(stage==Stage::results){
+            const auto pct=line.find("% tests passed");
+            if(pct!=line.npos){
+                const int percent=number(line.substr(0,pct));
+                line.remove_prefix(pct+View("% tests passed").size());
+                int failed=0;
+                if(line.starts_with(", ")){
+                    line.remove_prefix(2);
+                    const auto marker=line.find(" tests failed");
+                    if(marker==line.npos)return nullptr;
+                    failed=number(line.substr(0,marker));
+                    line.remove_prefix(marker+View(" tests failed").size());
+                }
+                const int ran=rows-disabled;
+                if(!line.starts_with(" out of ")||number(line.substr(8))!=ran||ran<=0||
+                   rows!=counts.total||failed!=counts.failed||percent<0||percent>100||
+                   (failed==0&&percent!=100)||(failed>0&&percent==100))return nullptr;
+                // CTest rounds to a whole percentage, capped at 99 on failure.
+                const auto delta=100LL*(ran-failed)-1LL*percent*ran;
+                if(delta*2 < -ran || (delta*2>ran && percent!=99))return nullptr;
+                stage=Stage::timing;
+                continue;
+            }
+            const auto marker=line.find(" Test #"),slash=line.find('/');
+            if(marker==line.npos||slash>=marker)continue;
+            const int index=number(trim(line.substr(0,slash)));
+            const int total=number(trim(line.substr(slash+1,marker-slash-1)));
+            if(index!=++rows||total<rows||(rows>1&&counts.total!=total))return nullptr;
+            counts.total=total;
+            line.remove_prefix(marker+7);
+            const auto colon=line.find(':');
+            if(colon==line.npos||number(trim(line.substr(0,colon)))<1||!line.ends_with(" sec"))return nullptr;
+            const auto split=line.find_last_of(" \t",line.size()-5);
+            if(split==line.npos||!seconds(line.substr(split+1)))return nullptr;
+            const auto status=trim(line.substr(0,split));
+            if(status.ends_with(" Passed"))++counts.passed;
+            else if(status.ends_with("***Skipped"))++counts.skipped;
+            else if(status.ends_with("***Not Run (Disabled)")){++counts.skipped;++disabled;}
+            else if(status.ends_with("***Failed")||status.ends_with("***Timeout")||status.ends_with("***Not Run"))++counts.failed;
+            else return nullptr;
+        }else if(stage==Stage::timing){
+            constexpr View label="Total Test time (real) =";
+            if(!line.starts_with(label)||!seconds(line.substr(label.size())))return nullptr;
+            stage=Stage::done;
+        }else if(stage==Stage::done&&line=="The following tests did not run:"){
+            stage=Stage::skips;
+        }else if((stage==Stage::done||stage==Stage::skips)&&line=="The following tests FAILED:"){
+            stage=Stage::failures;
+        }else{
+            const auto dash=line.find(" - ");
+            if(dash==line.npos||number(line.substr(0,dash))<1||!line.ends_with(')'))return nullptr;
+            if(stage==Stage::skips&&(line.ends_with(" (Skipped)")||line.ends_with(" (Disabled)")))++listedSkipped;
+            else if(stage==Stage::failures)++listedFailed;
+            else return nullptr;
+        }
+    }
+    if(stage!=Stage::done&&stage!=Stage::skips&&stage!=Stage::failures)return nullptr;
+    if(listedSkipped!=counts.skipped||listedFailed!=counts.failed)return nullptr;
+    return counts.summary("CTest");
+}
 inline Json footer(View output){
+    const auto original=output;
+    bool isCTest=false;
     // Retain only the last nonempty lines. Reject multiple suite summaries.
     std::array<View,8> tail{};
     int summaries=0;
@@ -68,6 +154,7 @@ inline Json footer(View output){
         const auto end=output.find('\n');
         const auto line=trim(output.substr(0,end));
         if(!line.empty()){
+            if(line.find("% tests passed")!=line.npos){++summaries;isCTest=true;}
             if(line.starts_with("Tests ")||line.starts_with("# tests ")||line.starts_with("ℹ tests "))++summaries;
             // Node's spec reporter repeats failures after the counts.
             // Freeze the footer, but keep scanning for conflicting summaries.
@@ -90,6 +177,7 @@ inline Json footer(View output){
         output.remove_prefix(end+1);
     }
     if(summaries!=1)return nullptr;
+    if(isCTest)return ctest(original);
     if(tail[4].starts_with("Test Files ")&&tail[5].starts_with("Tests ")&&
        tail[6].starts_with("Start at ")&&tail[7].starts_with("Duration "))
         return vitest(trim(tail[5].substr(6)));

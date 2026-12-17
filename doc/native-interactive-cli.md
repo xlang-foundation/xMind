@@ -1428,9 +1428,10 @@ attempt and its `tool` and `state`, even if a later attempt succeeded.
 
 * For `run_process`, inspect `process.termination`, `exit_code` and `elapsed_ms`.
   A successful operation can record a failing test command.
-  When present, `process.reported_tests` holds `runner` (Vitest or TAP),
+  When present, `process.reported_tests` holds `runner` (Vitest, TAP, Node or CTest),
   `total`, `passed`, `failed`, `skipped` and `todo`. The CLI reads a single
   recognizable summary from complete UTF-8 stdout after process exit.
+  For CTest, disabled cases count as skipped and appear in the total.
   Missing counts mean unknown. The runner can print arbitrary output.
   Keep its counts separate from the observed process exit code and from
   any independent verification. No test names or raw output are copied

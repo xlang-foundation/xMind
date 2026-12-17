@@ -788,6 +788,11 @@ test('command activity joins exact process receipts in either order and exposes 
   node.reported_tests={runner:'Node',total:6,passed:6,failed:0,skipped:0,todo:0};
   operations(node);tool('node','tool.started');tool('node','tool.completed',{exit_code:0});
   assert.match(rows()[5].textContent,/Node reported 6 tests · 6 passed · 0 failed/);
+  const cpp=receipt('cpp',8);
+  cpp.result_json=JSON.stringify({...JSON.parse(cpp.result_json),truncated:false});
+  cpp.reported_tests={runner:'CTest',total:4,passed:1,failed:1,skipped:2,todo:0};
+  operations(cpp);tool('cpp','tool.started');tool('cpp','tool.failed',{exit_code:8});
+  assert.match(rows()[6].getAttribute('aria-label'),/Exit 8.*CTest reported 4 tests · 1 passed · 1 failed · 2 skipped/);
   operations(receipt('b',9));
   assert.match(rows()[1].textContent,/Conflicting exits.*Failed/);
   assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/PRIVATE/);
