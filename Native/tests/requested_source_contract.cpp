@@ -649,6 +649,19 @@ int main() {
             const auto& system=wire.messages.front().content;
             assert(system.find("browser_use")!=std::string::npos);
             assert(system.find("run_command")==std::string::npos&&system.find("edit_file")==std::string::npos);
+            const auto& text=wire.messages.back().content;
+            assert(text.find(prompt)!=std::string::npos);
+            assert(text.find(R"({"tool":"browser_use","arguments":{"action":"snapshot"}})")!=std::string::npos);
+            assert((text.find("ACTION ")==std::string::npos)==retry);
+            assert((system.find("ACTION ")==std::string::npos)==retry);
+            ModelCompletion proposal;
+            proposal.content=R"({"tool":"browser_use","arguments":{"action":"snapshot"}})";
+            proposal.finish_reason="stop";
+            cantorserve::decode_action(proposal,request,"browser-read");
+            assert(proposal.tool_calls.size()==1&&proposal.tool_calls.front().name=="browser_use");
+            assert(tools_offered(request,proposal));
+            assert((text.find("No action ran from that reply")!=std::string::npos)==retry);
+            assert(wire.tools.empty());
         }
         request.tools.clear();
         policy.add_guidance(request);

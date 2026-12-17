@@ -21,3 +21,45 @@ Submit this request.
 Run 31fd0132f44f4b5fbaff3ac889570867 proposed the expected local navigation. Checked the URL above Allow tool. Disconnect in Settings while approval is pending. Exercise the stale Allow button for this local fixture. Operation 79123d44cd1ebe7c7f625a8df642dc4f failed with backend_authority_unavailable_before_mcp_dispatch. Rediscovery showed the same blank tab. Disconnect again. The run failed with agent_execution_failed after one model request, 6,237 input, 57 output, 0 cached, 98,977 ms to first token and 103,325 ms of model time. Elapsed time was 123 seconds. The negative test passed for revocation and failed for the initial generic diagnosis.
 
 Trial both1505 added recovery rendering for this recorded failure. Replayed and late-arriving operation results are tested separately from uncertain dispatch. Ran the same two suites with 732 and 256 passing tests and zero skips. Manifest SHA-256 stayed d94147909377e01b4688f475d61165b12601d554c7f610548fb77579335715c8. Installed only the regenerated chat.js (SHA-256 ceedaded642f4e2b138705adcf025b169b4cec8f0c7636edbfb6191d0024606c). Reloaded the WebUI and confirmed it described the stopped browser action and gave the Settings recovery path. No old operation was replayed.
+
+## Existing-tab recovery and live activity
+
+Reconnect to the same dedicated window with an explicit selection. Send the following.
+
+> Open http://127.0.0.1:5173/ in the connected browser. Choose Female in the Show dropdown, then check the updated page and report the selected option, total and first name. Use the browser only.
+
+Run f152ff76fa5f452e80754675a0221944 opened the authorized URL. Request two and its nonstreaming retry both returned HTTP 200 with 32 output tokens each and no usable answer. The run failed after three calls with 18,491 input, 119 output, 0 cached, elapsed 295.5 seconds. The live preview still showed All. Reload during retry restored request three with its elapsed and call limits and a single navigation history row.
+
+Trial br1506 found that the new Activity test was reading the output element instead of the structured event details. After correcting the selector and updating late origin evidence, br1507 passed 257 browser tests. SHA-256 of the input manifest was 064c04893ac046f969e6ae32f2c6d6d0f34d4ae2296f8b51596aed30b1cfe90d. Served layout.js was d1cbcf01360875c955842f5891f93e8aac589b47417a8468e5291f6b31566d1a. Live Edge showed Open page with the loopback origin. The next turn displayed Read page, Select option and Read page as separate actions with distinct waiting, working and finished phases.
+
+> Continue on the page that is already open. Read it first, select Female in the Show dropdown, and verify the new count and first name in the browser. No other tools.
+
+Run 52e0dc58f9564b8080de8439dfeefeca recovered from one empty response using a document retry. Approved a snapshot, selection of Female on control 1 and a fresh snapshot. The first snapshot had All selected and the next had Female, Total 819 and Ai Liya first. The Settings preview showed Female and 819. Independently filtering stars.json by gender equal to female produced the same count and first name. These two model runs used the initial upgraded binary, before the browser-only restriction.
+
+The recovery turn completed in 8m 43.8s. Its final answer correctly reported Female, 819 and Ai Liya. Five requests used 32,525 input and 225 output tokens with 0 cached. The earlier empty result was preserved.
+
+## Browser-only scope
+
+Trial br1508 used the same native targets and verification as br1497. The staged browser-only source matched 2,921 blobs. The 15 CTest cases passed in 50.23 seconds and the visible Edge contract passed. The unchanged input manifest SHA-256 was 55d2f7fbc61988c9765adbf6a01d5d970f21921044e5924f4e564fb2b6450321.
+
+For upgrade1509, disconnect the isolated tab, stop the server in its own conversation via `/server stop 5173` (run 9cb5a830d69440749d084e38c740bb61), and check that operation 83d5c3159978122b17f490c3ec7e0f03 succeeded. After confirming zero active operations and no pending work, use the backup and restart procedure above with executable 56c9ec2db0512757bac11d13667bf765f51ce013eb62127c2ccba43c0456df49. The backup comparison now also included every operation. All four tables preserved every prior record. The approved preview restart in 5e7f0399149b44aaa78eafc95ebf744d returned HTTP 200 and the exact index.
+
+- Disconnected request 8a4748daaf90401aa79795630b06c26a asked “Use the browser only. Read the heading from the selected tab.” The WebUI directed the user to Settings, with no model requests or operations and no fabricated page result.
+- Replayed the first dropdown prompt with a new managed Edge window in 42913edfb69540b2ba72de397eb6db8b. The first request dropped from 6,217 to 875 input tokens. Both attempts returned empty content and each reported 875 input, 46 output, 0 cached. The failure remained visible with zero operations. Stream and document fallback used the same generic instructions.
+
+## Retry format
+
+Trial br1510 added explicit one-step browser syntax. Its 15 native checks and visible Edge test passed. The input manifest digest was 2b674db86963224f2124e5dfd3a9dff4e98e7ed38205ac1872b5d0440fea4934. After stopping the preview and closing the temporary managed browser, upgrade1511 preserved all four tables and installed executable e7c2161aced84d196239589ebe77ecb0451ed21e337d204c98145e503d443892. Restarted the preview via the WebUI and ran the identical prompt in a blank managed Edge. Run 47135f1018004f868e55a43a736e0aff still failed with two empty replies, 2,302 input, 103 output, 0 cached, 48.45 seconds, zero actions. Changing the retry wording alone did not resolve the failure.
+
+## Browser-only JSON retry
+
+Trial br1512 verified 2,921 blobs and the unchanged native input digest 30a155e9be8d680fc91df493487c48fb8d10e1609f614362c94740de66abe4cd. All 15 native tests passed in 48.87 seconds and the visible Edge contract passed. Upgrade1513 installed 8c4b7439bb4d049f77861e171b581b58b5a47c5df6d9d8a779089c0942d160ed with no differences in runs, operations, events or inbox compared with the backup.
+
+After restarting the preview from xMind, repeat the dropdown prompt above in managed Edge, then send “Use only the browser. Go to http://127.0.0.1:5173/ and tell me the heading.”
+
+| Run | Input / output / cached | Time | Stream then JSON retry |
+| --- | --- | --- | --- |
+| 60c142859e0e411981cac5aec491dd44 | 2336 / 103 / 0 | 51.75 s | Empty then empty |
+| 3f64b6dfb2f54ac689b416321eba4ac4 | 2444 / 106 / 0 | 57.94 s | Empty then invalid action |
+
+All four responses had HTTP status 200. Navigation retry request a7005d3a79e94246a09d48ec8047d56e failed validation. Neither turn executed an action. Edge remained on about:blank until the managed instance was closed through Settings. The preview HTML and served UI entry point, layout, chat and browser scripts matched disk. The benchmark Git status digest remained unchanged. Reproducibility remains open. Diagnose the response format before changing action handling.
