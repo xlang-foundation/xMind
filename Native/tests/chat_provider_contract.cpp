@@ -148,6 +148,35 @@ int main(int argc,char** argv) {
             root.messages[2].tool_calls[0].arguments_json=R"({"path":"."})";
             root.messages.back().content=R"({"path":".","truncated":false,"entries":[{"name":"src","kind":"directory"},{"name":"other","kind":"file"}]})";
             require(cantorserve::focus_listed_sources(root).empty()&&root.tools.size()==5,"Named subproject hidden");
+            auto partial=root;
+            partial.messages[1].content="Please fix the tally test build and run the tests.";
+            partial.messages.back().content=R"({"path":".","truncated":true,"entries":[{"kind":"file","name":"tally"},{"kind":"file","name":"tally.cpp"},{"kind":"file","name":"tally.h"},{"kind":"file","name":"test_tally.cpp"},{"kind":"file","name":"other.cpp"},{"kind":"file","name":"tally.env"}]})";
+            for(bool retry:{false,true}){
+                auto scoped=partial;
+                require(cantorserve::focus_listed_sources(scoped,retry)==
+                        std::vector<std::string>{"tally.cpp","tally.h","test_tally.cpp"} &&
+                        scoped.tools.size()==1 && scoped.tools.front().name=="read_file" &&
+                        scoped.messages.back().content.find("partial")!=std::string::npos,
+                        "Named source and tests lost in a partial workspace listing");
+            }
+            for(const auto* task:{"Please fix mytally tests.","Fix tests in src/tally.","Fix the tests."}){
+                auto unrelated=partial;
+                unrelated.messages[1].content=task;
+                require(cantorserve::focus_listed_sources(unrelated).empty()&&unrelated.tools.size()==5,
+                        "Ambiguous partial listing narrowed");
+            }
+            auto ambiguous=partial;
+            ambiguous.messages[1].content="Fix tally and count and run tests.";
+            auto page=cantorserve::Json::parse(partial.messages.back().content);
+            for(auto name:{"count.js","count.test.js"})page["entries"].push_back({{"kind","file"},{"name",name}});
+            ambiguous.messages.back().content=page.dump();
+            require(cantorserve::focus_listed_sources(ambiguous).empty(),"Multiple projects narrowed to one");
+            auto large=partial;
+            while(page["entries"].size()<64)page["entries"].push_back({{"kind","file"},{"name","file"+std::to_string(page["entries"].size())+".js"}});
+            large.messages.back().content=page.dump();
+            require(cantorserve::focus_listed_sources(large).size()==3,"Full first page lost named tests");
+            partial.messages.back().content=R"({"path":".","truncated":true,"entries":[{"kind":"file","name":"tally.cpp"}]})";
+            require(cantorserve::focus_listed_sources(partial).empty(),"Missing test inferred from partial listing");
             auto inspected=listing();
             inspected.messages.push_back({MessageRole::assistant,"",{{"read","read_file",R"({"path":"src/test.mjs"})"}}});
             inspected.messages.push_back({MessageRole::tool,R"({"path":"src/test.mjs","offset":1,"has_more":false,"truncated_lines":[],"content":"test('one');"})",{},"read"});

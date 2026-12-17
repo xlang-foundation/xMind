@@ -236,6 +236,12 @@ test('compact rows pause native edit aliases for approval and preserve failed ou
   const existing={call_id:'existing',name:'create_file',arguments:{path:'existing.test.mjs'}};
   tool(31,'tool.started',existing);tool(32,'tool.failed',{...existing,data:{failure_code:'target_exists',message:'SECRET'}});
   assert.match(doc.getElementById('activity-finished').textContent,/Path already exists · Nothing created/);
+  const finishedSummary=doc.querySelector('#activity-finished > summary');
+  assert.match(finishedSummary.textContent,/1 file creation blocked \(already exists\)/);
+  const another={...existing,call_id:'another'};
+  tool(33,'tool.started',another);tool(34,'tool.failed',{...another,data:{failure_code:'target_exists'}});
+  assert.match(finishedSummary.textContent,/2 file creations blocked \(already exists\)/);
+  assert.equal(finishedSummary.getAttribute('aria-label'),finishedSummary.textContent);
   const unknown={...invalid,call_id:'unknown',arguments:{path:'other.cpp'}};
   tool(23,'tool.started',unknown);tool(24,'tool.failed',{...unknown,data:{failure_code:'SECRET'}});
   assert.doesNotMatch(doc.getElementById('activity-finished').textContent,/SECRET/);

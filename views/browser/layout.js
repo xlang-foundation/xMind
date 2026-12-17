@@ -587,6 +587,9 @@
     const history=[...activityRows.values()].filter(row=>row.state!=='running');
     const failedTests=history.filter(row=>row.evidence?.assertion_failed&&row.kind==='command').length;
     const failedChecks=history.filter(row=>row.evidence?.browser_check?.startsWith('failed')).length;
+    const conflicts=history.filter(row=>row.state==='failed'&&row.name==='create_file'&&
+      !row.isMcp&&row.evidence?.failure_code==='target_exists').length;
+    if(conflicts)finishedText+=' · '+conflicts+(conflicts===1?' file creation blocked':' file creations blocked')+' (already exists)';
     if(failedTests)finishedText+=' · '+failedTests+(failedTests===1?' command':' commands')+' with failing tests';
     if(failedChecks)finishedText+=' · '+failedChecks+' failed browser check'+(failedChecks===1?'':'s');
     if(activityPhase==='failed'){

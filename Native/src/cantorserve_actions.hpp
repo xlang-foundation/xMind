@@ -792,6 +792,20 @@ inline bool focus_repair_discovery(ModelRequest& request,bool choose_directory=t
     return true;
 }
 
+inline bool task_names_path(std::string_view task,std::string_view text){
+    if(text.empty())return false;
+    constexpr std::string_view separators=" \t\r\n,;:!?()[]\"'\x60";
+    for(auto p=task.find(text);p!=task.npos;p=task.find(text,p+1)){
+        const auto end=p+text.size();
+        if((!p||separators.find(task[p-1])!=separators.npos)&&
+           (end==task.size()||separators.find(task[end])!=separators.npos||
+            (task[end]=='.'&&(end+1==task.size()||separators.find(task[end+1])!=separators.npos)))){
+            return true;
+        }
+    }
+    return false;
+}
+
 // A directory must be grounded in the original user message. Do not treat
 // the synthetic prompt, prior tool output or a partial path as authorization.
 inline void discovery_proposal(ModelCompletion& result,std::string_view task){
@@ -809,21 +823,34 @@ inline void discovery_proposal(ModelCompletion& result,std::string_view task){
        text==".."||text.starts_with("../")||text.ends_with("/..")||text.find("/../")!=text.npos||
        std::ranges::any_of(text,[](unsigned char c){return c<32||c==127;}))
         throw IncompleteAction("Invalid action line");
-    if(text!="."){
-        constexpr std::string_view separators=" \t\r\n,;:!?()[]\"'\x60";
-        bool found=false;
-        for(auto p=task.find(text);p!=task.npos;p=task.find(text,p+1)){
-            const auto end=p+text.size();
-            if((!p||separators.find(task[p-1])!=separators.npos)&&
-               (end==task.size()||separators.find(task[end])!=separators.npos||
-                (task[end]=='.'&&(end+1==task.size()||separators.find(task[end+1])!=separators.npos)))){
-                found=true;
-                break;
-            }
-        }
-        if(!found)throw IncompleteAction("Invalid action line");
-    }
+    if(text!="."&&!task_names_path(task,text))throw IncompleteAction("Invalid action line");
     result.content=Json{{"tool","list_files"},{"arguments",{{"path",std::string(text)}}}}.dump();
+}
+
+// A partial listing cannot establish that a source is missing. Offer a
+// read-only subset only for a unique, explicitly named source/test pair.
+inline bool narrow_partial_sources(std::vector<std::string>& paths,std::string_view task){
+    std::vector<std::string> matches;
+    for(const auto& path:paths){
+        const auto dot=path.rfind('.');
+        if(dot==std::string::npos||dot<2)continue;
+        const auto stem=path.substr(0,dot),ext=path.substr(dot);
+        if(stem.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=stem.npos)continue;
+        if(ext!=".c"&&ext!=".cpp"&&ext!=".cc"&&ext!=".cxx"&&ext!=".py"&&ext!=".js"&&
+           ext!=".ts"&&ext!=".mjs"&&ext!=".go"&&ext!=".rs")continue;
+        if(!task_names_path(task,stem)&&!task_names_path(task,path))continue;
+        const auto test=[&](const std::string& p){
+            return p=="test_"+path||p==stem+"_test"+ext||p==stem+".test"+ext||p==stem+".spec"+ext;
+        };
+        if(!std::ranges::any_of(paths,test))continue;
+        if(!matches.empty())return false;
+        for(const auto& p:paths)
+            if(p==path||test(p)||((ext==".cpp"||ext==".cc"||ext==".cxx"||ext==".c")&&
+               (p==stem+".h"||p==stem+".hpp")))matches.push_back(p);
+    }
+    if(matches.empty()||matches.size()>4)return false;
+    paths=std::move(matches);
+    return true;
 }
 
 // A recovered directory lookup can be followed by one bounded batch of
@@ -845,7 +872,7 @@ inline std::vector<std::string> focus_listed_sources(ModelRequest& request,bool 
     const auto page=Json::parse(result.content,nullptr,false);
     if(!args.is_object()||args.size()!=1||!args.contains("path")||!args["path"].is_string()||
        !page.is_object()||page.contains("error")||!page.contains("path")||page["path"]!=args["path"]||
-       !page.contains("truncated")||page["truncated"]!=false||!page.contains("entries")||
+       !page.contains("truncated")||!page["truncated"].is_boolean()||!page.contains("entries")||
        !page["entries"].is_array()||page["entries"].size()>64)return {};
     const auto dir=args["path"].get<std::string>();
     std::vector<std::string> paths;
@@ -869,7 +896,14 @@ inline std::vector<std::string> focus_listed_sources(ModelRequest& request,bool 
     ModelCompletion check{"DIRECTORY "+dir,"","stop"};
     try{discovery_proposal(check,task);}catch(const IncompleteAction&){return {};}
     if(Json::parse(check.content)["arguments"]!=args)return {};
+    const bool partial=page["truncated"]==true;
+    if(partial){
+        if(dir!="."||!narrow_partial_sources(paths,task))return {};
+        menu=Json::array();
+        for(const auto& path:paths)menu.push_back({{"number",menu.size()+1},{"name",path}});
+    }
     request.messages=std::move(focused.messages);
+    if(partial)request.messages.back().content+="\nThis is a partial directory listing. Other files may exist.";
     if(retry){
         request.messages.back().content+=
             "\nThe previous reply was empty. Choose one file to inspect first for the requested repair. "

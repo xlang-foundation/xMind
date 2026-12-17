@@ -1,5 +1,9 @@
 # xMind validation status
 
+## C++ recovery and Activity conflicts — 2026-12-17
+
+[Two follow-ups in Edge](evidence/20261217-runlen.md#recovery-on-the-new-build) failed on empty responses after listing the workspace. The build remains unresolved. The Activity summary now counts blocked file creations. Verified both conflicts in the original run after restart. The combined browser and VS Code suite passed 1,112 tests.
+
 ## C++ source and tests together — 2026-12-17
 
 [The combined proposal trial](evidence/20261217-runlen.md#combined-proposal-trial) generated two files with separate approvals and built a CLI that passed 61 independent cases. The two test builds failed to link. The run expired before any assertion executed. Revised repair instructions passed three native checks and still need live verification.
