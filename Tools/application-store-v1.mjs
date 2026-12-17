@@ -163,12 +163,16 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
   function readUsage(id, {checkpoint, terminal}) {
     if (!savedDiagnostics(id)) throw Error('Usage requires diagnostics');
     const requests = [];
-    let after = 0, current, finished;
+    let after = 0, current, finished, failure_reason;
     while (checkpoint && after < checkpoint.seq) {
       const rows = readPage(id, after, 100, checkpoint);
       if (!rows.length) throw Error('Missing saved events');
       for (const {kind, payload, seq} of rows) {
         after = seq;
+        // A tool loop can fail the turn after a successful model call.
+        // Keep only the schema-validated terminal code at turn scope.
+        if (kind === 'run.failed' && terminal === kind && seq === checkpoint.seq &&
+            typeof payload.reason === 'string') failure_reason = payload.reason;
         // A retry marker immediately follows its rejected attempt, possibly
         // on another page. Never apply a late marker to an unrelated call.
         const previous = finished;
@@ -276,6 +280,7 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
     if (terminal && current) current.status = 'unconfirmed';
     const model_ms = sum(requests.map(r => r.elapsed_ms));
     return {seq: checkpoint?.seq ?? 0, terminal, requests, totals: tokenTotals(requests), model_ms,
+      ...(failure_reason ? {failure_reason} : {}),
       model_ms_partial: requests.some(r => r.elapsed_ms == null),
       recorded_retries: requests.filter(r => r.status === 'retried').length};
   }

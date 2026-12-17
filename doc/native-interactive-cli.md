@@ -963,6 +963,11 @@ compare the CLI, a reopened application database and Edge.
 
 For a turn saved with diagnostics enabled, read its usage from the host
 database at a committed cursor. This works offline, including after restart.
+When the validated terminal record supplies a failure reason, both
+`store.usage(request_id)` and the corresponding `store.sessionUsage` turn
+include `failure_reason`. A completed provider request can be followed
+by a rejected edit, so inspect the turn separately from individual requests.
+The field is absent for a failure without a reported reason.
 
 ```js
 const snapshot = store.usage(request_id);

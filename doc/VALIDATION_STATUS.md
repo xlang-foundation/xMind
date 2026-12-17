@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Repeated edit protection on macOS — 2026-12-17
+
+In a [deliberate Edge test](evidence/20261217-edit-stop-watch.md),
+xMind stopped after three ambiguous edits without changing the file.
+CLI diagnostics identified the stop after restart. Edge and CLI agreed
+on 27 requests and flagged incomplete usage for a cancelled turn.
+
 ## Scoped edit recovery on macOS — 2026-12-17
 
 [Live conflict and reread checks](evidence/20261217-scoped-replacement.md)

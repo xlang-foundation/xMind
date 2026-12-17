@@ -45,6 +45,10 @@ try {
   for (const [i,turn] of ledger.turns.entries()) {
     const local = report.turns[i];
     assert.equal(local.run_id,turn.run_id);
+    const [last] = host.events(local.request_id,{after:local.seq-1,limit:1});
+    assert.equal(last.seq,local.seq);
+    assert.equal(local.failure_reason,last.kind==='run.failed' ? last.payload.reason : undefined);
+    if (local.failure_reason) console.log('Failed turn',i+1,local.failure_reason);
     assert.equal(local.requests.length,turn.requests.length);
     assert.equal(local.model_ms,turn.summary.model_ms.value);
     assert.equal(local.model_ms_partial,turn.summary.model_ms.partial);

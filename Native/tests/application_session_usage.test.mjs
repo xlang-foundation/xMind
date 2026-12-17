@@ -34,6 +34,25 @@ const call = (input_tokens, cached_tokens, elapsed_ms=10, id=attempt_id) => [
   ['budget.model_call.finished',{attempt_id:id,...(elapsed_ms==null ? {} : {elapsed_ms})}]
 ];
 
+test('reopened usage keeps a loop stop on the turn without blaming the last provider call', t => {
+  const {host,open,save} = fixture(t);
+  for(const reason of ['repeated_edit_conflict','repeated_read','repeated_command']){
+    save(reason,[...call(12,0),['run.failed',{state:'failed',reason}]]);
+    const saved=host.usage(reason);
+    assert.equal(saved.failure_reason,reason);
+    assert.equal(saved.requests[0].status,'finished');
+    assert.equal(saved.requests[0].failure,undefined);
+    assert.deepEqual(open().usage(reason),saved);
+    const [turn]=open().sessionUsage('session',[reason]).turns;
+    assert.equal(turn.failure_reason,reason);
+    assert.throws(()=>open('unrelated').usage(reason),/Unknown request/);
+  }
+  for(const state of ['completed','cancelled','failed']){
+    save(state,[end(state)]);
+    assert.equal(Object.hasOwn(host.usage(state),'failure_reason'),false);
+  }
+});
+
 test('session usage preserves retry, missing measurements and zero-request outcomes', t => {
   const {host,open,save} = fixture(t);
   save('one',[...call(12,6),['agent.incomplete_action_retry',{rejected_attempt:attempt_id,action_error:'empty'}],
