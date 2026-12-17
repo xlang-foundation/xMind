@@ -177,7 +177,8 @@ std::string McpToolRegistry::approval_bindings_json() const {
     return bindings.dump();
 }
 std::string McpToolRegistry::invoke(const std::string& id,const std::string& run,const std::string& alias,const std::string& arguments,
-    std::int64_t expiry,McpToolClient::Deadline deadline,std::stop_token cancel,InstructionPrecondition guidance) {
+    std::int64_t expiry,McpToolClient::Deadline deadline,std::stop_token cancel,InstructionPrecondition guidance,
+    const std::function<bool()>& still_bound) {
     auto& state=*impl_;const auto found=state.entries.find(alias);
     if(found==state.entries.end())throw std::invalid_argument("Tool is not registered on this backend");
     const auto record_invalidation=[&](const char* phase){state.store.append_event(run,"mcp.catalogue.invalidated",Json{{"server_id",state.config_id},{"config_revision",state.revision},{"alias",alias},{"phase",phase},{"effect_dispatched",false}}.dump()).get();};
@@ -190,7 +191,7 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
     auto proposal=state.approval_binding(entry);proposal["arguments_json"]=approved;
     guidance.validate();if(!guidance.metadata_json.empty())proposal["instructions"]=Json::parse(guidance.metadata_json);
     OperationSpec spec{run,state.workspace.identity(),"mcp_tool",proposal.dump(),{"mcp-server:"+state.config_id}};
-    PermissionWaiter(state.store).acquire(id,spec,expiry,cancel);
+    PermissionWaiter(state.store).acquire(id,spec,expiry,cancel,{},still_bound);
     // Once claimed, even result-encoding/allocation failures must leave a
     // fail-stop recovery signal, never a generic run failure or lost claim.
     try {

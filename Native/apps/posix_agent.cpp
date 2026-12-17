@@ -199,14 +199,17 @@ class PosixAgent final : public RunExecutor {
                 McpToolRegistry registry(peer,store_,files_,"browser-"+binding,1,deadline,cancel);
                 auto name=registry.definitions().at(0).name;
                 InstructionPrecondition guard=guidance;
+                const auto session=store_.run(run).get().session_id;
+                const auto still_bound=[&]{return browser_binding(session)==binding;};
                 guard.before_effect=[&](const std::string&,std::stop_token){
-                    if(browser_binding(store_.run(run).get().session_id)!=binding)
+                    if(!still_bound())
                         throw McpEffectNotDispatched("Browser changed");
                 };
                 auto receipt=[&]{
-                    try{return Json::parse(registry.invoke(operation,run,name,call.arguments_json,expiry,deadline,cancel,guard));}
+                    try{return Json::parse(registry.invoke(operation,run,name,call.arguments_json,expiry,deadline,cancel,guard,still_bound));}
+                    catch(const PermissionRevoked&){throw BrowserBindingChanged{};}
                     catch(const McpEffectNotDispatched&){
-                        if(!cancel.stop_requested() && browser_binding(store_.run(run).get().session_id)!=binding)
+                        if(!cancel.stop_requested() && !still_bound())
                             throw BrowserBindingChanged{};
                         throw;
                     }

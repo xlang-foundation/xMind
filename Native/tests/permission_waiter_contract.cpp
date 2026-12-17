@@ -1,6 +1,7 @@
 #include "agentflow/permission_waiter.hpp"
 #include "agentflow/persistence_service.hpp"
 #include "agentflow/xlang_sqlite.hpp"
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -23,8 +24,8 @@ struct Directory {
 struct WaitingTask {
     std::stop_source stop;
     std::future<Operation> result;
-    WaitingTask(PermissionWaiter& waiter,std::string id,OperationSpec spec)
-        :result(std::async(std::launch::async,[this,&waiter,id=std::move(id),spec=std::move(spec)]{return waiter.acquire(id,spec,expiry(),stop.get_token());})) {}
+    WaitingTask(PermissionWaiter& waiter,std::string id,OperationSpec spec,std::function<bool()> bound={})
+        :result(std::async(std::launch::async,[this,&waiter,id=std::move(id),spec=std::move(spec),bound=std::move(bound)]{return waiter.acquire(id,spec,expiry(),stop.get_token(),{},bound);})) {}
     ~WaitingTask() {stop.request_stop();if(result.valid()) result.wait();}
     Operation get() {return result.get();}
     std::future_status wait_for(std::chrono::milliseconds duration) {return result.wait_for(duration);}
@@ -51,6 +52,16 @@ int main(int argc,char** argv) {
         rejects<NotFound>([&]{store.operation("never-proposed").get();});
         WaitingTask denied(waiter,"denied",spec);
         proposed(store,"denied");require(denied.wait_for(20ms)==std::future_status::timeout,"Waiting must not imply permission");
+        rejects<PermissionRevoked>([&]{waiter.acquire("stale",spec,expiry(),{},{},[]{return false;});});
+        rejects<NotFound>([&]{store.operation("stale").get();});
+        std::atomic<bool> attached{true};
+        WaitingTask revoked(waiter,"lost-tab",spec,[&]{return attached.load();});
+        proposed(store,"lost-tab");attached=false;
+        require(revoked.wait_for(2s)==std::future_status::ready,"Disconnect must end the wait without a decision");
+        rejects<PermissionRevoked>([&]{revoked.get();});
+        require(store.operation("lost-tab").get().state==OperationState::cancelled,"Stale permission must be retired");
+        rejects<Conflict>([&]{store.decide_operation("lost-tab",OperationDecision::allow,"fixture-controller").get();});
+        require(store.operation("denied").get().state==OperationState::awaiting_approval,"Unrelated approval must survive revocation");
         store.decide_operation("denied",OperationDecision::deny,"fixture-controller").get();
         rejects<PermissionDenied>([&]{denied.get();});
         require(store.operation("denied").get().state==OperationState::denied,"Denial must survive permission wait");
@@ -72,6 +83,15 @@ int main(int argc,char** argv) {
         WaitingTask queued(waiter,"waiting-workspace",spec);
         proposed(store,"waiting-workspace");store.decide_operation("waiting-workspace",OperationDecision::allow,"fixture-controller").get();
         require(queued.wait_for(150ms)==std::future_status::timeout,"Busy workspace must not return a second effect claim");
+        attached=true;
+        WaitingTask granted(waiter,"lost-grant",spec,[&]{return attached.load();});
+        proposed(store,"lost-grant");store.decide_operation("lost-grant",OperationDecision::allow,"fixture-controller").get();
+        require(store.operation("lost-grant").get().state==OperationState::ready,"Expected an unused grant");
+        attached=false;
+        require(granted.wait_for(2s)==std::future_status::ready,"Revocation must retire an unused grant under contention");
+        rejects<PermissionRevoked>([&]{granted.get();});
+        require(store.operation("lost-grant").get().state==OperationState::cancelled,"Unused grant survived revocation");
+        require(store.operation("occupant").get().state==OperationState::executing,"Revocation changed an executing claim");
         store.finish_operation("occupant",OperationState::failed,R"({"reason":"fixture_no_effect"})").get();
         require(queued.get().state==OperationState::executing,"After verified occupancy ends the granted claim may proceed");
         store.finish_operation("waiting-workspace",OperationState::uncertain,R"({"reason":"fixture_uncertainty"})").get();

@@ -4,8 +4,10 @@
 #include <mutex>
 
 namespace agentflow {
-Operation PermissionWaiter::acquire(const std::string& id,const OperationSpec& spec,std::int64_t expiry,std::stop_token cancel,std::string trusted_actor) {
+Operation PermissionWaiter::acquire(const std::string& id,const OperationSpec& spec,std::int64_t expiry,std::stop_token cancel,std::string trusted_actor,
+    const std::function<bool()>& still_bound) {
     if(cancel.stop_requested()) throw PermissionCancelled("Operation cancelled before proposal");
+    if(still_bound && !still_bound())throw PermissionRevoked("Authority changed before proposal");
     const auto proposal=journal_.request_operation(id,spec,expiry).get();
     if(!trusted_actor.empty()&&proposal.state==OperationState::awaiting_approval)journal_.decide_operation(id,OperationDecision::allow,std::move(trusted_actor)).get();
     std::mutex mutex;std::condition_variable_any changed;std::unique_lock lock(mutex);
@@ -21,6 +23,21 @@ Operation PermissionWaiter::acquire(const std::string& id,const OperationSpec& s
         if((current.state==OperationState::awaiting_approval || current.state==OperationState::ready) && current.expires_unix_ms<=now) {
             try {journal_.expire_operation(id).get();} catch(const Conflict&) {}
             continue;
+        }
+        // Retire only this proposal or its unused grant. A competing denial,
+        // expiry or claim retains its recorded outcome. The adapter still
+        // checks authority at dispatch to cover the final claim race.
+        if(still_bound && (current.state==OperationState::awaiting_approval || current.state==OperationState::ready)){
+            bool bound=false;
+            try {bound=still_bound();} catch(...) { /* An unavailable binding cannot authorize a claim. */ }
+            if(!bound){
+                try {journal_.cancel_operation(id,spec).get();}
+                catch(const Conflict&){
+                    if(journal_.operation(id).get().state==current.state)throw;
+                    continue;
+                }
+                throw PermissionRevoked("Authority changed before permission claim");
+            }
         }
         switch(current.state) {
         case OperationState::ready:

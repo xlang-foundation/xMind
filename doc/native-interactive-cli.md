@@ -1494,6 +1494,12 @@ can carry `browser_tab_unavailable` before the first model request or
 `browser_binding_changed` if access disappears or changes on a later step.
 Inspect earlier outcomes, confirm the tab in Settings → Browser use and
 wait for a new user request. Do not retry on a different tab automatically.
+When the shared browser changes during approval, the POSIX direct agent
+withdraws the pending operation or unused grant. Expect an operation state
+of `cancelled` and a run state of `failed` with `browser_binding_changed`.
+Retire the approval control and preserve any earlier completed operations.
+An action that already started requires inspection of its own outcome.
+
 For browser-only turns, treat pending text events as progress. Display
 the checked answer from `conversation.assistant`. A reply received after
 the shared browser changes is discarded even if the provider finished.

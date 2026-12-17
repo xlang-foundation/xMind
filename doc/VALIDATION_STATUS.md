@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Browser approval withdrawal on macOS — 2026-12-16
+
+[Automatic approval withdrawal](evidence/20261216-browser-agent.md#automatic-approval-withdrawal) supersedes the stale button behavior below. Disconnecting through Settings cancelled pending navigation or snapshot without a click. CLI replay preserved the earlier completed action. A newly approved request in the same Edge conversation succeeded through CantorServe.
+
 ## Approved browser read on macOS — 2026-12-16
 
 [Explicit page read and stale approval](evidence/20261216-browser-agent.md#explicit-page-read-and-stale-approval) covers two failed provider trials, a successful approved navigation and snapshot followed by one CantorServe answer, independent Edge comparison and CLI replay. A stale approval remained clickable after browser replacement. The backend stopped it before dispatch and the replacement tab stayed blank.

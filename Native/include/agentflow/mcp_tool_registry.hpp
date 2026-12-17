@@ -43,7 +43,8 @@ public:
     std::string approval_bindings_json() const;
     std::string invoke(const std::string& operation_id,const std::string& run_id,
         const std::string& alias,const std::string& arguments,std::int64_t approval_expiry,
-        McpToolClient::Deadline deadline,std::stop_token cancel={},InstructionPrecondition guidance={});
+        McpToolClient::Deadline deadline,std::stop_token cancel={},InstructionPrecondition guidance={},
+        const std::function<bool()>& still_bound={});
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
