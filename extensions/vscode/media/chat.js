@@ -2225,6 +2225,18 @@ function operations(items){
       try{plan=JSON.parse(item.arguments_json);}catch{}
       const lostServer=receipt?.reason==='server_restart'&&plan?.profile_id==='development-server'&&
         plan.background===true&&plan.persistent===true;
+      if(receipt?.reason==='process_effect_uncertain'&&item.id&&receipt.operation_id===item.id&&
+         typeof plan?.profile_id==='string'&&plan.profile_id&&receipt.profile_id===plan.profile_id){
+        const diagnostic=new Map([
+          ['dispatch','xMind could not confirm whether the command started.'],
+          ['supervision','xMind lost contact with the process supervisor.'],
+          ['output_capture','Command output capture stopped. The saved output may be incomplete.'],
+          ['output_progress','xMind could not record live command progress.'],
+          ['exit_status','xMind could not confirm the command’s exit status.'],
+          ['retirement','xMind could not confirm that all command processes stopped.']
+        ]).get(receipt.failure_stage);
+        if(diagnostic)section.append(node('p',diagnostic,'inspection-note'));
+      }
       section.append(node('p',lostServer
         ?'The backend restarted and lost control of this server. It may still be running. Check which process owns the requested port before starting another server. xMind did not relaunch it.'
         :'Possible command effects remain uncertain. Further effects in this workspace and through this profile are blocked; xMind will not retry the command.','inspection-note'));

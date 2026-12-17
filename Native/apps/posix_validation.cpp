@@ -305,7 +305,7 @@ public:
 
 ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMetadata& workspace,
     std::chrono::milliseconds budget,PersistenceService& store,const std::string& run,
-    const std::string& operation,std::stop_token cancel,bool service){
+    const std::string& operation,std::stop_token cancel,bool service,std::string_view& stage){
     const auto start=Clock::now();
     ForegroundGuard guard;
     const auto group=service?0:guard.start();
@@ -360,15 +360,21 @@ ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMe
         bool terminated=false;
         int status=0;
         for(;;){
+            stage="supervision";
             if(!terminated)guard.verify();
+            stage="output_capture";
             drain(output,false,result,store,run,operation);
             drain(errors,true,result,store,run,operation);
+            stage="output_progress";
             if(!service)live.publish(store,run,operation,profile.id,result,output.eof&&errors.eof);
             if(output.eof&&errors.eof){
+                stage="exit_status";
                 if(const auto exit=child.reap_if_exited()){
                     // Once the root PID can be reused, only observe the group.
                     status=*exit;
+                    stage="supervision";
                     guard.release(terminated);
+                    stage="retirement";
                     const auto cleanup=Clock::now()+5s;
                     while(!child.group_empty()){
                         if(Clock::now()>=cleanup)throw ProcessEffectUncertain("Validation descendants did not retire");
@@ -377,6 +383,7 @@ ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMe
                     break;
                 }
             }
+            stage="retirement";
             const auto now=Clock::now();
             if(!terminated&&(cancel.stop_requested()||now>=limit)){
                 child.terminate();
@@ -727,15 +734,19 @@ std::string PosixValidation::Impl::dispatch(PersistenceService& store,std::strin
     try{(void)store.begin_process_output(operation,run).get();}
     catch(...){finish(OperationState::failed,R"({"reason":"output_unavailable_before_process_dispatch"})");throw;}
     ProcessResult result{};
+    // Only persist fixed stage names. Never store exception text or the
+    // contents of an output chunk in an uncertain operation diagnostic.
+    std::string_view stage="dispatch";
     try{
-        result=launch(command,workspace,budget,store,run,operation,cancel,service);
+        result=launch(command,workspace,budget,store,run,operation,cancel,service,stage);
     }catch(const ProcessBeforeDispatchError&){
         (void)finish_output(true);
         finish(OperationState::failed,R"({"reason":"process_not_dispatched"})");
         throw;
     }catch(...){
         (void)finish_output(false);
-        finish(OperationState::uncertain,R"({"reason":"process_effect_uncertain"})");
+        finish(OperationState::uncertain,Json{{"reason","process_effect_uncertain"},
+            {"operation_id",operation},{"profile_id",profile},{"failure_stage",stage}}.dump());
         throw;
     }
     try{

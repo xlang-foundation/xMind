@@ -1222,6 +1222,11 @@ int main(int argc,char** argv){
         std::cerr<<"src/main.cpp:42: expected identifier";
         return 2;
     }
+    if(argc==2 && std::string_view(argv[1])=="capture-loss"){
+        alarm(5);
+        std::cout<<getpid()<<' '<<getpgrp()<<std::endl;
+        for(;;){usleep(20000);std::cerr<<"PRIVATE"<<std::flush;}
+    }
     if(argc==2 && std::string(argv[1])=="compiler-output"){
         std::cerr<<"src/main.cpp:20:31: error: PRIVATE\nsrc/main.cpp:20:31: error: duplicate\n"
                    "../hidden.cpp:1: error: bad\n/abs.cpp:1: error: bad\nsrc/.secret:1: error: bad\n"
@@ -2026,6 +2031,58 @@ int main(int argc,char** argv){
             "Inspected the wait-only fixture output and verified process retirement.").get();
         require(settled.state==OperationState::failed && Json::parse(settled.result_json).at("termination")=="timed_out",
             "reconciliation erased the timeout or implied success");
+        // Seal the artifact while the approved child is still producing
+        // output. The next append must fail without disclosing its contents.
+        begin("capture-run","owner");
+        auto capture=std::async(std::launch::async,[&]{
+            return runner.command(store,"capture-run","capture-loss",exe,{"capture-loss"},expiry,{});
+        });
+        bool allowed=false;
+        pid_t writer=0,leader=0;
+        while(capture.wait_for(10ms)!=std::future_status::ready){
+            try{
+                if(!allowed){
+                    if(store.operation("capture-loss").get().state!=OperationState::awaiting_approval)continue;
+                    store.decide_operation("capture-loss",OperationDecision::allow,"local-owner").get();
+                    allowed=true;
+                }
+                const auto bytes=store.read_process_output("capture-loss","stdout",0,128).get().bytes;
+                if(!bytes.ends_with('\n'))continue;
+                std::istringstream ids(bytes);
+                require(bool(ids>>writer>>leader)&&writer>1&&leader>1,"missing output fixture identities");
+                store.finish_process_output("capture-loss","capture-run",false).get();
+                break;
+            }catch(const NotFound&){}
+        }
+        bool lost=false;
+        try{(void)capture.get();}catch(const ProcessEffectUncertain&){lost=true;}
+        const auto record=store.operation("capture-loss").get();
+        require(lost&&writer>1&&leader>1&&record.state==OperationState::uncertain,"capture loss was not quarantined");
+        for(auto pid:{writer,leader,-leader})
+            require(::kill(pid,0)<0&&errno==ESRCH,"capture loss left a live process");
+        const auto diagnostic=Json::parse(record.result_json);
+        require(diagnostic==Json{{"reason","process_effect_uncertain"},{"operation_id","capture-loss"},
+            {"profile_id","workspace-command"},{"failure_stage","output_capture"}},
+            "capture loss missing bounded stage or leaked untrusted output");
+        store.transition("capture-run",RunState::running,RunState::failed,
+            R"({"reason":"process_effect_uncertain"})").get();
+        bool incomplete_refused=false;
+        try{store.reconcile_interrupted_process("capture-loss","local-owner",
+            "The output artifact was deliberately sealed early.").get();}
+        catch(const Conflict&){incomplete_refused=true;}
+        require(incomplete_refused && store.operation("capture-loss").get().state==OperationState::uncertain,
+            "incomplete capture was released by a reconciliation note");
+        begin("after-capture-loss","owner");
+        auto blocked=record.spec;
+        blocked.run_id="after-capture-loss";
+        store.request_operation("capture-retry",blocked,expiry).get();
+        store.decide_operation("capture-retry",OperationDecision::allow,"local-owner").get();
+        bool capture_refused=false;
+        try{store.claim_operation("capture-retry",blocked).get();}
+        catch(const WorkspaceEffectUncertain&){capture_refused=true;}
+        require(capture_refused,"capture loss allowed another effect");
+        store.cancel_operation("capture-retry",blocked).get();
+        store.transition("after-capture-loss",RunState::running,RunState::cancelled).get();
         std::cout<<"Command decisions, paged diagnostics, run isolation, occupied port, HTTP readiness, session ownership, restart and cleanup passed\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

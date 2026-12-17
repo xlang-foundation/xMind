@@ -1587,6 +1587,26 @@ const timedOutProcess=()=>{
   output_artifact:{operation_id:'fixture-command',stdout_bytes:90,stderr_bytes:4,state:'complete'}};
  return {...processProposalFixture(),run_id:'run',state:'uncertain',result_json:JSON.stringify(result)};
 };
+test('uncertain command stages use bound fixed labels without enabling reconciliation',()=>{
+ const r=renderer(),doc=r.dom.window.document,operation=timedOutProcess();
+ try{
+  const receipt={operation_id:operation.id,profile_id:JSON.parse(operation.arguments_json).profile_id,
+   reason:'process_effect_uncertain',failure_stage:'output_capture',message:'PRIVATE'};
+  const show=patch=>{
+   r.send({type:'operations',operations:[{...operation,result_json:JSON.stringify({...receipt,...patch})}]});
+   assert.equal(doc.querySelector('#operations textarea[aria-label="Process reconciliation note"]'),null);
+   const labels=[...doc.querySelectorAll('#operations .inspection-note')].map(x=>x.textContent).join(' ');
+   assert.match(labels,/remain uncertain/);
+   assert.doesNotMatch(labels,/PRIVATE/);
+   return labels;
+  };
+  assert.match(show({}),/output capture stopped/);
+  assert.match(show({failure_stage:'supervision'}),/lost contact/);
+  assert.match(show({failure_stage:'retirement'}),/processes stopped/);
+  for(const patch of [{operation_id:'other'},{profile_id:'wrong'},{reason:'other'},{failure_stage:'PRIVATE'}])
+   assert.doesNotMatch(show(patch),/output capture stopped|lost contact|processes stopped/);
+ }finally{r.dom.window.close();}
+});
 test('uncertain process review cannot release quarantine with mismatched or incomplete evidence',()=>{
  const r=renderer(),doc=r.dom.window.document,operation=timedOutProcess(),receipt=JSON.parse(operation.result_json);
  try{
