@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Live test-first repair and session creation on macOS — 2026-12-17
+
+[External Edge and CantorServe](evidence/20261217-full-width-search.md) exercised two failed turns, one denied edit and a successful failing-test and repair sequence. The queued follow-up survived reload and ran once. Both test files passed with 14 tests. All 1,593 full-width name variants matched. The upgraded Mac UI created one session on double-click and retained the earlier history.
+
 ## Historical CLI metrics on macOS — 2026-12-17
 
 [Three-session comparison](evidence/20261217-session-usage.md#historical-watch-compatibility-on-macos) matched CLI watch and usage for 67 turns and 129 saved model requests. Edge confirmed the older Vue and C++ totals. Historical measurements remain partial where no receipt exists.
