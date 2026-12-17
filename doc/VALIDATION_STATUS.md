@@ -1,5 +1,11 @@
 # xMind validation status
 
+## MCP Activity privacy — 2026-12-16
+
+Two synthetic renderer tests failed before the fix. Peer input appeared in the Activity title, accessibility label and detail JSON. Restored labels also accepted URI queries, bidirectional controls and an unrelated alias. Activity now ignores dynamic MCP arguments and selects display identifiers from matching MCP bindings. Unsafe identifiers fall back to generic labels or omit the server. Run `node --test --test-concurrency=1 views/browser/tests/controller.test.cjs views/browser/tests/layout.test.cjs extensions/vscode/tests/renderer.test.js` from xMind. All 422 tests passed, including 35 layout tests.
+
+The local Mac server required a restart to serve layout.js SHA-256 e94531dfeae18c3f3ac5e964d91e7d8b2f43a6f1dfdec07043da3ab7f62108ec. In external Edge the owned cinema server stopped and restarted through slash commands with a reviewed local start. The page restored 1,593 links by count in the preceding exercise and 1,593 displayed records after restart. The [repair session](evidence/20261216-cinema-repair.md#hyphen-repair-and-empty-response-recovery) retained both command outcomes and six request rows. The MCP privacy cases used synthetic events. This does not verify a live external peer or other UI surfaces.
+
 ## Single-turn repair with a provider retry — 2026-12-16
 
 [Edge hyphen repair](evidence/20261216-cinema-repair.md#hyphen-repair-and-empty-response-recovery) completed from one prompt with four approvals on macOS. xMind reproduced the failure, recovered from an empty CantorServe response, fixed the helper and reran both files. All 12 tests and 1,197 independent comparisons passed. Reload preserved the failed and passing commands and all six usage rows. The turn took 448.3 seconds. Repeatability and latency remain open.

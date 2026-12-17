@@ -341,7 +341,11 @@
     const approvals=new Set([...operationStates.values()].filter(item=>item.state==='awaiting_approval'&&!settledRuns.has(item.run)).map(item=>operationKey(item.run,item.id)));
     for(const row of activityRows.values()){
     const matches=[...operationStates.values()].filter(item=>item.run===row.scope&&(row.boundId?item.id===row.boundId:row.isMcp?item.tool==='mcp_tool'&&item.alias===row.name:item.tool===(row.name==='edit_file'?'replace_file':row.name)&&item.path===row.args.path&&(!row.args.folder_id||item.folder===row.args.folder_id)&&(!item.profile||!row.args.profile||item.profile===row.args.profile))),prepared=matches.filter(item=>['awaiting_approval','executing','prepared'].includes(item.state)).at(-1),binding=matches.at(-1);
-    if(row.isMcp){row.card.querySelector('strong').textContent=binding?.peerTool?(binding.peerTool+(binding.server?' · '+binding.server:'')):'MCP tool';}
+    if(row.isMcp){
+      const peer=binding?.tool==='mcp_tool'&&binding.alias===row.name?binding:undefined;
+      row.card.querySelector('strong').textContent=peer?.peerTool?
+        peer.peerTool+(peer.server?' · '+peer.server:''):'MCP tool';
+    }
     if(row.boundId&&row.name==='browser_use'&&row.args.action==='navigate'&&binding?.origin&&!row.resource){
       row.resource=binding.origin;
       row.duration.before(make('small',row.resource));
@@ -511,13 +515,16 @@
     dialog:'Read dialog',accept:'Accept dialog',dismiss:'Dismiss dialog',upload:'Upload file',download:'Download file',
     downloads:'List downloads',pdf:'Read PDF',screenshot:'Capture screenshot'
   }));
+  // Peer schemas are independent of native tool schemas. Even a field
+  // named "path" can contain private input. Only show bound identifiers.
+  const peerIdentifier=value=>typeof value==='string'&&/^[A-Za-z0-9_.-]{1,128}$/.test(value)?value:'';
   function makeActivityRow(scope,data){
-    const raw=parseArguments(data.arguments||data.arguments_json)||{};
+    const isMcp=/^mcp_[0-9a-f]{48}$/.test(data.name),kind=visualFor(data.name);
+    const raw=isMcp?{}:parseArguments(data.arguments||data.arguments_json)||{};
     const desktop=data.name==='desktop_use';
     const browser=data.name==='browser_use';
     const args=desktop?{action:raw.action}:browser?{action:raw.action,url:raw.url}:raw;
     const resource=desktop?(args.action==='status'?'Desktop access':args.action==='inspect'?'TextEdit document':'Desktop MCP'):resourceLabel(args);
-    const isMcp=/^mcp_[0-9a-f]{48}$/.test(data.name),kind=visualFor(data.name);
     const card=make('details',undefined,'activity-item'),summary=make('summary'),dot=make('span',undefined,'activity-dot');
     const label=make('span',undefined,'activity-tool-label'),stateLabel=make('span',undefined,'activity-tool-state');
     const detail=make('pre'),output=make('pre',undefined,'activity-output'),duration=make('small');
@@ -725,7 +732,7 @@
       const args=parseArguments(item.arguments_json)||{};
       const browser=item.tool==='mcp_tool'&&args.peer_tool==='browser_use'?parseArguments(args.arguments_json):null;
       const origin=browser?.action==='navigate'?resourceLabel({url:browser.url}):'';
-      operationStates.set(key,{id:item.id,receipt,origin,alias:args.alias,peerTool:args.peer_tool||args.peer_name,server:args.server_config_id,run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
+      operationStates.set(key,{id:item.id,receipt,origin,alias:args.alias,peerTool:peerIdentifier(args.peer_tool||args.peer_name),server:peerIdentifier(args.server_config_id),run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
     else if(message.type==='mcp-inputs'){
       pendingMcpOperations.clear();
       for(const {run_id,operation_id} of message.requests||[]){

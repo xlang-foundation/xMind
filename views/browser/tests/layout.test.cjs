@@ -252,6 +252,50 @@ test('desktop activity distinguishes permission status from inspecting a documen
  }finally{win.close();}
 });
 
+test('MCP activity never treats peer arguments as native targets or actions',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const alias='mcp_'+'b'.repeat(48);
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  let seq=0;
+  for(const args of [{path:'private-path',action:'type'},{profile:'private-profile'},{url:'https://private-host.example/?private-query'},{executable:'private-executable'}]){
+   const id='op'+seq,data={call_id:id,name:alias,operation_id:id,arguments_json:JSON.stringify(args)};
+   send({type:'event',event:{run_id:'root',seq:++seq,kind:'tool.started',data}});
+   const row=doc.querySelector('[data-phase="working"].activity-item');
+   const check=()=>{
+    assert.doesNotMatch(row.outerHTML,/private-/);
+    assert.equal(JSON.parse(row.querySelector('pre:last-child').textContent).target,'');
+    assert.doesNotMatch(row.querySelector('summary').textContent,/type/);
+   };
+   check();
+   const op={id,run_id:'root',tool:'mcp_tool',state:'executing',arguments_json:JSON.stringify({alias,peer_tool:'lookup',server_config_id:'catalogue'})};
+   send({type:'operations',operations:[op]});
+   assert.equal(row.querySelector('strong').textContent,'lookup · catalogue');
+   send({type:'event',event:{run_id:'root',seq:++seq,kind:'tool.completed',data}});
+   check();
+  }
+ }finally{win.close();}
+});
+
+test('MCP activity rejects unsafe identities and unrelated bindings during history restore',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const alias='mcp_'+'c'.repeat(48);
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  const operations=[{alias,peer_name:'https://private-host.example/?private-query'},{alias,peer_tool:'read',server_config_id:'private-\u202espoof'},{alias:'mcp_'+'d'.repeat(48),peer_tool:'private-other'}]
+    .map((args,i)=>({run_id:'root',id:'op'+i,tool:'mcp_tool',state:'succeeded',arguments_json:JSON.stringify(args)}));
+  send({type:'operations',operations});
+  operations.forEach(({id},i)=>send({type:'event',event:{run_id:'root',seq:i+1,kind:'tool.completed',data:{call_id:id,name:alias,operation_id:id}}}));
+  const rows=[...doc.querySelectorAll('.activity-item')];
+  assert.deepEqual(rows.map(row=>row.querySelector('strong').textContent),['MCP tool','read','MCP tool']);
+  for(const row of rows)assert.doesNotMatch(row.outerHTML,/private-/);
+ }finally{win.close();}
+});
+
 test('MCP rows resolve native opaque aliases and animate only while calling',()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
  try{
