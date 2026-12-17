@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Shared recovery and Mac upgrade — 2026-12-17
+
+[The paired backend and client update](evidence/20261217-mcp-dispatch.md#recovery-from-the-shared-client-and-local-upgrade) passed nine recovery cases and 1,112 client and browser tests. The Mac service and isolated VS Code profile were updated. Edge restored the conversation, and the preview passed startup and status checks. The live journal retained all prior records in the five compared tables.
+
 ## CLI recovery after a tool error — 2026-12-17
 
 [Six Mac CLI recovery cases](evidence/20261217-mcp-dispatch.md#cli-recovery-checks-the-operation-type-before-mutation) passed on the paired candidate. The previous binary released an MCP error when given the process recovery command. Upgrade the CLI and backend together. Disconnected tools remain quarantined.

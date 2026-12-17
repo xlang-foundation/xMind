@@ -6,6 +6,7 @@ import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import editor from '../../extensions/vscode/client.js';
 
 const [bin,sdk]=process.argv.slice(2);
 const binary=process.argv[4]||join(bin,'xmind');
@@ -13,7 +14,8 @@ const modules=join(sdk,'modules'),stdlib=join(sdk,'lib/python3.14');
 const peer=fileURLToPath(new URL('./posix_mcp_dispatch_peer.mjs',import.meta.url));
 const ack='--acknowledge-possible-side-effects';
 const note='Observed the recorded marker and reviewed possible external effects.';
-async function inspect({db,mode},interactive){
+async function inspect({db,mode},surface){
+  const interactive=surface==='chat';
   const token=randomBytes(32).toString('hex');
   const env={...process.env,XMIND_AUTH_TOKEN:token,XMIND_CLI_OUTPUT:'json'};
   const server=spawn(binary,['serve','--db',db,'--modules',modules,'--stdlib',stdlib,'--port','0'],
@@ -46,15 +48,32 @@ async function inspect({db,mode},interactive){
     const history=read('history','session'),runs=read('runs','session');
     const processCase=mode==='process';
     const command=processCase?'reconcile-process':'reconcile-mcp-error';
-    recover(processCase?'reconcile-mcp-error':'reconcile-process',1);
-    assert.equal(read('operation',mode).state,'uncertain','wrong recovery command changed the journal');
-    recover('reconcile-mcp-error',1,'--unknown');
-    recover('reconcile-mcp-error',1,ack,'short');
-    assert.deepEqual(read('operation',mode),before);
     const accepted=mode==='peer-error'||processCase;
-    const receipt=recover(command,accepted?0:1);
+    let receipt;
+    if(surface==='client'){
+      const client=new editor.BackendClient('http://127.0.0.1:'+port,()=>token);
+      const correct=processCase?'reconcileProcess':'reconcileMcpError';
+      const wrong=processCase?'reconcileMcpError':'reconcileProcess';
+      const conflict=promise=>assert.rejects(promise,error=>error.status===409);
+      if(!processCase)await conflict(client.request('/v1/operations/'+mode+'/reconcile',{
+        note,acknowledge_possible_side_effects:true
+      }));
+      await conflict(client[wrong](mode,note,'run'));
+      await conflict(client[correct](mode,note,'another-run'));
+      assert.deepEqual(read('operation',mode),before);
+      if(accepted)receipt=await client[correct](mode,note,'run');
+      await conflict(client[correct](mode,note,'run'));
+    }else{
+      recover(processCase?'reconcile-mcp-error':'reconcile-process',1);
+      assert.equal(read('operation',mode).state,'uncertain','wrong recovery command changed the journal');
+      recover('reconcile-mcp-error',1,'--unknown');
+      recover('reconcile-mcp-error',1,ack,'short');
+      assert.deepEqual(read('operation',mode),before);
+      receipt=recover(command,accepted?0:1);
+    }
     if(accepted){
-      if(processCase)assert.equal(receipt.tool,'run_process');
+      if(surface==='client')assert.deepEqual(receipt,read('operation',mode));
+      else if(processCase)assert.equal(receipt.tool,'run_process');
       else{
         assert.deepEqual(receipt,{id:mode,state:'failed',tool:'mcp_tool',kind:'acknowledged_mcp_error',
           reconciled_unix_ms:receipt.reconciled_unix_ms});
@@ -65,19 +84,19 @@ async function inspect({db,mode},interactive){
       const {reconciliation,...retained}=JSON.parse(saved.result_json);
       assert.deepEqual(retained,JSON.parse(before.result_json));
       assert.equal(reconciliation.note,note);
-      recover(command,1);
+      if(surface!=='client')recover(command,1);
     }else assert.deepEqual(read('operation',mode),before);
     assert.equal(read('events','run').filter(row=>row.kind==='operation.reconciled').length,accepted?1:0);
     assert.deepEqual(read('history','session'),history);
     assert.deepEqual(read('runs','session'),runs);
     assert.equal(read('status','run').state,'failed');
-    console.log(interactive?'chat':'direct',mode,accepted?'acknowledged once':'still quarantined');
+    console.log(surface,mode,accepted?'acknowledged once':'still quarantined');
   }finally{
     if(server.exitCode===null&&server.signalCode===null)server.kill();
     await closed;
   }
 }
-for(const interactive of [false,true]){
+for(const surface of ['direct','chat','client']){
   const fixture=spawn(join(bin,'xmind_posix_mcp_dispatch_contract'),
     [bin,modules,stdlib,process.execPath,peer,'--cli-recovery'],{stdio:['pipe','pipe','inherit']});
   const closed=once(fixture,'close');
@@ -86,7 +105,7 @@ for(const interactive of [false,true]){
     for await(const line of createInterface({input:fixture.stdout})){
       if(!line.startsWith('{'))continue;
       const record=JSON.parse(line);
-      await inspect(record,interactive);
+      await inspect(record,surface);
       modes.push(record.mode);
       fixture.stdin.write('done\n');
     }

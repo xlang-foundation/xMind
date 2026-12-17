@@ -462,3 +462,49 @@ wire passed, including timeout and cancellation. The CLI access test also
 passed with the rebuilt binary. This is a paired CLI and backend check.
 Older views may still submit untyped acknowledgments for compatibility.
 Older strict servers reject the new field. No fallback is attempted.
+
+## Recovery from the shared client and local upgrade
+
+The Mac candidate 64d7939a4740f73ec7768080656bced77d5285bc38107a50ff8f62b313952386
+supersedes the earlier compatibility behavior. Older untyped requests
+can address process recovery only. The current browser and editor bind
+the expected tool and owning run. They verify the returned operation,
+audit actor, note, timestamp, acknowledgment and tool-specific evidence.
+A mismatched response does not cause another POST.
+
+Run the CLI recovery test above without the previous binary. All nine
+combinations of direct CLI, CLI chat and shared client with peer error,
+disconnect and seeded process passed. The client tried an untyped MCP
+request, a different tool and a different run before checking that the
+original operation remained unchanged. Execute the aggregate command
+under Concurrent CLI and editor discovery with rebuilt browser assets.
+All 1,112 tests passed in 50.98 seconds with no skips. The input inventory
+matched before and after. The browser transport test used simulated replies.
+The Windows approved edit HTTP fixture was updated but not executed here.
+
+On the existing Mac benchmark, stop the preview through Edge and verify
+no active runs, pending operations or queued inputs. Save a private SQLite
+backup with VACUUM INTO and check integrity. Retain the old binary and
+the two changed scripts. Restart the local job with the paired binary and
+assets. Verify the returned browser.js and client.js against the staged
+files and run authenticated CLI discovery. The release server remained
+enabled at access revision 5. The isolated editor profile listed only
+0.1.127. All 25 installed files matched the local darwin-arm64 VSIX
+325944beb065c464fc7e52e1279aad46901f30303476d053ad41fd0daf1aae45.
+The installer emitted DEP0169. The installed sidebar was not exercised
+for a live recovery acknowledgment.
+
+Reload Edge on port 52337. Session 4359707cf1123cf6be73a58f3239e8af
+restored the prior stop receipt and CantorServe gpt-oss-120b-4080x2.
+Start cinema using the saved loopback-only serve command, inspect and
+approve it once, then send /server status 5173. Runs
+9f467cedd985401f8e40f00e3fee7702 and 67850516ff9546a594b8923e81e4afd3
+completed and showed HTTP 200 with zero model requests. The returned HTML
+matched cinema/index.html. These are local command checks. They do not
+qualify model inference.
+
+Compare prior rows with the live store using EXCEPT after startup and
+again after the status turn. Both comparisons retained every prior row
+in runs (1,719), operations (931), messages (7,679), events (104,788)
+and session_inbox (112). All nine uncertain operations remained uncertain.
+No recovery command was sent against the user's store.

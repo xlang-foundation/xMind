@@ -1202,12 +1202,29 @@ class BackendClient {
     if(run.session_id!==sessionId||run.parent_id||run.node_id||!bound)throw new Error('Native restore run was not bound to this conversation.');
     return run;
   }
-  reconcileProcess(id,note) {
-    executionIdentity(id);const bytes=typeof note==='string'?new TextEncoder().encode(note).length:0;
+  reconcileProcess(id,note,runId) { return this.#reconcile(id,note,runId,'run_process'); }
+  reconcileMcpError(id,note,runId) { return this.#reconcile(id,note,runId,'mcp_tool'); }
+  #reconcile(id,note,runId,tool) {
+    executionIdentity(id);executionIdentity(runId);
+    const bytes=typeof note==='string'?new TextEncoder().encode(note).length:0;
     if(bytes<16||bytes>1024||/[\r\n\0]/.test(note))throw new Error('Enter a one-line reconciliation note of 16–1,024 UTF-8 bytes.');
-    return this.request(`/v1/operations/${encodeURIComponent(id)}/reconcile`,{note,acknowledge_possible_side_effects:true});
+    return this.request(`/v1/operations/${encodeURIComponent(id)}/reconcile`,{
+      note,acknowledge_possible_side_effects:true,expected_tool:tool,expected_run_id:runId
+    }).then(result=>{
+      let receipt;
+      try{receipt=JSON.parse(result.result_json);}catch{}
+      const audit=receipt?.reconciliation;
+      const mcp=tool==='mcp_tool';
+      if(result?.id!==id||result.run_id!==runId||result.tool!==tool||result.state!=='failed'||
+         audit?.actor!=='local-owner'||audit.note!==note||audit.acknowledges_possible_side_effects!==true||
+         !Number.isSafeInteger(audit.reconciled_unix_ms)||audit.reconciled_unix_ms<1||
+         (mcp?(audit.kind!=='acknowledged_mcp_error'||receipt.reason!=='mcp_peer_reported_tool_error'):
+           (receipt.process_tree_retired!==true||receipt.output_artifact?.operation_id!==id||
+            receipt.output_artifact.state!=='complete')))
+        throw new Error('Recovery could not be confirmed. Refresh the operation before continuing.');
+      return result;
+    });
   }
-  reconcileMcpError(id,note) { return this.reconcileProcess(id,note); }
   inspectA2aTask(id, includeArtifacts = false) { return this.request(`/v1/operations/${encodeURIComponent(id)}/a2a/inspect`, includeArtifacts ? {include_artifacts:true} : {}); }
   resubscribeA2aTask(id) { return this.request(`/v1/operations/${encodeURIComponent(id)}/a2a/resubscribe`, {}, 30000); }
   cancelA2aTask(id) { return this.request(`/v1/operations/${encodeURIComponent(id)}/a2a/cancel`, {}); }

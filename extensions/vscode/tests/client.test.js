@@ -9,10 +9,18 @@ const skillWorkspace='windows-local-file-v1:synthetic-test-workspace',skillAutho
 const skillState=(ids=[],revision=0,editable=true)=>({session_id:'session',workspace_id:skillWorkspace,authority_id:skillAuthority,revision,ids,manual_ids:ids,editable});
 const skillCatalogue={workspace_id:skillWorkspace,authority_id:skillAuthority,skills:[{id:'manual',name:'User guide',path:'.agents/skills/manual.md',model_invocable:false}]};
 test('process reconciliation validates UTF-8 byte limits before sending an audit note',async()=>{
- const requests=[],client=new BackendClient('http://127.0.0.1:8765',()=> 'synthetic-client-token-32-bytes-long',async(url,options)=>{requests.push({url,options});return{ok:true,json:async()=>({})};});
- for(const note of ['已检查工作区及输出','é'.repeat(512),'x'.repeat(1024)]){await client.reconcileProcess('operation',note);assert.equal(JSON.parse(requests.at(-1).options.body).note,note);}
+ const requests=[],client=new BackendClient('http://127.0.0.1:8765',()=> 'synthetic-client-token-32-bytes-long',async(url,options)=>{
+   const body=JSON.parse(options.body);requests.push(body);
+   return {ok:true,json:async()=>({id:'operation',tool:'run_process',run_id:'run',state:'failed',
+     result_json:JSON.stringify({process_tree_retired:true,output_artifact:{operation_id:'operation',state:'complete'},
+       reconciliation:{actor:'local-owner',note:body.note,acknowledges_possible_side_effects:true,reconciled_unix_ms:1}})})};
+ });
+ for(const note of ['已检查工作区及输出','é'.repeat(512),'x'.repeat(1024)]){
+   await client.reconcileProcess('operation',note,'run');
+   assert.deepEqual(requests.at(-1),{note,expected_tool:'run_process',expected_run_id:'run',acknowledge_possible_side_effects:true});
+ }
  const sent=requests.length;
- for(const note of ['短注释','é'.repeat(513),'x'.repeat(1025),'Audit note with\nnewline','Audit note with\rreturn','Audit note with\0null'])assert.throws(()=>client.reconcileProcess('operation',note),/16.*1,024.*UTF-8/);
+ for(const note of ['短注释','é'.repeat(513),'x'.repeat(1025),'Audit note with\nnewline','Audit note with\rreturn','Audit note with\0null'])assert.throws(()=>client.reconcileProcess('operation',note,'run'),/16.*1,024.*UTF-8/);
  assert.equal(requests.length,sent,'Invalid notes must not reach the backend');
 });
 test('workspace slash commands resolve exact catalogue IDs and preserve raw arguments',()=>{

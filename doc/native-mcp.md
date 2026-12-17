@@ -21,6 +21,12 @@ process record cannot be released with this command. Inspect the saved
 operation if the acknowledgment is interrupted. Use matching CLI and
 backend builds that support the expected_tool field.
 
+The browser and VS Code also send expected_run_id from the selected
+operation. The server checks it before changing the record. Legacy
+requests without expected_tool can release only a retired process.
+Upgrade old clients before reviewing MCP errors. If an old tab is still
+open, preserve your draft and reload it to use the updated client.
+
 ## Managing server access from a parent application
 
 Use an authenticated native API connection. Pass the token through

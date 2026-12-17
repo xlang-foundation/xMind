@@ -2005,14 +2005,17 @@ struct HttpServer::Impl {
         }
         server.Post(R"(/v1/operations/([A-Za-z0-9_-]+)/reconcile)",guarded([this](const Request& request,Response& response) {
             if(request.target.find('?')!=std::string::npos||!request.params.empty()||request.body.size()>4096)throw std::invalid_argument("Process reconciliation request exceeds limits");
-            const auto value=body(request,{"note","acknowledge_possible_side_effects","expected_tool"});
+            const auto value=body(request,{"note","acknowledge_possible_side_effects","expected_tool","expected_run_id"});
             if(!value.contains("acknowledge_possible_side_effects")||!value["acknowledge_possible_side_effects"].is_boolean()||!value["acknowledge_possible_side_effects"].get<bool>())throw std::invalid_argument("Explicit acknowledgment of possible side effects is required");
             const auto note=string_field(value,"note",1024);
             const auto id=identifier(request.matches[1]);const auto observed=persistence.operation(id).get();
-            // Older views send only the note and acknowledgement. Typed callers
-            // must never release a different tool's quarantine by mistake.
-            if(value.contains("expected_tool")&&string_field(value,"expected_tool",32)!=observed.spec.tool)
+            // Untyped requests include the legacy reconcile-process command.
+            // They must never acknowledge an MCP tool error.
+            const auto expected=value.contains("expected_tool")?string_field(value,"expected_tool",32):"run_process";
+            if(expected!=observed.spec.tool)
                 throw Conflict("Operation does not match the requested recovery tool");
+            if(value.contains("expected_run_id")&&string_field(value,"expected_run_id",128)!=observed.spec.run_id)
+                throw Conflict("Operation does not belong to the reviewed run");
             reply(response,encode(observed.spec.tool=="mcp_tool"?persistence.reconcile_acknowledged_mcp_error(id,"local-owner",note).get():persistence.reconcile_interrupted_process(id,"local-owner",note).get()));
         }));
         server.Post(R"(/v1/operations/([A-Za-z0-9_-]+)/decision)",guarded([this](const Request& request,Response& response) {

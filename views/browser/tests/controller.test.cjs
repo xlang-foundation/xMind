@@ -52,7 +52,7 @@ test('a lost owner session requests recovery without replaying a mutation or tre
 test('MCP error resolution is scoped to the observed receipt and requires a native audited result',async()=>{
  const posted=[],calls=[],operation={id:'op',run_id:'run',workspace_id:'workspace',tool:'mcp_tool',state:'uncertain',arguments_json:'{}',result_json:JSON.stringify({reason:'mcp_peer_reported_tool_error'}),expires_unix_ms:0};let current=operation,valid=true,polls=0;
  const view=new BrowserController({operation:async()=>current,reconcileMcpError:async(...args)=>{calls.push(args);return{...operation,state:'failed',result_json:JSON.stringify({reconciliation:{kind:'acknowledged_mcp_error',acknowledges_possible_side_effects:valid}})};}},m=>posted.push(m));view.runId='run';view.runs=[{id:'run',state:'failed'}];view.operations.set('op',operation);view.poll=async()=>{polls++;};
- try{current={...operation,result_json:'{}'};await view.handle({type:'reconcile-mcp-error',id:'op',note:'Reviewed saved tool error.'});assert.equal(calls.length,0);current=operation;valid=false;await view.handle({type:'reconcile-mcp-error',id:'op',note:'Reviewed saved tool error.'});assert.equal(polls,0);valid=true;await view.handle({type:'reconcile-mcp-error',id:'op',note:'Reviewed saved tool error.'});assert.equal(polls,1);assert.deepEqual(calls.at(-1),['op','Reviewed saved tool error.']);}finally{view.dispose();}
+ try{current={...operation,result_json:'{}'};await view.handle({type:'reconcile-mcp-error',id:'op',note:'Reviewed saved tool error.'});assert.equal(calls.length,0);current=operation;valid=false;await view.handle({type:'reconcile-mcp-error',id:'op',note:'Reviewed saved tool error.'});assert.equal(polls,0);valid=true;await view.handle({type:'reconcile-mcp-error',id:'op',note:'Reviewed saved tool error.'});assert.equal(polls,1);assert.deepEqual(calls.at(-1),['op','Reviewed saved tool error.','run']);}finally{view.dispose();}
 });
 test('browser session catalogue is read from its explicit workspace instead of the mutable active cookie scope',async()=>{
  const sessions=[{id:'owned',title:'Workspace A',active:false,archived:false}],view=new BrowserController({workspaceSessionCatalogue:async()=>({workspace_id:'workspace-a',sessions}),sessions:async()=>{throw Error('Unscoped catalogue must not be read');}},()=>{});view.health={workspace_session_catalogue:1};
@@ -1467,4 +1467,36 @@ test('literal slash queue recovery checks the exact original path without a seco
   assert.equal(posted.find(m=>m.ticket==='check'&&m.type==='submission-result').accepted,true);
   assert.deepEqual(checks,[[text,undefined],[text,items[0].id]]);assert.equal(items.length,1);
  }finally{view.dispose();}
+});
+
+test('browser recovery binds the reviewed tool and run and verifies the audit without replay',async()=>{
+ const note='Reviewed the failed action and workspace.';
+ for(const mcp of [true,false]){
+   const tool=mcp?'mcp_tool':'run_process',method=mcp?'reconcileMcpError':'reconcileProcess';
+   const audit={actor:'local-owner',note,acknowledges_possible_side_effects:true,reconciled_unix_ms:42};
+   const receipt=mcp?{reason:'mcp_peer_reported_tool_error'}:{process_tree_retired:true,output_artifact:{operation_id:'op',state:'complete'}};
+   if(mcp)audit.kind='acknowledged_mcp_error';
+   const valid={tool,id:'op',state:'failed',run_id:'run',result_json:JSON.stringify({...receipt,reconciliation:audit})};
+   let reply=valid,count=0;
+   const client=new BrowserSessionClient('http://127.0.0.1:60405',{requestSignal:()=>undefined,fetchImpl:async(url,options)=>{
+     count++;
+     assert.equal(url,'http://127.0.0.1:60405/v1/operations/op/reconcile');
+     assert.equal(options.credentials,'same-origin');
+     assert.equal(options.method,'POST');
+     assert.deepEqual(JSON.parse(options.body),{note,expected_tool:tool,expected_run_id:'run',acknowledge_possible_side_effects:true});
+     return {ok:true,json:async()=>reply};
+   }});
+   for(const id of [undefined,'','../bad'])assert.throws(()=>client[method]('op',note,id));
+   assert.equal(count,0);
+   assert.deepEqual(await client[method]('op',note,'run'),valid);
+   for(const change of [{tool:'other'},{run_id:'other'},{id:'other'},{state:'uncertain'},{result_json:'bad'},
+     ...[{actor:'other'},{note:'different'},{reconciled_unix_ms:0},{acknowledges_possible_side_effects:false}]
+       .map(update=>({result_json:JSON.stringify({...receipt,reconciliation:{...audit,...update}})})),
+     {result_json:JSON.stringify({reconciliation:audit})}]){
+     const before=count;
+     reply={...valid,...change};
+     await assert.rejects(client[method]('op',note,'run'),/could not be confirmed/);
+     assert.equal(count,before+1);
+   }
+ }
 });

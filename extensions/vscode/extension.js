@@ -1202,7 +1202,7 @@ async function activate(context) {
           const mcp=message.type==='reconcile-mcp-error';
           if(!proposal||!observedOperation(proposal.run_id)||proposal.state!=='uncertain'||proposal.tool!==(mcp?'mcp_tool':'run_process')||typeof message.note!=='string')throw new Error('Select a recorded uncertain operation in the selected run.');
           if(mcp&&JSON.parse(proposal.result_json)?.reason!=='mcp_peer_reported_tool_error')throw new Error('Select a recorded MCP tool error.');
-          const version=generation,result=await (mcp?client.reconcileMcpError(proposal.id,message.note):client.reconcileProcess(proposal.id,message.note));
+          const version=generation,result=await (mcp?client.reconcileMcpError(proposal.id,message.note,proposal.run_id):client.reconcileProcess(proposal.id,message.note,proposal.run_id));
           if(panel!==view||version!==generation||reviewed.get(proposal.id)!==proposal)return;
           if(!result||result.id!==proposal.id||result.run_id!==proposal.run_id||result.state!=='failed'||JSON.parse(result.result_json)?.reconciliation?.acknowledges_possible_side_effects!==true||(mcp&&JSON.parse(result.result_json)?.reconciliation?.kind!=='acknowledged_mcp_error'))throw new Error('The native host did not confirm reconciliation.');
           await poll();
