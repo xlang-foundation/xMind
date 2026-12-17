@@ -117,3 +117,55 @@ stdout.” The reply used U+202F after PASS. No model call, command or
 database write was performed by the probe. This is a formatter check.
 The running Mac server still uses the previous binary. Live client
 verification of the citation and other platforms remain open.
+
+## Live verification of 68288c2b on macOS
+
+After the formatter check above, stop the owned preview in Edge, confirm
+the queue and active operations are empty, back up SQLite and retain
+the previous executable. Install the 5c56d1ee candidate described above
+and restart the same launchd job. The first preflight rejected trailing
+spaces in the process birth timestamp before making changes. Trim those
+spaces and verify the exact timestamp, image and PID before proceeding.
+The installed binary matched the candidate byte for byte. The backup
+passed quick_check. Comparing old rows with live rows using EXCEPT found
+zero missing or changed rows across 1,693 runs, 7,618 messages, 102,634
+events, 919 operations and 109 inbox entries. Edge restored the preview
+session and the approved local server restart returned HTTP 200. A fresh
+load of the directory in Edge showed 1,593 entries.
+
+In Edge use /new in vue-benchmark, Default permissions, CantorServe
+gpt-oss-120b-4080x2. Session 0c185efcfd10c6805f0549301d27a904.
+
+1. Send “Run make -f intervals.mk check once and give me a one-sentence
+   status update with the exit code and the exact check count from the
+   output. Leave the source files unchanged.” Approve /usr/bin/make once.
+   Operation b4412f50317eb51573fc842f80f66020 exited 0 in 1,277 ms.
+2. During request two queue “Based only on that output, was the standalone
+   plus sign tested separately? Quote the relevant line. Do not run
+   anything else.” Reload during the wait. Edge restored the same run
+   666156cbd6614f0ab4c6f4fec4e32ba8 and one queued prompt. It displayed
+   elapsed time, time since the last reply update and stream comments.
+3. The first answer reported exit 0 and PASS 1006 interval checks. Edge
+   displayed xMind’s separate stdout citation naming `./intervals_test`
+   and warning against assuming a build-wide total. Message 7624 matches.
+   At event 102705 the first turn completed. Inbox entry
+   inbox_490640cb6e8e4dd492a7b1a8ce20da1c started the next turn
+   00ad48992916b2b47d0f6e42f8b77f1d at 102706. It completed at 102735,
+   quoting `(printf '+' | ./intervals_demo); test $? -eq 2` exactly.
+   It gave the line without an explicit yes. Only one tool ran in the
+   session. A second reload preserved both responses and per-turn totals.
+
+| Usage event | Input | Output | Cached | Model time (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 102654 | 1,645 | 37 | 0 | 32,445 |
+| 102700 | 2,307 | 51 | 0 | 39,288 |
+| 102730 | 2,397 | 50 | 0 | 53,776 |
+
+Metrics showed partial totals during the follow-up, then 6,349 input,
+138 output, 6,487 total, zero cached, 125.5 s model time and 131.8 s
+turn time with zero failures, cancellations and retries. Both turns
+matched the ledger at 4,040 and 2,447 tokens. All six intervals file
+hashes matched the pre-run hashes. Independent execution of intervals_test
+reported 1,006 checks. Tools/check-interval-input.mjs passed 10 valid
+and 18 invalid inputs against the pre-run demo digest. This verifies
+the citation in Edge on macOS only.

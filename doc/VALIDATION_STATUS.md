@@ -2,7 +2,7 @@
 
 ## Build counts and queued follow-up — 2026-12-17
 
-[Edge and VS Code on macOS](evidence/20261217-build-count-scope.md) agreed on one approved build, one automatic follow-up and 5,025 tokens. The answer separated the regression from the check count but omitted the program that reported it. Both focused native tests passed.
+[Edge and VS Code on macOS](evidence/20261217-build-count-scope.md) agreed on one approved build, one automatic follow-up and 5,025 tokens. The initial answer omitted the program name. [After the fix](evidence/20261217-build-count-scope.md#live-verification-of-68288c2b-on-macos), Edge showed the command beside the count, restored the queue during reload and preserved both answers with 6,487 tokens.
 
 ## Held edits after empty model replies — 2026-12-17
 
