@@ -407,6 +407,30 @@ int main() {
     history.messages={{MessageRole::system,"Agent"},{MessageRole::user,"Read missing.ts"},
                       {MessageRole::user,"Read src/main.ts and explain it."}};
     {
+        auto task=history;
+        task.messages.back().content="Read Main.cpp to check the build, then compile it and run it.";
+        SourceObservation read{{"source","read_file",R"({"path":"Main.cpp"})"},
+            R"({"path":"Main.cpp","content":"#ifdef MY_CLI","offset":1,"has_more":false,"truncated_lines":[]})"};
+        read.project(task);
+        const auto focused=[](const ModelRequest& input,bool retry=true){
+            auto wire=cantorserve::text_actions(input,false,retry);
+            return wire.messages.back().content.find("conditional entry points")!=std::string::npos;
+        };
+        assert(focused(task)&&!focused(task,false));
+        const auto wire=cantorserve::text_actions(task,false,true);
+        assert(wire.messages.back().content.find("#ifdef MY_CLI")!=std::string::npos);
+        assert(wire.messages.front().content.find("Available tools")==std::string::npos);
+        assert(wire.messages.front().content.find("Command restrictions: run")!=std::string::npos);
+        for(auto restriction:{" Do not run anything."," Ask first."," Plan first."," Never compile."}){
+            auto limited=task;limited.messages[2].content+=restriction;assert(!focused(limited));
+        }
+        auto partial=task;
+        auto page=nlohmann::json::parse(partial.messages.back().content);
+        page["has_more"]=true;partial.messages.back().content=page.dump();assert(!focused(partial));
+        auto mismatch=task;mismatch.messages.back().tool_call_id="wrong";assert(!focused(mismatch));
+        task.tools.pop_back();assert(!focused(task));
+    }
+    {
         auto multi=history;
         const auto original=multi.messages.back().content;
         for(auto id:{"second","first"})

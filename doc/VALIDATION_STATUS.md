@@ -1,5 +1,14 @@
 # xMind validation status
 
+## C++ CLI built and demonstrated in Edge — 2026-12-17
+
+[Turn ten](evidence/20261217-runlen.md#compile-after-a-complete-read)
+completed after nine failed turns. xMind selected the CLI guard,
+compiled the current source and ran the new binary. Its final answer
+matched stdout. The same binary passed 61 independent valid-input cases.
+The new compile retry passed focused tests. The live build succeeded on
+the first stream, leaving the retry unverified with CantorServe.
+
 ## C++ regression and recovery draft — 2026-12-17
 
 [Turn six in Edge](evidence/20261217-runlen.md#build-recovery-without-filenames)
