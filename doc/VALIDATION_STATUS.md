@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Denied edit and corrected build on macOS — 2026-12-17
+
+[Edge recovery and usage audit](evidence/20261217-interval-recovery.md) verified one queued delivery, unchanged bytes after denial, an approved revision, a successful rebuild and six matching usage records. The model misquoted one Makefile escape in its answer.
+
 ## Queue review and missing commands on macOS — 2026-12-17
 
 [Three-turn Edge test](evidence/20261217-queue-command.md) verified a restricted command correction, one reviewed execution, reload during approval, selective cancellation and two ordered follow-ups.
