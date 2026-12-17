@@ -447,7 +447,7 @@ WorkspaceEditPlan PosixWorkspaceFiles::plan_replacement(const std::string& path,
     for (auto match = before.content.find(old_text); match != std::string::npos;
         match = before.content.find(old_text, previous)) {
         check_cancel(cancel);
-        if (++count > expected) throw ToolEditLiteralMismatch("Replacement occurrence count differs");
+        if (++count > expected) throw ToolEditTooManyMatches("Replacement matches more occurrences than requested");
         if (match - previous + new_text.size() > file_limit - after.size())
             throw ToolFileError("Planned edit exceeds the text limit");
         after.append(before.content, previous, match - previous);

@@ -187,6 +187,7 @@ inline const char* incomplete_code(const IncompleteAction& error){
 }
 class ActionRetry {
     bool used=false, document=false, malformed_edit=false;
+    bool missing_tool=false;
 public:
     bool begin(const IncompleteAction& error,std::stop_token cancel,bool allow_document=true){
         if(used||cancel.stop_requested())return false;
@@ -194,6 +195,8 @@ public:
         // A failed JSON follow-up gets the usual single repair over SSE.
         const std::string_view code=incomplete_code(error);
         malformed_edit=code=="invalid_edit";
+        const auto* proposal=dynamic_cast<const InvalidProposal*>(&error);
+        missing_tool=proposal && proposal->shape==InvalidProposal::Shape::missing_tool;
         document=allow_document && !document && (code=="empty" || code=="missing_plan");
         return true;
     }
@@ -206,6 +209,14 @@ public:
     bool following_tool()const{return !used && document;}
     bool repairing()const{return used;}
     bool retrying_edit()const{return used && malformed_edit;}
+    void guide_format(ModelRequest& request)const{
+        if(!used || !missing_tool || request.answer_only || request.tools.empty() ||
+           request.messages.empty() || request.messages.front().role!=MessageRole::system)return;
+        request.messages.front().content+=
+            " The rejected ACTION omitted its required top-level \"tool\" field. Nothing ran. "
+            "For an ACTION, put the exact offered name in \"tool\" and parameters inside \"arguments\". "
+            "Never send the arguments alone.";
+    }
     bool use_document()const{return document;}
     // A partial file continues over SSE without granting a second repair.
     void continue_file(){document=false;}
@@ -1056,8 +1067,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                         invalid_edit=reply.contains("error") && reply["error"].contains("code") &&
                             (reply["error"]["code"]=="content_conflict" || reply["error"]["code"]=="duplicate_binding" ||
                              (document_retry && reply["error"]["code"]=="invalid_arguments"));
-                        if(invalid_edit && reply["error"]["code"]=="content_conflict")
-                            edit_hint=indentation_hint(source);
+                        if(invalid_edit && reply["error"]["code"]=="content_conflict"){
+                            const auto& error=reply.at("error");
+                            if(error.contains("reason") && error.at("reason")=="too_many_matches")
+                                edit_hint="\nMultiple occurrences matched. Do not raise expected_occurrences. "
+                                    "Use a unique adjacent statement with the repeated line in old_text. "
+                                    "For an insertion, copy that entire anchor unchanged into new_text before or after the addition.";
+                            else edit_hint=indentation_hint(source);
+                        }
                         if(invalid_edit && reply["error"]["code"]=="duplicate_binding")
                             edit_hint="\nThe proposed replacement declared a local name twice. Include the original declaration in the replaced range.";
                     }
@@ -1262,7 +1279,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                                 continue;
                             }
                             if(call.name=="edit_file" && (code=="content_conflict" || code=="invalid_arguments")){
-                                actions+=code=="content_conflict"
+                                if(code=="content_conflict" && reply["error"].contains("reason") &&
+                                   reply["error"]["reason"]=="too_many_matches")
+                                    actions+="[edit_file rejected. Too many matches. Include unique surrounding lines. No edit was applied.]";
+                                else actions+=code=="content_conflict"
                                     ? "[edit_file rejected. The proposed source did not match. No edit was applied.]"
                                     : "[edit_file rejected for invalid arguments. No edit was applied.]";
                                 if(args.contains("path") && args["path"].is_string())

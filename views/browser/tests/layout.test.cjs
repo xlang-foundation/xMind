@@ -228,6 +228,11 @@ test('compact rows pause native edit aliases for approval and preserve failed ou
   const collision={...invalid,call_id:'collision',arguments:{path:'code.js'}};
   tool(25,'tool.started',collision);tool(26,'tool.failed',{...collision,data:{failure_code:'duplicate_binding',message:'SECRET'}});
   assert.match(doc.getElementById('activity-finished').textContent,/Duplicate local declaration/);
+  for(const [seq,code,label] of [[27,'too_many_matches','More matches than requested'],[29,'too_few_matches','Fewer matches than requested']]){
+    const edit={...invalid,call_id:code,arguments:{path:code+'.js'}};
+    tool(seq,'tool.started',edit);tool(seq+1,'tool.failed',{...edit,data:{failure_code:code,message:'SECRET'}});
+    assert.ok(doc.getElementById('activity-finished').textContent.includes(label));
+  }
   const unknown={...invalid,call_id:'unknown',arguments:{path:'other.cpp'}};
   tool(23,'tool.started',unknown);tool(24,'tool.failed',{...unknown,data:{failure_code:'SECRET'}});
   assert.doesNotMatch(doc.getElementById('activity-finished').textContent,/SECRET/);

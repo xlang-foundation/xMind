@@ -139,6 +139,12 @@ int main() {
         assert((receipt==Json{{"elapsed_ms",0},{"failure_code","invalid_arguments"}}));
         const auto hint=result.at("error").at("message").get<std::string>();
         assert(hint.find("old_text")!=hint.npos && hint.find("new_text")!=hint.npos);
+        for(auto reason:{"too_many_matches","too_few_matches","PRIVATE"}){
+            result={{"error",{{"code","content_conflict"},{"reason",reason}}}};
+            receipt=Json::object();
+            agentflow::describe_edit_failure(result,receipt);
+            assert(receipt.at("failure_code")==(std::string_view(reason)=="PRIVATE"?"content_conflict":reason));
+        }
         for(auto unknown:{Json("PRIVATE"),Json(nullptr),Json::object()}){
             result["error"]["code"]=unknown;
             receipt=Json::object();
@@ -1370,6 +1376,14 @@ int main() {
             assert(next.find("content_conflict")!=std::string::npos && next.find("read_file")!=std::string::npos);
             assert(next.find("Fix the failing test")!=std::string::npos && next.find("END_EDIT")==std::string::npos);
             assert(work.messages[3].tool_calls.front().arguments_json==draft);
+        }
+        auto ambiguous=work;
+        ambiguous.messages.back().content=R"({"error":{"code":"content_conflict","reason":"too_many_matches"}})";
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(ambiguous,false,retry);
+            assert(wire.messages.back().content.find("unique adjacent statement")!=std::string::npos);
+            const auto& prior=wire.messages[wire.messages.size()-2].content;
+            assert(prior.find("Too many matches")!=std::string::npos && prior.find("REJECTED_SOURCE")==std::string::npos);
         }
         auto collision=work;
         collision.messages.back().content=R"({"error":{"code":"duplicate_binding"}})";

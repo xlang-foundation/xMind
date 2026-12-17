@@ -1244,6 +1244,15 @@ int main(int argc,char** argv){
             require(files.snapshot_file(filename).content=="another file","overwrote new file");
         }
         write("sample\none\n");
+        try{(void)files.plan_replacement(filename,"\n","x",1,{});
+            throw std::runtime_error("ambiguous edit accepted");}
+        catch(const ToolEditTooManyMatches&){}
+        try{(void)files.plan_replacement(filename,"absent","x",1,{});
+            throw std::runtime_error("missing edit accepted");}
+        catch(const ToolEditTooManyMatches&){throw std::runtime_error("missing edit reported as ambiguous");}
+        catch(const ToolEditLiteralMismatch&){}
+        require(files.plan_replacement(filename,"\n","x",2,{}).after_content=="samplexonex" &&
+            files.snapshot_file(filename).content=="sample\none\n","match diagnosis changed source or exact-count semantics");
         versions.read(files.snapshot_file(filename));versions.advance();
         write("sample\ntwo\n");
         versions.read(files.snapshot_file(filename));

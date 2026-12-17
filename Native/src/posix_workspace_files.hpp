@@ -8,6 +8,9 @@
 
 namespace agentflow {
 class PersistenceService;
+struct ToolEditTooManyMatches : ToolEditLiteralMismatch {
+    using ToolEditLiteralMismatch::ToolEditLiteralMismatch;
+};
 // Per run. Never store source bytes or trust a hash supplied by the model.
 // A read in the same response as an edit cannot supersede the version used
 // to generate that edit. Advance only when the next response is available.

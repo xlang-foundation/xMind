@@ -242,6 +242,22 @@ int main(int argc,char** argv) {
                 try{cantorserve::decode_action(rejected,browser,"id");throw std::runtime_error("bad proposal accepted");}
                 catch(const cantorserve::InvalidProposal& error){
                     require(rejected.tool_calls.empty(),"bad proposal produced a tool call");
+                    cantorserve::ActionRetry retry;
+                    require(retry.begin(error,{})&&!retry.begin(error,{}),"Invalid proposal retry budget");
+                    auto next=browser;
+                    next.messages={{MessageRole::system,"Agent"}};
+                    retry.guide_format(next);
+                    const auto& hint=next.messages.front().content;
+                    require((hint.find("top-level")!=std::string::npos)==(shape=="missing_tool") &&
+                        hint.find("private")==std::string::npos,"Unrelated or sensitive correction");
+                    next.messages.front().content="Agent";
+                    next.tools.clear();next.answer_only=true;
+                    retry.guide_format(next);
+                    require(hint=="Agent","Answer-only turn received action instructions");
+                    retry.accepted(ModelCompletion{});
+                    next.tools=browser.tools;next.answer_only=false;
+                    retry.guide_format(next);
+                    require(hint=="Agent","Proposal repair crossed turn boundary");
                     for(bool document:{false,true}){
                         const auto event=error.diagnostic(document);
                         require(event.kind=="agent.invalid_proposal"&&Json::parse(event.json)==

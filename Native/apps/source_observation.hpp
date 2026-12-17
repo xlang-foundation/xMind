@@ -100,6 +100,10 @@ inline void describe_edit_failure(nlohmann::json& result,nlohmann::json& receipt
                           "workspace_access_denied","file_unavailable","permission_denied"}){
         if(error.at("code")!=code)continue;
         receipt["failure_code"]=code;
+        if(error.at("code")=="content_conflict" && error.contains("reason")){
+            for(auto reason:{"too_many_matches","too_few_matches"})
+                if(error.at("reason")==reason)receipt["failure_code"]=reason;
+        }
         if(error.at("code")=="invalid_arguments")
             error["message"]="No edit was applied. Read the existing file before retrying. "
                 "Use edit_file with path, a small unique literal old_text and its new_text replacement. "
