@@ -1,13 +1,21 @@
 # xMind validation status
 
+## Scoped edit recovery on macOS — 2026-12-17
+
+[Live conflict and reread checks](evidence/20261217-scoped-replacement.md)
+cover a missed reread, an interrupted loop and the same request retried
+in Edge. After an ambiguous replacement, xMind read the unchanged file
+again and proposed just the requested line. The three-rejection stop
+has native and UI contract coverage. This successful live retry did
+not reach that limit.
+
 ## VS Code and Edge handoff on macOS — 2026-12-17
 
 [Five live turns with CantorServe](evidence/20261217-editor-creation.md)
 covered double-click session creation, draft restoration, a queued follow-up,
 two failed turns, cross-client approval, restart and a counted edit.
 Both successful repairs passed all 14 tests. Edge totals agreed with
-13 persisted usage receipts. Conflict recovery on the new build still
-needs a live failure exercise.
+13 persisted usage receipts.
 
 ## Live test-first repair and session creation on macOS — 2026-12-17
 
