@@ -828,6 +828,27 @@ const result = await store.start(connection, {request_id, session_id, prompt});
 const reconnect = id => store.resume(connection, id);
 ```
 
+To observe a turn submitted in Edge, use the run and session IDs from the
+selected conversation. An ordinary Edge run uses its run ID as the watch
+request ID. For a turn originally submitted through `exec`, use the original
+request ID from its receipt. Attach once to a new identity in this host store.
+
+```js
+const target = {request_id: run_id, run_id, session_id};
+const observed = await store.attach(
+  {...connection, diagnostics: true, toolReceipts: true}, target
+);
+// In a fresh process after reopening the same private database
+const continued = await store.resume(connection, target.request_id);
+```
+
+Attachment accepts only those three IDs. It saves them before opening a
+read-only watch. If discovery or streaming fails before the first record,
+resume starts at sequence zero for that exact run. After a committed event,
+resume starts after its sequence. Approval still requires a separate review
+and decision. A saved terminal result can be reopened offline with
+`store.resume({}, target.request_id)`. Never call start to reconnect.
+
 When multiple windows share a host database, use a dedicated connection in
 each worker process. SQLite waits for short write locks before reporting a
 busy database. The store keeps an existing positive SQLite busy timeout or
@@ -930,9 +951,14 @@ console.log(seq, terminal, requests.length, display('input'), display('output'),
 console.log(model_ms == null ? '—' : (model_ms_partial ? '≥' : '') + model_ms + ' ms');
 ```
 
-With `features.watch_attempt_times` and diagnostics, look for `started_ms`
-and `elapsed_ms` on each request. The store subtracts backend timestamps for
-the same attempt. Missing or reversed timestamps leave duration unknown.
+With diagnostics and `features.watch_response_times`, the store prefers
+the backend's recorded response duration (`elapsed_ms`) and retains a valid
+`first_token_ms` on the matching finished attempt. These values use the
+same measurement as session usage. When the response duration is absent,
+including rejected attempts and older journals, `features.watch_attempt_times`
+allows the store to subtract matching backend timestamps. This interval
+can include journal overhead. Without either measurement the duration is
+unknown. The CLI requests response timing only in diagnostic mode.
 `model_ms` sums known durations, including rejected attempts. It excludes
 gaps between calls, such as time spent waiting for approval. Show a partial
 sum when `model_ms_partial` is true. Never time a replay using `observed_ms`.

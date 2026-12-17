@@ -2316,7 +2316,19 @@ ModelCallReservation Repository::finish_model_call(const std::string& root,const
     if(state!="reserved"&&state!="started")throw Conflict("Interrupted attempt cannot be adopted");
     if(actual_assistant_json){if(state!="started")throw Conflict("Undispatched reservation cannot acquire a response");changed_one(db.execute("UPDATE agent_model_call_reservations SET state='finished',actual_assistant_json=? WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? AND state='started'",{*actual_assistant_json,root,attempt,owner}));}
     else changed_one(db.execute("UPDATE agent_model_call_reservations SET state='finished' WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? AND state=?",{root,attempt,owner,state}));
-    impl_->event(owner,"budget.model_call.finished",Json{{"root_run_id",root},{"at_ms",now_ms()},{"attempt_id",attempt},{"role",call_role(role)},{"was_started",state=="started"}}.dump());transaction.commit();return {root,attempt,owner,role,"finished",ModelCallPurpose::inference,text(rows[0][3]),actual_assistant_json.value_or("")};
+    Json finished={{"root_run_id",root},{"at_ms",now_ms()},{"attempt_id",attempt},{"role",call_role(role)},{"was_started",state=="started"}};
+    // Preserve the response clock used by session usage. Journal timestamps
+    // include queueing and persistence overhead, especially for tool turns.
+    if(actual_assistant_json){
+        const auto receipt=Json::parse(*actual_assistant_json);
+        const auto elapsed=receipt.find("elapsed_ms"),first=receipt.find("first_token_ms");
+        if(elapsed!=receipt.end()&&elapsed->is_number_integer()&&*elapsed>=0&&*elapsed<=9007199254740991LL){
+            finished["elapsed_ms"]=*elapsed;
+            if(first!=receipt.end()&&first->is_number_integer()&&*first>=0&&*first<=*elapsed)
+                finished["first_token_ms"]=*first;
+        }
+    }
+    impl_->event(owner,"budget.model_call.finished",finished.dump());transaction.commit();return {root,attempt,owner,role,"finished",ModelCallPurpose::inference,text(rows[0][3]),actual_assistant_json.value_or("")};
 }
 DelegationBatchRecord Repository::delegation_batch(const std::string& id){
     const auto rows=impl_->database.execute("SELECT parent_run_id,root_run_id,provider_tool_call_id,arguments_json,parent_assistant_json,preset_id,preset_revision,state,COALESCE(result_json,'') FROM delegation_batches WHERE id=?",{id}).rows;

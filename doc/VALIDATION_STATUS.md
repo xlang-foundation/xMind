@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Edge and CLI approval across restarts — 2026-12-16
+
+[Mac trials 1450–1455](evidence/20261216-edge-host-attach.md) verified one execution per approval in both directions, offline reopening and per-request timings after the fix. Installed editor and cross-platform release verification remain open.
+
 ## Two changes in a single approval — 2026-12-16
 
 [Trials 1442–1449](evidence/20261216-separated-edits.md) recovered the previously failed Vue ID change in one Edge request and approval. Only lines 216 and 231 changed. TypeScript and 31 tests passed independently. The reloaded review displayed both line numbers and replacements.

@@ -65,9 +65,7 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
   const claim = db.prepare(`DELETE FROM host_busy_v1 WHERE request_id=? AND rowid=?
     AND NOT EXISTS (SELECT 1 FROM host_events_v1 WHERE request_id=?)`);
 
-  function reserve(input, {diagnostics = false, toolReceipts = false} = {}) {
-    if (typeof toolReceipts !== 'boolean') throw Error('Invalid tool receipt mode');
-    if (typeof diagnostics !== 'boolean') throw Error('Invalid diagnostics mode');
+  function reserve(input, options) {
     const envelope = JSON.stringify(input);
     const saved = JSON.parse(envelope);
     if (Buffer.byteLength(envelope) > 1046528 || !validId(saved?.request_id) ||
@@ -77,6 +75,12 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
         (saved.session_id !== undefined && !validId(saved.session_id)) ||
         typeof saved.prompt !== 'string' || !saved.prompt.trim())
       throw Error('Invalid submission');
+    return persist(saved, envelope, options);
+  }
+
+  function persist(saved, envelope, {diagnostics = false, toolReceipts = false} = {}) {
+    if (typeof toolReceipts !== 'boolean') throw Error('Invalid tool receipt mode');
+    if (typeof diagnostics !== 'boolean') throw Error('Invalid diagnostics mode');
     autocommit();
     // The mode determines which events can be recovered after a checkpoint.
     // Keep it atomic with the intent and out of the native exec envelope.
@@ -99,13 +103,20 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
     if (!row) throw Error('Unknown request in this host scope');
     const input = JSON.parse(row.envelope);
     if (input.request_id !== id) throw Error('Invalid saved identity');
+    const attached = Object.hasOwn(input, 'run_id');
+    if (attached && (!validId(input.run_id) || !validId(input.session_id) ||
+        Object.keys(input).length !== 3)) throw Error('Invalid saved watch identity');
     const last = latest.get(id);
     if (!last) {
+      // A foreign submission has no exec key to recover. Even before the
+      // first event, reconnect only to the exact run selected by the caller.
+      if (attached) return {checkpoint: {...input, seq: 0}};
       if (busy.get(id)) return {code:8, busy:true, admitted:false};
       return {recover: {request_id: id, session_id: input.session_id}};
     }
     const event = JSON.parse(last.event);
     if (validate(event) !== true || event.request_id !== id || event.seq !== last.seq ||
+        (attached && event.run_id !== input.run_id) ||
         (input.session_id !== undefined && event.session_id !== input.session_id))
       throw Error('Invalid stored event');
     const {request_id, run_id, session_id, seq, kind} = event;
@@ -183,10 +194,14 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
             current.status = kind === 'budget.model_call.interrupted' ? 'interrupted' : 'finished';
             if (current.status === 'finished') {
               finished = current;
-              if (current.attempt_id && payload.attempt_id === current.attempt_id &&
-                  Number.isSafeInteger(current.started_ms) && Number.isSafeInteger(payload.at_ms) &&
-                  payload.at_ms >= current.started_ms)
-                current.elapsed_ms = payload.at_ms - current.started_ms;
+              if (current.attempt_id && payload.attempt_id === current.attempt_id) {
+                if (Number.isSafeInteger(payload.elapsed_ms) && payload.elapsed_ms >= 0) {
+                  current.elapsed_ms = payload.elapsed_ms;
+                  if (Number.isSafeInteger(payload.first_token_ms) && payload.first_token_ms >= 0 &&
+                      payload.first_token_ms <= payload.elapsed_ms) current.first_token_ms = payload.first_token_ms;
+                } else if (Number.isSafeInteger(current.started_ms) && Number.isSafeInteger(payload.at_ms) &&
+                           payload.at_ms >= current.started_ms) current.elapsed_ms = payload.at_ms - current.started_ms;
+              }
             }
           }
           current = undefined;
@@ -378,6 +393,14 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
       if (!terminal) throw Error('No terminal checkpoint for this request');
       return readTurnOutcomes({program, port, token, signal, workspace, checkpoint, terminal});
     },
+    async attach(connection, identity) {
+      checkObserver(connection);
+      const saved = JSON.parse(JSON.stringify(identity ?? {}));
+      if (!validId(saved?.request_id) || !validId(saved.run_id) || !validId(saved.session_id) ||
+          Object.keys(saved).length !== 3) throw Error('Expected only request, run and session IDs');
+      persist(saved, JSON.stringify(saved), connection);
+      return follow(connection, {checkpoint: {...saved, seq: 0}});
+    },
     async start(connection, input) {
       checkObserver(connection);
       return submit(connection, reserve(input, connection));
@@ -394,7 +417,7 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
       savedDiagnostics(id, connection.diagnostics);
       savedToolReceipts(id, connection.toolReceipts);
       const rejection = busy.get(id);
-      if (input.request_id !== id || !rejection)
+      if (input.request_id !== id || Object.hasOwn(input, 'run_id') || !rejection)
         throw Error('No confirmed capacity rejection');
       return submit(connection, input, () => {
         autocommit();

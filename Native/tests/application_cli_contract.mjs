@@ -89,6 +89,7 @@ try{
   assert.equal(caps.features.watch_stop_on_input,true);
   assert.equal(caps.features.watch_diagnostics,true);
   assert.equal(caps.features.watch_attempt_times,true);
+  assert.equal(caps.features.watch_response_times,true);
   assert.equal(caps.features.watch_tool_receipts,true);
   assert.equal(caps.workspace,undefined);
   const schema=JSON.parse(await readFile(new URL('../../doc/watch-v1.schema.json',import.meta.url),'utf8'));
@@ -478,7 +479,11 @@ const observer=createServer((req,res)=>{
   const attempt_id='1'.repeat(32);
   page.events=[...[1000,0,-1,1.5,'123',253402300800000].map((at_ms,i)=>
    row(i+1,'budget.model_call.started',{attempt_id,at_ms,private:token})),
-   row(7,'budget.model_call.finished',{at_ms:1500}),row(19,'run.completed')];
+   row(7,'budget.model_call.finished',{at_ms:1500,elapsed_ms:400}),
+   row(8,'budget.model_call.finished',{attempt_id,elapsed_ms:485,first_token_ms:180,private:token}),
+   row(9,'budget.model_call.finished',{attempt_id,elapsed_ms:0,first_token_ms:1}),
+   row(10,'budget.model_call.started',{attempt_id,elapsed_ms:150}),
+   row(11,'budget.model_call.finished',{attempt_id,elapsed_ms:-1}),row(19,'run.completed')];
  }
  if(mode==='commandEvidence'||mode==='commandEvidenceBasic'){
   assert.equal(req.headers['x-xmind-watch-diagnostics'],mode==='commandEvidence'? '1':undefined);
@@ -615,7 +620,10 @@ try{
  assert.equal((await observe('limitsBasic',0,0)).records[0].kind,'progress');
  const times=await observe('attemptTimes',0,0,['--diagnostics']);
  assert.deepEqual(times.records.slice(0,7).map(e=>e.payload.at_ms),[1000,...Array(6).fill(undefined)]);
- assert.equal((await observe('attemptBasic',0,0)).records[0].payload.at_ms,undefined);
+ assert.deepEqual(times.records.slice(6,11).map(e=>[e.payload.elapsed_ms,e.payload.first_token_ms]),
+   [[undefined,undefined],[485,180],[0,undefined],[undefined,undefined],[undefined,undefined]]);
+ const basicTimes=await observe('attemptBasic',0,0);
+ assert.ok(basicTimes.records.every(e=>!('at_ms' in e.payload||'elapsed_ms' in e.payload||'first_token_ms' in e.payload)));
  const evidence=await observe('commandEvidence',0,0,['--diagnostics']);
  assert.deepEqual(evidence.records.slice(0,2).map(e=>[e.kind,e.payload]),
    [['agent.command_evidence_required',{}],['agent.command_report_corrected',{}]]);
@@ -1007,7 +1015,7 @@ if(process.platform!=='win32'){
    const events=[
     ['budget.model_call.started',{attempt_id,at_ms:after?5000:1000}],
     ['model.usage',usage],
-    ['budget.model_call.finished',{attempt_id,at_ms:after?6500:4500}]
+    ['budget.model_call.finished',{attempt_id,at_ms:after?6500:4500,...(after&&!fail?{elapsed_ms:1483,first_token_ms:1200}:{})}]
    ];
    if(!after)events.push(['agent.incomplete_action_retry',{rejected_attempt:attempt_id,
     action_error:edit?'invalid_edit':scenario.startsWith('retryDiskPlan')?'missing_plan':'empty',retry_format:edit||scenario.startsWith('retryDiskStream')?'stream':'json'}]);
@@ -1349,9 +1357,10 @@ if(process.platform!=='win32'){
         const saved=host.usage(request_id);
         assert.deepEqual(saved.requests[0],before.requests[0]);
         assert.deepEqual(saved.requests.map(r=>r.attempt_id),['1'.repeat(32),'2'.repeat(32)]);
-        assert.deepEqual(saved.requests.map(r=>[r.status,r.elapsed_ms]),[['retried',3500],[fail?'failed':'finished',1500]]);
+        assert.deepEqual(saved.requests.map(r=>[r.status,r.elapsed_ms]),[['retried',3500],[fail?'failed':'finished',fail?1500:1483]]);
         if(fail)assert.equal(saved.requests[1].failure,'provider_incomplete_action');
-        assert.equal(saved.model_ms,5000);
+        assert.equal(saved.model_ms,fail?5000:4983);
+        assert.equal(saved.requests[1].first_token_ms,fail?undefined:1200);
         assert.equal(saved.recorded_retries,1);
         assert.deepEqual(saved.totals,{input:24,output:8,cache:12,total:32});
         assert.equal(saved.terminal,fail?'run.failed':'run.completed');
@@ -1369,6 +1378,45 @@ if(process.platform!=='win32'){
        }
       }
       console.log('Disk restart after rejected replies preserved both requests and a single submission on success and failure');
+      {
+       const file=resolve('cli-attach-'+randomBytes(12).toString('hex')+'.sqlite');
+       let disk;
+       const reopen=(caller='parent')=>{
+        disk?.close();
+        disk=new DatabaseSync(file);
+        return applicationStore(disk,{backend:'fixture',caller,workspace:root,validate:connection.validate});
+       };
+       try{
+        const target={request_id,session_id,run_id};
+        const host=reopen();
+        calls=[];writes=0;scenario='unsupported';
+        for(const invalid of [input,{...target,prompt},{...target,seq:1},{...target,session_id:''}])
+         await assert.rejects(host.attach(connection,invalid),/Expected only/);
+        assert.deepEqual(calls,[]);
+        await assert.rejects(host.attach({...connection,diagnostics:true,toolReceipts:true},target),/protocol unavailable/);
+        assert.deepEqual(host.state(request_id),{checkpoint:{...target,seq:0}});
+        assert.deepEqual(host.events(request_id),[]);
+        await assert.rejects(host.retryBusy(connection,request_id),/No confirmed capacity/);
+        await assert.rejects(host.start(connection,input),/UNIQUE/);
+        assert.throws(()=>reopen('foreign').state(request_id),/Unknown request/);
+        scenario='hostApproval';
+        const paused=await reopen().resume(connection,request_id);
+        assert.equal(paused.code,4);
+        assert.deepEqual(paused.checkpoint,{...target,seq:12});
+        scenario='hostRestart';
+        const terminal=await reopen().resume(connection,request_id);
+        assert.equal(terminal.terminal,'run.failed');
+        assert.equal(writes,0);
+        assert.deepEqual(calls.filter(c=>c.includes('/event-page?')),[
+         'GET /v1/runs/'+run_id+'/event-page?after=0','GET /v1/runs/'+run_id+'/event-page?after=12']);
+        calls=[];
+        assert.equal((await reopen().resume({},request_id)).terminal,'run.failed');
+        assert.deepEqual(calls,[]);
+       }finally{
+        disk?.close();
+        for(const suffix of ['','-journal','-wal','-shm'])await rm(file+suffix,{force:true});
+       }
+      }
       const usageDb=new DatabaseSync(':memory:');
       try{
        const host=(caller='parent')=>applicationStore(usageDb,{backend:'fixture',caller,workspace:root,validate:connection.validate});

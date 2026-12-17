@@ -55,7 +55,7 @@ inline bool duplicate_edit(const Json& data){
         data.at("data").at("skipped")=="duplicate_edit";
 }
 // Project at the backend and again at the application boundary.
-inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false,bool edit_skips=true,bool traffic=true,bool plans=false){
+inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false,bool edit_skips=true,bool traffic=true,bool plans=false,bool response_times=false){
     Json payload=Json::object();
     // Reuse the existing completion cursor. A skipped activity has no new
     // operation. Return only its identity and the original write reference.
@@ -134,6 +134,12 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
     if(diagnostics && (kind=="budget.model_call.started" || kind=="budget.model_call.finished") &&
        payload.contains("attempt_id") && count("at_ms",253402300799999LL) && data.at("at_ms")>0)
         payload["at_ms"]=data.at("at_ms");
+    if(diagnostics && response_times && kind=="budget.model_call.finished" &&
+       payload.contains("attempt_id") && count("elapsed_ms")){
+        payload["elapsed_ms"]=data.at("elapsed_ms");
+        if(count("first_token_ms") && data.at("first_token_ms")<=data.at("elapsed_ms"))
+            payload["first_token_ms"]=data.at("first_token_ms");
+    }
     const auto matches=[&](const char* key,std::initializer_list<std::string_view> options){
         if(!data.contains(key)||!data.at(key).is_string())return false;
         const auto& value=data.at(key).get_ref<const std::string&>();

@@ -633,6 +633,7 @@ struct HttpServer::Impl {
             health["watch_work_plans"]=true;
             health["watch_command_recovery"]=true;
             health["watch_attempt_times"]=true;
+            health["watch_response_times"]=true;
             health["exec_jsonl"]=health.at("agent_execution");
             health["application_decisions"]=executor&&executor->execution_workspace().configured;
             if(provider_profiles&&!health.at("provider_profile_admission").get<bool>())health["provider_profile_setup"]=true;
@@ -1700,6 +1701,8 @@ struct HttpServer::Impl {
             }
             const bool diagnostics=request.get_header_value_count("X-XMind-Watch-Diagnostics")==1&&
                 request.get_header_value("X-XMind-Watch-Diagnostics")=="1";
+            const bool response_times=request.get_header_value_count("X-XMind-Watch-Response-Times")==1&&
+                request.get_header_value("X-XMind-Watch-Response-Times")=="1";
             const bool plans=request.get_header_value_count("X-XMind-Watch-Work-Plans")==1&&
                 request.get_header_value("X-XMind-Watch-Work-Plans")=="1";
             const bool traffic=request.get_header_value_count("X-XMind-Watch-Provider-Traffic")==1&&
@@ -1715,7 +1718,7 @@ struct HttpServer::Impl {
             auto events=Json::array();
             for(const auto& row:rows){
                 if(row.sequence==after)continue;
-                auto event=watch_protocol::project(row.kind,Json::parse(row.json),diagnostics,tool_receipts,edit_skips,traffic,plans);
+                auto event=watch_protocol::project(row.kind,Json::parse(row.json),diagnostics,tool_receipts,edit_skips,traffic,plans,response_times);
                 event["seq"]=row.sequence;
                 event["run_id"]=row.run_id;
                 events.push_back(std::move(event));

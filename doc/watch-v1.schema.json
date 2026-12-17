@@ -289,6 +289,8 @@
         "payload": {
           "type": "object",
           "properties": {
+            "elapsed_ms": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+            "first_token_ms": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
             "at_ms": { "type": "integer", "minimum": 1, "maximum": 253402300799999 },
             "attempt_id": {
               "$ref": "#/definitions/id"
