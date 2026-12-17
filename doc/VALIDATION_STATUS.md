@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Two changes in a single approval — 2026-12-16
+
+[Trials 1442–1449](evidence/20261216-separated-edits.md) recovered the previously failed Vue ID change in one Edge request and approval. Only lines 216 and 231 changed. TypeScript and 31 tests passed independently. The reloaded review displayed both line numbers and replacements.
+
 ## Recovery after a denied file edit — 2026-12-16
 
 [Mac Edge trials 1435–1441](evidence/20261216-denied-revision.md) confirmed a denied edit left the Vue file unchanged. After reload, Draft revision retained the file selector, a new approval applied the revised line, and xMind ran 31 passing tests. Independent TypeScript and Vitest checks passed. The earlier two-location change failed and is recorded separately.

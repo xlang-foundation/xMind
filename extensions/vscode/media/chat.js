@@ -1496,18 +1496,27 @@ function fileDelta(section,before,after){
       break boundaries;
     }
   }
+  const rows=[];
+  const appendLine=(sign,line)=>{
+    const closed=line.endsWith('\n');
+    rows.push(sign+(closed?line.slice(0,-1):line).replace(/\r/g,'\\r'));
+    if(!closed)rows.push('\\ No newline at end of file');
+  };
   if(left+right-2*start<=24){
-    const rows=[];
-    for(const [source,end,sign] of [[a,left,'- '],[b,right,'+ ']]){
-      for(let i=start;i<end;i++){
-        const line=source[i],closed=line.endsWith('\n');
-        rows.push(sign+(closed?line.slice(0,-1):line).replace(/\r/g,'\\r'));
-        if(!closed)rows.push('\\ No newline at end of file');
-      }
+    for(const [source,end,sign] of [[a,left,'- '],[b,right,'+ ']])
+      for(let i=start;i<end;i++)appendLine(sign,source[i]);
+  }else if(left===right){
+    // Compare aligned lines only. Never present a partial list as a complete diff.
+    let changed=0;
+    for(let i=start;i<left;i++){
+      if(a[i]===b[i])continue;
+      if(++changed>12){rows.length=0;break;}
+      rows.push('Line '+(i+1));
+      appendLine('- ',a[i]);appendLine('+ ',b[i]);
     }
-    const text=rows.join('\n');
-    if(text.length<=4096)delta.append(node('pre',text));
   }
+  const text=rows.join('\n');
+  if(text&&text.length<=4096)delta.append(node('pre',text));
   section.append(delta);
 }
 

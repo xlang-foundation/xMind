@@ -1607,6 +1607,13 @@ test('review isolates changed lines and refuses incomplete file snapshots',()=>{
  assert.equal(delta.querySelector('script,img'),null);
  assert.equal(section.querySelector('pre.before').textContent,before);
  assert.equal(section.querySelector('pre.after').textContent,after);
+ const gap='preserved source\n'.repeat(14);
+ const separate=overlap('head\n123\n'+gap+'id(123)\n','head\n"sample"\n'+gap+'id("sample")\n');
+ assert.ok(separate.includes('Line 2\n- 123\n+ "sample"\nLine 17\n- id(123)\n+ id("sample")'));
+ assert.doesNotMatch(separate,/preserved source/);
+ assert.doesNotMatch(overlap('original\n'.repeat(13),'changed\n'.repeat(13)),/^- original/m);
+ assert.doesNotMatch(overlap('old\n'+gap+'tail','new\n'+gap+'extra\ntail2'),/Line 16\n/);
+ assert.doesNotMatch(overlap('old\n'+gap+'tail','x'.repeat(4096)+'\n'+gap+'tail2'),/xxxxx/);
  assert.match(show('replace_file',{path:'x',before_content:'x\n',after_content:'x'}).querySelector('.file-delta').textContent,/No newline/);
  for(const [tool,plan] of [['replace_file',{path:'a',after_content:'b'}],['create_file',{path:'b',after_content:5}],['replace_file',{path:'',before_content:'x',after_content:'x'}]]){
    const bad=show(tool,plan),buttons=[...bad.querySelectorAll('button')];
