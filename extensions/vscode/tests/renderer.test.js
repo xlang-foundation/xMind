@@ -891,6 +891,13 @@ test('timeout follow-up uses confirmed outcomes only and never sends or overwrit
   assert.equal(r.posted.length,n);assert.equal(doc.activeElement,prompt);
   assert.match(prompt.value,/1 command exited nonzero/);assert.ok(prompt.value.endsWith(text));
   assert.doesNotMatch(prompt.value,/PRIVATE|fixture|SECRET/);
+  const draft=prompt.value,prior=draft.replace('1 command exited nonzero','3 file changes recorded');
+  prompt.value='';history(prior.replace(text,prior));button().click();
+  assert.equal(prompt.value,draft,'Repeated recovery must refresh the counts without nesting prompts');
+  const custom=prior.replace('3 file changes recorded','Keep my changes to the build');
+  prompt.value='';history(custom);button().click();
+  assert.ok(prompt.value.endsWith(custom),'User edits to a recovery header must survive');
+  history();
   fail('provider_http_error');assert.equal(button(),null);
   prompt.value='';fail('provider_incomplete_action');assert.ok(button());
   const old=button();r.send({type:'operations',operations:[]});assert.equal(button(),null);

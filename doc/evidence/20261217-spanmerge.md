@@ -99,3 +99,45 @@ Edge showed 21,398 input, 381 output and zero cached tokens over
 five requests. Session Metrics showed two failed turns and one retry,
 with cache coverage for six of seven requests. Four assertions and
 the duplicate entry point still require repair.
+
+## Command repair and third turn
+
+After two invalid command proposals the adapter now switches the one
+permitted command retry to ACTION. It presents prior command calls in
+that format and keeps the earlier receipts. The original argument
+parser, permission checks and retry limit still apply. The regression
+in native_chat_provider_contract covers a bound edit after a failed
+command, three malformed proposals, read-only tools and a corrected
+literal argument list. With native_requested_source_contract and
+native_posix_commands_contract, all three passed in 19.28 s on macOS.
+
+Installed SHA-256 de4aba57923d2a59dd4a16e3593c8946127d555f45f680f32f05934ea0a3befe
+on loopback after stopping the managed preview. SQLite EXCEPT
+found zero missing pre-restart rows across 1,764 runs, 977 operations,
+7,831 messages, 106,595 events and 112 inbox entries. The preview
+returned HTTP 200 after restarting through the Edge composer.
+
+Edge's second Draft follow-up included two Original request headers.
+Replaced the draft with this ordinary follow-up for run
+13e5b06bead547808ee28634e3f42cb1.
+
+> Please finish spanmerge. Fix the remaining problems, compile it, run its tests and show me the example from my original request. Leave unrelated files alone.
+
+The renderer now collapses repeated generated summaries when drafting,
+leaving custom instructions and stored messages intact. The browser
+layout and renderer suites passed 318 checks. The live third turn used
+the earlier renderer and updated native runtime.
+
+The third turn failed after 4m 49.1s. All four HTTP responses were
+200. Input/output/cached by request from the journal were 4493/46/0,
+1678/23/0, 5227/108/0 and 5125/98/0. Only the second response had
+usable content and listed the workspace. Both streaming and document
+responses included empty content. Edge showed 16,523 input, 275 output
+and zero cached. The tracked diff and unrelated status remained unchanged.
+No command retry or compiler feedback exercised in this turn.
+
+After a second clean restart, the served chat.js matched SHA-256
+63c35634a5b7a4c87d117be03eb47b505872f985ba89ab5f4cf2e87deb0b845e.
+The same comparison preserved 1,767 runs, 978 operations, 7,838 messages,
+106,666 events and 112 inbox entries. Edge retained the failure and
+the managed preview again returned HTTP 200.

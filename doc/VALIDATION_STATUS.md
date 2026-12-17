@@ -6,7 +6,10 @@ The [interval merger trial](evidence/20261217-spanmerge.md) timed out
 after creating three files. The CLI passed 76 independent cases, but
 the generated tests failed to build. Edge showed live tool drafting
 during recovery. Separate regression checks passed for compact compiler
-locations on macOS. Live recovery with that change remains unverified.
+locations on macOS and a structured command retry. The
+[third turn](evidence/20261217-spanmerge.md#command-repair-and-third-turn)
+received three empty replies. It reached a directory listing only.
+Live command repair remains unverified.
 
 ## C++ CLI built and demonstrated in Edge — 2026-12-17
 

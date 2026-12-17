@@ -501,11 +501,30 @@ int main(int argc,char** argv) {
                     auto restricted=request;
                     restricted.tools={{"read_file","read","{}"}};
                     repair.guide_format(restricted);
-                    require(restricted.messages.front().content=="Agent","Command guidance on a read-only task");
+                    require(!restricted.retry_invalid_command && restricted.messages.front().content=="Agent","Command guidance on a read-only task");
+                    request.messages.push_back({MessageRole::assistant,"",{{"cc","run_command",
+                        R"({"executable":"c++","arguments":["file.cpp"]})"}}});
+                    request.messages.push_back({MessageRole::tool,R"({"exit_code":1})",{},"cc"});
+                    request.messages.push_back({MessageRole::assistant,"",{{"edit","edit_file",
+                        R"({"path":"file.cpp","old_text":"a","new_text":"b"})"}}});
+                    request.messages.push_back({MessageRole::tool,R"({"path":"file.cpp","operation_id":"written","content_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"})",{},"edit"});
+                    const auto normal=cantorserve::text_actions(request);
+                    require(normal.messages[2].content.starts_with("RUN "),"Missing baseline command after edit");
                     repair.guide_format(request);
                     const auto wire=cantorserve::text_actions(request);
-                    require(wire.messages.front().content.find("flat JSON array")!=std::string::npos&&
-                        wire.messages.front().content.find("PRIVATE")==std::string::npos,"Command correction missing or unsafe");
+                    for(const auto& message:wire.messages)
+                        require(message.content.find("RUN ")==std::string::npos &&
+                                message.content.find("PRIVATE")==std::string::npos,"Repeated rejected format or leaked argument");
+                    require(wire.messages[2].content.starts_with("ACTION ") &&
+                            wire.messages[3].content.find("exit_code")!=std::string::npos &&
+                            wire.messages.back().content.find("written")!=std::string::npos &&
+                            wire.messages.back().content.find(R"(ACTION {"tool":"run_command")")!=std::string::npos &&
+                            request.messages[2].tool_calls.size()==1,"Lost command evidence or repair instructions");
+                    ModelCompletion corrected{R"(ACTION {"tool":"run_command","arguments":{"executable":"c++","arguments":["file.cpp"]}})","","stop"};
+                    cantorserve::decode_action(corrected,request,"fixed");
+                    require(corrected.tool_calls.size()==1 && corrected.tool_calls.front().name=="run_command" &&
+                            nlohmann::json::parse(corrected.tool_calls.front().arguments_json).at("arguments")==nlohmann::json::array({"file.cpp"}),
+                            "Repair changed literal arguments");
                 }
                 require(rejected,"Malformed RUN accepted");
             }

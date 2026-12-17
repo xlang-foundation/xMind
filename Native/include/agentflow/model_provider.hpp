@@ -49,6 +49,8 @@ struct ModelRequest {
     std::string unfinished_file;
     // Keep the text adapter for earlier tool history, even with no current tools.
     bool answer_only=false;
+    // Ephemeral formatting hint only. Grants no tool or execution permission.
+    bool retry_invalid_command=false;
 };
 // Reject a provider completion that fails a backend-owned read restriction.
 void validate_model_recovery_read(const ModelRequest&,const ModelCompletion&);

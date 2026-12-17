@@ -1565,6 +1565,24 @@ function recoverySummary(actions){
     'Review saved results before repeating any action.';
   return [parts.join(' · '),next].filter(Boolean).join('. ');
 }
+const recoveryLead='Continue the unfinished work from the interrupted turn. Check the current workspace first. '+
+  'Preserve existing changes and do not repeat completed actions. ';
+const recoveryDivider='\n\nOriginal request\n';
+function recoveryTask(text){
+  // Replace only complete generated summaries. Preserve any added instructions.
+  const count=/^[1-9]\d* (?:file changes? recorded|failed browser checks?|interrupted commands?|commands? with failing tests|commands? with skipped or todo tests|commands? exited (?:0|nonzero))$/;
+  const end='. Review saved results before repeating any action.';
+  while(text.startsWith(recoveryLead)){
+    const split=text.indexOf(recoveryDivider,recoveryLead.length);
+    if(split<0)break;
+    const summary=text.slice(recoveryLead.length,split);
+    if(!summary.endsWith(end)||!summary.slice(0,-end.length).split(' · ').every(part=>count.test(part)))break;
+    const task=text.slice(split+recoveryDivider.length);
+    if(!task.trim()||task.trimStart().startsWith('/'))break;
+    text=task;
+  }
+  return text;
+}
 function followUpText(){
   const source=failedPrompts.get(failedRun);
   if(!source?.followUp||source.key!==draftKey||byId('runs').value!==failedRun||
@@ -1575,9 +1593,7 @@ function followUpText(){
     const f=operationRows.get(id).facts;
     return !f.unresolved&&(f.changed||Number.isSafeInteger(f.exit));
   }))return;
-  const text='Continue the unfinished work from the interrupted turn. Check the current workspace first. '+
-    'Preserve existing changes and do not repeat completed actions. '+recoverySummary(actions)+
-    '\n\nOriginal request\n'+source.text;
+  const text=recoveryLead+recoverySummary(actions)+recoveryDivider+recoveryTask(source.text);
   if(text.length<=262144)return text;
 }
 function syncFollowUp(){
