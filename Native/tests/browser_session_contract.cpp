@@ -116,9 +116,27 @@ int main() {
       refused = true;
     }
     check(refused && navigated == 1);
+    Json stage = {{"action", "stage"}, {"session", "one"},
+                  {"binding", next.at("binding")}, {"name", "test.bin"}};
+    // Identical encoded lengths can represent either 512 KiB or one byte more.
+    std::string encoded(699052, 'A');
+    for (auto value : {std::string("A=AA"), std::string("A==="), encoded}) {
+      stage["data"] = value;
+      refused = false;
+      try {
+        browser_settings(stage);
+      } catch (const std::runtime_error &) {
+        refused = true;
+      }
+      check(refused && browser_binding("one") == next.at("binding").get<std::string>());
+    }
+    encoded.back() = '=';
+    stage["data"] = encoded;
+    auto staged = browser_settings(stage);
+    check(staged.at("binding") != next.at("binding"));
     browser_settings({{"action", "disconnect"},
                       {"session", "one"},
-                      {"binding", next.at("binding")}});
+                      {"binding", staged.at("binding")}});
     check(closed == 0 && browser_binding("one").empty());
   } catch (const std::exception &e) {
     server.stop();

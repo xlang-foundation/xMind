@@ -324,12 +324,15 @@ Json browser_settings(const Json &args) {
   if (op == "stage") {
     auto name = args.at("name").get<std::string>(),
          data = args.at("data").get<std::string>();
+    constexpr size_t limit = 512 * 1024;
+    const size_t padding = data.ends_with("==") ? 2 : data.ends_with("=") ? 1 : 0;
+    const auto alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/";
     require(std::regex_match(name, std::regex("[a-zA-Z0-9 _.-]{1,120}")) &&
-                data.size() <= 700000 && data.size() % 4 == 0 &&
-                data.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM"
-                                       "NOPQRSTUVWXYZ0123456789+/=") ==
-                    std::string::npos,
-            "Choose a file under 512 KiB with a simple filename.");
+                name != "." && name != ".." && data.size() % 4 == 0 &&
+                data.size() / 4 * 3 - padding <= limit &&
+                data.find_first_not_of(alphabet) ==
+                    (padding ? data.size() - padding : std::string::npos),
+            "Choose a valid file no larger than 512 KiB with a simple filename.");
     active.upload = {{"name", name}, {"data", data}};
     active.id =
         nonce(); // Never reuse a pending approval for a replacement file.

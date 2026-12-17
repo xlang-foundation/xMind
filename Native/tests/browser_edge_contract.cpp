@@ -18,6 +18,11 @@ int main() {
     r.set_content(
         R"HTML(<!doctype html><meta name="viewport" content="width=device-width"><title>Test</title>
  <h1>Browser contract</h1><p id="state">Ready</p>
+ <select aria-label="Show" oninput="this.dataset.input=this.value" onchange="document.querySelector('p').textContent=this.dataset.input+' changed';this.options[0].value='replaced'">
+   <option value="all">All</option><option value="female">Female</option>
+   <option disabled>Disabled</option><option hidden>Hidden</option>
+   <option>Duplicate</option><option>Duplicate</option>
+ </select>
  <input placeholder="Query" onkeydown="if(event.key==='Enter')document.querySelector('h1').textContent=this.value">
  <button onclick="this.before(document.createElement('button'));document.querySelector('p').textContent='clicked'">Insert</button>
  <button onmouseenter="document.querySelector('p').textContent='hovered'">Hover</button>
@@ -115,6 +120,22 @@ int main() {
         logged = true;
     check(logged && messages.dump().find("contract-message") == std::string::npos,
           "redacted console");
+    auto choose = [&](std::string text) {
+      return browser_action(browser_binding("one"), {{"action", "select"},
+                            {"index", idx("Show")}, {"text", text}});
+    };
+    for (auto text : {"Missing", "Disabled", "Hidden", "Duplicate"})
+      check(choose(text).contains("error"), "unsafe selection");
+    check(choose("Female").at("matches") == true, "select by visible label");
+    wait("female changed");
+    check(choose("All").contains("error"), "stale option value");
+    s = action("snapshot");
+    bool selected = false;
+    for (const auto &control : s.at("controls"))
+      if (control.at("label") == "Show")
+        selected = control.at("selected") == "Female" &&
+                   control.at("options") == Json::array({"All", "Female", "Duplicate", "Duplicate"});
+    check(selected, "fresh dropdown snapshot");
     action("click", at("Insert"));
     wait("clicked");
     action("hover", at("Hover"));

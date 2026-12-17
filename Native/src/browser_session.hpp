@@ -18,6 +18,7 @@ inline constexpr auto browser_help =
     "navigate(url), search(text), snapshot for stable control indices, "
     "accessibility for roles, "
     "click/hover/enter(index), type/key(index,text), drag(index,to), "
+    "select(index,text) by exact visible dropdown option label, "
     "scroll(delta pixels), wait(text), "
     "back/forward/reload, tabs/new_tab/switch_tab(tab)/close_tab (managed "
     "only), "
@@ -32,7 +33,7 @@ inline constexpr auto browser_help =
 inline nlohmann::json browser_schema() {
   return nlohmann::json::parse(R"({
 "type":"object","properties":{
-"action":{"type":"string","enum":["navigate","search","snapshot","accessibility","click","hover","type","enter","key","drag","scroll","wait","back","forward","reload","tabs","new_tab","switch_tab","close_tab","console","network","mobile","desktop","dialog","accept","dismiss","upload","download","downloads","pdf","screenshot"]},
+"action":{"type":"string","enum":["navigate","search","snapshot","accessibility","click","hover","type","select","enter","key","drag","scroll","wait","back","forward","reload","tabs","new_tab","switch_tab","close_tab","console","network","mobile","desktop","dialog","accept","dismiss","upload","download","downloads","pdf","screenshot"]},
 "url":{"type":"string","maxLength":2048},"text":{"type":"string","maxLength":512},
 "index":{"type":"integer","minimum":0,"maximum":999999},"to":{"type":"integer","minimum":0,"maximum":999999},
 "tab":{"type":"string","maxLength":80},"delta":{"type":"integer","minimum":-5000,"maximum":5000},

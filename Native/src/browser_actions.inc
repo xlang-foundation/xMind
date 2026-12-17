@@ -32,7 +32,7 @@ bool valid_browser_action(const Json &a) {
       return a.size() == 3 && str("text", 32) &&
              keys.contains(a.at("text").get<std::string>());
     }
-    if (op == "type")
+    if (op == "type" || op == "select")
       return a.size() == 3 && str("text", 512);
     if (op == "drag")
       return a.size() == 3 && number("to", 0, 999999);
@@ -311,7 +311,7 @@ static Json operate(Connection &c, const Json &args) {
     input["file"] = std::exchange(c.upload, Json(nullptr));
   }
   auto point = b.dom(input);
-  if (point.contains("error") || op == "upload")
+  if (point.contains("error") || op == "upload" || op == "select")
     return point;
   if (op == "type") {
     b.call("Input.insertText", {{"text", args.at("text")}});
