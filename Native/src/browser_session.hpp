@@ -21,7 +21,7 @@ inline constexpr auto browser_help =
     "Never enter secrets. "
     "navigate(url), search(text), snapshot for stable control indices, "
     "accessibility for screen reader roles and accessible names (empty means unnamed, "
-    "snapshot labels are only action hints), "
+    "snapshot form labels are separate from placeholders, hints and options), "
     "click/hover/enter(index), type/key(index,text), drag(index,to), "
     "select(index,text) by exact visible dropdown option label, "
     "scroll(delta pixels), wait(text), "

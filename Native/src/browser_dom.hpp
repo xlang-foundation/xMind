@@ -6,11 +6,36 @@ inline constexpr char browser_dom[]=R"JS(
 (a=>{
  const root=globalThis;
  if(document.getElementById('provider-settings'))return {error:'xMind cannot operate its own settings.'};
- const label=e=>String(e.getAttribute('aria-label')||e.placeholder||e.innerText||e.title||e.name||e.id||'').trim().slice(0,140);
+ const field=e=>e.matches('input,textarea,select');
+ // A wrapping label can also contain the entire option list or textarea.
+ // Read only rendered label text, without copying nested field contents.
+ const caption=node=>{
+   const doc=node.ownerDocument,walker=doc.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+   const range=doc.createRange();
+   let text='';
+   for(let i=0;i<128&&text.length<280;i++){
+     const part=walker.nextNode();
+     if(!part)break;
+     const parent=part.parentElement;
+     if(!parent||parent.closest('input,textarea,select,button,script,style,[contenteditable]')||
+        getComputedStyle(parent).visibility!=='visible')continue;
+     range.selectNodeContents(part);
+     if(range.getClientRects().length)text+=part.data.slice(0,280);
+   }
+   return text.replace(/\s+/g,' ').trim().slice(0,140);
+ };
+ const fieldLabel=e=>{
+   const refs=e.getAttribute('aria-labelledby')?.trim().slice(0,512).split(/\s+/).slice(0,8)||[];
+   const referenced=refs.map(id=>e.getRootNode().getElementById(id)).filter(Boolean).map(caption).filter(Boolean).join(' ');
+   return (referenced||e.getAttribute('aria-label')?.trim()||
+     Array.prototype.slice.call(e.labels||[],0,8).map(caption).filter(Boolean).join(' ')).slice(0,140);
+ };
+ const label=e=>field(e)?fieldLabel(e):String(e.getAttribute('aria-label')||e.innerText||e.title||e.name||e.id||'').trim().slice(0,140);
  const shown=e=>e.isConnected&&e.getClientRects().length&&getComputedStyle(e).visibility==='visible'&&!e.matches(':disabled');
  const identity=e=>JSON.stringify([e.id,e.name,e.type,e.getAttribute('role'),e.target,
-   e.formAction,e.formTarget,e.form?.action,e.form?.target,e.isContentEditable]);
- const sensitive=e=>/password|hidden/.test(e.type)||/password|one-time-code|cc-|token|secret|api.key/i.test([label(e),e.name,e.autocomplete].join(' '));
+   e.formAction,e.formTarget,e.form?.action,e.form?.target,e.isContentEditable,e.placeholder,e.title]);
+ const sensitive=e=>/password|hidden/.test(e.type)||/password|one-time-code|cc-|token|secret|api.key/i.test(
+   [label(e),e.name,e.autocomplete,e.placeholder,e.id,e.title,e.getAttribute('aria-label')].join(' '));
  const choices=e=>Array.from(e.options).filter(o=>!o.matches(':disabled')&&!o.closest('[hidden]')&&
    getComputedStyle(o).display!=='none'&&getComputedStyle(o).visibility==='visible');
  const bing=/(^|\.)bing\.com$/.test(location.hostname)&&location.pathname==='/search';
@@ -51,7 +76,12 @@ inline constexpr char browser_dom[]=R"JS(
          if(d){extra.push(d.body?.innerText.slice(0,500));scan(d,depth+1)}
        }
        if(e.matches('a[href],button,input,textarea,select,[role=button],[role=link],[contenteditable=true],[draggable=true],[ondrop],[tabindex]')&&shown(e)){
-         const control={index:register(e),kind:e.type||e.tagName,label:label(e)};
+         const index=register(e);
+         const control={index,kind:e.type||e.tagName,label:state.nodes.get(index).label};
+         if(field(e)){
+           if(e.placeholder)control.placeholder=e.placeholder.slice(0,140);
+           if(!control.label&&!control.placeholder)control.hint=(e.title||e.name||e.id||'').slice(0,140);
+         }
          if(e.tagName==='SELECT'&&!e.multiple&&!sensitive(e)){
            const options=choices(e).slice(0,50).map(o=>({o,text:o.label.trim(),value:o.value}));
            state.nodes.get(control.index).options=options;

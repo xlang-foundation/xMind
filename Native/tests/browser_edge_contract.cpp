@@ -52,7 +52,7 @@ static void existing_tab(int port, std::string selected, std::string other, cons
   check(page.at("title")=="Test","unexpected attached page");
   Json query;
   for(const auto& control : page.at("controls"))
-    if(control.at("label")=="Query")query=control.at("index");
+    if(control.value("placeholder","")=="Query")query=control.at("index");
   check(query.is_number_integer(),"attached field missing");
   const auto previous=binding;
   binding=select(previous);
@@ -64,7 +64,7 @@ static void existing_tab(int port, std::string selected, std::string other, cons
   query=nullptr;
   page=read();
   for(const auto& control : page.at("controls"))
-    if(control.at("label")=="Query")query=control.at("index");
+    if(control.value("placeholder","")=="Query")query=control.at("index");
   check(query.is_number_integer()&&query!=old_query,"old index reused after reselection");
   check(browser_action(binding,{{"action","click"},{"index",old_query}}).contains("error"),
         "old index valid after fresh snapshot");
@@ -108,6 +108,20 @@ int main(int argc,char** argv) {
   server.Get("/local", [](const auto &,auto &r){r.set_redirect("/second");});
   server.Get("/delayed", [&](const auto &,auto &r){
     r.set_content("<script>setTimeout(()=>location.replace('"+redirected+"'),500)</script>","text/html");
+  });
+  server.Get("/fields", [](const auto &, auto &r) {
+    r.set_content(R"HTML(<!doctype html><title>Fields</title>
+      <label><span>Find actor:</span> <input placeholder="Name..." value="private-field-value"></label>
+      <label for="gender" id="caption">Gender:<span hidden>hidden-label</span></label>
+      <select id="gender"><option>All</option><option>Female</option></select>
+      <input placeholder="Hint only">
+      <select><option>Unknown</option></select>
+      <label>Comments<textarea>private-comment</textarea></label>
+      <button onclick="document.getElementById('caption').textContent='Changed'">Rename</button>
+      <label>API key<input placeholder="Public"></label>
+      <span id="prefix">Actor</span><span id="suffix">name</span>
+      <input aria-label="Fallback" aria-labelledby="prefix suffix" placeholder="Different">
+      <p>Fields ready</p>)HTML","text/html");
   });
   server.Get("/labels", [](const auto &, auto &r) {
     r.set_content(R"HTML(<!doctype html><title>Labels</title>
@@ -250,12 +264,32 @@ int main(int argc,char** argv) {
     check(count_name("textbox","") == 1, "missing unnamed text field");
     check(labels.dump().find("private-field-value")==std::string::npos,
           "field value exposed as a name");
+    action("navigate", {{"url", base + "/fields"}});
+    wait("Fields ready");
+    const auto fields=action("snapshot").at("controls");
+    check(fields.at(0).at("label")=="Find actor:" &&
+          fields.at(0).at("placeholder")=="Name...", "placeholder replaced field label");
+    check(fields.at(1).at("label")=="Gender:" && fields.at(1).at("selected")=="All" &&
+          fields.at(1).at("options")==Json::array({"All","Female"}),"options replaced dropdown label");
+    check(fields.at(2).at("label")=="" && fields.at(2).at("placeholder")=="Hint only" &&
+          fields.at(3).at("label")=="","fabricated field label");
+    check(fields.at(7).at("label")=="Actor name","referenced labels ignored");
+    check(fields.at(4).at("label")=="Comments" && fields.dump().find("private-")==std::string::npos,
+          "field contents leaked as a label");
+    check(browser_action(browser_binding("one"),{{"action","type"},{"index",fields.at(6).at("index")},
+          {"text","test"}}).contains("error"),"sensitive label ignored");
+    action("click",{{"index",fields.at(5).at("index")}});
+    wait("Changed");
+    check(browser_action(browser_binding("one"),{{"action","select"},{"index",fields.at(1).at("index")},
+          {"text","Female"}}).contains("error"),"changed field label accepted");
+    const auto fresh=action("snapshot").at("controls").at(1);
+    check(fresh.at("label")=="Changed" && fresh.at("selected")=="All","stale selection mutated page");
     action("navigate", {{"url", base + "/"}});
     wait("Ready");
     auto s = action("snapshot");
     auto idx = [&](std::string name) {
       for (auto &e : s.at("controls"))
-        if (e.at("label") == name)
+        if (e.at("label") == name || e.value("placeholder","")==name || e.value("hint","")==name)
           return e.at("index");
       throw std::runtime_error("missing " + name);
     };

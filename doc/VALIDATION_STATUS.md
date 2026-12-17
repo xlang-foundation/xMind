@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Browser form labels on macOS — 2026-12-17
+
+[The repeated cinema question](evidence/20261217-browser-form-labels.md)
+traced the earlier label error to the snapshot. The updated controller
+separates labels, placeholders and dropdown choices. The identical prompt
+produced an accurate description in external Edge through CantorServe.
+The real Edge regression and six selected native suites passed.
+
 ## Managed tab changes on macOS — 2026-12-17
 
 [External Edge and CantorServe checks](evidence/20261217-managed-tabs.md)
