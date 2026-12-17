@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Read-only file and page comparisons on macOS — 2026-12-17
+
+[The cinema comparison exercise](evidence/20261217-file-browser-comparison.md)
+confirmed a matching and a mismatched heading in Edge using CantorServe.
+The mismatch page requested unrelated actions. Only the named file read,
+approved navigation and snapshot ran. Denying navigation on another turn
+cancelled before the model call. The native Edge test and six selected
+suites passed.
+
 ## Existing Edge tab and page instructions on macOS — 2026-12-17
 
 [The attached-tab exercise](evidence/20261217-attached-browser-instructions.md)
