@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Isolated Edge checks and failure reporting — 2026-12-16
+
+[Browser assertion evidence](evidence/20261216-desktop-approval.md#isolated-edge-assertion-results) records the local checker setup, three passes and a deliberate mismatch. The mismatch exposed a misleading success label in recovery. Edge now restores the failed assertion and reports a fresh passing check correctly. All 424 targeted tests passed.
+
 ## MCP approval scope and reconnect — 2026-12-16
 
 [Shared approval review](evidence/20261216-desktop-approval.md#shared-mcp-review-and-reconnect) puts server identity, configuration and scope before the decision. In Edge, denial prevented execution and a new status request survived reload and executed once. All 423 targeted tests passed. The separate server browser shortcut failed before approval because its peer was unavailable.

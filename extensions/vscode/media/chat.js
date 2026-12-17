@@ -1256,7 +1256,30 @@ function localServerFailure(data){
 }
 // Only display saved operation facts. Never copy command arguments, output,
 // model drafts or unverified proposal paths into the failure alert.
-function recordedAction(item,outcome,verifiedFile){
+function browserCheckOutcome(item){
+  if(item.tool!=='mcp_tool'||item.state!=='succeeded')return;
+  let plan;
+  try{plan=JSON.parse(item.arguments_json);}catch{return;}
+  if(plan?.server_config_id!=='xmind-browser'||plan.peer_tool!=='browser_check')return;
+  const unknown='outcome unavailable';
+  try{
+    const receipt=JSON.parse(item.result_json),reply=JSON.parse(receipt.response_json);
+    if(!item.id||receipt.operation_id!==item.id||receipt.server_config_id!==plan.server_config_id||
+       !Number.isSafeInteger(plan.config_revision)||plan.config_revision<1||receipt.config_revision!==plan.config_revision||
+       receipt.acknowledged_by_peer!==true||typeof receipt.request_id!=='string'||!receipt.request_id||
+       reply.jsonrpc!=='2.0'||reply.id!==receipt.request_id||Object.hasOwn(reply,'error')||
+       ![undefined,false].includes(reply.result?.isError)||!Array.isArray(reply.result?.content)||
+       reply.result.content.length!==1||reply.result.content[0]?.type!=='text')return unknown;
+    const result=JSON.parse(reply.result.content[0].text);
+    if(result.passed===false)return result.reason==='expect'?'failed · expected text not visible':'failed';
+    const args=JSON.parse(plan.arguments_json);
+    if(result.passed!==true||result.errors!==0||!Number.isInteger(result.status)||result.status<200||result.status>=300||
+       typeof args.url!=='string'||!args.url||!!args.placeholder!==!!args.type||
+       result.typed!==!!args.type||result.clicked!==!!args.click||result.matched!==!!args.expect)return unknown;
+    return 'passed';
+  }catch{return unknown;}
+}
+function recordedAction(item,outcome,verifiedFile,check){
   const file=['create_file','replace_file','patch_file'].includes(item.tool);
   const command=item.tool==='run_process';
   const label=file?'File change':command?'Command':item.tool==='mcp_tool'?'MCP tool':'Operation';
@@ -1274,6 +1297,8 @@ function recordedAction(item,outcome,verifiedFile){
   if(item.state==='denied')return label+' · denied';
   if(item.state!=='succeeded')return;
   if(command)return 'Command · outcome unavailable';
+  if(check)return 'Browser check · '+check;
+  if(item.tool==='mcp_tool')return 'MCP tool · response received';
   if(!file)return label+' · reported success';
   if(!verifiedFile)return 'File change · receipt unavailable';
   const result=JSON.parse(item.result_json);
@@ -1340,6 +1365,7 @@ function recoverySummary(actions){
   const parts=[];
   const tally=(n,one,many)=>{if(n)parts.push(n+' '+(n===1?one:many));};
   tally(facts.filter(f=>f.changed).length,'file change recorded','file changes recorded');
+  tally(facts.filter(f=>f.checkFailed).length,'failed browser check','failed browser checks');
   tally(facts.filter(f=>f.exit===0).length,'command exited 0','commands exited 0');
   tally(facts.filter(f=>f.exit>0).length,'command exited nonzero','commands exited nonzero');
   const next=facts.some(f=>f.unresolved)?'Check unresolved outcomes in Activity before retrying.':
@@ -1432,6 +1458,7 @@ function syncCompletedActions(){
     if(n)heading.append(node('span',' · '+n+' '+(n===1?one:many),style));
   };
   flag(facts.filter(f=>f.commandFailed).length,'failed command','failed commands','process-interrupted');
+  flag(facts.filter(f=>f.checkFailed).length,'failed browser check','failed browser checks','process-interrupted');
   flag(facts.filter(f=>f.interrupted).length,'interrupted command','interrupted commands','process-interrupted');
   flag(facts.filter(f=>f.testFailure&&!f.commandFailed).length,
     'command with failing tests','commands with failing tests','process-interrupted');
@@ -1712,7 +1739,9 @@ function operations(items){
           outcome.termination==='timed_out'?'timed out':outcome.exit_code!==0?'failed · exit '+outcome.exit_code:'succeeded';
       }
     }
-    const section=node('section',undefined,'operation');section.dataset.operationId=item.id;section.append(node('h4',(item.node_id?'Node '+item.node_id+' · ':'')+(item.tool==='run_process'?'Command':item.tool)+' · '+displayState+(item.run_id?' · run '+item.run_id:'')));
+    const check=browserCheckOutcome(item);
+    const title=check?'Browser check':item.tool==='run_process'?'Command':item.tool;
+    const section=node('section',undefined,'operation');section.dataset.operationId=item.id;section.append(node('h4',(item.node_id?'Node '+item.node_id+' · ':'')+title+' · '+(check||displayState)+(item.run_id?' · run '+item.run_id:'')));
     const fileReviewActions=['replace_file','create_file','patch_file'].includes(item.tool)?node('div',undefined,'operation-actions'):null;
     const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+(item.decision_actor||'Awaiting decision')),node('pre',item.arguments_json));section.append(meta);
     let reviewable=true,diagnostic;
@@ -1857,7 +1886,10 @@ function operations(items){
     }
     operationExtras(section,item,reviewable,fileReviewActions);
     if(fileReviewActions?.childElementCount){const before=section.querySelector('pre.before'),anchor=before?.previousSibling||section.querySelector('.inspection-note')||null;section.insertBefore(fileReviewActions,anchor);}
-    operationRows.set(item.id,{signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile),facts:recoveryFacts(item,outcome,verifiedFile,processPlan)});sections.push(section);
+    const facts=recoveryFacts(item,outcome,verifiedFile,processPlan);
+    if(check==='outcome unavailable')facts.unresolved=true;
+    if(check?.startsWith('failed'))facts.checkFailed=true;
+    operationRows.set(item.id,{signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile,check),facts});sections.push(section);
   }
   for(const [index,section] of sections.entries())if(container.children[index]!==section)container.insertBefore(section,container.children[index]||null);
   syncFailedActions();syncCompletedActions();

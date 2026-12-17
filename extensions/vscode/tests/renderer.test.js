@@ -3524,3 +3524,35 @@ test('revoked browser approvals explain the stopped action on replay and never i
   assert.match(card.textContent,/Execution failed\. Inspect/);
  }finally{r.dom.window.close();}
 });
+
+test('browser check summaries distinguish MCP delivery from verified assertion results on replay',()=>{
+ const r=renderer(),doc=r.dom.window.document,run='check-run',card=doc.getElementById('run-failure');
+ try{
+  const plan={server_config_id:'xmind-browser',peer_tool:'browser_check',config_revision:1,arguments_json:'{"expect":"PRIVATE","url":"http://127.0.0.1:5173/"}'};
+  const op={id:'check',run_id:run,tool:'mcp_tool',state:'succeeded',expires_unix_ms:0,arguments_json:JSON.stringify(plan)};
+  const render=(result,changes={},rpc={})=>{
+   const response={jsonrpc:'2.0',id:'req',result:{content:[{type:'text',text:JSON.stringify(result)}]},...rpc};
+   const receipt={acknowledged_by_peer:true,operation_id:op.id,request_id:'req',server_config_id:plan.server_config_id,config_revision:1,response_json:JSON.stringify(response),...changes};
+   r.send({type:'operations',operations:[{...op,result_json:JSON.stringify(receipt)}]});
+  };
+  const check=label=>{
+   for(const el of [card,doc.querySelector('#operations h4')]){
+    assert.ok(el.textContent.includes('Browser check · '+label),el.textContent);
+    assert.doesNotMatch(el.textContent,/reported success|succeeded|PRIVATE/);
+   }
+  };
+  render({passed:false,reason:'expect'});
+  r.send({type:'event',event:{kind:'run.failed',run_id:run,data:{reason:'browser_check_failed',port:5173}}});
+  check('failed · expected text not visible');
+  render({passed:false,reason:'PRIVATE'});check('failed');
+  const ok={passed:true,matched:true,typed:false,clicked:false,status:200,errors:0,text:'PRIVATE'};
+  render(ok);check('passed');
+  for(const change of [{operation_id:'wrong'},{request_id:'wrong'},{config_revision:2},{server_config_id:'other'},{acknowledged_by_peer:false},{response_json:'{'}]){
+   render(ok,change);check('outcome unavailable');
+  }
+  for(const change of [{errors:1},{status:404},{matched:false},{clicked:true},{typed:true},{passed:'true'}]){
+   render({...ok,...change});check('outcome unavailable');
+  }
+  render(ok,{},{error:{message:'PRIVATE'}});check('outcome unavailable');
+ }finally{r.dom.window.close();}
+});

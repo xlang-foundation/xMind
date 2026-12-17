@@ -39,3 +39,20 @@ In fresh session c0fb5fae57219b7f743d3cd3933af0c5 send this twice, waiting for s
 2. Reload Edge while the second decision is pending. Reopen review and compare operation ID, scope and configuration. Allow only the same status check. Run c120fa61c83642bf9febfe46948151b5 completed. Operation dae8975d2c2d1647e714798bc75cee5e recorded awaiting approval, ready, executing and succeeded once each. Check operations.arguments and operations.result in the read-only journal. Both proposals used only the status action. The second response reported accessibility, bound and input_enabled all false. The UI agreed. No macOS permissions were changed.
 
 The shared renderer previously put generic MCP identity after the controls and nested arguments in collapsed operation metadata. The new test failed on that order. It checks tools, resource URIs, prompts, literal large numeric IDs, HTML escaping, malformed arguments, conflicting identity fields and denial. The desktop fixture now includes configuration revision 1, matching the native contract. Run `node --test --test-concurrency=1 views/browser/tests/controller.test.cjs views/browser/tests/layout.test.cjs extensions/vscode/tests/renderer.test.js` from xMind. All 423 passed with zero skips. The live check covers the native Mac status peer. External peer writes, browser verification and the installed editor require separate evidence.
+
+## Isolated Edge assertion results
+
+The previous shortcut failure remains recorded in run 2d0c9d0bc70c466ea4c4b8f55f55caf6. On this Mac the local launch job did not set either browser checker path. Follow [optional browser check setup](../browser-view.md) for the current service only. Use the existing runtime copy of Tools/browser-check.mjs outside vue-benchmark (SHA-256 17e0e1e801a4c689feebf82a8e37e482ab249abfeda88c67336ae4a6ce92556b), playwright-core 1.66.0 and Node 26.12.0 (958810801e23d50ee96c648b269ab1c37e73510d7de7e38f797e6822b5003b3b). Stop the owned preview first, verify the backend is idle, then set XMIND_BROWSER_NODE and XMIND_BROWSER_PEER to the absolute executable and script paths in the local xMind job. Remove those two exports to undo. This setting belongs to the submitted launch job and is not a packaged default.
+
+Using the same native binary and Default access in external Edge session 4359707cf1123cf6be73a58f3239e8af, start the preview with `/server start 5173 / node node_modules/serve/build/main.js cinema --no-clipboard -l tcp://127.0.0.1:5173`. Review each request to xmind-browser / browser_check, revision 1, and approve only the shown arguments on http://127.0.0.1:5173/. These commands used zero model requests.
+
+| Command | Run | Browser observation |
+| --- | --- | --- |
+| `/server check 5173 "Total: 1593"` | d3b04eea1cab4d75ac4686450b3566de | Passed |
+| `/server input 5173 "Search name..." "Chan Hung‑lit" "Total: 1"` | 3ba952d3bbbb4179a9885ffbe5fed5a8 | Passed with U+2011 |
+| `/server check 5173 "Total: 1594"` | d502c6d4b46f4da88340c6725116cd45 | Intentional failure, expected text absent |
+| `/server input 5173 "Search name..." "Chan Hunglit" "Total: 0"` | 2ad9dcc43624452c89d2381b39580985 | Passed after the UI update |
+
+The journal shows four successful MCP exchanges. Three responses had HTTP 200, zero page errors and a matched expectation. The third returned passed=false and reason=expect. Despite the failed run, the original recovery list displayed “MCP tool · reported success”. The new renderer test reproduced it. Reloading Edge with chat.js SHA-256 6d09d2c39884bf7c07199487fb7ff03423654afc5a67c61a1173be1f7c2706f0 displayed “Browser check · failed · expected text not visible” in recovery without running it again. The fourth request showed “Browser check · passed” in both chat and the operation heading. The three suites above passed 424 tests with no skips. Independent visible Edge searches returned 1 and 0 respectively, then 1,593 after clearing. The benchmark inventory remained identical to cinema1557.green.
+
+This checks the isolated Playwright Edge peer. It does not qualify the native attached browser, an independent third-party peer, the installed VS Code extension or other platforms.
