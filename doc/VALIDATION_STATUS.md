@@ -2,7 +2,7 @@
 
 ## Literal slash prompts and reconnect — 2026-12-17
 
-[External Edge and editor host checks](evidence/20261217-literal-drafts.md) verified escaped input, rejection and draft restoration. Each interrupted browser submission had one write across reload. All 1,103 configured tests passed.
+[External Edge and editor host checks](evidence/20261217-literal-drafts.md) verified escaped input, rejection and draft restoration. Each interrupted browser submission had one write across reload. All 1,103 configured tests passed. [Live Edge and installed VS Code 0.1.125](evidence/20261217-literal-drafts.md#live-client-upgrade-and-multi-turn-check) then shared four CantorServe turns and two queued prompts. The revised router passed 54 checks after feedback.
 
 ## Escaped controls in interactive CLI — 2026-12-17
 
