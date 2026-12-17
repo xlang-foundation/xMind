@@ -105,13 +105,15 @@ inline Json ctest(View output){
                 stage=Stage::timing;
                 continue;
             }
-            const auto marker=line.find(" Test #"),slash=line.find('/');
+            const auto marker=line.find(" Test "),slash=line.find('/');
             if(marker==line.npos||slash>=marker)continue;
             const int index=number(trim(line.substr(0,slash)));
             const int total=number(trim(line.substr(slash+1,marker-slash-1)));
             if(index!=++rows||total<rows||(rows>1&&counts.total!=total))return nullptr;
             counts.total=total;
-            line.remove_prefix(marker+7);
+            line=trim(line.substr(marker+6));
+            if(!line.starts_with('#'))return nullptr;
+            line.remove_prefix(1);
             const auto colon=line.find(':');
             if(colon==line.npos||number(trim(line.substr(0,colon)))<1||!line.ends_with(" sec"))return nullptr;
             const auto split=line.find_last_of(" \t",line.size()-5);
@@ -120,7 +122,8 @@ inline Json ctest(View output){
             if(status.ends_with(" Passed"))++counts.passed;
             else if(status.ends_with("***Skipped"))++counts.skipped;
             else if(status.ends_with("***Not Run (Disabled)")){++counts.skipped;++disabled;}
-            else if(status.ends_with("***Failed")||status.ends_with("***Timeout")||status.ends_with("***Not Run"))++counts.failed;
+            else if(status.ends_with("***Failed")||status.ends_with("***Timeout")||
+                    status.ends_with("***Not Run")||status.ends_with("***Exception:"))++counts.failed;
             else return nullptr;
         }else if(stage==Stage::timing){
             constexpr View label="Total Test time (real) =";

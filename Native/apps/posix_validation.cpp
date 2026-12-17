@@ -251,6 +251,44 @@ void drain(Pipe& pipe, bool error, ProcessResult& result,
     (void)store.append_process_output(operation,run,error,std::string(buffer.data(),count_now)).get();
 }
 
+std::string hex_output(std::string_view bytes){
+    constexpr char hex[]="0123456789abcdef";
+    std::string encoded;
+    encoded.reserve(bytes.size()*2);
+    for(const unsigned char byte:bytes){encoded+=hex[byte>>4];encoded+=hex[byte&15];}
+    return encoded;
+}
+
+// Mirror only the retained prefix after the full artifact write succeeds.
+// Bound storage and event rate even for commands emitting a byte at a time.
+class LiveOutput {
+    std::size_t offsets_[2]{};
+    unsigned partials_=0;
+    Clock::time_point last_{};
+public:
+    void publish(PersistenceService& store,const std::string& run,const std::string& operation,
+                 const std::string& profile,const ProcessResult& result,bool done){
+        const auto now=Clock::now();
+        for(int i=0;i<2;++i){
+            const std::string_view bytes=i?result.stderr_bytes:result.stdout_bytes;
+            auto& offset=offsets_[i];
+            while(offset<bytes.size()){
+                const auto size=std::min<std::size_t>(4096,bytes.size()-offset);
+                if(!done && size<4096){
+                    if(partials_>=64 || (partials_ && now-last_<100ms))break;
+                    ++partials_;
+                    last_=now;
+                }
+                const auto payload=Json{{"operation_id",operation},{"profile_id",profile},
+                    {"channel",i?"stderr":"stdout"},{"encoding","hex"},{"offset",offset},
+                    {"retained_bytes",size},{"data",hex_output(bytes.substr(offset,size))}};
+                (void)store.append_event(run,"process.output",payload.dump()).get();
+                offset+=size;
+            }
+        }
+    }
+};
+
 ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMetadata& workspace,
     std::chrono::milliseconds budget,PersistenceService& store,const std::string& run,
     const std::string& operation,std::stop_token cancel,bool service){
@@ -303,6 +341,7 @@ ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMe
     errors.write.close();
     try{
         ProcessResult result{static_cast<std::uint32_t>(pid),0,ProcessTermination::exited,{},{},0,0,false,0};
+        LiveOutput live;
         auto limit=start+budget;
         bool terminated=false;
         int status=0;
@@ -310,6 +349,7 @@ ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMe
             if(!terminated)guard.verify();
             drain(output,false,result,store,run,operation);
             drain(errors,true,result,store,run,operation);
+            if(!service)live.publish(store,run,operation,profile.id,result,output.eof&&errors.eof);
             if(output.eof&&errors.eof){
                 if(const auto exit=child.reap_if_exited()){
                     // Once the root PID can be reused, only observe the group.
@@ -342,10 +382,7 @@ ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMe
 Json channel(std::string_view bytes,std::uint64_t count){
     try{(void)Json(bytes).dump();return {{"encoding","utf-8"},{"data",bytes},{"byte_count",count},{"retained_bytes",bytes.size()}};}
     catch(const Json::type_error&){
-        constexpr char hex[]="0123456789abcdef";
-        std::string encoded;
-        for(const unsigned char byte:bytes){encoded+=hex[byte>>4];encoded+=hex[byte&15];}
-        return {{"encoding","hex"},{"data",std::move(encoded)},{"byte_count",count},{"retained_bytes",bytes.size()}};
+        return {{"encoding","hex"},{"data",hex_output(bytes)},{"byte_count",count},{"retained_bytes",bytes.size()}};
     }
 }
 }

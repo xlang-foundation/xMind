@@ -53,6 +53,14 @@ void reported_tests_contract(){
         project+one+"100% tests passed out of 1\n",project+one+one+"100% tests passed out of 1\n"+time})
         require(footer(bad).is_null(),"ambiguous CTest summary");
 
+    const std::string crashes=project+
+        "1/2 Test  #6: isolation ....Bus error***Exception:   0.27 sec\n"
+        "2/2 Test #8: shutdown ....Subprocess aborted***Exception:   0.26 sec\n"
+        "0% tests passed, 2 tests failed out of 2\n"+time+
+        "The following tests FAILED:\n6 - isolation (Bus error)\n8 - shutdown (Subprocess aborted)\n";
+    require(footer(crashes)==Json{{"runner","CTest"},{"total",2},{"passed",0},{"failed",2},{"skipped",0},{"todo",0}},
+            "CTest exceptions hid the suite counts");
+    require(footer(crashes.substr(0,crashes.find("8 - shutdown"))).is_null(),"accepted incomplete CTest failure list");
     const std::string vitest_output=" ✓ file (462 tests)\n Test Files  16 passed | 1 skipped (17)\n"
         "  Tests  458 passed | 4 skipped (462)\n Start at  15:15:19\n Duration  458ms\n";
     const std::string tap="TAP version 13\r\n1..3\r\n# tests 3\r\n# suites 0\r\n# pass 1\r\n"
@@ -1621,6 +1629,27 @@ int main(int argc,char** argv){
                 require(repeat && op==action && !again,"incorrect operation attribution");
             });
         };
+        auto captured=[&](const std::string& op){
+            std::array<std::string,2> channels;
+            std::size_t count=0;
+            for(const auto& event:store.events("first").get()){
+                if(event.kind!="process.output")continue;
+                const auto data=Json::parse(event.json);
+                if(data.at("operation_id")!=op)continue;
+                const bool error=data.at("channel")=="stderr";
+                require((error||data.at("channel")=="stdout") && data.at("encoding")=="hex" &&
+                        data.at("profile_id")=="workspace-command","wrong stream binding");
+                auto& bytes=channels[error];
+                const auto hex=data.at("data").get<std::string>();
+                require(!hex.empty()&&hex.size()<=8192&&hex.size()%2==0 &&
+                        data.at("offset")==bytes.size()&&data.at("retained_bytes")==hex.size()/2,
+                        "non-contiguous process output");
+                for(std::size_t i=0;i<hex.size();i+=2)bytes.push_back(static_cast<char>(std::stoul(hex.substr(i,2),nullptr,16)));
+                ++count;
+            }
+            require(count<=74 && channels[0].size()+channels[1].size()<=32768,"unbounded output journal");
+            return channels;
+        };
         auto failed=checked_command(local,"fail",false);
         require(failed["exit_code"]==7 && failed["stderr"]["data"]=="expected diagnostic","lost failure details");
         const auto verbose=checked_command(exe,"verbose",false);
@@ -1628,6 +1657,11 @@ int main(int argc,char** argv){
                 checked_command(exe,"verbose",true).at("previous_exit_code")==2 &&
                 launches==2,"alternating failures reran or mixed receipts");
         require(verbose.at("truncated")==true && verbose.at("exit_code")==2,"expected truncated failure");
+        require(captured("deny")==std::array<std::string,2>{},"denied output");
+        require(captured("fail")[1]=="expected diagnostic","missing stderr events");
+        auto streamed=captured("verbose");
+        require(streamed[0]==verbose.at("stdout").at("data").get<std::string>() && streamed[1]==verbose.at("stderr").at("data").get<std::string>(),
+                "live command bytes differ from retained output");
         const auto diag=Json::parse(runner.observation(store,"first",verbose.dump()));
         require(diag.at("stdout").at("tail").get<std::string>().ends_with("last stdout line"),"missing final stdout");
         require(diag.at("stderr").value("tail",diag.at("stderr").value("data",""))=="src/main.cpp:42: expected identifier","missing compiler error");
@@ -1718,7 +1752,10 @@ int main(int argc,char** argv){
                         if(!dispatch)break;
                         store.decide_operation(op,OperationDecision::allow,"local-owner").get();
                     }
-                    if(store.read_process_output(op,"stdout",0,64).get().total_bytes>0){started=true;break;}
+                    for(const auto& event:store.events("sixth").get()){
+                        if(event.kind=="process.output" && Json::parse(event.json).at("operation_id")==op)started=true;
+                    }
+                    if(started)break;
                 }catch(const NotFound&){}
             }
             const auto request=std::chrono::steady_clock::now();

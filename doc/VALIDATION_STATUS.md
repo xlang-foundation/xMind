@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Full xlang3 suite on macOS — 2026-12-17
+
+[Edge run and independent log check](evidence/20261217-xlang3-suite.md) found 40 passes and 22 failures. The operator denied a proposed rerun. The turn ended without a final report.
+
 ## Automatic xlang3 library on macOS — 2026-12-17
 
 [Edge, CLI and independent execution](evidence/20261217-xlang3-library.md) verified two CTest passes and a queued direct invocation without prompting for library settings.
