@@ -151,7 +151,22 @@ int main(int argc,char** argv) {
             auto partial=root;
             partial.messages[1].content="Please fix the tally test build and run the tests.";
             partial.messages.back().content=R"({"path":".","truncated":true,"entries":[{"kind":"file","name":"tally"},{"kind":"file","name":"tally.cpp"},{"kind":"file","name":"tally.h"},{"kind":"file","name":"test_tally.cpp"},{"kind":"file","name":"other.cpp"},{"kind":"file","name":"tally.env"}]})";
+            auto historyForSelection=partial;
+            historyForSelection.messages.insert(historyForSelection.messages.begin()+1,{
+                {MessageRole::user,"Do not inspect vendor files."},
+                {MessageRole::assistant,"",{{"old","list_files",R"({"path":"."})"}}},
+                {MessageRole::tool,"STALE_RESULT",{},"old"},
+                {MessageRole::developer,"Review only the named sources."}});
             for(bool retry:{false,true}){
+                auto compact=historyForSelection;
+                require(cantorserve::focus_listed_sources(compact,retry).size()==3 &&
+                        compact.messages.size()==4 &&
+                        compact.messages.front().content.starts_with("Preserve user work") &&
+                        compact.messages[1].content=="Do not inspect vendor files." &&
+                        compact.messages[2].role==MessageRole::developer &&
+                        compact.messages.back().content.starts_with(partial.messages[1].content) &&
+                        historyForSelection.messages[3].content=="STALE_RESULT",
+                        "Partial source menu retained stale tool history or lost instructions");
                 auto scoped=partial;
                 require(cantorserve::focus_listed_sources(scoped,retry)==
                         std::vector<std::string>{"tally.cpp","tally.h","test_tally.cpp"} &&

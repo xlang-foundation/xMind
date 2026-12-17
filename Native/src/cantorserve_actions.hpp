@@ -867,7 +867,6 @@ inline std::vector<std::string> focus_listed_sources(ModelRequest& request,bool 
     auto focused=request;
     focused.messages.resize(n-2);
     const auto task=focused.messages.back().content;
-    if(!focus_repair_discovery(focused,false))return {};
     const auto args=Json::parse(call.arguments_json,nullptr,false);
     const auto page=Json::parse(result.content,nullptr,false);
     if(!args.is_object()||args.size()!=1||!args.contains("path")||!args["path"].is_string()||
@@ -899,9 +898,17 @@ inline std::vector<std::string> focus_listed_sources(ModelRequest& request,bool 
     const bool partial=page["truncated"]==true;
     if(partial){
         if(dir!="."||!narrow_partial_sources(paths,task))return {};
+        // Only the fresh listing supplies choices. Do not replay old command
+        // results or proposals as context for a read-only file selection.
+        std::erase_if(focused.messages,[](const auto& message){
+            return message.role==MessageRole::tool ||
+                (message.role==MessageRole::assistant && !message.tool_calls.empty() &&
+                 message.content.empty() && message.refusal.empty());
+        });
         menu=Json::array();
         for(const auto& path:paths)menu.push_back({{"number",menu.size()+1},{"name",path}});
     }
+    if(!focus_repair_discovery(focused,false))return {};
     request.messages=std::move(focused.messages);
     if(partial)request.messages.back().content+="\nThis is a partial directory listing. Other files may exist.";
     if(retry){
