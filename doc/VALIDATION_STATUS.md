@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Cinema coding exercise — 2026-12-16
+
+[Six real Edge submissions](evidence/20261216-cinema-repair.md) reproduced a Unicode search defect missed by eight existing tests. xMind recovered an empty response and listed the right directory. Further model replies were empty and the repair remains unfinished.
+
 ## Failed request metrics — 2026-12-16
 
 [Edge session replay](evidence/20261216-terminal-action-metrics.md) reconciled 105 started requests and 102 usage receipts. All eleven incomplete-action failures matched their available categories. Live CLI and installed editor parity for these labels remain open.

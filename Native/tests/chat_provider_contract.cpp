@@ -62,6 +62,44 @@ int main(int argc,char** argv) {
             using Json=nlohmann::json;
             std::vector<ModelEvent> events;
             auto sink=[&](const ModelEvent& e){events.push_back(e);};
+            ModelRequest repair;
+            repair.messages={{MessageRole::system,"Preserve user work"},{MessageRole::user,"Please fix the bug in src or 名字 folder and run tests."}};
+            repair.tools={{"read_file","read","{}"},{"list_files","list","{}"},{"edit_file","edit","{}"},
+                          {"run_command","run","{}"},{"search_files","search","{}"}};
+            auto focused=repair;
+            require(cantorserve::focus_repair_discovery(focused)&&focused.tools.size()==1,"Missing repair discovery");
+            require(focused.messages.front().content.starts_with("Preserve user work") &&
+                focused.messages.back().content.starts_with(repair.messages.back().content),"Lost policy or task during discovery");
+            for(auto draft:{"DIRECTORY src\n","DIRECTORY 名字 folder\r\n"}){
+                ModelCompletion input{draft,"","stop"};
+                cantorserve::discovery_proposal(input,repair.messages.back().content);
+                cantorserve::decode_action(input,focused,"local");
+                const bool dir=std::string_view(draft).starts_with("DIRECTORY src");
+                require(input.tool_calls.size()==1&&input.tool_calls[0].name=="list_files"&&
+                    Json::parse(input.tool_calls[0].arguments_json)["path"]==(dir?"src":"名字 folder"),
+                    "Discovery lost a path");
+            }
+            for(auto draft:{"DIRECTORY ../outside","DIRECTORY /tmp","DIRECTORY sr","DIRECTORY src/sub","DIRECTORY missing","DIRECTORY src\nFILE b","ACTION {}","FILE a\nFILE b","FILE a\nRUN [1]","DIRECTORY "}) {
+                ModelCompletion input{draft,"","stop"};
+                try{cantorserve::discovery_proposal(input,repair.messages.back().content);throw std::runtime_error("Bad discovery path accepted");}
+                catch(const ModelProtocolError&){}
+            }
+            ModelCompletion edit{R"(ACTION {"tool":"edit_file","arguments":{}})","","stop"};
+            try{cantorserve::decode_action(edit,focused,"id");throw std::runtime_error("Unexpected edit accepted during discovery");}
+            catch(const ModelProtocolError&){}
+            ModelCompletion list{R"(ACTION {"tool":"list_files","arguments":{"path":"src"}})","","stop"};
+            cantorserve::decode_action(list,focused,"id");
+            require(list.tool_calls.size()==1&&list.tool_calls[0].name=="list_files","Discovery list unavailable");
+            for(auto text:{"Run tests then fix errors.","Build and test the repair target.","Explain this method."}){
+                auto other=repair;
+                other.messages.back().content=text;
+                require(!cantorserve::focus_repair_discovery(other)&&other.tools.size()==5,"Wrong task narrowed");
+            }
+            auto planned=repair;
+            planned.tools.push_back({"update_plan","plan","{}"});
+            require(!cantorserve::focus_repair_discovery(planned),"Plan lost during discovery");
+            repair.messages.push_back({MessageRole::tool,"fix and test",{},"id"});
+            require(!cantorserve::focus_repair_discovery(repair)&&repair.tools.size()==5,"Receipt narrowed next step");
             cantorserve::PublicText display(false);
             display.observe({"model.extension",R"({"reasoning_content":"private"})"},sink);
             require(events.empty(),"private extension leaked into text adapter events");
