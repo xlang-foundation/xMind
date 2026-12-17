@@ -1,8 +1,12 @@
 # xMind validation status
 
+## Single-turn repair with a provider retry — 2026-12-16
+
+[Edge hyphen repair](evidence/20261216-cinema-repair.md#hyphen-repair-and-empty-response-recovery) completed from one prompt with four approvals on macOS. xMind reproduced the failure, recovered from an empty CantorServe response, fixed the helper and reran both files. All 12 tests and 1,197 independent comparisons passed. Reload preserved the failed and passing commands and all six usage rows. The turn took 448.3 seconds. Repeatability and latency remain open.
+
 ## Failed test counts and JavaScript edit review — 2026-12-16
 
-[Edge apostrophe repair](evidence/20261216-cinema-repair.md#guarding-javascript-edits-and-restoring-failed-counts) restored both failed test counts after an update. The first turn reproduced the regression but proposed a duplicate declaration. The reviewer denied it. The follow-up passed 11 tests, independently verified with 72 additional comparisons. The new backend guard has synthetic coverage. Single-turn repair remains open.
+[Edge apostrophe repair](evidence/20261216-cinema-repair.md#guarding-javascript-edits-and-restoring-failed-counts) restored both failed test counts after an update. The first turn reproduced the regression but proposed a duplicate declaration. The reviewer denied it. The follow-up passed 11 tests, independently verified with 72 additional comparisons. The new backend guard has synthetic coverage. This earlier repair required a follow-up.
 
 ## Saved regression and runner recovery — 2026-12-16
 

@@ -175,3 +175,31 @@ Send the following in that conversation using the same Default permissions and C
 Run 95c7e9a26d1444b39596ad96800fe191 listed cinema and read the test and helper. Approved edit e27b938a055d4dbf88a238139ca8267a replaced both declarations, mapping U+2018 and U+2019 to ASCII apostrophes after NFC normalization. The proposal was valid on the first attempt, so the new duplicate guard has synthetic coverage only. Node operation 4ac44e31e424a1fd20e0f62b79aa081d passed all eight tests in the single file in 144 ms. Operation f773408d39e54c4348cf115d96dbbfd4 passed all eleven with the literal argument `cinema/*.test.mjs` in 138 ms. Edge reload restored all six Activity rows, the eleven-test answer and usage. The journal agreed on 4 requests, 15,618 input, 479 output and 0 cached. Elapsed time was 302.6 s.
 
 Independent verification passed all eleven tests. For all eight names containing an ASCII apostrophe in stars.json, substitute each of the three forms on both sides of matchesName. All 72 pairs passed. Omitting the apostrophe still failed. The live Edge site showed one result for each form of Bao Bei'er, zero for Bao Beier, one for Bai Fan with double spaces, one for the decomposed Lü Yunfeng query and 1,593 when cleared. Inventory 4c40a1778d35d478f9e8aef9c6aecefe4fe92c56fee6748082e9717e0f0d26f0 changed only the test and helper from the initial inventory. This was a two-turn repair with an intervening update. The unassisted single-turn gate remains open.
+
+## Hyphen repair and empty response recovery
+
+On bc64f058 in external Edge on macOS, start a fresh session in the same Vue benchmark at inventory 4c40a1778d35d478f9e8aef9c6aecefe4fe92c56fee6748082e9717e0f0d26f0. Use Default access and CantorServe gpt-oss-120b-4080x2. The baseline had 11 passing tests. Only the ordinary hyphen found Chan Hung-lit in Edge. Send once and review each proposed operation.
+
+> In the cinema project, searching for Chan Hung‑lit with a nonbreaking hyphen misses Chan Hung-lit. Please add a failing regression test and run it, fix the search so ordinary hyphens, Unicode hyphens (‐) and nonbreaking hyphens (‑) match each other in names and queries, then run all cinema tests and report the results. Preserve the dataset and existing tests.
+
+Session 670d93f08d7d73c75f130a4630850f67, run b90175641d34425a9995334ab28cbf5e. Edit 635c75095e1e1e5d54e4480a2c52bddc appended the nonbreaking query case to filter.test.mjs. Operation c39b0f4dd3061a255f6de9333c0dc820 ran both test files and exited 1 in 153 ms. Activity displayed 11 passed and 1 failed. An independent run confirmed only the new case failed.
+
+Request 3 returned HTTP 200 with 455 completion tokens but empty content. The journal retained agent.empty_stream and agent.incomplete_action_retry. No tool executed from that response. Edge showed one retry, partial input 7,834, output 609 and cached 0 across three reported requests with a fourth outstanding. Request 4 returned the valid edit 51c400e3a485219d38175fca3e8a3ffa. It normalized U+2010 and U+2011 on both sides in cinema/名字 filter.mjs. The helper was the only change since the failing test.
+
+Independent verification ran `node --test cinema/*.test.mjs` with 12 passes. For each of 133 names containing ASCII hyphens in stars.json, replace all hyphens with each of the three forms independently in name and query. All 1,197 matchesName comparisons passed. In Edge, all three forms returned Chan Hung-lit and omission returned zero. With the nonbreaking query, Female returned zero and Male returned one. Double spaces in Bai Fan, decomposed Lü Yunfeng and curly Bao Bei’er each returned one. With search cleared, rendered links and dataset counts agreed at 819 female, 774 male and 1,593 total. All 1,593 distinct page IDs matched their Wikipedia curid URLs. This checks identifiers and presentation, not individual biographies. Inventory 02be6bd8e4d834be88d01e707dec3e45b3388c066e7c0ec5fd44e3a72ce2a08c was stable across independent tests.
+
+xMind requested the same two test files again in operation 7818a564dec1b39eeb5c1c4e6ca8181b. Node exited 0 in 164 ms and reported 12 passed, 0 failed and 0 skipped in 48.19 ms. The final answer agreed. The terminal inventory still matched the independently tested inventory. Only the regression file and helper changed from baseline. One user turn completed with four Default approvals and no corrective prompt.
+
+Reload Edge and expand Metrics → Turn 1. Compare with model.usage events in rowid order for the run above in the read-only benchmark journal. Both test results persisted in Activity. The completed turn showed one retry, zero failed turns, 448.3 seconds elapsed and 425.4 seconds model time.
+
+| Request | Input | Output | Cached input | First token (s) | Outcome |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 1 | 907 | 90 | 0 | 17.30 | Completed |
+| 2 | 3,191 | 64 | 0 | 50.91 | Completed |
+| 3 | 3,736 | 455 | 0 | — | Empty reply, retried |
+| 4 | 3,650 | 439 | 0 | — | Completed |
+| 5 | 4,165 | 39 | 0 | — | Completed |
+| 6 | 3,366 | 137 | 0 | 51.04 | Completed |
+| Total | 19,015 | 1,224 | 0 | | 20,239 tokens |
+
+All six token rows matched the journal. First-token times are from the UI. A dash indicates unavailable timing. This demonstrates one completed repair on this Mac with recovery from an empty response. It does not establish repeatability or acceptable latency.
