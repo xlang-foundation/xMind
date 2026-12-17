@@ -102,6 +102,20 @@ void reported_tests_contract(){
         for(auto reply:{"The command was not executed.","The command was executed?","All tests passed yesterday.",
                         "Which target should I run?","I ran the command in the previous turn."})
             require(!tracked.unsupported_execution(reply),"nonclaim rejected");
+        ModelRequest correction;
+        correction.messages.push_back({MessageRole::system,"Workspace rules."});
+        correction.messages.push_back({MessageRole::user,"Run make test."});
+        correction.tools={{"read_file","","{}"},{"edit_file","","{}"}};
+        require(!tracked.can_request_command(correction),"recovery introduced an unavailable command");
+        correction.tools.push_back({"run_command","","{}"});
+        correction.answer_only=true;
+        require(!tracked.can_request_command(correction),"answer-only command recovery");
+        correction.answer_only=false;
+        require(tracked.can_request_command(correction),"no recovery for missing first command");
+        tracked.request_command(correction);
+        require(correction.tools.size()==1 && correction.tools.front().name=="run_command" &&
+                correction.messages.front().content.starts_with("Workspace rules.") &&
+                correction.messages.back().content=="Run make test.","recovery changed permissions or prompt");
         const auto missing=tracked.execution_record();
         require(missing.find("No command or validation exit")!=std::string::npos,"missing execution evidence");
         ModelToolCall invoke{"one","run_command",R"({"executable":"make","arguments":["test"]})"};

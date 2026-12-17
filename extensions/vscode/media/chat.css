@@ -56,6 +56,11 @@ footer>details{flex:0 1 auto;min-height:24px;overflow:auto}
 .process-artifact{border:1px solid var(--vscode-panel-border);border-radius:5px;padding:8px;margin:8px 0}.process-artifact-controls{display:flex;gap:6px;flex-wrap:wrap}.process-artifact pre{max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 var(--vscode-editor-font-family);background:var(--vscode-textCodeBlock-background);padding:8px;border-radius:4px}
 
 #inbox-claims:not([hidden]){flex:none;max-height:25vh;overflow:auto;padding:6px 12px;border-inline-start:3px solid var(--vscode-editorWarning-foreground,#d79428);font-size:12px}
+#inbox-status{flex:none;max-height:25vh;overflow:auto}
+#inbox-status .inbox-preview{overflow-wrap:anywhere;white-space:pre-wrap;unicode-bidi:plaintext}
+#inbox-status summary.inbox-preview{cursor:pointer;display:list-item}
+#inbox-status details{margin:0;padding:0;border:0}
+#inbox-status pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:14vh;overflow:auto;padding:6px;margin:4px 0}
 #inbox-claims .inbox-row{flex-wrap:wrap;align-items:center}
 #inbox-claims .inbox-text{flex:1 1 180px}
 #inbox-claims button{padding:4px 8px;font-size:12px}

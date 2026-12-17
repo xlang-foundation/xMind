@@ -2771,6 +2771,38 @@ test('a claimed queue cancellation offers only inspection of the exact run acros
  }finally{r.dom.window.close();}
 });
 
+test('long queued prompts distinguish shared prefixes and preserve the chosen row at handoff',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const prefix='中'.repeat(179)+'🎬'+'<script>no()</script>';
+  const items=['one','two','three'].map(id=>({id,session_id:'saved',state:'queued',content:prefix+id}));
+  const send=items=>r.send({type:'inbox',items});
+  send(items);
+  const rows=()=>[...doc.querySelectorAll('#inbox-status .inbox-row')];
+  const middle=rows()[1],button=middle.querySelector('button'),details=middle.querySelector('details');
+  assert.ok(details);
+  assert.match(button.getAttribute('aria-label'),/Cancel queued prompt 2 of 3/);
+  assert.equal(middle.querySelector('script'),null);
+  assert.equal(details.querySelector('pre').textContent,items[1].content);
+  assert.match(details.querySelector('summary').textContent,/two/);
+  assert.equal(doc.getElementById(button.getAttribute('aria-describedby')),details.querySelector('summary'));
+  details.open=true;details.querySelector('summary').focus();
+  send(items);send(items.slice(1));
+  assert.equal(doc.activeElement,details.querySelector('summary'));
+  assert.equal(details.open,true);
+  assert.equal(rows()[0],middle);
+  assert.match(button.getAttribute('aria-label'),/Cancel queued prompt 1 of 2/);
+  button.click();button.click();
+  const sent=r.posted.filter(m=>m.type==='cancel-inbox');
+  assert.equal(sent.length,1);assert.equal(sent[0].id,'two');assert.equal(sent[0].expectedSession,'saved');
+  send(items.slice(1));assert.ok(button.disabled);
+  assert.match(button.getAttribute('aria-label'),/Cancelling queued prompt 1 of 2/);
+  send([items[2]]);
+  assert.equal(rows().length,1);assert.equal(rows()[0].dataset.id,'three');
+  assert.equal(doc.contains(details),false);
+ }finally{r.dom.window.close();}
+});
+
 test('queue cancellation stays pending through snapshots and can retry after a failed read',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

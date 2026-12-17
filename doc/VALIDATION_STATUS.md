@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Queue review and missing commands on macOS — 2026-12-17
+
+[Three-turn Edge test](evidence/20261217-queue-command.md) verified a restricted command correction, one reviewed execution, reload during approval, selective cancellation and two ordered follow-ups.
+
 ## Long command progress on macOS — 2026-12-17
 
 [Edge reload and Stop checks](evidence/20261217-command-progress.md) verified increasing byte counts past the live preview limit, one execution after an empty stream, saved output and cancellation recovery. [Keyboard checks](evidence/20261217-command-progress.md#focus-and-quiet-commands-in-edge) confirmed that macOS received current labels. The updated Activity panel preserves focus when a command finishes.

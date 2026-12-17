@@ -588,6 +588,7 @@ class PosixAgent final : public RunExecutor {
                     (void)store_.append_event(id,"agent.work_plan",revision.dump()).get();
             };
             bool correcting_report = false;
+            bool requesting_command = false;
             bool evidence_retry=false;
             std::string browser_next, image_ticket, image_binding, draft;
             std::string authorized_browser;
@@ -934,6 +935,7 @@ class PosixAgent final : public RunExecutor {
                 request.unfinished_file=draft;
                 if(!policy.requires_browser() && (work_plan.pending(policy.plan_first)||(!correcting_report && !repair.repairing() && !evidence_retry)))
                     work_plan.offer(request,policy.plan_first);
+                if(requesting_command)command_replay.request_command(request);
                 auto provider = captured.provider;
                 if(guidance.verify)guidance.verify(cancel);
                 const auto attempt = operation_id();
@@ -999,7 +1001,7 @@ class PosixAgent final : public RunExecutor {
                         // The provider can stream old page content before the
                         // binding and fresh evidence checks. Publish only progress
                         // until conversation.assistant commits the checked answer.
-                        if(policy.requires_browser() && event.kind=="model.text"){
+                        if((policy.requires_browser() || command_replay.awaiting_execution()) && event.kind=="model.text"){
                             (void)store_.append_event(id,event.kind,R"({"text":"","pending":true})").get();
                             return;
                         }
@@ -1007,6 +1009,8 @@ class PosixAgent final : public RunExecutor {
                         (void)store_.append_event(id, event.kind, annotated?*annotated:event.json).get();
                     }, cancel);
                     if(limits.valid())(void)limits.get();
+                    if(requesting_command && completion.tool_calls.size()>1)
+                        throw ModelProtocolError("Only one command proposal is allowed during recovery");
                     if (correcting_report && !command_replay.safe_correction(completion))
                         throw ModelProtocolError("Command report correction cannot dispatch a new action");
                     if(completion.tool_calls.size()>1 && std::ranges::any_of(completion.tool_calls,
@@ -1055,7 +1059,7 @@ class PosixAgent final : public RunExecutor {
                 } catch (const cantorserve::IncompleteAction& error) {
                     draft.clear();
                     (void)store_.finish_model_call(id, id, attempt).get();
-                    if (!repair.begin(error,cancel,cantorserve::document_retry_supported(provider,request))) {
+                    if (requesting_command || !repair.begin(error,cancel,cantorserve::document_retry_supported(provider,request))) {
                         if(first_token)rejected_timing={{"rejected_attempt",attempt},{"first_token_ms",*first_token}};
                         throw;
                     }
@@ -1110,9 +1114,18 @@ class PosixAgent final : public RunExecutor {
                 if(completion.tool_calls.empty() && completion.refusal.empty() &&
                    command_replay.unsupported_execution(completion.content)){
                     (void)store_.finish_model_call(id,id,attempt).get();
+                    // One correction before any command attempt. Rebuild from
+                    // committed history with only the already permitted tool.
+                    if(initial_request && !policy.plan_first && !(browser && browser->requested) && turn+2<max_calls &&
+                       !cancel.stop_requested() && Clock::now()<deadline && command_replay.can_request_command(request)){
+                        (void)store_.append_event(id,"agent.command_evidence_required","{}").get();
+                        requesting_command=true;
+                        continue;
+                    }
                     (void)store_.transition(id,state,RunState::failed,R"({"reason":"command_evidence_missing"})").get();
                     return;
                 }
+                requesting_command=false;
                 if (completion.tool_calls.empty() && completion.refusal.empty() &&
                     command_replay.unverified_skip(completion.content)) {
                     if (!correcting_report && turn+2<max_calls && command_replay.can_correct()) {

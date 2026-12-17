@@ -5,6 +5,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <stdexcept>
 
 namespace agentflow {
 // One run only. Match literal argv or profile, ignoring model call IDs.
@@ -104,8 +105,24 @@ public:
     }
     // Reject explicit opening execution claims only. Questions, refusals,
     // examples and discussions of earlier turns can legitimately lack an exit.
+    bool awaiting_execution() const {
+        return command_requested_ && !command_attempted_ && !finished_;
+    }
+    bool can_request_command(const ModelRequest& request) const {
+        return awaiting_execution() && !request.answer_only &&
+            std::ranges::any_of(request.tools,[](const auto& tool){return tool.name=="run_command";});
+    }
+    void request_command(ModelRequest& request) const {
+        if(!can_request_command(request))throw std::logic_error("Command recovery is unavailable");
+        std::erase_if(request.tools,[](const auto& tool){return tool.name!="run_command";});
+        request.messages.front().content+=
+            " The previous reply claimed execution but no command was attempted. "
+            "Propose the requested foreground program once using run_command and literal arguments. "
+            "Keep the user's restrictions. Do not claim an outcome or invent a command. "
+            "If the request cannot be fulfilled, explain why without claiming execution.";
+    }
     bool unsupported_execution(std::string_view reply) const {
-        if(!command_requested_ || command_attempted_ || finished_)return false;
+        if(!awaiting_execution())return false;
         const auto first=reply.find_first_not_of(" \t\r\n*");
         if(first==reply.npos)return false;
         std::string opening(reply.substr(first,96));

@@ -118,7 +118,7 @@ const recoveryLabels=new Map([
   ['agent.provider_context_retry','The provider rejected the input length. xMind retried with less context.'],
   ['agent.file_continuation','The model reached its output limit. xMind requested the rest of the file.'],
   ['agent.browser_evidence_required','xMind requested a browser check before reporting success.'],
-  ['agent.command_evidence_required','Checking the reply against command results. No new command can run during this check.'],
+  ['agent.command_evidence_required','Checking the reply against command results. Any proposed command still follows the selected permissions.'],
   ['agent.command_report_corrected','The reply mentioned a skipped command that xMind could not confirm. Check the recorded results in Activity.'],
   ['agent.command_repeat_skipped','Skipped a duplicate command. Review the earlier result in Activity.']
 ]);
@@ -2872,10 +2872,48 @@ function offerHeldDraft(text){
     ' · Text only. Reattach files before sending.','inbox-text'),edit,dismiss);
   inboxClaims.append(row);inboxClaims.hidden=false;
 }
+let inboxDescription=0;
+function labelInboxCancel(button){
+  const action=button.disabled?'Cancelling':'Cancel';
+  button.setAttribute('aria-label',action+' queued prompt '+button.dataset.position);
+}
+function describeQueuedPrompt(row,button,item,index,total,suffix){
+  button.dataset.position=(index+1)+' of '+total;
+  labelInboxCancel(button);
+  let text=row.querySelector('.inbox-text');
+  if(!text){
+    text=node('div',undefined,'inbox-text');
+    row.prepend(text);
+    button.setAttribute('aria-describedby','queued-prompt-'+(++inboxDescription));
+  }
+  // The queue may refresh during keyboard review. Preserve the disclosure
+  // and its focus when an earlier item is claimed or a hold changes.
+  const content=String(item.content||''),long=content.length>180;
+  let label=text.querySelector('.inbox-preview');
+  if(!label||long!==(label.tagName==='SUMMARY')){
+    text.replaceChildren();
+    label=node(long?'summary':'span',undefined,'inbox-preview');
+    label.id=button.getAttribute('aria-describedby');
+    if(long){
+      const details=node('details');
+      details.append(label,node('pre',content));
+      text.append(details);
+    }else text.append(label);
+  }
+  const preview=long?content.slice(0,106).replace(/[\ud800-\udbff]$/,'')+' … '+
+    content.slice(-70).replace(/^[\udc00-\udfff]/,''):content;
+  const value=(index+1)+'. '+preview+suffix;
+  if(label.textContent!==value)label.textContent=value;
+  if(long){
+    const full=text.querySelector('pre');
+    if(full.textContent!==content)full.textContent=content;
+  }
+  return text;
+}
 function settleInboxCancel(button){
   delete button.dataset.ticket;
   button.disabled=false;button.textContent='Cancel';
-  button.setAttribute('aria-label','Cancel queued prompt');
+  labelInboxCancel(button);
 }
 byId('inbox-status').addEventListener('click',event=>{
   const button=event.target.closest?.('button.inbox-cancel');
@@ -2883,7 +2921,7 @@ byId('inbox-status').addEventListener('click',event=>{
   const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
   pendingInboxCancels.set(button.dataset.inboxId,ticket);
   button.dataset.ticket=ticket;button.disabled=true;button.textContent='Cancelling…';
-  button.setAttribute('aria-label','Cancelling queued prompt');
+  labelInboxCancel(button);
   try{api.postMessage({type:'cancel-inbox',id:button.dataset.inboxId,expectedSession:button.dataset.session,ticket});}
   catch{pendingInboxCancels.delete(button.dataset.inboxId);settleInboxCancel(button);byId('status').textContent='Cancellation could not be sent. Check the queue.';}
 });
@@ -3333,7 +3371,6 @@ window.addEventListener('message',event=>{
         row.dataset.id=item.id;
         const cancel=node('button','Cancel','inbox-cancel');
         cancel.type='button';cancel.dataset.inboxId=item.id;
-        cancel.setAttribute('aria-label','Cancel queued prompt');
         row.append(cancel);
       }
       const at=label.children[index+1];
@@ -3341,17 +3378,17 @@ window.addEventListener('message',event=>{
       const button=row.querySelector('button');
       const session=item.session_id??renderedSession??'';
       if(button.dataset.session!==session){settleInboxCancel(button);button.dataset.session=session;}
-      const text=node('span',String(item.content||'').slice(0,180)+(item.content?.length>180?'…':'')+suffix,'inbox-text');
+      const text=describeQueuedPrompt(row,button,item,index,queued.length,suffix);
+      const held=text.querySelector('.inbox-hold');
       if(item.hold_reason){
         const reason=item.hold_reason==='workspace_changed'?'Workspace changed. Return to the original workspace or cancel this prompt.':
           item.hold_reason==='provider_key_unavailable'?'Cannot unlock the saved provider key. Restore access or save it again in Settings. This prompt will retry automatically.':
           item.hold_reason==='previous_turn_failed'?'An earlier turn failed. Review its results, then cancel this prompt to edit its text and resend if needed.':
           item.hold_reason==='earlier_prompt'?'Waiting for an earlier held prompt.':'Cannot verify the original workspace. Cancel and resend after checking the project.';
-        text.append(node('strong','On hold · '+reason,'inbox-hold'));
-      }
-      const previous=row.querySelector('.inbox-text');
-      if(!previous)row.prepend(text);
-      else if(!previous.isEqualNode(text))previous.replaceWith(text);
+        const message='On hold · '+reason;
+        if(!held)text.append(node('strong',message,'inbox-hold'));
+        else if(held.textContent!==message)held.textContent=message;
+      }else held?.remove();
     }
   }
   else if(m.type==='inbox-cancel-settled'){
