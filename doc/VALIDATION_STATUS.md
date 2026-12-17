@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Installed sidebar queue recovery and path rendering — 2026-12-16
+
+[Mac trials 1466–1480](evidence/20261216-installed-queue-restart.md) verified the installed extension across a profile restart and upgrade with CLI work queued. Edge and the editor retained the inspected Vue command and restored literal test paths. The incomplete historical output answer remains recorded. Credential persistence, standard trust settings, signed releases and other platforms remain open.
+
 ## Edge and CLI approval across restarts — 2026-12-16
 
 [Mac trials 1450–1455](evidence/20261216-edge-host-attach.md) verified one execution per approval in both directions, offline reopening and per-request timings after the fix. Installed editor and cross-platform release verification remain open.

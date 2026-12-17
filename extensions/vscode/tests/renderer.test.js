@@ -1475,6 +1475,24 @@ test('user prompts preserve literal paths, shell syntax and whitespace through h
     }
   }finally{r.dom.window.close();}
 });
+test('streaming and saved answers keep double underscores in bare paths',()=>{
+  const r=renderer({batchFrames:true}),doc=r.dom.window.document;
+  try{
+    const paths='packages/shared/__tests__/normalizeProp.spec.ts and C:\\src\\__init__.py and __mocks__/index.js';
+    const content='__Result__ '+paths+' and `__tests__`';
+    for(const text of [content.slice(0,28),content.slice(28)])r.send({type:'event',event:{kind:'model.text',data:{text}}});
+    r.paint();
+    function check(selector){
+      const body=doc.querySelector(selector+' .message-body');
+      assert.equal(body.textContent.trim(),'Result '+paths+' and __tests__');
+      assert.equal(body.querySelector('strong').textContent,'Result');
+      assert.equal(body.querySelector('code').textContent,'__tests__');
+    }
+    check('#live');
+    r.send({type:'history',history:[{role:'assistant',data:{content}}]});
+    check('#history');
+  }finally{r.dom.window.close();}
+});
 test('streaming and restored Markdown preserve generic types and inert HTML source',()=>{
   const r=renderer({batchFrames:true}),doc=r.dom.window.document;
   try{

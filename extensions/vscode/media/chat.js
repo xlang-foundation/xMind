@@ -501,9 +501,29 @@ function markdown(el,text){
   try{
     // Marked treats generic parameters such as <T extends unknown> as HTML.
     // Show raw tags as source and still sanitize all generated Markdown.
+    // Preserve literal path components before Markdown consumes the leading
+    // backslash as an escape or turns a directory name into emphasis.
+    const component=/^__[\p{L}\p{N}_.-]{1,255}__(?=[/\\]|\.[\p{L}\p{N}]|$|\s|[),:;])/u;
+    class PathTokenizer extends marked.Tokenizer {
+      escape(src){
+        if(src.startsWith('\\__')){
+          const part=component.exec(src.slice(1))?.[0];
+          if(part)return {type:'text',raw:'\\'+part,text:'\\'+part};
+        }
+        return super.escape(src);
+      }
+      emStrong(src,masked,previous){
+        if(src.startsWith('__')){
+          const part=component.exec(src)?.[0];
+          if(part&&(previous==='/'||previous==='\\'||/^(?:[/\\]|\.[\p{L}\p{N}])/u.test(src.slice(part.length))))
+            return {type:'text',raw:part,text:part};
+        }
+        return super.emStrong(src,masked,previous);
+      }
+    }
     const renderer=new marked.Renderer();
     renderer.html=({text})=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-    el.innerHTML=DOMPurify.sanitize(marked.parse(text||'',{gfm:true,breaks:false,renderer}),{FORBID_TAGS:['style','iframe','form','input','button'],FORBID_ATTR:['style'],ALLOW_DATA_ATTR:false});
+    el.innerHTML=DOMPurify.sanitize(marked.parse(text||'',{gfm:true,breaks:false,renderer,tokenizer:new PathTokenizer()}),{FORBID_TAGS:['style','iframe','form','input','button'],FORBID_ATTR:['style'],ALLOW_DATA_ATTR:false});
   }catch{
     // Missing webview resources or a parser failure must never hide a turn.
     el.textContent=text||'';
