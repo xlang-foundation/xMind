@@ -58,3 +58,27 @@ The candidate excludes unrelated work and has not replaced the live
 Mac executable. HTTP client coverage is syntax only. Authenticated
 HTTP, credential renewal, arbitrary external schemas, other operating
 systems and end-to-end UI acceptance remain open for this change.
+
+## Changes during review
+
+On ee53a6c9 with the extended fixture, the peer waited for the journal
+to enter awaiting_approval, sent notifications/tools/list_changed and
+acknowledged the send through the private marker before approval. The
+original client sent tools/call anyway. The test failed with “changed
+catalogue accepted”. The retained local log is mcp94-red-ctest.log.
+
+For stdio peers advertising tools.listChanged, the client now requests
+the tool list again before sending arguments. This reads queued notifications
+and checks the approved tool across bounded pages. The fixture verified
+rejection after notification with identical metadata, silent description
+change, duplicate names across pages and loss of the peer during refresh.
+A stable second-page tool executed once. A rejected catalogue could not
+be reused. A refresh disconnect produced a failed operation with reason
+mcp_catalogue_unverified_before_dispatch.
+
+The three focused contracts above passed in 6.24 s. The dispatch contract
+passed three further runs in 12.42 s. HTTP syntax passed. Isolated Mac
+candidate SHA-256 6ce23406f4669513a37450e986853090d22e6376bef2d71b32e896695993a0c4.
+The check cannot prevent changes after the last response. Peers without
+advertised change support do not get a second list request. The earlier
+platform, deployment and UI limitations still apply.

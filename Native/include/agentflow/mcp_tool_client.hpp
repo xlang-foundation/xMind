@@ -86,6 +86,9 @@ public:
     virtual void shutdown() noexcept=0;
 private:
     friend class McpToolRegistry;
+    // Transports with a single request stream can drain pending change
+    // notifications via a read-only refresh before sending approved arguments.
+    virtual bool tool_current(const McpToolDescription&,Deadline,std::stop_token){return true;}
     virtual McpToolReply call_tool(const std::string& name,std::string_view arguments,
         Deadline deadline,std::stop_token cancel,const McpInputFulfillment& fulfill_input)=0;
 };

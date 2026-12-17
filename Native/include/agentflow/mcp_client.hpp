@@ -31,6 +31,7 @@ public:
     McpStdioStatus status() const;
     void shutdown() noexcept override;
 private:
+    bool tool_current(const McpToolDescription&,Deadline,std::stop_token) override;
     McpToolReply call_tool(const std::string& name,std::string_view arguments,
         Deadline deadline,std::stop_token cancel,const McpInputFulfillment& fulfill_input) override;
     struct Impl;

@@ -93,6 +93,7 @@ struct McpToolRegistry::Impl {
     };
     McpToolClient& client;PersistenceService& store;McpWorkspace& workspace;
     const std::vector<SecretBytes>* private_credentials;
+    bool stale=false;
     std::shared_ptr<std::atomic<bool>> catalogue_invalidated;
     std::vector<WorkspaceToolFolder> admitted_roots;
     std::string config_id,protocol_version;std::int64_t revision;
@@ -182,7 +183,7 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
     auto& state=*impl_;const auto found=state.entries.find(alias);
     if(found==state.entries.end())throw std::invalid_argument("Tool is not registered on this backend");
     const auto record_invalidation=[&](const char* phase){state.store.append_event(run,"mcp.catalogue.invalidated",Json{{"server_id",state.config_id},{"config_revision",state.revision},{"alias",alias},{"phase",phase},{"effect_dispatched",false}}.dump()).get();};
-    if(state.catalogue_invalidated&&state.catalogue_invalidated->load(std::memory_order_acquire)){
+    if(state.stale||(state.catalogue_invalidated&&state.catalogue_invalidated->load(std::memory_order_acquire))){
         record_invalidation("before_proposal");throw McpCatalogueChanged("MCP catalogue changed before proposal; no effect occurred");
     }
     const auto& entry=found->second;evaluate_schema(entry.schema_json,arguments,deadline,cancel);
@@ -199,7 +200,7 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
         try{state.store.finish_operation(id,outcome,result).get();}
         catch(...){throw McpOutcomeUnrecorded("MCP outcome could not be recorded; stop execution and recover the claim");}
     };
-    if(state.catalogue_invalidated&&state.catalogue_invalidated->load(std::memory_order_acquire)){
+    if(state.stale||(state.catalogue_invalidated&&state.catalogue_invalidated->load(std::memory_order_acquire))){
         record_invalidation("after_approval");finish(OperationState::failed,R"({"reason":"mcp_catalogue_changed_before_dispatch"})");
         throw McpCatalogueChanged("MCP catalogue changed after approval; no effect occurred");
     }
@@ -209,9 +210,21 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
     try{if(guidance.verify)guidance.verify(cancel);}
     catch(const ToolGuidanceChanged&){finish(OperationState::failed,R"({"reason":"repository_instructions_changed_before_mcp_dispatch"})");throw;}
     catch(...){finish(OperationState::failed,R"({"reason":"guidance_unavailable_before_mcp_dispatch"})");throw McpEffectNotDispatched("MCP guidance could not be verified before dispatch");}
-    if(state.catalogue_invalidated&&state.catalogue_invalidated->load(std::memory_order_acquire)){
+    if(entry.kind==EntryKind::tool){
+        try{state.stale=!state.client.tool_current(entry.description,deadline,cancel);}
+        catch(...){
+            state.stale=true;
+            finish(OperationState::failed,R"({"reason":"mcp_catalogue_unverified_before_dispatch"})");
+            throw McpEffectNotDispatched("MCP tool could not be verified before dispatch");
+        }
+    }
+    if(state.stale||(state.catalogue_invalidated&&state.catalogue_invalidated->load(std::memory_order_acquire))){
         record_invalidation("before_dispatch");finish(OperationState::failed,R"({"reason":"mcp_catalogue_changed_before_dispatch"})");
         throw McpCatalogueChanged("MCP catalogue changed before dispatch; no effect occurred");
+    }
+    if(cancel.stop_requested()||std::chrono::steady_clock::now()>=deadline){
+        finish(OperationState::failed,R"({"reason":"stopped_before_mcp_dispatch"})");
+        throw McpEffectNotDispatched("MCP operation stopped during verification");
     }
     McpToolReply reply;McpReadOnlyReply readonly;
     const McpInputFulfillment fulfill_input=[&](std::string_view request_key,std::string_view raw)->std::optional<std::string>{

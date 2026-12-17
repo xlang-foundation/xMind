@@ -1,5 +1,9 @@
 # xMind validation status
 
+## MCP changes during approval — 2026-12-17
+
+[Stdio approval checks](evidence/20261217-mcp-dispatch.md#changes-during-review) reproduced a stale call from a separate peer. The isolated Mac build rejected outdated approvals and ran an unchanged paginated tool once. Three focused contracts passed, followed by three repeat dispatch runs.
+
 ## MCP dispatch failures on macOS — 2026-12-17
 
 [Stdio fault checks](evidence/20261217-mcp-dispatch.md) verified one approved write, denial, uncertain outcomes and quarantine across peer restarts. Failed continuations no longer record earlier response bodies under the new request ID. HTTP has syntax coverage only for this change.

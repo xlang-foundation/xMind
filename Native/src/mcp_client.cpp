@@ -3,6 +3,7 @@
 #include "agentflow/mcp_tool_codec.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
+#include <set>
 #include <deque>
 
 namespace agentflow {
@@ -16,10 +17,13 @@ struct McpStdioClient::Impl {
     std::deque<McpWireMessage> incoming;
     std::size_t queued_bytes=0,unsolicited=0;
     McpLineStream wire;
+    bool tools_changed=false;
     bool started=false,live=false,closed=false;
     explicit Impl(const McpStdioConfiguration& configuration):process(configuration),handshake(requests,McpClientIdentity{"xMind","0.1.0",R"({"roots":{"listChanged":false},"elicitation":{"form":{}}})"}),wire([this](const auto& message){
         const auto size=message.raw_json.size()+message.payload_json.size();
         if(incoming.size()>=128 || size>4*1024*1024-queued_bytes)throw McpProtocolError("MCP incoming messages exceed owner limits");
+        if(message.kind==McpMessageKind::notification&&message.method=="notifications/tools/list_changed")
+            tools_changed=true;
         incoming.push_back(message);queued_bytes+=size;
     }) {}
     void read(Deadline deadline,std::stop_token cancel) {
@@ -101,6 +105,33 @@ void McpStdioClient::connect(Deadline deadline,std::stop_token cancel,std::chron
         }
         state.live=true;
     }catch(...) {state.retire();throw;}
+}
+bool McpStdioClient::tool_current(const McpToolDescription& approved,Deadline deadline,std::stop_token cancel) {
+    auto& state=*impl_;
+    if(state.tools_changed)return false;
+    const auto capabilities=Json::parse(server().capabilities_json);
+    if(!capabilities.at("tools").value("listChanged",false))return true;
+    // No background reader owns this pipe. A fresh list also consumes any
+    // notification queued while the controller was considering approval.
+    std::optional<std::string> cursor;
+    std::set<std::string> cursors,names;
+    std::size_t bytes=0;
+    for(unsigned i=0;i<32;++i){
+        const auto page=list_tools(cursor,deadline,cancel);
+        if(state.tools_changed)return false;
+        for(const auto& tool:page.tools){
+            bytes+=tool.name.size()+tool.description.size()+tool.input_schema_json.size()+
+                tool.annotations_json.size()+(tool.output_schema_json?tool.output_schema_json->size():0);
+            if(bytes>4*1024*1024||names.size()>=256||!names.insert(tool.name).second)return false;
+            if(tool.name==approved.name&&(tool.description!=approved.description||
+                tool.input_schema_json!=approved.input_schema_json||tool.annotations_json!=approved.annotations_json||
+                tool.output_schema_json!=approved.output_schema_json))return false;
+        }
+        if(!page.next_cursor)return names.contains(approved.name);
+        if(!cursors.insert(*page.next_cursor).second)return false;
+        cursor=page.next_cursor;
+    }
+    return false;
 }
 McpToolPage McpStdioClient::list_tools(std::optional<std::string> cursor,Deadline deadline,std::stop_token cancel) {
     auto& state=*impl_;if(!ready()){if(state.live)state.retire();throw McpProtocolError("MCP client is not ready");}

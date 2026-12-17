@@ -50,6 +50,12 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
             if(!decided)try{
                 if(store.operation(id).get().state==OperationState::awaiting_approval){
                     if(mode=="changed")changed->store(true);
+                    if(mode=="notify"){
+                        std::ofstream(marker.path,std::ios::app)<<"review\n";
+                        const auto until=Clock::now()+2s;
+                        while(marker.lines().size()<3&&Clock::now()<until)std::this_thread::sleep_for(10ms);
+                        require(marker.lines().back()=="notified","peer did not notify during review");
+                    }
                     store.decide_operation(id,decision,"local-owner").get();
                     decided=true;
                 }
@@ -58,12 +64,22 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         }
         return job.get();
     };
-    if(mode=="changed"){
+    if(mode=="changed"||mode=="notify"||mode=="drift"||mode=="duplicate"){
         try{invoke(mode,OperationDecision::allow,registry);throw std::runtime_error("changed catalogue accepted");}
         catch(const McpCatalogueChanged&){}
-        require(marker.lines().size()==1&&store.operation(mode).get().state==OperationState::failed,
+        require(marker.lines().size()==(mode=="notify"?3:1)&&store.operation(mode).get().state==OperationState::failed&&
+            Json::parse(store.operation(mode).get().result_json).at("reason")=="mcp_catalogue_changed_before_dispatch",
             "stale approval reached peer");
-    }else if(mode=="complete"){
+        try{invoke("stale",OperationDecision::allow,registry);throw std::runtime_error("stale registry reused");}
+        catch(const McpCatalogueChanged&){}
+    }else if(mode=="refresh-loss"){
+        try{invoke(mode,OperationDecision::allow,registry);throw std::runtime_error("unverified call accepted");}
+        catch(const McpEffectNotDispatched&){}
+        const auto saved=store.operation(mode).get();
+        require(marker.lines().size()==1&&saved.state==OperationState::failed&&
+            Json::parse(saved.result_json).at("reason")=="mcp_catalogue_unverified_before_dispatch",
+            "refresh failure misclassified as dispatched");
+    }else if(mode=="complete"||mode=="stable"){
         try{invoke("denied",OperationDecision::deny,registry);throw std::runtime_error("denial ignored");}
         catch(const PermissionDenied&){}
         require(store.operation("denied").get().state==OperationState::denied&&marker.lines().size()==1,"denied write");
@@ -99,7 +115,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
 int main(int argc,char** argv){
     if(argc!=6)return 2;
     try{
-        for(auto mode:{"complete","changed","disconnect","malformed","timeout","cancel"}){
+        for(auto mode:{"complete","changed","notify","drift","duplicate","refresh-loss","stable","disconnect","malformed","timeout","cancel"}){
             Temporary journal(argv[1]);
             const auto lock=journal.path+".backend-lock";
             {
