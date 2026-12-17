@@ -1,5 +1,9 @@
 # xMind validation status
 
+## External MCP through the Mac coding agent — 2026-12-17
+
+[Live Edge and CantorServe](evidence/20261217-mcp-dispatch.md#live-mac-agent-through-external-edge) caught a dispatcher omission missed by the harness. On the corrected installed build, denial left the file absent. One approved write produced the exact version, note and SHA-256. Both turns survived reload.
+
 ## Configured stdio selection and recovery — 2026-12-17
 
 [Mac harness checks](evidence/20261217-mcp-dispatch.md#configured-peer-selection-and-error-reconciliation) verified peer selection, CantorServe formatting with synthetic model output, approval identity, one observed write and controller reconciliation after redaction. The POSIX agent now accepts launcher settings. End-to-end Edge and provider verification remain open.

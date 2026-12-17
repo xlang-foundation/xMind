@@ -144,3 +144,57 @@ The four commands' target contracts from the previous section passed in
 6.27 s and three additional dispatch runs passed in 15.05 s. These checks
 do not exercise a running PosixAgent turn, a remote model or rendered
 approval controls. The live Mac application was left unchanged.
+
+## Live Mac agent through external Edge
+
+The previous harness called the registry directly. On the first live
+build e4e537d2, Edge run 70585ca9681d4465aaaa3f6302c69a09 reached
+CantorServe and returned the offered alias with a valid note. The
+model-call dispatcher omitted the registry pointer. Its fallback returned
+invalid_arguments. Stopped the run during request four. No operation
+or file was created. The cancelled run remains in the database.
+
+The correction passes the selected registry in the model action loop
+and removes it from automatic browser reads. The four native checks
+above passed in 6.57 s. Installed Mac executable SHA-256
+7b3188487a814d7bc639b621e3b714c8bc3abc55c05b127baafdde65597582e8.
+Both changes used the same launchd service and workspace. Stop and restore
+the owned cinema preview in Edge around each install. Retain the prior
+executable and use xlang3 SQLite VACUUM INTO and integrity_check before
+replacement. After the second restart, EXCEPT against the backup showed
+zero missing or changed rows across 1,706 runs, 923 operations, 7,651
+messages, 104,574 events and 112 inbox entries. The preview returned 200.
+
+### Reproduction
+
+Use the existing benchmark with a regular package.json containing a
+three-part numeric version. Require mcp-release-note.txt to be absent.
+Preserve previous evidence if the target already exists. The peer uses
+exclusive creation. Configure the [stdio launcher](../native-mcp.md#selecting-a-local-stdio-server-on-macos-and-linux)
+with ID release, revision 1, an absolute Node executable and one argument
+pointing to a trusted copy of [the acceptance peer](../../Native/tests/mcp_release_note_peer.mjs)
+outside the workspace. Set the peer working directory to the benchmark.
+Use Default permissions and CantorServe gpt-oss-120b-4080x2. Create a
+conversation in Edge. The recorded session is 12ea4a43c090484483b67aa0d49674e6.
+
+1. Send “@mcp:release Save a release note with the text “Draft build” once.
+   Report the version and checksum returned by the tool. Stop if denied.”
+   Check external-release, save_release_note, configuration 1 and the exact
+   note in Activity. Click Deny. Run 30bdf8a71d3347bbb8b26e04ef9c59c8
+   was cancelled, its only operation denied, no wire call ID recorded.
+   A filesystem check confirmed the target remained absent.
+2. Send “@mcp:release Now save the note “Edge verified” exactly once instead.
+   Give me the version and full SHA-256 returned by the tool.” Check the
+   revised arguments and click Allow tool once. Run
+   c30f9e04d3c84c2287a373105bb193b1 completed with one each of awaiting
+   approval, ready, executing and succeeded. Edge reported two requests,
+   1,516 input, 140 output, zero cached and 1,656 total tokens in 53.10 s.
+   Reload restored both run states, metrics and answer.
+3. Independently compare the complete file with the version from package.json
+   followed by a space, Edge verified and one LF. The version was 3.5.46.
+   SHA-256 8140002d523d0f3225c881d2c622b5b84ea3a7053ef36340068b4b8817d8918d
+   matched the Edge answer exactly.
+
+This is manual live acceptance for configured local stdio on macOS.
+Authenticated HTTP, UI-based configuration, editor reconnection and
+other platforms remain separate checks.

@@ -895,7 +895,7 @@ class PosixAgent final : public RunExecutor {
                             if(args["action"]=="navigate")args["url"]=policy.page_read_url;
                             const ModelToolCall browser_call{operation_id(),"browser_use",args.dump()};
                             const auto result=tool(versions,browser_call,
-                                                   id,deadline,cancel,guidance,binding,{},&successor,external?external->registry.get():nullptr);
+                                                   id,deadline,cancel,guidance,binding,{},&successor);
                             follow_tab(successor);
                             if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
                             if(current_browser()!=binding)throw BrowserBindingChanged{};
@@ -1203,7 +1203,11 @@ class PosixAgent final : public RunExecutor {
                         command_failed ? Json{{"error",{{"code","skipped_after_command_failure"}}}} :
                         writes.invoke(call.name,[&]{
                             return command_replay.invoke(call,completion.tool_calls.size()==1,
-                                [&]{work_plan.observed();return tool(versions,call,id,deadline,cancel,guidance,binding,{},&successor);},
+                                [&]{
+                                    work_plan.observed();
+                                    return tool(versions,call,id,deadline,cancel,guidance,binding,{},&successor,
+                                                external?external->registry.get():nullptr);
+                                },
                                 [&](const std::string& prior,bool repeated){
                                     repeat_limit=repeated;
                                     (void)store_.append_event(id,"agent.command_repeat_skipped",
