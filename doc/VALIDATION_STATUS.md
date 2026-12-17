@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Single-file scope and a queued test in Edge — 2026-12-17
+
+[The cinema workflow](evidence/20261217-cinema-scope.md) exposed a missed
+“only edit that file” constraint. The native scope, provider and command
+contracts passed after correction. Edge verified the approved one-line edit
+across three filters. A follow-up read the correct file without rewriting it.
+A queued Node command survived reload at approval and passed 14 tests once.
+Two earlier turns failed after empty replies. The Node tests cover name
+matching only. The keyboard checks were separate.
+
 ## Creating conversations with /new — 2026-12-17
 
 [Edge checks and reproducible faults](evidence/20261217-new-session.md)
