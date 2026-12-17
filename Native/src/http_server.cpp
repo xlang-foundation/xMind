@@ -647,6 +647,9 @@ struct HttpServer::Impl {
             health["watch_rejected_times"]=true;
             health["watch_legacy_receipts"]=true;
             health["exec_jsonl"]=health.at("agent_execution");
+            health["mcp_server_catalog"]=true;
+            health["mcp_access_control"]=executor&&std::any_of(mcp_servers.begin(),mcp_servers.end(),
+                [](const auto& item){return item.prompt_selection&&item.enabled;});
             health["application_decisions"]=executor&&executor->execution_workspace().configured;
             if(executor && executor->supports_dev_servers())health["dev_servers"]=true;
             if(executor && executor->supports_server_browser_checks())health["server_browser_checks"]=true;

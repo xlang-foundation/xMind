@@ -2239,7 +2239,7 @@ int terminal_attach(agentflow::ConsoleTransport& client,int port,const std::stri
 
 int cli_main(int argc,char** argv,const std::string& workspace,const std::function<agentflow::LocalProfileConnection()>& profile) {
     try {
-        if(argc<3) throw std::invalid_argument("Usage: xmind_cli PORT COMMAND [ARGS] (commands: health, info, connections, connection-save ID NAME HTTPS_ORIGIN EXPECTED_REVISION, connection-remove ID EXPECTED_REVISION, connection-select ID EXPECTED_REVISION, chat [SESSION [MODEL]], sessions, create-session, rename-session SESSION TITLE EXPECTED_TITLE, fork-session SESSION [BEFORE_MESSAGE_ID], export-session SESSION FILE, import-session FILE, delete-session SESSION, restore SESSION OPERATION_ID, session-interrupt SESSION [false], history SESSION, history-page SESSION LIMIT [BEFORE_MESSAGE_ID], message SESSION MESSAGE_ID, terminals SESSION, terminal-create SESSION [TITLE], terminal-attach SESSION [TITLE] [--console], terminal-output ID [AFTER], terminal-input ID UTF8, terminal-resize ID ROWS COLUMNS, terminal-close ID, runs, run SESSION PROMPT [MODEL] [--file PATH] [--folder-id ID], cancel, status, git-status [FOLDER_ID], git-info [FOLDER_ID], git-branches [FOLDER_ID], git-base [FOLDER_ID], git-diff MODE [BASE [CONTEXT]] [--folder-id ID], events, watch, models, agents, session-agent SESSION, set-agent SESSION AGENT_ID|default EXPECTED_REVISION AGENT_REVISION, skills, session-skills, set-skills SESSION SNAPSHOT_JSON_FILE [ID...], provider-profiles, profile-models ID ROUTE REVISION [KEY_ENV], save-profile ID ROUTE MODEL REVISION [KEY_ENV] [--activate], select-profile ID REVISION, provider, provider-models [KEY_ENV REVISION], configure-provider MODEL KEY_ENV REVISION, graphs, graph-run SESSION GRAPH REV PROMPT [MODEL] [--file PATH] [--folder-id ID], graph ROOT, graph-input ROOT NODE REV JSON_FILE, graph-tree-input ROOT OWNER NODE ROOT_REV OWNER_REV JSON_FILE, graph-events ROOT [AFTER], graph-watch ROOT [AFTER], graph-children ROOT, planning, plan-input ROOT REQUEST REV SEQUENCE JSON_FILE, resume-plan ROOT REV SEQUENCE, instructions, mcp-servers, mcp-resources, a2a-agents, a2a-register ID CARD_URL true|false EXPECTED_REVISION [BEARER_ENV], a2a-enable ID true|false EXPECTED_REVISION, a2a-remove ID EXPECTED_REVISION, a2a-inspect OPERATION_ID [--include-artifacts], a2a-cancel OPERATION_ID, a2a-follow-up OPERATION_ID SEQUENCE MESSAGE, a2a-resubscribe OPERATION_ID, process-profiles, process-output OPERATION_ID stdout|stderr [AFTER [LIMIT]], operations, operation, inspect-edit, reconcile-process OPERATION_ID --acknowledge-possible-side-effects NOTE, decide, append-message)");
+        if(argc<3) throw std::invalid_argument("Usage: xmind_cli PORT COMMAND [ARGS] (commands: health, info, connections, connection-save ID NAME HTTPS_ORIGIN EXPECTED_REVISION, connection-remove ID EXPECTED_REVISION, connection-select ID EXPECTED_REVISION, chat [SESSION [MODEL]], sessions, create-session, rename-session SESSION TITLE EXPECTED_TITLE, fork-session SESSION [BEFORE_MESSAGE_ID], export-session SESSION FILE, import-session FILE, delete-session SESSION, restore SESSION OPERATION_ID, session-interrupt SESSION [false], history SESSION, history-page SESSION LIMIT [BEFORE_MESSAGE_ID], message SESSION MESSAGE_ID, terminals SESSION, terminal-create SESSION [TITLE], terminal-attach SESSION [TITLE] [--console], terminal-output ID [AFTER], terminal-input ID UTF8, terminal-resize ID ROWS COLUMNS, terminal-close ID, runs, run SESSION PROMPT [MODEL] [--file PATH] [--folder-id ID], cancel, status, git-status [FOLDER_ID], git-info [FOLDER_ID], git-branches [FOLDER_ID], git-base [FOLDER_ID], git-diff MODE [BASE [CONTEXT]] [--folder-id ID], events, watch, models, agents, session-agent SESSION, set-agent SESSION AGENT_ID|default EXPECTED_REVISION AGENT_REVISION, skills, session-skills, set-skills SESSION SNAPSHOT_JSON_FILE [ID...], provider-profiles, profile-models ID ROUTE REVISION [KEY_ENV], save-profile ID ROUTE MODEL REVISION [KEY_ENV] [--activate], select-profile ID REVISION, provider, provider-models [KEY_ENV REVISION], configure-provider MODEL KEY_ENV REVISION, graphs, graph-run SESSION GRAPH REV PROMPT [MODEL] [--file PATH] [--folder-id ID], graph ROOT, graph-input ROOT NODE REV JSON_FILE, graph-tree-input ROOT OWNER NODE ROOT_REV OWNER_REV JSON_FILE, graph-events ROOT [AFTER], graph-watch ROOT [AFTER], graph-children ROOT, planning, plan-input ROOT REQUEST REV SEQUENCE JSON_FILE, resume-plan ROOT REV SEQUENCE, instructions, mcp-servers [--json], mcp-check SERVER CONFIG_REV --json, mcp-enable SERVER true|false CONFIG_REV ACCESS_REV --json, mcp-resources, a2a-agents, a2a-register ID CARD_URL true|false EXPECTED_REVISION [BEARER_ENV], a2a-enable ID true|false EXPECTED_REVISION, a2a-remove ID EXPECTED_REVISION, a2a-inspect OPERATION_ID [--include-artifacts], a2a-cancel OPERATION_ID, a2a-follow-up OPERATION_ID SEQUENCE MESSAGE, a2a-resubscribe OPERATION_ID, process-profiles, process-output OPERATION_ID stdout|stderr [AFTER [LIMIT]], operations, operation, inspect-edit, reconcile-process OPERATION_ID --acknowledge-possible-side-effects NOTE, decide, append-message)");
         const std::string port_text=argv[1],command=argv[2];int port=0;
         const auto parsed=std::from_chars(port_text.data(),port_text.data()+port_text.size(),port);
         if(parsed.ec!=std::errc{} || parsed.ptr!=port_text.data()+port_text.size() || port<1 || port>65535) throw std::invalid_argument("Invalid port");
@@ -2434,7 +2434,32 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         else if(command=="configure-provider" && argc==6){
             path="/v1/provider/configuration";body=provider_key_fields(argv[4],argv[5]);body["model"]=argv[3];post=true;
         }
-        else if(command=="mcp-servers" && argc==3) path="/v1/mcp/servers";
+        else if(command=="mcp-servers" && (argc==3||(argc==4&&json_flag))) path="/v1/mcp/servers";
+        else if(command=="mcp-check"||command=="mcp-enable"){
+            const bool change=command=="mcp-enable";
+            if(!json_flag||argc!=(change?8:6)){
+                std::cerr<<"Usage: mcp-check SERVER CONFIG_REV --json or mcp-enable SERVER true|false CONFIG_REV ACCESS_REV --json\n";
+                return 2;
+            }
+            try{
+                const auto revision=[](const char* text){
+                    const auto value=event_cursor(text);
+                    if(value<1||value>9007199254740991LL)throw std::invalid_argument("Invalid MCP revision");
+                    return value;
+                };
+                body={{"server_id",mcp_identity(argv[3],true)},{"expected_config_revision",revision(argv[change?5:4])}};
+                if(change){
+                    const std::string_view enabled=argv[4];
+                    if(enabled!="true"&&enabled!="false")throw std::invalid_argument("Invalid access choice");
+                    body["enabled"]=enabled=="true";
+                    body["expected_access_revision"]=revision(argv[6]);
+                }
+            }catch(const std::invalid_argument&){
+                std::cerr<<"Invalid MCP server ID, access choice or revision\n";return 2;
+            }
+            path=change?"/v1/mcp/servers/enabled":"/v1/mcp/servers/check";
+            post=true;
+        }
         else if(command=="mcp-resources" && argc==3) path="/v1/mcp/resources";
         else if(command=="mcp-auth"&&argc==3)mcp_operation=true;
         else if((command=="mcp-login"||command=="mcp-refresh"||command=="mcp-login-status"||command=="mcp-login-cancel"||command=="mcp-login-open"||command=="mcp-login-watch")&&argc==4){mcp_operation=true;mcp_id=mcp_identity(argv[3],command=="mcp-login"||command=="mcp-refresh");}
@@ -2632,6 +2657,10 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 commands.push_back("usage");
                 if(health.value("watch_call_limits",false))features["usage_limits"]=true;
             }
+            if(health.value("mcp_server_catalog",false))commands.push_back("mcp-servers");
+            if(health.value("mcp_access_control",false)){
+                commands.push_back("mcp-check");commands.push_back("mcp-enable");
+            }
             if(health.value("application_inbox",false)){
                 commands.push_back("enqueue");commands.push_back("inbox");commands.push_back("cancel-input");
             }
@@ -2790,6 +2819,43 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             }
         }
         auto response=session_delete?client.Delete(path,headers):post?((path=="/v1/provider/profiles/models"||path=="/v1/provider/models")?provider_discovery_request(client,headers,path,body):client.Post(path,headers,body.dump(),"application/json")):client.Get(path,headers);
+        if(command=="mcp-enable"||command=="mcp-check"){
+            if(!response){std::cerr<<"MCP outcome unknown. Refresh mcp-servers before retrying.\n";return 5;}
+            if(response->status!=200){
+                std::cerr<<Json{{"error",response->status==409?"refresh_mcp_servers":"mcp_request_rejected"},{"http_status",response->status}}.dump()<<'\n';
+                return response->status==401||response->status==403?3:5;
+            }
+            try{
+                const auto reply=mcp_parse(response->body);
+                if(reply.at("server_id")!=body.at("server_id")||reply.at("revision")!=body.at("expected_config_revision"))
+                    throw std::runtime_error("Mismatched server");
+                bool unavailable=false;
+                if(command=="mcp-enable"){
+                    mcp_fields(reply,{"server_id","revision","enabled","access_revision"});
+                    if(reply.at("enabled")!=body.at("enabled")||
+                       mcp_integer(reply.at("access_revision"),1)!=body.at("expected_access_revision").get<std::int64_t>()+1)
+                        throw std::runtime_error("Mismatched access change");
+                }else if(reply.at("state")=="unavailable"){
+                    mcp_fields(reply,{"server_id","revision","state"});
+                    unavailable=true;
+                }else{
+                    mcp_fields(reply,{"server_id","revision","state","protocol","entries","capabilities"});
+                    if(reply.at("state")!="available"||!reply.at("protocol").is_string()||
+                       !reply.at("entries").is_array()||!reply.at("capabilities").is_array())
+                        throw std::runtime_error("Invalid MCP catalogue");
+                    for(const auto& entry:reply.at("entries")){
+                        mcp_fields(entry,{"name","kind"});
+                        const auto& kind=entry.at("kind");
+                        if(!entry.at("name").is_string()||(kind!="tool"&&kind!="prompt"&&kind!="resource"))
+                            throw std::runtime_error("Invalid MCP entry");
+                    }
+                    for(const auto& key:reply.at("capabilities"))
+                        if(key!="tools"&&key!="prompts"&&key!="resources")throw std::runtime_error("Invalid MCP capability");
+                }
+                std::cout<<reply.dump()<<'\n'<<std::flush;
+                return unavailable||!std::cout?5:0;
+            }catch(...){std::cerr<<"Invalid MCP response. Refresh mcp-servers before retrying.\n";return 5;}
+        }
         if(!response) throw std::runtime_error("Cannot reach xMind Server");
         if(response->status<200 || response->status>=300) {
             if(profile_operation)std::cerr<<provider_rejection(response->body).dump()<<'\n'<<"Backend rejected provider profile request (HTTP "<<response->status<<"). No automatic retry or selection fallback.\n";

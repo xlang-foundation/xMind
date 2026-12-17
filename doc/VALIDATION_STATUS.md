@@ -1,5 +1,26 @@
 # xMind validation status
 
+## MCP access from the native CLI — 2026-12-17
+
+The macOS candidate passed [the parent process test](../Native/tests/mcp_access_cli_contract.mjs)
+against two successive native server processes using one temporary SQLite
+store and the existing Vue workspace. It discovered the tool, rejected
+invalid credentials, arguments and stale revisions, retained disabled
+access after restart, rejected a disabled check and restored discovery
+after re-enabling. Four focused native tests passed (POSIX MCP, POSIX MCP
+dispatch, wire and JSON Schema). Candidate SHA-256
+`ec82b371985580ceeee8b4af77f0013de62c3ab930df8eeeb39cdd6257da1096`.
+
+Run from the checkout with the candidate, SDK bin directory, browser
+assets, existing benchmark workspace and existing scratch area.
+
+```sh
+node Native/tests/mcp_access_cli_contract.mjs "$binary" "$sdk" "$assets" "$workspace" "$scratch"
+```
+
+This used a local stdio fixture. It did not run provider inference, execute
+the tool, replace the installed binary or qualify other platforms.
+
 ## MCP access changes across chats — 2026-12-17
 
 [Two Edge tabs and a live CantorServe turn](evidence/20261217-mcp-dispatch.md#disabling-a-server-during-approval) verified stale change rejection, cross-tab revocation during approval and safe re-enabling. The native contract also reopened the database and verified the saved choice. Four native and 502 shared client, renderer, host and route checks passed.

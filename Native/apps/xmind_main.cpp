@@ -52,6 +52,9 @@ void help(){
         "  xmind --workspace DIR workspace add-folder FOLDER\n"
 #endif
         "  xmind --port PORT [--workspace DIR] [COMMAND ARGS...]\n"
+        "  xmind [connection options] mcp-servers [--json]\n"
+        "  xmind [connection options] mcp-check SERVER CONFIG_REV --json\n"
+        "  xmind [connection options] mcp-enable SERVER true|false CONFIG_REV ACCESS_REV --json\n"
         "  xmind [connection options] mcp-auth\n"
         "  xmind [connection options] mcp-login SERVER\n"
         "  xmind [connection options] mcp-refresh SERVER\n"

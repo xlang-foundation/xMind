@@ -1,5 +1,33 @@
 # Native MCP implementation boundary
 
+## Managing server access from a parent application
+
+Use an authenticated native API connection. Pass the token through
+`XMIND_AUTH_TOKEN` and the native API port through `--port`. The browser
+port serves a different interface. Read `capabilities --json` first.
+Only offer the commands listed in `json_commands`.
+
+```sh
+xmind --port "$port" mcp-servers --json
+xmind --port "$port" mcp-check release 1 --json
+xmind --port "$port" mcp-enable release false 1 1 --json
+xmind --port "$port" mcp-enable release true 1 2 --json
+```
+
+Substitute the server ID and current revisions from the list. Check takes
+the configuration revision and starts discovery on an enabled peer. It
+does not invoke a tool. The access command takes the desired boolean,
+configuration revision and access revision in that order. A missing
+`access_revision` means access cannot be changed here. Record the returned
+revision after success. A change affects other chats using the same store.
+
+For check and enable, exit 0 means success, 2 indicates invalid arguments,
+3 indicates rejected credentials and 5 indicates an unsuccessful operation
+or unverified outcome. An unavailable peer returns JSON on stdout with
+`state` set to `unavailable` and exit 5. A stale revision returns HTTP 409
+in the JSON error on stderr. Refresh the list and review the current choice
+before issuing another change. Never replay a write on a lost response.
+
 ## Selecting a local stdio server on macOS and Linux
 
 With commands and approved editing enabled, the native coding backend
