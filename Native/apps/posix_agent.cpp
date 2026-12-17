@@ -657,7 +657,13 @@ class PosixAgent final : public RunExecutor {
                         auto search=requested_search(latest.content);
                         const bool definition=!search;
                         if(definition)search=definition_followup(request);
-                        if(search){
+                        const auto project=requested_project_listing(latest.content);
+                        if(!search&&project&&!policy.plan_first&&!policy.unresolved_target&&!inspection_only&&
+                           !(browser&&browser->requested)&&std::ranges::any_of(request.tools,[](const auto& t){return t.name=="list_files";})){
+                            const ModelToolCall call{operation_id(),"list_files",Json{{"path",*project}}.dump()};
+                            const auto result=tool(versions,call,id,deadline,cancel,guidance);
+                            requested_page.emplace(SourceObservation{call,result.dump()});
+                        }else if(search){
                             const ModelToolCall call{operation_id(),"search_files",
                                 Json{{"path",search->path},{"query",search->query}}.dump()};
                             const auto result=tool(versions,call,id,deadline,cancel,guidance);

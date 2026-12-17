@@ -49,15 +49,21 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     const bool text_mode=mode!=Exchange::native_stream;
     std::optional<RepairPages> pages;
     std::optional<ModelRequest> inspection;
+    if(mode==Exchange::text_stream&&!request.messages.empty()&&request.messages.back().role==MessageRole::tool){
+        inspection=request;
+        pages=focus_repair_pages(*inspection,RepairIntent::test_first);
+        if(!pages)inspection.reset();
+    }
     if(mode==Exchange::text_document){
         inspection=request;
         pages=focus_repair_pages(*inspection);
         if(!pages&&!focus_repair_discovery(*inspection))inspection.reset();
     }
     std::vector<std::string> listed;
-    if(mode==Exchange::text_followup){
+    if(mode==Exchange::text_followup||(text_mode&&!inspection&&request.messages.size()>=3&&
+        request.messages.back().role==MessageRole::tool&&request.messages[request.messages.size()-3].role==MessageRole::user)){
         inspection=request;
-        listed=focus_listed_sources(*inspection);
+        listed=focus_listed_sources(*inspection,mode==Exchange::text_document);
         if(listed.empty())inspection.reset();
     }
     const auto& offered=inspection?*inspection:request;
@@ -67,7 +73,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         config.chat_dialect==ChatDialect::mistral?serialize_mistral_request(config,request):serialize_chat_request(config,wire ? *wire : request);
     if(!sink) throw std::invalid_argument("Model event sink is required");
     if(config.chat_dialect==ChatDialect::deepseek&&!bearer)throw std::invalid_argument("DeepSeek requires a backend credential");
-    cantorserve::PublicText display(!request.unfinished_file.empty());
+    cantorserve::PublicText display(!listed.empty()||pages.has_value()||!request.unfinished_file.empty());
     ModelCompletion result;
     if(mode==Exchange::text_document||mode==Exchange::text_followup){
         auto document=nlohmann::json::parse(body);
@@ -138,7 +144,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         for(int i=0;i<4;++i)id<<std::setw(8)<<static_cast<std::uint32_t>(source());
         try{
             if(pages)repair_page_proposal(result,*pages,id.str());
-            if(!listed.empty())listed_read_proposals(result,listed,id.str());
+            if(!listed.empty()&&mode==Exchange::text_document)single_listed_read(result,listed,id.str());
+            else if(!listed.empty())listed_read_proposals(result,listed,id.str());
             else cantorserve::decode_action(result,offered,id.str(),config.omit_plan_revision);
         }catch(const cantorserve::InvalidProposal& error){
             sink(error.diagnostic(mode==Exchange::text_document||mode==Exchange::text_followup));

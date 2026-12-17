@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Project discovery and Activity — 2026-12-16
+
+[Five fresh Edge trials](evidence/20261216-cinema-repair.md#fresh-unassisted-repair--whitespace-in-names) reproduced a whitespace bug. Named discovery reached the correct folder, but the model produced no usable file selection. No unassisted fix was applied. A separate same-session polling regression now passes, and one live preview launch showed the correct approval sequence after the update.
+
 ## Cinema coding exercise — 2026-12-16
 
 [Eleven unassisted Edge attempts](evidence/20261216-cinema-repair.md) failed to complete the Unicode search repair. With targeted follow-ups, xMind wrote a failing regression test and fixed the implementation. All nine tests passed independently and Edge returned the same result for both spellings. The upgraded Activity view showed nine tests for the saved two-file run and six for a fresh single-file request. Unassisted repair remains open.

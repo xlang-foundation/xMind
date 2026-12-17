@@ -116,6 +116,14 @@ int main(int argc,char** argv) {
             require(paths==std::vector<std::string>{"src/名字 filter.mjs","src/test.mjs"}&&selection.tools.size()==1&&
                 selection.tools.front().name=="read_file"&&selection.messages.back().content.starts_with(repair.messages.back().content),
                 "Unexpected discovery menu");
+            for(auto bad:{"src/not-listed.js","../escape","[1]","src/test.mjs\nRUN []","src/test.mjs extra"}){
+                ModelCompletion rejected{bad,"","stop"};
+                try{cantorserve::single_listed_read(rejected,paths,"bad");throw std::runtime_error("Invalid retry path accepted");}
+                catch(const ModelProtocolError&){}
+            }
+            ModelCompletion literal{"src/名字 filter.mjs\n","","stop"};
+            cantorserve::single_listed_read(literal,paths,"local");
+            require(literal.tool_calls.size()==1&&Json::parse(literal.tool_calls[0].arguments_json)["path"]=="src/名字 filter.mjs","Unicode retry path");
             ModelCompletion batch{"[2,1]","","stop"};
             cantorserve::listed_read_proposals(batch,paths,"local");
             require(batch.tool_calls.size()==2&&batch.tool_calls[0].id!=batch.tool_calls[1].id&&
@@ -135,6 +143,11 @@ int main(int argc,char** argv) {
                 if(kind==4)bad.messages[1].content="Please fix a bug elsewhere and run tests.";
                 require(cantorserve::focus_listed_sources(bad).empty()&&bad.tools.size()==5,"Stale or unrelated listing trusted");
             }
+            auto root=listing();
+            root.messages[1].content="In the src project, fix the bug and run tests.";
+            root.messages[2].tool_calls[0].arguments_json=R"({"path":"."})";
+            root.messages.back().content=R"({"path":".","truncated":false,"entries":[{"name":"src","kind":"directory"},{"name":"other","kind":"file"}]})";
+            require(cantorserve::focus_listed_sources(root).empty()&&root.tools.size()==5,"Named subproject hidden");
             auto inspected=listing();
             inspected.messages.push_back({MessageRole::assistant,"",{{"read","read_file",R"({"path":"src/test.mjs"})"}}});
             inspected.messages.push_back({MessageRole::tool,R"({"path":"src/test.mjs","offset":1,"has_more":false,"truncated_lines":[],"content":"test('one');"})",{},"read"});
@@ -157,6 +170,23 @@ int main(int argc,char** argv) {
             }
             auto regression=inspected;
             regression.messages[1].content="In src, add a failing regression test and fix the bug.";
+            auto initial=regression;
+            optional.offer(initial);
+            const auto draft=cantorserve::focus_repair_pages(initial,cantorserve::RepairIntent::test_first);
+            require(draft&&draft->append_path=="src/test.mjs"&&draft->remaining.empty()&&initial.tools.size()==1&&
+                initial.tools.front().name=="edit_file"&&initial.messages.front().content.starts_with("Preserve user work")&&
+                initial.messages.back().content.starts_with(regression.messages[1].content)&&
+                initial.messages.back().content.find("名字 filter")==std::string::npos,"Initial test request not focused");
+            for(auto prompt:{"In src, fix the failing regression test.","In src, do not add a failing regression test, fix the bug.",
+                             "In src, fix the bug then add a failing regression test.","In src, write a failing regression test and fix the bug. Plan first."}){
+                auto other=regression;
+                other.messages[1].content=prompt;
+                require(!cantorserve::focus_repair_pages(other,cantorserve::RepairIntent::test_first)&&other.tools.size()==5,
+                    "Non-test-first request narrowed");
+            }
+            ModelCompletion hidden{"[1]","","stop"};
+            try{cantorserve::repair_page_proposal(hidden,*draft,"hidden");throw std::runtime_error("Unlisted read accepted");}
+            catch(const ModelProtocolError&){}
             const auto append=cantorserve::focus_repair_pages(regression);
             require(append&&append->append_path=="src/test.mjs"&&regression.messages.back().content.find("BEGIN_TEST")!=std::string::npos,"Missing append-only test");
             ModelCompletion addition{"BEGIN_TEST\ntest('two');\nEND_TEST\n","","stop"};
@@ -678,6 +708,33 @@ int main(int argc,char** argv) {
             cantorserve::follow_recovered_tool(config,request,&secret,[](const ModelEvent&){},{});
             throw std::runtime_error("accepted unpinned follow-up endpoint");
         }catch(const std::invalid_argument&){}
+        {
+            using cantorserve::detail::Exchange;
+            auto input=request;
+            input.messages={{MessageRole::system,"Preserve user work"},
+                {MessageRole::user,"In the lib project, add a failing regression test and fix the bug."},
+                {MessageRole::assistant,"",{{"lookup","list_files",R"({"path":"lib"})"}}},
+                {MessageRole::tool,R"({"path":"lib","entries":[{"name":"test.js","kind":"file"}],"truncated":false})",{},"lookup"}};
+            input.tools={{"read_file","read","{}"},{"edit_file","edit","{}"},{"list_files","list","{}"},{"run_command","run","{}"}};
+            auto fixture=config;
+            fixture.endpoint=base+"/repair-selection";
+            auto capture=[](const ModelEvent& event){
+                if(event.kind=="model.text")require(nlohmann::json::parse(event.json).value("pending",false),"Proposal leaked into prose");
+            };
+            try{
+                cantorserve::detail::exchange(fixture,input,&secret,capture,{},Exchange::text_stream);
+                throw std::runtime_error("Empty selection accepted");
+            }catch(const cantorserve::IncompleteAction&){}
+            const auto chosen=cantorserve::detail::exchange(fixture,input,&secret,capture,{},Exchange::text_document);
+            require(chosen.tool_calls.size()==1&&chosen.tool_calls.front().name=="read_file"&&
+                nlohmann::json::parse(chosen.tool_calls.front().arguments_json)["path"]=="lib/test.js","Selection retry lost menu");
+            input.messages.push_back({MessageRole::assistant,"",chosen.tool_calls});
+            input.messages.push_back({MessageRole::tool,R"({"path":"lib/test.js","offset":1,"truncated_lines":[],"has_more":false,"content":"old();"})",{},chosen.tool_calls.front().id});
+            fixture.endpoint=base+"/repair-draft";
+            const auto next=cantorserve::detail::exchange(fixture,input,&secret,capture,{},Exchange::text_stream);
+            require(next.tool_calls.size()==1&&next.tool_calls.front().name=="edit_file"&&
+                nlohmann::json::parse(next.tool_calls.front().arguments_json)["new_text"]=="old();\n\ncheck();\n","Test draft not appended");
+        }
         for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed","/recover-command","/recover-edit","/recover-page","/recover-empty"}){
             auto input=request;
             if(route=="/recover-page"){

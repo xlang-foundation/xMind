@@ -59,6 +59,25 @@ inline bool source_read_vetoed(std::string_view lower){
     return false;
 }
 
+// A named project is a directory hint, never an edit target. Limit the
+// initial lookup to a single visible workspace child in a repair request.
+inline std::optional<std::string> requested_project_listing(std::string_view prompt){
+    std::string lower(prompt);
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+=('a'-'A');
+    if(!lower.starts_with("in ")||source_read_vetoed(lower)||lower.find("test")==lower.npos||
+       (lower.find(" fix ")==lower.npos&&lower.find(" repair ")==lower.npos))return {};
+    for(auto term:{"do not list","don't list","never list","without listing","no listing","no file",
+                   "do not browse","don't browse","no directory","plan first","ask first","before inspecting"})
+        if(lower.find(term)!=lower.npos)return {};
+    const auto start=lower.starts_with("in the ")?7u:3u;
+    const auto end=lower.find(" project,",start);
+    if(end==lower.npos||end<=start||end-start>255)return {};
+    auto name=prompt.substr(start,end-start);
+    if(name.starts_with('.')||name.ends_with('.')||name.find_first_of(" /\\:?#*|<>\"'`")!=name.npos)return {};
+    for(unsigned char c:name)if(c<32||c==127)return {};
+    return std::string(name);
+}
+
 // Recognize only an initial, explicit source read or edit. Never scan conversation
 // history, tool output, arbitrary mentions, URLs or filesystem candidates.
 inline std::optional<std::string> requested_source(std::string_view prompt) {

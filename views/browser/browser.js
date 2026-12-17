@@ -367,25 +367,28 @@ class BrowserController {
     const pending=(async()=>{do{this.snapshotRequested=false;await this.pollSnapshot();}while(this.snapshotRequested&&this.runId&&this.current(version));})();this.snapshotPromise=pending;
     try{await pending;}finally{if(this.snapshotPromise===pending)this.snapshotPromise=undefined;}
   }
+  // A new turn in this conversation can change runId without changing
+  // generation. Never publish the preceding run's delayed status as its own.
+  observing(id,version){return this.current(version)&&id===this.runId;}
   async pollSnapshot(){const version=this.generation,id=this.runId;try{
-    const run=await this.client.status(id);if(!this.current(version))return;
+    const run=await this.client.status(id);if(!this.observing(id,version))return;
     if(!run.graph_root&&this.health?.owned_child_observation===true){await this.pollOwned(run,version);return;}
     if(run.graph_root){const events=await this.client.graphEvents(id,this.cursor),snapshot=await this.graphSnapshot(id,version);if(!snapshot)return;
       for(const event of events){if(event.seq<=this.cursor)continue;if(event.run_id!==id&&!this.children.has(event.run_id))throw new Error('Unowned graph event');this.post({type:event.run_id===id?'event':'graph-event',event,node_id:this.graphPaths.get(event.run_id)?.join('/')});this.cursor=event.seq;}
-    }else{const events=await this.client.events(id,this.cursor),operations=await this.client.operations(id,this.session);if(!this.current(version))return;for(const event of events){if(event.seq<=this.cursor)continue;if(event.run_id!==id)throw new Error('Unowned run event');this.post({type:'event',event});this.cursor=event.seq;}this.publishOperations(operations);}
-    const latest=await this.client.status(id);if(!this.current(version))return;
+    }else{const events=await this.client.events(id,this.cursor),operations=await this.client.operations(id,this.session);if(!this.observing(id,version))return;for(const event of events){if(event.seq<=this.cursor)continue;if(event.run_id!==id)throw new Error('Unowned run event');this.post({type:'event',event});this.cursor=event.seq;}this.publishOperations(operations);}
+    const latest=await this.client.status(id);if(!this.observing(id,version))return;
     if(['completed','failed','cancelled'].includes(latest.state)){
-      const final=run.graph_root?await this.client.graphEvents(id,this.cursor):await this.client.events(id,this.cursor);if(!this.current(version))return;
+      const final=run.graph_root?await this.client.graphEvents(id,this.cursor):await this.client.events(id,this.cursor);if(!this.observing(id,version))return;
       if(run.graph_root&&!await this.graphSnapshot(id,version))return;
       for(const event of final){if(event.seq<=this.cursor)continue;if(event.run_id!==id&&!this.children.has(event.run_id))throw new Error('Unowned final event');this.post({type:event.run_id===id?'event':'graph-event',event,node_id:this.graphPaths.get(event.run_id)?.join('/')??this.children.get(event.run_id)?.node_id});this.cursor=event.seq;}
     }
-    await this.refreshMcpInputs(id,version);if(!this.current(version))return;const history=await this.readHistory(this.session),runs=await this.client.runs(this.session);if(!this.current(version))return;this.runs=runs;this.present();this.post({type:'transcript',...history,preserveLive:['queued','running','paused'].includes(latest.state)});this.post({type:'status',text:latest.state});await this.refreshInbox();if(!this.busy())await this.drainInbox(version);
-  }catch(error){if(error.status===409&&this.current(version)){this.graph=undefined;this.post({type:'graph-clear'});}if(this.current(version))this.post({type:'error',text:error.message});}finally{if(this.current(version)){if(!this.busy())await this.readSkills();await this.readContext(true).catch(error=>{if(this.current(version))this.post({type:'error',text:error.message});});}}}
+    await this.refreshMcpInputs(id,version);if(!this.observing(id,version))return;const history=await this.readHistory(this.session),runs=await this.client.runs(this.session);if(!this.observing(id,version))return;this.runs=runs;this.present();this.post({type:'transcript',...history,preserveLive:['queued','running','paused'].includes(latest.state)});this.post({type:'status',text:latest.state});await this.refreshInbox();if(this.observing(id,version)&&!this.busy())await this.drainInbox(version);
+  }catch(error){if(error.status===409&&this.observing(id,version)){this.graph=undefined;this.post({type:'graph-clear'});}if(this.observing(id,version))this.post({type:'error',text:error.message});}finally{if(this.observing(id,version)){if(!this.busy())await this.readSkills();await this.readContext(true).catch(error=>{if(this.observing(id,version))this.post({type:'error',text:error.message});});}}}
   async graphSnapshot(id,version){
     const root=await this.client.graph(id);if(root.run.id!==id||root.run.session_id!==this.session)throw new Error('Graph observation changed');
     const snapshot=await observeGraphTree(this.client,root,this.session),histories={},operations=[];
-    for(const child of snapshot.children){if(snapshot.definitions.get(child.id)?.type==='agent')histories[child.id]=await this.client.graphChildHistory(child.parent_id,child.id,this.session);operations.push(...await this.client.operations(child.id,this.session));if(!this.current(version))return;}
-    if(!this.current(version))return;this.children=new Map(snapshot.children.map(child=>[child.id,child]));this.graphPaths=snapshot.paths;this.graphOwners=new Map([[root.run.id,root],...snapshot.graphs.map(value=>[value.record.run.id,value.record])]);this.graph=root;this.post({type:'graph',record:root,children:snapshot.children,histories,graphs:snapshot.graphs,treeInput:this.health?.graph_tree_human_input===true});this.publishOperations(operations);return snapshot;
+    for(const child of snapshot.children){if(snapshot.definitions.get(child.id)?.type==='agent')histories[child.id]=await this.client.graphChildHistory(child.parent_id,child.id,this.session);operations.push(...await this.client.operations(child.id,this.session));if(!this.observing(id,version))return;}
+    if(!this.observing(id,version))return;this.children=new Map(snapshot.children.map(child=>[child.id,child]));this.graphPaths=snapshot.paths;this.graphOwners=new Map([[root.run.id,root],...snapshot.graphs.map(value=>[value.record.run.id,value.record])]);this.graph=root;this.post({type:'graph',record:root,children:snapshot.children,histories,graphs:snapshot.graphs,treeInput:this.health?.graph_tree_human_input===true});this.publishOperations(operations);return snapshot;
   }
   async pollOwned(run,version){
     const id=this.runId,validRoot=value=>{if(value.id!==id||value.session_id!==this.session||value.parent_id||value.graph_root)throw new Error('Owned run observation identity changed');};validRoot(run);
@@ -395,12 +398,12 @@ class BrowserController {
       for(const event of snapshot.events){if(event.seq<=this.cursor)continue;this.post({type:event.run_id===id?'event':'owned-event',event,child_id:event.run_id});this.cursor=event.seq;}
       this.publishOperations(snapshot.operations);
     };
-    let snapshot=await observeOwnedRun(this.client,run,this.session,this.cursor);if(!this.current(version))return;publish(snapshot);
-    run=await this.client.status(id);if(!this.current(version))return;
+    let snapshot=await observeOwnedRun(this.client,run,this.session,this.cursor);if(!this.observing(id,version))return;publish(snapshot);
+    run=await this.client.status(id);if(!this.observing(id,version))return;
     validRoot(run);
-    if(['completed','failed','cancelled'].includes(run.state)){snapshot=await observeOwnedRun(this.client,run,this.session,this.cursor);if(!this.current(version))return;publish(snapshot);}
-    await this.readPlan(id,version);if(!this.current(version))return;await this.refreshMcpInputs(id,version);if(!this.current(version))return;
-    const history=await this.readHistory(this.session),runs=await this.client.runs(this.session);if(!this.current(version))return;
+    if(['completed','failed','cancelled'].includes(run.state)){snapshot=await observeOwnedRun(this.client,run,this.session,this.cursor);if(!this.observing(id,version))return;publish(snapshot);}
+    await this.readPlan(id,version);if(!this.observing(id,version))return;await this.refreshMcpInputs(id,version);if(!this.observing(id,version))return;
+    const history=await this.readHistory(this.session),runs=await this.client.runs(this.session);if(!this.observing(id,version))return;
     this.runs=runs;this.pendingTreeEvents=!snapshot.caughtUp;this.present();this.post({type:'transcript',...history,preserveLive:['queued','running','paused'].includes(run.state)});this.post({type:'status',text:run.state});await this.refreshInbox();if(!this.busy())await this.drainInbox(version);
     this.watch();
   }
@@ -414,7 +417,7 @@ class BrowserController {
     if(record.run.session_id!==this.session)throw new Error('Plan conversation identity changed');
     this.planReadConflicts=0;this.pendingPlanObservation=false;this.planObservation=JSON.parse(JSON.stringify(record));this.post({type:'plan',record:this.planObservation});return this.planObservation;
   }
-  async refreshMcpInputs(root,version){if(this.health?.mcp_elicitation!==true)return;const requests=[];for(const owner of new Set([root,...this.children.keys()])){requests.push(...await this.client.mcpInputs(owner));if(!this.current(version))return;}this.post({type:'mcp-inputs',requests});}
+  async refreshMcpInputs(root,version){if(this.health?.mcp_elicitation!==true)return;const requests=[];for(const owner of new Set([root,...this.children.keys()])){requests.push(...await this.client.mcpInputs(owner));if(!this.observing(root,version))return;}this.post({type:'mcp-inputs',requests});}
   planOwner(record,id){if(record?.plan?.id===id)return record;return record?.nested_plans?.find(owner=>owner.plan.id===id);}
   planReady(record){const owners=[record,...(record?.nested_plans||[])];return record?.enabled&&record.run.state==='paused'&&record.plan&&!record.plan.halted&&owners.some(owner=>!owner.plan.halted&&(owner.plan.ready.length>0||owner.plan.report_ready))&&owners.some(owner=>owner.calls.some(call=>call.pending))&&owners.some(owner=>owner.questions.some(question=>question.state==='answered'));}
   async planCommand(message,version){

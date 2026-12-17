@@ -84,3 +84,37 @@ The staged mirror matched 2,921 tracked inputs checked against Git, excluding un
 Upgrade1540 installed ARM64 xmind SHA-256 09f233402fcfdef076ae020cc38cc1623c4c9ac4af5b82e1b18e6f6e7af4fc75 with updated chat.js and layout.js. All prior runs, operations, events and session inbox rows matched the pre-upgrade backup. The restored cinema preview returned one decomposed-query match and 1,593 entries when cleared. In external Edge, reopen session 105c08c5ec58e467d2c76cb5405f6539 and inspect ebadd2938b3d10bfead15cc26eab4761. The original Activity row showed exit 0 and 155 ms only. After the upgrade the same row also showed “Node reported 9 tests · 9 passed · 0 failed” without replay.
 
 Send “Run node cinema/filter.test.mjs and tell me if the tests pass.” Approve only the matching Node invocation. In run 97290100fc5a40f3b8a60849ee19c7f0 the process for operation cebf4fc07c4278235532a70160c6fe44 exited 0 in 88 ms. The original output, live Activity, command panel and chat receipt agreed on six passes and zero failures. The answer named the exact test file. Two CantorServe requests consumed 10,079 input, 45 output and 0 cached in a 154.6 s turn. This verifies scope in one fresh response. Model latency and the unassisted repair remain open.
+
+## Fresh unassisted repair — whitespace in names
+
+Preserve the guided Unicode repair. Workspace inventory SHA-256 68afd8758ba304486e7900652fc0f36d6cd9645000278c2c6c5ced8e92f23682. All nine tests passed before the task. In both external Edge and an independent matchesName check over stars.json, Bai Fan returned one match with a single ASCII space and none with two ASCII spaces or one U+00A0. Clearing the field in Edge restored 1,593 entries.
+
+In a fresh vue-benchmark session with Default permissions and the same CantorServe model, send one message.
+
+> In the cinema project, searching for Bai Fan fails when I paste the name with two spaces or a nonbreaking space between the words. Please add a failing regression test, fix the name search so runs of whitespace count as one space, and run the full cinema test suite. Keep the data and existing tests intact and report the results.
+
+br1541 tried the focused test proposal on the initial post-read stream. The 275 renderer/layout tests, 16 focused native checks (49.38 s) and visible Edge controller exercise passed, with input manifest 3eda4b1347d9b639ec1c65949109c137b5712632e6ac6e8f891278f9c22a19bf. Upgrade1542 installed 21840020d9be777560f333abffc01e77252072691b47f98354f1cfd2a8c7c644. Prior run, operation, event and inbox rows were preserved.
+
+Run 851e27171dc440ff82c21dd07defb699 listed the root only. The files-only menu omitted the project subdirectory. An invalid proposal and then an empty reply ended the run before test generation. Four calls took 124.1 s with 5,218 input, 406 output and 0 cached. The benchmark inventory still matched.
+
+br1543 added a read-only project lookup and retained the general tools when a named subdirectory would disappear from the root file menu. The same checks passed (275 renderer/layout, 16 native in 48.97 s, visible Edge controller). Stable manifest 85ac0381cd955d7b5575280e1839d529af185170014554d0815036f1f784723c. Upgrade1544 installed 2841f2d08e605dcc345fe2e70e53ddd6f7e146f529af7eb519b88985bb77b96e and preserved the same four tables. During preview start cfc695f48b3b4ac29fbfefe0d8d4d633, the Activity tab showed Completed and Interrupted while the transcript and operation still showed waiting for approval. Approval of the exact launch command resulted in HTTP 200 and the row changed to Checked. This transient mismatch needs investigation.
+
+Run 29678fadb3954f318d83879c145623eb listed cinema before the first request. Both replies were empty. The initial selection used 479 input and 82 output. The retry lost the focused file menu and used 1,818 input and 38 output. Total time 46.20 s with 0 cached. No source read or write occurred.
+
+br1545 retained the menu across an empty stream and verified the stream, document recovery and subsequent append proposal against a synthetic peer. Stable manifest f5d3cf86bc2cd69cf6c1e0f4ca72fe0ff18958141c0d7dd0a11c5d47287927f8. The 275 renderer/layout tests, 16 native checks (49.18 s) and visible Edge exercise passed. Upgrade1546 installed 1c1f9b4bb88488124f59b371004072d6e039624fc047913d2ef1788644d101a7 and preserved the four tables. The preview mismatch recurred on 471a50321ff249ceb5bf67fa303c6b1c. Activity showed Interrupted before approval and Checked after launch.
+
+Run 2e42e53d674e4e598915e36c869dd0fb reached cinema but both calls returned empty with identical usage (479 input and 82 output each, 0 cached, 32.18 s for the turn). In another fresh session, vary the wording without adding paths or coding instructions.
+
+> In the cinema project, write a failing regression test for the name search bug and fix it. Bai Fan should still match if the words are separated by multiple spaces or a nonbreaking space. Treat consecutive whitespace as one space. Leave the dataset and existing tests unchanged, run all cinema tests and report what passed.
+
+Run abd8086f627149af9f5ac94172fdf91c also failed after listing cinema. Both responses were empty (948 input, 154 output, 0 cached in 33.41 s). Neither trial reached an edit.
+
+## Same-session status race and alternate selection
+
+A controlled browser controller test delayed the previous status response until the next run was selected in the same session. Before the change it published stale operations and a run list under the new selection. The controller now checks the selected run ID along with the generation across asynchronous polling. The regression test and the other controller cases passed (145/145).
+
+br1547 changed empty-selection recovery to ask for a single literal observed path. The synthetic provider check now requires that distinct retry prompt, a bounded read for the returned file and a subsequent proposed test edit. Tests reject unlisted names, traversal, extra actions and numeric selections on the literal path route. The 420 controller/layout/renderer tests passed, as did 16 focused native checks in 49.21 s and the visible Edge controller exercise. Stable manifest 2e51ab4dffe067b50b25e69b52e9da37ebf07e51fa4eac5da218088f0f56a486. Upgrade1548 installed dac5bfcdc277571cad968651a89cc43ef55fc33c5814899aac92cc00059cf9fb plus browser.js and preserved all prior rows in the four checked tables.
+
+Reload external Edge with the original preview session selected. Submit `/server start 5173 / node node_modules/serve/build/main.js cinema --no-clipboard -l tcp://127.0.0.1:5173` after the previous owned service has stopped. For 443c0c9dd9d146fdb0999f48fe73b606 the transcript and Activity agreed on waiting for approval, including a second observation four seconds later. Approving the exact launch changed the row to Checking and then Checked (6,841 ms). The separate Edge page loaded 1,593 entries. This is one successful live observation after the race fix.
+
+The original whitespace prompt in fresh run 9b75e2d4edc04aa6a9bef1e4e9ba8df3 again listed cinema but the two replies were empty. Usage was 925 input, 175 output and 0 cached in 33.35 s. All five unassisted whitespace trials failed before an edit. The inventory remained identical to the pretrial hash. No guided follow-up or manual benchmark change was made. R4 remains open. The next investigation should check whether xMind can obtain small, relevant test sources directly through bounded workspace reads before asking the model to draft a regression case.

@@ -8,6 +8,14 @@
 
 int main() {
     using agentflow::requested_source;
+    using agentflow::requested_project_listing;
+    assert(requested_project_listing("In the Widget-UI project, fix the bug and run tests.")=="Widget-UI");
+    assert(requested_project_listing("In 示例 project, repair the broken tests.")=="示例");
+    for(auto bad:{"In the ../wrong project, fix and test.","In the .hidden project, fix and test.",
+                  "In the docs project, fix and test. Do not list files.","In the docs project, fix and test without tools.",
+                  "In the docs project, fix and test. Plan first.","Explain how to fix and test in the docs project.",
+                  "In the docs project, explain the tests."})
+        assert(!requested_project_listing(bad));
     {
         using Json=nlohmann::json;
         const auto accepts=[](const char* tool,const char* field,const Json& value){
