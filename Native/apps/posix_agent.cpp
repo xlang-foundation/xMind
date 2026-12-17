@@ -662,7 +662,19 @@ class PosixAgent final : public RunExecutor {
                            !(browser&&browser->requested)&&std::ranges::any_of(request.tools,[](const auto& t){return t.name=="list_files";})){
                             const ModelToolCall call{operation_id(),"list_files",Json{{"path",*project}}.dump()};
                             const auto result=tool(versions,call,id,deadline,cancel,guidance);
-                            requested_page.emplace(SourceObservation{call,result.dump()});
+                            source_pages.push_back({call,result.dump()});
+                            if(std::ranges::any_of(request.tools,[](const auto& t){return t.name=="read_file";})){
+                                if(const auto test=project_test_source(latest.content,result)){
+                                    const ModelToolCall read{operation_id(),"read_file",Json{{"path",*test},{"limit",60}}.dump()};
+                                    const auto page=tool(versions,read,id,deadline,cancel,guidance);
+                                    source_pages.push_back({read,page.dump()});
+                                    if(const auto path=test_dependency(result,page,*test)){
+                                        const ModelToolCall dependency{operation_id(),"read_file",Json{{"path",*path},{"limit",60}}.dump()};
+                                        const auto source=tool(versions,dependency,id,deadline,cancel,guidance);
+                                        source_pages.push_back({dependency,source.dump()});
+                                    }
+                                }
+                            }
                         }else if(search){
                             const ModelToolCall call{operation_id(),"search_files",
                                 Json{{"path",search->path},{"query",search->query}}.dump()};

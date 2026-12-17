@@ -8,6 +8,62 @@
 
 int main() {
     using agentflow::requested_source;
+    {
+        using namespace agentflow;
+        using Json=nlohmann::json;
+        const std::string task="In the parser project, add a failing regression test and fix the bug.";
+        auto listing=Json::parse(R"({"path":"parser","truncated":false,"entries":[{"kind":"file","name":"語.error.test.ts"},{"kind":"file","name":"語.test.ts"},{"kind":"file","name":"data.json"}]})");
+        assert(project_test_source(task,listing)=="parser/語.test.ts");
+        std::reverse(listing["entries"].begin(),listing["entries"].end());
+        assert(project_test_source(task,listing)=="parser/語.test.ts");
+        for(auto clause:{" Only read a.ts."," Do not list files."," Ask before reading."," Never inspect source."})
+            assert(!project_test_source(task+clause,listing));
+        assert(!project_test_source("In the parser project, fix the failing regression test.",listing));
+        for(auto change:{Json{{"truncated",true}},Json{{"path","other"}},Json{{"error","denied"}}}){
+            auto bad=listing;bad.update(change);assert(!project_test_source(task,bad));
+        }
+        for(auto name:{"other.test.ts","語.spec.ts","語.test.ts","../hidden.test.ts","x\\y.test.ts","語.more.test.js"}){
+            auto bad=listing;bad["entries"].push_back({{"kind","file"},{"name",name}});
+            assert(!project_test_source(task,bad));
+        }
+        const std::string fix="In the parser project, fix the bug in the existing failing regression test and run the tests.";
+        assert(project_test_source(fix,listing)=="parser/語.test.ts");
+        assert(!project_test_source(fix+" Only read source.js.",listing));
+        const std::string suite="parser/words.test.mjs";
+        const std::string imports="import { test } from 'node:test';\nimport { equal } from 'node:assert';\n";
+        Json observed={{"path",suite},{"offset",1},{"content",imports+"import { parse } from './語 parser.mjs';\n"}};
+        assert(!test_dependency(listing,observed,suite));
+        auto fileset=listing;
+        fileset["entries"].push_back({{"kind","file"},{"name","語 parser.mjs"}});
+        assert(test_dependency(fileset,observed,suite)=="parser/語 parser.mjs");
+        for(auto path:{"../private.js","./.hidden.js","./a/b.js","./config.json","./secret.js?key","node:fs"}){
+            auto bad=observed;
+            bad["content"]=imports+"import { parse } from '"+path+"';";
+            assert(node_test_context(bad).sibling.empty());
+        }
+        auto extra=observed;
+        extra["content"]=observed["content"].get<std::string>()+"import { more } from './more.js';";
+        assert(!test_dependency(fileset,extra,suite));
+        auto stale=observed;stale["offset"]=2;
+        assert(!test_dependency(fileset,stale,suite));
+        assert(!test_dependency(fileset,observed,"other/words.test.mjs"));
+        ModelRequest cmd;
+        cmd.tools={{"run_command","","{}"}};
+        cmd.messages={{MessageRole::system,"Preserve work"},{MessageRole::user,fix}};
+        SourceObservation read{{"read","read_file",R"({"path":"parser/words.test.mjs"})"},observed.dump()};
+        read.project(cmd);
+        assert(cmd.messages.front().content.find("node --test")!=std::string::npos);
+        ModelRequest input;
+        input.messages={{MessageRole::system,"Preserve work"},{MessageRole::user,task}};
+        input.tools={{"list_files","","{}"},{"read_file","","{}"},{"edit_file","","{}"}};
+        SourceObservation files{{"ls","list_files",R"({"path":"parser"})"},listing.dump()};
+        SourceObservation source{{"rd","read_file",R"({"path":"parser/語.test.ts","limit":60})"},
+            R"({"path":"parser/語.test.ts","offset":1,"has_more":false,"truncated_lines":[],"content":"existing();" })"};
+        source.project(input);
+        files.project(input);
+        auto draft=cantorserve::focus_repair_pages(input,cantorserve::RepairIntent::test_first);
+        assert(draft&&draft->append_path=="parser/語.test.ts"&&draft->suffix=="existing();");
+    }
     using agentflow::requested_project_listing;
     assert(requested_project_listing("In the Widget-UI project, fix the bug and run tests.")=="Widget-UI");
     assert(requested_project_listing("In 示例 project, repair the broken tests.")=="示例");

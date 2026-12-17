@@ -1,5 +1,6 @@
 #pragma once
 #include "agentflow/model_provider.hpp"
+#include "agentflow/test_first.hpp"
 #include "agentflow/public_usage.hpp"
 #include "nlohmann/json.hpp"
 #include "cantorserve_literal_edit.hpp"
@@ -743,19 +744,7 @@ inline std::optional<RepairPages> focus_repair_pages(ModelRequest& request,Repai
     if(!start||start+4>history.size())return {};
     auto task=history[start-1].content;
     for(auto& c:task)if(c>='A'&&c<='Z')c+=('a'-'A');
-    // Keep general requests on the normal route. An existing failed test
-    // is not itself a request to write a new one.
-    if(intent==RepairIntent::test_first){
-        const auto wanted=task.find("failing regression test");
-        const auto fix=std::min(task.find(" fix "),task.find(" repair "));
-        if(wanted==task.npos||fix==task.npos||fix<wanted)return {};
-        const auto before=std::string_view(task).substr(0,wanted);
-        if(!before.ends_with("add a ")&&!before.ends_with("write a ")&&!before.ends_with("create a ")&&
-           !(before.ends_with("with a ")&&before.find("reproduce ")!=before.npos))return {};
-        for(auto term:{"do not add","don't add","do not write","don't write","without adding","without writing",
-                       "do not create","do not reproduce","read only","read-only","no edits","no changes","plan first","before adding"})
-            if(task.find(term)!=task.npos)return {};
-    }
+    if(intent==RepairIntent::test_first&&!requests_test_first(task))return {};
     auto directory=request;
     directory.messages.resize(start+2);
     const auto paths=focus_listed_sources(directory);
@@ -801,7 +790,7 @@ inline std::optional<RepairPages> focus_repair_pages(ModelRequest& request,Repai
     // A user-requested regression case may be appended to one unambiguous
     // test source. Build the exact replacement locally, never from echoed
     // old text. Leave the version check and diff approval to edit_file.
-    if(test_sources.size()==1&&(task.find("regression test")!=task.npos||task.find("failing test")!=task.npos)){
+    if(test_sources.size()==1&&requests_test_first(task)){
         auto& [target,content]=test_sources.front();
         auto end=content.find_last_not_of('\n');
         if(end!=content.npos){

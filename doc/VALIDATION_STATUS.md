@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Saved regression and runner recovery — 2026-12-16
+
+[Two-turn Edge repair](evidence/20261216-cinema-repair.md#continuing-a-saved-failing-test) fixed the whitespace bug. The initial turn added the failing test. After an update, xMind found the implementation and corrected the runner from Vitest to Node without command coaching. Both xMind and independent checks passed ten tests. Edge confirmed the search results. The first turn failed and the follow-up took over five minutes. Single-turn reliability remains open.
+
 ## Project discovery and Activity — 2026-12-16
 
 [Five fresh Edge trials](evidence/20261216-cinema-repair.md#fresh-unassisted-repair--whitespace-in-names) reproduced a whitespace bug. Named discovery reached the correct folder, but the model produced no usable file selection. No unassisted fix was applied. A separate same-session polling regression now passes, and one live preview launch showed the correct approval sequence after the update.
