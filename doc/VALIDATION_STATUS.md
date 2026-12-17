@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Activity motion on macOS — 2026-12-17
+
+[Edge verified a static chat indicator, stalled and disconnected Activity and four historical actions](evidence/20261217-activity-motion.md). Reduced motion has stylesheet coverage. All 1,082 configured extension and browser tests passed.
+
 ## Live progress across Edge reload — 2026-12-17
 
 [The CantorServe follow-up](evidence/20261217-live-traffic.md) kept the same request across reload. Stream comments did not reset the visible reply timer. All 1,081 configured extension and browser tests passed.

@@ -351,10 +351,14 @@ test('direct agent reports live targets without copying drafts or secrets into A
   const file={name:'edit_file',operation_id:'a',activity_id:'a',arguments:{path:'src/a.cpp',new_text:'SECRET'}};
   const cmd={name:'run_command',activity_id:'b',operation_id:'b',arguments:{executable:'ctest',arguments:['SECRET']}};
   emit(3,'tool.started',file);emit(4,'tool.started',cmd);
+  const live=doc.querySelector('.live-activity');
+  assert.equal(live.dataset.motion,'active');
   send({type:'cancelling',run_id:'root'});send({type:'status',text:'running'});
+  assert.equal(live.dataset.motion,'off');
   assert.equal(doc.getElementById('activity-now').textContent,'Cancelling…');
   send({type:'cancel-error',run_id:'root'});
   assert.notEqual(doc.getElementById('activity-now').textContent,'Cancelling…');
+  assert.equal(live.dataset.motion,'active');
   const current=doc.getElementById('activity-running'),history=doc.getElementById('activity-finished');
   assert.equal(current.children.length,2);assert.match(current.textContent,/src\/a.cpp/);
   assert.match(current.textContent,/Preparing/);assert.doesNotMatch(current.textContent,/Writing/);
@@ -605,6 +609,7 @@ test('stream health freezes motion without resetting clocks or reviving a settle
   stream('retrying','other');assert.equal(row.dataset.phase,'working');
   stream('retrying');assert.equal(now.dataset.state,'waiting');assert.match(now.textContent,/Reconnecting/);
   assert.equal(row.dataset.phase,'disconnected');
+  assert.equal(doc.querySelector('.live-activity').dataset.motion,'off');
   stream('polling');assert.match(now.textContent,/saved progress/i);
   time+=18000;tick();stream('live');
   assert.equal(row.dataset.phase,'working');assert.equal(row.dataset.stalled,'true');
@@ -967,4 +972,33 @@ test('reviewed command replaces an uncertain phase only with matching reconcilia
    assert.equal(doc.querySelectorAll('#activity-finished .activity-item').length,1);
   }finally{win.close();}
  }
+});
+
+test('only current, recent Activity elements can animate and only with no motion preference',()=>{
+ const dom=new JSDOM('<!DOCTYPE html><head></head>');
+ try{
+  const doc=dom.window.document,style=doc.createElement('style');
+  style.textContent=['../../../extensions/vscode/media/chat.css','../layout.css','../browser.css']
+   .map(name=>fs.readFileSync(path.join(__dirname,name),'utf8')).join('\n');
+  doc.head.append(style);
+  const animated=[];
+  function collect(rules,media=''){
+   for(const rule of rules){
+    if(rule.media)collect(rule.cssRules,rule.media.mediaText);
+    if(!rule.selectorText)continue;
+    const animation=rule.style.getPropertyValue('animation');
+    if(!animation||animation==='none'||animation.startsWith('workspace-loading'))continue;
+    assert.match(media,/prefers-reduced-motion:\s*no-preference/,rule.selectorText);
+    for(const selector of rule.selectorText.split(',')){
+     assert.match(selector,/^\s*\.live-activity\[data-motion=active\] /);
+     assert.match(selector,/:not\(\[data-stalled=true\]\)/);
+     animated.push(selector);
+    }
+   }
+  }
+  collect(style.sheet.cssRules);
+  assert.equal(animated.length,2);
+  assert.ok(animated.some(s=>s.includes('.activity-now[data-state=running]')));
+  assert.ok(animated.some(s=>s.includes('#activity-running [data-phase=working]')));
+ }finally{dom.window.close();}
 });

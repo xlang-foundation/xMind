@@ -214,7 +214,7 @@ body select option:disabled{color:#9ea9ba}
 .activity-now{display:flex;gap:8px;align-items:center;min-height:24px;font-size:12px;color:#b3c1d4;margin-bottom:12px}
 .activity-now>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .activity-dot{display:inline-block;width:6px;height:6px;flex:none;border-radius:50%;background:#647385}
-.activity-now[data-state=running] .activity-dot,.activity-item[data-state=running] .activity-dot{background:#94b6c8;animation:activity-breathe 1.5s ease-in-out infinite}
+.activity-now[data-state=running] .activity-dot,.activity-item[data-state=running] .activity-dot{background:#94b6c8}
 .activity-now[data-state=waiting] .activity-dot{background:#d2b47c}.activity-now[data-state=failed] .activity-dot,.activity-item[data-state=failed] .activity-dot{background:#cd8b91}
 .activity-item{border:0!important;border-bottom:1px solid #ffffff09!important;border-radius:0!important;background:transparent!important;padding:0!important;margin:0 0 6px!important;min-width:0}
 .activity-item>summary{display:flex;align-items:center;gap:8px;padding:8px 0;cursor:pointer;list-style:none}.activity-item>summary::-webkit-details-marker{display:none}
@@ -228,8 +228,7 @@ body select option:disabled{color:#9ea9ba}
 .conversation-layout #context-inspector>#browser-terminal-panel{flex:none;height:230px;max-height:40vh;border-top:1px solid #354155;box-sizing:border-box}
 .conversation-layout #context-inspector>#browser-terminal-panel[hidden]{display:none}
 @keyframes activity-breathe{50%{opacity:.3}}
-@media(prefers-reduced-motion:reduce){.activity-dot{animation:none!important}}
-.activity-item>summary::after{content:'›';color:#65758b;font-size:14px;transition:transform .12s}.activity-item[open]>summary::after{transform:rotate(90deg)}
+.activity-item>summary::after{content:'›';color:#65758b;font-size:14px}.activity-item[open]>summary::after{transform:rotate(90deg)}
 
 .inspector-controls>[role=tablist]{margin-right:auto}.inspector-controls>#global-terminal-toggle{width:28px;height:28px;min-width:28px;padding:5px;color:#8393aa}.inspector-controls>#global-terminal-toggle[aria-pressed=true]{background:#25344a;color:#bdd0e8}.conversation-layout #context-inspector>#browser-terminal-panel{width:100%;min-width:0}
 /* Compact activity rows keep every active operation visible. */
@@ -246,7 +245,6 @@ body select option:disabled{color:#9ea9ba}
 .activity-item[data-state=completed] .activity-dot{color:#789c8c}
 .activity-item[data-state=failed] .activity-dot{color:#c68d93}
 .activity-item[data-phase=waiting] .activity-dot,.activity-item[data-phase=paused] .activity-dot{color:#c1aa80}
-@media(prefers-reduced-motion:reduce){.activity-item .activity-dot::after{display:none!important;animation:none!important}}
 
 .activity-item[data-phase=input] .activity-dot{color:#c1aa80}
 
@@ -280,7 +278,8 @@ body select option:disabled{color:#9ea9ba}
 .activity-item .activity-dot svg{display:block;width:100%;height:100%}
 .activity-item[data-stalled=true] .activity-tool-label small:last-child{color:#e0ba86}
 @media(prefers-reduced-motion:no-preference){
-  #activity-running [data-phase=working]:not([data-stalled=true]) .activity-dot path:last-child{animation:var(--action-motion,activity-breathe) 1.65s ease-in-out infinite}
+  .live-activity[data-motion=active] .activity-now[data-state=running]:not([data-stalled=true]) .activity-dot{animation:activity-breathe 1.5s ease-in-out infinite}
+  .live-activity[data-motion=active] #activity-running [data-phase=working]:not([data-stalled=true]) .activity-dot path:last-child{animation:var(--action-motion,activity-breathe) 1.65s ease-in-out infinite}
   [data-kind=read]{--action-motion:activity-scan}
   [data-kind=write]{--action-motion:activity-pencil}
   [data-kind=command]{--action-motion:activity-caret}
