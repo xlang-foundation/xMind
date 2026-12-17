@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Installed Mac renderer — 2026-12-17
+
+[The isolated VS Code profile upgraded to 0.1.123](evidence/20261217-installed-recovery.md). All 271 renderer tests passed against the installed payload. Live sidebar attachment remains open.
+
 ## Timeout recovery on macOS — 2026-12-17
 
 [Edge restored the original C++ timeout](evidence/20261217-timeout-recovery-summary.md) without changing its event or operation history. The shared recovery summary flags interrupted commands and test warnings. All 1,080 configured browser and extension tests passed.

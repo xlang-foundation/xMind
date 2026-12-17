@@ -43,20 +43,45 @@ test('an installed external client ignores stale managed mode without changing u
   const dir=await mkdtemp(join(tmpdir(),'xmind-mode-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const archive=join(dir,'client.vsix');
-  await build('darwin-arm64',archive,'0.1.88');
+  const built=await build('darwin-arm64',archive,'0.1.88');
+  const {mkdir,writeFile,unlink}=require('node:fs/promises');
+  const {dirname}=require('node:path');
+  const installed=join(dir,'installed');
   const zip=await require('yauzl').openPromise(archive);
   try{
     for await(const entry of zip.eachEntry()){
-      if(!/^extension\/(?:[a-z-]+\.js|package\.json)$/.test(entry.fileName))continue;
+      if(entry.fileName==='[Content_Types].xml')continue;
+      const name=entry.fileName==='extension.vsixmanifest'?'.vsixmanifest':entry.fileName.slice(10);
+      const destination=join(installed,name);
+      await mkdir(dirname(destination),{recursive:true});
       const stream=await zip.openReadStreamPromise(entry);
       const data=await require('node:stream/consumers').buffer(stream);
-      await require('node:fs/promises').writeFile(join(dir,entry.fileName.slice(10)),data);
+      await writeFile(destination,data);
     }
   }finally{zip.close();}
-  assert.equal(require(join(dir,'package.json')).version,'0.1.88');
+  const {verifyInstalled}=await import('../scripts/verify-installed-client.mjs');
+  const verify=()=>verifyInstalled(archive,built.sha256,installed);
+  const manifest=join(installed,'package.json');
+  const config=JSON.parse(await readFile(manifest));
+  config.__metadata={installedTimestamp:1};
+  await writeFile(manifest,JSON.stringify(config));
+  assert.deepEqual(await verify(),{target:built.target,version:built.version,files:built.files,sha256:built.sha256});
+  await assert.rejects(verifyInstalled(archive,'0'.repeat(64),installed),/digest mismatch/);
+  await writeFile(join(installed,'extra.js'),'');
+  await assert.rejects(verify(),/Unexpected installed file/);
+  await unlink(join(installed,'extra.js'));
+  await writeFile(manifest,JSON.stringify({...config,main:'other.js'}));
+  await assert.rejects(verify(),/manifest mismatch/);
+  await writeFile(manifest,JSON.stringify(config));
+  const renderer=join(installed,'media/chat.js');
+  await writeFile(renderer,'');
+  await assert.rejects(verify(),/Installed bytes differ/);
+  await unlink(renderer);
+  await assert.rejects(verify(),/Missing or duplicate/);
+  assert.equal(require(manifest).version,'0.1.88');
   const settings={backendMode:'managed',backendUrl:'http://127.0.0.1:8765'};
   const vscode={workspace:{getConfiguration:()=>({inspect:key=>({globalValue:settings[key]})})}};
-  const {machineSetting}=require(join(dir,'workspace-backend.js'));
+  const {machineSetting}=require(join(installed,'workspace-backend.js'));
   assert.equal(machineSetting(vscode,'backendMode'),'external');
   assert.equal(machineSetting(vscode,'backendUrl'),settings.backendUrl);
   assert.equal(require('../workspace-backend').machineSetting(vscode,'backendMode'),'managed');

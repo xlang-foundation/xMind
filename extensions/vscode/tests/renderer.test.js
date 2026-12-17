@@ -2,7 +2,14 @@
 // DOM renderer contracts use labeled fixtures. No fixture is inserted into the
 // interactive preview, and these tests do not claim live model execution.
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {JSDOM}=require('jsdom');const {html}=require('../webview');
+const {JSDOM}=require('jsdom');
+// For the installed-client check, use the verified VSIX files throughout.
+const installed=process.env.XMIND_TEST_RENDERER_ROOT;
+const clientRoot=installed?fs.realpathSync(installed):path.resolve(__dirname,'..');
+const {html}=require(path.join(clientRoot,'webview.js'));
+const reviewSource=()=>installed
+ ?fs.readFileSync(path.join(clientRoot,'browser-runtime/assets/patch-review.js'),'utf8')
+ :require('../scripts/review-asset.cjs')().toString();
 function renderer({batchFrames=false}={}){
   const dom=new JSDOM(html('fixture-nonce',{source:'https://fixture',css:'fixture.css',marked:'marked.js',purify:'purify.js',script:'chat.js'}),{runScripts:'outside-only'}),posted=[];
   // JSDOM has no native dialog methods. Model only that browser platform API;
@@ -19,7 +26,7 @@ function renderer({batchFrames=false}={}){
   dom.window.acquireVsCodeApi=()=>({postMessage:message=>posted.push(message)});
   dom.window.TextDecoder=TextDecoder;
   dom.window.TextEncoder=TextEncoder;
-  for(const file of ['patch-review.js','node_modules/marked/lib/marked.umd.js','node_modules/dompurify/dist/purify.min.js','media/chat.js']) dom.window.eval(fs.readFileSync(path.join(__dirname,'..',file),'utf8'));
+  for(const file of ['patch-review.js','node_modules/marked/lib/marked.umd.js','node_modules/dompurify/dist/purify.min.js','media/chat.js']) dom.window.eval(fs.readFileSync(path.join(clientRoot,file),'utf8'));
   return {dom,posted,paint,pendingFrames:()=>frames.size,send:data=>{dom.window.dispatchEvent(new dom.window.MessageEvent('message',{data}));if(!batchFrames)paint();}};
 }
 
@@ -36,7 +43,7 @@ test('assistant paragraphs and inline code preserve spaces inside quoted source'
  const r=renderer(),w=r.dom.window,d=w.document;
  try{
   const css=d.createElement('style');
-  css.textContent=fs.readFileSync(path.join(__dirname,'../media/chat.css'),'utf8');
+  css.textContent=fs.readFileSync(path.join(clientRoot,'media/chat.css'),'utf8');
   d.head.append(css);
   const line="assert.equal(matchesName('Jackie Chan', '  CHAN  '), true);";
   r.send({type:'history',history:[{id:'quoted',role:'assistant',data:{content:line+'\n\n`'+line+'`\n\n~~~\n'+line+'\n~~~'}}]});
@@ -1815,7 +1822,7 @@ test('denied file review drafts only the selected cancelled request and safe dia
  const show=()=>r.send({type:'operations',operations:[item]});
  const revision=()=>[...doc.querySelectorAll('#operations button')].find(b=>b.textContent==='Draft revision');
  try{
-  win.eval(require('../scripts/review-asset.cjs')().toString());
+  win.eval(reviewSource());
   r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:session_id}]});
   r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'cancelled'}]});
   show();history([turn]);show();
@@ -1856,7 +1863,7 @@ test('denied file review drafts only the selected cancelled request and safe dia
 test('bundled file review detects new JS and TypeScript syntax errors without executing the proposal',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document;
  try{
-  win.eval(require('../scripts/review-asset.cjs')().toString());
+  win.eval(reviewSource());
   let n=0;
   function check(path,before_content,after_content,tool='replace_file'){
    r.send({type:'operations',operations:[{id:'check-'+(++n),tool,state:'awaiting_approval',workspace_id:'fixture-root',expires_unix_ms:Date.now()+60000,
