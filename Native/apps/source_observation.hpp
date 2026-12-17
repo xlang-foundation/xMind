@@ -1486,6 +1486,25 @@ inline nlohmann::json source_tool_arguments(const ModelToolCall& call) {
     return args;
 }
 
+// Only return names observed in the current root listing. A directory
+// matching the requested project makes a same-named root file ambiguous.
+inline std::vector<std::string> build_source_candidates(std::string_view stem,const nlohmann::json& listing){
+    if(!listing.is_object()||listing.contains("error")||!listing.contains("path")||listing["path"]!="."||
+       !listing.contains("truncated")||!listing["truncated"].is_boolean()||
+       !listing.contains("entries")||!listing["entries"].is_array()||listing["entries"].size()>64)return {};
+    std::vector<std::string> names;
+    for(const auto& item:listing["entries"]){
+        if(!item.is_object()||!item.contains("kind")||!item.contains("name")||!item["name"].is_string())return {};
+        const auto& name=item["name"].get_ref<const std::string&>();
+        if(name==stem&&item["kind"]=="directory")return {};
+        if(item["kind"]!="file"||name.empty()||name.starts_with('.')||name.size()>255||
+           name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")!=name.npos)continue;
+        if(std::ranges::find(names,name)!=names.end())return {};
+        names.push_back(name);
+    }
+    return names;
+}
+
 // Inspect one conventional base suite when all sibling tests specialize it.
 // Ambiguity, incomplete listings and path restrictions leave selection to
 // the normal tool flow. Never execute the discovered file.
@@ -1594,8 +1613,9 @@ struct SourceObservation {
         // Keep it available for follow-ups but distinguish it from current work.
         if(insert-messages.begin()>=2){
             const auto previous=(insert-2)->role;
-            if(previous==MessageRole::user||previous==MessageRole::tool)
-                current->content="Previous conversation is background only. Current request:\n"+current->content;
+            constexpr auto prefix="Previous conversation is background only. Current request:\n";
+            if((previous==MessageRole::user||previous==MessageRole::tool)&&!current->content.starts_with(prefix))
+                current->content=prefix+current->content;
         }
         // Preserve the actual order across retries. A rejected plan and its
         // correction can precede the read. Never cross another tool or user.

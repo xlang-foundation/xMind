@@ -59,6 +59,45 @@ inline bool source_read_vetoed(std::string_view lower){
     return false;
 }
 
+// An explicitly named build can seed a root lookup. The name is not a
+// filename or an authorization to change anything.
+inline std::optional<std::string> requested_build_stem(std::string_view prompt){
+    std::string lower(prompt);
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+=('a'-'A');
+    std::string_view task=lower;
+    if(task.starts_with("please "))task.remove_prefix(7);
+    if(task.starts_with("fix "))task.remove_prefix(4);
+    else if(task.starts_with("repair "))task.remove_prefix(7);
+    else return {};
+    if(task.starts_with("the "))task.remove_prefix(4);
+    const auto end=task.find(' ');
+    if(end<2||end>128||task.substr(0,end).find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=task.npos)return {};
+    const auto tail=task.substr(end+1);
+    const auto starts=[&](std::string_view phrase){
+        return tail.starts_with(phrase)&&(tail.size()==phrase.size()||
+            std::string_view(" .,;!").find(tail[phrase.size()])!=tail.npos);
+    };
+    if(!(starts("build")||starts("test build")||starts("linker error")||starts("linker errors"))||
+       source_read_vetoed(lower))return {};
+    bool testing=false;
+    constexpr std::string_view separators=" .,;!";
+    for(auto rest=tail;!rest.empty();){
+        const auto split=rest.find_first_of(separators);
+        const auto word=rest.substr(0,split);
+        if(word=="test"||word=="tests"||word=="testing")testing=true;
+        if(word=="not"||word=="unless"||word=="first"||word=="restrict"||word=="excluding"||
+           word=="instead"||word=="ignore"||word=="exclude"||word=="wait")return {};
+        if(split==rest.npos)break;
+        if(rest[split]=='.'&&split+1<rest.size()&&rest[split+1]!=' ')return {};
+        rest.remove_prefix(split+1);
+    }
+    if(!testing)return {};
+    for(auto veto:{"only","except","before","avoid","skip ","ask ","plan ","without ","do not ","don't ",
+                   "don’t ","never ","no "," in ","directory","folder","/","\\","?","\n"})
+        if(tail.find(veto)!=tail.npos)return {};
+    return std::string(prompt.substr(prompt.size()-task.size(),end));
+}
+
 // A named project is a directory hint, never an edit target. Limit the
 // initial lookup to a single visible workspace child in a repair request.
 inline std::optional<std::string> requested_project_listing(std::string_view prompt){

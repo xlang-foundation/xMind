@@ -65,6 +65,31 @@ int main() {
         assert(draft&&draft->append_path=="parser/語.test.ts"&&draft->suffix=="existing();");
     }
     using agentflow::requested_project_listing;
+    using agentflow::requested_build_stem;
+    {
+        using namespace agentflow;
+        auto listing=nlohmann::json::parse(R"({"path":".","truncated":true,"entries":[{"name":"zip.cpp","kind":"file"},{"name":"test_zip.cpp","kind":"file"},{"name":"zip.h","kind":"file"},{"name":"zip","kind":"file"},{"name":"other.cpp","kind":"file"},{"name":"../zip.cpp","kind":"file"}]})");
+        auto paths=build_source_candidates("zip",listing);
+        assert(cantorserve::narrow_named_sources(paths,"zip"));
+        assert((paths==std::vector<std::string>{"zip.cpp","test_zip.cpp","zip.h"}));
+        listing["entries"].push_back({{"name","zip"},{"kind","directory"}});
+        assert(build_source_candidates("zip",listing).empty());
+        listing["path"]="src";
+        assert(build_source_candidates("other",listing).empty());
+    }
+    assert(requested_build_stem("Fix the Tally build and run tests.")=="Tally");
+    assert(requested_build_stem("Please fix the zip-cli linker errors and run the tests.")=="zip-cli");
+    assert(requested_build_stem("Repair widget_2 test build.")=="widget_2");
+    for(const auto* task:{"Fix the src/tally build and run tests.", "Fix the .env build and run tests.",
+        "Fix the tally build and run tests. Ask first.", "Fix the tally build, tests only.",
+        "Fix the tally build and test. Do not list files.", "Fix the tally build without reading tests.",
+        "Fix the tally build and test. Don't open files.", "Fix the tally build and test. Plan first.",
+        "Fix the tally build and tests in another directory.", "Explain how to fix the tally build and test.",
+        "Fix the tally build and use the latest release.", "Fix the tally build for a contest.",
+        "Fix the tally build and run tests, excluding sources.", "Fix the tally build and test other.cpp.",
+        "Fix the tally build and test, but not yet.", "Fix the tally build and run tests unless busy.",
+        "Fix the tally build.", "Fix the build and run tests.", "Fix the tally tests."})
+        assert(!requested_build_stem(task));
     assert(requested_project_listing("In the Widget-UI project, fix the bug and run tests.")=="Widget-UI");
     assert(requested_project_listing("In 示例 project, repair the broken tests.")=="示例");
     for(auto bad:{"In the ../wrong project, fix and test.","In the .hidden project, fix and test.",
@@ -350,6 +375,14 @@ int main() {
                    {"create_file","create","{}"},{"run_command","run","{}"}};
     history.messages={{MessageRole::system,"Agent"},{MessageRole::user,"Read missing.ts"},
                       {MessageRole::user,"Read src/main.ts and explain it."}};
+    {
+        auto multi=history;
+        const auto original=multi.messages.back().content;
+        for(auto id:{"second","first"})
+            SourceObservation{{id,"read_file",R"({"path":"x.cpp"})"},"{}"}.project(multi);
+        assert(multi.messages[2].content=="Previous conversation is background only. Current request:\n"+original);
+        assert(multi.messages[4].tool_call_id=="first"&&multi.messages[6].tool_call_id=="second");
+    }
     for(const bool retry:{false,true}){
         auto task=history;
         auto project=[&](const char* prompt){

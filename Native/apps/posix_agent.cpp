@@ -750,14 +750,31 @@ class PosixAgent final : public RunExecutor {
                         auto search=requested_search(latest.content);
                         const bool definition=!search;
                         if(definition)search=definition_followup(request);
-                        const auto project=requested_project_listing(latest.content);
+                        auto project=requested_project_listing(latest.content);
+                        const auto build=requested_build_stem(latest.content);
+                        if(build&&!project&&!policy.attachment_review&&!policy.automated_only&&
+                           std::ranges::any_of(request.tools,[](const auto& t){return t.name=="read_file";})&&
+                           std::ranges::any_of(request.tools,[](const auto& t){return t.name=="edit_file";}))
+                            project=".";
                         if(!search&&project&&!policy.plan_first&&!policy.unresolved_target&&!inspection_only&&
                            !(browser&&browser->requested)&&std::ranges::any_of(request.tools,[](const auto& t){return t.name=="list_files";})){
                             const ModelToolCall call{operation_id(),"list_files",Json{{"path",*project}}.dump()};
                             const auto result=tool(versions,call,id,deadline,cancel,guidance);
                             source_pages.push_back({call,result.dump()});
                             if(std::ranges::any_of(request.tools,[](const auto& t){return t.name=="read_file";})){
-                                if(const auto test=project_test_source(latest.content,result)){
+                                if(build){
+                                    auto paths=build_source_candidates(*build,result);
+                                    if(cantorserve::narrow_named_sources(paths,*build)){
+                                        for(const auto& path:paths){
+                                            if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                                            if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
+                                            const ModelToolCall read{operation_id(),"read_file",Json{{"path",path},{"limit",60}}.dump()};
+                                            const auto page=tool(versions,read,id,deadline,cancel,guidance);
+                                            source_pages.push_back({read,page.dump()});
+                                            if(page.contains("error"))break;
+                                        }
+                                    }
+                                }else if(const auto test=project_test_source(latest.content,result)){
                                     const ModelToolCall read{operation_id(),"read_file",Json{{"path",*test},{"limit",60}}.dump()};
                                     const auto page=tool(versions,read,id,deadline,cancel,guidance);
                                     source_pages.push_back({read,page.dump()});

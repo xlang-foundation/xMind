@@ -1,5 +1,13 @@
 # xMind validation status
 
+## C++ linker recovery in Edge — 2026-12-17
+
+[The fifth assisted turn](evidence/20261217-runlen.md#named-build-recovery-in-edge)
+fixed the duplicate entry point. Independent builds passed seven generated
+assertions and 61 CLI cases. xMind timed out before it could run the repaired
+tests or add the long-run regression. Three focused native contracts passed
+for the pending source selection change. End-to-end completion remains open.
+
 ## C++ recovery and Activity conflicts — 2026-12-17
 
 [Two follow-ups in Edge](evidence/20261217-runlen.md#recovery-on-the-new-build) failed on empty responses after listing the workspace. The build remains unresolved. The Activity summary now counts blocked file creations. Verified both conflicts in the original run after restart. The combined browser and VS Code suite passed 1,112 tests.

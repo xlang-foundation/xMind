@@ -829,7 +829,7 @@ inline void discovery_proposal(ModelCompletion& result,std::string_view task){
 
 // A partial listing cannot establish that a source is missing. Offer a
 // read-only subset only for a unique, explicitly named source/test pair.
-inline bool narrow_partial_sources(std::vector<std::string>& paths,std::string_view task){
+inline bool narrow_named_sources(std::vector<std::string>& paths,std::string_view task){
     std::vector<std::string> matches;
     for(const auto& path:paths){
         const auto dot=path.rfind('.');
@@ -897,7 +897,7 @@ inline std::vector<std::string> focus_listed_sources(ModelRequest& request,bool 
     if(Json::parse(check.content)["arguments"]!=args)return {};
     const bool partial=page["truncated"]==true;
     if(partial){
-        if(dir!="."||!narrow_partial_sources(paths,task))return {};
+        if(dir!="."||!narrow_named_sources(paths,task))return {};
         // Only the fresh listing supplies choices. Do not replay old command
         // results or proposals as context for a read-only file selection.
         std::erase_if(focused.messages,[](const auto& message){
