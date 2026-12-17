@@ -687,7 +687,22 @@ class BrowserController {
       }catch(error){if(this.current(version)&&this.client===target)this.post({type:'session-delete-result',id:session,success:false,text:error.message});}
       return;
     }
-    if(message.type==='new'){const session=await this.client.createSession('Browser conversation');if(this.current(version))await this.select(session.id);return;}
+    if(message.type==='new'){
+      let session;
+      try{session=await this.client.createSession('Browser conversation');}
+      catch(error){
+        // Selection intent retired the subscription and approval snapshot.
+        // Resume observation only, never retry creation on a lost response.
+        if(this.current(version)&&this.session&&!this.loadingSession){
+          this.watch();this.schedulePermissionRefresh(version);
+          this.scheduleInboxObservation(version,this.session);
+          if(this.runId)await this.poll().catch(()=>{});
+        }
+        throw error;
+      }
+      if(this.current(version))await this.select(session.id);
+      return;
+    }
     if(message.type==='export-session'){
       try{if(message.id!==this.session||!this.session||this.busy())throw new Error('Select an idle conversation before exporting it.');const target=this.client,archive=await target.exportSession(this.session);if(!this.current(version)||this.client!==target)return;this.post({type:'session-exported',archive});}
       catch(error){if(this.current(version))this.post({type:'session-transfer-error',text:error.message});}return;

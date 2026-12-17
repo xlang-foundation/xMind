@@ -20,6 +20,16 @@ conversation. The draft stays in the composer. No failed command or message
 is resent automatically; review the draft and press Send after reconnection.
 [Recovery validation](evidence/browser-owner-session-recovery-20261029.json).
 
+### Start another conversation
+
+Type `/ne` in the browser or VS Code and select `/new` with Tab, Enter
+or a click. Selection only fills the composer. Press Enter again or choose
+**Create →** to start a conversation in the current workspace. No model
+request is made. A running turn in the old conversation can continue.
+Remove attachments first. To give the new conversation a title, rename it
+after creation. If the creation response is lost, check the conversation
+list before trying again.
+
 ### Stopping a run with queued prompts
 
 **Stop** requests cancellation of the selected run. A queued prompt may

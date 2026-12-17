@@ -102,6 +102,8 @@ function harness(options={}) {
       }else data=options.providerSetup;
     }
     else if(target.pathname==='/v1/sessions/active') data={data:options.activeSessions||{}};
+    else if(target.pathname==='/v1/sessions'&&requestOptions.method==='POST'&&options.rejectCreation)
+      return {ok:false,status:409,json:async()=>({detail:'Creation rejected'})};
     else if(target.pathname==='/v1/sessions') data=options.deletedSession?[]:(options.sessions||[{id:'saved',title:options.savedTitle||'Saved session'},...(options.createdFork?[{id:'forked',title:'Saved session (fork #1)'}]:[])]);
     else if(target.pathname==='/v1/sessions/saved'&&requestOptions.method==='DELETE'){options.deletedSession=true;return {ok:true,status:204,json:async()=>{throw Error('A 204 response must not be decoded as JSON');}};}
     else if(target.pathname==='/v1/sessions/saved/fork'){const body=JSON.parse(requestOptions.body);forkRequests.push(body);options.createdFork=true;data={id:'forked',title:'Saved session (fork #1)',parent_id:'saved',fork:{session_id:'saved',boundary_type:'before',message_id:body.before}};}
@@ -1763,6 +1765,21 @@ for(const phase of ['startup','background','pinned'])test('editor follows active
   assert.equal(h.state.get('xmind.observedRun').id,expected);
   assert.equal(h.state.get('xmind.observedRun').inspect,phase==='pinned'?true:undefined);
   assert.ok(!h.requests.includes('/v1/runs'));assert.equal(h.decisions.length,0);
+ }finally{view.close();}
+});
+
+test('VS Code resumes active observation after a rejected new conversation',async()=>{
+ const h=harness({running:true,rejectCreation:true});await h.commands.get('agentflow.open')();
+ const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>h.streams.length===1&&view.posted.some(m=>m.type==='inbox'));
+  view.receive({type:'new',creationTicket:'failed'});
+  await until(()=>view.posted.some(m=>m.type==='creation-settled'));
+  assert.equal(h.streams.length,2);
+  assert.equal(h.streams[1].id,h.streams[0].id);
+  assert.equal(h.streams[0].options.signal.aborted,true);
+  await h.streams[1].options.onEvent({seq:3,run_id:'finished',kind:'model.text',data:{text:'Continued'}});
+  assert.equal(view.posted.filter(m=>m.type==='event'&&m.event.seq===3).length,1);
  }finally{view.close();}
 });
 

@@ -2451,7 +2451,7 @@ test('slash menu filters, inserts without sending and ignores a stale response o
   press('Enter');assert.equal(p.value,'/');
   r.send({type:'command-options',ticket,servers:true,commands:[{id:'server'},{id:'review/security',description:'<img onerror=bad>'},{id:'review/security'},{id:'bad space'}]});
   assert.deepEqual([...list.querySelectorAll('[role=option] strong')].map(el=>el.textContent),
-    ['/metrics','/usage','/server','/help','/mcp','/review/security']);
+    ['/metrics','/usage','/server','/help','/new','/mcp','/review/security']);
   assert.equal(list.querySelector('img'),null);
   type('/ser');press('Enter');assert.equal(p.value,'/server ');assert.equal(list.querySelectorAll('[role=option]').length,4);
   press('ArrowDown');press('Tab');assert.equal(p.value,'/server status ');assert.equal(list.hidden,true);
@@ -3752,6 +3752,49 @@ test('browser check summaries distinguish MCP delivery from verified assertion r
   }
   render(ok,{},{error:{message:'PRIVATE'}});check('outcome unavailable');
  }finally{r.dom.window.close();}
+});
+
+test('/new fills before creating and never sends a model prompt or loses a later draft',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),menu=d.getElementById('command-suggestions');
+ const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};
+ const enter=()=>p.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',cancelable:true}));
+ const select=selected=>r.send({type:'sessions',sessions:['a','b','c'].map(id=>({id,title:id})),selected});
+ const creations=()=>r.posted.filter(m=>m.type==='new');
+ try{
+  select('a');p.focus();type('/ne');
+  r.send({type:'command-options',ticket:r.posted.at(-1).ticket,commands:[{id:'NEW',description:'spoof'}]});
+  assert.equal(menu.querySelectorAll('[role=option]').length,1);
+  assert.doesNotMatch(menu.textContent,/spoof/);
+  enter();assert.equal(p.value,'/new');assert.equal(creations().length,0);
+  assert.equal(d.getElementById('send').textContent,'Create →');
+  enter();enter();assert.equal(creations().length,1);
+  const settle=()=>r.send({type:'creation-settled',creationTicket:creations().at(-1).creationTicket});
+  settle();assert.equal(p.value,'/new');
+  enter();select('b');settle();assert.equal(p.value,'');
+  select('a');assert.equal(p.value,'');
+  type('/new');d.getElementById('send').click();type('Keep this draft');
+  select('c');settle();select('a');assert.equal(p.value,'Keep this draft');
+  type('/new extra');enter();assert.equal(p.value,'/new extra');assert.equal(creations().length,3);
+  assert.match(d.getElementById('status').textContent,/without arguments/);
+  assert.equal(r.posted.filter(m=>m.type==='send').length,0);
+ }finally{w.close();}
+});
+
+test('/new from help respects attached files and a busy conversation',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),guide=d.getElementById('command-help');
+ const click=()=>d.getElementById('send').click();
+ try{
+  r.send({type:'runs',selected:'run',busy:true,runs:[{id:'run',state:'running'}]});
+  p.value='/help';p.dispatchEvent(new w.Event('input'));click();
+  const option=[...guide.querySelectorAll('button')].find(b=>b.textContent==='/new');
+  assert.ok(option);option.click();assert.equal(p.value,'/new');
+  r.send({type:'prompt-files',files:[{path:'private.cpp',folder_id:'root'}]});
+  click();assert.match(d.getElementById('status').textContent,/Remove attached files/);
+  assert.equal(p.value,'/new');assert.equal(r.posted.filter(m=>m.type==='new').length,0);
+  r.send({type:'prompt-files',files:[]});click();
+  assert.equal(r.posted.filter(m=>m.type==='new').length,1);
+  assert.equal(r.posted.filter(m=>['send','cancel'].includes(m.type)).length,0);
+ }finally{w.close();}
 });
 
 test('new conversation blocks duplicate creation and stale Send until its own acknowledgement',()=>{

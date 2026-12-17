@@ -2299,10 +2299,12 @@ function reviewShortcut(input){
 function revealSection(section){
   for(let parent=section;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
 }
-let pendingSend,checkReceipt,pendingSelection,pendingCreation,draftRevision=0;
+const newShortcut=input=>/^\/new(?:\s|$)/i.test(input);
+const newDescription='Create a conversation in this workspace. Active runs continue.';
+let pendingSend,checkReceipt,pendingSelection,pendingCreation,creationDraft,draftRevision=0;
 function settleCreation(ticket){
   if(!pendingCreation||pendingCreation!==ticket)return;
-  pendingCreation=undefined;
+  pendingCreation=creationDraft=undefined;
   byId('new').disabled=false;
   refreshSendControl();
 }
@@ -2424,6 +2426,12 @@ function switchDraft(session,workspace){
   clearInboxClaims();
   clearCompletedActions();failedPrompts.clear();cancelledPrompts.clear();resetFailure();historySignature=undefined;
   refreshActiveTurn();
+  // Consume the shortcut only when the view actually changes conversation.
+  // A rejected creation or text typed in the meantime keeps its draft.
+  if(creationDraft&&creationDraft.key===draftKey&&creationDraft.revision===draftRevision&&
+     creationDraft.text===prompt.value&&session&&session!==renderedSession&&workspace===renderedWorkspace){
+    prompt.value='';creationDraft=undefined;resizePrompt();
+  }
   // First admission creates a session for the current unassigned draft.
   if(draftKey!==undefined&&(renderedWorkspace!==workspace||renderedSession!=null)){
     if(prompt.value||promptFiles.length)drafts.set(draftKey,{text:prompt.value,files:promptFiles.slice(),
@@ -2514,6 +2522,7 @@ const refreshSendControl=()=>{
     }
   };
   if(pendingCreation)return show('Creating…','Waiting for the new conversation',true);
+  if(newShortcut(byId('prompt').value))return show('Create →',newDescription,!!(pendingSend||pendingSelection||byId('new').disabled));
   if(byId('prompt').value.trimEnd()==='/help')return show('Open →','Open command help without a model request',false);
   const review=reviewShortcut(byId('prompt').value);
   if(review)return show('Open →','Open '+review+' without a model request',false);
@@ -2647,6 +2656,18 @@ function showPromptFiles(){const list=byId('prompt-files');list.replaceChildren(
 function send(){
   if(pendingCreation)return;
   const prompt=byId('prompt'),target=panelTarget(prompt.value);
+  if(newShortcut(prompt.value)){
+    if(pendingSend||pendingSelection||byId('new').disabled)return;
+    commandMenu.close();
+    if(prompt.value.trimEnd().toLowerCase()!=='/new'){
+      byId('status').textContent='Use /new without arguments. Rename the conversation after creating it.';return;
+    }
+    if(promptFiles.length){
+      byId('status').textContent='Remove attached files before using /new. Your draft is kept.';return;
+    }
+    creationDraft={key:draftKey,revision:draftRevision,text:prompt.value};
+    byId('new').click();return;
+  }
   if(prompt.value.trimEnd()==='/help'){commandMenu.help();return;}
   if(reviewShortcut(prompt.value)){
     commandMenu.close();
@@ -2828,7 +2849,7 @@ const commandMenu=(()=>{
   let guideTicket;
   guide.addEventListener('close',()=>{guideTicket=undefined;body.replaceChildren();prompt.focus();});
   function workspaceEntries(commands){
-    const seen=new Set(['help','server','skills','mcp',...[...panelCommands.keys()].map(name=>name.slice(1))]);
+    const seen=new Set(['help','new','server','skills','mcp',...[...panelCommands.keys()].map(name=>name.slice(1))]);
     const entries=[];
     if(!Array.isArray(commands)||commands.length>128)return entries;
     for(const command of commands){
@@ -2846,7 +2867,7 @@ const commandMenu=(()=>{
       const line=node('p'),button=node('button',value);
       button.type='button';button.onclick=()=>{
         if(!guide.open||guideTicket!==m.ticket||prompt.value.trimEnd()!=='/help')return;
-        guide.close();prompt.value=value+(panelTarget(value)?'':' ');
+        guide.close();prompt.value=value+(value==='/new'||panelTarget(value)?'':' ');
         prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length);
         prompt.dispatchEvent(new Event('input'));
       };
@@ -2854,6 +2875,7 @@ const commandMenu=(()=>{
     };
     body.append(node('h4','Local shortcuts · no model request'));
     for(const [value,description] of panelCommands)if(panelTarget(value))add(value,'',description);
+    add('/new','',newDescription);
     add('/mcp','','Inspect MCP settings. Listing resources requires a separate action.');
     if(guideAvailable())add('/skills','[guide ID]',skillSnapshot.readOnly?'Review available guides. Attachments are unavailable.':'Review available guides. Attach or remove a guide separately.');
     body.append(node('p','Type / to search. Use ↑ or ↓ to choose, Tab or Enter to fill, and Escape to close.'));
@@ -2894,7 +2916,7 @@ const commandMenu=(()=>{
   }
   function choose(i){
     const option=items[i];if(!option)return;
-    prompt.value=option.value+(panelTarget(option.value)||option.value==='/help'||reviewShortcut(option.value)?'':' ');prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length);
+    prompt.value=option.value+(panelTarget(option.value)||option.value==='/help'||option.value==='/new'||reviewShortcut(option.value)?'':' ');prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length);
     resizePrompt();refreshSendControl();
     if(option.value==='/server'){index=0;render();}else close();
   }
@@ -2929,6 +2951,7 @@ const commandMenu=(()=>{
     }
     if(!sub){
       offer('/help','','Show available commands and examples','View');
+      offer('/new','',newDescription,'Local');
       offer('/mcp','','Review MCP server settings','View');
       if(guideAvailable()){
         offer('/skills','[guide ID]','Review workspace guides','View');
@@ -2942,7 +2965,7 @@ const commandMenu=(()=>{
       for(const [value,description] of workspaceEntries(options.commands))offer(value,'[arguments]',description,'Workspace');
     }
     let note=items.length?'↑ ↓ choose · Tab or Enter fills · Esc closes':options.pending?'Loading commands…':options.unavailable?'Workspace commands unavailable':'No matching commands';
-    if((activeRun||sessionBusy)&&items.length&&!items.some(item=>item.value==='/help'||reviewShortcut(item.value)||panelTarget(item.value)))note='Wait for the current turn to finish before sending commands.';
+    if((activeRun||sessionBusy)&&items.length&&!items.some(item=>item.value==='/help'||item.value==='/new'||reviewShortcut(item.value)||panelTarget(item.value)))note='Wait for the current turn to finish before sending commands.';
     menu.append(node('div',note,'command-hint'));menu.hidden=false;prompt.setAttribute('aria-expanded','true');place();
     focusOption(Math.max(0,items.findIndex(item=>item.value===selected)));
   }

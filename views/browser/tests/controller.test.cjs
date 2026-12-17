@@ -1306,6 +1306,24 @@ test('background discovery follows an external turn after local work and respect
  }
 });
 
+test('failed conversation creation resumes the current run unless a selection supersedes it',async()=>{
+ for(const superseded of [false,true]){
+  const posted=[],observed=[];
+  let reject;
+  const view=new BrowserController({createSession:()=>new Promise((_,fail)=>{reject=fail;})},m=>posted.push(m));
+  Object.assign(view,{session:'old',runId:'active',runs:[{id:'active',state:'running'}],
+    watch:()=>observed.push(view.runId),poll:async()=>{},schedulePermissionRefresh:()=>{},readContext:async()=>{}});
+  try{
+   const done=view.handle({type:'new',creationTicket:'ticket'});
+   await new Promise(resolve=>setImmediate(resolve));
+   if(superseded)view.stop();
+   reject(Error('Creation failed'));await done;
+   assert.deepEqual(observed,superseded?[]:['active']);
+   assert.equal(posted.filter(m=>m.type==='creation-settled').length,1);
+  }finally{view.dispose();}
+ }
+});
+
 test('new conversation settles the matching composer ticket on success and failure',async()=>{
  for(const failed of [false,true]){
   const posted=[];

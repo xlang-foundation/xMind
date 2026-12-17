@@ -1017,7 +1017,21 @@ async function activate(context) {
           const root=runId,version=generation,target=client,available=await target.mcpInputs(message.run_id);if(panel!==view||version!==generation||target!==client||root!==runId||!available.some(item=>item.id===message.id))throw new Error('This MCP request has changed or expired.');await target.answerMcpInput(message.run_id,message.id,message.response_json);if(panel===view&&version===generation)await poll();
         }
         else if (message.type === 'new') {
-          const session = await client.createSession('VS Code session');
+          const version=generation,target=client;
+          const current=()=>panel===view&&workspaceBackend.epoch===workspaceEpoch&&
+            target===client&&version===generation&&queuedAuthority===connection.metadata.authority_id;
+          let session;
+          try{session=await target.createSession('VS Code session');}
+          catch(error){
+            // Reload the invalidated approval view without repeating creation.
+            if(current()&&sessionId&&!loadingSession){
+              watch();
+              if(runId)await poll().catch(()=>{});
+              else await refreshInbox(target,sessionId,version).catch(()=>{});
+            }
+            throw error;
+          }
+          if(!current())return;
           await selectSession(session.id);
           await refresh();
         } else if (message.type === 'select' && typeof message.id === 'string') {
