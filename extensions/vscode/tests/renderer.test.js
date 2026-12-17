@@ -1682,6 +1682,12 @@ test('review isolates changed lines and refuses incomplete file snapshots',()=>{
  const separate=overlap('head\n123\n'+gap+'id(123)\n','head\n"sample"\n'+gap+'id("sample")\n');
  assert.ok(separate.includes('Line 2\n- 123\n+ "sample"\nLine 17\n- id(123)\n+ id("sample")'));
  assert.doesNotMatch(separate,/preserved source/);
+ const near=overlap('head\nold\nunchanged\nold\n','head\nnew\nunchanged\nnew\n');
+ assert.match(near,/2 changed lines/);
+ assert.ok(near.includes('Line 2\n- old\n+ new\nLine 4\n- old\n+ new'));
+ assert.doesNotMatch(near,/unchanged/);
+ assert.ok(overlap('first\nsecond\n','one\ntwo\n').includes('- first\n- second\n+ one\n+ two'));
+ assert.match(overlap('a\nb\n','a\nadd\nb\n'),/0 lines → 1 line/);
  assert.doesNotMatch(overlap('original\n'.repeat(13),'changed\n'.repeat(13)),/^- original/m);
  assert.doesNotMatch(overlap('old\n'+gap+'tail','new\n'+gap+'extra\ntail2'),/Line 16\n/);
  assert.doesNotMatch(overlap('old\n'+gap+'tail','x'.repeat(4096)+'\n'+gap+'tail2'),/xxxxx/);

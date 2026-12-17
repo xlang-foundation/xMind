@@ -1647,7 +1647,15 @@ function fileDelta(section,before,after){
   while(left>start&&right>start&&a[left-1]===b[right-1]){left--;right--;}
   const delta=node('div',undefined,'file-delta');
   const count=n=>n+(n===1?' line':' lines');
-  delta.append(node('strong','Line '+(start+1)+' · Changed range · '+count(left-start)+' → '+count(right-start)));
+  // Two nearby replacements can surround unchanged code. Count aligned
+  // changes explicitly so review doesn't mark that code as removed and added.
+  const changed=[];
+  if(left===right){
+    for(let i=start;i<left&&changed.length<=12;i++)if(a[i]!==b[i])changed.push(i);
+  }
+  const separate=changed.length>0&&changed.length<=12&&changed.length<left-start;
+  delta.append(node('strong',separate?changed.length+' changed lines':
+    'Line '+(start+1)+' · Changed range · '+count(left-start)+' → '+count(right-start)));
   // Check both edges of the new block against unchanged neighboring lines.
   // Repetition can be intentional, so warn without altering the proposal.
   boundaries: for(const at of [start,right]){
@@ -1664,18 +1672,14 @@ function fileDelta(section,before,after){
     rows.push(sign+(closed?line.slice(0,-1):line).replace(/\r/g,'\\r'));
     if(!closed)rows.push('\\ No newline at end of file');
   };
-  if(left+right-2*start<=24){
-    for(const [source,end,sign] of [[a,left,'- '],[b,right,'+ ']])
-      for(let i=start;i<end;i++)appendLine(sign,source[i]);
-  }else if(left===right){
-    // Compare aligned lines only. Never present a partial list as a complete diff.
-    let changed=0;
-    for(let i=start;i<left;i++){
-      if(a[i]===b[i])continue;
-      if(++changed>12){rows.length=0;break;}
+  if(separate){
+    for(const i of changed){
       rows.push('Line '+(i+1));
       appendLine('- ',a[i]);appendLine('+ ',b[i]);
     }
+  }else if(left+right-2*start<=24){
+    for(const [source,end,sign] of [[a,left,'- '],[b,right,'+ ']])
+      for(let i=start;i<end;i++)appendLine(sign,source[i]);
   }
   const text=rows.join('\n');
   if(text&&text.length<=4096)delta.append(node('pre',text));
