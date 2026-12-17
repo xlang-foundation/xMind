@@ -568,6 +568,12 @@ inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest&
         return Json{{"path",std::string(edit.path)},{"old_text",std::string(before)},
                     {"new_text",std::string(after)}}.dump();
     };
+    const auto boundary_gap=[](std::string_view part){
+        return part=="..."||part.starts_with("...\n")||part.ends_with("\n...");
+    };
+    // A leading or trailing omission has no second anchor. Never trim it
+    // and risk inserting code that already exists beyond the observed page.
+    if(boundary_gap(edit.before)||boundary_gap(edit.after))throw RejectedEdit(EditIssue::gap);
     if(edit.before.find(gap)==std::string_view::npos&&edit.after.find(gap)==std::string_view::npos)
         return encode(edit.before,edit.after);
     const RejectedEdit invalid(EditIssue::gap);
@@ -584,9 +590,6 @@ inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest&
        !page.contains("truncated_lines")||page.at("truncated_lines")!=Json::array()||
        (args.contains("offset")&&args.at("offset")!=page.at("offset")))throw invalid;
     const std::string_view text=page.at("content").get_ref<const std::string&>();
-    const auto boundary_gap=[](std::string_view part){
-        return part=="..."||part.starts_with("...\n")||part.ends_with("\n...");
-    };
     if(text.find(gap)!=text.npos||boundary_gap(text))throw invalid;
     auto old=edit.before,next=edit.after;
     std::string replacement;
@@ -2278,8 +2281,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.back().content+=
             "\nFor a requested edit, write exactly one raw text block for approval. Replace the placeholders below. "
             "Use the actual relative path and copy a unique substring of the current source exactly, including indentation. "
-            "Preserve tabs and backslashes. No JSON escaping or Markdown. "
-            "For separate changes on this page only, put ... alone on a line in both OLD and NEW to keep unchanged lines between unique complete lines.\n"
+            "Preserve tabs and backslashes. No JSON escaping or Markdown. ";
+        wire.messages.back().content+=named_repair
+            ? "Use the smallest contiguous replacement. No ellipses. Never guess lines beyond this page.\n"
+            : "For separate changes on this page only, put ... alone on a line in both OLD and NEW to keep unchanged lines between unique complete lines. Never start or end either section with it.\n";
+        wire.messages.back().content+=
             "EDIT <relative path>\nOLD\n<original text>\nNEW\n<replacement text>\nEND_EDIT\n"
             "Stop at END_EDIT. If you need more source, request a read instead. If no edit is needed, answer directly.";
     }else if(inspection_retry && !literal_page.empty()){

@@ -572,6 +572,12 @@ int main(int argc,char** argv) {
                 auto unmatched=block;
                 unmatched.erase(unmatched.rfind("..."),4);
                 require(reject(multi,unmatched),"Unpaired omission accepted");
+                for(const auto& [before,after]:std::vector<std::pair<std::string,std::string>>{
+                    {"first\n...","replacement\n..."},{"...\nfirst","...\nreplacement"},
+                    {"first","replacement\n..."},{"...\nfirst","replacement"}}){
+                    require(reject(multi,"EDIT widget.ts\nOLD\n"+before+"\nNEW\n"+after+"\nEND_EDIT"),
+                        "Unanchored omission escaped into an edit");
+                }
                 auto extra=block;
                 extra.insert(extra.rfind("..."),"...\n");
                 require(reject(multi,extra),"Adjacent omissions escaped");

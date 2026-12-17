@@ -23,6 +23,7 @@ int main() {
             assert(wire.messages.front().content.find("run_command")==std::string::npos);
             const auto& text=wire.messages.back().content;
             assert(text.find("EDIT <relative path>")!=std::string::npos);
+            assert(text.find("No ellipses")!=std::string::npos);
             assert(text.find("if(argc>1){}")!=std::string::npos);
             assert(text.find(request.messages[1].content)!=std::string::npos);
             for(const auto other:{"Fix args.cpp.old and rebuild.","Read args.cpp then compile it."}){
