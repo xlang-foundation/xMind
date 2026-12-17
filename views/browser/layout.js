@@ -307,7 +307,8 @@
       if(executingCommand(row)&&(row.executionObserved||row.commandLimit)){
         // This is observation time, never a promised deadline or execution receipt.
         const timing=row.executionObserved?'Observed '+seconds(time-row.executionObserved):'';
-        row.duration.textContent=[timing,row.commandLimit,row.progressLabel].filter(Boolean).join(' · ');
+        const quietLabel=silent>=15000?'No update for '+seconds(silent):'';
+        row.duration.textContent=[timing,row.commandLimit,row.progressLabel,quietLabel].filter(Boolean).join(' · ');
         continue;
       }
       row.duration.textContent=seconds(time-row.started)+(silent>=15000 && row.card.dataset.phase==='working'?' · No update for '+seconds(silent):'');
@@ -596,13 +597,24 @@
     if(state==='completed'&&!row.isMcp&&row.name==='edit_file'&&result?.skipped==='duplicate_edit')
       state='skipped';
     const prior=row.state;row.state=state;row.card.dataset.state=state;row.stateLabel.textContent=state==='running'?'Running':state==='completed'?'Done':state==='failed'?'Failed':'Interrupted';
-    if(state!=='running'&&prior==='running')row.card.open=false;
+    const focused=document.activeElement;
+    const follow=state!=='running'&&row.card.contains(focused);
+    if(state!=='running'&&prior==='running'&&!follow)row.card.open=false;
     if(state==='running')runningList.append(row.card);
     else{
       delete row.card.dataset.stalled;
       row.elapsed=Number.isSafeInteger(result?.elapsed_ms)&&result.elapsed_ms>=0?result.elapsed_ms+' ms':'';
       row.duration.textContent=row.elapsed;
-      finishedList.append(row.card);
+      // Keep a keyboard user's place when this very row settles. Other
+      // completions must not open history, move focus or scroll the pane.
+      if(follow){finished.hidden=false;finished.open=true;}
+      if(follow&&typeof finishedList.moveBefore==='function'&&row.card.isConnected)
+        finishedList.moveBefore(row.card,null);
+      else finishedList.append(row.card);
+      if(follow){
+        if(document.activeElement!==focused)focused.focus({preventScroll:true});
+        focused.scrollIntoView?.({block:'nearest',inline:'nearest'});
+      }
     }
     const evidence={tool:row.isMcp?'MCP':row.name,target:row.resource,state};
     if(row.name==='browser_use')evidence.action=browserActions.get(row.args.action)||'Browser action';
@@ -649,7 +661,7 @@
     }
     row.evidence=evidence;row.detail.textContent=JSON.stringify(evidence,null,2);
   };
-  const trimActivity=()=>{while(activityRows.size>100){const oldest=[...activityRows].find(([,row])=>row.state!=='running');if(!oldest)break;oldest[1].card.remove();activityRows.delete(oldest[0]);}};
+  const trimActivity=()=>{while(activityRows.size>100){const oldest=[...activityRows].find(([,row])=>row.state!=='running'&&!row.card.contains(document.activeElement));if(!oldest)break;oldest[1].card.remove();activityRows.delete(oldest[0]);}};
   const flushOutput=()=>{outputFrame=undefined;for(const row of activityRows.values())if(row.outputDirty){row.outputDirty=false;const follow=row.output.scrollHeight-row.output.scrollTop-row.output.clientHeight<24;row.output.hidden=false;row.output.textContent=row.tail;if(follow)row.output.scrollTop=row.output.scrollHeight;}};
   const handleActivityEvent=(event,child,lastObservedMs,toolStartedMs,executionObservedMs)=>{
     if(!event||typeof event.kind!=='string')return;

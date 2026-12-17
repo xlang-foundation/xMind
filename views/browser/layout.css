@@ -236,6 +236,8 @@ body select option:disabled{color:#9ea9ba}
 .activity-item{margin:0 0 2px!important;border-bottom:0!important}
 .activity-item>summary{position:relative;min-height:32px;box-sizing:border-box;padding:5px 2px;gap:8px;border-radius:5px}
 .activity-item>summary:hover{background:#ffffff04}
+.activity-item>summary:focus-visible{outline:2px solid var(--vscode-focusBorder,Highlight);outline-offset:-2px}
+.activity-item[data-kind=command] .activity-tool-label small:last-child{white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .activity-item .activity-tool-label{overflow:hidden}
 .activity-item .activity-tool-label strong{font-size:12px;font-weight:450;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .activity-item .activity-tool-state{flex:none;font-size:10px;color:#8192aa;max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

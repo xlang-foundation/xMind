@@ -80,3 +80,52 @@ recorded. The turn stayed cancelled with exit 137 in static history.
 No earlier uncertain operations were reconciled. This checks one direct
 foreground process. Cancellation of descendants and external effects
 requires separate evidence.
+
+## Focus and quiet commands in Edge
+
+The follow-up isolated the stale-name observation to the automation
+snapshot in this run. The page and the native macOS accessibility tree
+both updated. The baseline UI did lose keyboard focus when the command
+left the live list.
+
+Same Mac, Default permissions, CantorServe gpt-oss-120b-4080x2,
+session `289705bcbd3441f61a19bc134e6e81cf`. The first turn used d9c29c88.
+The browser assets were updated before the second turn without restarting
+the runtime.
+
+1. “Check the live console using a single node -e command. Print 'alpha',
+   wait 19 seconds, print 'beta', then wait 9 more seconds and print 'gamma'.
+   Report the actual lines after exit. Do not change files.”
+
+   Run `2bb7e5e86e0d4109a7085f5decb30723`, operation
+   `e28b7c9d16c978da7eb2d88872112fc3`. The expanded summary's aria-label
+   and native accessibility description showed Running with a 120 s
+   limit at 22 s while the browser snapshot still showed Waiting for
+   approval. The native stdout control reported 17 bytes at completion
+   while the snapshot still named the initial 6. All three lines matched.
+   The command summary lost focus and collapsed at exit.
+
+2. “Now run one Node command that writes 36000 dots to stdout, waits
+   25 seconds, then prints 'done' with a newline and exits with code 7.
+   This is a deliberate failure test. Report only the actual exit code
+   and byte count. Do not retry or edit files.”
+
+   Run `ab5424d217e24a9ab02397bf370862a0`, operation
+   `36ed5ad7d96fbe98448b3f914d8b6e15`. After approval, Enter opened
+   the command row. With 36,000 bytes observed, the summary had no
+   horizontal overflow. Its SVG cursor animated. At 15 s the row still
+   had focus, displayed “No update for 15s” and had no animation. On
+   exit the expanded, focused control moved to Finished. The native
+   accessibility tree identified it as failed with exit 7 and 25,104 ms
+   process time. Its cursor stayed static. Ordered stdout matched
+   36,000 periods followed by `done` and a newline byte for byte.
+
+Both new test expectations failed against the previous UI. The updated
+browser layout, shared renderer and client passed 444 tests with the
+command above. They include focus on a collapsed row and preservation
+of composer focus on unrelated completion. This checks macOS accessibility
+properties, without testing spoken output from a screen reader.
+
+After the model replied, the same row was still focused and expanded.
+Edge recorded one action, two requests, 3,811 input, 90 output and zero
+cached tokens. The answer gave exit 7 and 36,005 bytes, matching the log.

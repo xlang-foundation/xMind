@@ -2,7 +2,7 @@
 
 ## Long command progress on macOS — 2026-12-17
 
-[Edge reload and Stop checks](evidence/20261217-command-progress.md) verified increasing byte counts past the live preview limit, one execution after an empty stream, saved output and cancellation recovery. Focused accessible labels need follow-up.
+[Edge reload and Stop checks](evidence/20261217-command-progress.md) verified increasing byte counts past the live preview limit, one execution after an empty stream, saved output and cancellation recovery. [Keyboard checks](evidence/20261217-command-progress.md#focus-and-quiet-commands-in-edge) confirmed that macOS received current labels. The updated Activity panel preserves focus when a command finishes.
 
 ## Full xlang3 suite on macOS — 2026-12-17
 

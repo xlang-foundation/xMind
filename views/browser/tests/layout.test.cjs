@@ -850,6 +850,39 @@ test('browser activity names the action and only binds a safe origin to the exac
  }finally{win.close();}
 });
 
+test('focused live command follows its result without taking focus from another control',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  doc.getElementById('details-activity').click();
+  const tool=(id,kind,exit_code)=>send({type:'event',event:{run_id:'root',kind,data:{
+   name:'run_command',activity_id:id,operation_id:id,arguments:{executable:'node'},data:{exit_code}}}});
+  const history=doc.getElementById('activity-finished');
+  for(const [id,code,expand] of [['success',0,true],['failure',8,false]]){
+   history.open=false;
+   tool(id,'tool.started');
+   const row=doc.querySelector('#activity-running .activity-item'),summary=row.querySelector('summary');
+   row.open=expand;summary.focus();
+   assert.equal(doc.activeElement,summary);
+   tool(id,'tool.completed',code);
+   assert.equal(history.open,true);
+   assert.equal(history.contains(row),true);
+   assert.equal(row.open,expand);
+   assert.equal(doc.activeElement,summary);
+   assert.match(summary.getAttribute('aria-label'),new RegExp('Exit '+code));
+  }
+  history.open=false;
+  tool('background','tool.started');
+  const prompt=doc.getElementById('prompt');prompt.focus();
+  tool('background','tool.completed',0);
+  assert.equal(doc.activeElement,prompt);
+  assert.equal(history.open,false);
+  assert.equal(history.querySelectorAll('.activity-item').length,3);
+ }finally{win.close();}
+});
+
 test('command clock excludes approval and keeps its observed start across reload and output',()=>{
  const {activityReceipts}=require('../browser.js');
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
@@ -878,6 +911,7 @@ test('command clock excludes approval and keeps its observed start across reload
   assert.match(doc.querySelector('.activity-time').textContent,/Last update 17s ago/);
   assert.equal(row.dataset.stalled,'true');
   now+=3000;tick();assert.match(row.textContent,/Observed 25s · Limit 120s/);
+  assert.match(row.textContent,/No update for 20s/);
   assert.equal(accessible(),running,'Timer ticks must not change the accessible name');
   const stream=doc.createElement('section');
   stream.dataset.operationId='op';stream.dataset.outputBytes='45000';
@@ -888,6 +922,7 @@ test('command clock excludes approval and keeps its observed start across reload
   assert.equal(accessible(),running);
   progress(8,45000);tick();
   assert.match(row.textContent,/45,000 bytes observed · Preview limited/);
+  assert.doesNotMatch(row.textContent,/No update/);
   assert.match(accessible(),/45,000 bytes observed/);
   stream.dataset.outputBytes='42000';progress(9,42000);
   stream.dataset.outputBytes='50000';progress(8,50000);
