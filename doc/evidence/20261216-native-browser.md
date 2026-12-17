@@ -34,3 +34,16 @@ On macOS arm64 start from d3754194 with the changes in this commit. Use the stag
 Upgrade1567 installed Mac xmind SHA-256 74e54741863cb77ba71418b1ac7d31037edfe305666cece4b1eed1a687affaf2. The pre-upgrade runs, operations, events and inbox rows matched after restart. External Edge restored the existing server conversation and the approved local cinema preview displayed 1,593 records.
 
 The native controller now checks the focus chain and the same DOM node and coordinates after preparatory events. This reduces exposure to page changes. CDP verification and dispatch are separate commands, so a later race is still possible. These are component tests and a live upgrade check. Attached-tab takeover, changes mid-drag, provider-driven interaction on this build and other OS releases still require evidence.
+
+## Existing Edge tab and stale controls
+
+On macOS arm64 start from f118dcbd with this change. Build the same targets and run the serial session and visible Edge tests above. The visible fixture starts a second controller process with an empty environment while the first controller owns two tabs in a disposable Edge profile. Only the child exercises the existing-browser path. It discovers a loopback port and selects the fixture tab. No personal profile, credentials, model, or third-party page is used.
+
+- br1568 failed. Reselecting the same tab revoked the old binding but left a previously observed field usable through the replacement binding without another snapshot.
+- br1569 passed after scoping the isolated world's node map to a new controller nonce. The nonce is independent of the approval binding.
+- br1570 extended the test to completely disconnect and rediscover the same page. This failed because the new connection started numbering at zero and recycled an earlier field index after its first snapshot.
+- br1571 retained the allocation cursor for the same isolated document while replacing both maps. br1572 repeated the checks with identical inputs and binaries. Both passed native_browser_session_contract and the visible Edge executable. Manifest SHA-256 ebadc17bb2aea5e5fa37b03dd9824f9215d429f156286cc7b5227297cdc0657a was unchanged.
+
+The attached controller could not list, switch, create or close tabs through browser actions. It could type and press Enter using a freshly observed index. The fixture checked the resulting heading, denied actions through superseded bindings and denied old indices before and after reobservation. The parent confirmed that the page and its heading survived detachment and that the second tab still showed Second. The parent closed its own browser afterward.
+
+Upgrade1573 installed dbdf765a31b38c434b01eb092912cc29845f9d29f9520132ff00224f2c50d6ec. No prior runs, operations, events or inbox rows were missing after restart. The approved server restart in external Edge restored the cinema page with 1,593 records. These are native component and service upgrade checks. They do not establish end-to-end attached browser use through the model, protection from every page race, or behavior on other platforms.

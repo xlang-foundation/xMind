@@ -6,7 +6,6 @@ inline constexpr char browser_dom[]=R"JS(
 (a=>{
  const root=globalThis;
  if(document.getElementById('provider-settings'))return {error:'xMind cannot operate its own settings.'};
- const state=root.__xmindNodes??={ids:new WeakMap(),nodes:new Map()};
  const label=e=>String(e.getAttribute('aria-label')||e.placeholder||e.innerText||e.title||e.name||e.id||'').trim().slice(0,140);
  const shown=e=>e.isConnected&&e.getClientRects().length&&getComputedStyle(e).visibility==='visible'&&!e.matches(':disabled');
  const identity=e=>JSON.stringify([e.id,e.name,e.type,e.getAttribute('role'),e.target,
@@ -18,12 +17,19 @@ inline constexpr char browser_dom[]=R"JS(
  const google=/^(www\.)?google\.com$/.test(location.hostname)&&location.pathname==='/search';
  const page=()=>({title:document.title.slice(0,200),site:location.hostname,heading:document.querySelector('h1')?.innerText.slice(0,200)||''});
  if(a.action==='wait')return {found:document.body?.innerText.includes(a.text)||false};
+ let state=root.__xmindNodes;
+ if(!state||state.scope!==a.controlScope){
+   if(a.action!=='snapshot')return {error:'Control belongs to another connection. Read a new snapshot.'};
+   // Keep only the allocation cursor when a new controller attaches to this
+   // document. A new Connection starts at zero and must not recycle old IDs.
+   state=root.__xmindNodes={scope:a.controlScope,next:state?.next??0,ids:new WeakMap(),nodes:new Map()};
+ }
  if(a.action==='snapshot'){
-   let next=a.start;
+   let next=Math.max(a.start,state.next);
    state.nodes.clear();
    const register=e=>{
     let index=state.ids.get(e);
-    if(index===undefined){index=next++;state.ids.set(e,index)}
+    if(index===undefined){index=next++;state.next=next;state.ids.set(e,index)}
     state.nodes.set(index,{e,href:e.href,label:label(e),identity:identity(e)});
     return index;
    };

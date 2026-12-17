@@ -4,6 +4,9 @@ struct Cdp {
   Socket socket;
   int seq = 0;
   std::string session;
+  // Edge can retain an isolated world's globals after CDP detaches. Give
+  // each new connection its own control namespace, separate from approval IDs.
+  const std::string control_scope = nonce();
   Json console = Json::array(), network = Json::array(),
        downloads = Json::array(), dialog = nullptr;
   bool enabled = false;
@@ -94,8 +97,10 @@ struct Cdp {
                         {{"frameId", frame}, {"worldName", "xmind-controls"}})
                        .at("executionContextId")
                        .get<int>();
+    auto scoped = input;
+    scoped["controlScope"] = control_scope;
     auto result = evaluate(std::string(browser_dom) + "(" +
-                               input.dump(-1, ' ', true) + ")",
+                               scoped.dump(-1, ' ', true) + ")",
                            context);
     if (result.contains("error"))
       return {

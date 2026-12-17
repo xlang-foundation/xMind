@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Existing Edge tab reconnect — 2026-12-16
+
+[Two-controller Edge test](evidence/20261216-native-browser.md#existing-edge-tab-and-stale-controls) reproduced stale control reuse on tab reselection and reconnect. Both corrected trials passed with identical binaries. The attached controller was confined to the selected tab and detaching left the page intact. This covers the Mac native controller.
+
 ## Native browser target checks — 2026-12-16
 
 [Visible Edge regression](evidence/20261216-native-browser.md#recheck-controls-after-focus-and-pointer-movement) reproduced typing into a different field and clicking a replacement button. The updated native controller refused both actions, redirected keys and a renamed field. Valid frame and shadow input passed. The Mac service was updated and the preview restored.

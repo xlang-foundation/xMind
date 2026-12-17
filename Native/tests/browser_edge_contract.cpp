@@ -5,6 +5,10 @@
 #include <iostream>
 #include <thread>
 #include <cstdlib>
+#ifdef __APPLE__
+#include <spawn.h>
+#include <sys/wait.h>
+#endif
 using namespace agentflow;
 using namespace std::chrono_literals;
 using Json = nlohmann::json;
@@ -12,7 +16,74 @@ void check(bool ok, std::string what) {
   if (!ok)
     throw std::runtime_error(what);
 }
-int main() {
+#ifdef __APPLE__
+// The parent owns a disposable Edge profile. A separate controller has no
+// managed connection and must discover, select and release one existing tab.
+static void existing_tab(int port, std::string selected, std::string other) {
+  const Json discover={{"action","discover"},{"session","visitor"},{"port",port}};
+  auto found=browser_settings(discover);
+  check(!found.at("managed").get<bool>() && browser_binding("visitor").empty(),
+        "discovery must not grant control");
+  auto select=[&](const Json& binding){
+    return browser_settings({{"action","select"},{"session","visitor"},
+                             {"binding",binding},{"target",selected}}).at("binding").get<std::string>();
+  };
+  auto binding=select(found.at("binding"));
+  auto refuse=[](const std::string& previous){
+    try { browser_action(previous,{{"action","reload"}}); }
+    catch(const BrowserNotDispatched&) { return; }
+    throw std::runtime_error("revoked binding dispatched");
+  };
+  for(auto args : {Json{{"action","tabs"}}, Json{{"action","switch_tab"},{"tab",other}},
+                   Json{{"action","close_tab"}},Json{{"action","new_tab"}}})
+    check(browser_action(binding,args).contains("error"),"attached tab escaped scope");
+  auto read=[&]{return browser_action(binding,{{"action","snapshot"}});};
+  auto page=read();
+  check(page.at("title")=="Test","unexpected attached page");
+  Json query;
+  for(const auto& control : page.at("controls"))
+    if(control.at("label")=="Query")query=control.at("index");
+  check(query.is_number_integer(),"attached field missing");
+  const auto previous=binding;
+  binding=select(previous);
+  refuse(previous);
+  const auto stale=browser_action(binding,{{"action","type"},{"index",query},{"text","unreviewed"}});
+  check(stale.contains("error") && stale.at("error").at("code")=="control_unavailable",
+        "old control usable before new snapshot");
+  const auto old_query=query;
+  query=nullptr;
+  page=read();
+  for(const auto& control : page.at("controls"))
+    if(control.at("label")=="Query")query=control.at("index");
+  check(query.is_number_integer()&&query!=old_query,"old index reused after reselection");
+  check(browser_action(binding,{{"action","click"},{"index",old_query}}).contains("error"),
+        "old index valid after fresh snapshot");
+  check(browser_action(binding,{{"action","type"},{"index",query},{"text","Attached proof"}}).at("matches")==true,
+        "attached typing failed");
+  browser_action(binding,{{"action","enter"},{"index",query}});
+  check(read().at("heading")=="Attached proof","attached result missing");
+  browser_settings({{"action","disconnect"},{"session","visitor"},{"binding",binding}});
+  check(browser_binding("visitor").empty(),"attachment still active");
+  refuse(binding);
+  binding=select(browser_settings(discover).at("binding"));
+  check(browser_action(binding,{{"action","enter"},{"index",query}}).contains("error"),
+        "disconnected index usable before snapshot");
+  check(read().at("heading")=="Attached proof","page changed during reconnect");
+  for(const auto& old : {old_query,query})
+    check(browser_action(binding,{{"action","click"},{"index",old}}).contains("error"),
+          "previous index reused after reconnect");
+  browser_settings({{"action","disconnect"},{"session","visitor"},{"binding",binding}});
+  refuse(binding);
+  std::cerr << "attached and detached ";
+}
+#endif
+int main(int argc,char** argv) {
+#ifdef __APPLE__
+  if(argc==5 && std::string(argv[1])=="--existing-tab"){
+    try {existing_tab(std::stoi(argv[2]),argv[3],argv[4]);return 0;}
+    catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
+  }
+#endif
   httplib::Server server;
   server.Get("/", [](const auto &, auto &r) {
     r.set_content(
@@ -224,6 +295,21 @@ int main() {
     wait("Second");
     auto prev = action("tabs").at("current");
     auto next = action("new_tab").at("current");
+#ifdef __APPLE__
+    action("navigate", {{"url", base + "/"}});
+    wait("Ready");
+    std::string mode="--existing-tab",debug=std::to_string(first.at("port").get<int>()),
+                target=next.get<std::string>(),other=prev.get<std::string>();
+    char *params[]={argv[0],mode.data(),debug.data(),target.data(),other.data(),nullptr};
+    char *environment[]={nullptr};
+    pid_t visitor;
+    check(posix_spawn(&visitor,argv[0],nullptr,nullptr,params,environment)==0,"spawn visitor");
+    int status=0;
+    pid_t done;
+    do {done=waitpid(visitor,&status,0);}while(done<0 && errno==EINTR);
+    check(done==visitor&&WIFEXITED(status)&&WEXITSTATUS(status)==0,"existing tab contract");
+    check(action("snapshot").at("heading")=="Attached proof","detachment closed or reset page");
+#endif
     action("switch_tab", {{"tab", prev}});
     wait("Second");
     action("switch_tab", {{"tab", next}});
