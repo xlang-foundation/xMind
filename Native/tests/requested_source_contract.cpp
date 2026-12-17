@@ -452,6 +452,49 @@ int main() {
     auto single=searched;
     single.tools={{"edit_file","edit","{}"},{"read_file","read","{}"},{"run_command","run","{}"},
                   {"create_file","write","{}"},{"browser_use","browse","{}"},{"mcp","peer","{}"}};
+    {
+        const std::string prompt="Add one regression test to packages/shared/__tests__/normalizeProp.spec.ts for normalizeProps. "
+            "Verify it returns the original object and normalizes both a class array and a style array on that same object. "
+            "Only change this test file. I’ll ask you to run it separately.";
+        const auto limits=turn_limits(prompt);
+        assert(limits.no_commands&&!limits.inspect&&!limits.no_edits);
+        assert(limits.edit_target=="packages/shared/__tests__/normalizeProp.spec.ts");
+        const auto hint=requested_test_suite(prompt,*limits.edit_target);
+        assert(hint=="normalizeProps");
+        assert(requested_test_suite("Edit view.test.js. Add one render test for in-place updates.","view.test.js")=="render");
+        assert(requested_test_suite("Edit view.test.js. Add one render test for update.","view.test.js").empty());
+        assert(requested_test_suite("Read view.test.js for render.","view.test.js").empty());
+        assert(requested_test_suite(prompt,"other.spec.ts").empty());
+        const std::string suite="describe('normalizeProps', () => {";
+        const auto source=std::string(212,'\n')+suite;
+        assert(test_suite_offset(source,hint)==213);
+        assert(test_suite_offset(source+"\n"+suite,hint)==1);
+        assert(test_suite_offset("\n  describe(\"normalizeProps\", () => {",hint)==2);
+        assert(test_suite_offset("\n// "+suite,hint)==1);
+        assert(test_suite_offset(source,"normalize")==1);
+        assert(test_suite_offset(source,"")==1);
+        auto scoped=single;
+        restrict_commands(scoped);
+        limits.restrict_edits(scoped);
+        assert(scoped.tools.size()==2);
+        ModelCompletion batch;
+        batch.tool_calls={{"read","read_file","{}"},{"write","edit_file",R"({"path":"packages/shared/__tests__/normalizeProp.spec.ts"})"}};
+        assert(tools_offered(scoped,batch,limits.edit_target));
+        for(auto args:{"{}", "invalid", R"({"path":false})", R"({"path":"another.ts"})"}){
+            batch.tool_calls.back().arguments_json=args;
+            assert(!tools_offered(scoped,batch,limits.edit_target));
+        }
+        for(auto name:{"run_command","create_file","mcp","browser_use"}){
+            batch.tool_calls.back().name=name;
+            assert(!tools_offered(scoped,batch,limits.edit_target));
+        }
+        assert(turn_limits("Edit a.ts. Only edit this file. I'll ask you to run the tests later.").no_commands);
+        assert(!turn_limits("Edit a.ts. Only change this file?").edit_target);
+        assert(!turn_limits("Explain 'Only change this file.'").edit_target);
+        assert(!turn_limits("Run the tests separately.").no_commands);
+        assert(!turn_limits("I will ask you to run it later if this fails.").no_commands);
+        assert(!turn_limits("Now run the test.").edit_target);
+    }
     for(auto task:{"Use the formatter on src/a.ts. Don’t edit the code by hand.",
                    "Please don't edit by hand. Run the formatter.", "No manual edits, use the linter.",
                    "Use the build generator. Do not edit files manually."})

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Vue suite selection, repair and retest — 2026-12-16
+
+[Edge trials 1377–1397](evidence/20261216-vue-suite-edit.md) recovered a Vue test addition with follow-ups, preserved a denied edit across reload, and verified 31 tests and the full Vue TypeScript check. The fresh session's usage matched the CLI. The first conversation retained several provider failures, including a 300-second timeout and two failed repair turns. Single-turn and long-session reliability remain open.
+
 ## CLI provider errors and unavailable Send — 2026-12-16
 
 [Four selected Mac native tests](evidence/20261216-cli-provider-failures.md) passed after correcting unavailable admission and updating the console diagnostics. A standalone server without an executor now authenticates Send and reports 503 without creating a run. The CLI shows the recorded provider retry time in UTC when available.

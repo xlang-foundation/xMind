@@ -136,7 +136,8 @@ class PosixAgent final : public RunExecutor {
     }
 
     Json dispatch_tool(PosixEditVersions& versions, const std::string& operation, const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
-              std::stop_token cancel, const InstructionPrecondition& guidance) {
+              std::stop_token cancel, const InstructionPrecondition& guidance,
+              std::string_view suite) {
         try {
             const auto expiry = std::chrono::duration_cast<std::chrono::milliseconds>(
                 (std::chrono::system_clock::now() + (deadline - Clock::now())).time_since_epoch()).count();
@@ -192,7 +193,7 @@ class PosixAgent final : public RunExecutor {
             }
             if (call.name == "read_file") {
                 const auto snapshot=files_.snapshot_file(path,cancel);
-                int offset=args.value("offset",1);
+                int offset=args.value("offset",test_suite_offset(snapshot.content,suite));
                 if(args.contains("symbol")){
                     const auto line=declaration_line(snapshot.content,args.at("symbol").get_ref<const std::string&>());
                     if(!line)return {{"error",{{"code","no_unique_declaration_hint"},
@@ -263,7 +264,8 @@ class PosixAgent final : public RunExecutor {
     // A call has one activity identity, even when the provider reuses call IDs.
     // Do not mirror source, prompt text, browser input or command arguments here.
     Json tool(PosixEditVersions& versions, const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
-              std::stop_token cancel, const InstructionPrecondition& guidance = {}) {
+              std::stop_token cancel, const InstructionPrecondition& guidance = {},
+              std::string_view suite={}) {
         const auto operation = operation_id();
         Json event{{"activity_id",operation},{"operation_id",operation},{"name",call.name}};
         auto args = Json::parse(call.arguments_json,nullptr,false);
@@ -300,7 +302,7 @@ class PosixAgent final : public RunExecutor {
             if (file) acquire(shared,deadline,cancel);
             else acquire(exclusive,deadline,cancel);
             if(guidance.verify)guidance.verify(cancel);
-            return dispatch_tool(versions,operation,call,run,deadline,cancel,guidance);
+            return dispatch_tool(versions,operation,call,run,deadline,cancel,guidance,suite);
         }();
         const bool command = call.name=="run_command" || call.name=="run_validation";
         const bool server_failed = (call.name=="dev_server") &&
@@ -548,7 +550,9 @@ class PosixAgent final : public RunExecutor {
                                 read_args["limit"]=limit;
                             }
                             const ModelToolCall read{operation_id(),"read_file",read_args.dump()};
-                            const auto page=tool(versions,read,id,deadline,cancel,guidance);
+                            const auto suite=!named && !offset && pages.size()==1 && !policy.plan_first
+                                ?requested_test_suite(latest.content,path):std::string{};
+                            const auto page=tool(versions,read,id,deadline,cancel,guidance,suite);
                             if(page.contains("error") && !(named &&
                                page.at("error").value("code","")=="no_unique_declaration_hint")){
                                 failure="requested_source_unavailable";
@@ -689,7 +693,7 @@ class PosixAgent final : public RunExecutor {
                     if(completion.tool_calls.size()>1 && std::ranges::any_of(completion.tool_calls,
                         [](const auto& call){return call.name=="update_plan";}))
                         throw ModelProtocolError("A work plan must be submitted separately");
-                    if(!tools_offered(request,completion))
+                    if(!tools_offered(request,completion,policy.edit_target))
                         throw ModelProtocolError("Model requested an unavailable tool");
                     repair.accepted(completion);
                     draft.clear();draft_parts=0;

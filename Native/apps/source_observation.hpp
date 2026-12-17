@@ -274,7 +274,7 @@ inline void restrict_to_answer(ModelRequest& request){
 // Parse standalone prohibitions on the original user turn. A conjunction
 // applies only to recognized objects, never to arbitrary text from a file.
 struct WorkspaceRestrictions {
-    bool commands=false, edits=false, existing=false, read_only=false;
+    bool commands=false, edits=false, existing=false, read_only=false, this_file_only=false;
     bool inspection()const{return read_only||(commands&&edits);}
     void object(std::string_view text,bool imperative){
         if(imperative){
@@ -294,6 +294,15 @@ struct WorkspaceRestrictions {
         if(!imperative&&(text=="edits"||text=="file edits"||text=="file changes"||text=="changes"))edits=true;
     }
     void clause(std::string_view text){
+        if(text=="only change this file"||text=="only edit this file"||text=="only modify this file"||
+           text=="only change this test file"||text=="only edit this test file"||text=="only modify this test file")
+            this_file_only=true;
+        for(std::string_view prefix:{"i'll ask you to run ","i’ll ask you to run ","i will ask you to run "}){
+            if(!text.starts_with(prefix))continue;
+            const auto task=text.substr(prefix.size());
+            if(task=="it separately"||task=="it later"||task=="the tests separately"||task=="the tests later")
+                commands=true;
+        }
         if(text.starts_with("请"))text.remove_prefix(std::string_view("请").size());
         if(text.starts_with("也不要"))text.remove_prefix(std::string_view("也").size());
         if(text=="不要执行命令"||text=="不要运行命令"||text=="不执行命令")commands=true;
@@ -405,7 +414,13 @@ struct TurnToolLimits {
     bool answer_only=false, inspect=false, no_commands=false, automated_only=false;
     bool keep_existing=false;
     bool proof_requested=false,no_edits=false;
+    std::optional<std::string> edit_target;
     void restrict_edits(ModelRequest& request) const {
+        if(edit_target){
+            std::erase_if(request.tools,[](const auto& tool){return tool.name=="create_file";});
+            if(!no_edits&&!keep_existing)
+                request.messages.front().content+=" Only propose edits to the file named in the current request.";
+        }
         if(!no_edits)return;
         std::erase_if(request.tools,[](const auto& tool){
             return tool.name=="create_file"||tool.name=="edit_file";
@@ -433,6 +448,7 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     limits.no_commands=restrictions.commands;
     limits.no_edits=restrictions.edits;
     limits.keep_existing=restrictions.existing;
+    if(restrictions.this_file_only)limits.edit_target=requested_source(prompt);
     limits.inspect=restrictions.inspection();
     if(limits.inspect)return limits;
     limits.automated_only=no_manual_edits(prompt);
@@ -771,8 +787,14 @@ inline void restrict_source_inspection(ModelRequest& request){
 }
 
 // Validate every name before dispatching even the first call in a batch.
-inline bool tools_offered(const ModelRequest& request,const ModelCompletion& completion){
+inline bool tools_offered(const ModelRequest& request,const ModelCompletion& completion,
+                          const std::optional<std::string>& edit_target=std::nullopt){
     return std::ranges::all_of(completion.tool_calls,[&](const auto& call){
+        if(edit_target && call.name=="create_file")return false;
+        if(edit_target && call.name=="edit_file"){
+            const auto args=nlohmann::json::parse(call.arguments_json,nullptr,false);
+            if(!args.contains("path")||args.at("path")!=*edit_target)return false;
+        }
         return std::ranges::any_of(request.tools,[&](const auto& tool){return tool.name==call.name;});
     });
 }
@@ -851,6 +873,59 @@ inline bool declaration_hint(std::string_view line,std::string_view symbol){
 inline bool source_identifier(std::string_view name){
     return !name.empty() && name.size()<=256 && !(name.front()>='0'&&name.front()<='9') &&
         name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$")==name.npos;
+}
+
+// For an edit to a test file, the first page may only contain imports and
+// unrelated suites. A hint can move the read within that same snapshot.
+inline std::string requested_test_suite(std::string_view prompt,std::string_view path){
+    if(prompt.size()>8192 || !(path.ends_with(".spec.ts")||path.ends_with(".test.ts")||
+       path.ends_with(".spec.js")||path.ends_with(".test.js")) || requested_source(prompt)!=path)return {};
+    std::string lower(prompt);
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+    if(source_read_vetoed(lower)||lower.starts_with("read ")||lower.starts_with("please read "))return {};
+    const auto start=prompt.find(path);
+    if(start==prompt.npos||lower.find("test")==lower.npos)return {};
+    std::string hint;
+    // Only consider a subject following the named path. Preserve its case.
+    for(std::size_t i=start+path.size();i<prompt.size();){
+        const auto end=prompt.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$",i);
+        const auto token=prompt.substr(i,end-i);
+        if(source_identifier(token)){
+            const auto before=std::string_view(lower).substr(0,i);
+            const auto after=std::string_view(lower).substr(i+token.size());
+            if((before.ends_with(" for ") && (after.empty()||after.front()=='.'||after.front()==',')) ||
+               ((after.starts_with(" test ")||after.starts_with(" test.")) &&
+                (before.ends_with("add one ")||before.ends_with("add a ")||before.ends_with("add an ")))){
+                if(!hint.empty() && hint!=token)return {};
+                hint=token;
+            }
+        }
+        if(end==prompt.npos)break;
+        i=end+1;
+    }
+    return hint;
+}
+
+inline int test_suite_offset(std::string_view text,std::string_view hint){
+    if(!source_identifier(hint))return 1;
+    int offset=0;
+    for(int number=1;!text.empty();++number){
+        const auto end=text.find('\n');
+        auto line=text.substr(0,end);
+        const auto first=line.find_first_not_of(" \t");
+        if(first!=line.npos)line.remove_prefix(first);
+        if(line.starts_with("describe('")||line.starts_with("describe(\"")){
+            const auto quote=line[9];
+            line.remove_prefix(10);
+            if(line.starts_with(hint)&&line.size()>=hint.size()+2&&line[hint.size()]==quote&&line[hint.size()+1]==','){
+                if(offset)return 1;
+                offset=number;
+            }
+        }
+        if(end==text.npos)break;
+        text.remove_prefix(end+1);
+    }
+    return offset?offset:1;
 }
 
 // Resolve only an explicit user-supplied pair. Never obtain a file path from
