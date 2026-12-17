@@ -613,7 +613,9 @@ async function activate(context) {
     const pending={origin,source:new vscode.CancellationTokenSource(),stored:false};
     startupAuth=pending;
     try {
-      if(await backendAuth.get(origin)||pending.stored)return true;
+      const saved=await backendAuth.get(origin);
+      if(pending.invalidated)return false;
+      if(saved||pending.stored)return true;
       const entered=await configureToken(undefined,pending);
       return entered||pending.stored;
     } finally {
@@ -629,7 +631,7 @@ async function activate(context) {
       prompt: `Enter the XMIND_AUTH_TOKEN for ${origin}. This authenticates with xMind Server. Configure provider API keys separately on that server.`,
       validateInput: value => { try { validateToken(value); return undefined; } catch (error) { return error.message; } }
     },startup?.source.token);
-    if (token === undefined||startup?.stored) return false;
+    if (token === undefined||startup?.stored||startup?.invalidated) return false;
     if(configuredOrigin()!==origin)throw Error('Server changed during authentication. Reopen the workspace.');
     await backendAuth.store(origin,validateToken(token));
     if(!startup&&startupAuth?.origin===origin){
@@ -683,12 +685,16 @@ async function activate(context) {
     let connection;
     const externalMode=Boolean(previewOrigin||machineSetting(vscode,'backendMode')==='external');
     if(externalMode){
-      const externalOrigin=previewOrigin??configuredOrigin();
-      if(!await ensureServerToken(externalOrigin)){
+      const externalOrigin=previewOrigin??configuredOrigin(),epoch=workspaceBackend.epoch;
+      const authenticated=await ensureServerToken(externalOrigin);
+      if(epoch!==workspaceBackend.epoch)return;
+      if(!authenticated){
         if(sidebarView===availableView&&!panel)availableView.webview.html=startupHtml('Connection cancelled. Run “xMind: Open Workspace” to enter the server token and retry.');
         return;
       }
-      connection=await workspaceBackend.attach(externalOrigin,await backendAuth.get(externalOrigin));
+      const token=await backendAuth.get(externalOrigin);
+      if(epoch!==workspaceBackend.epoch)return;
+      connection=await workspaceBackend.attach(externalOrigin,token);
     }else connection=await workspaceBackend.connect();
     const origin=connection.origin,connectionEpoch=workspaceBackend.epoch;
     const connectionCurrent=()=>workspaceBackend.epoch===connectionEpoch&&workspaceBackend.active?.origin===origin;
@@ -1361,6 +1367,12 @@ async function activate(context) {
     }catch(error){vscode.window.showErrorMessage(error.message);}
   }));
   function disconnectWorkspace(){
+    // Reconnect waits for the previous open. Retire its prompt even when
+    // the replacement server has a different origin and credential.
+    if(startupAuth&&!startupAuth.invalidated){
+      startupAuth.invalidated=true;
+      startupAuth.source.cancel();
+    }
     gitChanges.clear('Connect xMind and refresh to load Git changes.');
     for(const terminal of [...terminalBridges])terminal.dispose();terminalBridges.clear();
     languageServerEditor.disconnect();

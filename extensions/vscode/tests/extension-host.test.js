@@ -214,7 +214,7 @@ function harness(options={}) {
   const sandbox={module:{exports:{}},URL,require:name=>name==='vscode'?vscode:name==='./client'?{actionError,BackendClient:TestClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory}:name==='./webview'?require('../webview'):requireExtension(name),
     setTimeout:(callback,delay)=>{bootstrapTasks.push(callback);scheduledTasks.push({callback,delay});return scheduledTasks.length;},clearTimeout(){},setInterval:callback=>{const id=++intervalID;intervals.set(id,callback);return id;},clearInterval:id=>intervals.delete(id)};
   if(options.bootstrap)sandbox.process={env:{XMIND_UI_BACKEND_ORIGIN:'http://localhost:8765',XMIND_UI_BOOTSTRAP_TOKEN:token,XMIND_UI_READY_FILE:'labeled-fixture-marker'}};
-  const originalRequire=sandbox.require;sandbox.require=name=>name==='./workspace-backend'?{WorkspaceBackend:TestWorkspaceBackend,machineSetting:(_,key)=>key==='backendMode'&&options.external?'external':key==='backendUrl'?'http://localhost:8765':key==='openOnStartup'&&options.openOnStartup===true?true:undefined}:name==='./language-server-editor'?{LanguageServerEditor:TestLanguageServerEditor}:name==='./native-runtime'?{resolveNativeRuntime:async()=>{throw new Error('No actual runtime in mocked host');}}:name==='./editor-selection'?{captureEditorSelection:options.captureSelection??require('../editor-selection').captureEditorSelection}:name==='./browser-view'?require('../browser-view'):name==='./terminal'?require('../terminal'):name==='./patch-review'?require('../patch-review'):name==='./edit-review'?require('../edit-review'):name==='./git-changes-tree'?require('../git-changes-tree'):name==='node:fs'?{writeFileSync:(file,data)=>{const value=JSON.parse(data);if(file==='labeled-fixture-marker')ready.push(value);else previewFailures.push(value);}}:originalRequire(name);
+  const originalRequire=sandbox.require;sandbox.require=name=>name==='./workspace-backend'?{WorkspaceBackend:TestWorkspaceBackend,machineSetting:(_,key)=>key==='backendMode'&&options.external?'external':key==='backendUrl'?(options.backendUrl??'http://localhost:8765'):key==='openOnStartup'&&options.openOnStartup===true?true:undefined}:name==='./language-server-editor'?{LanguageServerEditor:TestLanguageServerEditor}:name==='./native-runtime'?{resolveNativeRuntime:async()=>{throw new Error('No actual runtime in mocked host');}}:name==='./editor-selection'?{captureEditorSelection:options.captureSelection??require('../editor-selection').captureEditorSelection}:name==='./browser-view'?require('../browser-view'):name==='./terminal'?require('../terminal'):name==='./patch-review'?require('../patch-review'):name==='./edit-review'?require('../edit-review'):name==='./git-changes-tree'?require('../git-changes-tree'):name==='node:fs'?{writeFileSync:(file,data)=>{const value=JSON.parse(data);if(file==='labeled-fixture-marker')ready.push(value);else previewFailures.push(value);}}:originalRequire(name);
   if(options.now)sandbox.Date=class extends Date{static now(){return options.now();}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension.js'),'utf8'),sandbox,{filename:'extension.js'});
   const activation=sandbox.module.exports.activate(context);
@@ -1493,6 +1493,31 @@ test('returning to a background run preserves its observed quiet time until a ne
   await h.streams.at(-1).options.onEvent({...event,seq:3,kind:'model.text',data:{text:'New'}});
   assert.equal(last().lastObservedMs,40000);
  }finally{view.close();}
+});
+
+test('changing the server dismisses stale authentication before attaching the new origin',async()=>{
+ let cancelled=0,waiting=false;
+ const attached=[],options={external:true,backendUrl:'http://127.0.0.1:8766',
+   onAttach:(origin,value)=>attached.push({origin,value}),
+   waitForServerToken:token=>new Promise(resolve=>{
+     waiting=true;
+     token.onCancellationRequested(()=>{cancelled++;resolve('o'.repeat(48));});
+   })};
+ const h=harness(options);await h.activation;
+ const opening=h.commands.get('agentflow.open')();
+ await until(()=>waiting);
+ const origin='http://127.0.0.1:8765',value='s'.repeat(48);
+ options.backendUrl=origin;
+ h.changeConfiguration(['agentflow.backendUrl']);
+ assert.equal(cancelled,1);
+ await h.commands.get('agentflow.configureToken')(value);
+ await opening;
+ await until(()=>attached.length===1);
+ assert.deepEqual(attached,[{origin,value}]);
+ assert.equal(h.inputPrompts.length,1);
+ assert.equal(h.secrets.has('xmind.auth:http://127.0.0.1:8766'),false);
+ assert.doesNotMatch(h.views[0].webview.html,/Connection cancelled/);
+ h.views[0].close();
 });
 
 test('external startup continues once when a server token arrives during its prompt',async()=>{
