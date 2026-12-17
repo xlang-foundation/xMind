@@ -36,6 +36,9 @@ public:
         return line;
     }
     bool pending(bool required)const{return required&&!revision_;}
+    bool missing_action(bool required,const ModelCompletion& reply)const{
+        return pending(required)&&reply.tool_calls.empty()&&reply.refusal.empty()&&reply.finish_reason=="stop";
+    }
     void offer(ModelRequest& request,bool required=false)const{
         const bool first=pending(required);
         const auto available=[&](std::string_view name){

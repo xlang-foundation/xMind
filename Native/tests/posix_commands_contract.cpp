@@ -270,6 +270,22 @@ void work_plan_contract(){
     for(auto name:{"read_file","run_command","edit_file"})base.tools.push_back({name,"","{}"});
     auto request=base;
     WorkPlan explicit_plan;
+    {
+        ModelCompletion prose;
+        prose.finish_reason="stop";
+        prose.content="Plan: inspect the file and edit the comment.";
+        require(explicit_plan.missing_action(true,prose)&&!explicit_plan.missing_action(false,prose),
+                "prose cannot substitute for a required plan");
+        cantorserve::ActionRetry repair;
+        const cantorserve::IncompleteAction missing("Missing required plan action");
+        require(repair.begin(missing,{})&&repair.use_document()&&!repair.begin(missing,{}),
+                "missing plan must get one structured retry");
+        prose.refusal="Cannot proceed";
+        require(!explicit_plan.missing_action(true,prose),"refusal triggered plan retry");
+        prose.refusal.clear();
+        prose.tool_calls.push_back({"plan","update_plan","{}"});
+        require(!explicit_plan.missing_action(true,prose),"plan call skipped validation");
+    }
     explicit_plan.offer(request,true);
     require(request.tools.size()==1&&request.tools.front().name=="update_plan","workspace tool before requested plan");
     const auto wire=cantorserve::text_actions(request);

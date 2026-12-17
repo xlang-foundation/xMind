@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Planned edits and clarification — 2026-12-16
+
+[Mac Edge trials 1403–1418](evidence/20261216-planned-edit-scope.md) reproduced a failed clarification and a prose-only false completion. After fixes, xMind asked for a single file and later applied one approved comment change in Vue. TypeScript and 31 targeted tests passed independently. Both successful replays needed a retry. Prose-only recovery still needs a live occurrence on the new build.
+
 ## Scoped edits in an existing conversation — 2026-12-16
 
 [Mac Edge trials 1398–1402](evidence/20261216-long-session-edit.md) returned to the original session after six failed turns and a cancellation. Turn 13 edited the current Vue test and turn 14 ran it successfully. The full Vue TypeScript check and 31 tests passed independently. Reloaded metrics matched CLI usage, including two missing request counts. Long-session repeatability remains open.

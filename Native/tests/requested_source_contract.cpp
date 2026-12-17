@@ -498,6 +498,45 @@ int main() {
         assert(ranged.edit_target==limits.edit_target && ranged.save==SingleSave::edit);
         assert(turn_limits("Read lines 2-4 and 6-8 of `src/a b.ts`. Only change this file.").edit_target=="src/a b.ts");
         assert(turn_limits("Fix error at src/lib.rs:205:13. Only edit this file.").edit_target=="src/lib.rs");
+        for(auto task:{"Plan first. Then edit src/a.ts and run tests. Only change this file.",
+                       "Start with a plan, then read lines 2-4 of src/a.ts. Only modify this file.",
+                       "Please show your work plan first. Read src/a.ts and fix it. Only edit this file."}){
+            const auto planned=turn_limits(task);
+            const auto pages=planned_read_ranges(task);
+            assert(planned.plan_first && !planned.inspect && !planned.no_commands);
+            assert(pages.size()==1 && pages.front().path=="src/a.ts");
+            assert(planned.edit_target==pages.front().path);
+            auto request=single;
+            planned.restrict_edits(request);
+            ModelCompletion mixed;
+            mixed.tool_calls={{"one","run_command","{}"},{"two","edit_file",R"({"path":"src/b.ts"})"}};
+            assert(!tools_offered(request,mixed,planned.edit_target));
+            mixed.tool_calls.back().arguments_json=R"({"path":"src/a.ts"})";
+            assert(tools_offered(request,mixed,planned.edit_target));
+        }
+        for(auto task:{"Plan first. Then read a.ts and b.ts. Only change this file.",
+                       "Start with a plan. Only edit this file.",
+                       "Only modify this file. Make one edit and stop."}){
+            const auto missing=turn_limits(task);
+            assert(missing.inspect && missing.no_commands && missing.no_edits && !missing.edit_target);
+            assert(missing.unresolved_target && missing.save==SingleSave::none);
+            auto request=single;
+            restrict_source_inspection(request);
+            missing.add_guidance(request);
+            assert(request.tools.size()==1 && request.tools.front().name=="read_file");
+            assert(request.messages.front().content.find("exact workspace path")!=std::string::npos);
+        }
+        {
+            const auto files=turn_limits("Create a new test and run it. Leave existing files untouched.");
+            assert(files.keep_existing && !files.no_commands && !files.inspect);
+            auto request=single;
+            files.restrict_edits(request);
+            ModelCompletion mixed;
+            mixed.tool_calls={{"one","run_command","{}"},{"two","edit_file",R"({"path":"old.ts"})"}};
+            assert(!tools_offered(request,mixed));
+            mixed.tool_calls.back().name="create_file";
+            assert(tools_offered(request,mixed));
+        }
         for(auto task:{"Read line 2 of a.js and lines 3 to 9 of b.ts. Only edit this file.",
                        "Read a.js and b.ts. Only change this file."}){
             const auto ambiguous=turn_limits(task);

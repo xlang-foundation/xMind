@@ -588,6 +588,15 @@ class PosixAgent final : public RunExecutor {
                         }
                     }
                 }
+                // Resolve ambiguity locally after any required plan and explicit reads.
+                // No further model call or workspace action can choose the user's target.
+                if(policy.unresolved_target && !work_plan.pending(policy.plan_first)){
+                    if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                    if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
+                    (void)store_.complete_run(id,Json{{"content",
+                        "Which single file should I edit? Please give its exact workspace path. I haven’t changed any files."}}.dump()).get();
+                    return;
+                }
                 if(inspection_only)restrict_source_inspection(request);
                 else if(policy.no_commands)restrict_commands(request,policy.keep_existing);
                 else if(policy.automated_only)restrict_manual_edits(request);
@@ -695,6 +704,8 @@ class PosixAgent final : public RunExecutor {
                         throw ModelProtocolError("A work plan must be submitted separately");
                     if(!tools_offered(request,completion,policy.edit_target))
                         throw ModelProtocolError("Model requested an unavailable tool");
+                    if(work_plan.missing_action(policy.plan_first,completion))
+                        throw cantorserve::IncompleteAction("Missing required plan action");
                     repair.accepted(completion);
                     draft.clear();draft_parts=0;
                 } catch (const TransportTimeout& timeout) {

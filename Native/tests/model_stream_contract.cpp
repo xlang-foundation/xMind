@@ -29,6 +29,10 @@ void check_tools(const ModelCompletion& result) {
 int main() {
     try {
         require(model_protocol_diagnostic(ModelProtocolError("Model output token limit reached before completing the agent turn"))=="model_output_limit","A truncated agent turn must have a clear, provider-safe diagnostic");
+        require(model_protocol_diagnostic(ModelProtocolError("Invalid or unavailable text action"))=="chat_action_unavailable","Missing text action diagnostic");
+        require(model_protocol_diagnostic(ModelProtocolError("Unexpected action fields"))=="chat_action_fields_invalid","Missing text action diagnostic");
+        require(model_protocol_diagnostic(ModelProtocolError("Unknown or ambiguous action field"))=="chat_action_field_ambiguous","Missing text action diagnostic");
+        require(model_protocol_diagnostic(ModelProtocolError("Unexpected argument vector"))=="chat_action_arguments_invalid","Missing text action diagnostic");
         require(model_protocol_diagnostic(ModelProtocolError("private fixture validation detail"))=="model_response_invalid","Unclassified response failures must use a stable content-free diagnostic");
         {
             bool completed=false,rejected=false;

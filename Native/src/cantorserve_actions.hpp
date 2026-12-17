@@ -152,6 +152,7 @@ struct IncompleteAction : ModelProtocolError { using ModelProtocolError::ModelPr
 inline const char* incomplete_code(const IncompleteAction& error){
     const std::string_view message=error.what();
     if(message=="Empty text action response")return "empty";
+    if(message=="Missing required plan action")return "missing_plan";
     if(message=="Response reached output limit")return "output_limit";
     if(message=="Invalid action line"||message=="Malformed text action")return "invalid_action";
     if(message=="Invalid action sequence")return "invalid_sequence";
@@ -168,7 +169,7 @@ public:
         // A failed JSON follow-up gets the usual single repair over SSE.
         const std::string_view code=incomplete_code(error);
         malformed_edit=code=="invalid_edit";
-        document=!document && code=="empty";
+        document=!document && (code=="empty" || code=="missing_plan");
         return true;
     }
     // After recovering an empty stream, try the next tool result once
@@ -1128,7 +1129,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     if(document_retry && source.tools.size()==1 && source.tools.front().name=="update_plan" &&
        wire.messages.back().role==MessageRole::user && source.unfinished_file.empty()){
         wire.messages.back().content+=
-            "\nYour last reply was empty. No plan was saved. Write a visible one-line answer now. "
+            "\nNo plan was saved. A prose answer cannot publish a plan. Write a visible one-line answer now. "
             "Use this format, replacing the placeholders with the relevant allowed phase names "
             "for this task, in order. Include additional steps if needed. Do not explain the plan.\n"
             R"(ACTION {"tool":"update_plan","arguments":{"steps":["FIRST","NEXT"],"current":1}})";

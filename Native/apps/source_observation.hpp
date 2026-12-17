@@ -414,8 +414,14 @@ struct TurnToolLimits {
     bool answer_only=false, inspect=false, no_commands=false, automated_only=false;
     bool keep_existing=false;
     bool proof_requested=false,no_edits=false;
+    bool unresolved_target=false;
     std::optional<std::string> edit_target;
     void restrict_edits(ModelRequest& request) const {
+        if(keep_existing){
+            std::erase_if(request.tools,[](const auto& tool){return tool.name=="edit_file";});
+            if(!no_commands&&!no_edits)
+                request.messages.front().content+=" Leave existing files untouched, including when running commands.";
+        }
         if(edit_target){
             std::erase_if(request.tools,[](const auto& tool){return tool.name=="create_file";});
             if(!no_edits&&!keep_existing)
@@ -430,6 +436,8 @@ struct TurnToolLimits {
     SingleSave save=SingleSave::none;
     void add_guidance(ModelRequest& request) const {
         request.messages.front().content+=workspace_action_guidance(request);
+        if(unresolved_target)
+            request.messages.front().content+=" The request limits changes to one file but does not identify a unique target. Ask for its exact workspace path before proposing changes.";
         if(proof_requested)request.messages.front().content+=proof_guidance;
     }
 };
@@ -645,30 +653,18 @@ inline std::vector<RequestedRange> requested_ranges(std::string_view prompt){
     return {};
 }
 
-// Use the same source selectors as the initial read. A line range must
-// never bind the word "lines" or silently choose the first of two files.
-inline void bind_requested_file(TurnToolLimits& limits,std::string_view prompt){
-    const auto ranges=requested_ranges(prompt);
-    auto paths=ranges.empty()?requested_read_list(prompt):std::vector<std::string>{};
-    for(const auto& range:ranges)
-        if(std::ranges::find(paths,range.path)==paths.end())paths.push_back(range.path);
-    if(paths.size()>1){
-        limits.inspect=limits.no_commands=limits.no_edits=true;
-    }else if(paths.size()==1)limits.edit_target=paths.front();
-    else limits.edit_target=requested_source(prompt);
-}
-
-// A requested page remains pending until the accepted plan is journaled.
-// Only parse the direct instruction immediately after the plan clause.
-inline std::vector<RequestedRange> planned_read_ranges(std::string_view prompt){
-    if(!turn_limits(prompt).plan_first)return {};
-    const auto end=prompt.find_first_of(".,!;:\n");
-    if(end==prompt.npos)return {};
-    prompt.remove_prefix(end+1);
-    const auto start=prompt.find_first_not_of(" \t\r\n");
-    if(start==prompt.npos)return {};
-    prompt.remove_prefix(start);
-    if(prompt.starts_with("Then ")||prompt.starts_with("then "))prompt.remove_prefix(5);
+// Resolve both the initial read and any single-file restriction from the
+// same submitted text. A generated plan cannot select a different target.
+inline std::vector<RequestedRange> direct_read_ranges(std::string_view prompt,bool plan_first){
+    if(plan_first){
+        const auto end=prompt.find_first_of(".,!;:\n");
+        if(end==prompt.npos)return {};
+        prompt.remove_prefix(end+1);
+        const auto start=prompt.find_first_not_of(" \t\r\n");
+        if(start==prompt.npos)return {};
+        prompt.remove_prefix(start);
+        if(prompt.starts_with("Then ")||prompt.starts_with("then "))prompt.remove_prefix(5);
+    }
     auto pages=requested_ranges(prompt);
     if(!pages.empty())return pages;
     if(prompt.starts_with("Read ")||prompt.starts_with("read ")||
@@ -678,6 +674,20 @@ inline std::vector<RequestedRange> planned_read_ranges(std::string_view prompt){
         pages.push_back({*target,0,0});
     }
     return pages;
+}
+
+inline void bind_requested_file(TurnToolLimits& limits,std::string_view prompt){
+    const auto pages=direct_read_ranges(prompt,limits.plan_first);
+    if(pages.empty()||std::ranges::any_of(pages,[&](const auto& page){return page.path!=pages.front().path;})){
+        limits.unresolved_target=true;
+        limits.inspect=limits.no_commands=limits.no_edits=true;
+    }else limits.edit_target=pages.front().path;
+}
+
+// A requested page remains pending until the accepted plan is journaled.
+inline std::vector<RequestedRange> planned_read_ranges(std::string_view prompt){
+    if(!turn_limits(prompt).plan_first)return {};
+    return direct_read_ranges(prompt,true);
 }
 
 inline bool explicit_source_request(std::string_view prompt){
