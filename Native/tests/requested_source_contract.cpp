@@ -457,6 +457,7 @@ int main() {
         auto guidance=cantorserve::text_actions(native,false,retry).messages.back().content;
         assert(guidance.find("assert((expression))")!=std::string::npos);
         assert(guidance.find("link both")!=std::string::npos);
+        assert(guidance.find("<sstream>")!=std::string::npos);
         assert(guidance.find("END_CREATE")!=std::string::npos);
         native.messages.back().content="Build a small Rust project called shift. Include automated tests and run the tests.";
         assert(cantorserve::text_actions(native,false,retry).messages.back().content.find("assert((expression))")==std::string::npos);
@@ -2046,6 +2047,32 @@ int main() {
             assert(step.find("RUN [")!=std::string::npos);
             assert(wire.messages.front().content.find("literal command proposal")==std::string::npos);
         }
+        for(bool retry:{false,true}){
+            auto ready=suite;
+            const auto code=std::string("int main(){assert(true);return 0;} // PRIVATE\n");
+            auto draft=[&](const std::string& mode){
+                ready.messages[ready.messages.size()-2].tool_calls.front().arguments_json=
+                    cantorserve::Json{{"path","app.cpp"},{"content","const char* mode=\""+mode+"\";\n"+code}}.dump();
+            };
+            auto projected=[&](){
+                const auto wire=cantorserve::text_actions(ready,false,retry);
+                const auto& step=wire.messages.back().content;
+                if(step.find("Keep assertions enabled")==step.npos)return false;
+                assert(step.find("RUN [")!=step.npos && step.find("Current request: Build a C++ CLI")!=step.npos);
+                assert(wire.messages[wire.messages.size()-2].content.find("app.cpp")!=std::string::npos);
+                assert(wire.messages[wire.messages.size()-2].content.find("PRIVATE")==std::string::npos);
+                assert(ready.messages.back().content==receipt.dump());
+                return true;
+            };
+            draft("--help");assert(!projected());
+            draft("--test");assert(projected());
+            draft("--self-test");assert(projected());
+            auto saved=ready;
+            ready.messages.back().tool_call_id="wrong";assert(!projected());
+            ready=saved; ready.messages.back().content=R"({"error":{"code":"permission_denied"}})";assert(!projected());
+            ready=saved; ready.messages[ready.messages.size()-3].content+=" Ask before compiling.";assert(!projected());
+            ready=saved; ready.messages[ready.messages.size()-3].content+=" Use separate files.";assert(!projected());
+        }
         suite.messages.back().tool_call_id="unrelated";
         assert(cantorserve::text_actions(suite,false,true).messages.back().content.find("CREATE filename")==std::string::npos);
         auto files_only=build;
@@ -2229,8 +2256,8 @@ int main() {
             const auto paths=cantorserve::focus_compile_read(focused,document);
             assert(paths==std::vector<std::string>{"src/check.cpp"} && focused.tools.size()==1 &&
                    focused.tools.front().name=="read_file" && focused.messages.back().content.starts_with(original.messages[2].content) &&
-                   focused.messages.back().content.find(document?"exact path alone":"[1] alone")!=std::string::npos);
-            for(const auto& wrong:{"other.cpp","src/check.cpp\nRUN []","[2]","[1,1]",""}){
+                   focused.messages.back().content.find("exact path alone")!=std::string::npos);
+            for(const auto& wrong:{"other.cpp","src/check.cpp\nRUN []","[2]","[1,1]","", "../src/check.cpp", "read src/check.cpp", "\"src/check.cpp\" extra"}){
                 ModelCompletion choice{wrong,"","stop"};
                 try{
                     if(document)cantorserve::single_listed_read(choice,paths,"read",true);
@@ -2238,11 +2265,23 @@ int main() {
                     assert(false);
                 }catch(const cantorserve::IncompleteAction&){assert(choice.tool_calls.empty());}
             }
+            ModelCompletion hidden{std::string("[1]")+char(0)+"RUN []","","stop"};
+            try{cantorserve::listed_read_proposals(hidden,paths,"read",true);assert(false);}
+            catch(const cantorserve::IncompleteAction&){assert(hidden.tool_calls.empty());}
+            for(auto pick:{"src/check.cpp","\"src/check.cpp\"","[1]"}){
+                ModelCompletion selected{pick,"","stop"};
+                if(document)cantorserve::single_listed_read(selected,paths,"read",true);
+                else cantorserve::listed_read_proposals(selected,paths,"read",true);
+                assert(selected.tool_calls.size()==1 && selected.tool_calls.front().name=="read_file");
+                ModelCompletion partial{pick,"","length"};
+                try{cantorserve::listed_read_proposals(partial,paths,"read",true);assert(false);}
+                catch(const cantorserve::IncompleteAction&){assert(partial.tool_calls.empty());}
+            }
             ModelCompletion choice{document?"src/check.cpp":"[1]","","stop"};
             if(document)cantorserve::single_listed_read(choice,paths,"read",true);
             else cantorserve::listed_read_proposals(choice,paths,"read",true);
             assert(choice.tool_calls.size()==1 && choice.tool_calls.front().name=="read_file" &&
-                   cantorserve::Json::parse(choice.tool_calls.front().arguments_json).at("limit")==120 &&
+                   cantorserve::Json::parse(choice.tool_calls.front().arguments_json).at("limit")==200 &&
                    cantorserve::Json::parse(choice.tool_calls.front().arguments_json).at("path")=="src/check.cpp");
             for(auto restriction:{" Do not read files."," Ask before opening files."," Only compile."}){
                 auto blocked=original;blocked.messages[2].content+=restriction;

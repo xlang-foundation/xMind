@@ -907,6 +907,26 @@ int main(int argc,char** argv) {
             require(next.tool_calls.size()==1&&next.tool_calls.front().name=="edit_file"&&
                 nlohmann::json::parse(next.tool_calls.front().arguments_json)["new_text"]=="old();\n\ncheck();\n","Test draft not appended");
         }
+        {
+            using cantorserve::detail::Exchange;
+            auto fixture=config;
+            fixture.endpoint=base+"/compiled-suite";
+            auto input=request;
+            input.tools={{"read_file","read","{}"},{"run_command","run","{}"}};
+            const std::string receipt=R"({"termination":"exited","exit_code":0,"truncated":false,"operation_id":"private-artifact","output_artifact":{"operation_id":"private-artifact","state":"complete","stdout_bytes":0,"stderr_bytes":0},"stdout":{"data":"","byte_count":0,"retained_bytes":0},"stderr":{"data":"","byte_count":0,"retained_bytes":0}})";
+            input.messages={{MessageRole::system,"Require command approval."},
+                {MessageRole::user,"Compile parser.cpp with tests.cpp and run the tests."},
+                {MessageRole::assistant,"",{{"build","run_command",R"({"executable":"clang++","arguments":["parser.cpp","tests.cpp","-o","suite_bin"]})"}}},
+                {MessageRole::tool,receipt,{},"build"}};
+            const auto next=cantorserve::detail::exchange(fixture,input,&secret,[](const ModelEvent& ev){
+                if(ev.kind=="model.text")require(nlohmann::json::parse(ev.json).value("pending",false),"Leaked command draft");
+            },{},Exchange::text_followup);
+            require(input.messages.back().content==receipt && next.tool_calls.size()==1 &&
+                next.tool_calls.front().name=="run_command","Lost build receipt or test command");
+            const auto args=nlohmann::json::parse(next.tool_calls.front().arguments_json);
+            require(args["executable"]=="./suite_bin" && args["arguments"]==nlohmann::json::array({"--verbose"}),
+                "Test proposal must come from the provider, including its actual arguments");
+        }
         for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed","/recover-command","/recover-edit","/recover-page","/recover-empty"}){
             auto input=request;
             if(route=="/recover-page"){
