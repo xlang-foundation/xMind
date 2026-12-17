@@ -71,6 +71,7 @@ function tickCallClock(now){
   if(limits){
     if(!currentCall.output&&limits.first_output_ms)fields.push('First output limit '+limits.first_output_ms/1000+'s');
     fields.push('Call limit '+limits.deadline_ms/1000+'s','Network idle limit '+limits.idle_ms/1000+'s');
+    if(turnLimited(limits))fields.push('Limited by remaining turn time');
     // Crossing a wall-clock estimate never settles or retries a request.
     if(elapsed>=activeCallLimit(currentCall))fields.push('Waiting for backend status');
     else if(traffic)fields.push(providerSampleLabel(now));
@@ -239,7 +240,8 @@ function observeTurn(event,lastObservedMs){
       turnRequests++;tickTurn();turnStage=documentCall?'Waiting for complete reply…':'Waiting for model…';break;
     case 'agent.model_call_limits':
       if(currentCall&&!currentCall.limits&&event.run_id===turnOwner&&data.attempt_id===currentCall.id&&validRequestLimits(data)){
-        currentCall.limits={deadline_ms:data.deadline_ms,idle_ms:data.idle_ms,first_output_ms:data.first_output_ms};
+        currentCall.limits={deadline_ms:data.deadline_ms,idle_ms:data.idle_ms,first_output_ms:data.first_output_ms,
+          remaining_ms:data.remaining_ms,run_ms:data.run_ms};
         tickCallClock(now);
         if(data.response_format==='json'||data.response_format==='stream'){
           documentCall=data.response_format==='json';
@@ -914,6 +916,20 @@ function validRequestLimits(limits){
     deadline_ms<=remaining_ms&&remaining_ms<=run_ms&&
     (limits.first_output_ms===undefined||(validCount(limits.first_output_ms)&&limits.first_output_ms>0&&limits.first_output_ms<=deadline_ms));
 }
+function turnLimited(limits){
+  return validRequestLimits(limits)&&limits.deadline_ms===limits.remaining_ms&&limits.remaining_ms<limits.run_ms;
+}
+// The backend pairs limits with the attempt ID. Only the failed final
+// request can explain a turn timeout. Earlier retries have their own clocks.
+function turnDeadline(turn){
+  const last=turn.requests.at(-1),limits=last?.limits;
+  if(turn.state!=='failed'||turn.failure_reason!=='provider_timeout'||last?.status!=='failed'||
+     last.failure!=='provider_timeout'||last.timeout_kind!=='deadline'||!turnLimited(limits)||
+     last.deadline_ms!==limits.remaining_ms)return;
+  const budget=limits.run_ms%60000===0?limits.run_ms/60000+' min':limits.run_ms/1000+'s';
+  const text='The turn reached its '+budget+' limit. The last request started with '+limits.remaining_ms/1000+'s remaining.';
+  return {ms:limits.remaining_ms,text};
+}
 function requestLimits(limits){
   if(!validRequestLimits(limits))return '';
   const {idle_ms,deadline_ms,remaining_ms,run_ms}=limits;
@@ -1040,7 +1056,7 @@ function requestBreakdown(turn,sidebar=false){
   const outcome=turn.state==='cancelled'?'Cancelled · ':turn.state==='failed'?'Failed · ':'';
   const prefix=(sidebar?'Turn '+turn.number+' · ':'')+outcome;
   const body=node('div',undefined,'usage-body');
-  const stop=turn.state==='failed'&&turnStopLabels.get(turn.failure_reason);
+  const stop=turn.state==='failed'&&(turnDeadline(turn)?.text||turnStopLabels.get(turn.failure_reason));
   if(stop)body.append(node('div',stop,'usage-caption'));
   if(!requests.length&&['completed','failed','cancelled'].includes(turn.state)){
     const label=turn.state==='completed'?'0 model requests':n;
@@ -1196,12 +1212,12 @@ function indexFailedPrompts(history,turns){
     if(!renderedSession||turn.session_id!==renderedSession||!['failed','cancelled'].includes(turn.state)||
        turn.first<1||turn.last<turn.first)continue;
     if(turn.state==='failed'&&!messages.has(turn.first)&&turn.first<history[0]?.seq){
-      failedPrompts.set(id,{key:draftKey,first:turn.first});continue;
+      failedPrompts.set(id,{key:draftKey,first:turn.first,deadline:turnDeadline(turn)});continue;
     }
     if(message?.role!=='user'||message.id!=='msg_'+turn.first)continue;
     const text=message.data?.content;
     if(typeof text==='string'&&text.trim()&&text.length<=262144)
-      (turn.state==='cancelled'?cancelledPrompts:failedPrompts).set(id,{key:draftKey,first:turn.first,text});
+      (turn.state==='cancelled'?cancelledPrompts:failedPrompts).set(id,{key:draftKey,first:turn.first,text,deadline:turnDeadline(turn)});
   }
   syncFailedPrompt();
 }
@@ -1238,6 +1254,12 @@ function receiveFailedPrompt(result){
 }
 function syncFailedPrompt(){
   const previous=byId('edit-failed-prompt'),source=failedPrompts.get(failedRun);
+  const note=byId('turn-deadline-note');
+  if(note){
+    const deadline=source?.key===draftKey&&byId('runs').value===failedRun?source?.deadline:undefined;
+    note.textContent=deadline&&String(deadline.ms)===note.dataset.limit?deadline.text:'';
+    note.hidden=!note.textContent;
+  }
   if(!source||source.key!==draftKey||byId('runs').value!==failedRun){
     clearPromptLookup();previous?.remove();return;
   }
@@ -1469,7 +1491,7 @@ function syncFailedActions(){
   copy.onclick=()=>{
     if(!copy.isConnected||failedRun!==run||byId('runs').value!==run||failedActionKey!==signature)return;
     const lines=actions.map(([id,label],i)=>[String(i+1)+'. '+label,operationRows.get(id).facts.detail].filter(Boolean).join(' · '));
-    const text=[failedActionList.dataset.reason,summary,...lines].join('\n');
+    const text=[failedActionList.dataset.reason,byId('turn-deadline-note')?.textContent,summary,...lines].filter(Boolean).join('\n');
     if(text.length<=1048576)api.postMessage({type:'copy',text});
     else byId('status').textContent='Report too large to copy. Review the individual actions.';
   };
@@ -1567,6 +1589,10 @@ function runFailure(data,runId){
   const card=byId('run-failure');card.replaceChildren();card.hidden=false;byId('empty').hidden=true;
   byId('failure-notice').hidden=false;
   card.append(node('h4','Selected run failed'));
+  if(data?.reason==='provider_timeout'&&data.timeout_kind==='deadline'&&validCount(data.deadline_ms)){
+    const note=node('p');note.id='turn-deadline-note';note.hidden=true;
+    note.dataset.limit=String(data.deadline_ms);card.append(note);
+  }
   showInterruptedReply(card,runId,data);
   const observed=modelRequestFacts.get(runId);
   if(data?.reason==='provider_failure'&&observed?.availability)
@@ -1706,7 +1732,7 @@ function runFailure(data,runId){
 function providerTimeoutMessage(data){
   const idle=data.timeout_kind==='idle',deadline=data.timeout_kind==='deadline';
   const ms=idle?data.idle_ms:deadline?data.deadline_ms:undefined;
-  const duration=Number.isSafeInteger(ms)&&ms>0?' ('+Math.ceil(ms/1000)+'s)':'';
+  const duration=Number.isSafeInteger(ms)&&ms>0?' ('+ms/1000+'s)':'';
   const reason=idle?'The provider request stopped making progress':deadline?'The model request reached its time limit':'The model request timed out';
   const result=data.received_output===true?' xMind received partial output and did not execute the unfinished reply.':data.received_output===false?' No model output arrived.':'';
   const phase=data.phase==='request_send'?' while sending the request':

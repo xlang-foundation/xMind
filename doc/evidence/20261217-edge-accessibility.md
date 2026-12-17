@@ -185,3 +185,44 @@ closing the managed browser. The ordinary Edge tabs remained open.
 This is a recovered multi-turn Mac result. It does not prove single-turn
 reliability, a user-supplied existing-tab workflow, unexpected redirect
 handling, or Linux and Windows qualification.
+
+## Replaying a timeout limited by the turn budget
+
+In external Edge select failed run `77b609f910884ee0bffd8e47b083071d`
+in Activity → Run details. Before the renderer change, the alert described
+a 10s model time limit and one saved file change. The final attempt
+`a35fed487c678731515fc2d4eb0acf8e` had 9,267 ms remaining from a
+600,000 ms turn. The journal recorded the same 9,267 ms call deadline,
+60,000 ms idle limit and 9,314 ms elapsed when the request failed while
+reading the response. No model output arrived.
+
+The POSIX agent caps each request at the remaining turn time. The UI
+now identifies that cap on the live clock. On replay the failure card and
+expanded turn show the explanation only for a failed final model request
+whose recorded deadline matches the remaining turn time. Ordinary idle
+timeouts, mismatched attempts and missing evidence keep the generic
+diagnosis. Dispatch, retry and approval behavior are unchanged.
+
+With the updated assets on this Mac, the selected run showed the ten-minute
+limit, 9.267 seconds remaining and a link to the edit of cinema/index.html.
+Open Metrics → Turn 3. The fifth row showed 9.27s for both the call limit
+and remaining time at the displayed precision. Switching back to the
+successful verification run cleared the warning. The preview still showed
+1,593 entries and the correct control names.
+
+CLI session usage and watch replay agreed on five turns, eleven model
+requests, three retries and ten usage receipts. The WebUI showed at least
+28,409 tokens, matching the CLI's 25,554 reported input and 2,855 output
+tokens. Direct watch replay of the timeout returned exit 1 and
+`provider_timeout`. The installation retained every compared pre-restart
+run, operation, event and inbox row. No model requests were replayed.
+
+Run from the repository root with browser assets available. The four WebUI
+suites and shared renderer passed 509 tests. This includes both arrival
+orders for history and failure events and a simulated live clock. The
+live Edge check used saved events, without deliberately inducing a new
+timeout. The installed VS Code extension was not updated in this exercise.
+
+```sh
+node --test extensions/vscode/tests/renderer.test.js views/browser/tests/{controller,connection,layout,classic-script}.test.cjs
+```

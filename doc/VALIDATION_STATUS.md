@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Turn deadline replay on macOS — 2026-12-17
+
+[Edge and CLI replay](evidence/20261217-edge-accessibility.md#replaying-a-timeout-limited-by-the-turn-budget)
+confirmed the last model call used the remaining 9,267 ms of a ten-minute
+turn. The alert retained the saved edit and cleared on successful run
+selection. The browser and shared renderer passed 509 tests.
+
 ## Edge accessibility observations — 2026-12-17
 
 [The cinema accessibility audit](evidence/20261217-edge-accessibility.md)

@@ -3729,3 +3729,45 @@ for(const first of ['history','operations'])test('a final denial retains earlier
   assert.equal(panel(),null);review.click();assert.equal(r.posted.length,sent);
  }finally{r.dom.window.close();}
 });
+
+for(const order of ['event-first','metrics-first'])test('turn-limited timeout joins only the selected final request '+order,()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='d'.repeat(32),session_id='s';
+ const limits={deadline_ms:9267,remaining_ms:9267,run_ms:600000,idle_ms:60000};
+ const failure={reason:'provider_timeout',timeout_kind:'deadline',deadline_ms:9267,received_output:false};
+ const last={...failure,limits,status:'failed',failure:'provider_timeout',ms:9314};
+ const turn={session_id,run_id,first:1,last:3,state:'failed',failure_reason:'provider_timeout',requests:[{status:'completed'},last]};
+ const transcript=(turnMetrics=[turn])=>r.send({type:'transcript',turnMetrics,history:[
+  {id:'msg_1',seq:1,role:'user',data:{content:'Finish the change'}},{id:'msg_3',seq:3,role:'tool',data:{content:'{}',tool_call_id:'x'}}]});
+ const event=(data=failure)=>r.send({type:'event',event:{run_id,seq:12,kind:'run.failed',data}});
+ const card=()=>doc.getElementById('run-failure').textContent;
+ try{
+  r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:'Session'}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  if(order==='event-first'){event();transcript();}else{transcript();event();}
+  for(const area of [card(),doc.getElementById('history').textContent,doc.getElementById('inspector-metrics').textContent])
+   assert.match(area,/turn reached its 10 min limit.*9\.267s remaining/);
+  assert.match(card(),/No model output/);
+  for(const changes of [{timeout_kind:'idle'},{limits:null},{limits:{...limits,remaining_ms:18000}},
+    {limits:{...limits,run_ms:0}},{status:'completed'},{deadline_ms:5000},{failure:'provider_http_error'}]){
+   transcript([{...turn,requests:[last,{...last,...changes}]}]);
+   assert.doesNotMatch(card(),/turn reached its/);
+  }
+  transcript([turn,turn]);assert.doesNotMatch(card(),/turn reached its/);
+  transcript([{...turn,session_id:'other'}]);assert.doesNotMatch(card(),/turn reached its/);
+  transcript();event({...failure,deadline_ms:10000});assert.doesNotMatch(card(),/turn reached its/);
+  event({...failure,timeout_kind:'idle'});assert.doesNotMatch(card(),/turn reached its/);
+ }finally{r.dom.window.close();}
+});
+
+test('live call clock marks the remaining turn budget without triggering a retry',()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='e'.repeat(32),attempt_id='f'.repeat(32);
+ try{
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'running'}]});
+  const send=(seq,kind,data)=>r.send({type:'event',event:{run_id,seq,kind,data}});
+  send(1,'run.running',{started_ms:Date.now()-590000});
+  send(2,'budget.model_call.started',{attempt_id,at_ms:Date.now()-100});
+  send(3,'agent.model_call_limits',{attempt_id,deadline_ms:9267,remaining_ms:9267,run_ms:600000,idle_ms:60000});
+  assert.match(doc.getElementById('model-call-clock').textContent,/9\.267s.*Limited by remaining turn time/);
+  assert.equal(r.posted.some(m=>['send','cancel'].includes(m.type)),false);
+ }finally{r.dom.window.close();}
+});
