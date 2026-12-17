@@ -1504,6 +1504,8 @@ function runFailure(data,runId){
     ?'No browser tab is shared with this session. Select a tab in Settings → Browser use and send a new request.'
     :data?.reason==='browser_binding_changed'
     ?'Browser access changed during this turn. Check earlier actions in Activity, confirm the tab in Settings → Browser use and send a new request.'
+    :data?.reason==='browser_evidence_missing'
+    ?'The model did not verify the result in this turn. Check earlier actions in Activity before requesting a fresh browser snapshot.'
     :data?.reason==='desktop_status_unavailable'
     ?'Desktop status is unavailable in this runtime. Access was not checked.'
     :streamMessage

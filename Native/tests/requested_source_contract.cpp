@@ -747,6 +747,28 @@ int main() {
         policy.add_guidance(request);
         assert(request.tools.empty());
     }
+    {
+        AttachedBrowserEvidence evidence;
+        assert(!evidence.observed);
+        evidence.record({{"navigation","started"},{"next","snapshot"}});
+        assert(!evidence.observed && evidence.needs_snapshot);
+        evidence.record({{"tabs",1}});
+        assert(!evidence.observed);
+        evidence.record({{"text","fresh page"}});
+        assert(evidence.observed && !evidence.needs_snapshot);
+        evidence.record({{"dispatched","click"},{"next","snapshot"}});
+        assert(!evidence.observed);
+        evidence.record({{"error",{{"code","browser_action_unavailable"}}}});
+        assert(!evidence.observed && evidence.needs_snapshot);
+        ModelRequest request;
+        request.messages={{MessageRole::system,"base"}};
+        evidence.guide(request);
+        assert(request.messages.front().content.find("Do not repeat")!=std::string::npos);
+        evidence.record({{"nodes",1}});
+        assert(evidence.observed);
+        evidence.record({{"error","gone"}});
+        assert(!evidence.observed);
+    }
     assert(!turn_limits("Use the browser only?").browser_only);
     assert(!turn_limits("Only use the attached tab?").browser_only);
     assert(!turn_limits("Explain using only the attached browser tab in the manual.").browser_only);

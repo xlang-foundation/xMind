@@ -2,7 +2,7 @@
 
 ## Unavailable browser in Edge and CLI — 2026-12-16
 
-[Disconnected turn replay](evidence/20261216-browser-agent.md#disconnected-turn-replay) now reports failure in Edge, persisted metrics, CLI watch and outcomes. The original completed record remains intact. Testing a tab change during a live turn and an unavailable desktop peer remains open.
+[Disconnected turn replay](evidence/20261216-browser-agent.md#disconnected-turn-replay) now reports failure in Edge, persisted metrics, CLI watch and outcomes. The original completed record remains intact. [Revocation during inference](evidence/20261216-browser-agent.md#revocation-during-inference) stopped a live proposal before approval and retained usage. An attached test rejected two unsupported answers but did not complete the read. A pending approval and an unavailable desktop peer still need live tests.
 
 ## Attached tab through CantorServe — 2026-12-16
 

@@ -482,6 +482,36 @@ inline bool explicit_browser_only(std::string_view prompt){
     return browser&&no_other;
 }
 
+struct BrowserBindingChanged {};
+// Only observations from this turn can support a browser-only answer.
+struct AttachedBrowserEvidence {
+    bool observed=false, needs_snapshot=false, retried=false, failed=false;
+    void record(const nlohmann::json& result){
+        if(!result.is_object() || result.empty() || result.contains("error")){
+            failed=true;
+            observed=false;
+            return;
+        }
+        failed=false;
+        if(result.contains("next") && result["next"]=="snapshot"){
+            needs_snapshot=true;
+            observed=false;
+            return;
+        }
+        if(needs_snapshot && !result.contains("text") && !result.contains("nodes") &&
+           !result.contains("image_ticket") && !result.contains("found"))return;
+        needs_snapshot=false;
+        observed=true;
+    }
+    void guide(ModelRequest& request) const {
+        if(observed)return;
+        auto& system=request.messages.front().content;
+        system+=" No current browser evidence yet. Prior turns cannot verify this page.";
+        if(needs_snapshot)system+=" Call browser_use snapshot now. Do not repeat the previous action.";
+        else if(retried)system+=" Your previous answer lacked evidence. Call browser_use now for this request.";
+    }
+};
+
 struct TurnToolLimits {
     bool browser_only=false;
     bool desktop_status_only=false, plan_first=false;

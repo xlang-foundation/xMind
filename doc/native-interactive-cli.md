@@ -1494,6 +1494,14 @@ can carry `browser_tab_unavailable` before the first model request or
 `browser_binding_changed` if access disappears or changes on a later step.
 Inspect earlier outcomes, confirm the tab in Settings → Browser use and
 wait for a new user request. Do not retry on a different tab automatically.
+For browser-only turns, treat pending text events as progress. Display
+the checked answer from `conversation.assistant`. A reply received after
+the shared browser changes is discarded even if the provider finished.
+`browser_evidence_missing` means the model tried to answer without
+a current observation. Navigation alone does not verify page contents.
+The agent can request evidence once more before failing. Check outcomes
+before asking for another action, especially after a click or form entry.
+
 `desktop_status_unavailable` means xMind could not check desktop access.
 These reasons require `watch --diagnostics` and an updated watch v1 validator.
 
