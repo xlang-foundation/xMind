@@ -742,7 +742,20 @@ class BackendClient {
     if(!providerBinding||typeof providerBinding.provider_profile_id!=='string'||!Number.isSafeInteger(providerBinding.expected_provider_revision)||providerBinding.expected_provider_revision<0)throw new Error('Refresh the provider profile before choosing a conversation model.');
     return validateSessionModel(await this.#sessionModelRequest(id,{model_id:model,provider_profile_id:providerBinding.provider_profile_id,expected_provider_revision:providerBinding.expected_provider_revision,expected_revision:observed.revision}),id);
   }
-  createSession(title) { return this.#admitConnection('sessions', { title }); }
+  async createSession(title) {
+    const session=await this.#admitConnection('sessions',{title});
+    // Legacy admission returns an unwrapped session. Validate it before
+    // selection can retire an active run or route a draft into another one.
+    try{
+      executionIdentity(session?.id);
+      if(Array.isArray(session)||session.parent_id||
+         (title!==undefined&&session.title!==undefined&&session.title!==title))
+        throw new Error('Mismatched session');
+    }catch{
+      throw new Error('Could not confirm the new conversation. Check the conversation list before trying again.');
+    }
+    return session;
+  }
   async #inboxControl(session,body,cancel,beforeDispatch,claim){
     executionIdentity(session);if(cancel!==undefined)executionIdentity(cancel);if(body?.id!==undefined)executionIdentity(body.id);const path='/sessions/'+encodeURIComponent(session)+'/inbox'+
       (claim!==undefined?'?claimed_id='+encodeURIComponent(executionIdentity(claim)):cancel===undefined?'':'/'+encodeURIComponent(cancel));

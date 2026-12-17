@@ -2659,12 +2659,12 @@ function send(){
   if(newShortcut(prompt.value)){
     if(pendingSend||pendingSelection||byId('new').disabled)return;
     commandMenu.close();
-    if(prompt.value.trimEnd().toLowerCase()!=='/new'){
-      byId('status').textContent='Use /new without arguments. Rename the conversation after creating it.';return;
+    if(prompt.value.trimEnd().toLowerCase()!=='/new'||promptFiles.length){
+      submissionNotice.textContent=promptFiles.length?'Remove attached files before using /new. Your draft is kept.'
+        :'Use /new without arguments. Rename the conversation after creating it.';
+      submissionNotice.hidden=false;rejectedDraft=true;return;
     }
-    if(promptFiles.length){
-      byId('status').textContent='Remove attached files before using /new. Your draft is kept.';return;
-    }
+    submissionNotice.hidden=true;rejectedDraft=false;
     creationDraft={key:draftKey,revision:draftRevision,text:prompt.value};
     byId('new').click();return;
   }
@@ -2870,6 +2870,8 @@ const commandMenu=(()=>{
         guide.close();prompt.value=value+(value==='/new'||panelTarget(value)?'':' ');
         prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length);
         prompt.dispatchEvent(new Event('input'));
+        // Help has already completed the selection. Enter must submit it.
+        if(value==='/new'||panelTarget(value))close();
       };
       line.append(button,node('code',args?' '+args:''),node('div',description));body.append(line);
     };

@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Creating conversations with /new — 2026-12-17
+
+[Edge checks and reproducible faults](evidence/20261217-new-session.md)
+confirmed one new conversation with zero model calls and preserved
+observation of the original run on malformed session creation. The shared
+renderer, browser, client and VS Code host suites passed 821 checks.
+
 ## Stop and queued handoff on macOS — 2026-12-17
 
 [The external Edge exercise](evidence/20261217-stop-handoff.md) checked

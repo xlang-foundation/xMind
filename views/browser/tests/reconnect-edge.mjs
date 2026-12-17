@@ -85,6 +85,8 @@ function serve(queued){
       case '/v1/health':return json({agent_execution:true,session_inbox_dispatch:true,inbox_receipts:true});
       case '/v1/models':return json({models:['fixture']});
       case '/v1/graphs':return json({graphs:[]});
+      // In progress mode a creation attempt receives a malformed 200
+      // (the catalogue instead of a session). Existing observation must resume.
       case '/v1/sessions':return json([session]);
       case '/v1/sessions/existing/messages':return json({messages:[],has_more:false,next_before:null});
       case '/v1/sessions/existing/permissions':return json({session_id:session.id,requests:[]});

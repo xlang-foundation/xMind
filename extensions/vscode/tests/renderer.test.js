@@ -3775,7 +3775,9 @@ test('/new fills before creating and never sends a model prompt or loses a later
   type('/new');d.getElementById('send').click();type('Keep this draft');
   select('c');settle();select('a');assert.equal(p.value,'Keep this draft');
   type('/new extra');enter();assert.equal(p.value,'/new extra');assert.equal(creations().length,3);
-  assert.match(d.getElementById('status').textContent,/without arguments/);
+  const notice=d.getElementById('submission-notice');
+  assert.match(notice.textContent,/without arguments/);assert.equal(notice.hidden,false);
+  type('/help');assert.equal(notice.hidden,true);
   assert.equal(r.posted.filter(m=>m.type==='send').length,0);
  }finally{w.close();}
 });
@@ -3788,8 +3790,10 @@ test('/new from help respects attached files and a busy conversation',()=>{
   p.value='/help';p.dispatchEvent(new w.Event('input'));click();
   const option=[...guide.querySelectorAll('button')].find(b=>b.textContent==='/new');
   assert.ok(option);option.click();assert.equal(p.value,'/new');
+  assert.equal(p.getAttribute('aria-expanded'),'false');
   r.send({type:'prompt-files',files:[{path:'private.cpp',folder_id:'root'}]});
-  click();assert.match(d.getElementById('status').textContent,/Remove attached files/);
+  p.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',cancelable:true}));
+  assert.match(d.getElementById('submission-notice').textContent,/Remove attached files/);
   assert.equal(p.value,'/new');assert.equal(r.posted.filter(m=>m.type==='new').length,0);
   r.send({type:'prompt-files',files:[]});click();
   assert.equal(r.posted.filter(m=>m.type==='new').length,1);

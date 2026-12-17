@@ -580,6 +580,18 @@ test('stale or mismatched captured admission never retries through a new or lega
   assert.equal(requests.filter(r=>r.path==='/v1/connection-bindings').length,1);assert.equal(requests.filter(r=>r.path.endsWith('/runs')).length,1);assert.equal(requests.some(r=>r.path==='/v1/runs'),false);await client.closeConnection();const before=requests.length;await assert.rejects(client.run('session','Must reconnect'),/closed/);assert.equal(requests.length,before);
  }
 });
+test('malformed new session receipts never become a selection or trigger a second POST',async()=>{
+ for(const value of [null,[],[{id:'old'}],{}, {id:'a/b'}, {id:'old',title:'Other'}, {id:'old',parent_id:'parent'}]){
+  let calls=0;
+  const client=new BackendClient('http://127.0.0.1:12345',()=>token,async(url,init)=>{
+   assert.equal(init.method,'POST');++calls;
+   return {ok:true,status:200,json:async()=>value};
+  });
+  await assert.rejects(client.createSession('New'),/Check the conversation list/);
+  assert.equal(calls,1);
+ }
+});
+
 test('older Local backend health keeps the existing session path without a binding request',async()=>{
  const {client,requests}=capturedAdmissionFixture({supported:false});await client.health();assert.deepEqual(await client.createSession('Existing Local flow'),{id:'legacy-session',title:'Existing Local flow'});assert.deepEqual(requests.map(r=>r.path),['/v1/health','/v1/sessions']);
 });
