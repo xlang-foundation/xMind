@@ -1874,9 +1874,14 @@ int main() {
         invalid.messages.back().content=R"({"termination":"exited","exit_code":0,"error":{"code":"invalid_arguments"}})";
         assert(cantorserve::text_actions(invalid).messages.back().content.find("Only the command above")==std::string::npos);
         ran.messages.back().content=R"({"termination":"exited","exit_code":1})";
-        assert(cantorserve::text_actions(ran).messages.back().content.find("edit_file")!=std::string::npos);
+        const auto repair=cantorserve::text_actions(ran).messages.back().content;
+        assert(repair.find("edit_file")!=std::string::npos);
+        assert(repair.find("CREATE relative_filename")==std::string::npos);
+        assert(repair.find("END_EDIT")!=std::string::npos);
+        assert(repair.find("RUN [")!=std::string::npos);
         ran.messages.back().tool_call_id="other";
         assert(cantorserve::text_actions(ran).messages.back().content.find("Current user task:")==std::string::npos);
+        assert(cantorserve::text_actions(ran).messages.back().content.find("END_EDIT")==std::string::npos);
         const auto& next=retry.messages.back().content;
         assert(next!=first.messages.back().content);
         assert(next.find("one complete ACTION")==std::string::npos);
