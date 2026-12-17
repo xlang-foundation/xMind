@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Historical stop reasons on macOS — 2026-12-17
+
+[Repeated reads and historical failure reasons](evidence/20261217-edit-stop-watch.md#four-identical-reads-and-historical-failure-reasons)
+cover a live stop after four identical reads. Edge Metrics, CLI usage
+and watch replay distinguished tool loops from incomplete model replies
+after restart. The session contained 10 turns and 31 model requests.
+
 ## Repeated edit protection on macOS — 2026-12-17
 
 In a [deliberate Edge test](evidence/20261217-edit-stop-watch.md),

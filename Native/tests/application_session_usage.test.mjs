@@ -34,6 +34,24 @@ const call = (input_tokens, cached_tokens, elapsed_ms=10, id=attempt_id) => [
   ['budget.model_call.finished',{attempt_id:id,...(elapsed_ms==null ? {} : {elapsed_ms})}]
 ];
 
+test('usage accepts only public watch codes on failed turns',()=>{
+  const schema=JSON.parse(readFileSync(new URL('../../doc/session-usage-v1.schema.json',import.meta.url)));
+  const allowed=schema.definitions.turn.properties.failure_reason.enum;
+  for(const reason of allowed){
+    const event={schema_version:1,request_id:'test',session_id:'session',run_id:'test',
+      seq:1,observed_ms:1,kind:'run.failed',payload:{state:'failed',reason}};
+    assert.ok(validate(event),reason);
+  }
+  const check=new Ajv({strict:false}).compile({definitions:schema.definitions,$ref:'#/definitions/turn'});
+  const empty={value:null,reported:0,partial:false};
+  const summary={requests:0,retries:0,cache_rate_requests:0,cache_rate_percent:null,
+    input:empty,output:empty,cache:empty,total:empty,model_ms:empty,elapsed_ms:empty};
+  const row={run_id:'test',state:'failed',requests:[],summary,failure_reason:'repeated_read'};
+  assert.ok(check(row));
+  assert.ok(!check({...row,state:'completed'}));
+  assert.ok(!check({...row,failure_reason:'PRIVATE'}));
+});
+
 test('reopened usage keeps a loop stop on the turn without blaming the last provider call', t => {
   const {host,open,save} = fixture(t);
   for(const reason of ['repeated_edit_conflict','repeated_read','repeated_command']){

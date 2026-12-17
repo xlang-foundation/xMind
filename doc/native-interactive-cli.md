@@ -1110,6 +1110,12 @@ xmind --port "$PORT" --workspace "$PROJECT" usage "$SESSION" --json
 
 Expect one [version 1 JSON record](session-usage-v1.schema.json) on success. Match its workspace and session IDs to the intended conversation. The command reads the authenticated backend's session ledger through `GET /v1/sessions/{id}/usage`. It does not open SQLite, submit prompts, invoke tools or return message text. A failed lookup emits no report. Exit codes are 1 for missing session, 2 for invalid arguments, 3 for denied access and 5 for an unavailable or invalid report. An older backend may lack this command entirely.
 
+Failed turns can include `failure_reason`, a public watch diagnostic code.
+For example, `repeated_read` means the agent stopped after reading the
+same unchanged page four times. The last model request can still have
+succeeded. Check `requests[].failure` separately for provider failures.
+Older backends and unknown reasons leave the turn field absent.
+
 - `summary` covers all recorded turns, including turns with no model request. Each item in `turns` includes its run ID, state, summary and chronological request rows. A running turn can change. Replace a snapshot when refreshing it. Adding successive snapshots double counts usage.
 - A request with `status: continued` and `failure: provider_timeout` ended while the model was drafting a file. Check the next request separately. Only an operation receipt can confirm a write. Timeout rows can include the phase, format, deadline, idle limit and whether output arrived. The optional `ttft` is measured in milliseconds. Missing timing or token counts are unknown even if partial output arrived.
 - Each aggregate counter includes `value`, `reported` and `partial`. Null means no measurement. Zero is measured. A partial sum is a lower bound. Coverage counts requests except for `elapsed_ms`, which counts turns. Model time sums request durations. Elapsed time includes tool execution and waits.

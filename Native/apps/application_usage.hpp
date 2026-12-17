@@ -120,6 +120,10 @@ inline Json project(const Json& source,const std::string& session,const std::str
             rows.push_back(std::move(row));
         }
         turns.push_back({{"run_id",id},{"state",t.at("state")},{"summary",turn.json()},{"requests",std::move(rows)}});
+        if(t.at("state")=="failed" && t.contains("failure_reason")){
+            const auto safe=watch_protocol::project("run.failed",Json{{"reason",t.at("failure_reason")}},true).at("payload");
+            if(safe.contains("reason"))turns.back()["failure_reason"]=safe.at("reason");
+        }
     }
     auto summary=all.json();
     summary["turns"]=turns.size();

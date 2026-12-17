@@ -48,6 +48,7 @@ try {
     const [last] = host.events(local.request_id,{after:local.seq-1,limit:1});
     assert.equal(last.seq,local.seq);
     assert.equal(local.failure_reason,last.kind==='run.failed' ? last.payload.reason : undefined);
+    assert.equal(turn.failure_reason,local.failure_reason,'Usage/watch stop reason at turn '+(i+1));
     if (local.failure_reason) console.log('Failed turn',i+1,local.failure_reason);
     assert.equal(local.requests.length,turn.requests.length);
     assert.equal(local.model_ms,turn.summary.model_ms.value);

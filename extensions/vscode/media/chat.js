@@ -960,6 +960,20 @@ function requestMetadata(r,i,sidebar){
     ?' · Uncached '+count(r.uncached)+' · Cache write '+count(r.cache_write)+' · Cache read '+count(r.cache):'';
   return node('div',text+split+requestLimits(r.limits)+requestFailureDetails(r),'request-meta usage-caption');
 }
+const turnStopLabels=new Map([
+  ['repeated_read','The model read the same unchanged page four times.'],
+  ['repeated_edit_conflict','The same edit failed to match three times.'],
+  ['repeated_command','The model kept requesting the same command.'],
+  ['requested_source_unavailable','The requested source file could not be read.'],
+  ['file_version_conflict','The file changed or was busy during the edit.'],
+  ['provider_incomplete_action','The model returned an empty or incomplete reply.'],
+  ['provider_timeout','The model request timed out.'],
+  ['provider_http_error','The provider returned an HTTP error.'],
+  ['provider_protocol_error','The provider response could not be processed.'],
+  ['server_restart','The runtime restarted during this turn.'],
+  ['deadline','The turn reached its time limit.'],
+  ['model_call_limit','The turn reached its model request limit.']
+]);
 function requestBreakdown(turn,sidebar=false){
   const details=node('details',undefined,'turn-usage'),summary=node('summary');
   details.dataset.turn=String(turn.first);
@@ -974,10 +988,12 @@ function requestBreakdown(turn,sidebar=false){
   });
   const outcome=turn.state==='cancelled'?'Cancelled · ':turn.state==='failed'?'Failed · ':'';
   const prefix=(sidebar?'Turn '+turn.number+' · ':'')+outcome;
+  const body=node('div',undefined,'usage-body');
+  const stop=turn.state==='failed'&&turnStopLabels.get(turn.failure_reason);
+  if(stop)body.append(node('div',stop,'usage-caption'));
   if(!requests.length&&['completed','failed','cancelled'].includes(turn.state)){
     const label=turn.state==='completed'?'0 model requests':n;
     summary.append(node('span',prefix+label,'usage-toggle'),node('span','Time '+duration(turn.elapsed_ms),'usage-number'));
-    const body=node('div',undefined,'usage-body');
     body.append(node('div','No model request was recorded for this turn. Time includes tool execution and approval waits.','usage-caption'));
     details.append(summary,body);
     return details;
@@ -991,7 +1007,6 @@ function requestBreakdown(turn,sidebar=false){
     stats.append(node('span',validCount(turn.elapsed_ms)?'Time '+duration(turn.elapsed_ms):'Model '+measuredText(totals.ms,duration)));
     summary.append(stats);
   }
-  const body=node('div',undefined,'usage-body');
   body.append(node('div','Turn '+turn.number+' · '+turn.state+' · Elapsed '+duration(turn.elapsed_ms)+' · Model '+measuredText(totals.ms,duration),'usage-caption'));
   if(turn.state==='cancelled'&&requests.some(r=>r.status==='unconfirmed'))
     body.append(node('div','xMind stopped this turn. The provider did not confirm the final outcome of every request.','usage-caption'));

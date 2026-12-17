@@ -3192,7 +3192,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                CASE WHEN e.kind IN ('run.failed','agent.command_evidence_required','agent.incomplete_action_retry',
                    'agent.provider_context_retry','agent.browser_evidence_required','agent.file_continuation') THEN
                    (SELECT max(prev.seq) FROM events prev WHERE prev.run_id=e.run_id AND prev.seq<e.seq)
-                   ELSE e.seq END,a.attempt_id,t.run_id
+                   ELSE e.seq END,a.attempt_id,t.run_id,e.seq=c.status_seq
         FROM turns t JOIN runs r ON r.id=t.run_id AND r.session_id=?
         JOIN run_status_clock c ON c.run_id=t.run_id
         JOIN events e ON e.run_id=t.run_id AND e.kind IN
@@ -3244,6 +3244,15 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
             if(auto ms=std::get_if<std::int64_t>(&row[6])) calls.back()["ms"]=*ms;
             if(auto ms=std::get_if<std::int64_t>(&row[7])) calls.back()["ttft"]=*ms;
         }
+        // A tool loop may stop after a successful call, or a run may fail
+        // before any request. Only project the authoritative status event.
+        Json raw_failure,safe_failure;
+        if(kind=="run.failed" && text(row[2])=="failed" && integer(row[18])){
+            raw_failure=Json::parse(text(row[14]),nullptr,false);
+            if(!raw_failure.is_object())continue;
+            safe_failure=watch_protocol::project("run.failed",raw_failure,true).at("payload");
+            if(safe_failure.contains("reason"))turn["failure_reason"]=safe_failure.at("reason");
+        }
         if(calls.empty()) continue;
         auto& call=calls.back();
         if(kind=="agent.model_call_limits"){
@@ -3282,14 +3291,11 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         };
         // A direct executor closes the attempt just before recording a provider
         // failure. Do not attribute later tool errors or unrelated failures to it.
-        if(kind=="run.failed" && finished_seq && text(row[2])=="failed" &&
+        if(safe_failure.is_object() && finished_seq &&
            call["status"]=="unconfirmed" && std::get_if<std::int64_t>(&row[15]) &&
            integer(row[15])==finished_seq){
-            // Use the CLI's bounded projection. Never copy arbitrary provider
-            // text, arguments or headers into transcript or session metrics.
-            const auto raw=Json::parse(text(row[14]),nullptr,false);
-            if(!raw.is_object())continue;
-            const auto safe=watch_protocol::project("run.failed",raw,true).at("payload");
+            const auto& safe=safe_failure;
+            const auto& raw=raw_failure;
             const auto reason=safe.value("reason","");
             if(reason=="provider_incomplete_action" || reason=="provider_timeout" ||
                reason=="provider_http_error" || reason=="provider_protocol_error"){

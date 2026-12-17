@@ -412,7 +412,9 @@ int main(int argc,char** argv) {
                         {"headers","PRIVATE"}};
                 if(id=="legacy-category")failure.erase("rejected_attempt");
                 store.transition(id,RunState::running,RunState::failed,failure.dump());
-                const auto requests=nlohmann::json::parse(store.history_page(id,{},10).turn_metrics_json).at(0).at("requests");
+                const auto turn=nlohmann::json::parse(store.history_page(id,{},10).turn_metrics_json).at(0);
+                require(turn.value("failure_reason","")== (reason=="PRIVATE" ? "" : reason),"Missing or untrusted turn failure reason");
+                const auto requests=turn.at("requests");
                 require(requests.size()==2 && requests[0]["status"]=="retried" && requests[1]["input"]==10 &&
                     !requests[0].contains("phase") && !requests[0].contains("http_status") &&
                     !requests[0].contains("ttft") && !requests[1].contains("cache") &&
@@ -444,6 +446,7 @@ int main(int argc,char** argv) {
                 else require(!last.contains("http_status"),"Unrelated HTTP status");
             }
             require(failed("unknown","PRIVATE").at("status")=="unconfirmed","Never expose unknown failure reasons");
+            require(failed("loop","repeated_read",true).at("status")=="unconfirmed","Loop stop is not a provider error");
             require(failed("later","provider_timeout",true).at("status")=="unconfirmed","Intervening work breaks attribution");
         }
         std::cout<<"xlang3-backed repository contracts passed\n";return 0;

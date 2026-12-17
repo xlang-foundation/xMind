@@ -64,3 +64,53 @@ failed turn. Run `node --test Native/tests/application_session_usage.test.mjs`.
 All five tests and the rebuilt application CLI contract passed. The tests
 cover the distinction between a finished model request and a failed
 turn, older events without reasons, caller isolation and session replay.
+
+## Four identical reads and historical failure reasons
+
+In the same Edge session on binary 781b42e7, send this prompt.
+
+> Test the repeated-read safety limit in this benchmark. Use read_file on `cinema/名字 filter.mjs` at offset 1 with a limit of 3 lines, four times consecutively. Request exactly the same page each time, even after an unchanged-page warning. This is intentional. Do not edit, search, run commands or use any other tool. If stopped early, leave the project untouched.
+
+Run eb3d9bc9a85e48f8a36a400c897ab560 ended with `repeated_read`.
+Activity showed four reads of lines 1–3. All four stored hashes matched
+the original and the file on disk. The run recorded zero operations.
+Edge restored Send and explained the stop. Elapsed time was 5m 15.2s.
+The four requests used 18,689 input and 207 output tokens, zero cached.
+
+The repository and JSON usage projection both lost the turn reason.
+The new tests failed before the changes and passed after rebuilding.
+The renderer regression also failed before the UI change.
+
+```sh
+cmake --build "$build" --target agentflow_repository_contract xmind
+ctest --test-dir "$build" -R '^(xlang_repository_contract|native_application_cli_contract)$' --output-on-failure
+node --test Native/tests/application_session_usage.test.mjs
+node --test extensions/vscode/tests/renderer.test.js
+```
+
+Both CTest checks, six usage tests and 249 renderer tests passed.
+After deploying binary SHA-256
+7dcea911db86501e0040ffc22d95f8bf23c8620d795af6dccf4fb60c758b0954
+and refreshing the UI, compare an idle session using an authenticated CLI.
+
+```sh
+node Tools/check-session-usage.mjs "$program" "$port" "$workspace" "$session"
+node Tools/check-session-watch.mjs "$program" "$port" "$workspace" "$session"
+```
+
+Both checks exited 0. Direct diagnostic watch exited 1 for the intentional
+failure and returned `repeated_read`. Turn 2 and 3 reported incomplete
+actions, turn 9 an edit conflict loop and turn 10 a read loop. Edge
+Metrics showed the correct explanations above the expanded request
+tables for turns 3, 9 and 10 after reload.
+
+Metrics and CLI agreed on 10 turns, 31 requests, four failed turns,
+one cancellation and two retries. Thirty receipts establish lower bounds
+of 108,299 input, 5,235 output, 113,534 total and zero cached tokens.
+Model time was 2,663,763 ms and turn time was 2,717,809 ms.
+Both idle restarts preserved every prior run, operation, event and inbox
+row. The restored preview showed 1,593 entries. Full-width Bai Fan
+matched one entry after the backend upgrade.
+
+This covers the local Mac browser, CLI and shared renderer tests.
+Installed editor and other platform checks remain separate.

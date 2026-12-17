@@ -906,6 +906,8 @@ if(process.platform!=='win32'){
     {run_id:'second',session_id,state:'failed',requests:[{kind:'attempt',status:'failed',failure:'provider_timeout',ms:100,phase:'response_body',received_output:true,ttft:0,timeout_kind:'deadline',response_format:token}]},
     {run_id:'local',session_id,state:'completed',elapsed_ms:30,requests:[]}];
    if(scenario==='sessionUsageIncomplete')rows[1].requests[0]={kind:'attempt',status:'failed',failure:'provider_incomplete_action',action_error:'invalid_action',ms:100,content:token};
+   rows[0].failure_reason='repeated_read';
+   rows[1].failure_reason=scenario==='sessionUsageIncomplete'?token:'provider_timeout';
    if(scenario==='sessionUsageMismatch')rows[1].session_id='other';
    if(scenario==='sessionUsageDuplicate')rows.push(rows[0]);
    if(scenario==='sessionUsageNegative')rows[0].requests[0].input=-1;
@@ -1182,6 +1184,8 @@ if(process.platform!=='win32'){
    assert.deepEqual(s.model_ms,{value:2800,partial:false,reported:3});
    assert.deepEqual(s.elapsed_ms,{value:5030,partial:true,reported:2});
    assert.equal(result.turns[0].requests[0].model,'model-1');
+   assert.equal(result.turns[0].failure_reason,undefined);
+   assert.equal(result.turns[1].failure_reason,name==='sessionUsageIncomplete'?undefined:'provider_timeout');
    assert.equal(result.turns[0].requests[0].ttft,500);
    if(name==='sessionUsageIncomplete')assert.deepEqual(result.turns[1].requests[0],{kind:'attempt',status:'failed',failure:'provider_incomplete_action',action_error:'invalid_action',ms:100});
    else assert.deepEqual(result.turns[1].requests[0],{kind:'attempt',status:'failed',failure:'provider_timeout',ms:100,ttft:0,phase:'response_body',received_output:true,timeout_kind:'deadline'});

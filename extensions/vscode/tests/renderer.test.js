@@ -2167,6 +2167,30 @@ test('split cache counters keep lower bounds out of the hit rate and preserve in
  }finally{r.dom.window.close();}
 });
 
+test('turn stop explanations survive history refresh without blaming a completed request',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const show=(failure_reason,state='failed',requests=[{kind:'tool',status:'completed'}])=>
+   r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
+     turnMetrics:[{first:7,last:7,state,failure_reason,requests}]});
+  for(const [code,phrase] of [['repeated_read','same unchanged page'],['repeated_edit_conflict','same edit'],['repeated_command','same command'],['provider_incomplete_action','incomplete reply']]){
+   show(code);
+   for(const root of [doc.getElementById('history'),doc.getElementById('inspector-metrics')]){
+    assert.ok(root.querySelector('.turn-usage .usage-body').textContent.includes(phrase));
+    assert.ok(!root.querySelector('.request-meta').textContent.includes(phrase));
+   }
+  }
+  show('requested_source_unavailable','failed',[]);
+  assert.match(doc.getElementById('inspector-metrics').textContent,/requested source file/);
+  for(const reason of ['PRIVATE','constructor',['repeated_read'],undefined]){
+   show(reason);
+   assert.doesNotMatch(doc.body.textContent,/PRIVATE|constructor|same unchanged page/);
+  }
+  show('repeated_read','completed');
+  assert.doesNotMatch(doc.body.textContent,/same unchanged page/);
+ }finally{r.dom.window.close();}
+});
+
 test('request limits stay on the correct attempt through retries in both metrics views',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
