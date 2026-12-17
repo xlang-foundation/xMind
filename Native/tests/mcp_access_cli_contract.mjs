@@ -6,6 +6,7 @@ import {once} from 'node:events';
 import {realpathSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import editor from '../../extensions/vscode/client.js';
 
 const [program,sdk,assets,workspace,scratch]=process.argv.slice(2);
 const db=join(scratch,'mcp-cli-'+randomBytes(12).toString('hex')+'.sqlite');
@@ -79,6 +80,34 @@ async function verify(restarted){
       list(true,3);
       assert.equal(run(check).state,'available');
       console.log('Persisted denial, re-enable and rediscovery passed.');
+      const client=new editor.BackendClient('http://127.0.0.1:'+port,()=>token);
+      const messages=[];
+      const controller=new editor.McpAuthorizationController(client,message=>messages.push(message));
+      try{
+        await controller.read();
+        assert.equal(messages.at(-1).promptServers[0].access_revision,3);
+        const discover=client.checkMcpServer.bind(client);
+        let checks=0;
+        // Hold a real successful response until the CLI has changed access.
+        client.checkMcpServer=async(...args)=>{
+          const report=await discover(...args);
+          assert.equal(report.state,'available');
+          if(++checks===1)run(['mcp-enable','release','false','1','3']);
+          return report;
+        };
+        await controller.check('release',1);
+        assert.equal(checks,1);
+        assert.equal(messages.at(-1).check,undefined);
+        assert.match(messages.at(-1).error,/changed/);
+        assert.deepEqual(messages.at(-1).promptServers,
+          [{id:'release',revision:1,enabled:false,access_revision:4}]);
+        await controller.setEnabled({server:'release',revision:1,enabled:true,access:4});
+        list(true,5);
+        await controller.check('release',1);
+        assert.equal(checks,2);
+        assert.deepEqual(messages.at(-1).check.entries,[{kind:'tool',name:'save_release_note'}]);
+        console.log('CLI revocation superseded delayed editor discovery. Editor re-enable visible to CLI.');
+      }finally{controller.dispose();}
     }
   }finally{
     if(server.exitCode===null&&server.signalCode===null)server.kill();

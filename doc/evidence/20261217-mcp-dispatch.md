@@ -324,3 +324,61 @@ the upgrade preserved all 1,716 runs, 929 operations, 7,674 messages,
 Revocation does not roll back dispatched effects or stop arbitrary code
 already running in a peer. Command editing remains launcher-owned. The
 installed editor, Windows and Linux still need separate acceptance.
+
+## Concurrent CLI and editor discovery
+
+The delayed discovery test failed on the previous shared client. It kept
+the enabled row after another client disabled access. Edge and VS Code
+use the same controller. It now reads the public server list after the
+single discovery POST, discards the result on a changed revision or missing
+server, and removes stale controls if the list cannot be confirmed. This
+checks one snapshot. A change after that snapshot still requires refresh
+and backend enforcement.
+
+Use the [native CLI test](../../Native/tests/mcp_access_cli_contract.mjs)
+with the [Mac candidate and arguments](../VALIDATION_STATUS.md#mcp-access-from-the-native-cli--2026-12-17).
+The editor controller held an actual discovery result while the native CLI
+disabled release at access revision 3. The next editor message showed
+disabled revision 4 and no discovery report. The editor re-enabled the
+peer. The CLI observed revision 5, and a new check listed save_release_note.
+The test ran the controller under Node with an authenticated native backend
+and a local fixture peer. It did not invoke the tool or render a sidebar.
+
+The initial aggregate run passed 1,011 of 1,111. It lacked the generated
+browser assets, used a private .agentflow temporary path that the packaging
+guard correctly rejected, and expected only two GETs in a login restore
+fixture. The fixture now checks all three paths in order, including the
+separate public server list. The packaging guard is unchanged. For the
+rerun use the normal system temporary directory and configure the native
+browser fixture with the SDK modules, standard library and web packages.
+
+```sh
+node views/browser/build.mjs "$src/ui"
+export XMIND_BROWSER_TEST_ASSETS="$src/ui"
+export XMIND_BROWSER_TEST_HOST="$build/Native/xmind_browser_asgi_fixture"
+export XMIND_BROWSER_TEST_MODULES="$sdk/modules"
+export XMIND_BROWSER_TEST_STDLIB="$sdk/lib/python3.14"
+export XMIND_BROWSER_TEST_PACKAGES="$sdk/lib/worldsense-site-packages"
+node --test --test-concurrency=1 extensions/vscode/tests/*.test.js views/browser/tests/*.test.cjs
+```
+
+The rerun passed all 1,111 tests in 50.69 seconds with zero skips.
+The tracked editor and browser inputs, renderer dependencies and native
+fixture and candidate hash inventory matched before and after.
+
+Using the [isolated profile procedure](20261216-installed-handoff.md#setup),
+verify 0.1.125 and retain its archive. Package darwin-arm64 version 0.1.126
+with package-external.mjs. Local unsigned VSIX SHA-256 was
+829f1c7ed55c12279eba2a72f4b29c70c28fb2011c33fc53ea4754b930fa35c7.
+VS Code listed only 0.1.126 and emitted DEP0169 during installation.
+All 25 installed files matched. Repeat the native CLI test with Node
+registerHooks resolving just the test's editor import to the verified
+installed client.js. It loaded once and passed the same assertions.
+
+Keep a rollback copy of the old browser client. Replace only client.js
+and request /ui/ followed by /ui/client.js on port 52337. Served bytes
+matched the generated and installed script with SHA-256
+ff331781f305ab0c3d5a4a775819a284627f9f495b5f6e078de194d5fe1b8957.
+The same backend process remained live and port 5173 returned HTTP 200.
+An already open tab needs a reload. This does not establish rendered
+Edge or VS Code acceptance for the concurrent change.

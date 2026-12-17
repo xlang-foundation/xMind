@@ -1,5 +1,9 @@
 # xMind validation status
 
+## MCP access during discovery — 2026-12-17
+
+[The CLI and editor controller test](evidence/20261217-mcp-dispatch.md#concurrent-cli-and-editor-discovery) verified that a delayed success cannot restore stale controls after a concurrent disable. The client and browser suite passed 1,111 tests. The isolated Mac editor installation and the live UI serve matching controller code. Rendered acceptance for this race remains open.
+
 ## MCP access from the native CLI — 2026-12-17
 
 The macOS candidate passed [the parent process test](../Native/tests/mcp_access_cli_contract.mjs)

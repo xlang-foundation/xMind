@@ -1946,14 +1946,26 @@ class McpAuthorizationController {
   }
   async check(serverId,revision){
     const epoch=this.epoch;
-    if(!this.active(epoch)||this.loading||this.busy||
-       !this.promptServers?.some(peer=>peer.enabled&&peer.id===serverId&&peer.revision===revision))return;
-    this.busy=true;this.checking=serverId;this.lastCheck=undefined;this.present();
+    const peer=this.promptServers?.find(value=>value.id===serverId);
+    if(!this.active(epoch)||this.loading||this.busy||!peer?.enabled||peer.revision!==revision)return;
+    this.busy=true;this.checking=serverId;this.lastCheck=undefined;this.error='';this.present();
     try{
-      const report=await this.client.checkMcpServer(serverId,revision);
-      if(this.active(epoch))this.lastCheck=report;
+      let report;
+      try{report=await this.client.checkMcpServer(serverId,revision);}
+      catch{report={server_id:serverId,revision,state:'failed'};}
+      if(!this.active(epoch))return;
+      // Discovery starts a peer. Only repeat the read-only catalogue request.
+      const peers=await this.client.mcpPromptServers();
+      if(!this.active(epoch))return;
+      this.promptServers=peers;
+      const current=peers.find(value=>value.id===serverId);
+      if(current?.enabled&&current.revision===revision&&current.access_revision===peer.access_revision)
+        this.lastCheck=report;
+      else this.error='MCP settings changed during the check. Review the updated server list.';
     }catch{
-      if(this.active(epoch))this.lastCheck={server_id:serverId,revision,state:'failed'};
+      if(!this.active(epoch))return;
+      this.promptServers=[];
+      this.error='Server access could not be confirmed. Refresh before trying again.';
     }finally{
       this.checking=undefined;this.busy=false;
       if(this.active(epoch)){this.present();this.arm();}

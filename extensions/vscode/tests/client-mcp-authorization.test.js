@@ -112,3 +112,43 @@ test('MCP access uses both revisions and discards stale controls on an unconfirm
  assert.match(posted.at(-1).error,/Refresh/);
  controller.dispose();
 });
+
+test('MCP discovery rechecks access after a concurrent change without replaying the check',async()=>{
+ const {McpAuthorizationController}=require('../client');
+ for(const mode of ['disabled','re-enabled','removed','conflict','offline','unchanged']){
+   const original={id:'release',revision:7,access_revision:2,enabled:true};
+   let peers=[original],checks=0,reads=0,finish;
+   const posted=[];
+   const controller=new McpAuthorizationController({
+     async mcpPromptServers(){
+       if(++reads>1&&mode==='offline')throw new Error('private transport detail');
+       return peers;
+     },
+     async mcpAuthorizationServers(){return {servers:[]};},
+     checkMcpServer(){
+       checks++;
+       return new Promise((resolve,reject)=>{
+         finish=()=>mode==='conflict'?reject(Object.assign(Error('conflict'),{status:409})):
+           resolve({server_id:'release',revision:7,state:'available'});
+       });
+     }
+   },message=>posted.push(message));
+   await controller.read();
+   const pending=controller.check('release',7);
+   if(mode==='removed')peers=[];
+   else if(mode!=='unchanged')peers=[{...original,enabled:mode==='re-enabled',access_revision:mode==='re-enabled'?4:3}];
+   finish();await pending;
+   const result=posted.at(-1);
+   assert.equal(result.busy,false);
+   assert.equal(checks,1);
+   assert.deepEqual(result.promptServers,mode==='offline'?[]:peers,mode);
+   if(mode==='unchanged')assert.equal(result.check.state,'available');
+   else{
+     assert.equal(result.check,undefined,mode);
+     assert.match(result.error,/changed|Refresh/);
+     assert.doesNotMatch(result.error,/private/);
+   }
+   assert.equal(reads,2);
+   controller.dispose();
+ }
+});

@@ -7,7 +7,7 @@ const server={id:'tools.peer',config_revision:3,credential_revision:0,enabled:tr
 const attempt=(fields={})=>({id:binding.id,server_id:binding.server_id,config_revision:3,credential_revision:0,state:'discovering',authorization_url:null,expires_unix_ms:9999999999999,reason:null,cancellation_requested:false,...fields});
 function fixture(reply){
   const calls=[],messages=[],saved=[],scheduled=new Set();
-  const client=new BackendClient('http://127.0.0.1:8765',()=> 'synthetic-mcp-controller-token'.padEnd(64,'x'),async(url,options)=>{const call={path:url.replace('http://127.0.0.1:8765',''),method:options.method,body:options.body&&JSON.parse(options.body)};calls.push(call);const data=await reply(call);return {ok:true,json:async()=>data};});
+  const client=new BackendClient('http://127.0.0.1:8765',()=> 'synthetic-mcp-controller-token'.padEnd(64,'x'),async(url,options)=>{const call={path:url.replace('http://127.0.0.1:8765',''),method:options.method,body:options.body&&JSON.parse(options.body)};calls.push(call);const data=call.path==='/v1/mcp/servers'?{servers:[],runtime_state:'per_run'}:await reply(call);return {ok:true,json:async()=>data};});
   const controller=new McpAuthorizationController(client,message=>messages.push(message),{save:entries=>saved.push(structuredClone(entries)),requestId:()=>binding.id,schedule:fn=>{scheduled.add(fn);return fn;},unschedule:fn=>scheduled.delete(fn)});
   return {controller,calls,messages,saved,scheduled};
 }
@@ -26,7 +26,9 @@ test('MCP renewal persists its old-grant identity before POST and restores a los
 });
 test('MCP view restores only observation identity; reload never starts or replays login',async()=>{
   const f=fixture(({path})=>path.endsWith('/servers')?{servers:[server]}:attempt({state:'awaiting_callback',authorization_url:'https://issuer.example.test/authorize?state=synthetic'}));
-  await f.controller.read([binding]);assert.deepEqual(f.calls.map(c=>c.method),['GET','GET']);assert.equal(f.scheduled.size,1);assert.deepEqual(f.saved.at(-1),[binding]);assert.ok(!JSON.stringify(f.saved).includes('authorization_url'));
+  await f.controller.read([binding]);assert.deepEqual(f.calls.map(c=>[c.method,c.path]),[
+    ['GET','/v1/mcp/servers'],['GET','/v1/mcp/authorization/servers'],['GET','/v1/mcp/authorization/attempts/login-1']
+  ]);assert.equal(f.scheduled.size,1);assert.deepEqual(f.saved.at(-1),[binding]);assert.ok(!JSON.stringify(f.saved).includes('authorization_url'));
   const opened=[];f.controller.open(server.id,url=>opened.push(url));assert.equal(opened.length,1);f.controller.dispose();assert.equal(f.scheduled.size,0);assert.ok(!f.calls.some(c=>c.path.endsWith('/cancel')),'Closing a view must only detach observation');
 });
 test('MCP view persists identity before admission and observes lost replies without retrying POST',async()=>{
