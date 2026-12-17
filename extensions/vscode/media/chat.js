@@ -402,6 +402,8 @@ function syncOperationActivity(){
   if(nonzero)label+=' · '+nonzero+' nonzero exit'+(nonzero===1?'':'s');
   if(review)label+=' · review needed';
   if(summary.textContent!==label)summary.textContent=label;
+  // Edge can retain the previous disclosure name after the text changes.
+  if(summary.getAttribute('aria-label')!==label)summary.setAttribute('aria-label',label);
   // Session-wide review cards may include older runs. Only the selected
   // run and its graph children own the inline progress indicator.
   const selected=byId('runs').value;
@@ -2114,7 +2116,9 @@ function operations(items){
       if(item.state==='failed'&&outcome?.termination==='timed_out')displayState='timed out';
       if(item.state==='succeeded'){
         displayState=!outcome?'outcome unavailable':outcome.termination==='cancelled'?'cancelled':
-          outcome.termination==='timed_out'?'timed out':outcome.exit_code!==0?'failed · exit '+outcome.exit_code:'succeeded';
+          outcome.termination==='timed_out'?'timed out':outcome.exit_code!==0?
+            (!outcome.truncated&&reportedTestLabel(item.reported_tests)&&item.reported_tests.failed>0?
+              'tests failed · exit ':'exit ')+outcome.exit_code:'succeeded';
       }
     }
     const check=browserCheckOutcome(item);

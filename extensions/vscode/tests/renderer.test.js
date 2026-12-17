@@ -862,6 +862,9 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   assert.match(liveResult().textContent,/2 commands.*1 failed command.*1 with failing tests/);
   actions([cmd,{...cmd,id:'second',result_json:JSON.stringify({...result,operation_id:'second',exit_code:1})}]);
   assert.match(liveResult().textContent,/2 commands.*2 nonzero exits/);
+  const summary=doc.getElementById('operation-activity-summary');
+  assert.equal(summary.getAttribute('aria-label'),summary.textContent);
+  assert.match(summary.textContent,/2 nonzero exits/);
   assert.doesNotMatch(liveResult().textContent,/failed command/);
   actions([{...checked,result_json:JSON.stringify({...result,operation_id:'wrong'})}]);
   assert.equal(liveResult().hidden,true);
@@ -2792,12 +2795,13 @@ test('Stop is immediate, bound to the selected run, and cannot be retargeted by 
 test('command titles distinguish dispatch success from the process exit and match receipt identity',()=>{
  const r=renderer(),doc=r.dom.window.document,operation=processProposalFixture();
  try{
-  for(const [changes,title] of [[{},'failed · exit 7'],[{termination:'cancelled',exit_code:137},'cancelled'],[{termination:'timed_out'},'timed out'],[{exit_code:0},'succeeded'],[{operation_id:'another'},'outcome unavailable']]){
+  for(const [changes,title] of [[{},'exit 7'],[{termination:'cancelled',exit_code:137},'cancelled'],[{termination:'timed_out'},'timed out'],[{exit_code:0},'succeeded'],[{operation_id:'another'},'outcome unavailable']]){
    const result={...processOutcomeFixture(),...changes};
    r.send({type:'operations',operations:[{...operation,state:'succeeded',result_json:JSON.stringify(result)}]});
    assert.ok(doc.querySelector('#operations h4').textContent.startsWith('Command · '+title));
    const summary=doc.getElementById('operation-activity-summary').textContent;
-   assert.equal(summary.includes('1 nonzero exit'),title==='failed · exit 7');
+   assert.equal(summary.includes('1 nonzero exit'),title==='exit 7');
+   assert.equal(doc.getElementById('operation-activity-summary').getAttribute('aria-label'),summary);
    assert.equal(summary.includes('review needed'),['timed out','cancelled','outcome unavailable'].includes(title));
    assert.equal(!!doc.querySelector('#operations .process-result'),result.operation_id===operation.id);
   }
