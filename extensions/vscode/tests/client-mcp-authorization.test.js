@@ -40,3 +40,17 @@ test('MCP responses cannot switch server, attempt or configuration, or invent a 
   assert.equal(validateMcpAuthorizationAttempt({...attempt(),state:'connected',credential_revision:1},binding).credential_revision,1);
   const client=new BackendClient('http://127.0.0.1:8765',()=>token,async()=>({ok:true,json:async()=>({...attempt(),id:'foreign'})}));await assert.rejects(client.startMcpAuthorization('tools.peer',3,0,'login-1'),/ownership/);
 });
+
+test('MCP selection uses backend metadata alone and rejects private or ambiguous fields',async()=>{
+  const configured={id:'docs',revision:3,transport:'stdio',enabled:true,prompt_selection:true};
+  let servers=[configured,{id:'old',revision:2,enabled:true,transport:'stdio'}];
+  const client=new BackendClient('http://localhost:8765',()=>token,async(url,options)=>{
+    assert.equal(url,client.baseUrl+'/v1/mcp/servers');assert.equal(options.method,'GET');
+    return {ok:true,json:async()=>({runtime_state:'per_run',servers})};
+  });
+  assert.deepEqual(await client.mcpPromptServers(),[{id:'docs',revision:3,enabled:true}]);
+  for(const fields of [{id:'<script>'},{revision:0},{enabled:1},{arguments:['private']},{transport:'http'},{executable:'/bin/sh'}]){
+    servers=[{...configured,...fields}];await assert.rejects(client.mcpPromptServers());
+  }
+  servers=[configured,configured];await assert.rejects(client.mcpPromptServers());
+});

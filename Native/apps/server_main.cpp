@@ -4,6 +4,7 @@
 #include "posix_web.hpp"
 #include "posix_provider_setup.hpp"
 #include "posix_agent.hpp"
+#include "posix_mcp_servers.hpp"
 #define XMIND_POSIX_WEB 1
 #endif
 #if defined(_WIN32)
@@ -538,8 +539,13 @@ int run_server(int argc,char** argv) {
             if(!options.contains("--web-assets"))throw std::invalid_argument("Provider enrollment requires the local web host");
             posix_provider_setup=agentflow::open_posix_provider_setup(persistence,options.at("--web-provider-base"));
             provider_profiles=posix_provider_setup.get();
+            agentflow::PosixMcpServers servers(options.contains("--web-commands")&&options.contains("--workspace-edits")
+                ?std::getenv("XMIND_MCP_CONFIG"):nullptr);
+            servers.visit_metadata([&](const std::string& id,std::int64_t revision,bool enabled){
+                mcp_metadata.push_back({id,revision,enabled,"stdio",true});
+            });
             executor=agentflow::open_posix_agent(persistence,*posix_provider_setup,options.at("--workspace"),
-                executor->execution_workspace(),options.contains("--workspace-edits"),
+                executor->execution_workspace(),options.contains("--workspace-edits"),std::move(servers),
                 options.contains("--web-validation-config")?options.at("--web-validation-config"):std::string{},options.contains("--web-commands"),
                 options.at("--stdlib"));
         }
@@ -551,7 +557,7 @@ int run_server(int argc,char** argv) {
 #if defined(_WIN32)
             ,recovery.get(),std::move(mcp_metadata),std::move(process_metadata)
 #else
-            ,nullptr,{},{}
+            ,nullptr,std::move(mcp_metadata),{}
 #endif
             ,agentflow::AgentInstructionMetadata{instruction_policy.revision,instruction_policy.instructions.size()},provider_setup,graph_execution,provider_profiles
 #if defined(_WIN32)

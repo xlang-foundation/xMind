@@ -3324,7 +3324,39 @@ byId('connections-refresh').onclick=()=>api.postMessage({type:'connections-refre
 byId('runtime-connection-form').onsubmit=event=>{event.preventDefault();const name=byId('connection-name').value.trim(),origin=byId('connection-origin').value.trim();if(!name||!origin)return;const identity=globalThis.crypto?.randomUUID?.()||`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;byId('connection-add').disabled=true;byId('connections-status').textContent='Saving Nexus address…';api.postMessage({type:'connection-save',id:'nexus-'+identity,name,origin});};
 function renderMcpSettings(message){
   const list=byId('mcp-servers');list.replaceChildren();byId('mcp-refresh').disabled=!!message.busy;
-  byId('mcp-status').textContent=message.error||(!message.available?'MCP sign-in is unavailable on this backend.':message.servers.length?'':'No MCP servers configured.');
+  const peers=message.promptServers||[],status=byId('mcp-status');
+  status.textContent=message.error||(peers.length?'Local servers start when you send a message with their prefix.':
+    !message.available?'MCP sign-in is unavailable on this backend.':message.servers.length?'':'No MCP servers configured.');
+  for(const peer of peers){
+    const row=node('div',undefined,'mcp-server'),heading=node('div',undefined,'mcp-heading');
+    const prefix='@mcp:'+peer.id+' ';
+    heading.append(node('strong',peer.id));
+    const use=node('button','Use in chat');
+    use.type='button';use.disabled=!!message.busy||!peer.enabled;
+    use.onclick=()=>{
+      const prompt=byId('prompt'),draft=prompt.value;
+      if(use.disabled||!settings.open||!row.isConnected)return;
+      if(prompt.disabled||prompt.readOnly||pendingSend||/^\s*(?:\/|@mcp:)/.test(draft)){
+        status.textContent='Finish the current command or clear the draft before selecting a server.';
+        return;
+      }
+      if(draft.length+prefix.length>prompt.maxLength&&prompt.maxLength>0){
+        status.textContent='Shorten the draft before selecting a server.';
+        return;
+      }
+      prompt.value=prefix+draft;
+      prompt.dispatchEvent(new Event('input',{bubbles:true}));
+      settings.addEventListener('close',()=>{
+        if(settings.open)return;
+        prompt.focus();prompt.setSelectionRange(prompt.value.length,prompt.value.length);
+      },{once:true});
+      byId('settings-close').click();
+    };
+    heading.append(use);
+    row.append(heading,node('p',(peer.enabled?'Enabled':'Disabled')+' · Local stdio · Revision '+peer.revision,'hint'),
+      node('code',prefix.trimEnd()));
+    list.append(row);
+  }
   const labels={not_configured:'OAuth not configured',disabled:'Disabled',authorized:'Signed in',needs_login:'Sign-in required',unavailable:'Credentials unavailable',discovering:'Discovering authorization server…',awaiting_callback:'Waiting for sign-in',exchanging:'Completing sign-in…',connected:'Signed in',failed:'Sign-in failed',denied:'Sign-in denied',cancelled:'Sign-in cancelled',expired:'Sign-in expired'};
   for(const server of message.servers||[]){
     const attempt=(message.attempts||[]).find(value=>value.server_id===server.id),pending=attempt&&['discovering','awaiting_callback','exchanging'].includes(attempt.state);

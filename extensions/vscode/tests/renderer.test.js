@@ -4193,3 +4193,30 @@ test('invalid traffic cannot suppress an earlier valid sequence or keep a clock 
   assert.equal(r.posted.filter(m=>['send','cancel'].includes(m.type)).length,0);
  }finally{win.close();}
 });
+
+test('MCP picker preserves draft text, rejects command collisions, and never sends',()=>{
+  const r=renderer(),doc=r.dom.window.document;
+  try{
+    const prompt=doc.getElementById('prompt'),settings=doc.getElementById('provider-settings');
+    doc.getElementById('settings').click();
+    const show=()=>r.send({type:'mcp-authorization',available:false,servers:[],promptServers:[
+      {id:'release',revision:2,enabled:true},{id:'retired',revision:1,enabled:false}]});
+    show();
+    const [use,off]=doc.querySelectorAll('#mcp-servers button');
+    assert.equal(off.disabled,true);
+    assert.match(doc.getElementById('mcp-servers').textContent,/Enabled · Local stdio · Revision 2/);
+    for(const value of ['/server status 5173','@mcp:other check']){
+      prompt.value=value;use.click();assert.equal(prompt.value,value);assert.equal(settings.open,true);
+    }
+    prompt.value='Check release\nKeep this draft';
+    show();use.click();assert.equal(settings.open,true);
+    const before=r.posted.length;
+    // Browser dialogs dispatch close asynchronously after the click handler returns.
+    settings.close=()=>settings.removeAttribute('open');
+    doc.querySelector('#mcp-servers button').click();
+    settings.dispatchEvent(new r.dom.window.Event('close'));
+    assert.equal(prompt.value,'@mcp:release Check release\nKeep this draft');
+    assert.equal(settings.open,false);assert.equal(doc.activeElement,prompt);
+    assert.equal(r.posted.slice(before).some(m=>['send','submit','start-run','mcp-start'].includes(m.type)),false);
+  }finally{r.dom.window.close();}
+});

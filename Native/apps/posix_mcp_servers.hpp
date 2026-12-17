@@ -46,6 +46,10 @@ public:
             }
         }catch(...){throw std::invalid_argument("Invalid XMIND_MCP_CONFIG stdio configuration");}
     }
+    template<class Visit>
+    void visit_metadata(Visit visit)const{
+        for(const auto& [id,server]:servers_)visit(id,server.revision,server.enabled);
+    }
     std::string select(std::string_view prompt,bool allowed)const{
         if(!prompt.starts_with("@mcp:"))return {};
         prompt.remove_prefix(5);

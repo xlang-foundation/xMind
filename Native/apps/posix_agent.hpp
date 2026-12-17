@@ -5,7 +5,8 @@
 namespace agentflow {
 class PersistenceService;
 class PosixProviderSetup;
+class PosixMcpServers;
 std::unique_ptr<RunExecutor> open_posix_agent(PersistenceService& store, PosixProviderSetup& provider,
     const std::string& root, const ExecutionWorkspaceMetadata& workspace, bool approved_edits,
-    std::string validation_config = {}, bool commands = false, std::string library = {});
+    PosixMcpServers servers,std::string validation_config = {}, bool commands = false, std::string library = {});
 }

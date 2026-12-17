@@ -198,3 +198,51 @@ conversation in Edge. The recorded session is 12ea4a43c090484483b67aa0d49674e6.
 This is manual live acceptance for configured local stdio on macOS.
 Authenticated HTTP, UI-based configuration, editor reconnection and
 other platforms remain separate checks.
+
+## Server picker in Edge
+
+The POSIX launcher now parses the stdio configuration once and passes
+the same snapshot to the agent and the metadata projection. GET
+/v1/mcp/servers returns ID, revision, transport, enabled and an explicit
+prompt_selection capability for these servers. Browser forwarding
+rejects query parameters and write methods. Only explicitly selectable
+stdio records get a chat button. Opening Settings does not enumerate
+peer tools or initiate a peer connection.
+
+With the release peer configured as above, open the existing two-turn
+session in external Edge. Type /mcp and click Open. The focused MCP
+section showed release, enabled, local stdio, revision 1. Use in chat
+inserted the prefix and a trailing space. The first build left focus
+on Settings. The original DOM harness fired close synchronously. Delaying
+close until after the click handler reproduced the failure in
+mcp99-focus-red.log. Returning focus on the dialog close event fixed it.
+
+The host retained its startup copy of chat.js, confirmed by comparing
+the served and installed bytes. Restarted the owned service after a
+checked database backup and restored the cinema preview via Edge.
+The served script matched the final file. Against that last backup,
+all 1,712 runs, 927 operations, 7,666 messages, 104,719 events and
+112 inbox rows remained present and unchanged.
+
+Repeat /mcp after reload. The focused textbox contained exactly
+`@mcp:release ` with caret 13. Replace the test draft with two lines
+“Inspect the current version” and “Keep this line”. Open Settings and
+choose Use in chat. Both lines remained after the prefix, caret 55.
+A second selection preserved that string and displayed a collision
+warning. Clear the test draft. The session still had exactly two runs,
+the database still had three mcp.connecting events and 120 MCP
+operations, and the release-note hash was unchanged. Cinema returned
+HTTP 200. No model request was needed for this UI check.
+
+Use the four native contracts above. With the embedded xlang3 browser
+fixture configured, run the following suite from the repository root.
+
+```sh
+node --test --test-concurrency=1 extensions/vscode/tests/client-mcp-authorization.test.js extensions/vscode/tests/extension-host.test.js views/browser/tests/planning-routes.test.cjs extensions/vscode/tests/renderer.test.js views/browser/tests/mcp-authorization-routes.test.cjs views/browser/tests/layout.test.cjs
+```
+
+All four native checks and 497 JavaScript tests passed. Installed
+Mac binary SHA-256 d9d897cb8e3ed7f3a2aa0753ffed37d7c0d583604318df0930b85d3d7c0b7a67.
+This covers browser selection and shared renderer tests. The installed
+VS Code package was not upgraded. Editing server configuration in the UI,
+connection health, other platforms and authenticated HTTP remain open.

@@ -550,6 +550,24 @@ class BackendClient {
     if(typeof path!=='string'||!path||path.length>32768||/[\x00-\x1f]/.test(path)||!(/^[A-Za-z]:[\\/]/.test(path)||/^\\\\[^\\/]+[\\/][^\\/]+/.test(path)))throw new Error('Provider configuration must be an absolute local path');
     planInteger(expected_revision);return validateProviderProfiles(await this.#providerSetupRequest('import',{path,expected_revision}),true);
   }
+  async mcpPromptServers() {
+    const value=await this.request('/v1/mcp/servers');
+    mcpFields(value,['servers','runtime_state']);
+    if(value.runtime_state!=='per_run'||!Array.isArray(value.servers)||value.servers.length>16)
+      throw new Error('Invalid MCP configuration summary');
+    const ids=new Set(),peers=[];
+    for(const server of value.servers){
+      const selectable=server?.prompt_selection===true;
+      mcpFields(server,['id','revision','enabled','transport',...(selectable?['prompt_selection']:[])]);
+      const id=mcpServerIdentity(server.id);
+      if(ids.has(id)||!Number.isSafeInteger(server.revision)||server.revision<1||typeof server.enabled!=='boolean'||
+          !['http','stdio'].includes(server.transport)||(selectable&&server.transport!=='stdio'))
+        throw new Error('Invalid MCP server summary');
+      ids.add(id);
+      if(selectable)peers.push({id,revision:server.revision,enabled:server.enabled});
+    }
+    return peers;
+  }
   async mcpAuthorizationServers() { return validateMcpAuthorizationServers(await this.request('/v1/mcp/authorization/servers')); }
   async mcpResources() { return validateMcpResourceCatalog(await this.request('/v1/mcp/resources')); }
   async startMcpAuthorization(server_id,expected_config_revision,expected_credential_revision,request_id) {
@@ -1847,14 +1865,24 @@ class McpAuthorizationController {
   }
   active(epoch=this.epoch){return !this.disposed&&epoch===this.epoch&&this.current();}
   pending(value){return !value||['discovering','awaiting_callback','exchanging'].includes(value.state);}
-  present(){if(this.active())this.post({type:'mcp-authorization',available:this.available,servers:this.servers,attempts:[...this.attempts.values()].filter(entry=>entry.value).map(entry=>entry.value),busy:this.busy||!!this.loading,error:this.error});}
+  present(){if(this.active())this.post({type:'mcp-authorization',promptServers:this.promptServers||[],available:this.available,servers:this.servers,attempts:[...this.attempts.values()].filter(entry=>entry.value).map(entry=>entry.value),busy:this.busy||!!this.loading,error:this.error});}
   persist(){return this.save([...this.attempts.values()].filter(entry=>this.pending(entry.value)).map(entry=>({...entry.binding})));}
   arm(){this.unschedule(this.timer);this.timer=undefined;if(this.active()&&this.available&&[...this.attempts.values()].some(entry=>this.pending(entry.value)))this.timer=this.schedule(()=>{this.timer=undefined;this.read().catch(()=>{});});}
   dispose(){this.disposed=true;this.epoch++;this.unschedule(this.timer);this.timer=undefined;this.attempts.clear();}
   async read(saved){
     const epoch=this.epoch;if(!this.active(epoch)||this.loading)return;if(this.busy){this.arm();return;}this.loading=true;
     try{
-      const result=await this.client.mcpAuthorizationServers();if(!this.active(epoch))return;this.servers=result.servers;this.available=true;this.error='';
+      this.promptServers=[];
+      let metadataError=false;
+      if(this.client.mcpPromptServers){
+        try{
+          const peers=await this.client.mcpPromptServers();
+          if(!this.active(epoch))return;
+          this.promptServers=peers;
+        }catch(error){if(!this.active(epoch))return;metadataError=error.status!==404;}
+      }
+      const result=await this.client.mcpAuthorizationServers();if(!this.active(epoch))return;this.servers=result.servers;this.available=true;
+      this.error=metadataError?'MCP server list unavailable. Refresh to try again.':'';
       if(saved!==undefined){if(!Array.isArray(saved)||saved.length>16)throw new Error('Invalid saved MCP login observation');for(const binding of saved){mcpFields(binding,['id','server_id','config_revision','credential_revision']);executionIdentity(binding.id);mcpServerIdentity(binding.server_id);planInteger(binding.config_revision,1);planInteger(binding.credential_revision);if(this.attempts.has(binding.server_id))throw new Error('Duplicate saved MCP login observation');if(this.servers.some(server=>server.id===binding.server_id&&server.config_revision===binding.config_revision))this.attempts.set(binding.server_id,{binding:{...binding}});}}
       for(const [serverId,entry] of [...this.attempts]){
         if(!this.servers.some(server=>server.id===serverId&&server.config_revision===entry.binding.config_revision)){this.attempts.delete(serverId);continue;}
@@ -1863,7 +1891,7 @@ class McpAuthorizationController {
         catch(error){if(!this.active(epoch))return;if(error.status===404){this.attempts.delete(serverId);this.error='The backend no longer has this login attempt. Start a new login if needed.';}else throw error;}
       }
       await this.persist();if(this.active(epoch))this.present();
-    }catch(error){if(!this.active(epoch))return;if(error.status===404){this.available=false;this.servers=[];this.error='MCP login setup is unavailable on this backend.';}else this.error=error.message;this.present();}
+    }catch(error){if(!this.active(epoch))return;if(error.status===404){this.available=false;this.servers=[];this.error=this.promptServers.length?'':'MCP login setup is unavailable on this backend.';}else this.error=error.message;this.present();}
     finally{this.loading=false;if(this.active(epoch)){this.present();this.arm();}}
   }
   async start(serverId,renewal=false){

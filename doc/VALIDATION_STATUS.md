@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Configured MCP servers in Settings — 2026-12-17
+
+[Mac Edge picker checks](evidence/20261217-mcp-dispatch.md#server-picker-in-edge) verified slash navigation, draft preservation and keyboard focus without creating a run. Four native checks and 497 host, renderer, client and route tests passed. Configuration edits still require a launcher change.
+
 ## External MCP through the Mac coding agent — 2026-12-17
 
 [Live Edge and CantorServe](evidence/20261217-mcp-dispatch.md#live-mac-agent-through-external-edge) caught a dispatcher omission missed by the harness. On the corrected installed build, denial left the file absent. One approved write produced the exact version, note and SHA-256. Both turns survived reload.

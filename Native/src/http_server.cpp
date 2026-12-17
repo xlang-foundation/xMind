@@ -463,7 +463,7 @@ struct HttpServer::Impl {
             static const std::regex run_mcp_input_route(R"(^/v1/runs/[A-Za-z0-9_-]+/mcp-inputs(/[A-Za-z0-9_-]+)?$)");
             static const std::regex stream_route(R"(^/v1/(connection-bindings/[0-9a-f]{32}/sessions/[A-Za-z0-9_-]+/runs/[A-Za-z0-9_-]+/(events|graph-events|tree-events)|runs/[A-Za-z0-9_-]+/(events|tree-events)|graph-runs/[A-Za-z0-9_-]+/events)/stream$)");
             const bool stream=std::regex_match(request.path,stream_route);
-            static const std::regex mcp_auth_read(R"(^/v1/mcp/authorization/(servers|attempts/[A-Za-z0-9_-]+)$)");
+            static const std::regex mcp_auth_read(R"(^/v1/mcp/(servers|authorization/(servers|attempts/[A-Za-z0-9_-]+))$)");
             static const std::regex mcp_auth_write(R"(^/v1/mcp/authorization/(attempts(/[A-Za-z0-9_-]+/cancel)?|renewals)$)");
             static const std::regex session_fork_route(R"(^/v1/sessions/[A-Za-z0-9_-]+/fork$)");
             static const std::regex nested_graph_input_route(R"(^/v1/graph-runs/[A-Za-z0-9_-]+/invocations/[A-Za-z0-9_-]+/human/[A-Za-z0-9_.-]+$)");
@@ -1273,8 +1273,14 @@ struct HttpServer::Impl {
             reply(response,connection_values::model_catalog(models));
         }));
         server.Get("/v1/mcp/servers",guarded([this](const Request& request,Response& response) {
-            if(!request.params.empty())throw std::invalid_argument("MCP metadata does not accept query parameters");
-            Json configured=Json::array();for(const auto& item:mcp_servers)configured.push_back({{"id",item.id},{"revision",item.revision},{"enabled",item.enabled},{"transport",item.transport}});
+            if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("MCP metadata does not accept query parameters");
+            Json configured=Json::array();
+            for(const auto& item:mcp_servers){
+                Json public_server={{"id",item.id},{"revision",item.revision},{"enabled",item.enabled},{"transport",item.transport}};
+                if(item.prompt_selection)public_server["prompt_selection"]=true;
+                configured.push_back(std::move(public_server));
+            }
+            response.set_header("Cache-Control","no-store");
             reply(response,{{"servers",configured},{"runtime_state","per_run"}});
         }));
         server.Get("/v1/mcp/resources",guarded([this](const Request& request,Response& response) {

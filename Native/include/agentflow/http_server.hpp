@@ -15,7 +15,7 @@ class LocalConnectionBindings;
 class McpOAuthSetup;
 class McpResourceCatalog;
 class PtySessions;
-struct McpServerMetadata {std::string id;std::int64_t revision;bool enabled;std::string transport="stdio";};
+struct McpServerMetadata {std::string id;std::int64_t revision;bool enabled;std::string transport="stdio";bool prompt_selection=false;};
 struct ProcessProfileMetadata {std::string id;std::int64_t revision,max_timeout_ms;};
 struct AgentInstructionMetadata {std::int64_t revision=0;std::size_t byte_count=0;};
 void validate_local_auth_token(std::string_view token);

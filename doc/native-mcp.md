@@ -11,6 +11,13 @@ and trusted local server.
 {"servers":[{"id":"docs","revision":1,"enabled":true,"transport":"stdio","executable":"/opt/tools/docs-mcp","working_directory":"/opt/tools","arguments":[]}]}
 ```
 
+In the browser, enter `/mcp` and choose **Open**. Under **MCP servers**,
+choose **Use in chat**. This inserts the server prefix and returns focus
+to the composer. To keep an existing draft, open Settings and expand
+Advanced instead. Send the message when ready. The picker reads only
+configuration metadata. Enabled describes configuration, not live
+connection health. The peer starts on submission.
+
 Start a prompt with `@mcp:docs Find the installation instructions`.
 Only that server's catalogue is offered for the turn. Plain prompts
 leave the peer stopped. Restricted prompts, unavailable IDs and disabled

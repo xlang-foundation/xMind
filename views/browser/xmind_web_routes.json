@@ -1,6 +1,6 @@
 {
   "GET": [
-    "/v1/(?:health|models|workspaces|process/profiles|graphs|mcp/resources|agent/(?:delegation|planning))",
+    "/v1/(?:health|models|workspaces|process/profiles|graphs|mcp/(?:resources|servers)|agent/(?:delegation|planning))",
     "/v1/workspace(?:/(?:membership|skills|commands|files|file|find|folders/(?:files|file|find)))?",
     "/v1/connections(?:/capabilities)?",
     "/v1/agents(?:/[A-Za-z0-9_.-]{1,64})?",

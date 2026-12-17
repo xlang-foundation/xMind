@@ -135,7 +135,7 @@ def valid_query(path, method, query, has_query):
         return shape({'model_id'}) and ('model_id' not in query or bool(re.fullmatch(r'[A-Za-z0-9_.:/-]{1,256}', query['model_id'])))
     if re.fullmatch(r'/v1/operations/[A-Za-z0-9_-]+/output', path):
         return set(query) == {'channel', 'after', 'limit'} and shape({'channel', 'after', 'limit'}) and query['channel'] in ('stdout', 'stderr') and number('after', 64 * 1024 * 1024, zero=True) and number('limit', 262144)
-    if method == 'POST' or path.startswith('/v1/mcp/authorization/') or path in ('/v1/mcp/resources', '/v1/agent/planning') or re.fullmatch(r'/v1/runs/[A-Za-z0-9_-]+/plan(?:/.*)?', path):
+    if method == 'POST' or path.startswith('/v1/mcp/authorization/') or path in ('/v1/mcp/resources', '/v1/mcp/servers', '/v1/agent/planning') or re.fullmatch(r'/v1/runs/[A-Za-z0-9_-]+/plan(?:/.*)?', path):
         return not has_query
     return shape({'after'}) and ('after' not in query or bool(re.fullmatch(r'[0-9]+', query['after'])))
 

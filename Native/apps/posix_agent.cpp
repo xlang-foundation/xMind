@@ -1417,9 +1417,9 @@ public:
         for (auto& worker : workers_) if (worker.thread.joinable()) worker.thread.join();
     }
     PosixAgent(PersistenceService& store, PosixProviderSetup& profiles, const std::string& root,
-               const ExecutionWorkspaceMetadata& workspace, bool approved_edits, std::string validation_config, bool commands, std::string library)
+               const ExecutionWorkspaceMetadata& workspace, bool approved_edits, PosixMcpServers servers, std::string validation_config, bool commands, std::string library)
         : store_(store), profiles_(profiles), files_(root), workspace_(workspace), approved_edits_(approved_edits), commands_(commands),
-          external_servers_(commands&&approved_edits?std::getenv("XMIND_MCP_CONFIG"):nullptr) {
+          external_servers_(std::move(servers)) {
         if (files_.identity() != workspace_.workspace_id) throw Conflict("Workspace changed before execution setup");
         if(approved_edits_)files_.recover_interrupted_removals(store_);
         if (commands || !validation_config.empty()) validation_ = std::make_unique<PosixValidation>(std::move(validation_config), workspace_, std::move(library));
@@ -1529,7 +1529,7 @@ public:
 }
 
 std::unique_ptr<RunExecutor> open_posix_agent(PersistenceService& store, PosixProviderSetup& provider,
-    const std::string& root, const ExecutionWorkspaceMetadata& workspace, bool approved_edits, std::string validation_config, bool commands, std::string library) {
-    return std::make_unique<PosixAgent>(store, provider, root, workspace, approved_edits, std::move(validation_config), commands, std::move(library));
+    const std::string& root, const ExecutionWorkspaceMetadata& workspace, bool approved_edits, PosixMcpServers servers, std::string validation_config, bool commands, std::string library) {
+    return std::make_unique<PosixAgent>(store, provider, root, workspace, approved_edits, std::move(servers), std::move(validation_config), commands, std::move(library));
 }
 }
