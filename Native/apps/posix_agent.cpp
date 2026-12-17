@@ -200,9 +200,16 @@ class PosixAgent final : public RunExecutor {
                 auto name=registry.definitions().at(0).name;
                 InstructionPrecondition guard=guidance;
                 const auto session=store_.run(run).get().session_id;
-                const auto still_bound=[&]{return browser_binding(session)==binding;};
+                auto next_probe=Clock::now();
+                const auto still_bound=[&]{
+                    if(browser_binding(session)!=binding)return false;
+                    if(Clock::now()<next_probe)return true;
+                    const bool live=live_browser_binding(session)==binding;
+                    next_probe=Clock::now()+1s;
+                    return live;
+                };
                 guard.before_effect=[&](const std::string&,std::stop_token){
-                    if(!still_bound())
+                    if(live_browser_binding(session)!=binding)
                         throw McpEffectNotDispatched("Browser changed");
                 };
                 auto receipt=[&]{
@@ -558,7 +565,7 @@ class PosixAgent final : public RunExecutor {
             std::string authorized_browser;
             AttachedBrowserEvidence tab_evidence;
             std::string page_snapshot;
-            const auto current_browser=[&]{return commands_?browser_binding(store_.run(id).get().session_id):std::string{};};
+            const auto current_browser=[&]{return commands_?live_browser_binding(store_.run(id).get().session_id):std::string{};};
             int draft_parts=0;
             bool resumed_timeout=false;
             for (int turn = 0; turn < max_calls; ++turn) {

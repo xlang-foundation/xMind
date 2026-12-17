@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Browser target loss on macOS — 2026-12-16
+
+[Closed tab and endpoint tests](evidence/20261216-browser-agent.md#closed-tab-and-endpoint-tests) cover external closure of a real disposable Edge tab, loss of the test endpoint and a delayed response after reselection. The installed WebUI cancelled an old approval on reselection. A fresh authorized read succeeded through CantorServe. An external window closure during WebUI approval still needs a live test.
+
 ## Browser approval withdrawal on macOS — 2026-12-16
 
 [Automatic approval withdrawal](evidence/20261216-browser-agent.md#automatic-approval-withdrawal) supersedes the stale button behavior below. Disconnecting through Settings cancelled pending navigation or snapshot without a click. CLI replay preserved the earlier completed action. A newly approved request in the same Edge conversation succeeded through CantorServe.

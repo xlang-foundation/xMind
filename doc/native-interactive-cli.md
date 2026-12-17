@@ -1499,6 +1499,11 @@ withdraws the pending operation or unused grant. Expect an operation state
 of `cancelled` and a run state of `failed` with `browser_binding_changed`.
 Retire the approval control and preserve any earlier completed operations.
 An action that already started requires inspection of its own outcome.
+The POSIX browser agent also checks that the selected tab is still available
+while waiting for approval and before dispatch. A missing target or failed
+connection check clears the selection. In Settings, select the intended
+tab again, or disconnect and reconnect an offline browser. Other open tabs
+do not inherit the old authorization.
 
 For browser-only turns, treat pending text events as progress. Display
 the checked answer from `conversation.assistant`. A reply received after

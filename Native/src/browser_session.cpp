@@ -231,13 +231,26 @@ Json tabs(Cdp &browser) {
   }
   return pages;
 }
-void attach(Cdp &browser, const Connection &c) {
-  auto info = browser.call("Target.getTargetInfo", {{"targetId", c.target}})
+void check_target(Cdp &browser, const std::string &target) {
+  auto info = browser.call("Target.getTargetInfo", {{"targetId", target}})
                   .at("targetInfo");
   auto url = info.value("url", "");
-  require(info.value("type", "") == "page" &&
+  require(info.value("targetId", "") == target && info.value("type", "") == "page" &&
               (web(url) || url == "about:blank"),
           "Choose a regular web page.");
+}
+void revoke_target(Connection &c) {
+  // Keep the browser for explicit reselection or disconnect in Settings.
+  // Selection rotates the binding again, so old actions cannot be revived.
+  c.target.clear();
+  c.live.reset();
+  c.upload = nullptr;
+  c.image.clear();
+  c.ticket.clear();
+  c.next = 0;
+}
+void attach(Cdp &browser, const Connection &c) {
+  check_target(browser, c.target);
   browser.session = browser
                         .call("Target.attachToTarget",
                               {{"targetId", c.target}, {"flatten", true}})
@@ -290,10 +303,19 @@ Json browser_settings(const Json &args) {
       if (!active.id.empty()) {
         Cdp browser(active.endpoint);
         result["tabs"] = tabs(browser);
+        const auto &pages = result.at("tabs");
+        if (!active.target.empty() &&
+            std::none_of(pages.begin(), pages.end(), [&](const Json &tab) {
+              return tab.at("id") == active.target;
+            }))
+          revoke_target(active);
       }
     } catch (...) {
+      revoke_target(active);
       result["offline"] = true;
     }
+    result["target"] = active.target;
+    result["connected"] = !active.target.empty();
     return result;
   }
   if (op == "launch" || op == "discover") {
@@ -397,6 +419,34 @@ std::string browser_binding(const std::string &session) {
   auto it = connections.find(session);
   return it != connections.end() && !it->second.target.empty() ? it->second.id
                                                                : "";
+}
+std::string live_browser_binding(const std::string &session) {
+  std::unique_lock lock(gate);
+  auto it = connections.find(session);
+  if (it == connections.end() || it->second.target.empty())
+    return {};
+  const auto id = it->second.id, target = it->second.target,
+             address = it->second.endpoint;
+  // Never hold the shared session lock during a liveness check. A late
+  // response must not invalidate a new selection or authorize its use.
+  lock.unlock();
+  bool alive = false;
+  try {
+    Cdp probe(address);
+    check_target(probe, target);
+    alive = true;
+  } catch (...) {
+    // A missing or unresponsive target requires explicit reselection.
+  }
+  lock.lock();
+  it = connections.find(session);
+  if (it == connections.end() || it->second.id != id || it->second.target != target)
+    return {};
+  if (!alive) {
+    revoke_target(it->second);
+    return {};
+  }
+  return id;
 }
 #include "browser_actions.inc"
 } // namespace agentflow

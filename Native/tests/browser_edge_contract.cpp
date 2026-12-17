@@ -147,10 +147,7 @@ int main(int argc,char** argv) {
   server.wait_until_ready();
   auto base = "http://127.0.0.1:" + std::to_string(port);
   auto stop = [](std::string session) {
-    auto id = browser_binding(session);
-    if (!id.empty())
-      browser_settings(
-          {{"action", "disconnect"}, {"session", session}, {"binding", id}});
+    release_browser_session(session);
   };
   int rc = 0;
   try {
@@ -317,6 +314,32 @@ int main(int argc,char** argv) {
     wait("Second");
     auto second = launch("two");
     check(second["port"] != first["port"], "session isolation");
+    // Close a disposable target from a separate debugging client, without
+    // going through xMind's binding-changing close_tab or Settings actions.
+    const auto original = second.at("target").get<std::string>();
+    const auto disposable = browser_action(browser_binding("two"), {{"action","new_tab"}})
+                                .at("current").get<std::string>();
+    const auto previous = live_browser_binding("two");
+    check(!previous.empty() && original != disposable, "missing test tab");
+    httplib::Client external("127.0.0.1", second.at("port").get<int>());
+    external.set_read_timeout(3);
+    auto closed = external.Get("/json/close/" + disposable);
+    check(closed && closed->status == 200, "external tab close failed");
+    for (int i=0; i<30 && !live_browser_binding("two").empty(); ++i)
+      std::this_thread::sleep_for(100ms);
+    check(browser_binding("two").empty(), "closed tab remained authorized");
+    auto status2 = browser_settings({{"action","status"},{"session","two"}});
+    check(!status2.at("connected").get<bool>() && status2.at("tabs").size()==1 &&
+          status2.at("tabs").at(0).at("id")==original, "sibling lost or auto-selected");
+    bool refused = false;
+    try { browser_action(previous, {{"action","snapshot"}}); }
+    catch (const BrowserNotDispatched&) { refused = true; }
+    check(refused, "stale tab read was not rejected");
+    browser_settings({{"action","select"},{"session","two"},
+                      {"binding",status2.at("binding")},{"target",original}});
+    const auto replacement = live_browser_binding("two");
+    check(!replacement.empty() && replacement != previous, "reselection reused authority");
+    check(!live_browser_binding("one").empty(), "unrelated session lost authority");
     stop("two");
     wait("Second");
     action("navigate", {{"url", base + "/document.pdf"}});

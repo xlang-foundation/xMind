@@ -1,6 +1,7 @@
 #include "browser_session.hpp"
 #include "httplib.h"
 #include <atomic>
+#include <future>
 #include <iostream>
 #include <thread>
 using namespace agentflow;
@@ -15,6 +16,9 @@ int main() {
   check(port >= 1024);
   std::atomic_int closed = 0, navigated = 0;
   std::atomic_bool remote = true;
+  std::atomic_bool replaced = false;
+  std::atomic_bool delay_next = false, resume = false;
+  std::promise<void> delayed;
   server.Get("/json/version", [&](const auto &, auto &response) {
     auto endpoint = std::string("ws://") +
                     (remote ? "example.org" : "127.0.0.1") + ":" +
@@ -29,8 +33,15 @@ int main() {
         while (socket.read(frame) == httplib::ws::Text) {
           auto request = Json::parse(frame);
           auto method = request.at("method");
+          if (method == "Target.getTargetInfo" && delay_next.exchange(false)) {
+            delayed.set_value();
+            for (int i = 0; i < 200 && !resume; ++i)
+              std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            socket.send(Json{{"id", request.at("id")}, {"error", Json::object()}}.dump());
+            continue;
+          }
           Json info = {{"type", "page"},
-                       {"targetId", "page1"},
+                       {"targetId", replaced ? "page2" : "page1"},
                        {"title", "Test"},
                        {"url", "https://example.org/"}};
           Json reply = Json::object();
@@ -149,6 +160,39 @@ int main() {
       refused = true;
     }
     check(refused && navigated == 1);
+    select["binding"] = browser_settings(discover).at("binding");
+    const auto active = browser_settings(select).at("binding").get<std::string>();
+    check(live_browser_binding("one") == active);
+    replaced = true;
+    check(live_browser_binding("one").empty() && browser_binding("one").empty());
+    auto status = browser_settings({{"action", "status"}, {"session", "one"}});
+    check(status.at("connected") == false && status.at("target") == "" &&
+          status.at("tabs").at(0).at("id") == "page2");
+    replaced = false;
+    check(live_browser_binding("one").empty());
+    select["binding"] = status.at("binding");
+    auto restored = browser_settings(select).at("binding").get<std::string>();
+    check(restored != active && live_browser_binding("one") == restored);
+    replaced = true;
+    status = browser_settings({{"action", "status"}, {"session", "one"}});
+    check(status.at("connected") == false && browser_binding("one").empty());
+    replaced = false;
+    select["binding"] = status.at("binding");
+    select["binding"] = browser_settings(select).at("binding");
+    delay_next = true;
+    auto late = std::async(std::launch::async, [] { return live_browser_binding("one"); });
+    check(delayed.get_future().wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+    const auto renewed = browser_settings(select).at("binding").get<std::string>();
+    resume = true;
+    check(late.get().empty() && live_browser_binding("one") == renewed);
+    // An endpoint disappearing without Settings must withdraw authority too.
+    server.stop();
+    listener.join();
+    check(live_browser_binding("one").empty() && browser_binding("one").empty());
+    status = browser_settings({{"action", "status"}, {"session", "one"}});
+    check(status.at("connected") == false && status.at("offline") == true);
+    release_browser_session("one");
+    check(closed == 0 && navigated == 1);
   } catch (const std::exception &e) {
     server.stop();
     std::cerr << e.what() << '\n';
