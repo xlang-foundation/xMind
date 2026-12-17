@@ -751,6 +751,12 @@ async function activate(context) {
         });
         return;
       }
+      if(message?.type==='history-older'){
+        const pager=historyPager;
+        void pager?.publishOlder(post,()=>panel===view&&workspaceBackend.epoch===workspaceEpoch&&
+          pager===historyPager&&pager.session===sessionId&&!loadingSession);
+        return;
+      }
       if(message?.type==='failed-prompt'){
         const epoch=generation,session=sessionId,run=runId,target=client;
         void historyPager?.failedPrompt(message,session,run,post,()=>panel===view&&client===target&&
@@ -845,11 +851,6 @@ async function activate(context) {
           try{await configureModel();}catch{}
           await readSkills();
           await readAgentSelection();
-        } else if(message.type==='history-older'){
-          const target=client,session=sessionId,version=generation;
-          if(!historyPager||!session)return;
-          const history=await historyPager.older();
-          if(panel===view&&client===target&&sessionId===session&&version===generation)post({type:'transcript',...history,preserveOlder:true,preserveLive:true});
         } else if(message.type==='open-terminal'){
           try{await openTerminalView();}catch(error){post({type:'status',text:error.message});vscode.window.showErrorMessage(error.message);}
         } else if(message.type==='git-menu'){

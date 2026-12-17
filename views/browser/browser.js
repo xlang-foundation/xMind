@@ -523,6 +523,11 @@ class BrowserController {
     const sendOwner=message?.type==='send'?{session:this.session,generation:this.generation,loading:this.loadingSession!==undefined}:undefined;
     // Stop is pinned to the rendered run. Do not wait behind a long read
     // or resolve the target again after the next selection.
+    if(message?.type==='history-older'){
+      const pager=this.historyPager;
+      return pager.publishOlder(value=>this.post(value),()=>!this.disposed&&pager===this.historyPager&&
+        pager.session===this.session&&!this.loadingSession);
+    }
     if(message?.type==='failed-prompt'){
       const generation=this.generation,session=this.session,run=this.runId;
       return this.historyPager.failedPrompt(message,session,run,value=>this.post(value),
@@ -608,7 +613,6 @@ class BrowserController {
       }
       return;
     }
-    if(message.type==='history-older'){const history=await this.historyPager.older();if(this.current(version)&&this.session===this.historyPager.session)this.post({type:'transcript',...history,preserveOlder:true,preserveLive:true});return;}
     if(message.type==='mcp-refresh')return this.readMcp();
     if(message.type==='mcp-resources-refresh'){
       this.post({type:'mcp-resources',busy:true});

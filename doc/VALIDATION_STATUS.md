@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Send and live replies during history paging — 2026-12-17
+
+[External Edge and isolated VS Code 0.1.124](evidence/20261217-history-concurrency.md) cover a stalled older page, retry after HTTP 503, independent latest-message updates and queued Send in both host tests.
+
 ## Reconnecting across history pages — 2026-12-17
 
 [Edge and saved message ID checks](evidence/20261217-history-gap.md) verified 85 consecutive rows after a simulated interruption and complete recovery of 1,717 IDs across 13 replay cases.

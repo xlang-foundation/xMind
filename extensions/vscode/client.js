@@ -1221,48 +1221,84 @@ class SessionHistoryPager {
       post({type:'failed-prompt-result',ticket,session_id:session,run_id:run,first,...(text&&source()?{text,...(files?{files}:{})}:{})});
   }
   snapshot(){return{history:this.messages,...(this.turnMetrics?{turnMetrics:this.turnMetrics}:{}),historyHasMore:this.hasMore,historyLoading:this.busy};}
-  clear(){this.epoch++;this.turnMetrics=undefined;this.session=undefined;this.messages=[];this.cursor=undefined;this.hasMore=false;this.busy=false;return this.snapshot();}
-  async select(session){executionIdentity(session);const epoch=++this.epoch;this.session=session;this.turnMetrics=undefined;this.messages=[];this.cursor=undefined;this.hasMore=false;this.busy=true;try{const page=await this.page(session);if(epoch!==this.epoch)return this.snapshot();this.turnMetrics=page.turn_metrics;this.messages=page.messages;this.hasMore=page.has_more;this.cursor=page.next_before||this.messages[0]?.id;this.busy=false;return this.snapshot();}finally{if(epoch===this.epoch)this.busy=false;}}
-  async refresh(){
-    const session=this.session,epoch=this.epoch;
-    if(!session||this.busy)return this.snapshot();
+  clear(){this.epoch++;this.head=undefined;this.turnMetrics=undefined;this.session=undefined;this.messages=[];this.cursor=undefined;this.hasMore=false;this.busy=false;return this.snapshot();}
+  async select(session){
+    executionIdentity(session);
+    this.clear();
+    this.session=session;
+    return this.refresh();
+  }
+  refresh(){
+    if(!this.session)return Promise.resolve(this.snapshot());
+    const epoch=this.epoch,active=this.head;
+    // A terminal event can land after an in-flight read took its snapshot.
+    // Share one subsequent read across the burst, even after a failed read.
+    if(active){
+      const next=()=>epoch===this.epoch?this.refresh():this.snapshot();
+      return active.next??=active.done.then(next,next);
+    }
+    const head=this.head={};
+    head.done=this.refreshLatest(this.session,epoch).finally(()=>{
+      if(this.head===head)this.head=undefined;
+    }).then(()=>this.snapshot());
+    return head.done;
+  }
+  async refreshLatest(session,epoch){
     const current=()=>epoch===this.epoch&&session===this.session;
-    this.busy=true;
-    try{
-      const latest=await this.page(session);
-      if(!current())return this.snapshot();
-      let oldest=latest,messages=latest.messages,hasMore=latest.has_more;
-      const tail=this.messages.at(-1);
-      if(tail&&typeof this.client.historyPage==='function'){
-        // A reconnect can skip an entire page. Sequence numbers are shared
-        // across sessions, so only an overlapping message proves continuity.
-        // Bound catch-up work. Otherwise leave the contiguous suffix pageable.
-        for(let reads=0;reads<2&&oldest.has_more&&messages[0]?.seq>tail.seq;reads++){
-          const earlier=await this.page(session,oldest.next_before);
-          if(!current())return this.snapshot();
-          if(!earlier.messages.length||earlier.messages.at(-1).seq>=messages[0].seq)
-            throw new Error('Invalid session history cursor response');
-          messages=earlier.messages.concat(messages);
-          oldest=earlier;
-        }
-        hasMore=oldest.has_more;
-        if(hasMore&&messages.some(item=>item.id===tail.id)){
-          const start=this.messages.findIndex(item=>item.id===messages[0].id);
-          if(start>=0){
-            messages=this.messages.slice(0,start).concat(messages);
-            hasMore=this.hasMore;
-          }
+    const latest=await this.page(session);
+    if(!current())return this.snapshot();
+    let oldest=latest,messages=latest.messages,hasMore=latest.has_more;
+    const tail=this.messages.at(-1);
+    if(tail&&typeof this.client.historyPage==='function'){
+      // A reconnect can skip an entire page. Sequence numbers are shared
+      // across sessions, so only an overlapping message proves continuity.
+      // Bound catch-up work. Otherwise leave the contiguous suffix pageable.
+      for(let reads=0;reads<2&&oldest.has_more&&messages[0]?.seq>tail.seq;reads++){
+        const earlier=await this.page(session,oldest.next_before);
+        if(!current())return this.snapshot();
+        if(!earlier.messages.length||earlier.messages.at(-1).seq>=messages[0].seq)
+          throw new Error('Invalid session history cursor response');
+        messages=earlier.messages.concat(messages);
+        oldest=earlier;
+      }
+      hasMore=oldest.has_more;
+      if(hasMore&&messages.some(item=>item.id===tail.id)){
+        const start=this.messages.findIndex(item=>item.id===messages[0].id);
+        if(start>=0){
+          messages=this.messages.slice(0,start).concat(messages);
+          hasMore=this.hasMore;
         }
       }
-      this.messages=messages;
-      this.hasMore=hasMore;
-      this.cursor=hasMore?messages[0]?.id:undefined;
-      this.turnMetrics=latest.turn_metrics;
-      this.busy=false;
-      return this.snapshot();
-    }finally{if(current())this.busy=false;}
+    }
+    this.messages=messages;
+    this.hasMore=hasMore;
+    this.cursor=hasMore?messages[0]?.id:undefined;
+    this.turnMetrics=latest.turn_metrics;
   }
-  async older(){if(!this.session||!this.hasMore||this.busy)return this.snapshot();const session=this.session,epoch=this.epoch,before=this.cursor||this.messages[0]?.id;if(!before){this.hasMore=false;return this.snapshot();}this.busy=true;try{const page=await this.page(session,before);if(epoch!==this.epoch||session!==this.session)return this.snapshot();const merged=new Map(this.messages.map(item=>[item.id,item]));for(const item of page.messages)merged.set(item.id,item);this.messages=[...merged.values()].sort((a,b)=>a.seq-b.seq);this.hasMore=page.has_more;this.cursor=page.next_before||this.messages[0]?.id;this.busy=false;return this.snapshot();}finally{if(epoch===this.epoch)this.busy=false;}}
+  async publishOlder(post,current){
+    const epoch=this.epoch;
+    try{await this.older();}
+    catch{
+      if(epoch===this.epoch&&current())post({type:'history-older-failed'});
+      return;
+    }
+    if(epoch===this.epoch&&current())post({type:'transcript',...this.snapshot(),preserveOlder:true,preserveLive:true});
+  }
+  async older(){
+    if(!this.session||!this.hasMore||this.busy)return this.snapshot();
+    const session=this.session,epoch=this.epoch,before=this.cursor;
+    this.busy=true;
+    try{
+      const page=await this.page(session,before);
+      // A simultaneous refresh may have replaced a disjoint suffix.
+      if(epoch===this.epoch&&before===this.cursor&&this.hasMore){
+        this.messages=page.messages.concat(this.messages);
+        this.hasMore=page.has_more;
+        this.cursor=page.next_before;
+      }
+    }finally{if(epoch===this.epoch)this.busy=false;}
+    return this.snapshot();
+  }
 }
 
 function terminalIdentity(value){if(typeof value!=='string'||!/^[a-f0-9]{32}$/.test(value))throw new Error('Invalid terminal identity');}

@@ -14,6 +14,7 @@ const lateActivity=longActivity&&process.argv.includes('--late-activity');
 // Combine with --long-activity --late-activity to simulate missed messages
 // during the same delayed event. The first 40-message page misses rows 5–45.
 const historyGap=lateActivity&&process.argv.includes('--history-gap');
+const historyRace=lateActivity&&process.argv.includes('--history-race');
 const progress=longActivity||process.argv.includes('--retry-progress');
 const busy={id:'busy',session_id:session.id,state:'running',parent_id:'',node_id:'',graph_root:false};
 
@@ -43,7 +44,7 @@ function serve(queued){
          data:{...call,data:call.operation_id?{exit_code:0,elapsed_ms:230}:{elapsed_ms:i+1,offset:1,lines_read:2,has_more:false}}});
     }
   }
-  let id,reads=0,writes=0;
+  let id,reads=0,writes=0,heldHistory;
   const replay=!queued&&process.argv.includes('--socket-close');
   const mode=longActivity?'Long activity':progress?'Retry progress':queued?'Queue':'Send';
   const admission=queued?'/v1/sessions/existing/inbox':'/v1/runs';
@@ -104,9 +105,18 @@ function serve(queued){
       // (the catalogue instead of a session). Existing observation must resume.
       case '/v1/sessions':return json([session]);
       case '/v1/sessions/existing/messages':{
-        if(!historyGap)return json({messages:[],has_more:false,next_before:null});
+        if(!historyGap&&!historyRace)return json({messages:[],has_more:false,next_before:null});
         const query=new URL(req.url,base).searchParams;
-        const before=query.get('before'),end=before?Number(before.slice(4))-1:events.length>256?85:4;
+        const before=query.get('before');
+        const size=historyRace?(events.length>256?43:42):(events.length>256?85:4);
+        const end=before?Number(before.slice(4))-1:size;
+        // Load older messages, then press Enter to publish row 43. Press
+        // Enter again to fail the old page and exercise the retry control.
+        if(historyRace&&before&&!heldHistory&&events.length===256){
+          heldHistory=()=>json({},503);
+          console.log('Holding older page',before);
+          return;
+        }
         const start=Math.max(0,end-Number(query.get('limit')));
         const messages=Array.from({length:end-start},(_,i)=>{
           const seq=start+i+1;
@@ -135,6 +145,7 @@ function serve(queued){
               data:{operation_id:'command-3'}});
             res.write('id: 257\n');
             frame('committed',events[256]);
+            if(heldHistory)process.stdin.once('data',heldHistory);
           };
           process.stdin.once('data',deliver);
           res.once('close',()=>process.stdin.off('data',deliver));

@@ -3542,6 +3542,10 @@ window.addEventListener('message',event=>{
     refreshSendControl();
   }
   else if(m.type==='reset-run'){resetTurn();activeRun=false;progress();stopPending();syncStopControl();operations([]);clearPlan();clearMcpInputs();resetLive();resetFailure();resetProcessStreams();clearRunActivity();renderRunContext();}
+  else if(m.type==='history-older-failed'){
+    olderHistoryButton.disabled=false;
+    olderHistoryButton.textContent='Retry loading older messages';
+  }
   else if(m.type==='history'||m.type==='transcript'){
     const signature=JSON.stringify([m.history,m.turnMetrics]),changed=m.type==='history'||signature!==historySignature;
     if(changed){renderTranscript(m.history,m.turnMetrics);historySignature=signature;}

@@ -1590,6 +1590,8 @@ test('history renders Markdown/code, copies plain code and shows exact provider 
 test('history paging control requests an older page and updates after transcript prepend',()=>{
  const r=renderer(),doc=r.dom.window.document,button=doc.getElementById('history-older'),scroll=doc.getElementById('scroll');let scrollTop=0;Object.defineProperty(scroll,'scrollHeight',{get:()=>200+doc.querySelectorAll('#history .message').length*100});Object.defineProperty(scroll,'clientHeight',{value:200});Object.defineProperty(scroll,'scrollTop',{get:()=>scrollTop,set:value=>scrollTop=value});try{
   r.send({type:'history',history:[3,4].map(seq=>({id:`msg_${seq}`,role:'user',data:{content:`Message ${seq}`}})),historyHasMore:true});assert.equal(button.hidden,false);button.click();assert.equal(button.disabled,true);assert.deepEqual(JSON.parse(JSON.stringify(r.posted.at(-1))),{type:'history-older'});
+  r.send({type:'history-older-failed'});assert.equal(button.disabled,false);assert.equal(button.textContent,'Retry loading older messages');
+  button.click();assert.equal(button.disabled,true);assert.equal(r.posted.at(-1).type,'history-older');
   scroll.scrollTop=50;r.send({type:'transcript',history:[1,2,3,4].map(seq=>({id:`msg_${seq}`,role:'user',data:{content:`Message ${seq}`}})),historyHasMore:false,preserveOlder:true,preserveLive:true});assert.equal(button.hidden,true);assert.equal(button.disabled,false);assert.equal(scroll.scrollTop,250,'The same visible transcript item stays at the same viewport position');assert.deepEqual([...doc.querySelectorAll('#history .message-body')].map(item=>item.textContent.trim()),['Message 1','Message 2','Message 3','Message 4']);
  }finally{r.dom.window.close();}
 });

@@ -1376,3 +1376,49 @@ test('browser clipboard receipts reflect completed writes without leaking source
  assert.deepEqual(writes,['\t$$?\n','second']);
  assert.deepEqual(posted,[{type:'copy-result',ticket:2,success:false},{type:'copy-result',ticket:3,success:false},{type:'copy-result',ticket:1,success:true}]);
 });
+
+test('failed older history restores retry without exposing errors or consuming the cursor',async()=>{
+ const posted=[],cursors=[];
+ const view=new BrowserController({async historyPage(session,limit,before){
+   if(!before)return {messages:[{seq:2,id:'msg_2'}],has_more:true,next_before:'msg_2'};
+   cursors.push(before);
+   if(cursors.length===1)throw Error('Offline');
+   return {messages:[{seq:1,id:'msg_1'}],has_more:false,next_before:null};
+ }},value=>posted.push(value));
+ try{
+   view.session='session';await view.historyPager.select('session');
+   await view.handle({type:'history-older'});
+   assert.deepEqual(posted.at(-1),{type:'history-older-failed'});
+   await view.handle({type:'history-older'});
+   assert.deepEqual(cursors,['msg_2','msg_2']);
+   assert.deepEqual(posted.at(-1).history.map(m=>m.seq),[1,2]);
+ }finally{view.dispose();}
+});
+
+test('browser accepts queued Send while older history is stalled',async()=>{
+ let release;
+ const posted=[],items=[],client={
+  historyPage:async(session,limit,before)=>{
+   if(before)await new Promise(resolve=>release=resolve);
+   return {messages:[before?{id:'msg_1',seq:1}:{id:'msg_2',seq:2}],has_more:!before,next_before:before?null:'msg_2'};
+  },
+  enqueueSessionInput:async(session_id,content,id)=>{
+   const item={session_id,id,content,state:'queued'};items.push(item);return item;
+  },sessionInbox:async()=>({items})
+ };
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.model='model';view.health={agent_execution:true,session_inbox_dispatch:true};
+ view.runs=[{id:'active',state:'running'}];view.runId='active';
+ try{
+  await view.historyPager.select('saved');
+  const older=view.handle({type:'history-older'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(typeof release,'function');
+  const send=view.handle({type:'send',expectedSession:'saved',ticket:'next',prompt:'Review the tests'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(posted.find(m=>m.ticket==='next'&&m.type==='submission-result')?.accepted,true);
+  assert.equal(items.length,1);
+  release();await Promise.all([older,send]);
+  assert.equal(posted.find(m=>m.preserveOlder).history.length,2);
+ }finally{release?.();view.dispose();}
+});

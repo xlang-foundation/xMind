@@ -1805,3 +1805,24 @@ test('editor clipboard acknowledges only the requested copy and hides platform e
   assert.deepEqual(writes,['\t$$?\n','\t$$?\n']);
  }finally{view.close();}
 });
+
+test('VS Code accepts queued Send while older history is stalled',async()=>{
+ let release,reads=0;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const run={id:'active',session_id:'saved',state:'running',graph_root:false,parent_id:'',node_id:''};
+ const options={health:{agent_execution:true,session_inbox_dispatch:true},running:true,runs:[run],inboxItems:[],
+   historyPage:async target=>{
+     const older=target.searchParams.has('before'),seq=older?1:2;
+     if(older){reads++;await gate;}
+     return {messages:[{id:'msg_'+seq,seq,role:'user',data:{content:'Prompt '+seq}}],has_more:!older,next_before:older?null:'msg_2'};
+   }};
+ const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+   view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.historyHasMore));
+   view.receive({type:'history-older'});await until(()=>reads===1);
+   view.receive({type:'send',expectedSession:'saved',ticket:'next',prompt:'Review the tests'});
+   await until(()=>view.posted.some(m=>m.type==='submission-result'&&m.ticket==='next'&&m.accepted));
+   assert.equal(options.inboxItems.length,1);assert.equal(reads,1);
+   release();await until(()=>view.posted.some(m=>m.preserveOlder&&m.history.length===2));
+ }finally{release();view.close();}
+});
