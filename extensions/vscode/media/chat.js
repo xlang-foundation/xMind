@@ -294,7 +294,7 @@ function showRunStatus(text){
   activeRun=['queued','running','paused'].includes(text);
   monitorTurn();syncTurnResult();
   if(cancellingRun&&(!activeRun||cancellingRun!==byId('runs').value))stopPending();
-  byId('status').textContent=cancellingRun?'Cancelling…':text;progress(text==='paused'?'Waiting for input…':text==='queued'?'Starting…':turnStage||'Working…');syncOperationActivity();skillControls();agentControls();refreshSendControl();byId('cancel').hidden=!activeRun;}
+  byId('status').textContent=cancellingRun?'Cancelling…':text;progress(text==='paused'?'Waiting for input…':text==='queued'?'Starting…':turnStage||'Working…');syncOperationActivity();skillControls();agentControls();refreshSendControl();syncStopControl(activeRun?turnOwner:undefined);}
 let renameCapability=false,forkCapability=false,deleteCapability=false,deletePending=false,forkPending=false,renameSnapshot;
 const forkButtons=new Set();
 let currentWorkspaceRoot;
@@ -2307,6 +2307,7 @@ function settleCreation(ticket){
   refreshSendControl();
 }
 function loadConversation(id){
+  syncStopControl();
   const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
   pendingSelection={id,ticket,failed:false};
   refreshSendControl();
@@ -2697,13 +2698,38 @@ byId('new').onclick=()=>{
   try{api.postMessage({type:'new',creationTicket});}
   catch{settleCreation(creationTicket);byId('status').textContent='Could not contact xMind. Your draft is kept.';}
 };
-byId('cancel').onclick=()=>{
-  const id=byId('runs').value;
-  if(!id||!activeRun||cancellingRun)return;
+// A press begun on one run must not land on its successor. Preserve the
+// element during polling, but retire the click target at a run boundary.
+function syncStopControl(id){
+  let button=byId('cancel');
+  if(button.dataset.runId&&button.dataset.runId!==id){
+    const next=button.cloneNode(false);
+    button.onclick=null;
+    button.replaceWith(next);
+    button=next;
+    button.textContent='Stop';
+    button.disabled=false;
+    delete button.dataset.runId;
+  }
+  button.hidden=!id;
+  if(!id){button.removeAttribute('title');button.removeAttribute('aria-describedby');return;}
+  button.dataset.runId=id;
+  button.title='Request cancellation of run '+id+'. Queued prompts are separate.';
+  button.onclick=stopSelected;
+  describeStopScope();
+}
+function describeStopScope(){
+  const summary=byId('inbox-summary'),button=byId('cancel');
+  if(summary&&!button.hidden)button.setAttribute('aria-describedby',summary.id);
+  else button.removeAttribute('aria-describedby');
+}
+function stopSelected(){
+  const id=this.dataset.runId;
+  if(this!==byId('cancel')||!id||id!==turnOwner||id!==byId('runs').value||!activeRun||cancellingRun)return;
   stopPending(id);
   try{api.postMessage({type:'cancel',run_id:id});}
   catch{stopPending();byId('status').textContent='Could not reach xMind. Check run status before retrying Stop.';}
-};
+}
 byId('attach-files').onclick=()=>api.postMessage({type:'attach-files',files:promptFiles});
 const archiveExport=byId('session-export'),archiveImport=byId('session-import'),archiveFile=byId('session-archive-file');
 function refreshArchiveControls(){if(archiveExport)archiveExport.disabled=!byId('sessions').value||sessionBusy||activeRun;if(archiveImport)archiveImport.disabled=false;}
@@ -2721,6 +2747,9 @@ inboxClaims.setAttribute('role','alert');
 byId('inbox-status').after(inboxClaims);
 function clearInboxClaims(){
   pendingInboxCancels.clear();
+  const inbox=byId('inbox-status');
+  inbox.replaceChildren();inbox.hidden=true;
+  describeStopScope();
   inboxClaims.replaceChildren();inboxClaims.hidden=true;
 }
 function showInboxClaim(run){
@@ -3124,7 +3153,7 @@ window.addEventListener('message',event=>{
   if(m.type==='submission-disconnected'||m.type==='workspace-clear')settleCreation(pendingCreation);
   if(m.type==='selection-result'){selectionResult(m);return;}
   if(m.type==='submission-disconnected'&&pendingSelection)pendingSelection.failed=true;
-  if(m.type==='workspace-clear'){clearInboxClaims();clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();cancelledPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
+  if(m.type==='workspace-clear'){syncStopControl();clearInboxClaims();clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();cancelledPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
   else if(m.type==='workspace-clear'){stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;attachmentRevision=m.revision;showPromptFiles();}}
@@ -3175,6 +3204,7 @@ window.addEventListener('message',event=>{
   else if(m.type==='fork-result'){forkPending=false;refreshForkControls();if(!m.success)byId('status').textContent=m.text||'Fork was not created.';else byId('status').textContent='Fork created. The new conversation is selected.';}
   else if(m.type==='inbox'){
     const label=byId('inbox-status'),items=Array.isArray(m.items)?m.items:[],queued=items.filter(item=>item?.state==='queued');
+    if(renderedSession&&items.some(item=>item?.session_id&&item.session_id!==renderedSession))return;
     // The inbox snapshot may arrive before the response to Cancel.
     for(const item of items){
       if(item?.state==='claimed'&&item.session_id===renderedSession&&pendingInboxCancels.has(item.id)){
@@ -3191,10 +3221,15 @@ window.addEventListener('message',event=>{
     }
     if(!queued.length)label.replaceChildren();
     else{
-      const summary=queued.length+' queued prompt'+(queued.length===1?'':'s');
-      if(!label.firstChild)label.append(node('div',summary,'inbox-summary'));
+      const summary=queued.length+' queued prompt'+(queued.length===1?'':'s')+
+        ' · Stop targets only the selected run. Queued prompts may start next.';
+      if(!label.firstChild){
+        const heading=node('div',summary,'inbox-summary');
+        heading.id='inbox-summary';label.append(heading);
+      }
       else if(label.firstChild.textContent!==summary)label.firstChild.textContent=summary;
     }
+    describeStopScope();
     for(const [index,item] of queued.entries()){
       const count=Array.isArray(item.files)?item.files.length:0,suffix=count?' · '+count+' file'+(count===1?'':'s'):'';
       const row=rows.get(item.id)??node('div',undefined,'inbox-row');
@@ -3274,13 +3309,13 @@ window.addEventListener('message',event=>{
     refreshActiveTurn(m.busy&&!active(selected)?m.runs.find(active):undefined);
     if(!selected)picker.selectedIndex=-1;
     syncCompletedActions();
-    if(!selected){resetTurn();activeRun=false;progress();stopPending();byId('cancel').hidden=true;}
+    if(!selected){resetTurn();activeRun=false;progress();stopPending();syncStopControl();}
     renderRunContext(selected);
     if(typeof selected?.state==='string')showRunStatus(selected.state);
     if(displayedPlan&&displayedPlan.run.id!==m.selected)clearPlan();planControls();if(displayedGraph&&displayedGraph.run.id!==m.selected)clearGraph();
     refreshSendControl();
   }
-  else if(m.type==='reset-run'){resetTurn();activeRun=false;progress();stopPending();byId('cancel').hidden=true;operations([]);clearPlan();clearMcpInputs();resetLive();resetFailure();resetProcessStreams();clearRunActivity();renderRunContext();}
+  else if(m.type==='reset-run'){resetTurn();activeRun=false;progress();stopPending();syncStopControl();operations([]);clearPlan();clearMcpInputs();resetLive();resetFailure();resetProcessStreams();clearRunActivity();renderRunContext();}
   else if(m.type==='history'||m.type==='transcript'){
     const signature=JSON.stringify([m.history,m.turnMetrics]),changed=m.type==='history'||signature!==historySignature;
     if(changed){renderTranscript(m.history,m.turnMetrics);historySignature=signature;}

@@ -20,6 +20,18 @@ conversation. The draft stays in the composer. No failed command or message
 is resent automatically; review the draft and press Send after reconnection.
 [Recovery validation](evidence/browser-owner-session-recovery-20261029.json).
 
+### Stopping a run with queued prompts
+
+**Stop** requests cancellation of the selected run. A queued prompt may
+start as soon as that run stops. To prevent a follow-up from running,
+use **Cancel** beside that prompt first and wait for confirmation.
+If the prompt already started, use **Inspect run** to check its progress
+and stop that run separately. Stopping cannot undo completed changes.
+
+After a failed turn, xMind holds the prompts that were waiting for it.
+Review the earlier results, cancel any obsolete prompt and edit the
+cancelled text if needed. Reattach files before sending it again.
+
 ### When a prompt cannot start
 
 **Queue full** means xMind rejected the follow-up before saving it.

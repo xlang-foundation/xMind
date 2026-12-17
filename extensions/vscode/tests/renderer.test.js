@@ -2542,8 +2542,59 @@ test('pending adapter output stays out of chat and a disconnected composer retai
  }finally{r.dom.window.close();}
 });
 
+test('Stop cannot move to a queued successor between press and release',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ const select=id=>r.send({type:'runs',selected:id,busy:true,runs:[{id,state:'running'}]});
+ try{
+  select('first');
+  const stop=doc.getElementById('cancel');
+  stop.focus();
+  select('first');
+  assert.equal(doc.activeElement,stop);
+  stop.dispatchEvent(new r.dom.window.MouseEvent('mousedown',{bubbles:true}));
+  select('second');
+  stop.click();
+  assert.equal(r.posted.filter(m=>m.type==='cancel').length,0);
+  const next=doc.getElementById('cancel');
+  assert.notEqual(next,stop);
+  assert.match(next.title,/second/);
+  next.click();
+  assert.deepEqual(structuredClone(r.posted.filter(m=>m.type==='cancel')),[{type:'cancel',run_id:'second'}]);
+ }finally{r.dom.window.close();}
+});
+
+test('queued prompts stay scoped to the selected conversation and explain Stop',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ const select=selected=>r.send({type:'sessions',sessions:[{id:'saved',title:'Current'},{id:'other',title:'Other'}],selected});
+ const queued={type:'inbox',items:[{id:'q',session_id:'saved',state:'queued',content:'Sensitive prompt'}]};
+ try{
+  select('saved');
+  r.send({type:'runs',selected:'first',busy:true,runs:[{id:'first',state:'running'}]});
+  r.send(queued);
+  const pane=doc.getElementById('inbox-status'),stop=doc.getElementById('cancel');
+  assert.match(pane.textContent,/Stop targets only the selected run.*may start/);
+  assert.equal(doc.getElementById(stop.getAttribute('aria-describedby')),pane.firstChild);
+  const picker=doc.getElementById('sessions');
+  picker.value='other';picker.dispatchEvent(new r.dom.window.Event('change'));
+  assert.equal(doc.getElementById('cancel').hidden,true);
+  stop.click();
+  assert.equal(r.posted.filter(m=>m.type==='cancel').length,0);
+  select('other');
+  assert.equal(pane.textContent,'');
+  r.send(queued);
+  assert.equal(pane.hidden,true);
+  assert.equal(pane.textContent,'');
+  assert.equal(stop.hasAttribute('aria-describedby'),false);
+  select('saved');r.send(queued);r.send({type:'workspace-clear'});
+  assert.equal(pane.textContent,'');
+  assert.equal(doc.getElementById('cancel').hidden,true);
+  stop.click();
+  assert.equal(r.posted.filter(m=>m.type==='cancel').length,0);
+ }finally{r.dom.window.close();}
+});
+
 test('Stop is immediate, bound to the selected run, and cannot be retargeted by a stale event',()=>{
- const r=renderer(),doc=r.dom.window.document,button=doc.getElementById('cancel');
+ const r=renderer(),doc=r.dom.window.document;let button=doc.getElementById('cancel');
  const runs=(id,state)=>r.send({type:'runs',selected:id,busy:state==='running',runs:[{id,state}]});
  try{
   runs('one','running');button.click();button.click();
@@ -2552,12 +2603,12 @@ test('Stop is immediate, bound to the selected run, and cannot be retargeted by 
   assert.equal(button.disabled,true);assert.equal(button.textContent,'Cancelling…');
   assert.equal(doc.getElementById('turn-progress-text').textContent,'Cancelling…');
   assert.equal(doc.getElementById('operation-activity').inert,true);
-  runs('two','running');assert.equal(button.disabled,false);button.click();
+  runs('two','running');button=doc.getElementById('cancel');assert.equal(button.disabled,false);button.click();
   r.send({type:'cancel-error',run_id:'one'});assert.equal(button.disabled,true);
   r.send({type:'cancel-error',run_id:'two'});assert.equal(button.disabled,false);
   assert.match(doc.getElementById('status').textContent,/not confirmed/);
   assert.equal(doc.getElementById('operation-activity').inert,false);
-  button.click();runs('two','cancelled');assert.equal(button.hidden,true);
+  button.click();runs('two','cancelled');assert.equal(doc.getElementById('cancel').hidden,true);
   assert.equal(doc.getElementById('status').textContent,'cancelled');
  }finally{r.dom.window.close();}
 });
