@@ -465,6 +465,35 @@ int main(int argc,char** argv) {
             require(wire.messages.back().content.find("edit_file")==std::string::npos,"Read-only tool received edit directions");
             require(std::string_view(cantorserve::incomplete_code(cantorserve::IncompleteAction("private input")))=="invalid_block",
                     "Private parser detail escaped");
+            for(const auto& [bad,shape]:std::vector<std::pair<std::string,std::string>>{
+                {"RUN [\"PRIVATE\",[\"a\"]]","command_arguments"},
+                {"RUN [\"PRIVATE\"]\nextra","command_sequence"},
+                {"RUN [\"PRIVATE\"]\nRUN {}","command_arguments"}}){
+                ModelRequest request;
+                request.tools={{"run_command","run","{}"}};
+                request.messages={{MessageRole::system,"Agent"},{MessageRole::user,"Build and run"}};
+                ModelCompletion reply{bad,"","stop"};
+                bool rejected=false;
+                try{cantorserve::decode_action(reply,request,"cmd");}
+                catch(const cantorserve::InvalidProposal& error){
+                    rejected=true;
+                    const auto event=error.diagnostic(false);
+                    require(event.kind=="agent.invalid_proposal"&&nlohmann::json::parse(event.json)==
+                        nlohmann::json{{"shape",shape},{"transport","stream"}}&&reply.tool_calls.empty()&&
+                        std::string_view(cantorserve::incomplete_code(error))=="invalid_block","Unsafe partial command");
+                    cantorserve::ActionRetry repair;
+                    require(repair.begin(error,{})&&!repair.begin(error,{}),"Command retry bound");
+                    auto restricted=request;
+                    restricted.tools={{"read_file","read","{}"}};
+                    repair.guide_format(restricted);
+                    require(restricted.messages.front().content=="Agent","Command guidance on a read-only task");
+                    repair.guide_format(request);
+                    const auto wire=cantorserve::text_actions(request);
+                    require(wire.messages.front().content.find("flat JSON array")!=std::string::npos&&
+                        wire.messages.front().content.find("PRIVATE")==std::string::npos,"Command correction missing or unsafe");
+                }
+                require(rejected,"Malformed RUN accepted");
+            }
             {
                 auto multi=edit;
                 multi.messages[1].content="Read widget.ts and change the id and assertion in one edit.";

@@ -867,6 +867,39 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   show();assert.ok(record());session(session_id,'other-workspace');assert.equal(record(),null);
  }finally{r.dom.window.close();}
 });
+test('timeout follow-up uses confirmed outcomes only and never sends or overwrites',()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
+ const run_id='failure',session_id='saved',text='Fix the build and test it.';
+ const turn={run_id,session_id,first:5,last:5,state:'failed',requests:[]};
+ const history=(content=text,files=[],extra=[])=>r.send({type:'transcript',turnMetrics:[turn],
+   history:[{id:'msg_5',seq:5,role:'user',data:{content,files,provider_context:'PRIVATE'}},...extra]});
+ const button=()=>doc.getElementById('draft-follow-up');
+ const cmd={...processProposalFixture(),run_id,state:'succeeded',result_json:JSON.stringify({...processOutcomeFixture(),exit_code:1})};
+ const actions=(item=cmd)=>r.send({type:'operations',operations:[item]});
+ try{
+  r.send({type:'sessions',selected:session_id,workspace_id:'root',sessions:[{id:session_id,title:'Saved'}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  const fail=reason=>r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason}}});
+  fail('provider_timeout');actions();assert.equal(button(),null);
+  history();const stale=button();assert.ok(stale);
+  prompt.value='keep me';stale.click();assert.equal(prompt.value,'keep me');prompt.value='';
+  actions({...cmd,state:'executing'});stale.click();assert.equal(prompt.value,'');assert.equal(button(),null);
+  actions();history('/server stop 5173');assert.equal(button(),null);
+  history(text,[{path:'secret'}]);assert.equal(button(),null);
+  history(text,[],[{id:'msg_6',seq:6,role:'user',data:{content:'Newer'}}]);assert.equal(button(),null);
+  history();const n=r.posted.length;button().click();
+  assert.equal(r.posted.length,n);assert.equal(doc.activeElement,prompt);
+  assert.match(prompt.value,/1 command exited nonzero/);assert.ok(prompt.value.endsWith(text));
+  assert.doesNotMatch(prompt.value,/PRIVATE|fixture|SECRET/);
+  fail('provider_http_error');assert.equal(button(),null);
+  prompt.value='';fail('provider_incomplete_action');assert.ok(button());
+  const old=button();r.send({type:'operations',operations:[]});assert.equal(button(),null);
+  old.click();assert.equal(prompt.value,'');
+  actions();const switched=button();assert.ok(switched);
+  r.send({type:'sessions',selected:session_id,workspace_id:'other',sessions:[{id:session_id,title:'Saved'}]});
+  switched.click();assert.equal(prompt.value,'');
+ }finally{r.dom.window.close();}
+});
 test('local recovery report binds process receipts, keeps drafts and never resends',()=>{
  const r=renderer(),doc=r.dom.window.document,run_id='failed-run';
  try{
@@ -3354,13 +3387,14 @@ test('malformed action recovery explains the rejected format without exposing th
   const notice=doc.getElementById('turn-recovery');
   assert.match(notice.textContent,/invalid action format.*did not run/i);
   assert.doesNotMatch(notice.textContent,/PRIVATE/);
-  for(const [seq,shape,pattern] of [[2,'trailing_content',/extra content/],[3,'syntax',/malformed JSON/],[4,'PRIVATE',/invalid proposal/],[5,'edit_multiple',/repeated markers/]]){
+  for(const [seq,shape,pattern] of [[2,'trailing_content',/extra content/],[3,'syntax',/malformed JSON/],[4,'PRIVATE',/invalid proposal/],
+      [5,'command_arguments',/argument strings.*No command/],[6,'command_sequence',/extra text.*No command/],[7,'edit_multiple',/repeated markers/]]){
     r.send({type:'event',event:{seq,run_id:run,kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     assert.match(notice.textContent,pattern);assert.doesNotMatch(notice.textContent,/PRIVATE/);
   }
-  r.send({type:'event',event:{seq:6,run_id:run,kind:'agent.incomplete_action_retry',data:{action_error:'invalid_edit'}}});
+  r.send({type:'event',event:{seq:8,run_id:run,kind:'agent.incomplete_action_retry',data:{action_error:'invalid_edit'}}});
   assert.match(notice.textContent,/repeated markers.*correction was requested/);
-  r.send({type:'event',event:{kind:'run.failed',seq:7,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
+  r.send({type:'event',event:{kind:'run.failed',seq:9,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
   const card=doc.getElementById('run-failure');
   assert.match(card.textContent,/Invalid action\. .*malformed proposal after a retry.*skipped it/);assert.doesNotMatch(card.textContent,/PRIVATE/);
  }finally{r.dom.window.close();}

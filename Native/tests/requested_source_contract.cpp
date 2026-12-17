@@ -63,6 +63,37 @@ int main() {
         files.project(input);
         auto draft=cantorserve::focus_repair_pages(input,cantorserve::RepairIntent::test_first);
         assert(draft&&draft->append_path=="parser/語.test.ts"&&draft->suffix=="existing();");
+        for(const std::string ext:{"c","cpp","cc","cxx"}){
+            const auto file="test_parse."+ext,path="parser/"+file;
+            ModelRequest current;
+            current.messages={{MessageRole::system,"Preserve work"},{MessageRole::user,task}};
+            current.tools={{"list_files","","{}"},{"read_file","","{}"},{"edit_file","","{}"}};
+            auto native=listing;
+            native["entries"]=Json::array({Json{{"kind","file"},{"name",file}},Json{{"kind","file"},{"name","parse."+ext}}});
+            const auto observe=[&](const std::string& name,const std::string& code){
+                SourceObservation{{name,"read_file",Json{{"path",name},{"limit",60}}.dump()},
+                    Json{{"path",name},{"offset",1},{"has_more",false},{"truncated_lines",Json::array()},{"content",code}}.dump()}.project(current);
+            };
+            observe(path,"int main(){\n    assert(check());\n}");
+            observe("parser/parse."+ext,"int check(){ return 1; }");
+            SourceObservation{files.read,native.dump()}.project(current);
+            for(auto intent:{cantorserve::RepairIntent::test_first,cantorserve::RepairIntent::recover}){
+                auto copy=current;
+                auto pages=cantorserve::focus_repair_pages(copy,intent);
+                assert(pages&&pages->append_path.empty()&&pages->observed.size()==1&&pages->observed.contains(path));
+                assert(copy.messages.back().content.find("BEGIN_TEST")==std::string::npos);
+                assert(copy.messages.back().content.find("END_EDIT")!=std::string::npos);
+                ModelCompletion wrong{"EDIT parser/parse."+ext+"\nOLD\nint check(){ return 1; }\nNEW\nint check(){ return 0; }\nEND_EDIT","","stop"};
+                bool rejected=false;
+                try{cantorserve::repair_page_proposal(wrong,*pages,"wrong");}
+                catch(const ModelProtocolError&){rejected=true;}
+                assert(rejected&&wrong.tool_calls.empty());
+                ModelCompletion edit{"EDIT "+path+"\nOLD\n    assert(check());\nNEW\n    assert(check());\n    assert(regression());\nEND_EDIT","","stop"};
+                cantorserve::repair_page_proposal(edit,*pages,"case");
+                cantorserve::decode_action(edit,copy,"case");
+                assert(edit.tool_calls.size()==1&&edit.tool_calls[0].name=="edit_file");
+            }
+        }
     }
     using agentflow::requested_project_listing;
     using agentflow::requested_build_stem;

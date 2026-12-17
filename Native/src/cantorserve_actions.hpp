@@ -178,9 +178,12 @@ struct RejectedEdit final : IncompleteAction {
 };
 // Never include the rejected proposal, provider fields or parser exceptions in the journal.
 struct InvalidProposal final : IncompleteAction {
-    enum class Shape { receipt, syntax, trailing, non_object, missing_tool };
+    enum class Shape { receipt, syntax, trailing, non_object, missing_tool, command_arguments, command_sequence };
     Shape shape;
-    InvalidProposal(Shape reason,bool tagged):IncompleteAction(tagged?"Invalid action line":"Malformed text action"),shape(reason){}
+    InvalidProposal(Shape reason,bool tagged):IncompleteAction(
+        reason==Shape::command_arguments?"Invalid literal command":
+        reason==Shape::command_sequence?"Invalid command sequence":
+        tagged?"Invalid action line":"Malformed text action"),shape(reason){}
     ModelEvent diagnostic(bool document)const{
         const char* label="syntax";
         switch(shape){
@@ -189,6 +192,8 @@ struct InvalidProposal final : IncompleteAction {
         case Shape::trailing: label="trailing_content";break;
         case Shape::non_object: label="non_object";break;
         case Shape::missing_tool: label="missing_tool";break;
+        case Shape::command_arguments: label="command_arguments";break;
+        case Shape::command_sequence: label="command_sequence";break;
         }
         return {"agent.invalid_proposal",Json{{"shape",label},{"transport",document?"document":"stream"}}.dump()};
     }
@@ -210,6 +215,7 @@ class ActionRetry {
     std::optional<EditIssue> edit_issue;
     bool used=false, document=false, malformed_edit=false;
     bool missing_tool=false;
+    bool malformed_command=false;
 public:
     bool begin(const IncompleteAction& error,std::stop_token cancel,bool allow_document=true){
         if(used||cancel.stop_requested())return false;
@@ -221,6 +227,8 @@ public:
         if(const auto* edit=dynamic_cast<const RejectedEdit*>(&error))edit_issue=edit->issue;
         const auto* proposal=dynamic_cast<const InvalidProposal*>(&error);
         missing_tool=proposal && proposal->shape==InvalidProposal::Shape::missing_tool;
+        malformed_command=proposal && (proposal->shape==InvalidProposal::Shape::command_arguments||
+            proposal->shape==InvalidProposal::Shape::command_sequence);
         document=allow_document && !document && (code=="empty" || code=="missing_plan");
         return true;
     }
@@ -238,6 +246,11 @@ public:
            request.messages.empty() || request.messages.front().role!=MessageRole::system)return;
         if(edit_issue && std::ranges::any_of(request.tools,[](const auto& t){return t.name=="edit_file";}))
             request.messages.front().content+=" "+std::string(RejectedEdit::explanation(*edit_issue).second);
+        if(malformed_command&&std::ranges::any_of(request.tools,[](const auto& t){return t.name=="run_command";}))
+            request.messages.front().content+=
+                " No part of the rejected RUN block ran. If a command is still needed and allowed, "
+                "propose only one command for review. For RUN use one line with a flat JSON array of strings, "
+                "program first and one string per argument. No markdown, commentary or second step. Wait for the result.";
         if(!missing_tool)return;
         request.messages.front().content+=
             " The rejected ACTION omitted its required top-level \"tool\" field. Nothing ran. "
@@ -1018,10 +1031,26 @@ inline std::optional<RepairPages> focus_repair_pages(ModelRequest& request,Repai
         "Use a unique literal substring from one file above. Keep tabs, spaces and backslashes unchanged. "
         "Output only this block, replacing placeholders without markdown or JSON escaping:\n"
         "EDIT <relative path>\nOLD\n<original text>\nNEW\n<replacement text>\nEND_EDIT";
+    // A C or C++ assertion belongs in an executed test, not after main.
+    // Keep exact edit validation and restrict it to the observed test file.
+    const bool native_test=test_sources.size()==1&&requests_test_first(task)&&
+        (test_sources.front().first.ends_with(".c")||test_sources.front().first.ends_with(".cpp")||
+         test_sources.front().first.ends_with(".cc")||test_sources.front().first.ends_with(".cxx"));
+    if(native_test){
+        const auto& target=test_sources.front().first;
+        pages.observed={target};
+        directory.messages.back().content=history[start-1].content+source+
+            "\nEnd of file observations. Add one failing regression case to the existing test runner in "+
+            Json(target).dump()+". Use its existing conventions and make sure the case runs. "
+            "Preserve existing assertions. Do not add another main or change production code. "
+            "Propose a single exact replacement for review. Copy a unique original block including indentation. "
+            "Output only this block without markdown or JSON escaping:\nEDIT "+target+
+            "\nOLD\n<original text>\nNEW\n<replacement text>\nEND_EDIT";
+    }
     // A user-requested regression case may be appended to one unambiguous
     // test source. Build the exact replacement locally, never from echoed
     // old text. Leave the version check and diff approval to edit_file.
-    if(test_sources.size()==1&&requests_test_first(task)){
+    if(!native_test&&test_sources.size()==1&&requests_test_first(task)){
         auto& [target,content]=test_sources.front();
         auto end=content.find_last_not_of('\n');
         if(end!=content.npos){
@@ -1043,7 +1072,7 @@ inline std::optional<RepairPages> focus_repair_pages(ModelRequest& request,Repai
         }
     }
     if(intent==RepairIntent::test_first){
-        if(pages.append_path.empty())return {};
+        if(!native_test&&pages.append_path.empty())return {};
         // Only the test is in this projection. Offer the broader read menu
         // on recovery. Never dispatch selections absent from the prompt.
         pages.remaining.clear();
@@ -2116,13 +2145,13 @@ inline void decode_action(ModelCompletion& result, const ModelRequest& source, c
         text.remove_prefix(start);
         std::vector<ModelToolCall> calls;
         while(!text.empty()) {
-            if(!text.starts_with("RUN ") || calls.size()>=8) throw IncompleteAction("Invalid command sequence");
+            if(!text.starts_with("RUN ") || calls.size()>=8) throw InvalidProposal(InvalidProposal::Shape::command_sequence,true);
             text.remove_prefix(4);
             const auto end=text.find('\n');
             auto argv=Json::parse(text.substr(0,end),nullptr,false);
             if(!argv.is_array() || argv.empty() || argv.size()>65 ||
                !std::ranges::all_of(argv,[](const Json& arg){return arg.is_string();}))
-                throw IncompleteAction("Invalid literal command");
+                throw InvalidProposal(InvalidProposal::Shape::command_arguments,true);
             const auto exe=argv.at(0);
             argv.erase(argv.begin());
             calls.push_back({calls.empty()?id:id+"_"+std::to_string(calls.size()),"run_command",

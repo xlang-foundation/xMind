@@ -100,6 +100,8 @@ function editRetryLabel(previous){
   return 'The proposed edit had an invalid format. xMind skipped it and requested a corrected reply.';
 }
 const rejectedProposalLabels=new Map([
+  ['command_arguments','The command lacked a valid list of program and argument strings. No command in this proposal ran.'],
+  ['command_sequence','The command sequence was too long or included extra text. No command in this proposal ran.'],
   ['trailing_content','The model added extra content after an action. xMind skipped the proposal.'],
   ['syntax','The model returned malformed JSON. xMind skipped the proposal.'],
   ['edit_old','The edit lacks a valid OLD marker. xMind skipped this edit.'],
@@ -1277,7 +1279,11 @@ function originalPromptText(text,files){
 function indexFailedPrompts(history,turns){
   failedPrompts.clear();cancelledPrompts.clear();
   const messages=new Map(),seen=new Set();
-  for(const item of history)messages.set(item.seq,messages.has(item.seq)?null:item);
+  let latestUser=0;
+  for(const item of history){
+    messages.set(item.seq,messages.has(item.seq)?null:item);
+    if(item.role==='user')latestUser=Math.max(latestUser,item.seq);
+  }
   for(const turn of turns){
     const id=turn.run_id,message=messages.get(turn.first);
     if(!id)continue;
@@ -1291,7 +1297,9 @@ function indexFailedPrompts(history,turns){
     if(message?.role!=='user'||message.id!=='msg_'+turn.first)continue;
     const text=originalPromptText(message.data?.content,message.data?.files);
     if(typeof text==='string'&&text.trim()&&text.length<=262144)
-      (turn.state==='cancelled'?cancelledPrompts:failedPrompts).set(id,{key:draftKey,first:turn.first,text,deadline:turnDeadline(turn)});
+      (turn.state==='cancelled'?cancelledPrompts:failedPrompts).set(id,{key:draftKey,first:turn.first,text,deadline:turnDeadline(turn),
+        followUp:turn.first===latestUser&&!text.trimStart().startsWith('/')&&
+          (message.data.files==null||(Array.isArray(message.data.files)&&!message.data.files.length))});
   }
   syncFailedPrompt();
 }
@@ -1329,6 +1337,7 @@ function receiveFailedPrompt(result){
 }
 function syncFailedPrompt(){
   const previous=byId('edit-failed-prompt'),source=failedPrompts.get(failedRun);
+  syncFollowUp();
   const note=byId('turn-deadline-note');
   if(note){
     const deadline=source?.key===draftKey&&byId('runs').value===failedRun?source?.deadline:undefined;
@@ -1551,6 +1560,41 @@ function recoverySummary(actions){
     'Review saved results before repeating any action.';
   return [parts.join(' · '),next].filter(Boolean).join('. ');
 }
+function followUpText(){
+  const source=failedPrompts.get(failedRun);
+  if(!source?.followUp||source.key!==draftKey||byId('runs').value!==failedRun||
+     failedActionList?.dataset.followUp!=='true')return;
+  const actions=recordedActions(failedRun);
+  // Keep tool strings, paths and provider messages out of the next request.
+  if(!actions.length||!actions.every(([id])=>{
+    const f=operationRows.get(id).facts;
+    return !f.unresolved&&(f.changed||Number.isSafeInteger(f.exit));
+  }))return;
+  const text='Continue the unfinished work from the interrupted turn. Check the current workspace first. '+
+    'Preserve existing changes and do not repeat completed actions. '+recoverySummary(actions)+
+    '\n\nOriginal request\n'+source.text;
+  if(text.length<=262144)return text;
+}
+function syncFollowUp(){
+  const old=byId('draft-follow-up'),text=followUpText();
+  if(!text){old?.remove();return;}
+  if(old)return;
+  const button=node('button','Draft follow-up'),run=failedRun;
+  button.id='draft-follow-up';button.type='button';
+  button.title='Prepare a draft with the original task and saved outcome counts. Review it before sending.';
+  button.onclick=()=>{
+    if(!button.isConnected||failedRun!==run||pendingPrompt)return;
+    const current=followUpText();
+    if(!current)return;
+    if(!draftAvailable()){
+      byId('status').textContent='Your draft is kept. Finish or clear it before preparing a follow-up.';
+      return;
+    }
+    restoreFailedText(current);
+    byId('status').textContent='Follow-up drafted. Review saved actions and adjust the remaining work before sending.';
+  };
+  (byId('edit-failed-prompt')||failedActionList).before(button);
+}
 function syncFailedActions(){
   if(!failedRun||!failedActionList)return;
   const actions=recordedActions(failedRun);
@@ -1565,7 +1609,7 @@ function syncFailedActions(){
       :reason.dataset.executionFallback;
   }
   failedActionList.replaceChildren();failedActionList.hidden=!actions.length;
-  if(!actions.length)return;
+  if(!actions.length){syncFollowUp();return;}
   failedActionList.append(node('strong','Recorded actions in this run'));
   const summary=recoverySummary(actions);
   failedActionList.append(node('p',summary));
@@ -1581,6 +1625,7 @@ function syncFailedActions(){
     else byId('status').textContent='Report too large to copy. Review the individual actions.';
   };
   failedActionList.append(copy);
+  syncFollowUp();
 }
 function appendRecordedActions(target,runId,actions){
   const list=node('ol');
@@ -1809,6 +1854,7 @@ function runFailure(data,runId){
     if(lines.length){const detail=node('details');detail.append(node('summary','Recorded provider diagnostics'),node('pre',lines.join('\n')));card.append(detail);}
   }
   failedActionList=node('section');failedActionList.hidden=true;
+  failedActionList.dataset.followUp=String(['provider_timeout','provider_incomplete_action'].includes(data?.reason));
   failedActionList.dataset.reason=data?.reason==='provider_timeout'?'Run failed. '+providerTimeoutDetails(data):
     data?.reason==='provider_incomplete_action'?'Incomplete model response. Run failed.':'Run failed.';
   failedActionList.id='failure-actions';card.append(failedActionList);syncFailedActions();syncFailedPrompt();

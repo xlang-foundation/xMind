@@ -1,5 +1,16 @@
 # xMind validation status
 
+## C++ regression and recovery draft — 2026-12-17
+
+[Turn six in Edge](evidence/20261217-runlen.md#build-recovery-without-filenames)
+found the files by project name, added the 100-character regression,
+compiled both sources and ran the tests successfully. The turn failed
+on two invalid blocks before rebuilding the CLI. Two further attempts
+returned HTTP 503. The CLI matched the saved turn outcomes and metrics.
+The new follow-up control preserved the draft without sending. The
+three focused native checks and 276 renderer tests passed. This was
+assisted recovery on macOS.
+
 ## C++ linker recovery in Edge — 2026-12-17
 
 [The fifth assisted turn](evidence/20261217-runlen.md#named-build-recovery-in-edge)
