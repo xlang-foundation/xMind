@@ -3220,6 +3220,14 @@ test('polling preserves focused cancellation and run menu entries across unchang
   assert.match(doc.querySelector('.inbox-hold').textContent,/Workspace changed/);
   inbox([{...second,hold_reason:'previous_turn_failed'}]);
   assert.match(doc.querySelector('.inbox-hold').textContent,/earlier turn failed.*cancel this prompt.*resend/);
+  const heading=doc.getElementById('inbox-summary');
+  assert.match(heading.textContent,/1 queued prompt · On hold/);
+  assert.doesNotMatch(heading.textContent,/may start/);
+  inbox([{...second,hold_reason:'previous_turn_failed'},{...first,hold_reason:'earlier_prompt'}]);
+  assert.match(heading.textContent,/2 queued prompts · On hold/);
+  inbox([second]);
+  assert.match(heading.textContent,/Queued prompts may start next/);
+  assert.equal(doc.querySelector('.inbox-hold'),null);
   inbox([{...second,hold_reason:'provider_key_unavailable'}]);
   assert.match(doc.querySelector('.inbox-hold').textContent,/Cannot unlock the saved provider key.*retry automatically/);
   assert.equal(doc.activeElement,cancel);

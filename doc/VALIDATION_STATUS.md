@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Held edits after empty model replies — 2026-12-17
+
+[Live Edge recovery](evidence/20261217-held-edit.md) preserved two empty replies, a held queue entry and a denied proposal. The assisted revision rebuilt successfully. All seven request receipts matched after reload. The model conflated Makefile checks with the binary’s own count.
+
 ## Send and live replies during history paging — 2026-12-17
 
 [External Edge and isolated VS Code 0.1.124](evidence/20261217-history-concurrency.md) cover a stalled older page, retry after HTTP 503, independent latest-message updates and queued Send in both host tests.

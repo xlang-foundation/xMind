@@ -3449,7 +3449,8 @@ window.addEventListener('message',event=>{
     if(!queued.length)label.replaceChildren();
     else{
       const summary=queued.length+' queued prompt'+(queued.length===1?'':'s')+
-        ' · Stop targets only the selected run. Queued prompts may start next.';
+        (queued[0].hold_reason?' · On hold. Stop targets only the selected run.':
+          ' · Stop targets only the selected run. Queued prompts may start next.');
       if(!label.firstChild){
         const heading=node('div',summary,'inbox-summary');
         heading.id='inbox-summary';label.append(heading);
