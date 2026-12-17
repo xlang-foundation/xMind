@@ -1829,14 +1829,35 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
            (code.find("\"--test\"")==code.npos&&code.find("\"--self-test\"")==code.npos))return {};
         return path;
     }();
+    // A follow-up can request a repair and a later build. After the first
+    // verified read of the named target, offer the literal edit format
+    // without competing creation and command templates. Re-evaluate after
+    // every receipt so the subsequent build still has its normal tools.
+    const bool named_repair=[&]{
+        if(!can_run || literal_page.empty() || latest==wire.messages.rend() ||
+           wire.messages.end()-latest.base()!=2 || read_task.empty() || entry_conflict ||
+           source.retry_invalid_command || std::ranges::any_of(source.tools,[](const auto& t){
+               return t.name=="update_plan" || t.name=="revise_plan";
+           }))return false;
+        auto task=std::string_view(read_task);
+        constexpr std::string_view prefix="Previous conversation is background only. Current request:\n";
+        if(task.starts_with(prefix))task.remove_prefix(prefix.size());
+        if(task.starts_with("Please ")||task.starts_with("please "))task.remove_prefix(7);
+        if(!task.starts_with("Fix ")&&!task.starts_with("fix "))return false;
+        task.remove_prefix(4);
+        const auto page=Json::parse(wire.messages.back().content,nullptr,false);
+        if(!page.contains("path")||!page["path"].is_string())return false;
+        const auto& path=page["path"].get_ref<const std::string&>();
+        return !path.empty() && task.starts_with(path+" ");
+    }();
     // For an edit-only turn with verified source, keep ONE representation
     // for the write across both stream and document attempts. The read
     // schemas still let the model request missing pages or disambiguate.
     const bool focused_edit=can_read && can_edit && !readback && !counted_edit && !literal_page.empty() &&
         !project_mode && !source.answer_only && !source.recovery_read && source.unfinished_file.empty() &&
-        std::ranges::all_of(source.tools,[](const auto& t){
+        (named_repair || std::ranges::all_of(source.tools,[](const auto& t){
             return t.name=="read_file" || t.name=="list_files" || t.name=="search_files" || t.name=="edit_file";
-        });
+        }));
     // The same malformed RUN can recur when history and the final prompt
     // demonstrate RUN again. Use the existing validated ACTION path throughout.
     const bool repair_command=source.retry_invalid_command && can_run && !continuing && !source.answer_only;
@@ -1930,7 +1951,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     const bool saved_run_format=after_write && !document_retry && !project_mode && !source.answer_only;
     if(!repair_command && (compile_prompt || command_prompt || saved_run_format || named_build_complete)){
         if(!command_retry && !retry_named_build)wire.messages.front().content+=" For run_command use only the literal RUN format below. ACTION is for other tools.";
-    }else if(can_run && !continuing && !named_create && !project_mode && !project_command_ok && !build_retry&&!read_compile_retry)
+    }else if(can_run && !focused_edit && !continuing && !named_create && !project_mode && !project_command_ok && !build_retry&&!read_compile_retry)
         wire.messages.front().content+=" In ACTION JSON for run_command, exclude the executable from arguments. "
             "Use an empty array for no arguments. Each supplied string follows the program name.";
     if(project_mode && tests_requested && !source.answer_only && intent.find("c++")!=intent.npos)

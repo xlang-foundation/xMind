@@ -10,6 +10,33 @@ int main() {
     using agentflow::requested_source;
     {
         using namespace agentflow;
+        ModelRequest request;
+        request.tools={{"read_file","read","{}"},{"edit_file","edit","{}"},
+                       {"create_file","create","{}"},{"run_command","run","{}"}};
+        request.messages={{MessageRole::system,"Keep policy."},
+                          {MessageRole::user,"Fix args.cpp so flags cannot be combined. Rebuild and verify."},
+                          {MessageRole::assistant,"",{{"r","read_file",R"({"path":"args.cpp"})"}}},
+                          {MessageRole::tool,R"({"path":"args.cpp","content":"if(argc>1){}\n","offset":1,"has_more":true})",{},"r"}};
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(request,false,retry);
+            assert(wire.messages.front().content.starts_with("Keep policy."));
+            assert(wire.messages.front().content.find("run_command")==std::string::npos);
+            const auto& text=wire.messages.back().content;
+            assert(text.find("EDIT <relative path>")!=std::string::npos);
+            assert(text.find("if(argc>1){}")!=std::string::npos);
+            assert(text.find(request.messages[1].content)!=std::string::npos);
+            for(const auto other:{"Fix args.cpp.old and rebuild.","Read args.cpp then compile it."}){
+                auto copy=request;
+                copy.messages[1].content=other;
+                assert(cantorserve::text_actions(copy,false,retry).messages.front().content.find("run_command")!=std::string::npos);
+            }
+            auto stale=request;
+            stale.messages.back().tool_call_id="wrong";
+            assert(cantorserve::text_actions(stale,false,retry).messages.front().content.find("run_command")!=std::string::npos);
+        }
+    }
+    {
+        using namespace agentflow;
         using Json=nlohmann::json;
         const std::string task="In the parser project, add a failing regression test and fix the bug.";
         auto listing=Json::parse(R"({"path":"parser","truncated":false,"entries":[{"kind":"file","name":"語.error.test.ts"},{"kind":"file","name":"語.test.ts"},{"kind":"file","name":"data.json"}]})");

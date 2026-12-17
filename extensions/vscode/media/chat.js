@@ -206,17 +206,19 @@ function syncTurnResult(){
   const selected=byId('runs').value;
   let text='';
   if(activeRun&&selected&&selected===turnOwner){
-    let count=0,issues=0,interrupted=0,failedTests=0,incomplete=0;
+    let count=0,issues=0,nonzero=0,interrupted=0,failedTests=0,incomplete=0;
     for(const {runId,facts,action} of operationRows.values()){
       if(runId!==selected||(!Number.isSafeInteger(facts.exit)&&!facts.interrupted))continue;
       count++;
       if(facts.interrupted)interrupted++;
       else if(facts.commandFailed)issues++;
+      else if(facts.nonzeroExit)nonzero++;
       else if(facts.testFailure)failedTests++;
       if(facts.incompleteTests)incomplete++;
       text=[action,facts.tests].filter(Boolean).join(' · ');
     }
     if(count>1)text=[count+' commands',issues&&issues+' failed command'+(issues===1?'':'s'),
+      nonzero&&nonzero+' nonzero exit'+(nonzero===1?'':'s'),
       interrupted&&interrupted+' interrupted',failedTests&&failedTests+' with failing tests',
       incomplete&&incomplete+' with skipped or todo tests','See Activity'].filter(Boolean).join(' · ');
   }
@@ -1549,7 +1551,10 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
     }
   }
   facts.interrupted=outcome.termination!=='exited';
-  facts.commandFailed=!facts.interrupted&&(outcome.exit_code!==0||item.state==='failed');
+  // A negative test may intentionally exit nonzero. Preserve the exit
+  // without guessing the expected result from the prompt or model reply.
+  facts.commandFailed=!facts.interrupted&&(item.state==='failed'||(outcome.exit_code!==0&&!!facts.testFailure));
+  facts.nonzeroExit=!facts.interrupted&&!facts.commandFailed&&outcome.exit_code!==0;
   const detail=facts.tests?[facts.tests]:[];
   if(plan&&typeof plan.executable==='string'&&Array.isArray(plan.arguments)){
     const name=plan.executable.split(/[\\/]/).pop();
@@ -1724,6 +1729,7 @@ function syncCompletedActions(){
     if(n)heading.append(node('span',' · '+n+' '+(n===1?one:many),style));
   };
   flag(facts.filter(f=>f.commandFailed).length,'failed command','failed commands','process-interrupted');
+  flag(facts.filter(f=>f.nonzeroExit).length,'nonzero exit','nonzero exits','process-interrupted');
   flagRecordedOutcomes(facts,flag);
   completedPanel.append(heading);
   appendRecordedActions(completedPanel,runId,actions);

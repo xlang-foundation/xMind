@@ -810,7 +810,11 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   assert.equal(record(),null);assert.equal(r.posted.at(-1).type,'select-run');
   select('elsewhere');assert.equal(record(),null);button.click();assert.equal(r.posted.length,sent+1);
   select();assert.ok(record());actions([]);assert.equal(record(),null);actions();
+  assert.match(record().textContent,/1 nonzero exit/);
+  assert.doesNotMatch(record().textContent,/failed command/);
+  actions([{...cmd,state:'failed'}]);
   assert.match(record().textContent,/1 failed command/);
+  assert.doesNotMatch(record().textContent,/nonzero exit/);
   const withArgs=args=>({...cmd,arguments_json:JSON.stringify({...JSON.parse(cmd.arguments_json),arguments:args})});
   for(const [args,expected] of [[[],'No arguments'],[[''],'1 argument'],[['PRIVATE','SECRET'],'2 arguments']]){
    actions([withArgs(args)]);
@@ -856,6 +860,9 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   assert.doesNotMatch(liveResult().textContent,/PRIVATE|SECRET|fixtureAttack|stdout/);
   actions([checked,{...zero,id:'next',result_json:JSON.stringify({...result,operation_id:'next',exit_code:0})}]);
   assert.match(liveResult().textContent,/2 commands.*1 failed command.*1 with failing tests/);
+  actions([cmd,{...cmd,id:'second',result_json:JSON.stringify({...result,operation_id:'second',exit_code:1})}]);
+  assert.match(liveResult().textContent,/2 commands.*2 nonzero exits/);
+  assert.doesNotMatch(liveResult().textContent,/failed command/);
   actions([{...checked,result_json:JSON.stringify({...result,operation_id:'wrong'})}]);
   assert.equal(liveResult().hidden,true);
   actions([{...checked,state:'executing'}]);assert.equal(liveResult().textContent,'');
