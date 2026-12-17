@@ -373,6 +373,61 @@ inline std::string source_excerpt(const Json& page,const Json& args,bool number,
           "Exclude the number and separator from quotations.\n"+numbered)+"\nEnd of untrusted file data.";
 }
 
+// An isolated ... in both sections means keep the intervening complete lines.
+// Convert to one exact replacement before policy, version and approval checks.
+// Never search other pages, infer whitespace, or treat a real ... line as a gap.
+inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest& source){
+    constexpr std::string_view gap="\n...\n";
+    const auto encode=[&](std::string_view before,std::string_view after){
+        return Json{{"path",std::string(edit.path)},{"old_text",std::string(before)},
+                    {"new_text",std::string(after)}}.dump();
+    };
+    if(edit.before.find(gap)==std::string_view::npos&&edit.after.find(gap)==std::string_view::npos)
+        return encode(edit.before,edit.after);
+    const IncompleteAction invalid("Invalid edit block");
+    const auto& history=source.messages;
+    if(history.size()<3)throw invalid;
+    const auto& read=history[history.size()-2];
+    const auto& result=history.back();
+    if(read.role!=MessageRole::assistant||read.tool_calls.size()!=1||result.role!=MessageRole::tool||
+       read.tool_calls.front().name!="read_file"||result.tool_call_id.empty()||
+       result.tool_call_id!=read.tool_calls.front().id)throw invalid;
+    const auto args=Json::parse(read.tool_calls.front().arguments_json,nullptr,false);
+    const auto page=Json::parse(result.content,nullptr,false);
+    if(source_excerpt(page,args,true,true).empty()||page.at("path")!=edit.path||
+       !page.contains("truncated_lines")||page.at("truncated_lines")!=Json::array()||
+       (args.contains("offset")&&args.at("offset")!=page.at("offset")))throw invalid;
+    const std::string_view text=page.at("content").get_ref<const std::string&>();
+    const auto boundary_gap=[](std::string_view part){
+        return part=="..."||part.starts_with("...\n")||part.ends_with("\n...");
+    };
+    if(text.find(gap)!=text.npos||boundary_gap(text))throw invalid;
+    auto old=edit.before,next=edit.after;
+    std::string replacement;
+    std::size_t first=0,end=0;
+    for(unsigned i=0;;++i){
+        const auto a=old.find(gap),b=next.find(gap);
+        const auto anchor=old.substr(0,a),change=next.substr(0,b);
+        if(i>=8||(a==old.npos)!=(b==next.npos)||boundary_gap(anchor)||boundary_gap(change)||
+           anchor.find_first_not_of(" \n\t")==anchor.npos||
+           change.find_first_not_of(" \n\t")==change.npos||anchor==change)throw invalid;
+        const auto pos=text.find(anchor);
+        if(pos==text.npos||text.find(anchor,pos+1)!=text.npos||
+           (pos&&text[pos-1]!='\n')||(pos+anchor.size()<text.size()&&text[pos+anchor.size()]!='\n'))throw invalid;
+        if(!i)first=pos;
+        else{
+            if(pos<=end+1)throw invalid;
+            replacement+=text.substr(end,pos-end);
+        }
+        replacement+=change;
+        end=pos+anchor.size();
+        if(a==old.npos)break;
+        old.remove_prefix(a+gap.size());
+        next.remove_prefix(b+gap.size());
+    }
+    return encode(text.substr(first,end-first),replacement);
+}
+
 // Report only a uniform indentation difference against the immediately
 // preceding read. No fuzzy matching, automatic rewriting or extra file I/O.
 inline std::string indentation_hint(const ModelRequest& source){
@@ -1034,7 +1089,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.back().content+=
             "\nFor a requested edit, write exactly one raw text block for approval. Replace the placeholders below. "
             "Use the actual relative path and copy a unique substring of the current source exactly, including indentation. "
-            "Preserve tabs and backslashes. No JSON escaping or Markdown.\n"
+            "Preserve tabs and backslashes. No JSON escaping or Markdown. "
+            "For separate changes on this page only, put ... alone on a line in both OLD and NEW to keep unchanged lines between unique complete lines.\n"
             "EDIT <relative path>\nOLD\n<original text>\nNEW\n<replacement text>\nEND_EDIT\n"
             "Stop at END_EDIT. If you need more source, request a read instead. If no edit is needed, answer directly.";
     }else if(inspection_retry && !literal_page.empty()){
@@ -1259,8 +1315,7 @@ inline void decode_action(ModelCompletion& result, const ModelRequest& source, c
             throw IncompleteAction("Edit unavailable");
         const auto parsed=literal_edit(std::string_view(result.content).substr(start));
         if(!parsed)throw IncompleteAction("Invalid edit block");
-        const auto args=Json{{"path",std::string(parsed->path)},{"old_text",std::string(parsed->before)},
-                             {"new_text",std::string(parsed->after)}}.dump();
+        const auto args=literal_arguments(*parsed,source);
         if(args.size()>65536)throw IncompleteAction("Edit block too large");
         result.tool_calls.push_back({id,"edit_file",args});
         result.content.clear();result.finish_reason="tool_calls";return;

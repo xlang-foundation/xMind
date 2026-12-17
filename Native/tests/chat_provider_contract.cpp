@@ -169,6 +169,64 @@ int main(int argc,char** argv) {
             require(wire.messages.back().content.find("edit_file")==std::string::npos,"Read-only tool received edit directions");
             require(std::string_view(cantorserve::incomplete_code(cantorserve::IncompleteAction("private input")))=="invalid_block",
                     "Private parser detail escaped");
+            {
+                auto multi=edit;
+                multi.messages[1].content="Read widget.ts and change the id and assertion in one edit.";
+                multi.messages[2].tool_calls.front().arguments_json=R"({"path":"widget.ts","offset":9,"limit":5})";
+                const std::string body="  id: 123,\n  keep('雪')\n\n  expect(id).toBe(123)";
+                nlohmann::json page={{"path","widget.ts"},{"offset",9},{"lines_read",4},{"has_more",true},
+                    {"content",body+"\n"},{"truncated_lines",nlohmann::json::array()}};
+                multi.messages.back().content=page.dump();
+                const std::string block="EDIT widget.ts\nOLD\n  id: 123,\n...\n  expect(id).toBe(123)\nNEW\n  id: 'sample',\n...\n  expect(id).toBe('sample')\nEND_EDIT";
+                ModelCompletion result{block,"","stop"};
+                cantorserve::decode_action(result,multi,"two");
+                require(result.tool_calls.size()==1&&result.tool_calls[0].name=="edit_file"&&
+                    nlohmann::json::parse(result.tool_calls[0].arguments_json)==nlohmann::json{
+                        {"path","widget.ts"},{"old_text",body},{"new_text","  id: 'sample',\n  keep('雪')\n\n  expect(id).toBe('sample')"}},
+                    "Separated changes must preserve exact intervening source in a single replacement");
+                const auto reject=[&](const ModelRequest& src,const std::string& proposal){
+                    ModelCompletion bad{proposal,"","stop"};
+                    try{cantorserve::decode_action(bad,src,"bad");}
+                    catch(const cantorserve::IncompleteAction&){return bad.tool_calls.empty();}
+                    return false;
+                };
+                auto stale=multi;
+                stale.messages.push_back({MessageRole::user,"A later request"});
+                require(reject(stale,block)&&reject(edit,block),"Reused unrelated read");
+                auto other=multi;
+                other.messages.back().tool_call_id="wrong";
+                require(reject(other,block),"Mismatched read receipt");
+                for(auto bad:{std::string("  id: 123,\n")+body,std::string("  expect(id).toBe(123)\n  id: 123,"),
+                              std::string("  id: 123,\n  expect(id).toBe(123)"),std::string("  id: 123,\n  missing"),
+                              std::string("  id: 123,\n...\n  keep()\n  expect(id).toBe(123)")}){
+                    auto copy=page;
+                    copy["content"]=bad;
+                    copy["lines_read"]=1+std::count(bad.begin(),bad.end(),'\n');
+                    other=multi;
+                    other.messages.back().content=copy.dump();
+                    require(reject(other,block),"Ambiguous, missing, literal or unordered gap accepted");
+                }
+                auto partial=page;
+                partial["truncated_lines"]={10};
+                other.messages.back().content=partial.dump();
+                require(reject(other,block),"Truncated gap accepted");
+                auto unmatched=block;
+                unmatched.erase(unmatched.rfind("..."),4);
+                require(reject(multi,unmatched),"Unpaired omission accepted");
+                auto extra=block;
+                extra.insert(extra.rfind("..."),"...\n");
+                require(reject(multi,extra),"Adjacent omissions escaped");
+                auto wrong=block;
+                wrong.replace(wrong.find("widget.ts"),9,"another.ts");
+                require(reject(multi,wrong),"Omission used another file");
+                auto changed=page;
+                changed["offset"]=1;
+                other.messages.back().content=changed.dump();
+                require(reject(other,block),"Omission used wrong offset");
+                const auto prompt=cantorserve::text_actions(multi).messages.back().content;
+                require(prompt.find("... alone on a line in both OLD and NEW")!=std::string::npos,
+                        "Missing separated replacement guidance");
+            }
             const std::string edit_block="EDIT cinema/名字 filter.mjs\nOLD\n  a()\n  b()\nNEW\n  a(1)\nEND_EDIT";
             ModelCompletion literal{edit_block,"","stop"};
             cantorserve::decode_action(literal,edit,"literal");
