@@ -1,5 +1,9 @@
 # xMind validation status
 
+## MCP approval scope and reconnect — 2026-12-16
+
+[Shared approval review](evidence/20261216-desktop-approval.md#shared-mcp-review-and-reconnect) puts server identity, configuration and scope before the decision. In Edge, denial prevented execution and a new status request survived reload and executed once. All 423 targeted tests passed. The separate server browser shortcut failed before approval because its peer was unavailable.
+
 ## MCP Activity privacy — 2026-12-16
 
 Two synthetic renderer tests failed before the fix. Peer input appeared in the Activity title, accessibility label and detail JSON. Restored labels also accepted URI queries, bidirectional controls and an unrelated alias. Activity now ignores dynamic MCP arguments and selects display identifiers from matching MCP bindings. Unsafe identifiers fall back to generic labels or omit the server. Run `node --test --test-concurrency=1 views/browser/tests/controller.test.cjs views/browser/tests/layout.test.cjs extensions/vscode/tests/renderer.test.js` from xMind. All 422 tests passed, including 35 layout tests.

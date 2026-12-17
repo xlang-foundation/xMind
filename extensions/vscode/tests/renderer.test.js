@@ -1306,6 +1306,40 @@ test('new-file review distinguishes absence, previews exact content and never re
   r.send({type:'operations',operations:[{...operation,state:'succeeded'}]});assert.doesNotMatch(doc.querySelector('#operations').textContent,/backend must still verify/);assert.equal(doc.querySelectorAll('#operations button').length,0);r.dom.window.close();
 });
 
+test('external MCP review shows exact tool, resource and prompt targets before approval',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const show=plan=>{
+   r.send({type:'operations',operations:[{id:'peer',tool:'mcp_tool',state:'awaiting_approval',workspace_id:'root',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify(plan),result_json:'{}'}]});
+   return doc.querySelector('#operations .operation');
+  };
+  const base={server_config_id:'reports',config_revision:3,arguments_json:'{"id":9007199254740993,"path":"<report>"}'};
+  for(const [identity,expected] of [
+    [{peer_tool:'write'},'External tool: reports / write'],
+    [{kind:'resource',peer_name:'summary',resource_uri:'file:///reports/current'},'External resource: reports / summary'],
+    [{kind:'prompt',peer_name:'describe'},'External prompt: reports / describe']
+  ]){
+   const card=show({...base,...identity}),allow=[...card.querySelectorAll('button')].find(b=>b.textContent==='Allow tool');
+   assert.equal(allow.disabled,false);
+   const visible=[...card.children].filter(el=>el.tagName!=='DETAILS').map(el=>el.textContent).join('\n');
+   for(const text of [expected,'configuration 3',identity.resource_uri,base.arguments_json,'beyond this workspace'].filter(Boolean)){
+    assert.ok(visible.includes(text)&&visible.indexOf(text)<visible.indexOf('Allow tool'),text);
+   }
+   assert.equal(card.querySelector('report'),null);
+  }
+  for(const invalid of [{peer_tool:''},{peer_tool:'write\u202etxt'},{server_config_id:null},{config_revision:0},{kind:'resource',peer_name:'r'},{kind:'prompt',peer_name:'p'},{kind:'unknown'},...['{','null','[]',42].map(arguments_json=>({arguments_json}))]){
+   const card=show({...base,peer_tool:'write',...invalid});
+   const button=name=>[...card.querySelectorAll('button')].find(b=>b.textContent===name);
+   assert.equal(button('Allow tool').disabled,true,JSON.stringify(invalid));
+   assert.equal(button('Deny').disabled,false);
+  }
+  const card=show({...base,kind:'resource',peer_name:'report'});
+  assert.equal([...card.querySelectorAll('button')].find(b=>b.textContent==='Allow tool').disabled,true);
+  [...card.querySelectorAll('button')].find(b=>b.textContent==='Deny').click();
+  assert.equal(r.posted.at(-1).decision,'deny');
+ }finally{r.dom.window.close();}
+});
+
 test('external MCP approval names the server and tool and uncertainty never offers replay',()=>{
   const r=renderer(),doc=r.dom.window.document;
   const operation={id:'fixture-mcp',tool:'mcp_tool',state:'awaiting_approval',workspace_id:'fixture-root',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({server_config_id:'<fixture-server>',peer_tool:'fixture.write',config_revision:2,arguments_json:'{"body":"fixture"}'}),result_json:'{}'};
@@ -1380,7 +1414,7 @@ test('desktop approval names the exact check and rejects mixed input proposals',
    [{action:'inspect',document:'../outside.txt'},'Desktop check unavailable',false],
    [{action:'status',text:'unexpected'},'Desktop check unavailable',false],
    [{action:'insert'},'Desktop check unavailable',false]]){
-   const plan={server_config_id:'xmind-desktop',peer_tool:'desktop_use',arguments_json:JSON.stringify(args)};
+   const plan={server_config_id:'xmind-desktop',config_revision:1,peer_tool:'desktop_use',arguments_json:JSON.stringify(args)};
    r.send({type:'operations',operations:[{id:'desktop',run_id:'run',tool:'mcp_tool',state:'awaiting_approval',
     arguments_json:JSON.stringify(plan),result_json:'{}',expires_unix_ms:Date.now()+60000}]});
    const card=doc.querySelector('#operations .operation');

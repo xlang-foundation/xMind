@@ -24,3 +24,18 @@ The first build showed a generic successful MCP dispatch in Activity. After addi
 - Logs are under the existing .agentflow/macos-web-capability directory. The peer status result concerns this environment. A different user or signed package can have different OS permissions.
 
 No real editor input, screenshot, save or reopen was performed. Document inspection was tested with controlled fixtures and denied access. Windows and Linux desktop integration and the complete R10 workflow are still open.
+
+## Shared MCP review and reconnect
+
+On the existing Mac Vue benchmark use native executable SHA-256 c6a73078a0ddd6c1758614ef4861cf2a3bbf1864f0e6237aff9de371fb7b4777 and served chat.js SHA-256 27b7af278a23212d68051f61d299d1eccdbfff0fedf5c7c7895d45aa9e9b0ab4. In external Edge use Default access and CantorServe gpt-oss-120b-4080x2. These local actions made zero model requests.
+
+The owned preview restarted with run 7eab7e0fae5f47cd92452d12a77d08b3. The separate site in Edge showed 1,593 records. In server session 4359707cf1123cf6be73a58f3239e8af submit `/server check 5173 "Total: 1593"`. Run 2d0c9d0bc70c466ea4c4b8f55f55caf6 failed before approval. The local shortcut requires the separately configured browser peer in posix_agent.cpp. No xMind browser verification is credited for that attempt.
+
+In fresh session c0fb5fae57219b7f743d3cd3933af0c5 send this twice, waiting for settlement each time.
+
+> Check the current desktop permissions on this Mac. Is Accessibility granted and can you type? No shell commands. No edits.
+
+1. Review the status-only scope, xmind-desktop, desktop_use and configuration 1 above the decision buttons. Deny operation d3910eb35ecb300be0b12db05bce7a1e. Run ab92b837a06a4fbba609022e4dab5a21 cancelled. Its journal had one awaiting approval, one denial and no execution.
+2. Reload Edge while the second decision is pending. Reopen review and compare operation ID, scope and configuration. Allow only the same status check. Run c120fa61c83642bf9febfe46948151b5 completed. Operation dae8975d2c2d1647e714798bc75cee5e recorded awaiting approval, ready, executing and succeeded once each. Check operations.arguments and operations.result in the read-only journal. Both proposals used only the status action. The second response reported accessibility, bound and input_enabled all false. The UI agreed. No macOS permissions were changed.
+
+The shared renderer previously put generic MCP identity after the controls and nested arguments in collapsed operation metadata. The new test failed on that order. It checks tools, resource URIs, prompts, literal large numeric IDs, HTML escaping, malformed arguments, conflicting identity fields and denial. The desktop fixture now includes configuration revision 1, matching the native contract. Run `node --test --test-concurrency=1 views/browser/tests/controller.test.cjs views/browser/tests/layout.test.cjs extensions/vscode/tests/renderer.test.js` from xMind. All 423 passed with zero skips. The live check covers the native Mac status peer. External peer writes, browser verification and the installed editor require separate evidence.

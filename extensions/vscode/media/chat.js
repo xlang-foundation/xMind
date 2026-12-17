@@ -631,6 +631,56 @@ function processProposal(section,item){
   const badges=node('div',undefined,'metrics');badges.append(node('span','Timeout '+(plan.timeout_ms/1000).toLocaleString()+'s'),node('span','Output limit '+count(plan.output_limit)+' bytes'));view.append(badges);
   section.append(view);return true;
 }
+function mcpProposal(section,item){
+  const pending=item.state==='awaiting_approval';
+  const identifier=value=>typeof value==='string'&&value.trim()&&!/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/.test(value);
+  let desktop=false;
+  try{
+    const plan=JSON.parse(item.arguments_json);
+    const kind=plan.kind===undefined?'tool':plan.kind;
+    const name=kind==='tool'?plan.peer_tool:plan.peer_name;
+    desktop=plan.server_config_id==='xmind-desktop';
+    if(!['tool','resource','prompt'].includes(kind)||!identifier(name)||!identifier(plan.server_config_id)||
+       !Number.isSafeInteger(plan.config_revision)||plan.config_revision<1||
+       (kind==='tool'?plan.peer_name!==undefined:plan.peer_tool!==undefined)||
+       (kind==='resource'?!identifier(plan.resource_uri):plan.resource_uri!==undefined))throw new Error();
+    section.append(node('p','External '+kind+': '+plan.server_config_id+' / '+name+' · configuration '+plan.config_revision));
+    if(pending)section.append(node('p','The external server can perform effects beyond this workspace. Its read-only hints do not grant permission.'));
+    if(typeof plan.arguments_json!=='string')throw new Error();
+    const args=JSON.parse(plan.arguments_json);
+    if(!args||Array.isArray(args)||typeof args!=='object')throw new Error();
+    if(desktop){
+      const status=args.action==='status'&&Object.keys(args).length===1;
+      const inspect=args.action==='inspect'&&Object.keys(args).length===2&&
+        typeof args.document==='string'&&/^(?!\.)[a-zA-Z0-9 _.-]{1,116}\.txt$/.test(args.document);
+      if(plan.peer_tool!=='desktop_use'||(!status&&!inspect))throw new Error();
+      section.append(node('strong',status?'Check macOS Accessibility permission':'Inspect TextEdit · '+args.document));
+      if(item.state==='awaiting_approval')
+        section.append(node('p',status?'Reports permission and binding status only. No permission prompt or desktop input.':
+          'Checks whether the selected document is focused and empty. No document text is returned.'));
+      if(item.state==='succeeded')
+        section.append(node('p',desktopResult(item,plan,args)||'Desktop result unavailable.'));
+    }else{
+      const check=plan.server_config_id==='xmind-browser'&&plan.peer_tool==='browser_check';
+      if(check||plan.peer_tool==='browser_use'){
+        const target=check?args.url:args.action;
+        if(!identifier(target))throw new Error();
+        section.append(node('strong',check?'Check page in isolated Edge':'Browser action · '+target));
+      }
+      if(pending){
+        if(kind==='resource')section.append(node('strong','Resource URI'),node('pre',plan.resource_uri));
+        // Keep the approved JSON literal. Re-serializing can round large numeric identifiers.
+        const literal=plan.arguments_json.replace(/[\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+        section.append(node('strong','Arguments'),node('pre',literal));
+      }
+    }
+    return true;
+  }catch{
+    section.append(node('p',desktop?'Desktop check unavailable. Inspect the proposed tool and arguments.':
+      'Cannot display the tool request. You can deny it or inspect the recorded operation.','inspection-note'));
+    return false;
+  }
+}
 // Use only the recorded response to this exact request. Never render arbitrary
 // peer content as a desktop permission or a trusted window observation.
 function desktopResult(item,plan,args){
@@ -1667,44 +1717,7 @@ function operations(items){
     const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+(item.decision_actor||'Awaiting decision')),node('pre',item.arguments_json));section.append(meta);
     let reviewable=true,diagnostic;
     if(item.tool==='run_process')reviewable=processProposal(section,item);
-    if(item.tool==='mcp_tool'){
-      try{
-        const plan=JSON.parse(item.arguments_json);
-        if(plan.server_config_id==='xmind-desktop'){
-          const args=JSON.parse(plan.arguments_json);
-          const status=args.action==='status'&&Object.keys(args).length===1;
-          const inspect=args.action==='inspect'&&Object.keys(args).length===2&&
-            typeof args.document==='string'&&/^(?!\.)[a-zA-Z0-9 _.-]{1,116}\.txt$/.test(args.document);
-          if(plan.peer_tool!=='desktop_use'||(!status&&!inspect))throw new Error();
-          section.append(node('strong',status?'Check macOS Accessibility permission':'Inspect TextEdit · '+args.document));
-          if(item.state==='awaiting_approval')
-            section.append(node('p',status?'Reports permission and binding status only. No permission prompt or desktop input.':
-              'Checks whether the selected document is focused and empty. No document text is returned.'));
-          if(item.state==='succeeded')
-            section.append(node('p',desktopResult(item,plan,args)||'Desktop result unavailable.'));
-        }
-      }catch{
-        reviewable=false;
-        section.append(node('p','Desktop check unavailable. Inspect the proposed tool and arguments.'));
-      }
-    }
-    if(item.tool==='mcp_tool'){
-      try{
-        const plan=JSON.parse(item.arguments_json);
-        const check=plan.server_config_id==='xmind-browser'&&plan.peer_tool==='browser_check';
-        if(check||plan.peer_tool==='browser_use'){
-          const args=JSON.parse(plan.arguments_json);
-          if(!args||Array.isArray(args)||typeof args!=='object')throw new Error();
-          const target=check?args.url:args.action;
-          if(typeof target!=='string'||!target.trim())throw new Error();
-          section.append(node('strong',check?'Check page in isolated Edge':'Browser action · '+target),
-            node('pre',JSON.stringify(args,null,2)));
-        }
-      }catch{
-        reviewable=false;
-        section.append(node('p','Cannot display the tool request. You can deny it or inspect the recorded operation.','inspection-note'));
-      }
-    }
+    if(item.tool==='mcp_tool')reviewable=mcpProposal(section,item);
     if(['replace_file','create_file'].includes(item.tool)){
       try{
         const plan=JSON.parse(item.arguments_json);
@@ -1885,8 +1898,6 @@ function operationExtras(section,item,reviewable=true,fileReviewActions=null){
     }
   }
   if(item.tool==='mcp_tool'){
-    try{const plan=JSON.parse(item.arguments_json);section.append(node('p','External tool: '+plan.server_config_id+' / '+plan.peer_tool+' · configuration '+plan.config_revision));}catch{}
-    if(item.state==='awaiting_approval')section.append(node('p','The external server can perform effects beyond this workspace. Its read-only hints do not grant permission.'));
     if(item.state==='uncertain')section.append(node('p','The external effect is uncertain. Further effects in this workspace and on this configured server remain blocked.','inspection-note'));
     if(item.state==='succeeded')section.append(node('p','The external server acknowledged this result. xMind has not independently verified its effect.'));
   }
