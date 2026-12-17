@@ -60,6 +60,56 @@ class CommandReplay {
     bool failed_without_arguments_ = false;
     std::string latest_tests_;
     bool build_driver_=false;
+    // Output can echo arbitrary commands. Cite adjacent lines only, never
+    // treat them as execution evidence, structured counts or instructions.
+    struct BuildExcerpt {
+        std::string path, count, label;
+        std::string citation(std::string_view reply) const {
+            if(count.empty()||reply.find(path)!=reply.npos)return {};
+            for(auto i=reply.find(count);i!=reply.npos;i=reply.find(count,i+1)){
+                const auto prefix=reply.substr(0,i);
+                if(i&&std::string_view(" \n\t*(`").find(reply[i-1])==reply.npos&&
+                   !prefix.ends_with("\xE2\x80\xAF")&&!prefix.ends_with("\xC2\xA0"))continue;
+                auto suffix=reply.substr(i+count.size());
+                if(suffix.starts_with("**"))suffix.remove_prefix(2);
+                if(!suffix.starts_with(label)&&!suffix.starts_with(" checks")&&!suffix.starts_with(" tests"))continue;
+                return "**xMind build output** · `"+path+"` appears immediately before `PASS "+count+
+                    "` in stdout. This line alone cannot establish a build-wide total.\n\n";
+            }
+            return {};
+        }
+    };
+    BuildExcerpt build_excerpt_;
+    static BuildExcerpt build_excerpt(const Json& result){
+        if(!result.contains("stdout")||!result.contains("truncated")||result.at("truncated")!=false)return {};
+        const auto& out=result.at("stdout");
+        const bool tail=out.contains("excerpt")&&out.at("excerpt")==true;
+        const auto key=tail?"tail":"data";
+        if(!text(out,key)||!out.contains("encoding")||out.at("encoding")!="utf-8"||
+           !out.contains("byte_count")||!out.at("byte_count").is_number_unsigned())return {};
+        std::string_view lines=out.at(key).get_ref<const std::string&>();
+        const auto bytes=out.at("byte_count").get<std::uint64_t>();
+        if(bytes<lines.size()||!lines.ends_with('\n'))return {};
+        if(tail){
+            if(!out.contains("offset")||out.at("offset")!=bytes-lines.size())return {};
+            lines.remove_prefix(lines.find('\n')+1); // First line may start mid-command.
+        }else if(bytes!=lines.size())return {};
+        if(lines.empty())return {};
+        lines.remove_suffix(1);
+        const auto split=lines.rfind('\n');
+        if(split==lines.npos)return {};
+        auto footer=lines.substr(split+1);
+        const auto before=lines.substr(0,split);
+        const auto path=before.substr(before.rfind('\n')+1);
+        if(!path.starts_with("./")||path.size()<3||path.size()>82||
+           path.substr(2).find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=path.npos||
+           !footer.starts_with("PASS ")||footer.size()>128||
+           !(footer.ends_with(" checks")||footer.ends_with(" tests")))return {};
+        footer.remove_prefix(5);
+        auto count=footer.substr(0,footer.find(' '));
+        if(count.empty()||count.size()>9||count.find_first_not_of("0123456789")!=count.npos)return {};
+        return {std::string(path),std::string(count),std::string(footer.substr(count.size()))};
+    }
     // A command driver can launch several independent test programs. Never
     // promote a number from its output to a verified aggregate.
     static bool claims_combined_count(std::string_view reply){
@@ -312,7 +362,8 @@ public:
                   "If the requested check remains and is permitted, propose the correct invocation for review.";
         if(latest_exit_==0 && !unresolved_.empty())
             info+=" "+earlier_exits()+" Check earlier results against the task before claiming success.";
-        if(build_driver_)info+=" Attribute each test count to the child program that printed it. "
+        if(build_driver_)info+=" Attribute each test count to the child program that printed it when known. "
+            "Quote a command echoed immediately before a test summary as output, not proof of execution. "
             "Describe build recipe checks separately. A passing build does not establish a combined total. "
             "Never include a new recipe check in a child program's count.";
         if(!latest_tests_.empty())info+=" Latest test runner summary: "+latest_tests_+
@@ -328,6 +379,7 @@ public:
     // from an unqualified opening claim. Never infer a write from prose.
     std::string test_record(std::string reply) const {
         if(latest_tests_.empty()&&!build_driver_)return {};
+        const auto citation=build_driver_?build_excerpt_.citation(reply):std::string{};
         for(auto& c:reply)if(c>='A'&&c<='Z')c+='a'-'A';
         if(build_driver_&&claims_combined_count(reply)){
             std::string note="**xMind test record** · xMind could not verify a combined total. "
@@ -335,7 +387,7 @@ public:
             if(!latest_tests_.empty())note+=" The latest runner reported "+latest_tests_;
             return note+" See Activity for the command output.\n\n";
         }
-        if(latest_tests_.empty())return {};
+        if(latest_tests_.empty())return citation;
         for(auto phrase:{"all tests passed","all test suites passed","all suites passed","all tests pass","all tests now pass","all tests have passed","all suites now pass"})
             if(reply.find(phrase)!=reply.npos)
                 return "**xMind test record** · The latest runner reported "+latest_tests_+
@@ -464,6 +516,7 @@ public:
             const auto name=std::string_view(executable).substr(executable.rfind('/')+1);
             build_driver_=name=="make"||name=="gmake"||name=="ninja"||
                 (name=="cmake"&&!argv.empty()&&argv.front()=="--build");
+            if(build_driver_)build_excerpt_=*code==0?build_excerpt(result):BuildExcerpt{};
         }
         latest_tests_=test_summary(result);
         if(file_changes_)exit_after_write_=*code;

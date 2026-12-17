@@ -90,3 +90,30 @@ Edge and the refreshed VS Code sidebar matched the journal with two turns,
 three requests, 4,747 input, 278 output, zero cached and 5,025 total tokens.
 Both showed 131.9 s of model time, 139.6 s elapsed and zero failures,
 retries or cancellations. This exercise covers only the isolated Mac setup.
+
+## Follow-up on missing attribution
+
+The POSIX final-answer formatter can now cite two adjacent lines from a
+successful build when the answer mentions the matching check or test
+count without naming the command. It labels this as stdout because
+a build can echo arbitrary lines. The citation is limited to a simple
+`./name` followed by a final `PASS N … checks` or `PASS N … tests` line.
+It skips an incomplete first line in a tail, shell expressions, truncated
+captures and unrelated durations. A combined-total caution takes priority.
+No path from stdout enters system guidance or structured test counts.
+
+In the isolated Mac build, native_posix_commands_contract first failed
+with “missing build output citation”. After the fix, rebuild the three
+targets and run the focused CTest command above. Both passed in 17.66 s.
+The modified header and contract matched the build inputs byte for byte.
+Candidate SHA-256 was 5c56d1eecf0fffeb4acdfdc2d189941d7406dfc97fb9a31bfc7102f506253d80.
+
+For the observed formatting case, read messages 7612–7614 of the session
+above in sequence. Match the assistant tool call ID to the tool reply,
+supply the saved JSON result to CommandReplay::invoke with a stub dispatch,
+check the result is unchanged and apply test_record to the saved answer.
+It produced “`./intervals_test` appears immediately before `PASS 1006` in
+stdout.” The reply used U+202F after PASS. No model call, command or
+database write was performed by the probe. This is a formatter check.
+The running Mac server still uses the previous binary. Live client
+verification of the citation and other platforms remain open.

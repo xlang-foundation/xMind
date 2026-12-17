@@ -317,6 +317,33 @@ void reported_tests_contract(){
         direct.invoke({"test","run_command",R"({"executable":"./checks","arguments":[]})"},false,
             [&]{return build;},[](const auto&,bool){});
         require(direct.test_record(reply).empty(),"stdout inferred a build command");
+        const auto cite=[&](std::string tail,bool excerpt=true,bool truncated=false){
+            CommandReplay tracker;
+            auto receipt=build;
+            receipt["truncated"]=truncated;
+            auto& out=receipt["stdout"];
+            out={{"encoding","utf-8"},{"byte_count",tail.size()+(excerpt?40:0)}};
+            if(excerpt)out.update(Json{{"excerpt",true},{"offset",40},{"tail",tail}});
+            else out.update(Json{{"retained_bytes",tail.size()},{"data",tail}});
+            const ModelToolCall make{"m","run_command",R"({"executable":"make","arguments":["check"]})"};
+            require(tracker.invoke(make,false,[&]{return receipt;},[](const auto&,bool){})==receipt,"changed receipt");
+            require(tracker.guidance().find("math_suite")==std::string::npos,"stdout in model guidance");
+            auto note=tracker.test_record("The run passed 37 checks.");
+            require(tracker.test_record("PASS\xE2\x80\xAF" "37 arithmetic checks")==note,"narrow space in test count");
+            require(tracker.test_record("The run passed 137 checks.").empty(),"partial count matched");
+            require(tracker.test_record("The tests took 37 seconds.").empty()&&
+                tracker.test_record("./math_suite reported 37 checks.").empty(),"unrelated or redundant citation");
+            tracker.invoke(test,false,[&]{return response;},[](const auto&,bool){});
+            require(tracker.test_record("37 checks").empty(),"stale output citation");
+            return note;
+        };
+        const std::string lines="./math_suite\nPASS 37 arithmetic checks\n";
+        require(cite("PRIVATE\n"+lines).find("`./math_suite`")!=std::string::npos&&
+            cite("PRIVATE\n"+lines).find("PRIVATE")==std::string::npos&&
+            cite(lines,false).find("`./math_suite`")!=std::string::npos,"missing build output citation");
+        require(cite(lines).empty()&&cite("X\n"+lines,true,true).empty()&&
+            cite("X\n"+lines+"extra\n").empty()&&cite("X\n./bad`link\nPASS 37 checks\n").empty()&&
+            cite("X\n./a && ./b\nPASS 37 checks\n").empty(),"unsafe build output citation");
     }
     for(auto change:{Json{{"truncated",true}},Json{{"termination","timed_out"}},Json{{"process_tree_retired",false}}}){
         auto copy=result;copy.update(change);
