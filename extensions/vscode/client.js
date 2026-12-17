@@ -2,7 +2,7 @@
 
 // These events carry their display data. Durable conversation/tool/lifecycle
 // changes still reconcile saved state; unknown kinds conservatively do too.
-const streamOnlyEventKinds=new Set(['model.text','model.refusal','model.tool_delta','model.reasoning','model.usage','model.finish','model.done','process.output']);
+const streamOnlyEventKinds=new Set(['model.text','model.refusal','model.tool_delta','model.reasoning','model.usage','model.finish','model.done','process.output','process.progress']);
 function eventRequiresSnapshot(event){return !streamOnlyEventKinds.has(event.kind);}
 
 // Return only the binding needed to release the failed action. Never echo

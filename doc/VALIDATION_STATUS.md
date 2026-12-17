@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Long command progress on macOS — 2026-12-17
+
+[Edge reload and Stop checks](evidence/20261217-command-progress.md) verified increasing byte counts past the live preview limit, one execution after an empty stream, saved output and cancellation recovery. Focused accessible labels need follow-up.
+
 ## Full xlang3 suite on macOS — 2026-12-17
 
 [Edge run and independent log check](evidence/20261217-xlang3-suite.md) found 40 passes and 22 failures. The operator denied a proposed rerun. The turn ended without a final report. After the update, Edge showed live output and restored the full counts. A new ten-case selection ran once and the reply correctly identified all six failures.

@@ -307,7 +307,7 @@
       if(executingCommand(row)&&(row.executionObserved||row.commandLimit)){
         // This is observation time, never a promised deadline or execution receipt.
         const timing=row.executionObserved?'Observed '+seconds(time-row.executionObserved):'';
-        row.duration.textContent=[timing,row.commandLimit].filter(Boolean).join(' · ');
+        row.duration.textContent=[timing,row.commandLimit,row.progressLabel].filter(Boolean).join(' · ');
         continue;
       }
       row.duration.textContent=seconds(time-row.started)+(silent>=15000 && row.card.dataset.phase==='working'?' · No update for '+seconds(silent):'');
@@ -455,7 +455,7 @@
         row.testLabel.remove();row.testLabel=undefined;
       }
     }
-    const phaseLabel=executingCommand(row)?['Running',row.commandLimit].filter(Boolean).join(' · '):
+    const phaseLabel=executingCommand(row)?['Running',row.commandLimit,row.progressLabel].filter(Boolean).join(' · '):
       phase==='waiting'?'Waiting for approval':phase==='input'?'Waiting for input':phase==='timed_out'?'timed out':phase;
     row.summary.title=(row.isMcp?row.card.querySelector('strong').textContent:row.label)+(row.resource?' · '+row.resource:'')+' · '+phaseLabel;
     for(const field of [exit,processTime,toolTime,tests,row.readRange])if(field)row.summary.title+=' · '+field;
@@ -672,6 +672,21 @@
       if(kind==='agent.incomplete_action_retry'&&data.rejected_attempt!==undefined&&
          (!finishedAttempt||finishedAttempt!==data.rejected_attempt))return;
       if(Number.isSafeInteger(event.seq))modelSequence=event.seq;
+    }
+    if(kind==='process.progress'){
+      // The shared renderer validates monotonic counts and the stream profile.
+      // Only update the exact executing command. Late samples cannot start a clock.
+      const stream=[...byId('process-streams').children].find(card=>card.dataset.operationId===data.operation_id);
+      const rows=[...activityRows.values()].filter(row=>row.scope===scope&&executingCommand(row)&&
+        row.operationId===data.operation_id&&(!row.boundId||row.boundId===data.operation_id));
+      if(!stream||rows.length!==1||!Number.isSafeInteger(data.output_bytes)||
+         stream.dataset.outputBytes!==String(data.output_bytes)||data.output_bytes<=(rows[0].observedBytes||0))return;
+      const row=rows[0],now=Date.now();
+      row.observedBytes=data.output_bytes;
+      row.progressLabel=data.output_bytes.toLocaleString('en-US')+' bytes observed · Preview limited';
+      lastUpdate=row.updated=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=now?lastObservedMs:now;
+      syncActivity();
+      return;
     }
     const received=Date.now();
     if(!late)lastUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=received?lastObservedMs:received;

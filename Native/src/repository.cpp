@@ -2920,7 +2920,7 @@ Event Repository::append_event(const std::string& id,const std::string& kind,con
         Json payload;
         try{payload=Json::parse(object_json(json));}
         catch(...){throw std::invalid_argument("Invalid terminal run event");}
-        if(kind=="process.output") {
+        if(kind=="process.output" || kind=="process.progress") {
             if(!payload.contains("operation_id")||!payload["operation_id"].is_string())throw std::invalid_argument("Terminal process output must name its operation");
             const auto operation=Repository::operation(payload["operation_id"].get<std::string>());
             if(operation.spec.run_id!=id||operation.spec.tool!="run_process"||operation.state!=OperationState::executing)

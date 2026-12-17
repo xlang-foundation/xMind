@@ -879,10 +879,24 @@ test('command clock excludes approval and keeps its observed start across reload
   assert.equal(row.dataset.stalled,'true');
   now+=3000;tick();assert.match(row.textContent,/Observed 25s · Limit 120s/);
   assert.equal(accessible(),running,'Timer ticks must not change the accessible name');
+  const stream=doc.createElement('section');
+  stream.dataset.operationId='op';stream.dataset.outputBytes='45000';
+  doc.getElementById('process-streams').append(stream);
+  const progress=(seq,bytes,run_id='root',operation_id='op')=>send({type:'event',event:{
+    seq,run_id,kind:'process.progress',data:{operation_id,output_bytes:bytes}}});
+  progress(5,45000,'other');progress(6,45000,'root','unrelated');progress(7,12345);
+  assert.equal(accessible(),running);
+  progress(8,45000);tick();
+  assert.match(row.textContent,/45,000 bytes observed · Preview limited/);
+  assert.match(accessible(),/45,000 bytes observed/);
+  stream.dataset.outputBytes='42000';progress(9,42000);
+  stream.dataset.outputBytes='50000';progress(8,50000);
+  assert.match(accessible(),/45,000 bytes observed/);
   snapshot('root','PRIVATE');
   assert.doesNotMatch(accessible(),/Limit|PRIVATE/);
   assert.doesNotMatch(row.textContent,/PRIVATE|82s/);
-  send({type:'event',event:{seq:5,run_id:'root',kind:'run.failed'}});
+  send({type:'event',event:{seq:10,run_id:'root',kind:'run.failed'}});
+  progress(11,50000);
   assert.equal(doc.querySelector('#activity-running').children.length,0);
  }finally{win.close();}
 });

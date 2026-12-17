@@ -1108,6 +1108,25 @@ test('durable command output renders independent channels without executing mark
   assert.ok(card.textContent.includes('<script>fixtureAttack()</script>\\u001b[31m'));assert.ok(card.textContent.includes('ff00fe'));assert.equal(card.querySelector('script'),null);assert.equal(r.dom.window.fixtureAttack,undefined);assert.equal(r.posted.length,initialMessages);
   assert.ok(!card.textContent.includes('Exited'));assert.ok(!card.textContent.includes('PID '));
 });
+test('observed byte counts never replace preview bytes or expose untrusted output',()=>{
+  const r=renderer(),doc=r.dom.window.document;
+  try{
+    const emit=(output_bytes,profile_id='fixture-profile',operation_id='fixture-stream')=>r.send({
+      type:'event',event:{kind:'process.progress',data:{profile_id,operation_id,output_bytes,text:'PRIVATE'}}});
+    emit(91000);assert.equal(doc.querySelector('.process-stream'),null);
+    r.send(processOutputFixture('4142'));
+    const card=doc.querySelector('.process-stream');
+    for(const value of [0,2,-1,3.4,'4000',Number.MAX_SAFE_INTEGER+1])emit(value);
+    emit(50100,'other');emit(50200,'fixture-profile','wrong');
+    assert.equal(card.dataset.outputBytes,undefined);
+    emit(42000);emit(42000);emit(41000);
+    assert.equal(card.dataset.outputBytes,'42000');
+    emit(85000);
+    assert.match(card.textContent,/85,000 bytes observed/);
+    assert.doesNotMatch(card.textContent,/PRIVATE|42,000/);
+    assert.equal(card.querySelector('pre').textContent,'AB');
+  }finally{r.dom.window.close();}
+});
 test('output replay preserves fragmented Unicode and ignores only exact duplicate bytes',()=>{
   const r=renderer(),doc=r.dom.window.document;r.send(processOutputFixture('f09f'));assert.equal(doc.querySelector('.process-stream pre').textContent,'f09f');
   r.send(processOutputFixture('f09f'));r.send(processOutputFixture('8c8d',2));assert.equal(doc.querySelector('.process-stream pre').textContent,'🌍');

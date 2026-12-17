@@ -263,7 +263,9 @@ std::string hex_output(std::string_view bytes){
 // Bound storage and event rate even for commands emitting a byte at a time.
 class LiveOutput {
     std::size_t offsets_[2]{};
-    unsigned partials_=0;
+    unsigned partials_=0, samples_=0;
+    std::uint64_t sampled_=0;
+    Clock::time_point last_sample_{};
     Clock::time_point last_{};
 public:
     void publish(PersistenceService& store,const std::string& run,const std::string& operation,
@@ -286,6 +288,17 @@ public:
                 offset+=size;
             }
         }
+        // Once the bounded preview stalls, keep measuring the durable log.
+        // No extra command text, no idle heartbeats, at most 512 samples plus EOF.
+        const auto total=result.stdout_count+result.stderr_count;
+        if((!result.truncated && partials_<64) || total<=sampled_ ||
+           total<=offsets_[0]+offsets_[1] ||
+           (!done && (samples_>=512 || (samples_ && now-last_sample_<1s))))return;
+        const auto counts=Json{{"operation_id",operation},{"profile_id",profile},{"output_bytes",total}};
+        (void)store.append_event(run,"process.progress",counts.dump()).get();
+        sampled_=total;
+        last_sample_=now;
+        ++samples_;
     }
 };
 

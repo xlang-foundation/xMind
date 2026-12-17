@@ -1689,6 +1689,20 @@ int main(int argc,char** argv){
         auto streamed=captured("verbose");
         require(streamed[0]==verbose.at("stdout").at("data").get<std::string>() && streamed[1]==verbose.at("stderr").at("data").get<std::string>(),
                 "live command bytes differ from retained output");
+        std::uint64_t sampled=0;
+        unsigned samples=0;
+        for(const auto& event:store.events("first").get()){
+            if(event.kind!="process.progress")continue;
+            const auto data=Json::parse(event.json);
+            require(data.size()==3 && data.at("operation_id")=="verbose" &&
+                    data.at("profile_id")=="workspace-command" && data.at("output_bytes")>sampled,
+                    "unrelated, leaking or stale progress event");
+            sampled=data.at("output_bytes").get<std::uint64_t>();
+            ++samples;
+        }
+        require(samples>=1 && samples<=2 && sampled==verbose.at("stdout").at("byte_count").get<std::uint64_t>()+
+                verbose.at("stderr").at("byte_count").get<std::uint64_t>() && sampled>32768,
+                "progress did not cover the full durable log");
         const auto diag=Json::parse(runner.observation(store,"first",verbose.dump()));
         require(diag.at("stdout").at("tail").get<std::string>().ends_with("last stdout line"),"missing final stdout");
         require(diag.at("stderr").value("tail",diag.at("stderr").value("data",""))=="src/main.cpp:42: expected identifier","missing compiler error");
