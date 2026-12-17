@@ -294,12 +294,19 @@
   // Display only fixed descriptions. Model drafts and provider errors can contain private input.
   const recoveryNote=make('p',undefined,'activity-recovery');
   recoveryNote.hidden=true;now.after(recoveryNote);
+  function blockRetryLabel(previous){
+    for(const [shape,label] of rejectedProposalLabels)
+      if(shape.startsWith('command_')&&label===previous)return label+' A correction was requested.';
+    return 'xMind skipped a malformed action block and requested a correction.';
+  }
   function editRetryLabel(previous){
     for(const [shape,label] of rejectedProposalLabels)
       if(shape.startsWith('edit_')&&label===previous)return label+' A correction was requested.';
     return 'The proposed edit had an invalid format. xMind skipped it and requested a corrected reply.';
   }
   const rejectedProposalLabels=new Map([
+    ['command_arguments','The command lacked a valid list of program and argument strings. No command in this proposal ran.'],
+    ['command_sequence','The command sequence was too long or included extra text. No command in this proposal ran.'],
     ['trailing_content','The model added extra content after an action. xMind skipped the proposal.'],
     ['syntax','The model returned malformed JSON. xMind skipped the proposal.'],
     ['edit_old','The edit lacks a valid OLD marker. xMind skipped this edit.'],
@@ -535,7 +542,12 @@
     }
     const zeroWithFailures=testsFailed&&code===0&&phase==='failed';
     if(zeroWithFailures)row.stateLabel.textContent='Tests failed';
-    const phaseLabel=zeroWithFailures?'Tests failed':executingCommand(row)?['Running',row.commandLimit,row.progressLabel].filter(Boolean).join(' · '):
+    // Keep the backend failure in the activity evidence. A verified
+    // nonzero exit alone cannot establish whether a negative test failed.
+    const nonzero=phase==='failed'&&operation==='succeeded'&&receipt?.termination==='exited'&&
+      receipt.exit===code&&code>0&&!assertionFailure&&!conflict&&row.name==='run_command'&&!row.isMcp;
+    if(nonzero)row.stateLabel.textContent='Nonzero exit';
+    const phaseLabel=nonzero?'Nonzero exit':zeroWithFailures?'Tests failed':executingCommand(row)?['Running',row.commandLimit,row.progressLabel].filter(Boolean).join(' · '):
       phase==='waiting'?'Waiting for approval':phase==='input'?'Waiting for input':phase==='timed_out'?'timed out':phase;
     row.summary.title=(row.isMcp?row.card.querySelector('strong').textContent:row.label)+(row.resource?' · '+row.resource:'')+' · '+phaseLabel;
     const assertion=row.evidence?.browser_check;
@@ -908,6 +920,8 @@
         ?'The model used an invalid action format. xMind did not run that proposal and requested a correction.':
         kind==='agent.incomplete_action_retry'&&data.action_error==='missing_plan'
         ?'The model did not submit the required plan. xMind requested a plan before starting work.':
+        kind==='agent.incomplete_action_retry'&&data.action_error==='invalid_block'
+          ?blockRetryLabel(recoveryNote.textContent):
         kind==='agent.incomplete_action_retry'&&data.action_error==='invalid_edit'
         ?editRetryLabel(recoveryNote.textContent):recoveryReasons.get(kind);
       recoveryNote.hidden=false;return;

@@ -3447,7 +3447,11 @@ test('malformed action recovery explains the rejected format without exposing th
   }
   r.send({type:'event',event:{seq:9,run_id:run,kind:'agent.incomplete_action_retry',data:{action_error:'invalid_edit'}}});
   assert.match(notice.textContent,/repeated markers.*correction was requested/);
-  r.send({type:'event',event:{kind:'run.failed',seq:10,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
+  r.send({type:'event',event:{kind:'agent.invalid_proposal',seq:10,run_id:run,data:{shape:'command_sequence',text:'PRIVATE'}}});
+  r.send({type:'event',event:{kind:'agent.incomplete_action_retry',seq:11,run_id:run,data:{action_error:'invalid_block'}}});
+  assert.match(notice.textContent,/extra text.*No command.*correction was requested/);
+  assert.doesNotMatch(notice.textContent,/PRIVATE/);
+  r.send({type:'event',event:{kind:'run.failed',seq:12,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
   const card=doc.getElementById('run-failure');
   assert.match(card.textContent,/Invalid action\. .*malformed proposal after a retry.*skipped it/);assert.doesNotMatch(card.textContent,/PRIVATE/);
  }finally{r.dom.window.close();}
@@ -3507,6 +3511,18 @@ test('editor explains recovery on the selected CLI turn and ignores stale and fo
   assert.match(notice.textContent,/Skipped a duplicate edit/);
   assert.doesNotMatch(notice.textContent,/PRIVATE/);
   emit('agent.command_repeat_skipped',17);assert.match(notice.textContent,/duplicate edit/);
+  const conflict=(seq,failure_code,name='edit_file',run_id=run)=>r.send({type:'event',
+    event:{seq,run_id,kind:'tool.failed',data:{name,data:{failure_code,message:'PRIVATE'}}}});
+  conflict(19,'too_few_matches');
+  assert.match(notice.textContent,/fewer places.*not applied/);
+  conflict(20,'too_many_matches','read_file');
+  conflict(21,'too_many_matches','edit_file',other);
+  conflict(22,'PRIVATE');
+  conflict(18,'file_version_conflict');
+  assert.match(notice.textContent,/fewer places/);
+  conflict(23,'too_many_matches');assert.match(notice.textContent,/more places/);
+  conflict(24,'file_version_conflict');assert.match(notice.textContent,/changed after it was read/);
+  assert.doesNotMatch(notice.textContent,/PRIVATE/);
   select(other);assert.equal(notice.hidden,true);assert.equal(notice.textContent,'');
   emit('agent.incomplete_action_retry',9);assert.equal(notice.hidden,true);
   select(run,'completed');emit('agent.incomplete_action_retry',2);assert.equal(notice.hidden,false);

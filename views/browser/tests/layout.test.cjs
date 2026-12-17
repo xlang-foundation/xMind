@@ -446,6 +446,10 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   }
   send({type:'event',event:{seq:24,run_id:'app_one',kind:'agent.incomplete_action_retry',data:{action_error:'invalid_edit'}}});
   assert.match(note.textContent,/repeated markers.*correction was requested/);
+  send({type:'event',event:{seq:25,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape:'command_arguments',text:'PRIVATE'}}});
+  send({type:'event',event:{seq:26,run_id:'app_one',kind:'agent.incomplete_action_retry',data:{action_error:'invalid_block'}}});
+  assert.match(note.textContent,/argument strings.*No command.*correction was requested/);
+  assert.doesNotMatch(note.textContent,/PRIVATE/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
   send({type:'runs',selected:'app_two',runs:[{id:'app_two',state:'failed'}]});
   send({type:'event',event:{seq:19,run_id:'app_two',kind:'agent.file_continuation',data:{timeout_kind:'deadline'}}});
@@ -771,8 +775,8 @@ test('command activity joins exact process receipts in either order and exposes 
   assert.equal(rows().length,0);
   tool('a','tool.completed',{elapsed_ms:12007});
   tool('b','tool.completed',{elapsed_ms:8742,exit_code:0});
-  assert.match(rows()[0].textContent,/Exit 2 · 12007 ms.*Failed/);
-  assert.match(rows()[0].getAttribute('aria-label'),/failed.*Exit 2/);
+  assert.match(rows()[0].textContent,/Exit 2 · 12007 ms.*Nonzero exit/);
+  assert.match(rows()[0].getAttribute('aria-label'),/Nonzero exit.*Exit 2/);
   assert.match(rows()[1].textContent,/Exit 0 · 8742 ms.*Ran/);
   operations(receipt('b',137,'timed_out','b','other'));
   assert.match(rows()[1].textContent,/Exit 0.*Ran/);
@@ -781,7 +785,7 @@ test('command activity joins exact process receipts in either order and exposes 
   assert.match(rows()[2].textContent,/Exit 137.*Timed out/);
   assert.match(rows()[2].getAttribute('aria-label'),/timed out.*Exit 137/);
   operations();
-  assert.match(rows()[0].textContent,/Exit 2.*Failed/);
+  assert.match(rows()[0].textContent,/Exit 2.*Nonzero exit/);
   assert.match(rows()[2].textContent,/Timed out/);
   tool('d','tool.started');tool('d','tool.completed',{elapsed_ms:13578,exit_code:0});
   assert.match(rows()[3].textContent,/Exit 0 · 13578 ms total/);
@@ -799,6 +803,7 @@ test('command activity joins exact process receipts in either order and exposes 
   tool('tap','tool.started');tool('tap','tool.failed',{exit_code:1});
   assert.match(rows()[4].textContent,/TAP reported 3 tests · 1 passed · 1 failed · 1 todo/);
   assert.match(rows()[4].getAttribute('aria-label'),/Exit 1.*TAP reported/);
+  assert.doesNotMatch(rows()[4].textContent,/Nonzero exit/);
   operations(tap);
   assert.equal(rows()[4].querySelectorAll('.activity-test-counts').length,1);
   assert.match(rows()[4].querySelector('.activity-test-counts').textContent,/1 failed/);
@@ -828,6 +833,14 @@ test('command activity joins exact process receipts in either order and exposes 
   assert.doesNotMatch(rows()[8].textContent,/CTest|Tests failed/);
   operations(receipt('b',9));
   assert.match(rows()[1].textContent,/Conflicting exits.*Failed/);
+  tool('negative','tool.started');tool('negative','tool.failed',{exit_code:1});
+  assert.match(rows()[9].textContent,/Exit 1.*Failed/);
+  operations(receipt('negative',1));
+  assert.match(rows()[9].textContent,/Exit 1.*Nonzero exit/);
+  assert.equal(JSON.parse(rows()[9].parentElement.querySelector('pre:not(.activity-output)').textContent).state,'failed');
+  operations({...receipt('broken',1),state:'failed'});
+  tool('broken','tool.started');tool('broken','tool.failed',{exit_code:1});
+  assert.match(rows()[10].textContent,/Exit 1.*Failed/);
   assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/PRIVATE/);
  }finally{win.close();}
 });

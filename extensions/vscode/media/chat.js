@@ -102,6 +102,11 @@ const turnRecovery=document.createElement('div');
 turnRecovery.id='turn-recovery';turnRecovery.hidden=true;
 turnRecovery.setAttribute('role','status');
 if(!globalThis.xMindView)turnClock.after(turnRecovery);
+function blockRetryLabel(previous){
+  for(const [shape,label] of rejectedProposalLabels)
+    if(shape.startsWith('command_')&&label===previous)return label+' A correction was requested.';
+  return 'xMind skipped a malformed action block and requested a correction.';
+}
 function editRetryLabel(previous){
   for(const [shape,label] of rejectedProposalLabels)
     if(shape.startsWith('edit_')&&label===previous)return label+' A correction was requested.';
@@ -140,6 +145,11 @@ const recoveryLabels=new Map([
   ['agent.command_report_corrected','The reply mentioned a skipped command that xMind could not confirm. Check the recorded results in Activity.'],
   ['agent.command_repeat_skipped','Skipped a duplicate command. Review the earlier result in Activity.']
 ]);
+const editConflictLabels=new Map([
+  ['too_few_matches','The replacement matched fewer places than requested. This edit was not applied.'],
+  ['too_many_matches','The replacement matched more places than requested. This edit was not applied.'],
+  ['file_version_conflict','The file changed after it was read. This edit was not applied.']
+]);
 let recoveryOwner,recoverySequence=0;
 function selectRecoveryRun(id){
   if(id&&id===recoveryOwner)return;
@@ -154,6 +164,15 @@ function observeRecovery(event){
     turnRecovery.textContent=rejectedProposalLabels.get(event.data?.shape)||recoveryLabels.get(event.kind);
     turnRecovery.hidden=false;return;
   }
+  if(event.kind==='tool.failed'&&event.data?.name==='edit_file'){
+    const label=editConflictLabels.get(event.data.data?.failure_code);
+    if(label){
+      recoverySequence=event.seq;
+      turnRecovery.textContent=label;
+      turnRecovery.hidden=false;
+    }
+    return;
+  }
   const duplicateEdit=event.kind==='tool.completed'&&event.data?.name==='edit_file'&&
     event.data?.data?.skipped==='duplicate_edit';
   const label=duplicateEdit?'Skipped a duplicate edit. The earlier change was already applied.':
@@ -163,6 +182,8 @@ function observeRecovery(event){
       ?'The model used an invalid action format. xMind did not run that proposal and requested a correction.':
     event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='missing_plan'
       ?'The model did not submit the required plan. xMind requested a plan before starting work.':
+    event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='invalid_block'
+      ?blockRetryLabel(turnRecovery.textContent):
     event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='invalid_edit'
       ?editRetryLabel(turnRecovery.textContent):recoveryLabels.get(event.kind);
   if(!label)return;
@@ -174,6 +195,7 @@ function observeRecovery(event){
 const liveRetryReasons=new Map([
   ['empty','Retrying after an empty reply'],
   ['invalid_action','Requesting a corrected action'],
+  ['invalid_block','Requesting a corrected action block'],
   ['output_limit','Retrying after the output limit'],
   ['invalid_edit','Requesting a corrected edit'],
   ['missing_plan','Requesting the missing plan']
