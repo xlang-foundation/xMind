@@ -20,6 +20,10 @@ class CommandReplay {
         bool retried = false;
     };
     std::map<std::string, Receipt> failed_;
+    // Separate from normal retry eligibility. A read, edit or setup command
+    // does not revoke an explicit no-retry instruction in this user turn.
+    bool no_retry_=false;
+    std::map<std::string, Receipt> once_failed_;
     // Edits reset retry limits, but only a matching exit can resolve a prior result.
     std::set<std::string> unresolved_;
     std::optional<std::pair<std::string, Receipt>> success_;
@@ -81,6 +85,16 @@ public:
     void observe_request(std::string_view prompt) {
         const auto first=prompt.find_first_not_of(" \t\r\n");
         if(first==prompt.npos)return;
+        std::string instruction(prompt.substr(first));
+        for(auto& ch:instruction)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+        for(const std::string_view phrase:{"do not retry","don't retry","do not rerun","don't rerun"}){
+            const auto at=instruction.find(phrase);
+            if(at==instruction.npos)continue;
+            const auto rest=std::string_view(instruction).substr(at+phrase.size());
+            if((at==0 || std::string_view(" \n\t,.;:").find(instruction[at-1])!=instruction.npos) &&
+               (rest.empty() || rest.starts_with(" or ") || rest.find_first_of(".,;!\r\n")==0))
+                no_retry_=true;
+        }
         std::string prefix(prompt.substr(first,32));
         for(auto& ch:prefix)if(ch>='A'&&ch<='Z')ch+='a'-'A';
         std::string_view task(prefix);
@@ -227,6 +241,8 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(no_retry_ && !once_failed_.empty())
+            info+=" The user prohibited retries. Use the recorded exit and output. For missing lines use read_command_output with the previous operation ID and byte offset. Do not rerun with different display options.";
         if(failed_without_arguments_ && (!file_changes_ || exit_after_write_))
             info+=" The last program ran with no arguments. No option was passed. A usage message alone cannot "
                   "establish a test result. Check the requested mode against the actual arguments before reporting. "
@@ -310,6 +326,16 @@ public:
         Receipt* skip = nullptr;
         if (prior != failed_.end() && !prior->second.retry_available) skip = &prior->second;
         else if (single && success_ && success_->first == id) skip = &success_->second;
+        if(auto once=once_failed_.find(id);once!=once_failed_.end()){
+            auto& receipt=once->second;
+            exit_=receipt.code;
+            notice(receipt.operation,receipt.warned);
+            ++skipped_;
+            warned_=receipt.warned=true;
+            return {{"skipped","duplicate_command"},{"executed",false},
+                    {"previous_operation_id",receipt.operation},{"previous_exit_code",exit_},
+                    {"message","Retry skipped as requested. Use the earlier output or read_command_output. Report the observed result."}};
+        }
         if (skip) {
             exit_ = skip->code;
             notice(skip->operation,skip->warned);
@@ -362,6 +388,22 @@ public:
         ++finished_;
         Receipt receipt{result.at("operation_id").get<std::string>(),*code};
         if (*code!=0) {
+            if(no_retry_){
+                once_failed_.emplace(id,receipt);
+                // Only an appended display flag on an observed CTest run.
+                // Never drop arbitrary argv elements, filters or option values.
+                if(call.name=="run_command" && !latest_tests_.empty() && result["reported_tests"].value("runner","")=="CTest"){
+                    auto args=Json::parse(call.arguments_json);
+                    const auto& exe=args["executable"].get_ref<const std::string&>();
+                    if(exe=="ctest" || exe.ends_with("/ctest")){
+                        for(auto flag:{"-V","-VV","--verbose","--extra-verbose","--output-on-failure"}){
+                            args["arguments"].push_back(flag);
+                            once_failed_.emplace(call.name+args.dump(),receipt);
+                            args["arguments"].erase(args["arguments"].end()-1);
+                        }
+                    }
+                }
+            }
             unresolved_.insert(id);
             saw_failure_ = true;
             receipt.retried = prior != failed_.end();

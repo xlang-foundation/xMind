@@ -193,6 +193,26 @@ void reported_tests_contract(){
         complete(check,0);
         require(mixed.execution_record().empty(),"recovered validation still unresolved");
     }
+    for(bool once:{true,false}){
+        CommandReplay guard;
+        guard.observe_request(once?"Run CTest. Do not retry or modify files.":"Run CTest and retry with verbose output.");
+        int launches=0,skips=0;
+        auto attempt=[&](Json argv){
+            auto args=Json{{"executable","ctest"},{"arguments",argv}};
+            return guard.invoke({"t","run_command",args.dump()},true,[&]{
+                ++launches;
+                auto receipt=result;
+                receipt["reported_tests"]=footer(crashes);
+                receipt["exit_code"]=8;
+                return receipt;
+            },[&](const auto& id,bool){require(id=="a","wrong previous command");++skips;});
+        };
+        attempt({"--test-dir","build","-j1"});
+        const auto second=attempt({"--test-dir","build","-j1","-V"});
+        require(launches==(once?1:2) && skips==(once?1:0) && second.contains("skipped")==once,"CTest verbosity retry policy");
+        attempt({"--test-dir","build","-j1","-R","other"});
+        require(launches==(once?2:3),"different CTest selection suppressed");
+    }
     CommandReplay replay;
     ModelToolCall test{"t","run_command",R"({"executable":"node","arguments":["test"]})"};
     auto response=result;
@@ -1056,6 +1076,13 @@ int main(int argc,char** argv){
         std::cerr<<"src/main.cpp:42: expected identifier";
         return 2;
     }
+    if(argc==2 && std::string(argv[1])=="suite-output"){
+        std::cout<<"Test project build\n";
+        for(int n=1;n<=24;++n)std::cout<<n<<"/24 Test #"<<n<<": failure_case_"<<n<<" ....***Failed 0.01 sec\n";
+        std::cout<<"0% tests passed, 24 tests failed out of 24\nTotal Test time (real) = 0.24 sec\nThe following tests FAILED:\n";
+        for(int n=1;n<=24;++n)std::cout<<n<<" - failure_case_"<<n<<"_with_long_name (Failed)\n";
+        return 8;
+    }
     if(argc==2 && std::string(argv[1])=="library-probe"){
         const auto* library=std::getenv("XLANG3_PYTHON_LIB");
         if(!library || std::getenv("XMIND_TEST_PRIVATE_VALUE"))return 9;
@@ -1665,6 +1692,12 @@ int main(int argc,char** argv){
         const auto diag=Json::parse(runner.observation(store,"first",verbose.dump()));
         require(diag.at("stdout").at("tail").get<std::string>().ends_with("last stdout line"),"missing final stdout");
         require(diag.at("stderr").value("tail",diag.at("stderr").value("data",""))=="src/main.cpp:42: expected identifier","missing compiler error");
+        const auto suite=checked_command(exe,"suite-output",false);
+        const auto summary=Json::parse(runner.observation(store,"first",suite.dump()));
+        const auto tail=summary.at("stdout").at("tail").get<std::string>();
+        require(summary.at("reported_tests").at("failed")==24 && tail.size()<=2048 &&
+                tail.find("1 - failure_case_1_with_long_name")!=tail.npos && tail.find("24 - failure_case_24_")!=tail.npos,
+                "CTest failure list cut off despite fitting one page");
         Json request{{"operation_id","verbose"},{"channel","stdout"},{"offset",0}};
         const auto first=Json::parse(runner.output(store,"first",request.dump()));
         require(first.at("next_offset")==2047 && first.at("encoding")=="utf-8","page split a multibyte character");

@@ -575,7 +575,13 @@ std::string PosixValidation::observation(PersistenceService& store,const std::st
         if(part.at("byte_count")<=768 && part.at("byte_count")==part.at("retained_bytes"))continue;
         const auto id=result.at("operation_id").get<std::string>();
         const auto total=part.at("byte_count").get<std::uint64_t>();
-        const auto offset=total>768?total-768:0;
+        // A single diagnostic page usually holds the whole CTest failure list.
+        // Keep other channels small, including arbitrary or incomplete output.
+        std::uint64_t window=768;
+        if(std::string_view(name)=="stdout" && result.contains("reported_tests") &&
+           result["reported_tests"].value("runner","")=="CTest" && result["reported_tests"]["failed"]>0)
+            window=2048;
+        const auto offset=total>window?total-window:0;
         auto page=Json::parse(output(store,run,Json{{"operation_id",id},{"channel",name},{"offset",offset}}.dump()));
         part={{"encoding",page.at("encoding")},{"tail",page.at("data")},{"byte_count",total},
               {"offset",page.at("offset")},{"excerpt",true}};
