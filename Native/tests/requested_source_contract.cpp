@@ -1884,6 +1884,19 @@ int main() {
         assert(next.find(receipt.dump())<next.find("Current user task: Build a small project"));
         assert(next.find("Do not recreate saved files")!=std::string::npos);
         assert(retry.messages.front().content.find("ACTION {")==std::string::npos);
+        auto suite=build;
+        suite.messages[suite.messages.size()-3].content=
+            "Build a C++ CLI named sample. Include automated tests, compile it and run the tests.";
+        for(bool document:{false,true}){
+            const auto wire=cantorserve::text_actions(suite,false,document);
+            const auto& step=wire.messages.back().content;
+            assert(step.find("CREATE filename")!=std::string::npos);
+            assert(step.find("END_CREATE")<step.find("RUN ["));
+            assert(step.find("RUN [")!=std::string::npos);
+            assert(wire.messages.front().content.find("literal command proposal")==std::string::npos);
+        }
+        suite.messages.back().tool_call_id="unrelated";
+        assert(cantorserve::text_actions(suite,false,true).messages.back().content.find("CREATE filename")==std::string::npos);
         auto files_only=build;
         files_only.messages[files_only.messages.size()-3].content="Build a small project named sample. Do not compile it.";
         assert(cantorserve::text_actions(files_only,false,true).messages.back().content.find("RUN [")==std::string::npos);
