@@ -334,6 +334,14 @@
     for(const row of activityRows.values()){
     const matches=[...operationStates.values()].filter(item=>item.run===row.scope&&(row.boundId?item.id===row.boundId:row.isMcp?item.tool==='mcp_tool'&&item.alias===row.name:item.tool===(row.name==='edit_file'?'replace_file':row.name)&&item.path===row.args.path&&(!row.args.folder_id||item.folder===row.args.folder_id)&&(!item.profile||!row.args.profile||item.profile===row.args.profile))),prepared=matches.filter(item=>['awaiting_approval','executing','prepared'].includes(item.state)).at(-1),binding=matches.at(-1);
     if(row.isMcp){row.card.querySelector('strong').textContent=binding?.peerTool?(binding.peerTool+(binding.server?' · '+binding.server:'')):'MCP tool';}
+    if(row.boundId&&row.name==='browser_use'&&row.args.action==='navigate'&&binding?.origin&&!row.resource){
+      row.resource=binding.origin;
+      row.duration.before(make('small',row.resource));
+      if(row.evidence){
+        row.evidence.target=row.resource;
+        row.detail.textContent=JSON.stringify(row.evidence,null,2);
+      }
+    }
     if(row.boundId){
       const key=operationKey(row.scope,row.boundId);
       if(earlyOperations.has(key)){
@@ -484,20 +492,32 @@
     delete:['M5 7h14l-1 14H6Z','M3 4h18M9 2h6'],
     peer:['M2 6h5v12H2ZM17 6h5v12h-5Z','M9 12h6m-3-3 3 3-3 3']
   };
+  // Only display fixed action names and a URL origin. Never project typed
+  // text, query strings, filenames or arbitrary model fields into activity.
+  const browserActions=new Map(Object.entries({
+    navigate:'Open page',snapshot:'Read page',accessibility:'Read accessibility tree',search:'Search web',
+    click:'Click control',type:'Fill field',select:'Select option',hover:'Hover over control',drag:'Drag control',
+    enter:'Press Enter',key:'Press key',scroll:'Scroll page',wait:'Wait for text',back:'Go back',forward:'Go forward',
+    reload:'Reload page',tabs:'List tabs',new_tab:'Open tab',switch_tab:'Switch tab',close_tab:'Close tab',
+    console:'Read console',network:'Check network',mobile:'Use mobile view',desktop:'Restore desktop view',
+    dialog:'Read dialog',accept:'Accept dialog',dismiss:'Dismiss dialog',upload:'Upload file',download:'Download file',
+    downloads:'List downloads',pdf:'Read PDF',screenshot:'Capture screenshot'
+  }));
   function makeActivityRow(scope,data){
     const raw=parseArguments(data.arguments||data.arguments_json)||{};
     const desktop=data.name==='desktop_use';
-    const args=desktop?{action:raw.action}:raw;
+    const browser=data.name==='browser_use';
+    const args=desktop?{action:raw.action}:browser?{action:raw.action,url:raw.url}:raw;
     const resource=desktop?(args.action==='status'?'Desktop access':args.action==='inspect'?'TextEdit document':'Desktop MCP'):resourceLabel(args);
     const isMcp=/^mcp_[0-9a-f]{48}$/.test(data.name),kind=visualFor(data.name);
     const card=make('details',undefined,'activity-item'),summary=make('summary'),dot=make('span',undefined,'activity-dot');
     const label=make('span',undefined,'activity-tool-label'),stateLabel=make('span',undefined,'activity-tool-state');
     const detail=make('pre'),output=make('pre',undefined,'activity-output'),duration=make('small');
-    const target=isMcp?'MCP tool':(args.path||args.executable?resource.split(/[\\/]/).pop():resource)||toolLabel(data.name);
+    const target=browser?(browserActions.get(args.action)||'Browser action'):isMcp?'MCP tool':(args.path||args.executable?resource.split(/[\\/]/).pop():resource)||toolLabel(data.name);
     const action=['start','stop','restart','status','snapshot','click','open','navigate','type','scroll'].includes(args.action)?args.action:'';
     label.append(make('strong',data.name==='search_files'&&target==='.'?'Workspace':target));
     if(resource&&resource!==target&&!isMcp)label.append(make('small',resource));
-    if(action)label.append(make('small',action));
+    if(action&&!browser)label.append(make('small',action));
     label.append(duration);
     dot.setAttribute('aria-hidden','true');
     const paths=icons[kind];
@@ -536,6 +556,7 @@
       finishedList.append(row.card);
     }
     const evidence={tool:row.isMcp?'MCP':row.name,target:row.resource,state};
+    if(row.name==='browser_use')evidence.action=browserActions.get(row.args.action)||'Browser action';
     if(state==='skipped'){
       evidence.reason='duplicate_edit';
       row.duration.before(make('small','Already applied'));
@@ -689,7 +710,10 @@
       const key=operationKey(item.run_id,item.id),old=operationStates.get(key);
       const receipt=processReceipt(item);
       if(old){old.state=item.state;if(receipt)old.receipt=receipt;continue;}
-      const args=parseArguments(item.arguments_json)||{};operationStates.set(key,{id:item.id,receipt,alias:args.alias,peerTool:args.peer_tool||args.peer_name,server:args.server_config_id,run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
+      const args=parseArguments(item.arguments_json)||{};
+      const browser=item.tool==='mcp_tool'&&args.peer_tool==='browser_use'?parseArguments(args.arguments_json):null;
+      const origin=browser?.action==='navigate'?resourceLabel({url:browser.url}):'';
+      operationStates.set(key,{id:item.id,receipt,origin,alias:args.alias,peerTool:args.peer_tool||args.peer_name,server:args.server_config_id,run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
     else if(message.type==='mcp-inputs'){
       pendingMcpOperations.clear();
       for(const {run_id,operation_id} of message.requests||[]){

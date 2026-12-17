@@ -746,3 +746,28 @@ test('duplicate long session titles keep a visible identity through selection an
   assert.equal(sent.filter(m=>m.action==='delete').length,0);
  }finally{win.close();}
 });
+
+test('browser activity names the action and only binds a safe origin to the exact operation',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  let seq=0;
+  const tool=(id,action,kind='tool.started')=>send({type:'event',event:{run_id:'root',kind,seq:++seq,
+   data:{activity_id:id,operation_id:id,name:'browser_use',arguments:{action,text:'SECRET',path:'SECRET'},data:{elapsed_ms:17}}}});
+  tool('nav','navigate');tool('choose','select');tool('other','SECRET');
+  const rows=[...doc.querySelectorAll('#activity-running .activity-item')];
+  assert.deepEqual(rows.map(row=>row.querySelector('strong').textContent),['Open page','Select option','Browser action']);
+  const operation=run_id=>({id:'nav',run_id,tool:'mcp_tool',state:'awaiting_approval',arguments_json:JSON.stringify({
+   peer_tool:'browser_use',arguments_json:JSON.stringify({action:'navigate',url:'https://example.org/SECRET?q=SECRET'})})});
+  send({type:'operations',operations:[operation('different')]});
+  assert.doesNotMatch(rows[0].textContent,/example/);
+  send({type:'operations',operations:[operation('root')]});
+  assert.match(rows[0].querySelector('summary').textContent,/https:\/\/example.org/);
+  tool('choose','select','tool.completed');
+  assert.equal(doc.querySelectorAll('#activity-finished .activity-item').length,1);
+  assert.equal(JSON.parse(rows[1].querySelector('pre:not(.activity-output)').textContent).action,'Select option');
+  for(const row of rows)assert.doesNotMatch(row.textContent,/SECRET/);
+ }finally{win.close();}
+});
