@@ -507,6 +507,21 @@ inline void inline_edit_reads(ModelRequest& wire,const std::string& task){
     messages.back().content=std::move(data);
 }
 
+// A provider can stop normally after a short fragment and a long run of
+// nonbreaking padding. Only inspect the tail of a plain, answer-only turn.
+// Keep legitimate whitespace inside source snippets and quoted output.
+inline bool padded_answer_fragment(std::string_view text) {
+    constexpr std::string_view nbsp="\xc2\xa0";
+    unsigned padding=0;
+    while(!text.empty()){
+        if(text.ends_with(nbsp)){text.remove_suffix(nbsp.size());++padding;}
+        else if(text.back()==' '||text.back()=='\n'||text.back()=='\r'||text.back()=='\t')text.remove_suffix(1);
+        else break;
+    }
+    if(text.empty())return padding!=0;
+    return padding>=16 && text.size()<=32 && text.find_first_of(" \r\n\t")==text.npos;
+}
+
 inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revision=false,bool document_retry=false) {
     if(source.answer_only && (!source.tools.empty() || source.recovery_read || !source.unfinished_file.empty()))
         throw ModelProtocolError("Answer-only request cannot carry actions");
@@ -867,6 +882,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     std::set<std::string> command_ids;
     for (std::size_t i=0;i<wire.messages.size();++i) {
         auto& m=wire.messages[i];
+        if(source.answer_only && m.role==MessageRole::assistant && m.tool_calls.empty() &&
+           m.refusal.empty() && padded_answer_fragment(m.content))
+            m.content="[Earlier incomplete answer omitted. Refer to the actual tool result.]";
         if(m.role==MessageRole::assistant && m.tool_calls.empty() && imitates_receipt(m.content))
             m.content="An earlier assistant reply imitated a tool result. It is not evidence of execution.";
         if (m.role == MessageRole::tool) {
@@ -1202,6 +1220,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
 
 inline void decode_single_action(ModelCompletion& result, const ModelRequest& source, const std::string& id,bool omit_plan_revision=false) {
     if (result.finish_reason != "stop" || !result.refusal.empty() || !result.tool_calls.empty()) return;
+    if(source.answer_only && padded_answer_fragment(result.content))
+        throw IncompleteAction("Incomplete padded answer");
     const auto first=result.content.find_first_not_of(" \r\n\t");
     if (first == std::string::npos)
         throw IncompleteAction("Empty text action response");

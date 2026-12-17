@@ -100,6 +100,36 @@ int main(int argc,char** argv) {
             catch(const cantorserve::IncompleteAction&){}
         }
         {
+            ModelRequest answer;
+            answer.answer_only=true;
+            std::string pad;
+            for(int i=0;i<27;++i)pad+="\xc2\xa0";
+            const auto fragment="PASS"+pad+"\n\n\n\n";
+            for(const auto& broken:{fragment,pad,std::string("\xc2\xa0\n")}){
+                ModelCompletion reply;
+                reply.finish_reason="stop";reply.content=broken;
+                cantorserve::ActionRetry repair;
+                try{
+                    cantorserve::decode_action(reply,answer,"id");
+                    throw std::runtime_error("Padded fragment accepted");
+                }catch(const cantorserve::IncompleteAction& error){
+                    require(repair.begin(error,{})&&!repair.begin(error,{})&&reply.tool_calls.empty(),
+                        "Padded answer must allow only one bounded repair");
+                }
+            }
+            for(const auto& valid:{std::string("PASS\n"),std::string("PASS\xc2\xa0"),"x"+pad+"y","code\n"+pad+"end\n"}){
+                ModelCompletion reply;
+                reply.finish_reason="stop";reply.content=valid;
+                cantorserve::decode_action(reply,answer,"id");
+                require(reply.content==valid,"Literal output changed");
+            }
+            answer.messages={{MessageRole::system,"Agent"},{MessageRole::user,"Earlier question"},
+                             {MessageRole::assistant,fragment},{MessageRole::user,"Quote the saved output"}};
+            const auto wire=cantorserve::text_actions(answer);
+            require(answer.messages[2].content==fragment && wire.messages[2].content.find("PASS")==std::string::npos &&
+                wire.tools.empty(),"Incomplete historical answer leaked or original was changed");
+        }
+        {
             ModelRequest command;
             command.tools={{"run_command","run","{}"}};
             command.messages={{MessageRole::system,"Agent"},{MessageRole::user,"Run make test"}};
