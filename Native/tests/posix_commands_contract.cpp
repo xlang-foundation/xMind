@@ -1058,6 +1058,67 @@ int main(int argc,char** argv){
                                      "/server start 65536 / node","/server check 5174 PRIVATE"})
                 require(history(command,prompt)==hidden,"invalid or private history exposed");
         }
+        {
+            ModelRequest request;
+            request.tools={{"run_command","Run a foreground program after approval","{}"}};
+            request.messages={{MessageRole::system,"Keep all safety rules."},{MessageRole::user,"Earlier coding question"},
+                {MessageRole::assistant,"Keep this coding answer."}};
+            const auto pairs=[&](int count){
+                for(int i=0;i<count;++i){
+                    request.messages.push_back({MessageRole::user,"/server start 5173 / node PRIVATE"});
+                    request.messages.push_back({MessageRole::assistant,i%2?
+                        "**Local server** · Process ended on port 5173." : "**Local server** · HTTP 200"});
+                }
+            };
+            pairs(32);
+            request.messages.push_back({MessageRole::developer,"Retain this boundary."});
+            pairs(32);
+            request.messages.push_back({MessageRole::user,"Run make test once."});
+            protect_server_history(request);
+            const auto count=request.messages.size();
+            for(bool retry:{false,true}){
+                const auto wire=cantorserve::text_actions(request,false,retry);
+                require(wire.messages.size()==13,"repeated local server history crowded out the command");
+                require(wire.messages.front().content.starts_with("Keep all safety rules.") &&
+                    wire.messages.front().content.find("Repeated local server")!=std::string::npos &&
+                    wire.messages[2].content=="Keep this coding answer." &&
+                    wire.messages[7].content=="Retain this boundary." &&
+                    wire.messages.back().content.starts_with("Run make test once."),"lost task or policy during projection");
+                for(auto i:{4,9}){
+                    require(wire.messages[i].content=="**Local server** · HTTP 200",
+                        "latest distinct local server results changed order");
+                }
+                for(const auto& message:wire.messages)
+                    require(message.content.find("PRIVATE")==std::string::npos,"server arguments leaked");
+                require(request.messages.size()==count,"wire reduction modified original history");
+            }
+            for(const auto* question:{"Which port did I use?","How often did the SERVER stop?"}){
+                auto copy=request;
+                copy.messages.back().content=question;
+                cantorserve::compact_server_replies(copy);
+                require(copy.messages.size()==count,"lost history for a server question");
+            }
+            auto conversation=request;
+            conversation.answer_only=true;
+            conversation.tools.clear();
+            cantorserve::compact_server_replies(conversation);
+            require(conversation.messages.size()==count,"answer-only history changed");
+            auto follow=request;
+            follow.messages.back().content="Run make and report counts.";
+            follow.messages.push_back({MessageRole::assistant,"",{{"build","run_command",R"({"executable":"make","arguments":[]})"}}});
+            follow.messages.push_back({MessageRole::tool,"receipt",{},"build"});
+            cantorserve::compact_server_replies(follow);
+            require(follow.messages.size()==15 && follow.messages[13].tool_calls.at(0).id=="build" &&
+                follow.messages.back().tool_call_id=="build" && follow.messages.back().content=="receipt",
+                "reduction lost current tool results");
+            auto mixed=request;
+            mixed.messages[4].refusal="Keep this refusal";
+            mixed.messages[6].content="Keep this reply";
+            mixed.messages[8].provider_items_json="[{}]";
+            cantorserve::compact_server_replies(mixed);
+            require(mixed.messages[4].refusal=="Keep this refusal" && mixed.messages[6].content=="Keep this reply" &&
+                mixed.messages[8].provider_items_json=="[{}]","lost non-local conversation data");
+        }
         for(const auto* prompt:{"/server status","/server stop 1023","/server restart 65536",
                 "/server stop +5173","/server status 5173/","/server stop 5173 now",
                 "/server start 5173 /","/server start 5173 / \"node\"script",

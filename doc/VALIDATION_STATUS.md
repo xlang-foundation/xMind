@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Repeated server history — 2026-12-17
+
+[Matched Edge replay](evidence/20261217-local-server-history.md) used 58.5% fewer input tokens including one empty reply and retry. One approved command executed once.
+
 ## Command timing and reviewed history — 2026-12-17
 
 [Edge recovery check](evidence/20261217-activity-command-clock.md) separates approval wait from observed execution, verifies the reconciled timeout row and follows a successful second turn through reload.

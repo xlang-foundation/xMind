@@ -677,6 +677,51 @@ inline void bound_action_history(ModelRequest& wire){
     }
 }
 
+// Compact only the provider copy after choosing the history window. Doing
+// this earlier would pull older, unrelated turns back into a long session.
+inline void compact_server_replies(ModelRequest& wire){
+    auto& messages=wire.messages;
+    if(wire.answer_only || messages.size()<6)return;
+    auto end=messages.size();
+    while(end && messages[end-1].role!=MessageRole::user)--end;
+    if(!end)return;
+    auto task=messages[--end].content;
+    for(auto& c:task)if(c>='A'&&c<='Z')c+='a'-'A';
+    if(task.find("server")!=task.npos || task.starts_with("port ") || task.find(" port ")!=task.npos)return;
+    const auto plain=[](const ModelMessage& m){
+        return m.tool_calls.empty() && m.tool_call_id.empty() && m.refusal.empty() && m.provider_items_json=="[]";
+    };
+    std::vector<bool> omit(messages.size());
+    std::set<std::string_view> seen;
+    bool removed=false;
+    while(end>=2){
+        const auto& prompt=messages[end-2];
+        const auto& reply=messages[end-1];
+        if(prompt.role!=MessageRole::user || prompt.content!="[Local development server command. Arguments withheld.]" ||
+           reply.role!=MessageRole::assistant || !reply.content.starts_with("**Local server** · ") ||
+           !plain(prompt) || !plain(reply)){
+            seen.clear();
+            --end;
+            continue;
+        }
+        // Only collapse identical pairs within a contiguous group. Keep
+        // the last occurrence of each distinct result in chronological order.
+        if(!seen.insert(reply.content).second){
+            omit[end-2]=omit[end-1]=true;
+            removed=true;
+        }
+        end-=2;
+    }
+    if(!removed)return;
+    std::size_t keep=0;
+    for(std::size_t i=0;i<messages.size();++i)if(!omit[i]){
+        if(keep!=i)messages[keep]=std::move(messages[i]);
+        ++keep;
+    }
+    messages.resize(keep);
+    messages.front().content+="\nRepeated local server replies omitted. Historical server status does not confirm current state.";
+}
+
 // Limit only the retry of an empty opening repair request. Projecting the
 // same subset for encoding and decoding prevents an unadvertised write.
 // A subsequent tool receipt returns to the normal per-turn policy.
@@ -1000,6 +1045,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     if (wire.messages.empty() || wire.messages.front().role != MessageRole::system)
         wire.messages.insert(wire.messages.begin(), ModelMessage{MessageRole::system,""});
     bound_action_history(wire);
+    compact_server_replies(wire);
     // This text-only route rejects native tool receipts. Quote the data in
     // a separate observation, never as part of a user instruction.
     // Re-anchor the question only after trimming so a long snapshot is kept.

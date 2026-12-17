@@ -12,7 +12,9 @@ The Mac build passed native_requested_source_contract, native_application_cli_co
 
 Use the existing vue-benchmark workspace with Default permissions and CantorServe gpt-oss-120b-4080x2. The installed binary SHA-256 was `05508367f2b077d85d3a9a36dfad8cdf2ab97e10a082a9b6107a3ef84c6c684e` and chat.js was `518078594d46f82869944841f123cb0bf214c1f31c50cc599f752ef8355fa9d5`. The restart preserved all prior rows checked in runs, operations, events and session_inbox. The managed cinema site rendered 1593 entries afterward.
 
-In a blank fork send “Run /bin/sleep 125 once.” Verify the exact executable, argument, workspace and 120-second timeout. Approve once. Reload Edge while the child is running. Observe the same selected run, live tool name and Stop control. Use an authenticated local CLI to capture the same run twice, once live and once after the deadline. Substitute the actual IDs and use protected paths for local logs.
+The persisted transcript confirms the fork retained 1627 prior messages, including 736 local server requests. The first visible message was a page boundary. Use `/new` for an empty conversation. The original timings reflect the inherited history.
+
+In the existing benchmark fork send “Run /bin/sleep 125 once.” Verify the exact executable, argument, workspace and 120-second timeout. Approve once. Reload Edge while the child is running. Observe the same selected run, live tool name and Stop control. Use an authenticated local CLI to capture the same run twice, once live and once after the deadline. Substitute the actual IDs and use protected paths for local logs.
 
 ```sh
 xmind --workspace "$DIR" watch "$RUN" --after 0 --jsonl --diagnostics --tool-receipts > "$LIVE"
