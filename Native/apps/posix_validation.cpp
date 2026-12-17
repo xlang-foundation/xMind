@@ -390,6 +390,10 @@ ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMe
         result.exit_code=WIFEXITED(status)?WEXITSTATUS(status):128+WTERMSIG(status);
         result.elapsed_ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count();
         return result;
+    }catch(const ProcessEffectUncertain&){
+        // Guard, pipe and retirement checks already provide bounded diagnostics.
+        // Keep the uncertain outcome and never expose arbitrary exception text.
+        throw;
     }catch(...){throw ProcessEffectUncertain("Validation process or its recorded output could not be confirmed");}
 }
 

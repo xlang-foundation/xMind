@@ -1478,6 +1478,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // only the opening instruction and preserve the original prompt and argv.
     const auto command_task=[](std::string_view task) -> std::string_view {
         constexpr std::string_view space=" \t\r\n";
+        constexpr std::string_view prefix="previous conversation is background only. current request:\n";
+        if(task.starts_with(prefix))task.remove_prefix(prefix.size());
         for(;;){
             const auto first=task.find_first_not_of(space);
             if(first==task.npos)return {};
@@ -1516,11 +1518,15 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     const bool named_build=[&]{
         auto task=command_task;
         if(task.starts_with("build "))task.remove_prefix(6);
+        else if(task.starts_with("rebuild "))task.remove_prefix(8);
         else if(task.starts_with("compile "))task.remove_prefix(8);
         else return false;
         const auto split=task.find_first_of(" \t\r\n");
-        if(split==task.npos||!task.substr(split).starts_with(" with "))return false;
+        if(split==task.npos)return false;
         const auto file=task.substr(0,split);
+        const auto tail=task.substr(split);
+        if(!tail.starts_with(" with ")&&
+           !(tail.starts_with(" and run ")&&compiler_source_name(std::string(file))))return false;
         const auto dot=file.rfind('.');
         if(dot==file.npos || !dot || dot+1>=file.size() || file.find('/',dot)!=file.npos)return false;
         // intent is an ASCII-folded copy. Match the actual filename case exactly.
@@ -1588,7 +1594,24 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     std::string literal_page,edit_hint,observed_read,make_invocation,failed_input;
     bool counted_edit=false;
     bool project_command_ok=false,project_command_failed=false,readback=false,compiled_for_tests=false;
-    const bool tests_requested=(intent.find("run tests")!=intent.npos ||
+    // A command-line self-test can be specified by literal invocation
+    // without the words "run tests". Keep the argument text with the task.
+    const bool explicit_test_mode=[&]{
+        const auto run=command_task.find(" and run ");
+        if(!named_build || run==command_task.npos)return false;
+        for(auto veto:{"never ","without ","do not ","don't ","don’t ","unless ","ask first","?"})
+            if(command_task.find(veto)!=command_task.npos)return false;
+        const auto invocation=command_task.substr(run+9);
+        for(std::string_view flag:{" --test"," --self-test"}){
+            const auto pos=invocation.find(flag);
+            if(pos==invocation.npos || !pos)continue;
+            const auto tail=invocation.substr(pos+flag.size());
+            if(tail.empty() || tail.starts_with(' ') || tail=="." || tail.starts_with(". ") ||
+               tail.starts_with(", "))return true;
+        }
+        return false;
+    }();
+    const bool tests_requested=(explicit_test_mode || intent.find("run tests")!=intent.npos ||
         intent.find("run the tests")!=intent.npos || intent.find("run the self-test")!=intent.npos ||
         intent.find("run its tests")!=intent.npos || intent.find("run its self-test")!=intent.npos ||
         intent.find("and test it")!=intent.npos) &&

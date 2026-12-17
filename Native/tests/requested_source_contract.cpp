@@ -1989,6 +1989,21 @@ int main() {
             assert(prompt.find("Compile test_parser.cpp with parser.cpp and run the tests.")!=std::string::npos);
             assert(prompt.find("RUN [")!=std::string::npos && prompt.find("operation_id")==std::string::npos);
             assert(suite.messages.back().content==receipt.dump());
+            for(auto instruction:{"Rebuild test_parser.cpp and run both test_parser --test and test_parser --test FF. Report exits.",
+                                  "Previous conversation is background only. Current request:\nBuild test_parser.cpp and run ./test_parser --self-test"}){
+                auto rebuilt=suite;
+                auto& taskText=rebuilt.messages[rebuilt.messages.size()-3].content;
+                taskText=instruction;
+                const auto next=cantorserve::text_actions(rebuilt,false,retry);
+                assert(next.messages.back().content.find("What command should be reviewed")!=std::string::npos);
+                assert(next.messages.back().content.find(instruction)!=std::string::npos);
+                taskText="Rebuild test_parser.cpp and run ./test_parser --test. Report exit.";
+                assert(cantorserve::text_actions(rebuilt,false,retry).messages.back().content.find("What command should be reviewed")!=std::string::npos);
+                for(auto rest:{"--test FF. Compile only.","--test-filter","--test.log","--test unless disabled."}){
+                    taskText=std::string("Rebuild test_parser.cpp and run ./test_parser ")+rest;
+                    assert(cantorserve::text_actions(rebuilt,false,retry).messages.back().content.find("What command should be reviewed")==std::string::npos);
+                }
+            }
             for(auto patch:{R"({"truncated":true})",R"({"operation_id":"other"})",R"({"exit_code":1})",
                             R"({"stderr":{"data":"warning","byte_count":0,"retained_bytes":0}})",
                             R"({"stdout":null})",R"({"output_artifact":null})"}){
