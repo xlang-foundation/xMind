@@ -171,3 +171,59 @@ for 14 requests. Draft follow-up showed one header and the original
 request. It was cleared without sending. Nested recovery was exercised
 in the renderer test only. The live retry recovered an empty response,
 so the malformed-command fallback still needs a live exercise.
+
+## Scoped read suggestion and conversation readiness
+
+The requested-source regression initially failed at the missing read
+suggestion. After the change, a failed direct compiler call can yield a
+read_file example when an error location matches a supplied source
+argument and the user asks for repair. It never dispatches that read.
+The three native contracts above passed in 19.34 s. Installed binary
+SHA-256 d650f96d57d97598044fac3555e763343e42c2fbff29966548c842c1fbc38be6.
+
+Run 172bed28083348859b207ae422310b90 repeated turn four unchanged.
+Request 7869d7094e9e4566ab0e25fca11d69da returned empty stream
+content (3811/57/0). Request 60eec60e92de40998aee0f0c071dc57a
+returned empty document content (3722/90/0). Both were HTTP 200.
+Edge showed 7,680 tokens, 2m 13.8s, failure and no tool effect.
+
+Before the renderer fix, selecting the session and immediately clicking
+Edit prompt left the composer empty. A later click restored the text.
+The renderer regression orders transcript and failure before selection
+acknowledgement, delivers a stale acknowledgement, then the matching
+one. Both controls stay disabled until the matching reply. All 319
+layout and renderer checks passed. In Edge, the first click after a
+session change restored the exact turn-five request without sending on
+served chat.js 21d9a930a9a50b46206f615c122c3262d8829dcfbbbedf3fa21f7d07c4e67b5c.
+Both restarts preserved every compared row, most recently 1,773 runs,
+981 operations, 7,850 messages, 106,783 events and 112 inbox entries.
+The preview was restored through Edge with HTTP 200 each time.
+
+## Sixth turn
+
+Run 546ed26adf94421e89af4797f459c935 on the same profile and Default
+permissions used this narrower follow-up through the composer.
+
+> Compile test_spanmerge.cpp with spanmerge.cpp, fix any build errors, then run the tests. Keep all existing test cases.
+
+| HTTP 200 request | Input | Output | Cached | Result |
+| --- | ---: | ---: | ---: | --- |
+| fe0624d1b3064fa9b690d358979e3036 | 3968 | 45 | 0 | Empty stream content |
+| f489f60bd8c94da882bbf7d4e90bc2a4 | 2627 | 55 | 0 | Compiler proposal |
+| e01c1edad79b495c98903f9ec9421bdc | 4691 | 45 | 0 | Empty document content |
+| 2278ae434a774bcaa170ef367b1e7909 | 4589 | 45 | 0 | Empty stream content |
+
+Approved operation 3902aa79766e18df19c0f9721b706655 in Edge.
+`g++ -std=c++17 -Wall -Wextra -O2 spanmerge.cpp test_spanmerge.cpp -o test_spanmerge`
+exited 1 after 603 ms. Message 7855 retained the same four locations.
+The next two replies offered no source read or edit. The regression
+test verifies presentation of the suggestion. No live recovery was
+demonstrated. Source and executable hashes and the unrelated workspace
+fingerprints were unchanged.
+
+Edge reported 15,875 input, 190 output, zero cached and 16,065 total
+in 4m 22.3s. Session totals were six failed turns, 21 requests, eight
+retries and 30m 19.3s. The journal contained twenty usage records,
+seven empty streams and four empty documents. All eleven empty replies
+occurred in the last fourteen requests. The shape and token counts
+alone cannot identify where response text was lost.

@@ -867,6 +867,31 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   show();assert.ok(record());session(session_id,'other-workspace');assert.equal(record(),null);
  }finally{r.dom.window.close();}
 });
+test('failed turn controls wait for the matching conversation selection',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document,run_id='failed',session_id='second';
+ const sessions=['first','second'].map(id=>({id,title:id}));
+ try{
+  r.send({type:'sessions',selected:'first',sessions});
+  const picker=doc.getElementById('sessions');
+  picker.value=session_id;picker.dispatchEvent(new win.Event('change'));
+  const {selectionTicket}=r.posted.at(-1);
+  r.send({type:'sessions',selected:session_id,sessions});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  r.send({type:'transcript',turnMetrics:[{run_id,session_id,first:5,last:5,state:'failed',requests:[]}],
+    history:[{id:'msg_5',seq:5,role:'user',data:{content:'Build it'}}]});
+  r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'provider_timeout'}}});
+  r.send({type:'operations',operations:[{...processProposalFixture(),run_id,state:'succeeded',
+    result_json:JSON.stringify({...processOutcomeFixture(),exit_code:1})}]});
+  const edit=doc.getElementById('edit-failed-prompt'),draft=doc.getElementById('draft-follow-up');
+  assert.ok(edit.disabled && draft.disabled);
+  r.send({type:'selection-result',id:session_id,selectionTicket:'stale',ready:true});
+  assert.ok(edit.disabled && draft.disabled);
+  r.send({type:'selection-result',id:session_id,selectionTicket,ready:true});
+  assert.ok(!edit.disabled && !draft.disabled);
+  edit.click();assert.equal(doc.getElementById('prompt').value,'Build it');
+  assert.ok(!r.posted.some(m=>m.type==='send'));
+ }finally{r.dom.window.close();}
+});
 test('timeout follow-up uses confirmed outcomes only and never sends or overwrites',()=>{
  const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
  const run_id='failure',session_id='saved',text='Fix the build and test it.';

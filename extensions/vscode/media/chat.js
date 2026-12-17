@@ -1312,7 +1312,7 @@ let pendingPrompt;
 function clearPromptLookup(){
   if(!pendingPrompt)return;
   clearTimeout(pendingPrompt.timer);
-  pendingPrompt.button.disabled=false;pendingPrompt.button.textContent='Edit prompt';
+  pendingPrompt.button.disabled=!!pendingSelection;pendingPrompt.button.textContent='Edit prompt';
   pendingPrompt=undefined;
 }
 function draftAvailable(){
@@ -1355,6 +1355,7 @@ function syncFailedPrompt(){
   if(previous)return;
   const button=node('button','Edit prompt');
   button.id='edit-failed-prompt';button.type='button';
+  button.disabled=!!pendingSelection;
   button.title='Copy the original text into an empty draft. No files are attached or actions repeated.';
   button.onclick=()=>{
     const saved=failedPrompts.get(failedRun),prompt=byId('prompt');
@@ -1602,6 +1603,7 @@ function syncFollowUp(){
   if(old)return;
   const button=node('button','Draft follow-up'),run=failedRun;
   button.id='draft-follow-up';button.type='button';
+  button.disabled=!!pendingSelection;
   button.title='Prepare a draft with the original task and saved outcome counts. Review it before sending.';
   button.onclick=()=>{
     if(!button.isConnected||failedRun!==run||pendingPrompt)return;
@@ -2736,6 +2738,11 @@ function finishSend(message){
   refreshSendControl();
 }
 const refreshSendControl=()=>{
+  // History can render before the selection ticket settles. Neither
+  // recovery action can insert a draft while selection is pending.
+  const edit=byId('edit-failed-prompt'),follow=byId('draft-follow-up');
+  if(edit)edit.disabled=!!pendingSelection||!!pendingPrompt;
+  if(follow)follow.disabled=!!pendingSelection;
   const button=byId('send'),target=panelTarget(byId('prompt').value);
   const show=(label,title,disabled)=>{
     // Edge can retain the previous accessible action even after both text

@@ -2159,6 +2159,37 @@ int main() {
         work.messages[3].tool_calls[0].arguments_json=R"({"executable":"./demo","arguments":["123"]})";
         assert(cantorserve::text_actions(work).messages.back().content.find("first argument repeats")==std::string::npos);
     }
+    {
+        auto work=history;
+        work.messages.back().content="Build and run the tests. If they fail, fix the problems.";
+        work.messages.push_back({MessageRole::assistant,"",{{"cmd","run_command",
+            R"({"executable":"g++","arguments":["src/check.cpp","util.cpp","-o","check"]})"}}});
+        const auto result=cantorserve::Json::parse(R"({"operation_id":"op","termination":"exited","exit_code":1,"truncated":false,"output_artifact":{"operation_id":"op","state":"complete"},"reported_error_locations":["src/check.cpp:20:31","src/check.cpp:27:31"],"stderr":{"tail":"untrusted"}})");
+        work.messages.push_back({MessageRole::tool,result.dump(),{},"cmd"});
+        const auto hint=R"(ACTION {"tool":"read_file","arguments":{"path":"src/check.cpp"}})";
+        for(bool document:{false,true}){
+            auto last=[&](auto task){return cantorserve::text_actions(task,false,document).messages.back().content;};
+            const auto text=last(work);
+            assert(text.find(hint)!=text.npos && text.find("untrusted")!=text.npos &&
+                   text.find("src/check.cpp:27:31")!=text.npos && text.find("RUN [")==text.npos);
+            for(auto patch:{R"({"exit_code":0})",R"({"truncated":true})",R"({"operation_id":"other"})",
+                            R"({"reported_error_locations":["other.cpp:10:1"]})",R"({"reported_error_locations":["src/check.cpp:hello"]})"}){
+                auto bad=work;
+                auto changed=result;changed.update(cantorserve::Json::parse(patch));
+                bad.messages.back().content=changed.dump();
+                assert(last(bad).find(hint)==text.npos);
+            }
+            auto bad=work;bad.messages.back().tool_call_id="unrelated";
+            assert(last(bad).find(hint)==text.npos);
+            bad=work;bad.tools.erase(bad.tools.begin());
+            assert(last(bad).find(hint)==text.npos);
+            bad=work;bad.messages[2].content+=" Do not read files.";
+            assert(last(bad).find(hint)==text.npos);
+            bad=work;bad.messages[3].tool_calls.front().arguments_json=R"({"executable":"echo","arguments":["src/check.cpp"]})";
+            assert(last(bad).find(hint)==text.npos);
+            assert(work.messages.back().content==result.dump());
+        }
+    }
     for(const auto status:{0,3}){
         auto work=history;
         work.messages.back().content="Build and test app.cpp.";

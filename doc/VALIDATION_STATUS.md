@@ -11,6 +11,11 @@ locations on macOS and a structured command retry. The
 received three empty replies. It reached a directory listing only.
 The [fourth turn](evidence/20261217-spanmerge.md#fourth-turn-with-live-compiler-locations) preserved all four compiler locations. Empty replies prevented a subsequent edit. Live malformed-command repair remains unverified.
 
+[Turns five and six](evidence/20261217-spanmerge.md#scoped-read-suggestion-and-conversation-readiness)
+verified prompt restoration after a conversation switch. The updated
+compiler guidance passed the native regression. Empty responses still
+prevented a live repair. Six turns failed across 21 requests.
+
 ## C++ CLI built and demonstrated in Edge — 2026-12-17
 
 [Turn ten](evidence/20261217-runlen.md#compile-after-a-complete-read)
