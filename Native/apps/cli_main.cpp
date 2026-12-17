@@ -1200,7 +1200,9 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                         detail=timeout=="idle"?"Provider network idle timeout":timeout=="deadline"?"Provider call deadline reached":"Provider timeout";
                         if(safe.contains("elapsed_ms"))detail+=" after "+std::to_string(safe.at("elapsed_ms").get<std::int64_t>())+" ms";
                         detail+=". Treat any unfinished reply as partial.";
-                    }else if(reason=="provider_incomplete_action")
+                    }else if(reason=="command_evidence_missing")
+                        detail="The model claimed execution without a command attempt in this turn. Check Activity before retrying.";
+                    else if(reason=="provider_incomplete_action")
                         detail="The provider returned an incomplete reply. xMind did not execute the incomplete action.";
                     else if(reason=="provider_http_error"&&safe.contains("status"))
                         detail=human_provider_failure(safe);

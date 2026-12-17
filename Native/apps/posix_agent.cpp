@@ -1107,6 +1107,12 @@ class PosixAgent final : public RunExecutor {
                         return;
                     }
                 }
+                if(completion.tool_calls.empty() && completion.refusal.empty() &&
+                   command_replay.unsupported_execution(completion.content)){
+                    (void)store_.finish_model_call(id,id,attempt).get();
+                    (void)store_.transition(id,state,RunState::failed,R"({"reason":"command_evidence_missing"})").get();
+                    return;
+                }
                 if (completion.tool_calls.empty() && completion.refusal.empty() &&
                     command_replay.unverified_skip(completion.content)) {
                     if (!correcting_report && turn+2<max_calls && command_replay.can_correct()) {

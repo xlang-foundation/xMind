@@ -1038,6 +1038,7 @@ const turnStopLabels=new Map([
   ['browser_origin_changed','The page changed site. xMind released the tab without sharing the new page content.'],
   ['browser_dispatch_blocked','xMind could not confirm browser access and did not send the last action to the browser.'],
   ['browser_evidence_missing','The agent did not verify the requested browser result.'],
+  ['command_evidence_missing','The model claimed execution without a command attempt in this turn.'],
   ['desktop_status_unavailable','The agent could not verify desktop access.'],
   // A saved turn describes its own environment. The current server,
   // browser permissions and port owner may have changed since then.
@@ -1630,6 +1631,8 @@ function runFailure(data,runId){
     ?browserDispatchMessage()
     :data?.reason==='browser_evidence_missing'
     ?'The model did not verify the result in this turn. Check earlier actions in Activity before requesting a fresh browser snapshot.'
+    :data?.reason==='command_evidence_missing'
+    ?turnStopLabels.get(data.reason)+' Review earlier actions in Activity before retrying the command.'
     :data?.reason==='desktop_status_unavailable'
     ?'Desktop status is unavailable in this runtime. Access was not checked.'
     :streamMessage

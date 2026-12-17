@@ -1622,6 +1622,11 @@ a current observation. Navigation alone does not verify page contents.
 The agent can request evidence once more before failing. Check outcomes
 before asking for another action, especially after a click or form entry.
 
+`command_evidence_missing` means an explicit execution request ended with
+a recognized execution claim but no command or validation attempt.
+Ignore provisional text for that failed turn. Inspect earlier actions before
+submitting another request. This check never starts a command from prose.
+
 `desktop_status_unavailable` means xMind could not check desktop access.
 These reasons require `watch --diagnostics` and an updated watch v1 validator.
 

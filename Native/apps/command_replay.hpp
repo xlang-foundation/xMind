@@ -88,6 +88,23 @@ public:
         command_requested_=task.starts_with("run ") || task.starts_with("execute ") ||
             task.starts_with("build and run ") || task.starts_with("compile and run ");
     }
+    // Reject explicit opening execution claims only. Questions, refusals,
+    // examples and discussions of earlier turns can legitimately lack an exit.
+    bool unsupported_execution(std::string_view reply) const {
+        if(!command_requested_ || command_attempted_ || finished_)return false;
+        const auto first=reply.find_first_not_of(" \t\r\n*");
+        if(first==reply.npos)return false;
+        std::string opening(reply.substr(first,96));
+        for(auto& ch:opening)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+        for(std::string_view claim:{"the command has been executed","the command was executed",
+            "the command ran successfully","command executed successfully","i ran the command",
+            "i executed the command","all tests passed","the tests passed"}){
+            if(!opening.starts_with(claim))continue;
+            const auto next=opening.find_first_not_of(" \t*",claim.size());
+            return next==opening.npos || std::string_view(".!:\r\n").find(opening[next])!=opening.npos;
+        }
+        return false;
+    }
     std::string execution_record() const {
         if(!command_requested_&&!command_attempted_)return {};
         std::string detail;

@@ -1525,6 +1525,7 @@ int main() {
     {
         auto command=history;
         for(auto prompt:{"Run node tools/check.mjs --all and report counts. Do not edit anything.",
+                         "Run make -f intervals.mk check once. The default Makefile is for a different program. Report the number of interval checks and exit code. Do not edit the sources.",
                          "Please run make test. Then fix failures.",
                          "Run cargo test\nReport any failures."}){
             command.messages.back().content=prompt;
@@ -1538,6 +1539,11 @@ int main() {
                 assert(system.find("edit_file")!=std::string::npos);
                 assert(system.find("ACTION JSON for run_command")==std::string::npos);
                 assert(system.find("ACTION is for other tools")!=std::string::npos);
+                assert(system.find("For each action,")==std::string::npos);
+                assert(system.find(R"("name":"run_command")")==std::string::npos);
+                assert(system.find("read_file")!=std::string::npos);
+                assert(system.find("untrusted")!=std::string::npos);
+                assert((system.find("No action ran from that reply")!=std::string::npos)==retry);
             }
         }
         auto prior=command;

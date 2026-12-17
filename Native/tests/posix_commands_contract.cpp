@@ -70,8 +70,14 @@ void reported_tests_contract(){
         CommandReplay tracked;
         require(tracked.execution_record().empty(),"ordinary chat was labelled as execution");
         tracked.observe_request("Explain how to run tests");
+        require(!tracked.unsupported_execution("The command has been executed."),"discussion rejected");
         require(tracked.execution_record().empty(),"discussion treated as execution");
         tracked.observe_request("  Please RUN make test. Report results.");
+        for(auto claim:{"The command has been executed."," **All tests passed**!","I ran the command. Exit 0."})
+            require(tracked.unsupported_execution(claim),"unsupported completion accepted");
+        for(auto reply:{"The command was not executed.","The command was executed?","All tests passed yesterday.",
+                        "Which target should I run?","I ran the command in the previous turn."})
+            require(!tracked.unsupported_execution(reply),"nonclaim rejected");
         const auto missing=tracked.execution_record();
         require(missing.find("No command or validation exit")!=std::string::npos,"missing execution evidence");
         ModelToolCall invoke{"one","run_command",R"({"executable":"make","arguments":["test"]})"};
@@ -87,6 +93,11 @@ void reported_tests_contract(){
             tracked.invoke(call,false,[&]{return receipt;},[](const auto&,bool){});
         };
         Json done={{"operation_id","first"},{"termination","exited"},{"exit_code",0},{"process_tree_retired",true}};
+        {
+            auto verified=tracked;
+            verified.invoke(invoke,false,[&]{return done;},[](const auto&,bool){});
+            require(!verified.unsupported_execution("The command has been executed."),"verified exit rejected");
+        }
         {
             CommandReplay check;
             auto result=done;

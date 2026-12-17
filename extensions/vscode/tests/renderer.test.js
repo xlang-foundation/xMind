@@ -3719,6 +3719,7 @@ test('missing device access shows a scoped failure and does not repeat a request
    ['browser_binding_changed',/Browser access changed.*earlier actions.*new request/],
    ['browser_origin_changed',/page changed site.*released the tab.*Settings.*new request/],
    ['browser_evidence_missing',/did not verify.*Activity.*fresh browser snapshot/],
+   ['command_evidence_missing',/claimed execution without a command attempt.*Activity.*retrying the command/],
    ['desktop_status_unavailable',/Desktop status is unavailable.*Access was not checked/]
   ]){
    r.send({type:'event',event:{kind:'run.failed',run_id:'run',data:{reason,message:'PRIVATE'}}});

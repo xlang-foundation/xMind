@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Command evidence after an empty reply — 2026-12-17
+
+[Edge replay on macOS](evidence/20261217-command-evidence.md) preserves a false execution claim and verifies one approved command, an accurate final answer and independent C++ results.
+
 ## Make command and client handoff — 2026-12-17
 
 [Mac evidence](evidence/20261217-cli-editor-make.md) covers the failed turn, one approved C++ check, matching client totals and the corrected read-only replay.
