@@ -115,6 +115,35 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
   return {code,terminal,checkpoint:cursor.run_id?cursor:undefined};
 }
 
+// Point lookup only. Queue IDs identify inbox items, not watch streams.
+export async function readQueuedTurn({program, port, token, workspace, signal}, saved) {
+  const {request_id, session_id, workspace_id, workspace_revision} = saved ?? {};
+  if (!isAbsolute(program) || !isAbsolute(workspace) || !Number.isInteger(port) ||
+      port < 1 || port > 65535 || !token || !id(request_id) || !id(session_id) ||
+      request_id.startsWith('-') || session_id.startsWith('-') ||
+      typeof workspace_id !== 'string' || !workspace_id ||
+      !Number.isSafeInteger(workspace_revision) || workspace_revision < 1 ||
+      Object.keys(saved).length !== 4)
+    throw Error('Expected a saved queue identity and workspace revision');
+  let snapshot;
+  const code = await invoke(program, port, token,
+    ['--workspace', workspace, 'inbox', session_id, request_id, '--json'], undefined, value => {
+      if (snapshot !== undefined) throw Error('Duplicate queue receipt');
+      snapshot = value;
+    }, signal);
+  if (code !== 0 || snapshot?.schema_version !== 1)
+    throw Object.assign(Error('Queue receipt unavailable'), {code});
+  const item = snapshot.item;
+  if (snapshot.session_id !== session_id || item?.request_id !== request_id ||
+      [snapshot, item].some(s => s.workspace_id !== workspace_id || s.workspace_revision !== workspace_revision) ||
+      !['queued','claimed','cancelled'].includes(item.state) ||
+      (item.state === 'claimed' ? !id(item.run_id) || item.run_id.startsWith('-') : 'run_id' in item))
+    throw Error('Queue receipt does not match saved scope');
+  return {request_id, session_id, workspace_id, workspace_revision, state: item.state,
+    ...(item.state === 'claimed' ? {run_id: item.run_id} : {}),
+    ...(item.state === 'queued' && item.hold_reason ? {hold_reason: item.hold_reason} : {})};
+}
+
 // Re-read the backend after a terminal checkpoint. Never submit a turn here.
 export async function readTurnOutcomes({program, port, token, workspace, checkpoint, terminal, signal}) {
   if (!isAbsolute(program) || !isAbsolute(workspace) || !Number.isInteger(port) ||

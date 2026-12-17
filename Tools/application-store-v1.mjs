@@ -2,7 +2,7 @@
 // lifecycle. Never point it at the xMind runtime's database.
 import {isAbsolute} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {followTurn, readTurnOutcomes} from './application-client-v1.mjs';
+import {followTurn, readQueuedTurn, readTurnOutcomes} from './application-client-v1.mjs';
 
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const terminalCodes = new Map([['run.completed', 0], ['run.failed', 1], ['run.cancelled', 130]]);
@@ -392,6 +392,21 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
       const {checkpoint, terminal} = state(id);
       if (!terminal) throw Error('No terminal checkpoint for this request');
       return readTurnOutcomes({program, port, token, signal, workspace, checkpoint, terminal});
+    },
+    async followQueued(connection, identity) {
+      checkObserver(connection);
+      const options = {...connection, workspace};
+      const item = await readQueuedTurn(options, identity);
+      if (item.state !== 'claimed') return {item};
+      const {run_id, session_id} = item;
+      const target = {request_id: run_id, session_id, run_id};
+      autocommit();
+      const row = request.get(run_id, backend, caller, workspace);
+      if (!row) persist(target, JSON.stringify(target), options);
+      else if (!isDeepStrictEqual(JSON.parse(row.envelope), target))
+        throw Error('Queue claim conflicts with saved request');
+      const saved = state(run_id);
+      return {item, result: saved.terminal ? saved : await follow(options, saved)};
     },
     async attach(connection, identity) {
       checkObserver(connection);

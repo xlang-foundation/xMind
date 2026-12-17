@@ -55,3 +55,9 @@ In trial 1464 leave the Vue run from trial 1451 selected. Use the CLI inbox and 
 Edge restored the explicit Vue selection and displayed one queued follow-up with a cancellation control. The first run 1b0a0e461142e9d07f2d085a68b850be reported 1006 checks and completed at event 89160. Edge showed the second run a13b1116945c1677df67f1f3d1763982 running without changing the inspected run or retaining the pending row.
 
 The second completed at event 89189. Edge displayed “No, the later denied command was not run.” and restored Send with the original selection intact. A read-only join from session_inbox through runs to events for the two request IDs counted one run, one queue event, one model attempt, one assistant reply, one completion and zero tool starts or executions per receipt. This live trial exercised an active handoff. The exact gap between active snapshots and editor startup were exercised under controlled tests.
+
+## Recover a queued request in a parent application
+
+Trial 1465 passed 13 serial native contracts in 47.40s, with matching source and runtime manifests and verified binaries. The CLI fixture exercised held and cancelled items, rejected mismatched saved and current revisions before watch, and observed one event-page read over two completed lookups with zero submissions.
+
+Using the two trial 1464 queue IDs, open a new private SQLite store outside the workspace and call followQueued with the saved session, workspace ID and revision 1. Enable diagnostics and tool receipts. The first watch recorded 33 events through 89160 and 4,896 tokens. The second recorded 29 events through 89189 and 4,937 tokens. Reopen the database in another process, repeat both lookups with an onCommit handler that fails on replay and compare each result with offline resume by run ID. Both matched with SQLite total_changes() equal to zero. The runtime still showed one model call per prompt.

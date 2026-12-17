@@ -828,6 +828,31 @@ const result = await store.start(connection, {request_id, session_id, prompt});
 const reconnect = id => store.resume(connection, id);
 ```
 
+For a queued follow-up, keep the original inbox request ID, session ID and
+workspace scope in the calling application's task list before enqueueing.
+Use the same four fields even when the original enqueue reply was lost.
+The helper performs one point lookup per call. It never enqueues or submits.
+
+```js
+const saved = {request_id: queueId, session_id, workspace_id, workspace_revision};
+const {item, result} = await store.followQueued(connection, saved);
+if (item.state === 'claimed') {
+  // Watch events are keyed by the claimed run ID, separate from queueId.
+  console.log(item.run_id, result.code, result.terminal);
+} else {
+  console.log(item.state, item.hold_reason);
+}
+```
+
+For a queued item, check again later with the same identity. A cancelled
+item has no watch. Both return only the item. A missing receipt, stale
+workspace revision or conflicting saved identity raises an error. Preserve
+the task for reconciliation. Never automatically enqueue on error.
+For a claimed item the helper saves the watch identity and follows from
+the last committed sequence. Use the same diagnostics and tool receipt
+options on reconnect. After a terminal result, `store.resume({}, item.run_id)`
+can reopen the result offline. Keep the queue ID for inbox operations.
+
 To observe a turn submitted in Edge, use the run and session IDs from the
 selected conversation. An ordinary Edge run uses its run ID as the watch
 request ID. For a turn originally submitted through `exec`, use the original

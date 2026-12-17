@@ -952,6 +952,8 @@ if(process.platform!=='win32'){
   if(req.url===inboxPath+'/'+request_id){
    if(req.method==='DELETE'){writes++;res.writeHead(204);return res.end();}
    assert.equal(req.method,'GET');
+   if(scenario==='queueCancelled')return send({id:request_id,session_id,workspace_id,workspace_revision:1,state:'cancelled'});
+   if(scenario==='queueOld')return send({id:request_id,session_id,workspace_id,workspace_revision:2,state:'claimed',run_id});
    if(scenario==='queueHeld')return send({id:request_id,session_id,workspace_id,workspace_revision:1,state:'queued',hold_reason:'previous_turn_failed'});
    return send({id:request_id,session_id:scenario==='queueForeign'?'other':session_id,
     workspace_id,workspace_revision:1,state:'claimed',run_id});
@@ -1060,7 +1062,7 @@ if(process.platform!=='win32'){
     events:[{run_id,seq:9,kind:'run.failed',payload:{...limited,message:token}}]});
   }
   const approval=scenario==='approval'||scenario==='hostApproval';
-  send({schema_version:1,request_id:scenario==='foreign_stream'?'other':request_id,run_id,session_id,after:0,after_terminal:false,
+  send({schema_version:1,request_id:scenario==='foreign_stream'?'other':scenario==='queueRecovered'?run_id:request_id,run_id,session_id,after:0,after_terminal:false,
    state:approval?'running':'completed',events:[{run_id,seq:9,kind:'run.queued',payload:{}},approval?
     {run_id,seq:12,kind:'operation.awaiting_approval',payload:{operation_id:'op',tool:'create_file',arguments:token}}:
     {run_id,seq:14,kind:'run.completed',payload:{secret:token}}]});
@@ -1327,6 +1329,30 @@ if(process.platform!=='win32'){
     try{
      if(db.isTransaction===false){
       const open=()=>applicationStore(db,{backend:'fixture',caller:'parent',workspace:root,validate:connection.validate});
+      {
+       const saved={request_id,session_id,workspace_id,workspace_revision:1};
+       const recover=(identity=saved)=>open().followQueued(connection,identity);
+       calls=[];writes=0;
+       await assert.rejects(recover({...saved,prompt}),/saved queue identity/);
+       assert.deepEqual(calls,[]);
+       scenario='queueHeld';
+       assert.deepEqual(await recover(),{item:{...saved,state:'queued',hold_reason:'previous_turn_failed'}});
+       scenario='queueCancelled';
+       assert.deepEqual(await recover(),{item:{...saved,state:'cancelled'}});
+       scenario='queueOld';
+       await assert.rejects(recover(),/saved scope/);
+       scenario='queueRecovered';
+       await assert.rejects(recover({...saved,workspace_revision:2}),/saved scope/);
+       assert.ok(!calls.some(c=>c.includes('/event-page?')));
+       const claimed=await recover();
+       assert.deepEqual(claimed.item,{...saved,state:'claimed',run_id});
+       assert.equal(claimed.result.terminal,'run.completed');
+       assert.equal(claimed.result.checkpoint.request_id,run_id);
+       assert.deepEqual(await recover(),claimed);
+       assert.equal(calls.filter(c=>c.includes('/event-page?')).length,1);
+       assert.equal(writes,0);
+       assert.throws(()=>open().state(request_id),/Unknown request/);
+      }
       for(const name of ['retryDiskSuccess','retryDiskFail','retryDiskEdit','retryDiskPlan','retryDiskStream']){
        const file=resolve('cli-retry-'+randomBytes(12).toString('hex')+'.sqlite');
        let disk;
