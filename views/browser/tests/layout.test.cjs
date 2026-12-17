@@ -490,8 +490,15 @@ test('Activity separates connection from first token and restores the backend st
   assert.equal(phase(),'Waiting for model…');
   emit(18,'agent.model_call_limits',{attempt_id,response_format:'json'});
   assert.equal(phase(),'Waiting for complete reply…');
-  emit(19,'model.http_first_body');assert.equal(phase(),'Receiving complete reply…');
-  emit(20,'run.completed');assert.equal(tick,undefined);
+  emit(20,'model.http_first_body');assert.equal(phase(),'Receiving complete reply…');
+  now+=17000;tick();
+  emit(21,'budget.model_call.finished',{attempt_id:'d'.repeat(32)});
+  emit(19,'model.reasoning');
+  assert.equal(phase(),'Receiving complete reply…');
+  tick();assert.match(clock(),/No update for 17s/);
+  emit(22,'budget.model_call.interrupted',{attempt_id});
+  assert.notEqual(phase(),'Receiving complete reply…');
+  emit(23,'run.completed');assert.equal(tick,undefined);
  }finally{win.close();}
 });
 

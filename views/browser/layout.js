@@ -285,7 +285,7 @@
   clockLine.hidden=true;now.after(clockLine);
   const modelClock=byId('model-call-clock');
   if(modelClock)clockLine.after(modelClock);
-  let nextDocument=false,documentCall=false,formatAttempt;
+  let nextDocument=false,documentCall=false,formatAttempt,liveAttempt,finishedAttempt,modelSequence=0;
   let startedAt,lastUpdate,ticker,requestNumber=0,fragments=0,backendStart;
   const seconds=ms=>Math.max(0,Math.floor(ms/1000))+'s';
   function tickActivity(){
@@ -494,7 +494,7 @@
     }
     monitorActivity(busy);
   };
-  const clearActivity=()=>{clearRecovery();monitorActivity(false);formatAttempt=undefined;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();terminalSnapshot=streamNotice=undefined;pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
+  const clearActivity=()=>{clearRecovery();monitorActivity(false);formatAttempt=liveAttempt=finishedAttempt=undefined;modelSequence=0;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();terminalSnapshot=streamNotice=undefined;pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';syncActivity();};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
   const toolLabel=name=>({'read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
   const cleanTarget=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').split(/[?#]/)[0].slice(0,4096):'';
@@ -642,6 +642,17 @@
     if(replay&&kind.startsWith('run.')&&terminalPhase(kind.slice(4)))terminalSnapshot=undefined;
     if(late&&!kind.startsWith('operation.')&&kind!=='tool.completed'&&kind!=='tool.failed'&&
        !(replay&&(kind==='tool.started'||(!child&&recoveryReasons.has(kind)))))return;
+    // Stale model events cannot reset silence or replace the current phase.
+    // Tool and operation receipts still reconcile independently by identity.
+    if(!child&&!late&&(kind.startsWith('model.')||kind.startsWith('budget.model_call.')||
+       kind==='agent.model_call_limits'||kind==='agent.incomplete_action_retry')){
+      if(Number.isSafeInteger(event.seq)&&event.seq<=modelSequence)return;
+      if((kind==='budget.model_call.finished'||kind==='budget.model_call.interrupted'||kind==='agent.model_call_limits')&&
+         liveAttempt&&liveAttempt!==data.attempt_id)return;
+      if(kind==='agent.incomplete_action_retry'&&data.rejected_attempt!==undefined&&
+         (!finishedAttempt||finishedAttempt!==data.rejected_attempt))return;
+      if(Number.isSafeInteger(event.seq))modelSequence=event.seq;
+    }
     const received=Date.now();
     if(!late)lastUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=received?lastObservedMs:received;
     if(!child&&kind==='run.running'&&!backendStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=received)
@@ -657,8 +668,9 @@
       }
       return;
     }
-    if(!child&&kind==='budget.model_call.finished'){
-      formatAttempt=undefined;
+    if(!child&&(kind==='budget.model_call.finished'||kind==='budget.model_call.interrupted')){
+      finishedAttempt=kind==='budget.model_call.finished'?liveAttempt:undefined;
+      liveAttempt=formatAttempt=undefined;
       activityStage='';syncActivity();return;
     }
     if(kind.startsWith('operation.')&&data.operation_id){
@@ -675,6 +687,7 @@
     }
     if(!child && kind==='budget.model_call.started'){
       formatAttempt=typeof data.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(data.attempt_id)?data.attempt_id:undefined;
+      liveAttempt=formatAttempt;finishedAttempt=undefined;
       documentCall=nextDocument;nextDocument=false;
       requestNumber++;fragments=0;activityStage=documentCall?'Waiting for complete reply…':'Waiting for model…';syncActivity();return;
     }

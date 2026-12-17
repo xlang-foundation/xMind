@@ -9,12 +9,28 @@ if(!assets)throw Error('Set XMIND_BROWSER_TEST_ASSETS to the generated browser U
 const page=readFileSync(join(assets,'index.html'));
 const workspace={workspace_id:'posix-local-file-v1:edge-fixture',root:'/fixture',name:'Reconnect test'};
 const session={id:'existing',title:'Session expiry test'};
-const busy={id:'busy',session_id:session.id,state:'running',parent_id:'',graph_root:false};
+const progress=process.argv.includes('--retry-progress');
+const busy={id:'busy',session_id:session.id,state:'running',parent_id:'',node_id:'',graph_root:false};
 
+// Replay the order observed in the live empty-stream recovery, holding
+// request two open so its status can be inspected before and after reload.
+function retryEvents(){
+  const now=Date.now(),first='a'.repeat(32),second='b'.repeat(32);
+  return [
+    ['run.running',{started_ms:now-55000}],
+    ['budget.model_call.started',{attempt_id:first,at_ms:now-54000}],
+    ['budget.model_call.finished',{attempt_id:first}],
+    ['agent.incomplete_action_retry',{action_error:'empty',rejected_attempt:first,retry_format:'json'}],
+    ['budget.model_call.started',{attempt_id:second,at_ms:now-3000}],
+    ['agent.model_call_limits',{attempt_id:second,response_format:'json',idle_ms:60000,deadline_ms:480000,remaining_ms:500000,run_ms:600000}],
+    ['budget.model_call.finished',{attempt_id:first}]
+  ].map(([kind,data],i)=>({seq:i+1,run_id:busy.id,kind,data}));
+}
 function serve(queued){
+  const events=progress?retryEvents():[];
   let id,reads=0,writes=0;
   const replay=!queued&&process.argv.includes('--socket-close');
-  const mode=queued?'Queue':'Send';
+  const mode=progress?'Retry progress':queued?'Queue':'Send';
   const admission=queued?'/v1/sessions/existing/inbox':'/v1/runs';
   const server=createServer(async(req,res)=>{
     const base='http://127.0.0.1:'+server.address().port;
@@ -31,6 +47,7 @@ function serve(queued){
         return res.writeHead(200,{'Content-Type':path.endsWith('.js')?'text/javascript':'text/css'}).end(data);
       }catch{return json({},404);}
     }
+    if(progress&&req.method==='POST'&&path===admission)return json({},403);
     if(req.method==='POST'&&path===admission){
       let body='';
       for await(const chunk of req){body+=chunk;if(body.length>65536)return res.destroy();}
@@ -74,10 +91,28 @@ function serve(queued){
       case '/v1/sessions/existing/inbox':return json({items:[]});
       case '/v1/sessions/existing/runs':return json(queued&&!id?[busy]:[]);
       case '/v1/runs/busy':return json(busy);
+      case '/v1/runs/busy/events/stream':{
+        if(!progress)return json({},404);
+        const after=Number(new URL(req.url,base).searchParams.get('after'));
+        res.writeHead(200,{'Content-Type':'text/event-stream'});
+        const frame=(type,value)=>res.write('event: '+type+'\ndata: '+JSON.stringify(value)+'\n\n');
+        frame('observation',{run:busy,scope:'run',after});
+        for(const event of events)if(event.seq>after){
+          res.write('id: '+event.seq+'\n');
+          frame('committed',event);
+        }
+        const timer=setInterval(()=>res.write(': heartbeat\n\n'),1500);
+        res.once('close',()=>clearInterval(timer));
+        return;
+      }
+      case '/v1/runs/busy/events':{
+        const cursor=Number(new URL(req.url,base).searchParams.get('after'));
+        return json(events.filter(event=>event.seq>cursor));
+      }
       default:return path.startsWith('/v1/runs/busy/')?json([]):json({},404);
     }
   });
   server.listen(0,'127.0.0.1',()=>console.log(mode,'http://127.0.0.1:'+server.address().port+'/ui/'));
 }
-serve(false);
+if(!progress)serve(false);
 serve(true);

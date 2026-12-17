@@ -93,3 +93,27 @@ node --test extensions/vscode/tests/{client,renderer}.test.js views/browser/test
 ```
 
 652 tests passed on this Mac.
+
+## Inspecting retry progress
+
+The Activity tab already explained the empty reply. The inline chat timer
+only showed a request number. A late finish for the rejected attempt could
+also clear the new request's phase in Activity. Both regression tests
+failed before the changes. The retry reason now follows a matching
+finished attempt and its rejection into the next distinct call. The
+renderer uses fixed descriptions and does not show raw provider text.
+The reason clears when that call ends.
+
+To reproduce, run the same browser fixture with `--retry-progress` instead
+of `--socket-close`. Open its single URL, select Activity, wait until the
+silence warning appears, and reload. The fixture replays synthetic events
+in the order seen above plus a delayed finish for the first attempt. It
+holds the second request open and sends stream heartbeats.
+
+The first replay lacked a live stream and correctly displayed a connection
+warning. With the stream connected in external Edge, chat and Activity
+both showed “Waiting for complete reply…” and “Retrying after an empty
+reply”. The silence counters reached 15 seconds despite heartbeats and
+showed 16 seconds after reload, still on request two. The shared renderer
+and browser suite above passed 653 tests. This is controlled UI coverage.
+The earlier live model run motivated the change and predates these labels.

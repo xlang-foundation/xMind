@@ -2881,6 +2881,31 @@ test('stream health hides the progress dot until the selected run resumes',()=>{
  }finally{r.dom.window.close();}
 });
 
+test('only the next confirmed retry identifies its rejected request in live progress',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  const run='d'.repeat(32),first='a'.repeat(32),second='b'.repeat(32),third='c'.repeat(32);
+  const emit=(seq,kind,data)=>r.send({type:'event',event:{seq,kind,run_id:run,data}});
+  const start=(seq,id)=>emit(seq,'budget.model_call.started',{attempt_id:id,at_ms:win.Date.now()-1000});
+  const finish=(seq,id)=>emit(seq,'budget.model_call.finished',{attempt_id:id});
+  const retry=(seq,id)=>emit(seq,'agent.incomplete_action_retry',{rejected_attempt:id,action_error:'empty',retry_format:'json',text:'PRIVATE'});
+  const clock=()=>doc.getElementById('turn-clock').textContent;
+  const model=()=>doc.getElementById('model-call-clock').textContent;
+  r.send({type:'runs',selected:run,runs:[{id:run,state:'running'}]});
+  start(1,first);finish(2,first);retry(3,first);start(4,second);
+  assert.match(clock(),/Request 2 · Retrying after an empty reply/);
+  assert.match(model(),/Retrying after an empty reply/);
+  assert.doesNotMatch(clock()+model(),/PRIVATE/);
+  finish(500,first);emit(6,'model.http_response',{status:200});
+  assert.equal(doc.getElementById('turn-progress-text').textContent,'Receiving complete reply…');
+  assert.match(clock(),/Retrying/);
+  finish(7,second);retry(8,first);start(9,third);
+  assert.match(clock(),/Request 3/);
+  assert.doesNotMatch(clock()+model(),/Retrying/);
+  assert.equal(doc.getElementById('turn-progress-text').textContent,'Waiting for model…');
+ }finally{win.close();}
+});
+
 test('inline progress survives polling and restores elapsed time without replaying private text',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document;
  try{

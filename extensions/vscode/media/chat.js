@@ -65,6 +65,7 @@ function tickCallClock(now){
   const {start,limits}=currentCall;
   const elapsed=Math.max(0,now-start);
   const fields=['Model call '+Math.floor(elapsed/1000)+'s'];
+  if(currentCall.retry)fields.push(currentCall.retry);
   // Activity uses this signal only to label silence. It never refreshes a reply timer.
   const traffic=recentProviderSample(now);
   callClock.toggleAttribute('data-provider-traffic',traffic);
@@ -152,7 +153,14 @@ function observeRecovery(event){
   turnRecovery.textContent=event.kind==='agent.command_repeat_skipped'&&Number.isInteger(code)&&code>=0&&code<=255
     ?'Skipped a duplicate command. Previous exit code '+code+'.' : label;turnRecovery.hidden=false;
 }
-let nextDocument=false,documentCall=false;
+const liveRetryReasons=new Map([
+  ['empty','Retrying after an empty reply'],
+  ['invalid_action','Requesting a corrected action'],
+  ['output_limit','Retrying after the output limit'],
+  ['invalid_edit','Requesting a corrected edit'],
+  ['missing_plan','Requesting the missing plan']
+]);
+let nextDocument=false,documentCall=false,finishedAttempt,nextRetry;
 let turnTimer,turnOwner,turnStart,turnUpdate,turnRequests=0,turnSequence=0,turnStage='',hasStart=false;
 function tickTurn(){
   const now=Date.now(),seconds=stamp=>Math.max(0,Math.floor((now-stamp)/1000))+'s';
@@ -162,11 +170,12 @@ function tickTurn(){
     ?'No reply update for '+seconds(turnUpdate)+' · '+providerSampleLabel(now)
     :'No update for '+seconds(turnUpdate);
   turnClock.textContent=(hasStart?'Elapsed ':'Observed ')+seconds(turnStart)+' · '+(turnRequests>1?'Request '+turnRequests+' · ':'')+
+    (currentCall?.retry?currentCall.retry+' · ':'')+
     (quiet>=15000&&!operationProgress&&!cancellingRun?waiting:'Last update '+seconds(turnUpdate)+' ago');
 }
 function resetTurn(){
   updateTurnConnection('live');
-  nextDocument=documentCall=false;
+  nextDocument=documentCall=false;finishedAttempt=nextRetry=undefined;
   clearCallClock();
   window.clearInterval(turnTimer);turnTimer=undefined;turnOwner=undefined;
   syncTurnResult();
@@ -204,6 +213,12 @@ function monitorTurn(){
 }
 function observeTurn(event,lastObservedMs){
   if(!activeRun||(event.run_id&&event.run_id!==turnOwner))return;
+  const data=event.data||{};
+  // Ignore foreign attempts before advancing the last update or sequence.
+  if(currentCall&&['budget.model_call.finished','budget.model_call.interrupted','agent.model_call_limits'].includes(event.kind)&&
+     data.attempt_id!==currentCall.id)return;
+  if(event.kind==='agent.incomplete_action_retry'&&data.rejected_attempt!==undefined&&
+     (!finishedAttempt||data.rejected_attempt!==finishedAttempt))return;
   if(Number.isSafeInteger(event.seq)){
     if(event.seq<=turnSequence)return;
     turnSequence=event.seq;
@@ -211,7 +226,6 @@ function observeTurn(event,lastObservedMs){
   const now=Date.now();
   if(event.kind==='agent.provider_traffic'){
     // This is a sampled transport observation, never output or evidence of reasoning.
-    const data=event.data;
     if(currentCall&&event.run_id===turnOwner&&data?.attempt_id===currentCall.id&&
        Number.isSafeInteger(data.at_ms)&&data.at_ms>=currentCall.start&&data.at_ms<=now&&
        data.at_ms>(currentCall.trafficAt||0)){
@@ -222,7 +236,6 @@ function observeTurn(event,lastObservedMs){
     return;
   }
   turnUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=now?lastObservedMs:now;
-  const data=event.data||{};
   switch(event.kind){
     case 'run.running':
       if(!hasStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=now){
@@ -230,6 +243,8 @@ function observeTurn(event,lastObservedMs){
       }
       tickTurn();return;
     case 'agent.incomplete_action_retry':
+      nextRetry=finishedAttempt&&data.rejected_attempt===finishedAttempt
+        ?liveRetryReasons.get(data.action_error)||'Retrying an incomplete reply':undefined;
       nextDocument=data.retry_format==='json';return;
     case 'budget.model_call.started':
       documentCall=nextDocument;nextDocument=false;
@@ -237,6 +252,8 @@ function observeTurn(event,lastObservedMs){
       if(event.run_id===turnOwner&&turnOwner&&typeof data.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(data.attempt_id)&&
          Number.isSafeInteger(data.at_ms)&&data.at_ms>0&&data.at_ms<=now&&(!hasStart||data.at_ms>=turnStart))
         currentCall={id:data.attempt_id,start:data.at_ms};
+      if(currentCall&&currentCall.id!==finishedAttempt)currentCall.retry=nextRetry;
+      finishedAttempt=nextRetry=undefined;
       turnRequests++;tickTurn();turnStage=documentCall?'Waiting for complete reply…':'Waiting for model…';break;
     case 'agent.model_call_limits':
       if(currentCall&&!currentCall.limits&&event.run_id===turnOwner&&data.attempt_id===currentCall.id&&validRequestLimits(data)){
@@ -252,8 +269,8 @@ function observeTurn(event,lastObservedMs){
       return;
     case 'run.completed':case 'run.failed':case 'run.cancelled':clearCallClock();return;
     case 'budget.model_call.finished':case 'budget.model_call.interrupted':
-      if(currentCall&&data.attempt_id!==currentCall.id)return;
-      clearCallClock();turnStage='Working…';break;
+      finishedAttempt=event.kind==='budget.model_call.finished'?currentCall?.id:undefined;
+      clearCallClock();tickTurn();turnStage='Working…';break;
     case 'model.http_response':
       if(!(data.status>=200&&data.status<300))return;
       // fall through
