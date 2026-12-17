@@ -75,6 +75,29 @@ public:
             if(tools.empty()||tools.size()>32||bytes>32768)throw McpProtocolError("MCP catalogue unavailable or too large");
         }
     };
+    std::string inspect(const std::string& id,std::int64_t revision,PersistenceService& store,McpWorkspace& files,
+                        McpToolClient::Deadline deadline)const{
+        const auto entry=servers_.find(id);
+        if(entry==servers_.end()||!entry->second.enabled||entry->second.revision!=revision)
+            throw Conflict("Refresh MCP settings before checking this server");
+        Json report={{"server_id",id},{"revision",revision}};
+        try{
+            const auto connection=open(id,store,files,deadline,{});
+            const auto& peer=connection->client.server();
+            const auto capabilities=Json::parse(peer.capabilities_json);
+            auto supported=Json::array();
+            for(const auto* key:{"tools","resources","prompts"})
+                if(capabilities.contains(key))supported.push_back(key);
+            report["state"]="available";
+            report["protocol"]=peer.protocol_version;
+            report["capabilities"]=std::move(supported);
+            report["entries"]=Json::parse(connection->registry->display_catalogue_json());
+        }catch(...){
+            // Never copy transport diagnostics, paths or peer responses into the view.
+            return Json{{"server_id",id},{"revision",revision},{"state","unavailable"}}.dump();
+        }
+        return report.dump();
+    }
     std::unique_ptr<Connection> open(const std::string& id,PersistenceService& store,McpWorkspace& files,
         McpToolClient::Deadline deadline,std::stop_token cancel)const{
         const auto& server=servers_.at(id);

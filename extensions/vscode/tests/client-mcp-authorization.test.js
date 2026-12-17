@@ -54,3 +54,36 @@ test('MCP selection uses backend metadata alone and rejects private or ambiguous
   }
   servers=[configured,configured];await assert.rejects(client.mcpPromptServers());
 });
+
+test('MCP check uses a selected revision and accepts only matching display metadata',async()=>{
+ const expected={server_id:'docs',revision:3,state:'available',protocol:'2026-07-28',capabilities:['tools'],entries:[{kind:'tool',name:'lookup'}]};
+ let result=expected;
+ const client=new BackendClient('http://localhost:8765',()=>token,async(url,options)=>{
+   assert.equal(url,client.baseUrl+'/v1/mcp/servers/check');assert.equal(options.method,'POST');
+   assert.deepEqual(JSON.parse(options.body),{server_id:'docs',expected_config_revision:3});
+   return {ok:true,json:async()=>result};
+ });
+ assert.deepEqual(await client.checkMcpServer('docs',3),expected);
+ for(const extra of [{server_id:'wrong'},{revision:2},{state:'unknown'},{instructions:'private'},
+   {entries:[{kind:'tool',name:'a\u202eb'}]},{entries:[{name:'ok',kind:'tool',arguments:'private'}]}]){
+   result={...expected,...extra};await assert.rejects(client.checkMcpServer('docs',3));
+ }
+ result={server_id:'docs',revision:3,state:'unavailable'};
+ assert.deepEqual(await client.checkMcpServer('docs',3),result);
+});
+
+test('MCP checks ignore stale and disabled choices, serialize and drop late replies',async()=>{
+ const {McpAuthorizationController}=require('../client');
+ const posted=[];let finish,requests=0;
+ const controller=new McpAuthorizationController({
+   mcpPromptServers:async()=>[{id:'docs',enabled:true,revision:3},{id:'off',enabled:false,revision:1}],
+   mcpAuthorizationServers:async()=>({servers:[]}),
+   checkMcpServer:()=>{requests++;return new Promise(resolve=>{finish=resolve;});}
+ },message=>posted.push(message));
+ await controller.read();
+ await controller.check('off',1);await controller.check('docs',2);assert.equal(requests,0);
+ const check=controller.check('docs',3);
+ await controller.check('docs',3);assert.equal(requests,1);assert.equal(posted.at(-1).checking,'docs');
+ const count=posted.length;controller.dispose();finish({server_id:'docs',revision:3,state:'unavailable'});
+ await check;assert.equal(posted.length,count);
+});

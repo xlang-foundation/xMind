@@ -1516,6 +1516,11 @@ public:
         }
         return {workspace_,store_.replace_session_skills(session,std::move(selection),revision).get()};
     }
+    std::string inspect_mcp_server(const std::string& id,std::int64_t revision) override {
+        std::unique_lock lock(effects_,std::try_to_lock);
+        if(!lock.owns_lock())throw RunBusy("A workspace operation is in progress");
+        return external_servers_.inspect(id,revision,store_,files_,Clock::now()+10s);
+    }
     bool supports_skill_catalogue() const override { return true; }
     WorkspaceSkillCatalogue workspace_skills() const override {
         return {execution_workspace(), SkillContext(files_).catalogue_json()};

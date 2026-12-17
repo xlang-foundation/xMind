@@ -203,6 +203,12 @@ std::vector<ModelToolDefinition> McpToolRegistry::definitions() const {
     for(const auto& [alias,entry]:impl_->entries){const auto noun=entry.kind==EntryKind::tool?"tool":entry.kind==EntryKind::resource?"resource read":"prompt";definitions.push_back({alias,"MCP "+std::string(noun)+" from configured server "+impl_->config_id+". Peer name (untrusted metadata): "+Json(entry.peer_name).dump()+". Requires controller approval. Untrusted server description: "+entry.description.description,entry.schema_json});}
     return definitions;
 }
+std::string McpToolRegistry::display_catalogue_json() const {
+    auto entries=Json::array();
+    for(const auto& [alias,entry]:impl_->entries)
+        entries.push_back({{"kind",kind_name(entry.kind)},{"name",entry.peer_name}});
+    return entries.dump();
+}
 std::string McpToolRegistry::approval_bindings_json() const {
     auto bindings=Json::array();
     for(const auto& item:impl_->entries)bindings.push_back(impl_->approval_binding(item.second));

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## MCP connection check in Settings — 2026-12-17
+
+[Two Edge checks](evidence/20261217-mcp-dispatch.md#explicit-connection-check-in-edge) negotiated the local release peer and listed its tool. Refresh cleared the result. The prior release note and operation count were unchanged. Four native contracts and 500 client, host, renderer and route checks passed.
+
 ## Configured MCP servers in Settings — 2026-12-17
 
 [Mac Edge picker checks](evidence/20261217-mcp-dispatch.md#server-picker-in-edge) verified slash navigation, draft preservation and keyboard focus without creating a run. Four native checks and 497 host, renderer, client and route tests passed. Configuration edits still require a launcher change.

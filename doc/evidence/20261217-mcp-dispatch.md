@@ -246,3 +246,40 @@ Mac binary SHA-256 d9d897cb8e3ed7f3a2aa0753ffed37d7c0d583604318df0930b85d3d7c0b7
 This covers browser selection and shared renderer tests. The installed
 VS Code package was not upgraded. Editing server configuration in the UI,
 connection health, other platforms and authenticated HTTP remain open.
+
+## Explicit connection check in Edge
+
+Use the same release peer, server revision and workspace as above.
+In Edge, open /mcp, choose Check connection, then use Refresh in the
+MCP section. The result cleared. Select Check connection again.
+Both checks displayed “Check passed · MCP 2026-07-28 · tools” and
+“tool · save_release_note”. The check creates a fresh stdio connection.
+It is a snapshot, not a continuous health monitor.
+
+The release session retained exactly two runs. The journal still had
+120 MCP operations and three mcp.connecting events from coding turns.
+The file retained inode 32895034, modification time 1797533673, size
+21 and the SHA-256 recorded above. The only new runs during installation
+were the managed preview stop and start. The restored preview returned
+HTTP 200. Immediately after restart, SQL EXCEPT found zero changed or
+missing rows against the checked backup for 1,714 runs, 928 operations,
+7,670 messages, 104,735 events and 112 inbox entries. The three served
+scripts matched the installed files. Installed Mac executable SHA-256
+c9ccccb87b5b965494c1135ff2462e9815ee6ae86e7f9d8ef0efd542bda8c0c9.
+
+Repeat the native and JavaScript commands from the preceding sections.
+All four native contracts passed in 6.77 s and 500 JavaScript checks
+passed in 6.82 s. The independent peer contract checks exact public
+fields, rejection of disabled and stale targets, unchanged marker and
+a failed executable launch. The shared client tests cover duplicate
+clicks, late replies, server and revision mismatches, extra fields,
+control characters, plain-text rendering and exact POST routing.
+
+The check has a ten-second discovery deadline and requires an idle
+workspace effect lock. Discovery uses the same configured executable
+and schema restrictions as a turn. The endpoint accepts only server
+identity and expected configuration revision. Server-supplied instructions,
+raw responses, paths and schemas stay out of this report. A server can
+still run arbitrary startup code. Only configure trusted programs.
+This evidence covers the Mac browser and shared client tests. Installed
+editor parity, other platforms and authenticated HTTP remain open.

@@ -1283,6 +1283,18 @@ struct HttpServer::Impl {
             response.set_header("Cache-Control","no-store");
             reply(response,{{"servers",configured},{"runtime_state","per_run"}});
         }));
+        server.Post("/v1/mcp/servers/check",guarded([this](const Request& request,Response& response){
+            if(request.target.find('?')!=std::string::npos||!request.params.empty())
+                throw std::invalid_argument("MCP checks do not accept query parameters");
+            const auto input=body(request,{"server_id","expected_config_revision"});
+            const auto id=string_field(input,"server_id",64);
+            const auto revision=graph_revision(input,"expected_config_revision");
+            if(!executor||!std::any_of(mcp_servers.begin(),mcp_servers.end(),[&](const auto& server){
+                return server.prompt_selection&&server.enabled&&server.id==id&&server.revision==revision;
+            }))throw Conflict("Refresh MCP settings before checking this server");
+            response.set_header("Cache-Control","no-store");
+            reply(response,Json::parse(executor->inspect_mcp_server(id,revision)));
+        }));
         server.Get("/v1/mcp/resources",guarded([this](const Request& request,Response& response) {
             if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("MCP resource catalog does not accept query parameters");
             if(!mcp_resources){reply(response,{{"servers",Json::array()},{"resources",Json::array()}});return;}

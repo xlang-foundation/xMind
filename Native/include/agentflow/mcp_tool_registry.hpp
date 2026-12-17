@@ -37,6 +37,8 @@ public:
     McpToolRegistry(const McpToolRegistry&)=delete;
     McpToolRegistry& operator=(const McpToolRegistry&)=delete;
     std::vector<ModelToolDefinition> definitions() const;
+    // Only display names and kinds. Excludes aliases, URIs, schema and approval data.
+    std::string display_catalogue_json() const;
     // Backend-private immutable approval metadata for each actual discovered
     // alias, as a JSON array. No arguments, credentials or peer access. This
     // snapshot belongs in sealed native authority, never model/public DTOs.

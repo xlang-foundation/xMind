@@ -16,7 +16,15 @@ choose **Use in chat**. This inserts the server prefix and returns focus
 to the composer. To keep an existing draft, open Settings and expand
 Advanced instead. Send the message when ready. The picker reads only
 configuration metadata. Enabled describes configuration, not live
-connection health. The peer starts on submission.
+connection health. To test the server first,
+choose **Check connection**. This starts a temporary process, negotiates
+MCP, validates the catalogue and closes the connection. The result shows
+the negotiated version, advertised tools, resources or prompts, and the
+names of available entries. Refresh clears the result. A successful check
+describes that connection only. The coding turn connects again when you
+send. Both actions start the configured program with your user permissions.
+The check does not call tools, fetch resource contents or submit a model
+request.
 
 Start a prompt with `@mcp:docs Find the installation instructions`.
 Only that server's catalogue is offered for the turn. Plain prompts

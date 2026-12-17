@@ -3325,7 +3325,7 @@ byId('runtime-connection-form').onsubmit=event=>{event.preventDefault();const na
 function renderMcpSettings(message){
   const list=byId('mcp-servers');list.replaceChildren();byId('mcp-refresh').disabled=!!message.busy;
   const peers=message.promptServers||[],status=byId('mcp-status');
-  status.textContent=message.error||(peers.length?'Local servers start when you send a message with their prefix.':
+  status.textContent=message.error||(peers.length?'Check connection starts the local server and lists its tools without running them. Use in chat inserts a prefix.':
     !message.available?'MCP sign-in is unavailable on this backend.':message.servers.length?'':'No MCP servers configured.');
   for(const peer of peers){
     const row=node('div',undefined,'mcp-server'),heading=node('div',undefined,'mcp-heading');
@@ -3355,6 +3355,26 @@ function renderMcpSettings(message){
     heading.append(use);
     row.append(heading,node('p',(peer.enabled?'Enabled':'Disabled')+' · Local stdio · Revision '+peer.revision,'hint'),
       node('code',prefix.trimEnd()));
+    const check=node('button','Check connection');
+    check.type='button';check.disabled=!!message.busy||!peer.enabled;
+    check.onclick=()=>{
+      if(!settings.open||!row.isConnected||check.disabled)return;
+      check.disabled=true;
+      api.postMessage({type:'mcp-check',server:peer.id,revision:peer.revision});
+    };
+    const actions=node('div',undefined,'mcp-actions');actions.append(check);row.append(actions);
+    const report=message.check;
+    if(message.checking===peer.id)row.append(node('p','Checking connection…','hint'));
+    else if(report?.server_id===peer.id&&report.revision===peer.revision){
+      if(report.state==='available'){
+        row.append(node('p','Check passed · MCP '+report.protocol+' · '+report.capabilities.join(', '),'hint'));
+        const entries=node('ul');
+        for(const item of report.entries)entries.append(node('li',item.kind+' · '+item.name));
+        row.append(entries);
+      }else row.append(node('p',report.state==='unavailable'?
+        'Could not discover usable tools. Check the server command and schemas.':
+        'Check failed. Refresh the list and try again when the workspace is idle.','hint'));
+    }
     list.append(row);
   }
   const labels={not_configured:'OAuth not configured',disabled:'Disabled',authorized:'Signed in',needs_login:'Sign-in required',unavailable:'Credentials unavailable',discovering:'Discovering authorization server…',awaiting_callback:'Waiting for sign-in',exchanging:'Completing sign-in…',connected:'Signed in',failed:'Sign-in failed',denied:'Sign-in denied',cancelled:'Sign-in cancelled',expired:'Sign-in expired'};

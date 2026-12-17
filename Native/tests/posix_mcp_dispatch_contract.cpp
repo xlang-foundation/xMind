@@ -52,6 +52,20 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
             throw std::runtime_error("disabled or restricted peer selected");
         }catch(const std::invalid_argument&){}
         const auto id=servers.select("@mcp:fixture append record",true);
+        for(auto* source:{&off,&servers})try{
+            source->inspect(id,source==&off?7:6,store,workspace,Clock::now()+5s);
+            throw std::runtime_error("disabled or stale inspection accepted");
+        }catch(const Conflict&){}
+        const auto report=Json::parse(servers.inspect(id,7,store,workspace,Clock::now()+5s));
+        require(report==Json{{"server_id","fixture"},{"revision",7},{"state","available"},
+            {"protocol","2026-07-28"},{"capabilities",Json::array({"tools"})},
+            {"entries",Json::array({Json{{"kind","tool"},{"name","fixture.write"}}})}}&&
+            marker.lines().size()==1,"inspection leaked metadata or caused an effect");
+        auto broken=setting;
+        broken["executable"]=marker.path;
+        PosixMcpServers unavailable(config(broken).c_str());
+        require(Json::parse(unavailable.inspect(id,7,store,workspace,Clock::now()+5s))==
+            Json{{"server_id","fixture"},{"revision",7},{"state","unavailable"}},"unsafe MCP failure report");
         auto connection=servers.open(id,store,workspace,Clock::now()+5s,{});
         require(connection->tools.size()==1,"configured discovery");
         ModelRequest request;

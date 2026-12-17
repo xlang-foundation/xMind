@@ -862,6 +862,8 @@ async function activate(context) {
           ],{title:'xMind: Workspace Git',placeHolder:'Choose a Git operation'});
           if(!choice||panel!==view)return;
           await vscode.commands.executeCommand(choice.command);
+        } else if(message.type==='mcp-check'){
+          await mcpController.check(message.server,message.revision);
         } else if(message.type==='mcp-refresh'){
           await readMcp();
         } else if(message.type==='mcp-resources-refresh'){

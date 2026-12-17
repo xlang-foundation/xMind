@@ -550,6 +550,26 @@ class BackendClient {
     if(typeof path!=='string'||!path||path.length>32768||/[\x00-\x1f]/.test(path)||!(/^[A-Za-z]:[\\/]/.test(path)||/^\\\\[^\\/]+[\\/][^\\/]+/.test(path)))throw new Error('Provider configuration must be an absolute local path');
     planInteger(expected_revision);return validateProviderProfiles(await this.#providerSetupRequest('import',{path,expected_revision}),true);
   }
+  async checkMcpServer(id,revision) {
+    mcpServerIdentity(id);planInteger(revision,1);
+    const result=await this.request('/v1/mcp/servers/check',{server_id:id,expected_config_revision:revision});
+    const available=result?.state==='available';
+    mcpFields(result,['server_id','revision','state',...(available?['protocol','capabilities','entries']:[])]);
+    if(result.server_id!==id||result.revision!==revision||(!available&&result.state!=='unavailable'))
+      throw new Error('Unexpected MCP check identity');
+    if(!available)return result;
+    if(typeof result.protocol!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(result.protocol)||
+       !Array.isArray(result.capabilities)||result.capabilities.length>3||
+       !result.capabilities.every(key=>['tools','resources','prompts'].includes(key))||
+       !Array.isArray(result.entries)||result.entries.length>32)throw new Error('Invalid MCP check result');
+    for(const entry of result.entries){
+      mcpFields(entry,['kind','name']);
+      if(!['tool','prompt','resource'].includes(entry.kind)||typeof entry.name!=='string'||
+         !entry.name.length||entry.name.length>256||/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(entry.name))
+        throw new Error('Invalid MCP catalogue entry');
+    }
+    return result;
+  }
   async mcpPromptServers() {
     const value=await this.request('/v1/mcp/servers');
     mcpFields(value,['servers','runtime_state']);
@@ -1865,14 +1885,14 @@ class McpAuthorizationController {
   }
   active(epoch=this.epoch){return !this.disposed&&epoch===this.epoch&&this.current();}
   pending(value){return !value||['discovering','awaiting_callback','exchanging'].includes(value.state);}
-  present(){if(this.active())this.post({type:'mcp-authorization',promptServers:this.promptServers||[],available:this.available,servers:this.servers,attempts:[...this.attempts.values()].filter(entry=>entry.value).map(entry=>entry.value),busy:this.busy||!!this.loading,error:this.error});}
+  present(){if(this.active())this.post({type:'mcp-authorization',promptServers:this.promptServers||[],check:this.lastCheck,checking:this.checking,available:this.available,servers:this.servers,attempts:[...this.attempts.values()].filter(entry=>entry.value).map(entry=>entry.value),busy:this.busy||!!this.loading,error:this.error});}
   persist(){return this.save([...this.attempts.values()].filter(entry=>this.pending(entry.value)).map(entry=>({...entry.binding})));}
   arm(){this.unschedule(this.timer);this.timer=undefined;if(this.active()&&this.available&&[...this.attempts.values()].some(entry=>this.pending(entry.value)))this.timer=this.schedule(()=>{this.timer=undefined;this.read().catch(()=>{});});}
   dispose(){this.disposed=true;this.epoch++;this.unschedule(this.timer);this.timer=undefined;this.attempts.clear();}
   async read(saved){
     const epoch=this.epoch;if(!this.active(epoch)||this.loading)return;if(this.busy){this.arm();return;}this.loading=true;
     try{
-      this.promptServers=[];
+      this.lastCheck=undefined;this.promptServers=[];
       let metadataError=false;
       if(this.client.mcpPromptServers){
         try{
@@ -1893,6 +1913,21 @@ class McpAuthorizationController {
       await this.persist();if(this.active(epoch))this.present();
     }catch(error){if(!this.active(epoch))return;if(error.status===404){this.available=false;this.servers=[];this.error=this.promptServers.length?'':'MCP login setup is unavailable on this backend.';}else this.error=error.message;this.present();}
     finally{this.loading=false;if(this.active(epoch)){this.present();this.arm();}}
+  }
+  async check(serverId,revision){
+    const epoch=this.epoch;
+    if(!this.active(epoch)||this.loading||this.busy||
+       !this.promptServers?.some(peer=>peer.enabled&&peer.id===serverId&&peer.revision===revision))return;
+    this.busy=true;this.checking=serverId;this.lastCheck=undefined;this.present();
+    try{
+      const report=await this.client.checkMcpServer(serverId,revision);
+      if(this.active(epoch))this.lastCheck=report;
+    }catch{
+      if(this.active(epoch))this.lastCheck={server_id:serverId,revision,state:'failed'};
+    }finally{
+      this.checking=undefined;this.busy=false;
+      if(this.active(epoch)){this.present();this.arm();}
+    }
   }
   async start(serverId,renewal=false){
     mcpServerIdentity(serverId);if(!this.active()||this.busy)return;if(this.loading)throw new Error('MCP settings are refreshing. Try again.');const server=this.servers.find(item=>item.id===serverId);

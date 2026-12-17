@@ -4202,7 +4202,7 @@ test('MCP picker preserves draft text, rejects command collisions, and never sen
     const show=()=>r.send({type:'mcp-authorization',available:false,servers:[],promptServers:[
       {id:'release',revision:2,enabled:true},{id:'retired',revision:1,enabled:false}]});
     show();
-    const [use,off]=doc.querySelectorAll('#mcp-servers button');
+    const [use,off]=doc.querySelectorAll('#mcp-servers .mcp-heading button');
     assert.equal(off.disabled,true);
     assert.match(doc.getElementById('mcp-servers').textContent,/Enabled · Local stdio · Revision 2/);
     for(const value of ['/server status 5173','@mcp:other check']){
@@ -4219,4 +4219,21 @@ test('MCP picker preserves draft text, rejects command collisions, and never sen
     assert.equal(settings.open,false);assert.equal(doc.activeElement,prompt);
     assert.equal(r.posted.slice(before).some(m=>['send','submit','start-run','mcp-start'].includes(m.type)),false);
   }finally{r.dom.window.close();}
+});
+
+test('MCP inspection requires an explicit click and renders only the selected revision as text',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+   doc.getElementById('settings').click();
+   const peer={id:'release',revision:3,enabled:true};
+   const show=check=>r.send({type:'mcp-authorization',available:false,promptServers:[peer],servers:[],check});
+   show();const list=doc.getElementById('mcp-servers');
+   assert.ok(!r.posted.some(m=>m.type==='mcp-check'));
+   const check=list.querySelector('.mcp-actions button');check.click();check.click();
+   assert.deepEqual(JSON.parse(JSON.stringify(r.posted.filter(m=>m.type==='mcp-check'))),[{type:'mcp-check',server:'release',revision:3}]);
+   const result={server_id:peer.id,state:'available',revision:2,protocol:'2026-07-28',capabilities:['tools'],entries:[{kind:'tool',name:'<img onerror=bad>'}]};
+   show(result);assert.doesNotMatch(list.textContent,/Check passed/);
+   show({...result,revision:3});assert.match(list.textContent,/Check passed/);assert.match(list.textContent,/<img onerror=bad>/);assert.equal(list.querySelector('img'),null);
+   show({server_id:'release',state:'unavailable',revision:3});assert.match(list.textContent,/Could not discover/);assert.equal(list.querySelector('li'),null);
+ }finally{r.dom.window.close();}
 });
