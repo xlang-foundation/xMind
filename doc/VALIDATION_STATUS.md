@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Activity assertions on macOS — 2026-12-17
+
+[Edge displayed the saved passing and failing browser checks](evidence/20261217-activity-assertions.md). A controlled command with exit zero and failing tests retained both results. All 1,083 configured browser and extension tests passed.
+
 ## Activity motion on macOS — 2026-12-17
 
 [Edge verified a static chat indicator, stalled and disconnected Activity and four historical actions](evidence/20261217-activity-motion.md). Reduced motion has stylesheet coverage. All 1,082 configured extension and browser tests passed.

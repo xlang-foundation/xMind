@@ -3886,6 +3886,10 @@ test('browser check summaries distinguish MCP delivery from verified assertion r
    render({...ok,...change});check('outcome unavailable');
   }
   render(ok,{},{error:{message:'PRIVATE'}});check('outcome unavailable');
+  for(const extra of [{click:''},{expect:123},{unverified:'PRIVATE'}]){
+   op.arguments_json=JSON.stringify({...plan,arguments_json:JSON.stringify({...JSON.parse(plan.arguments_json),...extra})});
+   render(ok);check('outcome unavailable');
+  }
  }finally{r.dom.window.close();}
 });
 

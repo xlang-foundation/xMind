@@ -356,13 +356,15 @@
     if(!item.id||result?.operation_id!==item.id||result.process_tree_retired!==true||
        !['cancelled','timed_out','exited'].includes(result.termination))return;
     // Never retain stdout, stderr or the command line in the activity cache.
+    const expectedProfile=parseArguments(item.arguments_json)?.profile_id;
+    if(expectedProfile!==undefined&&expectedProfile!==result.profile_id)return;
     const tests=result.termination==='exited'&&result.truncated===false?reportedTestLabel(item.reported_tests):'';
     const review=result.reconciliation;
     const reconciled=item.state==='failed'&&['cancelled','timed_out'].includes(result.termination)&&
       review?.acknowledges_possible_side_effects===true&&Number.isSafeInteger(review.reconciled_unix_ms)&&review.reconciled_unix_ms>0&&
       result.output_artifact?.operation_id===item.id&&result.output_artifact.state==='complete'&&
-      typeof result.profile_id==='string'&&!!result.profile_id&&result.profile_id===parseArguments(item.arguments_json)?.profile_id;
-    return {termination:result.termination,reconciled,tests,exit:validExit(result.exit_code)?result.exit_code:undefined,
+      typeof result.profile_id==='string'&&!!result.profile_id&&result.profile_id===expectedProfile;
+    return {termination:result.termination,reconciled,tests,testFailure:!!tests&&item.reported_tests.failed>0,exit:validExit(result.exit_code)?result.exit_code:undefined,
       elapsed:Number.isSafeInteger(result.elapsed_ms)&&result.elapsed_ms>=0?result.elapsed_ms:undefined};
   }
   const syncOperationRows=()=>{
@@ -411,8 +413,15 @@
       finished&&receipt?.termination==='cancelled'?'cancelled':
       command&&receipt?.termination==='timed_out'?'timed_out':
       operation==='failed'||conflict||(code!==undefined&&code!==0)?'failed':undefined;
+    // Preserve the process exit and MCP transport separately from assertions.
+    if(row.boundId&&binding?.check&&
+       (row.name==='browser_check'||(row.isMcp&&binding.alias===row.name)))row.check=binding.check;
+    const check=finished&&row.check;
+    const testsFailed=command&&!conflict&&receipt?.testFailure;
+    const checkFailed=check&&check.startsWith('failed');
     const awaiting=row.boundId?operation==='awaiting_approval':prepared?.state==='awaiting_approval';
-    const phase=outcome||(row.state==='running'?(operation==='succeeded'?'finishing':awaiting?'waiting':prepared&&pendingMcpOperations.has(operationKey(prepared.run,prepared.id))?'input':activityPhase==='paused'?'paused':streamNotice?'disconnected':'working'):row.state);
+    const assertionFailure=testsFailed||checkFailed;
+    const phase=outcome||(assertionFailure?'failed':undefined)||(row.state==='running'?(operation==='succeeded'?'finishing':awaiting?'waiting':prepared&&pendingMcpOperations.has(operationKey(prepared.run,prepared.id))?'input':activityPhase==='paused'?'paused':streamNotice?'disconnected':'working'):row.state);
     // Rendering a phase (including replay after reload) is not tool progress.
     row.card.dataset.phase=phase;
     const pending=phase==='waiting'?matches.filter(item=>item.state==='awaiting_approval'):[];
@@ -436,7 +445,14 @@
     // later, so its value must come from the exact process receipt.
     const processMs=command?receipt?.elapsed:undefined;
     if(processMs!==undefined)row.evidence.process_elapsed_ms=processMs;
-    if(outcome||code!==undefined||processMs!==undefined){
+    if(assertionFailure){
+      row.card.dataset.state='failed';
+      row.evidence.tool_state=row.state;
+      row.evidence.state=phase;
+      row.evidence.assertion_failed=true;
+    }
+    if(check)row.evidence.browser_check=check==='passed'&&phase!=='completed'?'conflicting result':check;
+    if(check||outcome||code!==undefined||processMs!==undefined){
       const detail=JSON.stringify(row.evidence,null,2);
       if(row.detail.textContent!==detail)row.detail.textContent=detail;
     }
@@ -456,10 +472,24 @@
         row.testLabel.remove();row.testLabel=undefined;
       }
     }
-    const phaseLabel=executingCommand(row)?['Running',row.commandLimit,row.progressLabel].filter(Boolean).join(' · '):
+    if(check){
+      const label=row.evidence.browser_check;
+      if(!row.checkLabel){
+        row.checkLabel=make('small',undefined,'activity-check-result');
+        row.duration.after(row.checkLabel);
+      }
+      row.checkLabel.textContent='Browser check · '+label;
+      if(phase==='completed')row.stateLabel.textContent=label==='passed'?'Passed':'Unknown';
+      if(checkFailed)row.stateLabel.textContent='Failed';
+    }
+    const zeroWithFailures=testsFailed&&code===0&&phase==='failed';
+    if(zeroWithFailures)row.stateLabel.textContent='Tests failed';
+    const phaseLabel=zeroWithFailures?'Tests failed':executingCommand(row)?['Running',row.commandLimit,row.progressLabel].filter(Boolean).join(' · '):
       phase==='waiting'?'Waiting for approval':phase==='input'?'Waiting for input':phase==='timed_out'?'timed out':phase;
     row.summary.title=(row.isMcp?row.card.querySelector('strong').textContent:row.label)+(row.resource?' · '+row.resource:'')+' · '+phaseLabel;
-    for(const field of [exit,processTime,toolTime,tests,row.readRange])if(field)row.summary.title+=' · '+field;
+    const assertion=row.evidence?.browser_check;
+    const detail=phase==='failed'&&assertion?.startsWith('failed')?assertion.slice('failed · '.length):assertion;
+    for(const field of [exit,processTime,toolTime,tests,row.readRange,detail])if(field)row.summary.title+=' · '+field;
     row.summary.setAttribute('aria-label',row.summary.title);row.card.classList.toggle('needs-review',phase==='waiting');
     }
     activityApprovals=approvals.size;
@@ -504,6 +534,11 @@
     if(nowText.textContent!==label)nowText.textContent=label;now.dataset.state=notice||activityApprovals||pendingMcpOperations.size||activityPhase==='paused'?'waiting':busy?'running':activityPhase==='failed'?'failed':'idle';
     byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||activityRows.size>0;finished.hidden=finishedList.children.length===0;
     let finishedText='Finished · '+finishedList.children.length;
+    const history=[...activityRows.values()].filter(row=>row.state!=='running');
+    const failedTests=history.filter(row=>row.evidence?.assertion_failed&&row.kind==='command').length;
+    const failedChecks=history.filter(row=>row.evidence?.browser_check?.startsWith('failed')).length;
+    if(failedTests)finishedText+=' · '+failedTests+(failedTests===1?' command':' commands')+' with failing tests';
+    if(failedChecks)finishedText+=' · '+failedChecks+' failed browser check'+(failedChecks===1?'':'s');
     if(activityPhase==='failed'){
       const edits=new Set();
       for(const row of activityRows.values()){
@@ -814,14 +849,15 @@
     else if(message.type==='operations'){const items=message.operations||[],ids=new Set(items.map(item=>operationKey(item.run_id,item.id)));for(const id of operationStates.keys())if(!ids.has(id))operationStates.delete(id);for(const item of items){
       const key=operationKey(item.run_id,item.id),old=operationStates.get(key);
       const receipt=processReceipt(item);
+      const check=globalThis.browserCheckOutcome?.(item);
       const args=parseArguments(item.arguments_json)||{};
       const limit=args.timeout_ms;
       const commandLimit=item.tool==='run_process'&&args.background===false&&Number.isSafeInteger(limit)&&limit>0&&limit<=86400000?
         'Limit '+limit/1000+'s':undefined;
-      if(old){old.state=item.state;if(receipt)old.receipt=receipt;old.commandLimit=commandLimit;continue;}
+      if(old){old.state=item.state;if(check)old.check=check;if(receipt)old.receipt=receipt;old.commandLimit=commandLimit;continue;}
       const browser=item.tool==='mcp_tool'&&args.peer_tool==='browser_use'?parseArguments(args.arguments_json):null;
       const origin=browser?.action==='navigate'?resourceLabel({url:browser.url}):'';
-      operationStates.set(key,{id:item.id,receipt,commandLimit,origin,alias:args.alias,peerTool:peerIdentifier(args.peer_tool||args.peer_name),server:peerIdentifier(args.server_config_id),run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
+      operationStates.set(key,{id:item.id,receipt,check,commandLimit,origin,alias:args.alias,peerTool:peerIdentifier(args.peer_tool||args.peer_name),server:peerIdentifier(args.server_config_id),run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
     else if(message.type==='mcp-inputs'){
       pendingMcpOperations.clear();
       for(const {run_id,operation_id} of message.requests||[]){

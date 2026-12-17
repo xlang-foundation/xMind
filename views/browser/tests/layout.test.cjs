@@ -798,6 +798,20 @@ test('command activity joins exact process receipts in either order and exposes 
   cpp.reported_tests={runner:'CTest',total:4,passed:1,failed:1,skipped:2,todo:0};
   operations(cpp);tool('cpp','tool.started');tool('cpp','tool.failed',{exit_code:8});
   assert.match(rows()[6].getAttribute('aria-label'),/Exit 8.*CTest reported 4 tests · 1 passed · 1 failed · 2 skipped/);
+  const zero={...cpp,id:'zero',result_json:JSON.stringify({...JSON.parse(cpp.result_json),operation_id:'zero',exit_code:0})};
+  tool('zero','tool.started');tool('zero','tool.completed',{exit_code:0});
+  operations(zero);
+  assert.match(rows()[7].textContent,/Exit 0.*Tests failed/);
+  assert.match(rows()[7].getAttribute('aria-label'),/Tests failed.*Exit 0/);
+  assert.equal(rows()[7].parentElement.dataset.state,'failed');
+  assert.match(doc.querySelector('#activity-finished > summary').textContent,/3 commands with failing tests/);
+  const detailZero=JSON.parse(rows()[7].parentElement.querySelector('pre:not(.activity-output)').textContent);
+  assert.equal(detailZero.state,'failed');assert.equal(detailZero.tool_state,'completed');
+  assert.equal(detailZero.exit_code,0);assert.equal(detailZero.assertion_failed,true);
+  tool('other','tool.started');tool('other','tool.completed',{exit_code:0});
+  operations({...zero,id:'other',arguments_json:JSON.stringify({profile_id:'expected'}),
+   result_json:JSON.stringify({...JSON.parse(zero.result_json),operation_id:'other',profile_id:'foreign'})});
+  assert.doesNotMatch(rows()[8].textContent,/CTest|Tests failed/);
   operations(receipt('b',9));
   assert.match(rows()[1].textContent,/Conflicting exits.*Failed/);
   assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/PRIVATE/);
@@ -1001,4 +1015,43 @@ test('only current, recent Activity elements can animate and only with no motion
   assert.ok(animated.some(s=>s.includes('.activity-now[data-state=running]')));
   assert.ok(animated.some(s=>s.includes('#activity-running [data-phase=working]')));
  }finally{dom.window.close();}
+});
+
+test('Activity binds browser checks to the exact tool receipt in either arrival order',()=>{
+ for(const early of [false,true]){
+  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+  try{
+   win.xMindView={postMessage(){}};
+   win.TextDecoder=TextDecoder;win.TextEncoder=TextEncoder;
+   for(const file of ['../../../extensions/vscode/patch-review.js','../../../extensions/vscode/media/chat.js','../layout.js'])
+    new (require('node:vm').Script)(fs.readFileSync(path.join(__dirname,file),'utf8')).runInContext(dom.getInternalVMContext());
+   const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+   send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+   const check=(id,passed,bind=id,kind='tool.completed')=>{
+    const plan={server_config_id:'xmind-browser',peer_tool:'browser_check',config_revision:1,
+     arguments_json:JSON.stringify({expect:'PRIVATE',url:'http://localhost/PRIVATE'})};
+    const result={passed,reason:'expect',matched:true,typed:false,clicked:false,status:200,errors:0,text:'PRIVATE'};
+    const response={jsonrpc:'2.0',id:'req',result:{content:[{type:'text',text:JSON.stringify(result)}]}};
+    const receipt={acknowledged_by_peer:true,operation_id:bind,request_id:'req',server_config_id:plan.server_config_id,config_revision:1,response_json:JSON.stringify(response)};
+    const ops=()=>send({type:'operations',operations:[{id,run_id:'root',tool:'mcp_tool',state:'succeeded',expires_unix_ms:0,arguments_json:JSON.stringify(plan),result_json:JSON.stringify(receipt)}]});
+    if(early)ops();
+    for(const event of ['tool.started',kind])send({type:'event',event:{run_id:'root',kind:event,data:{name:'browser_check',operation_id:id,activity_id:id,arguments:{port:5173},data:{elapsed_ms:100}}}});
+    if(!early)ops();
+   };
+   check('bad',false);check('ok',true);check('foreign',true,'other');check('conflict',true,'conflict','tool.failed');
+   send({type:'operations',operations:[]});
+   const history=doc.getElementById('activity-finished'),rows=history.querySelectorAll('.activity-item > summary');
+   assert.equal(rows.length,4);
+   assert.match(rows[0].textContent,/expected text not visible/i);
+   assert.match(rows[0].getAttribute('aria-label'),/failed.*expected text not visible/i);
+   assert.equal(rows[0].parentElement.dataset.state,'failed');
+   assert.equal(rows[0].getAttribute('aria-label').match(/failed/g).length,1);
+   assert.ok(rows[0].querySelector('.activity-check-result'));
+   assert.match(rows[1].textContent,/Passed/);
+   assert.match(rows[2].textContent,/unavailable/i);
+   assert.doesNotMatch(rows[3].textContent,/Passed/);
+   assert.match(history.querySelector('summary').textContent,/1 failed browser check/);
+   assert.doesNotMatch(history.textContent,/PRIVATE/);
+  }finally{win.close();}
+ }
 });

@@ -1439,6 +1439,8 @@ function browserCheckOutcome(item){
     const args=JSON.parse(plan.arguments_json);
     if(result.passed!==true||result.errors!==0||!Number.isInteger(result.status)||result.status<200||result.status>=300||
        typeof args.url!=='string'||!args.url||!!args.placeholder!==!!args.type||
+       Object.entries(args).some(([key,value])=>!['url','placeholder','type','click','expect'].includes(key)||
+         typeof value!=='string'||!value)||
        result.typed!==!!args.type||result.clicked!==!!args.click||result.matched!==!!args.expect)return unknown;
     return 'passed';
   }catch{return unknown;}
