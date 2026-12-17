@@ -2833,6 +2833,38 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             }
         }
         auto response=session_delete?client.Delete(path,headers):post?((path=="/v1/provider/profiles/models"||path=="/v1/provider/models")?provider_discovery_request(client,headers,path,body):client.Post(path,headers,body.dump(),"application/json")):client.Get(path,headers);
+        if(command=="mcp-servers"){
+            if(!response){std::cerr<<"MCP catalogue unavailable.\n";return 5;}
+            if(response->status!=200){
+                std::cerr<<Json{{"error","mcp_catalogue_rejected"},{"http_status",response->status}}.dump()<<'\n';
+                return response->status==401||response->status==403?3:5;
+            }
+            try{
+                const auto catalog=mcp_parse(response->body);
+                mcp_fields(catalog,{"servers","runtime_state"});
+                const auto& entries=catalog.at("servers");
+                if(catalog.at("runtime_state")!="per_run"||!entries.is_array()||entries.size()>16)
+                    throw std::runtime_error("Invalid MCP catalogue");
+                std::set<std::string> ids;
+                for(const auto& entry:entries){
+                    if(entry.contains("access_revision")){
+                        mcp_fields(entry,{"id","revision","enabled","transport","prompt_selection","access_revision"});
+                        mcp_integer(entry.at("access_revision"),1);
+                    }else if(entry.contains("prompt_selection")){
+                        mcp_fields(entry,{"id","revision","enabled","transport","prompt_selection"});
+                        if(entry.at("enabled")!=false)throw std::runtime_error("Missing access revision");
+                    }else mcp_fields(entry,{"id","revision","enabled","transport"});
+                    if(!ids.insert(mcp_identity(entry.at("id").get<std::string>(),true)).second||
+                       !entry.at("enabled").is_boolean()||
+                       (entry.contains("prompt_selection")&&entry.at("prompt_selection")!=true)||
+                       (entry.at("transport")!="stdio"&&entry.at("transport")!="http"))
+                        throw std::runtime_error("Invalid MCP server");
+                    mcp_integer(entry.at("revision"),1);
+                }
+                std::cout<<catalog.dump(json_flag?-1:2)<<'\n'<<std::flush;
+                return std::cout?0:5;
+            }catch(...){std::cerr<<"Invalid MCP catalogue response.\n";return 5;}
+        }
         if(command=="mcp-enable"||command=="mcp-check"){
             if(!response){std::cerr<<"MCP outcome unknown. Refresh mcp-servers before retrying.\n";return 5;}
             if(response->status!=200){

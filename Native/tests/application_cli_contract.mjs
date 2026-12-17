@@ -114,8 +114,12 @@ try{
   for(const bad of ['-1','1.2','9007199254740992',''])invoke(['watch','selected','--after',bad,'--jsonl'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl'],1);
   invoke(['watch','no-such-run','--after','0','--jsonl'],3,randomBytes(32).toString('hex'));
-  assert.deepEqual(caps.json_commands,['capabilities','sessions','status','cancel',
+  assert.deepEqual(caps.json_commands,['capabilities','sessions','status','cancel','mcp-servers',
     ...(web.length?['enqueue','inbox','cancel-input','review','decide']:[])]);
+  // Catalogue discovery is available even without a configured server.
+  // This fixture grants no permission to change MCP access.
+  assert.deepEqual(invoke(['mcp-servers','--json']),{servers:[],runtime_state:'per_run'});
+  invoke(['mcp-servers','--json'],3,randomBytes(32).toString('hex'));
   invoke(['outcomes','selected','--json'],2);
   invoke(['usage','selected','--json'],2);
   invoke(['usage','selected','--limits','--json'],2);
@@ -351,6 +355,38 @@ async function checkHeadlessRestart(folder){
     }
   }
   console.log('Headless restart, authority rotation, queue deduplication and cancellation passed');
+}
+
+// Only public catalogue fields may cross the parent process boundary.
+{
+ const server={id:'release',revision:2,enabled:true,transport:'stdio'};
+ const catalog=servers=>({servers,runtime_state:'per_run'});
+ let reply,status,requests=0;
+ const peer=createServer((req,res)=>{
+  assert.equal(req.headers.authorization,'Bearer '+token);
+  assert.equal(req.method,'GET');assert.equal(req.url,'/v1/mcp/servers');
+  requests++;res.writeHead(status,{'Content-Type':'application/json'});res.end(reply);
+ });
+ await new Promise(resolve=>peer.listen(0,'127.0.0.1',resolve));
+ try{
+  for(const [http,body,expected] of [
+    [200,catalog([server,{...server,id:'docs',transport:'http',prompt_selection:true,access_revision:1}]),0],
+    [200,catalog([{...server,prompt_selection:true,enabled:false}]),0],
+    [200,catalog([{...server,credentials:token}]),5],
+    [200,catalog([server,server]),5],
+    [200,catalog([{...server,revision:0}]),5],
+    [200,catalog([{...server,prompt_selection:true}]),5],
+    [200,'{"servers":[],"servers":[],"runtime_state":"per_run"}',5],
+    [403,{detail:token},3],[503,{detail:token},5]
+  ]){
+   status=http;reply=typeof body==='string'?body:JSON.stringify(body);requests=0;
+   const p=spawn(program,['--port',String(peer.address().port),'mcp-servers','--json'],{env,stdio:['ignore','pipe','pipe']});
+   let out='',err='';p.stdout.on('data',chunk=>out+=chunk);p.stderr.on('data',chunk=>err+=chunk);
+   const [code]=await once(p,'close');
+   assert.ok(!(out+err).includes(token));assert.equal(code,expected);assert.equal(requests,1);
+   if(expected)assert.equal(out,'');else assert.deepEqual(JSON.parse(out),body);
+  }
+ }finally{peer.close();}
 }
 
 // Control the exact race between receipt and observation on a loopback peer.
