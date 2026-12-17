@@ -170,6 +170,7 @@ struct RejectedEdit final : IncompleteAction {
         case EditIssue::unchanged:return {"edit_unchanged","OLD and NEW were identical. Include the actual change in NEW or answer directly if no change is needed."};
         case EditIssue::gap:return {"edit_gap","The omitted lines could not be verified. Copy a short contiguous excerpt without omissions."};
         case EditIssue::unobserved:return {"edit_unobserved","Use the exact path from the current file observation."};
+        case EditIssue::entry_removed:return {"edit_entry_removed","The proposed edit removed a program entry point. Keep the complete function in place inside a conditional compilation guard. Do not replace it with a comment."};
         case EditIssue::syntax:break;
         }
         return {"edit_syntax","Use one relative path and a nonempty original excerpt. Use LF line endings."};
@@ -945,6 +946,66 @@ inline std::vector<std::string> duplicate_entry_sources(const ModelToolCall& cal
     return paths;
 }
 
+// Only trust a matching command receipt in the current turn. A later
+// command or write supersedes this evidence, even when it failed.
+inline std::vector<std::string> pending_entry_conflict(const ModelRequest& request){
+    const auto& messages=request.messages;
+    const auto user=std::find_if(messages.rbegin(),messages.rend(),[](const auto& m){return m.role==MessageRole::user;});
+    if(user==messages.rend()||user->content.size()>4096)return {};
+    for(auto it=messages.end();it!=user.base();){
+        --it;
+        if(it->role!=MessageRole::assistant)continue;
+        for(const auto& call:it->tool_calls){
+            if(call.name=="edit_file"||call.name=="create_file"||call.name=="run_validation")return {};
+            if(call.name!="run_command")continue;
+            if(it->tool_calls.size()!=1||call.id.empty()||it+1==messages.end()||
+               (it+1)->role!=MessageRole::tool||(it+1)->tool_call_id!=call.id)return {};
+            const auto failed=Json::parse((it+1)->content,nullptr,false);
+            auto intent=user->content;
+            for(auto& c:intent)if(c>='A'&&c<='Z')c+=('a'-'A');
+            if(failed.contains("termination") && failed["termination"]=="exited" &&
+               !failed.contains("error") && failed.contains("exit_code") && failed["exit_code"].is_number_integer() &&
+               failed["exit_code"]>0 && compiler_repair_allowed(failed,intent))
+                return duplicate_entry_sources(call,failed,user->content);
+            return {};
+        }
+    }
+    return {};
+}
+
+// Conservative check for ordinary C/C++ main definitions, not a parser.
+// A match can reject a proposal, never authorize one or synthesize a patch.
+inline bool main_declaration(std::string_view text){
+    while(!text.empty()){
+        auto end=text.find('\n');
+        auto line=text.substr(0,end);
+        auto take=[&](std::string_view token){
+            auto start=line.find_first_not_of(" \t\r");
+            if(start==line.npos||!line.substr(start).starts_with(token))return false;
+            line.remove_prefix(start+token.size());
+            return true;
+        };
+        if(take("int") && !line.empty() && (line.front()==' '||line.front()=='\t') && take("main") && take("("))return true;
+        if(end==text.npos)break;
+        text.remove_prefix(end+1);
+    }
+    return false;
+}
+inline void check_entry_edits(const ModelRequest& request,const ModelCompletion& result){
+    for(const auto& call:result.tool_calls){
+        if(call.name!="edit_file")continue;
+        const auto change=Json::parse(call.arguments_json,nullptr,false);
+        if(!change.contains("path")||!change["path"].is_string()||
+           !change.contains("old_text")||!change["old_text"].is_string()||
+           !change.contains("new_text")||!change["new_text"].is_string())continue;
+        const auto& path=change["path"].get_ref<const std::string&>();
+        if(path.ends_with(".rs")||!main_declaration(change["old_text"].get_ref<const std::string&>())||
+           main_declaration(change["new_text"].get_ref<const std::string&>()))continue;
+        const auto inputs=pending_entry_conflict(request);
+        if(std::ranges::find(inputs,path)!=inputs.end())throw RejectedEdit(EditIssue::entry_removed);
+    }
+}
+
 // A direct build requested by the user may fail before the first read.
 // Keep the original task and instructions, but offer only the source that
 // the user named, the compiler was given and the receipt identifies.
@@ -1641,21 +1702,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     }
     // Carry the linker constraint through the source observation. The
     // selection prompt is transient and is not part of canonical history.
-    bool entry_conflict=false;
-    if(can_edit && !literal_page.empty() && !read_task.empty() && latest!=wire.messages.rend()){
-        for(auto it=latest.base();it+1<wire.messages.end();++it){
-            if(it->role!=MessageRole::assistant || it->tool_calls.size()!=1)continue;
-            const auto& command=it->tool_calls.front();
-            const auto& reply=*(it+1);
-            if(command.name!="run_command" || command.id.empty() || reply.role!=MessageRole::tool ||
-               reply.tool_call_id!=command.id)continue;
-            const auto failed=Json::parse(reply.content,nullptr,false);
-            entry_conflict=failed.contains("termination") && failed["termination"]=="exited" &&
-                !failed.contains("error") && failed.contains("exit_code") && failed["exit_code"].is_number_integer() &&
-                failed["exit_code"]>0 && compiler_repair_allowed(failed,intent) &&
-                !duplicate_entry_sources(command,failed,read_task).empty();
-        }
-    }
+    const bool entry_conflict=can_edit && !literal_page.empty() && !read_task.empty() &&
+        !pending_entry_conflict(source).empty();
     // A completed source read followed by an explicit compile request is
     // different from an edit retry. Keep the task and source together.
     const bool read_compile_retry=[&]{
@@ -2131,7 +2179,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     if(entry_conflict)wire.messages.back().content+=
         "\nResolve the duplicate entry point while preserving both the normal executable and every test. "
         "For C/C++, consider a conditional guard around the CLI main and define its macro only for the test build. "
-        "Do not delete either main. Read missing lines first. Copy the exact complete function when wrapping it, "
+        "Keep both mains in their original files. Never substitute a comment for code. Read missing lines first. Copy the exact complete function when wrapping it, "
         "including the closing brace. Never use placeholders. Verify both builds.";
     if(!browser_task.empty()){
         wire.messages.back().content+="\nCurrent user task (continue from the last verified action): "+browser_task+

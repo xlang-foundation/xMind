@@ -3045,15 +3045,19 @@ test('comment-only traffic expires without extending output, asserting a timeout
   now+=30000;
   event(4,'agent.provider_traffic',{attempt_id,at_ms:now-1000,sse_comment:true,raw:'PRIVATE'});
   assert.match(turn.textContent,/No reply update for 30s · Stream comment received 1s ago/);
+  assert.match(clock.textContent,/About 270s to call limit/);
   assert.equal(active(),true);
   r.send({type:'stream-state',run_id,state:'retrying'});tick();
   assert.equal(active(),false);assert.doesNotMatch(turn.textContent,/comment/);
+  assert.doesNotMatch(clock.textContent,/About/);
   r.send({type:'stream-state',run_id,state:'live'});tick();assert.equal(active(),true);
   now+=59000;tick();assert.equal(active(),false);
   assert.match(clock.textContent,/Stream comment received 60s ago · Waiting for backend status/);
   assert.match(turn.textContent,/No update for 89s/);
+  assert.doesNotMatch(clock.textContent,/About/);
   event(5,'agent.provider_traffic',{attempt_id,at_ms:now,sse_comment:'PRIVATE'});
   assert.match(turn.textContent,/No reply update for 89s · Provider data received 0s ago/);
+  assert.match(clock.textContent,/About 211s to call limit/);
   now+=211000;event(6,'agent.provider_traffic',{attempt_id,at_ms:now,sse_comment:true});
   assert.equal(active(),false);assert.match(clock.textContent,/Waiting for backend status/);
   assert.doesNotMatch(clock.textContent,/timed out|failed|PRIVATE/i);
@@ -3071,7 +3075,7 @@ test('provider traffic belongs to one attempt and cannot renew visible model pro
   const clock=doc.getElementById('model-call-clock'),turn=doc.getElementById('turn-clock');
   r.send({type:'runs',selected:'a',runs:[{id:'a',state:'running'}]});
   event(1,'budget.model_call.started',{attempt_id,at_ms:now});
-  event(2,'agent.model_call_limits',{attempt_id,idle_ms:60000,deadline_ms:300000,remaining_ms:400000,run_ms:600000});
+  event(2,'agent.model_call_limits',{attempt_id,idle_ms:60000,first_output_ms:120001,deadline_ms:300000,remaining_ms:400000,run_ms:600000});
   event(3,'model.http_first_body',{});
   now+=41000;
   const traffic={attempt_id,at_ms:now-3000,private:'SECRET'};
@@ -3090,9 +3094,12 @@ test('provider traffic belongs to one attempt and cannot renew visible model pro
   assert.doesNotMatch(doc.body.textContent,/SECRET/);
   now+=2000;tick();assert.match(clock.textContent,/received 5s ago/);
   assert.match(turn.textContent,/No reply update for 43s · Provider data received 5s ago/);
+  assert.match(clock.textContent,/About 78s to first output limit/);
   event(10,'model.text',{text:'OK'});tick();assert.doesNotMatch(clock.textContent,/Provider data/);
   assert.equal(clock.hasAttribute('data-provider-traffic'),false);
   assert.doesNotMatch(turn.textContent,/Provider data/);
+  assert.match(clock.textContent,/About 257s to call limit/);
+  assert.doesNotMatch(clock.textContent,/first output/);
   event(11,'budget.model_call.finished',{attempt_id});assert.equal(clock.hidden,true);
  }finally{win.close();}
 });
@@ -3427,13 +3434,13 @@ test('malformed action recovery explains the rejected format without exposing th
   assert.match(notice.textContent,/invalid action format.*did not run/i);
   assert.doesNotMatch(notice.textContent,/PRIVATE/);
   for(const [seq,shape,pattern] of [[2,'trailing_content',/extra content/],[3,'syntax',/malformed JSON/],[4,'PRIVATE',/invalid proposal/],
-      [5,'command_arguments',/argument strings.*No command/],[6,'command_sequence',/extra text.*No command/],[7,'edit_multiple',/repeated markers/]]){
+      [5,'command_arguments',/argument strings.*No command/],[6,'command_sequence',/extra text.*No command/],[7,'edit_entry_removed',/program entry point/],[8,'edit_multiple',/repeated markers/]]){
     r.send({type:'event',event:{seq,run_id:run,kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     assert.match(notice.textContent,pattern);assert.doesNotMatch(notice.textContent,/PRIVATE/);
   }
-  r.send({type:'event',event:{seq:8,run_id:run,kind:'agent.incomplete_action_retry',data:{action_error:'invalid_edit'}}});
+  r.send({type:'event',event:{seq:9,run_id:run,kind:'agent.incomplete_action_retry',data:{action_error:'invalid_edit'}}});
   assert.match(notice.textContent,/repeated markers.*correction was requested/);
-  r.send({type:'event',event:{kind:'run.failed',seq:9,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
+  r.send({type:'event',event:{kind:'run.failed',seq:10,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
   const card=doc.getElementById('run-failure');
   assert.match(card.textContent,/Invalid action\. .*malformed proposal after a retry.*skipped it/);assert.doesNotMatch(card.textContent,/PRIVATE/);
  }finally{r.dom.window.close();}

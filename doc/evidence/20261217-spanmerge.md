@@ -350,3 +350,32 @@ reply was empty. The next selected both sources. Messages 7899 and
 false and no truncated lines. This verifies the larger read allowance.
 The requested-source, POSIX commands and chat provider contracts passed.
 The browser layout and renderer suites passed 320 tests together.
+
+Request five took 176.1 seconds, including 131.3 seconds to first token.
+The edit review for eea9b60775863eacaf1a1b597b58dda8 replaced all 20
+lines of the CLI entry point with a comment claiming it had moved to
+spanmerge_cli.cpp. That file did not exist. Denied in Edge. The run
+ended cancelled with permission_denied. Session Metrics showed five
+requests, 6,448 input, 688 output, zero cached and two empty replies
+accounting for 75 output tokens. Model time was 4m 28.5s of 5m 21.8s.
+All source hashes and unrelated workspace fingerprints were unchanged.
+A fresh strict clang++ C++17 build passed the 60 valid and 16 invalid
+CLI cases and printed `1:6 8:10` for `8:10 1:3 3:6`. The two-source
+build still failed to link. No generated tests ran.
+
+## Preserving the CLI during repair
+
+Added a check before approval for conventional C/C++ int main signatures
+removed from named inputs after a matching duplicate entry error. This
+heuristic does not parse C++ or prove the replacement works. The contract
+checks a comment, a similarly named function, a guard, an unrelated
+file, a stale receipt and an intervening write. All three native contracts
+and 320 renderer and browser layout tests passed. The model clock now
+estimates time to the active limit after 30 seconds. It suppresses the
+estimate on stale traffic or disconnection.
+
+Restarted with native SHA-256
+`6991597aab46279f4ddbebf3623cb2123fa693d9554b98126f39cd17dc2b71a3`
+after stopping the managed preview. Restored it through Edge with HTTP
+200. Repeated the same prompt in 16d062d39d77f9120dc16b2d40e137b3,
+run 02b1b6364bec46b9b7ca18f1706f14dd under Default permissions.

@@ -2224,7 +2224,29 @@ int main() {
                 inspected.messages.push_back({MessageRole::tool,R"({"path":"util.cpp","content":"int main(){return 0;}","offset":1,"has_more":false,"truncated_lines":[]})",{},"source"});
                 auto rendered=[&]{return cantorserve::text_actions(inspected,false,document).messages.back().content;};
                 assert(rendered().find("preserving both the normal executable")!=std::string::npos);
+                auto rejected=[&](std::string replacement,std::string path="util.cpp"){
+                    ModelCompletion edit;
+                    edit.tool_calls.push_back({"edit","edit_file",cantorserve::Json{
+                        {"path",path},{"old_text","  int main(){return 0;}"},{"new_text",replacement}}.dump()});
+                    try{cantorserve::check_entry_edits(inspected,edit);}
+                    catch(const cantorserve::RejectedEdit& issue){
+                        assert(issue.issue==cantorserve::EditIssue::entry_removed);
+                        assert(issue.diagnostic(document).kind=="agent.invalid_proposal");
+                        return true;
+                    }
+                    return false;
+                };
+                assert(rejected("// int main() moved to another file"));
+                assert(rejected("int main_helper(){}"));
+                assert(!rejected("#ifndef UNIT_TEST\nint\tmain (){return 0;}\n#endif"));
+                assert(!rejected("// removed","unrelated.cpp"));
+                auto saved=inspected;
+                inspected.messages.push_back({MessageRole::assistant,"",{{"save","create_file","{}"}}});
+                inspected.messages.push_back({MessageRole::tool,"{}",{},"save"});
+                assert(!rejected("// moved"));
+                inspected=saved;
                 inspected.messages[4].tool_call_id="stale";
+                assert(!rejected("// removed"));
                 assert(rendered().find("preserving both the normal executable")==std::string::npos);
                 auto unmatched=link;
                 unmatched.messages[2].content="Compile src/check.cpp and fix errors.";

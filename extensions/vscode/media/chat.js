@@ -74,6 +74,14 @@ function tickCallClock(now){
     if(!currentCall.output&&limits.first_output_ms)fields.push('First output limit '+limits.first_output_ms/1000+'s');
     fields.push('Call limit '+limits.deadline_ms/1000+'s','Network idle limit '+limits.idle_ms/1000+'s');
     if(turnLimited(limits))fields.push('Limited by remaining turn time');
+    // A transport heartbeat does not move either deadline. Never estimate
+    // network idle time from sampled traffic or a disconnected event feed.
+    const left=activeCallLimit(currentCall)-elapsed;
+    if(elapsed>=30000&&left>0&&turnConnection.hidden&&!cancellingRun&&
+       (traffic||now-Math.max(start,turnUpdate)<limits.idle_ms)){
+      const label=!currentCall.output&&limits.first_output_ms?'first output':'call';
+      fields.push('About '+Math.ceil(left/1000)+'s to '+label+' limit');
+    }
     // Crossing a wall-clock estimate never settles or retries a request.
     if(elapsed>=activeCallLimit(currentCall))fields.push('Waiting for backend status');
     else if(traffic)fields.push(providerSampleLabel(now));
@@ -114,6 +122,7 @@ const rejectedProposalLabels=new Map([
   ['edit_trailing','Extra text followed the edit. xMind skipped this edit.'],
   ['edit_multiple','The edit included repeated markers or another action. xMind skipped this edit.'],
   ['edit_unchanged','The proposed replacement was identical to the original. xMind skipped this edit.'],
+  ['edit_entry_removed','The edit would remove a program entry point while fixing a linker error. xMind skipped it.'],
   ['edit_gap','The omitted lines could not be verified. xMind skipped this edit.'],
   ['edit_unobserved','The edit named a file outside the current observation. xMind skipped this edit.'],
   ['edit_syntax','The edit path or block format was invalid. xMind skipped this edit.'],
