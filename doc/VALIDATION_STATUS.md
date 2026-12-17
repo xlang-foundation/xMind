@@ -9,7 +9,7 @@ during recovery. Separate regression checks passed for compact compiler
 locations on macOS and a structured command retry. The
 [third turn](evidence/20261217-spanmerge.md#command-repair-and-third-turn)
 received three empty replies. It reached a directory listing only.
-Live command repair remains unverified.
+The [fourth turn](evidence/20261217-spanmerge.md#fourth-turn-with-live-compiler-locations) preserved all four compiler locations. Empty replies prevented a subsequent edit. Live malformed-command repair remains unverified.
 
 ## C++ CLI built and demonstrated in Edge — 2026-12-17
 

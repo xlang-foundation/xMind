@@ -141,3 +141,33 @@ After a second clean restart, the served chat.js matched SHA-256
 The same comparison preserved 1,767 runs, 978 operations, 7,838 messages,
 106,666 events and 112 inbox entries. Edge retained the failure and
 the managed preview again returned HTTP 200.
+
+## Fourth turn with live compiler locations
+
+Run ad89209b07e34f5888f742e08107d58c used the updated renderer and
+native build in Edge with the same workspace and CantorServe profile.
+
+> Build and run the tests for spanmerge. If they fail, fix the problems and rerun the tests. Keep the existing test coverage and leave unrelated files alone.
+
+| HTTP 200 request | Input | Output | Cached | Result |
+| --- | ---: | ---: | ---: | --- |
+| a068919f5e63456485eaabec2f61201f | 5050 | 74 | 0 | Empty stream content |
+| 45fd31973e3040aabcab8b43c94a8a0a | 4961 | 70 | 0 | Compiler proposal |
+| 98afdb842f1646a28ad6e4373c237a97 | 4046 | 45 | 0 | Empty document content |
+| 59f26374bdda43c989cdd8f61632b5ad | 3944 | 52 | 0 | Empty stream content |
+
+Approved the same test compile command as turn two. Operation
+6cfd89c12df51f89b39d8f229ce36067 exited 1 in 600 ms. Tool message
+7843 preserved all four locations in test_spanmerge.cpp at 20:31,
+21:31, 26:32 and 27:31 alongside the tail of 2,509 bytes of stderr.
+No edit followed. The test file SHA-256 was
+d9e2cd7048a7223a9a1c5a14294a3c43b3ef527780bbe4fad82fd19c3df1b5f7.
+The tracked diff and unrelated status fingerprints were unchanged.
+
+Edge reported failure after 5m 2.0s, 18,001 input, 241 output, zero
+cached and 18,242 total. Session Metrics showed four failed turns,
+15 requests and five retries. Usage was partial with cache coverage
+for 14 requests. Draft follow-up showed one header and the original
+request. It was cleared without sending. Nested recovery was exercised
+in the renderer test only. The live retry recovered an empty response,
+so the malformed-command fallback still needs a live exercise.
