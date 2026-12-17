@@ -1931,6 +1931,30 @@ int main() {
             assert((rules.find("previous reply was empty")!=std::string::npos)==retry);
             assert(view.messages.back().content.find("standalone test binary")!=std::string::npos);
             assert(view.messages[view.messages.size()-2].content.find("test_parser")!=std::string::npos);
+            using cantorserve::Json;
+            const Json empty={{"byte_count",0},{"retained_bytes",0},{"data",""}};
+            const Json receipt={{"operation_id","op"},{"exit_code",0},{"termination","exited"},{"truncated",false},
+                {"stdout",empty},{"stderr",empty},{"output_artifact",{{"operation_id","op"},{"state","complete"},
+                {"stdout_bytes",0},{"stderr_bytes",0}}}};
+            auto project=[&](const Json& result){
+                suite.messages.back().content=result.dump();
+                return cantorserve::text_actions(suite,false,retry);
+            };
+            const auto reduced=project(receipt);
+            const auto& previous=reduced.messages[reduced.messages.size()-2].content;
+            assert(previous.starts_with("Compiler exited 0.") && previous.find("test_parser")!=std::string::npos);
+            const auto& prompt=reduced.messages.back().content;
+            assert(prompt.find("Compile test_parser.cpp with parser.cpp and run the tests.")!=std::string::npos);
+            assert(prompt.find("RUN [")!=std::string::npos && prompt.find("operation_id")==std::string::npos);
+            assert(suite.messages.back().content==receipt.dump());
+            for(auto patch:{R"({"truncated":true})",R"({"operation_id":"other"})",R"({"exit_code":1})",
+                            R"({"stderr":{"data":"warning","byte_count":0,"retained_bytes":0}})",
+                            R"({"stdout":null})",R"({"output_artifact":null})"}){
+                auto changed=receipt;changed.update(Json::parse(patch));
+                assert(project(changed).messages.back().content.find(changed.dump())!=std::string::npos);
+            }
+            suite.messages.back().tool_call_id="wrong";
+            assert(project(receipt).messages.back().content.find("What command should be reviewed")==std::string::npos);
         }
         auto bad=task;
         bad.messages.back().tool_call_id="some-other-id";

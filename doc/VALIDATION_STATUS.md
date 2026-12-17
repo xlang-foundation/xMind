@@ -26,6 +26,13 @@ xMind compiled and ran the generated suite in Edge. Its answer matched
 stdout. The first turn timed out and the second failed after compilation
 with empty replies. Reliable completion in one turn remains open.
 
+The [single-turn comparison](evidence/20261217-spanmerge.md#single-turn-build-and-execution-comparison)
+reproduced a failure after compilation. With compact feedback for a silent
+compiler success, xMind built the repaired sources, ran the tests and
+reported the observed output in one turn. Edge restored the pending
+approval after reload without duplicate execution. All four request
+counts matched the provider usage records. One initial reply was empty.
+
 ## C++ CLI built and demonstrated in Edge — 2026-12-17
 
 [Turn ten](evidence/20261217-runlen.md#compile-after-a-complete-read)

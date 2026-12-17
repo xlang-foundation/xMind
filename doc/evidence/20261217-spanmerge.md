@@ -459,3 +459,57 @@ A subsequent isolated build reduced competing command formats after a
 successful named build and retained command restrictions, inspection
 and review. Three native contracts passed in 19.20s. That build was
 not used in the three turns above.
+
+## Single-turn build and execution comparison
+
+On the same saved sources and Default permissions, each fresh conversation
+used “Compile test_spanmerge.cpp with spanmerge.cpp and run the tests. Tell
+me the result.” in external Edge. The previous test executable was backed
+up. Both runs used the saved CantorServe gpt-oss-120b-4080x2 model.
+
+On ce9d8605 (binary SHA-256
+`57ee3e304e21893ff2454effb54da4402181af8f22705b9b30b06997feafab4a`),
+run 75893be421014f7ea5a9f29188f73e94 in 6e199113e0ecec7c107bb3bb32d17f71
+restored approval be658e4c41ce6cbacd4a2f2bc2c29a2c after a page reload.
+The run ID, command, directory and arguments matched. There was one user
+message, one run, one operation and one execution event. The compiler
+exited 0 in 504 ms. The binary hash matched the previous build. The next
+two requests reported 755/37 and 789/37 input/output and no usable text.
+No test invocation followed. Edge showed a failed turn with four requests,
+three empty replies, two retries, 3,619 input, 190 output and zero cached
+tokens. Empty replies accounted for 120 of those output tokens. Elapsed
+time was 107.6s including 96.2s of model time.
+
+The next build (SHA-256
+`d01267a368971612abaad63bf6f241738e1c37a0e35165fb19c7854515f88ed6`)
+shortens the model's view of a complete silent compiler success while
+retaining the actual command and full journal. The requested-source,
+POSIX commands and chat provider contracts passed in 19.55s. Restart
+preserved 1,795 runs, 1,002 operations, 7,937 messages, 107,754 events
+and 112 inbox records. Edge again showed HTTP 200 for the cinema preview.
+Started run 3cb85cd713104f2e948e02b14495b0da in 4a27a15350e1c964872927fa77456161.
+
+Reloaded again while operation 157ade2bd5e92fe0f8125c156d808b26 awaited
+approval. The run and operation IDs matched across the reload. After
+approval, g++ exited 0 in 477 ms. The test binary hash matched the earlier
+one. Request three proposed ./test_spanmerge and no arguments. Approved
+operation cf788c96cb3d8de3776efdd3a658f3dd. It exited 0 in 341 ms with
+18 stdout bytes, no stderr and no truncation. The final answer matched
+“All tests passed.” One user message produced one completed run with two
+operations and two execution events. Neither the three source hashes nor
+the unrelated workspace fingerprints changed.
+
+Expanded Edge Metrics and compared each row with model.usage events.
+Reloading the completed conversation preserved both answer and totals.
+
+| Request | Result | Input | Output | Cached | Model time |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Empty stream, retried | 1,708 | 46 | 0 | 35.06s |
+| 2 | Compiler proposal | 367 | 70 | 0 | 20.99s |
+| 3 | Test invocation proposal | 591 | 30 | 0 | 17.69s |
+| 4 | Final response | 2,086 | 8 | 0 | 35.42s |
+| Total | 127.1s elapsed | 4,752 | 154 | 0 | 109.2s |
+
+This verifies a single compile-and-run turn on repaired sources. It does
+not establish reliable generation and repair from scratch or measure how
+often CantorServe will return empty content.

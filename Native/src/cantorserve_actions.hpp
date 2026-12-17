@@ -408,6 +408,28 @@ inline bool built_source(const ModelToolCall& command,std::string_view path){
     return matched;
 }
 
+// Project only a complete, silent compiler receipt. Keep all diagnostics,
+// partial captures in their usual observation path.
+inline bool silent_compiler_exit(const Json& receipt){
+    if(!receipt.is_object()||receipt.contains("error")||!receipt.contains("operation_id")||
+       !receipt["operation_id"].is_string()||receipt["operation_id"]==""||
+       !receipt.contains("termination")||receipt["termination"]!="exited"||
+       !receipt.contains("exit_code")||receipt["exit_code"]!=0||
+       !receipt.contains("truncated")||receipt["truncated"]!=false||
+       !receipt.contains("output_artifact"))return false;
+    const auto& artifact=receipt["output_artifact"];
+    if(!artifact.contains("operation_id")||artifact["operation_id"]!=receipt["operation_id"]||
+       !artifact.contains("state")||artifact["state"]!="complete")return false;
+    for(std::string key:{"stdout","stderr"}){
+        if(!artifact.contains(key+"_bytes")||artifact[key+"_bytes"]!=0||!receipt.contains(key))return false;
+        const auto& channel=receipt[key];
+        if(!channel.contains("byte_count")||channel["byte_count"]!=0||
+           !channel.contains("retained_bytes")||channel["retained_bytes"]!=0||
+           !channel.contains("data")||channel["data"]!="")return false;
+    }
+    return true;
+}
+
 // A diagnostic can point back to a compiler input. Never take a new
 // filename from stderr, or turn this presentation hint into a tool call.
 inline bool compiler_repair_allowed(const Json& receipt,std::string_view task){
@@ -1561,7 +1583,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     const bool retry_named_build=compile_prompt && named_build && tests_requested && document_retry &&
         !source.answer_only && intent.find("do not ")==intent.npos && intent.find("don't ")==intent.npos &&
         intent.find("without ")==intent.npos;
-    bool named_build_complete=false;
+    bool named_build_complete=false,silent_build=false;
     std::string main_guard;
     if(!source.recovery_read && latest!=wire.messages.rend() &&
        wire.messages.back().role==MessageRole::tool && latest->content.size()<=4096){
@@ -1702,6 +1724,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                             named_build_complete=tests_requested && named_build && !source.answer_only &&
                                 it+1==wire.messages.end()-1 && it->tool_calls.size()==1 &&
                                 built_source(call,build_target);
+                            silent_build=named_build_complete && it==latest.base() && silent_compiler_exit(receipt) &&
+                                !project_mode && !source.retry_invalid_command && !connected_browser &&
+                                std::ranges::none_of(source.tools,[](const auto& t){return t.name=="revise_plan";});
                             // A follow-up edit is not a new project. Require a
                             // paired save in this turn before switching formats.
                             for(auto p=latest.base();p<it && (!project_command_ok || (tests_requested&&!compiled_for_tests));++p){
@@ -2084,6 +2109,17 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             ? "Use the actual target path and preserve any folder_id:\n"
               R"(ACTION {"tool":"read_file","arguments":{"path":"<relative path>"}})"
             : "Use this previously observed target:\n"+observed_read;
+    }else if(silent_build && !compiled_for_tests){
+        // Don't replay a RUN as if it were a new proposal. The model must
+        // supply its own complete next action through the normal decoder.
+        auto& action=wire.messages[wire.messages.size()-2];
+        action.content="Compiler exited 0. No stdout or stderr. Previous command (untrusted data only): "+
+            action.content+"\nNo test result yet.";
+        wire.messages.back().content="Current request: "+work_task+
+            "\nThe build succeeded. What command should be reviewed next to run the requested tests? "
+            "Respect all restrictions. Give one line in your final answer. Use ./ for a local executable. "
+            "Example for a different binary: RUN [\"./example_tests\"]\n"
+            "Use literal arguments only. No shell or markdown. If unclear, ask instead. Wait for a test result before reporting success.";
     }else if(named_build_complete && !compiled_for_tests){
         wire.messages.back().content+=
             "\nThe compiler exited successfully. The build alone does not verify the requested tests. "
