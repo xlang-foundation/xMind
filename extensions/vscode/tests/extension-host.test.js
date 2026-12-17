@@ -160,6 +160,11 @@ function harness(options={}) {
   }
   class TestTreeItem{constructor(label,collapsibleState){this.label=label;this.collapsibleState=collapsibleState;}}
   const vscode={
+    CancellationTokenSource:class{
+      token={onCancellationRequested:fn=>{this.notify=fn;}};
+      cancel(){this.notify?.();}
+      dispose(){this.notify=undefined;}
+    },
     ExtensionMode:{Development:2},ConfigurationTarget:{Global:1},
     EventEmitter:TestEventEmitter,TreeItem:TestTreeItem,TreeItemCollapsibleState:{None:0,Expanded:2},ThemeIcon:class{constructor(id){this.id=id;}},
     Uri:{joinPath:(root,...parts)=>[root,...parts].join('/'),parse:value=>({toString:()=>value})},
@@ -167,7 +172,7 @@ function harness(options={}) {
     ViewColumn:{Beside:2},
     commands:{registerCommand:(name,callback)=>{commands.set(name,callback);return {dispose(){}};},
       executeCommand:async (name,...args)=>{if(name==='vscode.diff'){comparisons.push(args);return;}if(['workbench.view.extension.xmind','workbench.view.explorer'].includes(name))return;if(commands.has(name))return await commands.get(name)(...args);assert.equal(name,'xmind.workspace.focus');if(options.clearEditorOnSidebar)vscode.window.activeTextEditor=undefined;sidebarProvider.resolveWebviewView(makeView());}},
-    window:{activeTextEditor:options.editor,showOpenDialog:async()=>options.selectedFiles||[],showQuickPick:async(items,settings)=>{pickers.push({items,settings});const label=options.quickPickLabels?.length?options.quickPickLabels.shift():(options.quickPickLabel??options.modelInput);return items.find(item=>item.label===label);},showInputBox:async prompt=>{inputPrompts.push(prompt);if(options.cancelToken)return undefined;if(prompt.title==='xMind: OpenAI API key'){assert.equal(prompt.password,true);return options.keyInput;}if(prompt.title==='xMind: Git base reference'){assert.notEqual(prompt.password,true);return options.baseInput;}assert.equal(prompt.password,true);return token;},showTextDocument:async(document,settings)=>{shownDocuments.push({document,settings});return {};},showErrorMessage:message=>{errors.push(message);return options.errorChoice;},showInformationMessage:message=>{information.push(message);return undefined;},showWarningMessage:async(message,...choices)=>{warnings.push({message,choices});return typeof options.cancelChoice==='function'?await options.cancelChoice():options.cancelChoice;},
+    window:{activeTextEditor:options.editor,showOpenDialog:async()=>options.selectedFiles||[],showQuickPick:async(items,settings)=>{pickers.push({items,settings});const label=options.quickPickLabels?.length?options.quickPickLabels.shift():(options.quickPickLabel??options.modelInput);return items.find(item=>item.label===label);},showInputBox:async (prompt,cancellation)=>{inputPrompts.push(prompt);if(options.waitForServerToken&&prompt.title==='xMind Server authentication')return options.waitForServerToken(cancellation);if(options.cancelToken)return undefined;if(prompt.title==='xMind: OpenAI API key'){assert.equal(prompt.password,true);return options.keyInput;}if(prompt.title==='xMind: Git base reference'){assert.notEqual(prompt.password,true);return options.baseInput;}assert.equal(prompt.password,true);return token;},showTextDocument:async(document,settings)=>{shownDocuments.push({document,settings});return {};},showErrorMessage:message=>{errors.push(message);return options.errorChoice;},showInformationMessage:message=>{information.push(message);return undefined;},showWarningMessage:async(message,...choices)=>{warnings.push({message,choices});return typeof options.cancelChoice==='function'?await options.cancelChoice():options.cancelChoice;},
       registerWebviewViewProvider:(id,provider)=>{assert.equal(id,'xmind.workspace');sidebarProvider=provider;return {dispose(){}};},
       registerTreeDataProvider:(id,provider)=>{assert.equal(id,'xmind.gitChanges');gitTreeProvider=provider;return{dispose(){}};}}
   };
@@ -193,7 +198,7 @@ function harness(options={}) {
     requestBackendUpgrade(){backendUpgradeRequests.push(this.epoch);}
     stateFields(){return options.stateScope;}
     async connect(){connectCalls.push(this.epoch);const root=vscode.workspace.workspaceFolders[0].uri.fsPath,epoch=this.epoch;if(options.startupProgress)this.progress?.({elapsedMs:options.startupProgress,root,processId:1234});await options.beforeConnect?.(root);if(epoch!==this.epoch)throw new Error('Workspace changed while preparing its backend');let owner=backendOwners.find(value=>value.metadata.root===root);if(!owner){owner={origin:'http://127.0.0.1:'+(8765+backendOwners.length),metadata:{configured:true,root,workspace_id:(root.startsWith('/')?'posix':'windows')+'-local-file-v1:1:'+backendOwners.length,authority_id:'b'.repeat(32)}};backendOwners.push(owner);await context.secrets.store('xmind.auth:'+owner.origin,token);}this.active={...owner,canonical:root,roots:vscode.workspace.workspaceFolders.map(value=>({name:value.name,fsPath:value.uri.fsPath})),epoch:this.epoch,backendChangePending:options.backendChangePending===true};return this.active;}
-    async attach(){return this.connect();}
+    async attach(origin,credential){options.onAttach?.(origin,credential);return this.connect();}
     async refreshAuthority(){return options.refreshAuthority?.(this.active)??false;}
     async prepare(){if(!this.active)throw new Error('Workspace disconnected');return {origin:this.active.origin,epoch:this.epoch,fields:{expected_workspace_id:this.active.metadata.workspace_id,expected_workspace_authority_id:this.active.metadata.authority_id}};}
     assert(ticket){if(!this.active||ticket.epoch!==this.epoch||ticket.origin!==this.active.origin)throw new Error('Workspace changed');}
@@ -1485,6 +1490,26 @@ test('returning to a background run preserves its observed quiet time until a ne
   await h.streams.at(-1).options.onEvent({...event,seq:3,kind:'model.text',data:{text:'New'}});
   assert.equal(last().lastObservedMs,40000);
  }finally{view.close();}
+});
+
+test('external startup continues once when a server token arrives during its prompt',async()=>{
+ let cancelled=0,waiting=false,attached;
+ const h=harness({external:true,onAttach:(origin,value)=>{attached={origin,value};},waitForServerToken:token=>new Promise(resolve=>{
+  waiting=true;
+  token?.onCancellationRequested(()=>{cancelled++;resolve(undefined);});
+ })});
+ await h.activation;
+ const opening=h.commands.get('agentflow.open')();
+ await until(()=>waiting);
+ const supplied='s'.repeat(48);
+ await h.commands.get('agentflow.configureToken')(supplied);
+ assert.equal(cancelled,1);
+ await opening;
+ assert.equal(h.connectCalls.length,1);
+ assert.deepEqual(attached,{origin:'http://127.0.0.1:8765',value:supplied});
+ assert.equal(h.inputPrompts.length,1);
+ assert.doesNotMatch(h.views[0].webview.html,/Connection cancelled/);
+ h.views[0].close();
 });
 
 test('cancelled external authentication leaves a retry path without starting any work',async()=>{

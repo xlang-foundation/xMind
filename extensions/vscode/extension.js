@@ -605,16 +605,36 @@ async function activate(context) {
     return workspaceBackend.active?.origin??backendOrigin(machineSetting(vscode,'backendUrl')??'http://127.0.0.1:8765');
   }
   const secretKey = origin => `xmind.auth:${origin}`;
-  async function configureToken(initialToken) {
+  let startupAuth;
+  async function ensureServerToken(origin) {
+    // A restored sidebar and a caller supplying credentials can open together.
+    // Register before the asynchronous read so a completed store is never lost.
+    const pending={origin,source:new vscode.CancellationTokenSource(),stored:false};
+    startupAuth=pending;
+    try {
+      if(await backendAuth.get(origin)||pending.stored)return true;
+      const entered=await configureToken(undefined,pending);
+      return entered||pending.stored;
+    } finally {
+      if(startupAuth===pending)startupAuth=undefined;
+      pending.source.dispose();
+    }
+  }
+  async function configureToken(initialToken,startup) {
     if (!vscode.workspace.isTrusted) throw new Error('Trust the workspace before connecting to xMind Server.');
-    const origin = configuredOrigin();
+    const origin = startup?.origin??configuredOrigin();
     const token = typeof initialToken === 'string' ? validateToken(initialToken) : await vscode.window.showInputBox({
       title: 'xMind Server authentication', password: true, ignoreFocusOut: true,
       prompt: `Enter the XMIND_AUTH_TOKEN for ${origin}. This authenticates with xMind Server. Configure provider API keys separately on that server.`,
       validateInput: value => { try { validateToken(value); return undefined; } catch (error) { return error.message; } }
-    });
-    if (token === undefined) return false;
+    },startup?.source.token);
+    if (token === undefined||startup?.stored) return false;
+    if(configuredOrigin()!==origin)throw Error('Server changed during authentication. Reopen the workspace.');
     await backendAuth.store(origin,validateToken(token));
+    if(!startup&&startupAuth?.origin===origin){
+      startupAuth.stored=true;
+      startupAuth.source.cancel();
+    }
     return true;
   }
   async function configureModel(key,profile,route) {
@@ -663,7 +683,7 @@ async function activate(context) {
     const externalMode=Boolean(previewOrigin||machineSetting(vscode,'backendMode')==='external');
     if(externalMode){
       const externalOrigin=previewOrigin??configuredOrigin();
-      if(!await backendAuth.get(externalOrigin)&&!await configureToken()){
+      if(!await ensureServerToken(externalOrigin)){
         if(sidebarView===availableView&&!panel)availableView.webview.html=startupHtml('Connection cancelled. Run “xMind: Open Workspace” to enter the server token and retry.');
         return;
       }
