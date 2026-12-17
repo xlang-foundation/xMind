@@ -512,6 +512,54 @@ for(const queued of [false,true])test('capacity rejection preserves a retryable 
  }finally{f.close();}
 });
 
+for(const queued of [false,true])for(const rejected of [false,true])
+test('session expiry during '+(queued?'Queue':'Send')+(rejected?' rejection permits retry':' confirmation retains the original ID'),async()=>{
+ const text='Review the current branch',busy={id:'busy',session_id:'existing',state:'running',parent_id:'',graph_root:false};
+ const expired=()=>({ok:false,status:401,json:async()=>({detail:'Browser view session is no longer active'})});
+ let id,reads=0,writes=0;
+ const f=await fixture({withChat:true,nativeReply(url){
+  if(queued&&!id){
+   if(url.pathname==='/v1/sessions/existing/runs')return [busy];
+   if(url.pathname==='/v1/runs/busy')return busy;
+   if(url.pathname.startsWith('/v1/runs/busy/'))return [];
+  }
+ },fetchReply(url,init){
+  const ok=data=>({ok:true,status:200,json:async()=>data});
+  if(url.pathname==='/v1/models')return ok({models:['test']});
+  if(url.pathname==='/v1/health')return ok({agent_execution:true,session_inbox_dispatch:true,inbox_receipts:true});
+  if(init.method==='POST'&&url.pathname===(queued?'/v1/sessions/existing/inbox':'/v1/runs')){
+   ++writes;
+   id=JSON.parse(init.body).id;
+   if(rejected)return expired();
+   throw new TypeError('Dropped response');
+  }
+  if(id&&url.pathname===(queued?'/v1/sessions/existing/inbox/':'/v1/runs/')+id){
+   if(++reads===1)return expired();
+   return {ok:false,status:404,json:async()=>({detail:'Still pending'})};
+  }
+ }});
+ try{
+  const send=()=>f.element('send'),w=f.window;
+  await until(()=>!send().disabled&&f.element('workspace-control').dataset.switching==='false');
+  f.element('prompt').value=text;
+  send().click();
+  await until(()=>!send().disabled&&f.posted.some(m=>m.type==='status'&&m.text?.startsWith('Connection restored.')));
+  assert.equal(f.element('prompt').value,text);
+  if(rejected){
+   assert.equal(send().textContent,'Send ↑');
+   assert.equal(reads,0);
+  }else{
+   const label=queued?'Check queue':'Check run';
+   assert.equal(send().textContent,label);
+   send().click();
+   await until(()=>reads>1&&send().textContent===label&&!send().disabled);
+   w.dispatchEvent(new w.Event('pagehide'));
+   assert.equal(JSON.parse(w.sessionStorage.getItem('xmind.view.reloadCheck.v1'))[queued?'checkQueue':'checkRun'],id);
+  }
+  assert.equal(writes,1);
+ }finally{f.close();}
+});
+
 for(const queued of [false,true])test('reload during '+(queued?'Queue':'Send')+' checks the dispatched ID without a second POST',async()=>{
  const text='Review the current branch',key='xmind.view.reloadCheck.v1';
  const busy={id:'busy',session_id:'existing',state:'running',parent_id:'',graph_root:false};

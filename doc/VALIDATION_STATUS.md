@@ -1,5 +1,21 @@
 # xMind validation status
 
+## Send and Queue after browser session expiry — 2026-12-17
+
+In the browser connection fixture, dropping the POST response and returning
+401 on the confirmation lookup previously restored an ordinary send button.
+Both cases failed on the previous scripts. The updated composer keeps the
+original ID across reconnect and pagehide. Check run and Check queue each
+perform a lookup with one total submission, even after a 404. A direct 401
+on the submission itself leaves the draft available to retry.
+
+Run the four cases with the generated browser assets available under
+`XMIND_BROWSER_TEST_ASSETS` using
+`node --test --test-name-pattern='session expiry during' views/browser/tests/connection.test.cjs`.
+All 513 renderer, connection, controller, layout and classic script checks
+passed on macOS. Session expiry was simulated in the DOM fixture. Live
+Edge verification of this failure path remains open.
+
 ## Read-only file and page comparisons on macOS — 2026-12-17
 
 [The cinema comparison exercise](evidence/20261217-file-browser-comparison.md)

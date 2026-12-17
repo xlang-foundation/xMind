@@ -55,7 +55,7 @@ class BrowserSessionClient extends BackendClient {
       if(error?.name==='TypeError'||error?.name==='TimeoutError')browserTransportErrors.add(error);
       throw error;
     }
-    const data=await BackendClient.responseJson(response);if(!response.ok){if(response.status===401&&['Browser view session is no longer active','Open this browser view from local xMind','A browser session is required','Valid browser session required'].includes(data?.detail))this.onOwnerSessionLost?.();throw BackendClient.responseError(response.status,data);}return data;}
+    const data=await BackendClient.responseJson(response);if(!response.ok){if(response.status===401&&['Browser view session is no longer active','Open this browser view from local xMind','A browser session is required','Valid browser session required'].includes(data?.detail))this.onOwnerSessionLost?.(beforeDispatch&&init.method==='POST'?body?.id:undefined);throw BackendClient.responseError(response.status,data);}return data;}
   async openEventStream(path,signal){if(signal?.aborted)throw new Error('Event stream was aborted');const init={method:'GET',headers:{Accept:'text/event-stream'},credentials:'same-origin',redirect:'error'};if(signal)init.signal=browserCombinedTimeoutSignal(signal,35000);return this.fetch(this.baseUrl+path,init);}
 }
 // Thin view controller. All execution, permissions and persistence stay native.
@@ -1002,10 +1002,10 @@ else {
     const restored=await workspaceCatalogue(signal());if(restored.selected_workspace_id!==id)throw new Error('The saved workspace changed while reconnecting.');return restored;
   }
   async function activateWorkspace(generation,signal,restorePreferred=false){
-    const client=new BrowserSessionClient(location.origin,{requestSignal:signal,onOwnerSessionLost:()=>{
+    const client=new BrowserSessionClient(location.origin,{requestSignal:signal,onOwnerSessionLost:rejectedAdmission=>{
       if(generation!==connectionGeneration||!controller||connectionAttempt)return;
       const priorSession=controller.session,priorWorkspace=activeWorkspaceId;
-      post({type:'submission-disconnected'});controller.dispose();controller=undefined;showRefreshNotice();
+      post({type:'submission-disconnected',rejectedAdmission});controller.dispose();controller=undefined;showRefreshNotice();
       post({type:'capabilities',execution:false,models:[]});
       post({type:'status',text:'Reconnecting to xMind…'});
       // The renderer owns the draft. Copying the old text into an empty

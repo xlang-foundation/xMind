@@ -3218,7 +3218,16 @@ window.addEventListener('message',event=>{
     if(activeRun)updateTurnConnection('retrying');
     pendingInboxCancels.clear();
     for(const button of byId('inbox-status').querySelectorAll('button.inbox-cancel'))settleInboxCancel(button);
-    if(pendingSend)finishSend({ticket:pendingSend.ticket,accepted:false});stopPending();refreshSendControl();}
+    if(pendingSend){
+      // A 401 on the admission itself is definitive. Losing the session on
+      // another request leaves the dispatched operation unconfirmed.
+      const {ticket,dispatched}=pendingSend;
+      const id=dispatched?.checkRun??dispatched?.checkQueue;
+      const rejected=id&&id===m.rejectedAdmission;
+      finishSend({ticket,accepted:false,...(rejected?{rejection:'rejected'}:dispatched)});
+    }
+    stopPending();refreshSendControl();
+  }
   else if(m.type==='submission-dispatched'&&globalThis.xMindView&&pendingSend&&pendingSend.ticket===m.ticket){
     if(!pendingSend.dispatched)pendingSend.dispatched={checkRun:m.checkRun,checkQueue:m.checkQueue};
   }
