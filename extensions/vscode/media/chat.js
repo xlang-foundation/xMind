@@ -670,6 +670,11 @@ function processProposal(section,item){
   }
   const view=node('div',undefined,'process-proposal');
   view.append(node('strong','Profile '+plan.profile_id+' · revision '+plan.profile_revision),node('p','Directory: '+plan.workdir),node('div','Executable and literal argument vector'),node('pre',JSON.stringify([plan.executable,...plan.arguments],null,2),'process-argv'));
+  if(plan.profile_id==='workspace-command'&&Array.isArray(plan.environment)){
+    const library=plan.environment.find(item=>item?.name==='XLANG3_PYTHON_LIB');
+    if(typeof library?.value==='string')
+      view.append(node('div','xlang3 standard library'),node('pre','XLANG3_PYTHON_LIB='+guidanceLiteral(library.value),'process-argv'));
+  }
   if(repeatsProgram(plan))
     view.append(node('p','First argument repeats the program name.'+
       (item.state==='awaiting_approval'?' Check that this is intentional before approval.':''),'warning'));

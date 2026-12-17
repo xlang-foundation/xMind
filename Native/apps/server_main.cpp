@@ -540,7 +540,8 @@ int run_server(int argc,char** argv) {
             provider_profiles=posix_provider_setup.get();
             executor=agentflow::open_posix_agent(persistence,*posix_provider_setup,options.at("--workspace"),
                 executor->execution_workspace(),options.contains("--workspace-edits"),
-                options.contains("--web-validation-config")?options.at("--web-validation-config"):std::string{},options.contains("--web-commands"));
+                options.contains("--web-validation-config")?options.at("--web-validation-config"):std::string{},options.contains("--web-commands"),
+                options.at("--stdlib"));
         }
 #else
         if(options.contains("--web-commands")||options.contains("--web-provider-base")||options.contains("--web-validation-config"))

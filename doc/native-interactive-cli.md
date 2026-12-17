@@ -376,6 +376,13 @@ review and managed development servers. File editing has a separate switch,
 permission policy in effect. Configure an active provider profile first.
 Run admission still checks that profile for local turns.
 
+For foreground workspace commands whose resolved executable is named
+`xlang3` or `ctest`, the POSIX runner sets `XLANG3_PYTHON_LIB` to the
+canonical path of the backend’s bundled or explicitly configured `--stdlib`.
+CTest children inherit it. The command review shows the path in the web UI.
+The setting stays local to these processes. Wrappers, other build tools
+and background servers do not get this extra variable.
+
 Send one command as the entire prompt through the web composer or the
 [application CLI](#submit-a-turn-from-an-application). Keep the same workspace
 and session for the lifetime of the server. For example, in a project with

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Automatic xlang3 library on macOS — 2026-12-17
+
+[Edge, CLI and independent execution](evidence/20261217-xlang3-library.md) verified two CTest passes and a queued direct invocation without prompting for library settings.
+
 ## CTest result reporting — 2026-12-17
 
 [Mac runner and client checks](evidence/20261217-ctest-reporting.md) cover failures, skips, disabled tests and the separate command exit code. [Live Edge and CLI results](evidence/20261217-ctest-edge.md) cover a denied proposal, a scoped failure, an assisted pass and a fresh test selection after the guidance change.

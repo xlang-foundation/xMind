@@ -1368,11 +1368,11 @@ public:
         for (auto& worker : workers_) if (worker.thread.joinable()) worker.thread.join();
     }
     PosixAgent(PersistenceService& store, PosixProviderSetup& profiles, const std::string& root,
-               const ExecutionWorkspaceMetadata& workspace, bool approved_edits, std::string validation_config, bool commands)
+               const ExecutionWorkspaceMetadata& workspace, bool approved_edits, std::string validation_config, bool commands, std::string library)
         : store_(store), profiles_(profiles), files_(root), workspace_(workspace), approved_edits_(approved_edits), commands_(commands) {
         if (files_.identity() != workspace_.workspace_id) throw Conflict("Workspace changed before execution setup");
         if(approved_edits_)files_.recover_interrupted_removals(store_);
-        if (commands || !validation_config.empty()) validation_ = std::make_unique<PosixValidation>(std::move(validation_config), workspace_);
+        if (commands || !validation_config.empty()) validation_ = std::make_unique<PosixValidation>(std::move(validation_config), workspace_, std::move(library));
     }
     Run restore_saved_edit(std::string id,std::string session,std::string operation) override {
         if(!approved_edits_)throw RunUnavailable("Workspace edits are disabled");
@@ -1479,7 +1479,7 @@ public:
 }
 
 std::unique_ptr<RunExecutor> open_posix_agent(PersistenceService& store, PosixProviderSetup& provider,
-    const std::string& root, const ExecutionWorkspaceMetadata& workspace, bool approved_edits, std::string validation_config, bool commands) {
-    return std::make_unique<PosixAgent>(store, provider, root, workspace, approved_edits, std::move(validation_config), commands);
+    const std::string& root, const ExecutionWorkspaceMetadata& workspace, bool approved_edits, std::string validation_config, bool commands, std::string library) {
+    return std::make_unique<PosixAgent>(store, provider, root, workspace, approved_edits, std::move(validation_config), commands, std::move(library));
 }
 }

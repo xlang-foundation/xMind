@@ -1048,8 +1048,14 @@ int main(int argc,char** argv){
         std::cerr<<"src/main.cpp:42: expected identifier";
         return 2;
     }
+    if(argc==2 && std::string(argv[1])=="library-probe"){
+        const auto* library=std::getenv("XLANG3_PYTHON_LIB");
+        if(!library || std::getenv("XMIND_TEST_PRIVATE_VALUE"))return 9;
+        std::cout<<library;
+        return 0;
+    }
     if(argc==2 && std::string(argv[1])=="fail"){
-        if(!std::getenv("HOME") || std::getenv("XMIND_TEST_PRIVATE_VALUE")) return 9;
+        if(!std::getenv("HOME") || std::getenv("XMIND_TEST_PRIVATE_VALUE") || std::getenv("XLANG3_PYTHON_LIB")) return 9;
         std::cerr<<"expected diagnostic";
         return 7;
     }
@@ -1276,7 +1282,7 @@ int main(int argc,char** argv){
         }
         PersistenceService store(db,{argv[2],argv[3]});
         PosixWorkspaceFiles files(root);
-        PosixValidation runner("",{true,files.root_path(),files.identity(),"0123456789abcdef0123456789abcdef"});
+        PosixValidation runner("",{true,files.root_path(),files.identity(),"0123456789abcdef0123456789abcdef"},argv[3]);
         store.create_session("owner","contract").get();
         store.create_session("other","contract").get();
         auto begin=[&](std::string run,std::string session){
@@ -1560,13 +1566,19 @@ int main(int argc,char** argv){
         bool escaped=false;
         try{files.execute_creation(store,"escape","first","../"+filename,"outside",expiry);}catch(const ToolAccessDenied&){escaped=true;}
         require(escaped,"parent traversal accepted");
-        auto review=[&](std::string op,auto task,OperationDecision decision=OperationDecision::allow){
+        auto review=[&](std::string op,auto task,OperationDecision decision=OperationDecision::allow,std::string program={}){
             auto work=std::async(std::launch::async,task);
             while(true){
                 try{
                     auto proposal=store.operation(op).get();
                     require(proposal.state==OperationState::awaiting_approval,"effect without approval");
-                    require(Json::parse(proposal.spec.arguments_json).at("executable")==exe,"wrong executable");
+                    const auto plan=Json::parse(proposal.spec.arguments_json);
+                    require(plan.at("executable")== (program.empty()?exe:program),"wrong executable");
+                    const auto expected=program.empty()?Json::array():Json::array({Json{{"name","XLANG3_PYTHON_LIB"},
+                        {"value",std::filesystem::canonical(argv[3]).string()}}});
+                    const bool matches=plan.at("environment")==expected;
+                    if(!matches)store.decide_operation(op,OperationDecision::deny,"local-owner").get();
+                    require(matches,"approval lacks the configured standard library");
                     store.decide_operation(op,decision,"local-owner").get();
                     break;
                 }catch(const NotFound&){
@@ -1584,6 +1596,18 @@ int main(int argc,char** argv){
         catch(const PermissionDenied&){denied=true;}
         require(denied,"denial not honored");
         setenv("XMIND_TEST_PRIVATE_VALUE","not-for-child-processes",1);
+        setenv("XLANG3_PYTHON_LIB","untrusted-parent-library",1);
+        // Give the probe a runner basename without depending on a system CTest installation.
+        const auto probe=root+"/ctest";
+        std::filesystem::create_hard_link(exe,probe);
+        {
+            struct RemoveProbe {std::string path; ~RemoveProbe(){::unlink(path.c_str());}} cleanup{probe};
+            const auto result=review("library-probe",[&]{
+                return runner.command(store,"first","library-probe",probe,{"library-probe"},expiry,{});
+            },OperationDecision::allow,probe);
+            require(result.at("exit_code")==0 && result.at("stdout").at("data")==std::filesystem::canonical(argv[3]).string(),
+                    "reviewed standard library missing from child");
+        }
         const auto local="./"+std::filesystem::path(exe).filename().string();
         CommandReplay replay;
         int launches=0;

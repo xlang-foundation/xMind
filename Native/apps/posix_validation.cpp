@@ -84,7 +84,7 @@ struct SpawnAttributes {
     SpawnAttributes(){checked(posix_spawnattr_init(&value));}
     ~SpawnAttributes(){posix_spawnattr_destroy(&value);}
 };
-struct ValidationCommand {std::string id, executable, binding; std::vector<std::string> arguments;};
+struct ValidationCommand {std::string id, executable, binding; std::vector<std::string> arguments; std::string xlang3_library{};};
 
 std::string bind_executable(const std::string& path) {
     const Fd file(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
@@ -280,14 +280,19 @@ ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMe
     for(auto& entry:arguments)argv.push_back(entry.data());
     argv.push_back(nullptr);
     std::array environment{std::string((profile.id=="workspace-command" || profile.id=="development-server")?"PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:./node_modules/.bin":"PATH=/usr/bin:/bin"),std::string("CI=1"),std::string("NO_COLOR=1")};
-    std::array<char*,5> env{environment[0].data(),environment[1].data(),environment[2].data(),nullptr,nullptr};
+    std::array<char*,6> env{environment[0].data(),environment[1].data(),environment[2].data()};
     // Build tools including Homebrew require HOME. Keep the explicit child
     // environment and never forward runtime credentials or the owner's PATH.
-    std::string home;
+    std::string home,library;
     if (profile.id=="workspace-command") {
+        std::size_t next=3;
         if (const char* value=std::getenv("HOME"); value && value[0]=='/') {
             home=std::string("HOME=")+value;
-            env[3]=home.data();
+            env[next++]=home.data();
+        }
+        if(!profile.xlang3_library.empty()){
+            library="XLANG3_PYTHON_LIB="+profile.xlang3_library;
+            env[next]=library.data();
         }
     }
     if(cancel.stop_requested()||Clock::now()>=start+budget)throw ProcessCancelledBeforeDispatch("Validation cancelled before dispatch");
@@ -388,14 +393,16 @@ struct PosixValidation::Impl {
     std::string dispatch(PersistenceService&,std::string,std::string,ValidationCommand,
         std::chrono::milliseconds,std::stop_token,bool) const;
     ExecutionWorkspaceMetadata workspace;
+    std::string library;
     std::map<std::string,ValidationCommand> commands;
     std::map<std::string,std::unique_ptr<ServerJob>> jobs;
     std::string execute(PersistenceService&,const std::string&,const std::string&,
-        const ValidationCommand&,std::int64_t,std::stop_token,const InstructionPrecondition&) const;
+        ValidationCommand,std::int64_t,std::stop_token,const InstructionPrecondition&) const;
 };
 
-PosixValidation::PosixValidation(std::string configuration,const ExecutionWorkspaceMetadata& workspace)
-    :impl_(std::make_unique<Impl>(Impl{workspace,{},{}})){
+PosixValidation::PosixValidation(std::string configuration,const ExecutionWorkspaceMetadata& workspace,std::string library)
+    :impl_(std::make_unique<Impl>(Impl{workspace,{},{},{}})){
+    if(!library.empty())impl_->library=std::filesystem::canonical(library).string();
     if(configuration.empty())return;
     if(!std::filesystem::path(configuration).is_absolute()||
        std::filesystem::file_size(configuration)>32768)
@@ -582,10 +589,17 @@ static void acquire_process(PersistenceService& store,const std::string& operati
 }
 
 std::string PosixValidation::Impl::execute(PersistenceService& store,const std::string& run,const std::string& operation,
-    const ValidationCommand& command,std::int64_t expiry,std::stop_token cancel,const InstructionPrecondition& guidance) const {
+    ValidationCommand command,std::int64_t expiry,std::stop_token cancel,const InstructionPrecondition& guidance) const {
     const auto& profile=command.id;
     const auto ms=[] {return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();};
     const auto program=std::filesystem::path(command.executable).filename();
+    // CTest starts the project's xlang3 executable as a child. Bind the
+    // same trusted library to the review and dispatch, never the host env.
+    Json environment=Json::array();
+    if(profile=="workspace-command" && !library.empty() && (program=="ctest" || program=="xlang3")){
+        command.xlang3_library=library;
+        environment.push_back({{"name","XLANG3_PYTHON_LIB"},{"value",library}});
+    }
     const bool build=profile=="workspace-command" && (program=="cmake" || program=="ctest" ||
         program=="ninja" || program=="make" || program=="gmake");
     const auto budget=std::min(std::chrono::duration_cast<std::chrono::milliseconds>(build?build_timeout:timeout),
@@ -596,7 +610,7 @@ std::string PosixValidation::Impl::execute(PersistenceService& store,const std::
         {"target_workspace_id",workspace.workspace_id},{"profile_id",profile},{"profile_revision",1},
         {"executable",command.executable},{"executable_id",command.binding},{"arguments",command.arguments},
         {"workdir",workspace.root},{"directory_id",workspace.workspace_id},{"timeout_ms",budget.count()},
-        {"output_limit",output_limit},{"environment",Json::array()},{"background",false},{"persistent",false}}.dump(),
+        {"output_limit",output_limit},{"environment",std::move(environment)},{"background",false},{"persistent",false}}.dump(),
         {"process-profile:"+profile}};
     acquire_process(store,operation,spec,expiry,cancel,guidance);
     return dispatch(store,run,operation,command,std::min(budget,std::chrono::milliseconds(expiry-ms())),cancel,false);

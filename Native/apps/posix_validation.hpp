@@ -151,7 +151,7 @@ inline std::string server_failure(std::string_view action,const nlohmann::json& 
 }
 class PosixValidation {
 public:
-    PosixValidation(std::string configuration, const ExecutionWorkspaceMetadata& workspace);
+    PosixValidation(std::string configuration, const ExecutionWorkspaceMetadata& workspace, std::string library = {});
     ~PosixValidation();
     std::string server(PersistenceService&, const std::string& run, const std::string& operation,
         const std::string& request, std::int64_t expiry, std::stop_token, const InstructionPrecondition& guidance = {});

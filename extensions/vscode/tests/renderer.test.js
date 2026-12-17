@@ -1146,6 +1146,19 @@ test('command approval flags a repeated program without changing literal argumen
   }
  }finally{r.dom.window.close();}
 });
+test('command review shows the xlang3 library path as text without exposing unrelated environment values',()=>{
+ const r=renderer(),doc=r.dom.window.document,op=processProposalFixture(),plan=JSON.parse(op.arguments_json);
+ try{
+  plan.profile_id='workspace-command';plan.executable='/usr/bin/ctest';
+  plan.environment=[{name:'XLANG3_PYTHON_LIB',value:'/SDK folder/<script>bad()</script>\nlib'},{name:'PRIVATE',value:'never display'}];
+  op.arguments_json=JSON.stringify(plan);
+  r.send({type:'operations',operations:[op]});
+  const view=doc.querySelector('.process-proposal');
+  assert.ok(view.textContent.includes('XLANG3_PYTHON_LIB=/SDK folder/<script>bad()</script>\\u000alib'));
+  assert.doesNotMatch(view.textContent,/never display/);
+  assert.equal(view.querySelector('script'),null);
+ }finally{r.dom.window.close();}
+});
 test('command approval reviews literal arguments before sending only a decision ID',()=>{
   const r=renderer(),doc=r.dom.window.document,operation=processProposalFixture();r.send({type:'operations',operations:[operation]});
   const section=doc.querySelector('#operations .operation'),payload=JSON.parse(operation.arguments_json);
