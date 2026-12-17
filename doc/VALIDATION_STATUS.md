@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Configured stdio selection and recovery — 2026-12-17
+
+[Mac harness checks](evidence/20261217-mcp-dispatch.md#configured-peer-selection-and-error-reconciliation) verified peer selection, CantorServe formatting with synthetic model output, approval identity, one observed write and controller reconciliation after redaction. The POSIX agent now accepts launcher settings. End-to-end Edge and provider verification remain open.
+
 ## Independent MCP tool inputs and results — 2026-12-17
 
 [Mac registry checks](evidence/20261217-mcp-dispatch.md#independent-tool-schemas-on-macos) verified a peer-defined tool with structured input and output, approval, one observed write and redacted failure receipts. [Schema limits](native-mcp.md#posix-registry-schema-limits) apply. User-configured external servers in the Mac agent still need integration.

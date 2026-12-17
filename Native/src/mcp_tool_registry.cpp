@@ -313,7 +313,21 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
             evaluate_schema(*entry.description.output_schema_json,*content,std::chrono::steady_clock::now()+std::chrono::seconds(2));
         }
     }catch(const SchemaArgumentsInvalid&) {finish(OperationState::uncertain,Json{{"reason","mcp_output_schema_rejected"},{"request_id",reply.request_id}}.dump());throw McpEffectUncertain("MCP output was rejected; quarantine remains in force");}
-    catch(const McpEffectUncertain&) {finish(OperationState::uncertain,Json{{"reason","mcp_peer_reported_tool_error"},{"request_id",reply.request_id}}.dump());throw;}
+    catch(const McpEffectUncertain&) {
+        // Reconciliation needs the correlated JSON-RPC error flag. Keep only
+        // those fields from the validated response, excluding peer payloads.
+        Json record={{"reason","mcp_peer_reported_tool_error"},{"request_id",reply.request_id},{"response_redacted",true}};
+        const auto wire=Json::parse(reply.response_json,nullptr,false);
+        if(wire.is_object()&&wire.contains("jsonrpc")&&wire.contains("id")&&wire.contains("result")&&
+           !wire.contains("error")&&wire["result"].is_object()&&wire["result"].contains("isError")&&
+           wire["result"]["isError"]==true&&wire["result"].contains("content")&&wire["result"]["content"].is_array()&&
+           wire["jsonrpc"]=="2.0"&&wire["id"]==reply.request_id){
+            record["response_json"]=Json{{"jsonrpc",wire["jsonrpc"]},{"id",wire["id"]},
+                {"result",{{"isError",wire["result"]["isError"]},{"content",Json::array()}}}}.dump();
+        }
+        finish(OperationState::uncertain,record.dump());
+        throw;
+    }
     catch(...) {finish(OperationState::uncertain,Json{{"reason","mcp_output_validation_unavailable"},{"request_id",reply.request_id}}.dump());throw McpEffectUncertain("MCP output validation did not complete; quarantine remains in force");}
     try {
         const auto result=Json{{"operation_id",id},{"request_id",reply.request_id},{"server_config_id",state.config_id},{"config_revision",state.revision},{"acknowledged_by_peer",true},{"independently_verified",false},{"response_json",reply.response_json}}.dump();

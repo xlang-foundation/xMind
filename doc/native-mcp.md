@@ -1,5 +1,36 @@
 # Native MCP implementation boundary
 
+## Selecting a local stdio server on macOS and Linux
+
+With commands and approved editing enabled, the native coding backend
+reads XMIND_MCP_CONFIG once when it creates the agent. The value is a
+JSON object. For example, a launcher can set this value for an installed
+and trusted local server.
+
+```json
+{"servers":[{"id":"docs","revision":1,"enabled":true,"transport":"stdio","executable":"/opt/tools/docs-mcp","working_directory":"/opt/tools","arguments":[]}]}
+```
+
+Start a prompt with `@mcp:docs Find the installation instructions`.
+Only that server's catalogue is offered for the turn. Plain prompts
+leave the peer stopped. Restricted prompts, unavailable IDs and disabled
+servers reject explicit selection. To disable a server, set enabled to
+false and restart the backend. Increase revision when changing a server.
+Use distinct IDs for different servers.
+
+Selecting a peer starts a native process with the user's OS authority
+before tool approval. Install trusted programs outside writable projects.
+Use absolute paths, including script arguments. Keep credentials out of
+this configuration. The peer receives an empty environment. Each call
+uses the existing permission journal. A tool's response is a peer claim.
+Check actual effects before retrying after a failure.
+
+The configuration accepts up to 16 servers, 64 arguments per command
+and 64 KiB total. Discovery has a ten-second deadline, 32 exposed
+definitions and a 32 KiB description and schema budget per turn.
+Results above 16 KiB are omitted from model context. This startup
+setting does not enable HTTP, credential binding or live reconfiguration.
+
 ## POSIX registry schema limits
 
 The macOS and Linux registry accepts bounded peer-defined object schemas

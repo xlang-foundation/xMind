@@ -3,6 +3,8 @@
 #include "../src/posix_workspace_files.hpp"
 #include "../src/browser_check.hpp"
 #include "agentflow/json_schema.hpp"
+#include "../apps/posix_mcp_servers.hpp"
+#include "../src/cantorserve_actions.hpp"
 #include <fstream>
 #include <iostream>
 #include <future>
@@ -32,6 +34,61 @@ struct Temporary {
 void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** argv,const std::string& mode){
     Temporary marker(argv[1]);
     std::ofstream(marker.path)<<"fixture\n";
+    if(mode=="configured"){
+        Json setting={{"transport","stdio"},{"id","fixture"},{"enabled",true},{"revision",7},
+            {"executable",argv[4]},{"working_directory",argv[1]},{"arguments",{argv[5],"stable",marker.path,"{}"}}};
+        const auto config=[](const Json& server){return Json{{"servers",Json::array({server})}}.dump();};
+        for(const auto& key:{"executable","working_directory","environment","credentials","revision"}){
+            auto invalid=setting;
+            invalid[key]="relative";
+            try{PosixMcpServers rejected(config(invalid).c_str());throw std::runtime_error("invalid config accepted");}
+            catch(const std::invalid_argument&){}
+        }
+        auto disabled=setting;disabled["enabled"]=false;
+        PosixMcpServers off(config(disabled).c_str()),servers(config(setting).c_str());
+        require(servers.select("quote @mcp:fixture example",true).empty(),"implicit peer activation");
+        for(auto* source:{&off,&servers})try{
+            source->select("@mcp:fixture append record",source==&off);
+            throw std::runtime_error("disabled or restricted peer selected");
+        }catch(const std::invalid_argument&){}
+        const auto id=servers.select("@mcp:fixture append record",true);
+        auto connection=servers.open(id,store,workspace,Clock::now()+5s,{});
+        require(connection->tools.size()==1,"configured discovery");
+        ModelRequest request;
+        request.tools=connection->tools;
+        request.messages={{MessageRole::system,"Only use the selected server."},{MessageRole::user,"@mcp:fixture append record"}};
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(request,false,retry);
+            std::string text;
+            for(const auto& message:wire.messages)text+=message.content;
+            require(text.find("fixture.write")!=text.npos&&text.find(request.tools.front().name)!=text.npos&&
+                text.find("tags")!=text.npos&&text.find(marker.path)==text.npos,"missing MCP projection or leaked launcher arguments");
+        }
+        ModelCompletion completion;
+        completion.finish_reason="stop";
+        completion.content="ACTION "+Json{{"tool",request.tools.front().name},{"arguments",{{"body","record"},{"tags",Json::array({"test"})}}}}.dump();
+        cantorserve::decode_action(completion,request,"fixture-call");
+        require(completion.tool_calls.size()==1,"MCP proposal decoding");
+        const auto& call=completion.tool_calls.front();
+        auto job=std::async(std::launch::async,[&]{
+            const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
+                (std::chrono::system_clock::now()+5s).time_since_epoch()).count();
+            return connection->registry->invoke(mode,"run",call.name,call.arguments_json,expiry,Clock::now()+5s);
+        });
+        while(job.wait_for(10ms)!=std::future_status::ready)try{
+            const auto proposal=store.operation(mode).get();
+            if(proposal.state!=OperationState::awaiting_approval)continue;
+            const auto fields=Json::parse(proposal.spec.arguments_json);
+            require(fields.at("server_config_id")=="external-fixture"&&fields.at("config_revision")==7&&
+                fields.at("peer_tool")=="fixture.write"&&Json::parse(fields.at("arguments_json").get<std::string>()).at("body")=="record"&&
+                marker.lines().size()==1,"wrong approval target");
+            store.decide_operation(mode,OperationDecision::allow,"local-owner").get();
+            break;
+        }catch(const NotFound&){}
+        const auto receipt=Json::parse(job.get());
+        require(marker.lines()==std::vector<std::string>{"fixture","record "+receipt.at("request_id").get<std::string>()},"configured write");
+        return;
+    }
     McpStdioClient client({argv[4],argv[1],{argv[5],mode,marker.path,browser_check_schema().dump()},{}});
     client.connect(Clock::now()+5s);
     auto changed=std::make_shared<std::atomic<bool>>(false);
@@ -115,8 +172,13 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         require(saved.state==OperationState::uncertain&&marker.lines().size()==2&&
             marker.lines().back()=="record "+record.at("request_id").get<std::string>()&&
             record.at("reason")== (mode=="peer-error"?"mcp_peer_reported_tool_error":"mcp_output_schema_rejected")&&
-            !record.contains("response_json")&&
             saved.result_json.find("PRIVATE")==std::string::npos,"invalid structured output exposed");
+        store.transition("run",RunState::running,RunState::failed).get();
+        try{
+            auto resolved=store.reconcile_acknowledged_mcp_error(mode,"local-owner","Observed the marker and reviewed the failed tool").get();
+            require(mode=="peer-error"&&resolved.state==OperationState::failed&&
+                Json::parse(resolved.result_json).at("response_redacted")==true,"unexpected reconciliation");
+        }catch(const Conflict&){require(mode=="invalid-output","redaction broke peer error reconciliation");}
     }else{
         try{invoke(mode,OperationDecision::allow,registry);throw std::runtime_error("fault accepted");}
         catch(const McpEffectUncertain&){}
@@ -145,7 +207,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
 int main(int argc,char** argv){
     if(argc!=6)return 2;
     try{
-        for(auto mode:{"complete","regex","reference","bad-type","peer-error","changed","invalid-output","notify","drift","duplicate","refresh-loss","stable","disconnect","malformed","timeout","cancel"}){
+        for(auto mode:{"configured","complete","regex","reference","bad-type","peer-error","changed","invalid-output","notify","drift","duplicate","refresh-loss","stable","disconnect","malformed","timeout","cancel"}){
             Temporary journal(argv[1]);
             const auto lock=journal.path+".backend-lock";
             {

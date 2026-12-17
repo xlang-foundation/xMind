@@ -115,3 +115,32 @@ Candidate SHA-256 9e0a6b51fff8328779d90e3b2aa1c4e19fc7f4a209ea4c3e4af3c956be3ca8
 This exercises the registry from a native harness. The Mac agent still
 needs external server configuration and end-to-end UI coverage. The
 candidate is undeployed. Linux and Windows remain unverified here.
+
+## Configured peer selection and error reconciliation
+
+The POSIX agent now selects a launcher-configured stdio peer from an
+explicit prompt prefix. See [startup settings](../native-mcp.md#selecting-a-local-stdio-server-on-macos-and-linux).
+The isolated Mac executable built with SHA-256
+e4e537d262d2996986ffc3631c4cd359ca1abf8d48c79dd9ae6b5a2e87f28640.
+
+The native dispatch harness used the agent's configuration reader and
+connection owner with a real Node peer. Relative paths, invalid revisions,
+unsupported environment and credential keys, disabled selection and
+restricted selection were rejected. A quoted mention did not select a
+server. Both CantorServe text-action projections included the discovered
+alias, name and parameter schema and omitted the private marker path.
+The test decoded a synthetic ACTION reply and checked the pending
+journal entry against server external-fixture, revision 7, fixture.write
+and the approved body. The independent marker recorded exactly one write.
+
+The previous redaction also removed evidence needed for controller
+reconciliation. The regression failed with “redaction broke peer error
+reconciliation” in mcp96-red-ctest.log. The new receipt keeps a marked
+redacted envelope from the correlated error response. After the owner
+failed, controller acknowledgement resolved the peer error. Invalid
+structured output stayed uncertain. Neither included private text.
+
+The four commands' target contracts from the previous section passed in
+6.27 s and three additional dispatch runs passed in 15.05 s. These checks
+do not exercise a running PosixAgent turn, a remote model or rendered
+approval controls. The live Mac application was left unchanged.
