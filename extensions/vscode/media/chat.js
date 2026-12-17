@@ -174,6 +174,7 @@ function tickTurn(){
     (quiet>=15000&&!operationProgress&&!cancellingRun?waiting:'Last update '+seconds(turnUpdate)+' ago');
 }
 function resetTurn(){
+  turnReview.hidden=true;
   updateTurnConnection('live');
   nextDocument=documentCall=false;finishedAttempt=nextRetry=undefined;
   clearCallClock();
@@ -319,6 +320,27 @@ const modelRequestTimeoutPhaseMessages=new Map([
 let currentOperations=[];
 let pendingOperations=[];
 let operationProgress;
+const turnReview=document.createElement('button');
+turnReview.type='button';
+turnReview.textContent='Review pending action';
+turnReview.hidden=true;
+byId('turn-progress').append(turnReview);
+function selectedApproval(pending){
+  const selected=byId('runs').value;
+  return selected&&activeRun&&pending.find(item=>item.run_id===selected);
+}
+function revealApproval(item){
+  const section=item&&operationRows.get(item.id)?.section;
+  if(!section){refreshPendingApprovals();return;}
+  // Reveal the pane before scrolling. Focus the review, never a decision.
+  byId('details-activity')?.click();
+  byId('run-activity').open=true;
+  byId('operation-activity').open=true;
+  section.tabIndex=-1;
+  section.focus({preventScroll:true});
+  section.scrollIntoView?.({block:'start',behavior:'auto'});
+}
+turnReview.onclick=()=>revealApproval(selectedApproval(pendingApprovals()));
 function syncOperationActivity(){
   const activity=byId('operation-activity');
   const empty=currentOperations.length===0&&processStreams.size===0;
@@ -352,11 +374,12 @@ function pendingApprovals(){return pendingOperations.filter(item=>Date.now()<ite
 function refreshPendingApprovals(){
   const pending=pendingApprovals(),notice=byId('approval-notice'),label=byId('approval-count');
   notice.hidden=!pending.length;
+  turnReview.hidden=!selectedApproval(pending);
   const text=pending.length?(pending.length===1?'1 approval awaiting review':pending.length+' approvals awaiting review'):'';
   if(label.textContent!==text)label.textContent=text;
   return pending.length>0;
 }
-byId('approval-review').onclick=()=>{const item=pendingApprovals()[0];if(item){byId('run-activity').open=true;byId('operation-activity').open=true;operationRows.get(item.id).section.scrollIntoView({block:'start',behavior:'auto'});}else refreshPendingApprovals();};
+byId('approval-review').onclick=()=>revealApproval(pendingApprovals()[0]);
 byId('failure-review').onclick=()=>{const card=byId('run-failure');if(!card.hidden)card.scrollIntoView({block:'start',behavior:'auto'});};
 const processStreams=new Map();
 const processArtifactWidgets=new Map();
@@ -847,7 +870,7 @@ function entry(role,data,parent=byId('history'),messageId){
   }else markdown(content,data.content||data.refusal||'');
   card.append(content);if(data.tool_calls?.length){const detail=node('details',undefined,'tool');detail.append(node('summary',data.tool_calls.length+' tool request(s)'),node('pre',JSON.stringify(data.tool_calls,null,2)));card.append(detail);}if(role==='assistant'){const info=node('div',undefined,'metrics response-metrics');metrics(info,data);info.setAttribute('aria-label','Response metrics');info.title+='\n'+[...info.children].map(item=>item.textContent).join(' · ');meta.append(info);}}
   if((role==='user'||role==='assistant')&&typeof messageId==='string'&&/^msg_[1-9][0-9]*$/.test(messageId)){
-    const fork=node('button',undefined,'message-fork'),icon=document.createElementNS('http://www.w3.org/2000/svg','svg'),branch=document.createElementNS('http://www.w3.org/2000/svg','path');for(const [key,value]of Object.entries({viewBox:'0 0 24 24',width:'14',height:'14',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))icon.setAttribute(key,value);branch.setAttribute('d','M6 4v16M6 12h5a6 6 0 0 0 6-6V4M3 4h6M3 20h6M14 4h6');icon.append(branch);fork.append(icon,node('span','Fork'));fork.type='button';fork.title='Fork before this message · creates a new session';fork.setAttribute('aria-label','Fork before this message into a new session');card.classList.add('forkable');fork.disabled=!forkCapability||sessionBusy||forkPending;fork.onclick=()=>{if(fork.disabled)return;forkPending=true;refreshForkControls();api.postMessage({type:'fork-session',id:byId('sessions').value,before:messageId});};forkButtons.add(fork);if(role==='user')card.append(fork);else meta.append(fork);
+    const fork=node('button',undefined,'message-fork'),icon=document.createElementNS('http://www.w3.org/2000/svg','svg'),branch=document.createElementNS('http://www.w3.org/2000/svg','path');for(const [key,value]of Object.entries({viewBox:'0 0 24 24',width:'14',height:'14',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))icon.setAttribute(key,value);branch.setAttribute('d','M6 4v16M6 12h5a6 6 0 0 0 6-6V4M3 4h6M3 20h6M14 4h6');icon.append(branch);fork.append(icon,node('span','Fork'));fork.type='button';fork.title='Copy earlier messages, including unloaded history, into a new session. Use /new for an empty conversation.';fork.setAttribute('aria-description',fork.title);fork.setAttribute('aria-label','Fork before this message into a new session');card.classList.add('forkable');fork.disabled=!forkCapability||sessionBusy||forkPending;fork.onclick=()=>{if(fork.disabled)return;forkPending=true;refreshForkControls();api.postMessage({type:'fork-session',id:byId('sessions').value,before:messageId});};forkButtons.add(fork);if(role==='user')card.append(fork);else meta.append(fork);
   }
   if(meta.children.length)card.append(meta);parent.append(card);return card;
 }
@@ -1129,6 +1152,7 @@ function renderSessionMetrics(turns){
   const panel=byId('inspector-metrics');if(!panel)return;
   const expanded=new Set([...panel.querySelectorAll('details[open]')].map(d=>d.dataset.turn));
   panel.replaceChildren(node('h3','Session metrics'));
+  updateForkMetrics();
   if(!turns.length){panel.append(node('p','No recorded turns yet.','usage-caption'));return;}
   const requests=turns.flatMap(t=>t.requests),stats=usageTotals(requests),grid=node('dl',undefined,'session-stat-grid');
   const tile=(label,value)=>{const cell=node('div');cell.append(node('dt',label),node('dd',value));grid.append(cell);};
@@ -2347,6 +2371,19 @@ function receiptToCheck(){
   return checkReceipt?.text===byId('prompt').value?checkReceipt:undefined;
 }
 let rejectedDraft=false;
+const forkContext=node('div','Fork · This conversation can include earlier messages. Use /new for an empty conversation.','usage-caption');
+forkContext.id='fork-context';
+forkContext.hidden=true;
+byId('prompt-files').before(forkContext);
+function updateForkContext(session){
+  forkContext.hidden=!(session?.parent_id && session.fork?.session_id===session.parent_id);
+  updateForkMetrics();
+}
+function updateForkMetrics(){
+  const panel=byId('inspector-metrics');
+  panel?.querySelector('.fork-scope')?.remove();
+  if(!forkContext.hidden)panel?.querySelector('h3')?.after(node('p','Only turns run in this fork count toward usage. Earlier messages may still inform replies.','usage-caption fork-scope'));
+}
 const submissionNotice=node('div');
 submissionNotice.id='submission-notice';submissionNotice.hidden=true;
 submissionNotice.setAttribute('role','alert');
@@ -3196,7 +3233,7 @@ window.addEventListener('message',event=>{
   if(m.type==='submission-disconnected'||m.type==='workspace-clear')settleCreation(pendingCreation);
   if(m.type==='selection-result'){selectionResult(m);return;}
   if(m.type==='submission-disconnected'&&pendingSelection)pendingSelection.failed=true;
-  if(m.type==='workspace-clear'){syncStopControl();clearInboxClaims();clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();cancelledPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
+  if(m.type==='workspace-clear'){updateForkContext();syncStopControl();clearInboxClaims();clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();cancelledPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
   else if(m.type==='workspace-clear'){stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;attachmentRevision=m.revision;showPromptFiles();}}
@@ -3225,6 +3262,7 @@ window.addEventListener('message',event=>{
   else if(m.type==='access-error'){accessPending=false;refreshAccess();byId('status').textContent=m.text||'Could not change permissions.';}
   else if(m.type==='sessions'){
     if(pendingSelection&&m.selected!==pendingSelection.id)pendingSelection=undefined;
+    updateForkContext(m.sessions.find(item=>item.id===m.selected));
     switchDraft(m.selected,m.workspace_id);const priorSession=byId('sessions').selectedOptions[0]?.dataset.sessionId;byId('sessions').replaceChildren();if(!m.sessions.length)byId('sessions').append(node('option','No sessions yet'));
     const titles=new Map(),prefixes=new Map();
     if(byId('editor-metrics'))for(const session of m.sessions){

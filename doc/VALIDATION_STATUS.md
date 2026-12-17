@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Fork context and review navigation — 2026-12-17
+
+[Edge and shared renderer checks](evidence/20261217-fork-and-approval.md) cover inherited history, usage scope and opening a pending action from chat while Metrics is selected.
+
 ## Repeated server history — 2026-12-17
 
 [Matched Edge replay](evidence/20261217-local-server-history.md) used 58.5% fewer input tokens including one empty reply and retry. One approved command executed once.

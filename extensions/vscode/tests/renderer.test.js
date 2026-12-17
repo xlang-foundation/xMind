@@ -622,6 +622,22 @@ test('conversation rename keeps expected title and draft through conflicts, and 
   assert.equal(doc.getElementById('prompt').value,'Keep composer draft');
   const sent=r.posted.length;doc.getElementById('rename').click();doc.getElementById('rename-cancel').click();assert.equal(r.posted.length,sent);r.send({type:'capabilities',execution:false,models:[]});assert.equal(doc.getElementById('rename').hidden,true);r.dom.window.close();
 });
+test('fork history and metric scope remain visible across paging and clear on session changes',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ const sessions=[{id:'root',title:'Original'},{id:'child',title:'Renamed',parent_id:'root',fork:{session_id:'root',boundary_type:'before',message_id:'msg_5808'}}];
+ const select=selected=>r.send({type:'sessions',sessions,selected});
+ const history=historyHasMore=>r.send({type:'history',history:[{id:'msg_9001',seq:9001,role:'user',data:{content:'Earlier prompt'}}],turnMetrics:[],historyHasMore});
+ select('child');history(true);
+ const note=doc.getElementById('fork-context'),panel=doc.getElementById('inspector-metrics');
+ assert.equal(note.hidden,false);assert.match(note.textContent,/Fork.*earlier messages.*[/]new/);
+ assert.match(panel.textContent,/Only turns run in this fork/);
+ assert.match(doc.querySelector('.message-fork').title,/unloaded/);
+ history(false);assert.equal(note.hidden,false);
+ select('root');history(false);assert.equal(note.hidden,true);assert.doesNotMatch(panel.textContent,/this fork/);
+ select('child');assert.equal(note.hidden,false);
+ r.send({type:'workspace-clear'});assert.equal(note.hidden,true);assert.doesNotMatch(panel.textContent,/this fork/);
+ r.dom.window.close();
+});
 test('saved transcript exposes a bounded fork-before control only when the backend supports it',()=>{
  const r=renderer(),doc=r.dom.window.document;r.send({type:'sessions',sessions:[{id:'saved',title:'Saved'}],selected:'saved'});r.send({type:'capabilities',execution:false,forkSessions:true,models:[]});
  r.send({type:'history',history:[{id:'msg_7',seq:7,role:'assistant',data:{content:'Persisted answer'}},{role:'assistant',data:{content:'Unidentified message'}},{id:'bad-id',role:'user',data:{content:'Malformed identity'}}]});
@@ -3923,5 +3939,27 @@ test('live call clock marks the remaining turn budget without triggering a retry
   send(3,'agent.model_call_limits',{attempt_id,deadline_ms:9267,remaining_ms:9267,run_ms:600000,idle_ms:60000});
   assert.match(doc.getElementById('model-call-clock').textContent,/9\.267s.*Limited by remaining turn time/);
   assert.equal(r.posted.some(m=>['send','cancel'].includes(m.type)),false);
+ }finally{r.dom.window.close();}
+});
+
+test('inline approval opens the selected run review before scrolling without deciding',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const select=id=>r.send({type:'runs',selected:id,busy:true,runs:[{id,state:'running'}]});
+  const old={...processProposalFixture(),id:'older',run_id:'old'},current={...processProposalFixture(),run_id:'current'};
+  select('current');r.send({type:'operations',operations:[old,current]});
+  const button=doc.querySelector('#turn-progress button'),pane=doc.createElement('button');
+  pane.id='details-activity';doc.body.append(pane);
+  const target=doc.querySelector('[data-operation-id="fixture-command"]'),events=[];
+  pane.onclick=()=>events.push('open');
+  target.scrollIntoView=()=>events.push('scroll');
+  const before=r.posted.length;
+  assert.equal(button.hidden,false);button.click();
+  assert.deepEqual(events,['open','scroll']);assert.equal(doc.activeElement,target);
+  assert.equal(doc.getElementById('operation-activity').open,true);
+  select('other');button.click();assert.equal(events.length,2);
+  assert.equal(button.hidden,true);assert.equal(r.posted.length,before);
+  select('current');r.send({type:'operations',operations:[old,{...current,expires_unix_ms:1}]});
+  assert.equal(button.hidden,true);button.click();assert.equal(events.length,2);
  }finally{r.dom.window.close();}
 });
