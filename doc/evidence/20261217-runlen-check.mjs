@@ -21,3 +21,19 @@ for(const input of inputs){
  passes++;
 }
 console.log('valid cases passed',passes);
+// The second user turn adds error handling. Keep the first turn grade separate.
+if(process.argv[3]==='--invalid'){
+ const invalid=[[],['A','B'],['',''],['a'],['AZa'],['0'],['A9Z'],['A Z'],['A\tB'],
+                ['Z\n'],['--help'],['@'],['['],['Ü'],['中文'],['A'.repeat(1024)+'!']];
+ let failures=0;
+ for(const args of invalid){
+  const p=spawnSync(process.argv[2],args,{timeout:2500,encoding:'utf8'});
+  assert.ifError(p.error);
+  if(p.status!==1||p.stdout!==''||!p.stderr.trim()){
+   console.error('Unexpected result for',JSON.stringify(args).slice(0,70),'exit',p.status);
+   failures++;
+  }
+ }
+ console.log('invalid cases passed',invalid.length-failures,'of',invalid.length);
+ assert.equal(failures,0);
+}

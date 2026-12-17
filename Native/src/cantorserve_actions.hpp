@@ -1834,7 +1834,22 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.back().content+="\nCurrent user task (continue from the last verified action): "+browser_task+
             "\nUse the latest control indices. Do not repeat successful steps. Verify requested effects before reporting success.";
     }
-    if (starting_project) {
+    const bool propose_tests=starting_project && !source.answer_only && tests_requested &&
+        project_test_sources(intent) && intent.find("single file")==intent.npos &&
+        intent.find("single-file")==intent.npos && intent.find("one file")==intent.npos &&
+        intent.find("one source file")==intent.npos && intent.find("only one")==intent.npos &&
+        intent.find("do not add")==intent.npos && intent.find("don't add")==intent.npos &&
+        intent.find("no separate")==intent.npos && intent.find("no extra")==intent.npos &&
+        intent.find("without ")==intent.npos;
+    if (propose_tests) {
+        wire.messages.back().content+=
+            "\n\nPropose the complete implementation for review. Include the requested automated tests "
+            "in the same reply. Respect all file and scope limits. Prefer one source with a test mode "
+            "when suitable. If a separate test file is needed and permitted, use a second block. "
+            "Use the current directory unless otherwise requested. Format each file as plain text:\n"
+            "CREATE filename\nraw content\nEND_CREATE\n"
+            "No markdown or commands. Wait for each file's approval and save result before building.";
+    } else if (starting_project) {
         wire.messages.back().content+=
             "\n\nFor a requested new project, propose only the first complete source file now. "
             "Respect the requested filenames and limits. If creation isn't requested or is ambiguous, answer directly or clarify. "

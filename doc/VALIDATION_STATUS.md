@@ -2,7 +2,7 @@
 
 ## C++ project recovery in Edge — 2026-12-17
 
-[The first request timed out](evidence/20261217-runlen.md) with an incomplete conditional. A follow-up repaired the source and ran five assertions. An independent rebuild passed 61 valid inputs. [Two fresh Edge attempts](evidence/20261217-runlen.md#mac-upgrade-and-second-task) failed on empty responses. The latest saved one correct source file but generated no tests. Revised retry guidance passed two native checks. Single-request completion remains open.
+[The first request timed out](evidence/20261217-runlen.md) with an incomplete conditional. A follow-up repaired the source and ran five assertions. An independent rebuild passed 61 valid inputs. [Two fresh Edge attempts](evidence/20261217-runlen.md#mac-upgrade-and-second-task) failed on empty responses. The latest saved one correct source file but generated no tests. [Two more turns on the revised retry](evidence/20261217-runlen.md#test-source-retry-in-edge) preserved the generated code and validation edit. Independent checks passed 77 cases. Both turns failed before xMind could build or test. Single-request completion remains open.
 
 ## Shared recovery and Mac upgrade — 2026-12-17
 

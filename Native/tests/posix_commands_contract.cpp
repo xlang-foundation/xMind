@@ -365,7 +365,17 @@ void compiler_followup_contract(){
             require(wire.messages.back().content.find("CREATE filename")!=std::string::npos&&
                     wire.messages.front().content.find("one main")!=std::string::npos,
                     "new C++ CLI lost project format or test entry point guidance");
+            require(wire.messages.back().content.find("Include the requested automated tests")!=std::string::npos &&
+                    wire.messages.back().content.find("Do not include a second file")==std::string::npos,
+                    "initial proposal needlessly postponed the test sources");
         }
+    }
+    for(const auto* task:{"Build a C++ project named scale. Compile and run tests.",
+                          "Build a C++ CLI named scale with tests. Use a single file and run tests.",
+                          "Build a C++ CLI named scale with tests. One file only. Run tests."}){
+        request.messages={{MessageRole::system,"rules"},{MessageRole::user,task}};
+        require(cantorserve::text_actions(request).messages.back().content.find("Do not include a second file")!=std::string::npos,
+                "unrequested or restricted multi-file proposal");
     }
     for(const auto* task:{"Build a wrapper for an existing C++ CLI named scale. Run tests.",
                           "Build a C++ CLI named scale. Plan only. Run tests.",
