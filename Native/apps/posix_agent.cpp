@@ -86,7 +86,7 @@ Json read_page(const WorkspaceSnapshot& snapshot, int offset, int limit) {
         if (newline == std::string::npos) throw std::invalid_argument("Read offset exceeds the file");
         begin = newline + 1;
     }
-    constexpr std::size_t max_page = 4608;
+    constexpr std::size_t max_page = source_page_bytes;
     auto end = begin;
     int lines = 0;
     for (; lines < limit && end < content.size(); ++lines) {
@@ -290,7 +290,7 @@ class PosixAgent final : public RunExecutor {
                         {"message","Use search_files or read_file with a line offset."}}}};
                     offset=*line;
                 }
-                auto page=read_page(snapshot,offset,args.value("limit",args.contains("symbol")?24:120));
+                auto page=read_page(snapshot,offset,source_page_limit(args,snapshot.content,offset));
                 if(args.contains("symbol"))page["declaration_hint"]=args.at("symbol");
                 versions.read(snapshot);
                 // Carry the exact read revision to the receipt, then remove it

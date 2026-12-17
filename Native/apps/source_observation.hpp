@@ -11,6 +11,20 @@
 #include <vector>
 
 namespace agentflow {
+inline constexpr std::size_t source_page_bytes=4608;
+// Avoid splitting a small file in the middle of its last function when
+// the complete file fits both page budgets. Keep explicit ranges intact.
+inline int source_page_limit(const nlohmann::json& args,std::string_view content,int offset){
+    if(args.contains("limit"))return args.at("limit").get<int>();
+    if(args.contains("symbol"))return 24;
+    if(offset==1 && content.size()<=source_page_bytes){
+        const auto lines=std::count(content.begin(),content.end(),'\n')+
+            (!content.empty() && content.back()!='\n');
+        if(lines>120 && lines<=200)return static_cast<int>(lines);
+    }
+    return 120;
+}
+
 // Catch an accidental second local binding in a short straight-line edit.
 // This is deliberately narrower than the JS parser in the approval UI.
 // Skip multiline literals/comments and never compare across braces.

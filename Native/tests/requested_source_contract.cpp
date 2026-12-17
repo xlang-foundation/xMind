@@ -9,6 +9,19 @@
 int main() {
     using agentflow::requested_source;
     {
+        using agentflow::source_page_limit;
+        const std::string tail=std::string(132,'\n')+"return 0;";
+        assert(source_page_limit({},tail,1)==133);
+        assert(source_page_limit({},tail+"\n",1)==133);
+        assert(source_page_limit({},tail,2)==120);
+        assert(source_page_limit({{"limit",5}},tail,1)==5);
+        assert(source_page_limit({{"symbol","main"}},tail,1)==24);
+        assert(source_page_limit({},std::string(200,'\n'),1)==200);
+        assert(source_page_limit({},std::string(200,'\n')+"x",1)==120);
+        assert(source_page_limit({},std::string(132,'\n')+std::string(4476,'x'),1)==133);
+        assert(source_page_limit({},std::string(132,'\n')+std::string(4477,'x'),1)==120);
+    }
+    {
         using namespace agentflow;
         ModelRequest request;
         request.tools={{"read_file","read","{}"},{"edit_file","edit","{}"},
