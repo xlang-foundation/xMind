@@ -63,3 +63,18 @@ After restarting the preview from xMind, repeat the dropdown prompt above in man
 | 3f64b6dfb2f54ac689b416321eba4ac4 | 2444 / 106 / 0 | 57.94 s | Empty then invalid action |
 
 All four responses had HTTP status 200. Navigation retry request a7005d3a79e94246a09d48ec8047d56e failed validation. Neither turn executed an action. Edge remained on about:blank until the managed instance was closed through Settings. The preview HTML and served UI entry point, layout, chat and browser scripts matched disk. The benchmark Git status digest remained unchanged. Reproducibility remains open. Diagnose the response format before changing action handling.
+
+## Managed Edge follow-up after diagnostic upgrade
+
+Commit e1aea488 classifies rejected proposals without retaining drafts. A synthetic provider contract covers an unfinished outer object, trailing data or another object, missing tool, non-object and imitated receipt. Browser and extension tests check fixed labels and unknown-category fallback. Action validation and retry limits remain intact.
+
+- br1514 checked 2,921 blobs, then passed 15 focused native tests in 48.44 seconds and the visible Edge controller contract. Native input manifest SHA-256 8c6339f6352fa61692036d21c5cc3319685aacd5fe4599c52dc960f9dc57a0bc matched after testing. both1515 passed 732 extension and 257 browser tests with no skips and unchanged manifest 232bd1a1a5326ba536c9ddc58a87bcb5de13540e9696c3d11b368eda42925dc9.
+- Stopped port 5173 in the benchmark session. The first upgrade precheck stopped on trailing spaces in the process start time. After trimming whitespace, upgrade1516 installed 4971151d56c06a7e5f4fb544aa6eedcb652b5eaa70884267ad412320ee3c5c03 and the two renderer scripts. No missing or changed prior rows in runs, events, operations or session_inbox. The approved preview start 312f37d8436e4d68a91539e9486fa023 returned HTTP 200.
+- In the Edge WebUI, start a blank managed Edge browser and use CantorServe gpt-oss-120b-4080x2 with Default permissions. Submit the following requests in order, reviewing each action in the UI.
+
+1. “Use only the browser. Go to http://127.0.0.1:5173/ and tell me the heading.” Run 66f8647677de4c1e81b0c171abc1049f navigated and read a snapshot. Reported Film Actors & Actresses in 144.6 seconds, 3 requests, 7,876 input, 132 output and 0 cached.
+2. “Use only the browser. On that page, choose Female in the Show dropdown, then tell me the selected option, total and first name.” Run 6ff89a9250b643f5af6d5b7f8e02d620 selected Female at index 1 and read a fresh snapshot. Reported Female, 819 and Ai Liya in 224.9 seconds, 3 requests, 13,466 input, 132 output and 0 cached.
+
+Served HTML and stars.json matched disk. Verified the h1 and independently filtered 1,593 records by gender, confirming 819 and the first name. The benchmark Git status digest remained unchanged. Both completed runs' model.usage sums matched Edge. Closing the temporary managed browser and reloading the WebUI restored the second answer, totals and both completed Activity rows.
+
+Neither successful turn reproduced the earlier malformed reply. These diagnostics do not establish a cause for the historical failures. The combined single-turn task from a blank tab, consistent latency and repeatability remain open.

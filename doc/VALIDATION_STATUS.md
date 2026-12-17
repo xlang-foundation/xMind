@@ -2,7 +2,7 @@
 
 ## Browser use and local upgrade — 2026-12-16
 
-The latest [managed Edge replay](evidence/20261216-browser-upgrade.md#browser-only-json-retry) failed before navigation on both the dropdown and heading tasks. The earlier existing-tab success has yet to reproduce on this build.
+The [managed Edge follow-up](evidence/20261216-browser-upgrade.md#managed-edge-follow-up-after-diagnostic-upgrade) passed navigation and filtering across two turns, including restored Activity and usage. The [earlier failures](evidence/20261216-browser-upgrade.md#browser-only-json-retry) remain unresolved.
 
 [Native controller](evidence/20261216-native-browser.md), [two-turn managed Edge test](evidence/20261216-browser-agent.md) and [upgrade and revocation](evidence/20261216-browser-upgrade.md) cover the isolated browser, retained history, existing-tab selection and the rejected stale approval. The local preview required a fresh approved start after the service restart. Public search, the complete repair exercise and other operating systems remain open.
 
