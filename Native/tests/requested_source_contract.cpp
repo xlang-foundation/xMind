@@ -396,11 +396,15 @@ int main() {
     for(auto prompt:{"Without using tools, describe the risks of checking output with grep.",
                      "  WITHOUT TOOLS, what is 6 * 7?", "Without using tools. Explain it.",
                      "No tools. Explain this.", "Please don’t use any tools yet. Explain this.",
+                     "Answer only from the attachments, no tools or changes.",
+                     "Read a.js, please don't use tools.", "Explain the code, no tools, edits or commands.",
+                     "解释这段代码，请不要使用工具。","Compare both, no tools or edits.",
                      "No tools for now. Explain this.", "Please don’t use any tools, explain this.", "Search . for 'x'. Do not use tools!",
                      "Please read a.js. NO TOOLS OR FILE CHANGES. ", "Answer. No tools, edits or commands."})
         assert(explicit_no_tools(prompt));
     for(auto prompt:{"Explain the phrase 'Without using tools, answer this.'", "Without using tools?",
                      "Without tools installed, can I run it?", "Explain the phrase no tools.", "No tools?", "No tools needed to build the app?",
+                     "Explain 'read a.js, no tools'.", "Read it, no tools installed.", "Compare, no tools?",
                      "Read no.tools", "No edits or commands.", "Read 'no tools'."})
         assert(!explicit_no_tools(prompt));
     {

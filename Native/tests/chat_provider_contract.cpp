@@ -270,6 +270,27 @@ int main(int argc,char** argv) {
         {
             ModelRequest answer;
             answer.answer_only=true;
+            for(auto text:{R"(ACTION {"tool":"read_file","arguments":{"path":"a.js"}})",
+                           R"({"tool":"unknown","arguments":{}})"}){
+                ModelCompletion reply;
+                reply.finish_reason="stop";reply.content=text;
+                cantorserve::ActionRetry repair;
+                try{
+                    cantorserve::decode_action(reply,answer,"id");
+                    throw std::runtime_error("Action accepted on a no-tools turn");
+                }catch(const cantorserve::IncompleteAction& error){
+                    std::stop_source stopped;
+                    stopped.request_stop();
+                    require(!repair.begin(error,stopped.get_token()) && repair.begin(error,{}) &&
+                        !repair.use_document() && !repair.begin(error,{}) && reply.tool_calls.empty() &&
+                        std::string_view(cantorserve::incomplete_code(error))=="invalid_action",
+                        "Expected one cancellable no-tools repair");
+                }
+                reply.content="The name argument is untested.";
+                cantorserve::decode_action(reply,answer,"retry");
+                require(reply.tool_calls.empty() && reply.content=="The name argument is untested.",
+                    "Plain answer failed after discarded action");
+            }
             std::string pad;
             for(int i=0;i<27;++i)pad+="\xc2\xa0";
             const auto fragment="PASS"+pad+"\n\n\n\n";

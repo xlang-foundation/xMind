@@ -1587,6 +1587,10 @@ inline void decode_single_action(ModelCompletion& result, const ModelRequest& so
     if (tagged && !action.is_object())throw InvalidProposal(Shape::non_object,true);
     if (tagged && !action.contains("tool"))throw InvalidProposal(Shape::missing_tool,true);
     if (!action.is_object() || (!action.contains("tool") && !action.contains("arguments"))) return;
+    // Only this mode guarantees a repair cannot dispatch a tool. Discard
+    // the proposal before decoding arguments and use the existing retry cap.
+    if(source.answer_only && source.tools.empty())
+        throw IncompleteAction("Invalid action line");
     const auto offered=std::ranges::find_if(source.tools,[&](const auto& t){
         return action.contains("tool") && action.at("tool")==t.name && !(omit_plan_revision && t.name=="revise_plan");
     });

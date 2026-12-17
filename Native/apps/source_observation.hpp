@@ -216,7 +216,7 @@ inline bool no_tools_clause(std::string_view text){
 }
 
 // Evaluate the submitted user text once, before attaching guidance or
-// projecting history. Require a standalone instruction or a leading
+// projecting history. Accept a standalone instruction or an explicit
 // restriction separated from the task by a comma.
 inline bool explicit_no_tools(std::string_view input){
     const auto normalized=restriction_punctuation(input);
@@ -237,12 +237,22 @@ inline bool explicit_no_tools(std::string_view input){
         auto clause=prompt.substr(0,stop);
         const auto first=clause.find_first_not_of(" \t\r");
         if(first!=clause.npos && (stop==prompt.npos || prompt[stop]!='?')){
-            const auto instruction=restriction_clause(clause);
-            if(no_tools_clause(instruction))return true;
-            for(std::string_view phrase:{"no tools","no tools or file changes","no tools, edits or commands",
-                "no tools, edits, or commands","do not use tools","do not use any tools",
-                "without tools","without using tools","without any tools","without using any tools","answer without tools"})
-                if(instruction==phrase)return true;
+            const auto restricted=[](std::string_view part){
+                const auto instruction=restriction_clause(part);
+                if(no_tools_clause(instruction))return true;
+                for(std::string_view phrase:{"no tools","no tools or changes","no tools or edits",
+                    "no tools or file changes","no tools, edits or commands","no tools, edits, or commands",
+                    "do not use tools","do not use any tools","without tools","without using tools",
+                    "without any tools","without using any tools","answer without tools"})
+                    if(instruction==phrase)return true;
+                return false;
+            };
+            if(restricted(clause))return true;
+            // Only a bounded suffix can be a restriction. Never match a
+            // substring in prose such as "no tools installed".
+            const auto tail=clause.substr(clause.size()>128?clause.size()-128:0);
+            for(auto i=tail.find(',');i!=tail.npos;i=tail.find(',',i+1))
+                if(restricted(tail.substr(i+1)))return true;
         }
         if(stop==prompt.npos)break;
         prompt.remove_prefix(stop+1);
