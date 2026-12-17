@@ -1521,12 +1521,20 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
   facts.detail=detail.join(' · ');
   return facts;
 }
+function flagRecordedOutcomes(facts,flag){
+  flag(facts.filter(f=>f.checkFailed).length,'failed browser check','failed browser checks','process-interrupted');
+  flag(facts.filter(f=>f.interrupted).length,'interrupted command','interrupted commands','process-interrupted');
+  flag(facts.filter(f=>f.testFailure&&!f.commandFailed).length,
+    'command with failing tests','commands with failing tests','process-interrupted');
+  flag(facts.filter(f=>f.incompleteTests).length,
+    'command with skipped or todo tests','commands with skipped or todo tests');
+}
 function recoverySummary(actions){
   const facts=actions.map(([id])=>operationRows.get(id).facts);
   const parts=[];
   const tally=(n,one,many)=>{if(n)parts.push(n+' '+(n===1?one:many));};
   tally(facts.filter(f=>f.changed).length,'file change recorded','file changes recorded');
-  tally(facts.filter(f=>f.checkFailed).length,'failed browser check','failed browser checks');
+  flagRecordedOutcomes(facts,tally);
   tally(facts.filter(f=>f.exit===0).length,'command exited 0','commands exited 0');
   tally(facts.filter(f=>f.exit>0).length,'command exited nonzero','commands exited nonzero');
   const next=facts.some(f=>f.unresolved)?'Check unresolved outcomes in Activity before retrying.':
@@ -1619,12 +1627,7 @@ function syncCompletedActions(){
     if(n)heading.append(node('span',' · '+n+' '+(n===1?one:many),style));
   };
   flag(facts.filter(f=>f.commandFailed).length,'failed command','failed commands','process-interrupted');
-  flag(facts.filter(f=>f.checkFailed).length,'failed browser check','failed browser checks','process-interrupted');
-  flag(facts.filter(f=>f.interrupted).length,'interrupted command','interrupted commands','process-interrupted');
-  flag(facts.filter(f=>f.testFailure&&!f.commandFailed).length,
-    'command with failing tests','commands with failing tests','process-interrupted');
-  flag(facts.filter(f=>f.incompleteTests).length,
-    'command with skipped or todo tests','commands with skipped or todo tests');
+  flagRecordedOutcomes(facts,flag);
   completedPanel.append(heading);
   appendRecordedActions(completedPanel,runId,actions);
   if(card.classList.contains('turn-denial'))card.after(completedPanel);
@@ -1796,13 +1799,16 @@ function runFailure(data,runId){
     if(lines.length){const detail=node('details');detail.append(node('summary','Recorded provider diagnostics'),node('pre',lines.join('\n')));card.append(detail);}
   }
   failedActionList=node('section');failedActionList.hidden=true;
-  failedActionList.dataset.reason=data?.reason==='provider_timeout'?'Model request timed out. Run failed.':
+  failedActionList.dataset.reason=data?.reason==='provider_timeout'?'Run failed. '+providerTimeoutDetails(data):
     data?.reason==='provider_incomplete_action'?'Incomplete model response. Run failed.':'Run failed.';
   failedActionList.id='failure-actions';card.append(failedActionList);syncFailedActions();syncFailedPrompt();
   card.append(node('p','This is a backend execution result. Select another run above to inspect its outcome.','inspection-note'));
   if(live){flushMarkdown(live.querySelector('.message-body'));live.classList.remove('streaming');}
 }
 function providerTimeoutMessage(data){
+  return providerTimeoutDetails(data)+' Check earlier tool results in Activity before retrying a smaller step.';
+}
+function providerTimeoutDetails(data){
   const idle=data.timeout_kind==='idle',deadline=data.timeout_kind==='deadline';
   const ms=idle?data.idle_ms:deadline?data.deadline_ms:undefined;
   const duration=Number.isSafeInteger(ms)&&ms>0?' ('+ms/1000+'s)':'';
@@ -1812,7 +1818,7 @@ function providerTimeoutMessage(data){
     data.phase==='response_headers'?' while waiting for response headers':
     data.phase==='response_body'?' while reading the response body':'';
   const format=data.response_format==='json'?' The call requested a single JSON response.':'';
-  return reason+duration+phase+'.'+format+result+' Check earlier tool results in Activity before retrying a smaller step.';
+  return reason+duration+phase+'.'+format+result;
 }
 function stream(text){if(!live){live=node('article',undefined,'message assistant streaming');live.hidden=true;live.append(node('div',undefined,'message-body markdown'),node('div',undefined,'metrics response-metrics'));byId('live').append(live);byId('empty').hidden=true;}streamText+=text;queueMarkdown(live.querySelector('.message-body'),streamText);metrics(live.querySelector('.metrics'),{usage:streamUsage});}
 // Show the changed range before the complete snapshots. Bound work on large

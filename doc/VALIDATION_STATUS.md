@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Timeout recovery on macOS — 2026-12-17
+
+[Edge restored the original C++ timeout](evidence/20261217-timeout-recovery-summary.md) without changing its event or operation history. The shared recovery summary flags interrupted commands and test warnings. All 1,080 configured browser and extension tests passed.
+
 ## Attached edit recovery and execution order on macOS — 2026-12-17
 
 [Four-turn Edge exercise](evidence/20261217-attached-revision.md) recorded a premature build proposal, an intentionally denied edit and an assisted successful revision. The separate POSIX execution-order guard passed three native tests. The [live Mac follow-up](evidence/20261217-live-ordered-edit.md) passed one attached edit and build with approval recovery and verified request totals.

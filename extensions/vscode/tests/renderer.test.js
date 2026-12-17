@@ -886,7 +886,7 @@ test('local recovery report binds process receipts, keeps drafts and never resen
   const first=copy(),before=r.posted.length;first.click();
   assert.equal(r.posted.length,before+1);assert.equal(r.posted.at(-1).type,'copy');
   const report=r.posted.at(-1).text;
-  assert.match(report,/Model request timed out/);
+  assert.match(report,/model request timed out while reading the response body/i);
   assert.match(report,/Command · exit 1.*1 argument.*450 ms/);
   assert.match(report,/Command · exit 0.*No arguments.*277 ms/);
   assert.match(report,/Command · exit 0.*70 ms/);
@@ -4102,5 +4102,43 @@ test('copy feedback follows the newest click without changing run status',()=>{
   r.send({type:'copy-result',ticket:second,success:false});assert.match(button.textContent,/failed/);
   button.click();r.send({type:'copy-result',ticket:r.posted.at(-1).ticket,success:true});
   assert.equal(button.textContent,'Copied');assert.equal(status.textContent,'Running tests');
+ }finally{r.dom.window.close();}
+});
+
+test('timeout recovery distinguishes exit zero from failed or skipped tests and interrupted commands',()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='timeout-check';
+ try{
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  const cmd=(id,termination,failed,skipped)=>{
+   const result=processOutcomeFixture();
+   result.stdout.byte_count=result.stdout.retained_bytes;
+   return {...processProposalFixture(),id,run_id,state:'succeeded',
+    result_json:JSON.stringify({...result,operation_id:id,termination,exit_code:0,truncated:false}),
+    reported_tests:{runner:'Vitest',passed:1,failed,total:1+failed+skipped,skipped,todo:0,raw:'PRIVATE'}};
+  };
+  const fail=data=>r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'provider_timeout',...data}}});
+  fail({timeout_kind:'idle',idle_ms:60000,phase:'response_body',received_output:true,raw:'PRIVATE'});
+  const show=operations=>r.send({type:'operations',operations});
+  show([cmd('one','exited',1,0),cmd('two','exited',0,1),cmd('three','timed_out',1,1)]);
+  const panel=doc.getElementById('failure-actions');
+  const copy=()=>{
+   const before=r.posted.length;
+   doc.getElementById('copy-recovery-report').click();
+   assert.equal(r.posted.length,before+1);assert.equal(r.posted.at(-1).type,'copy');
+   return r.posted.at(-1).text;
+  };
+  const report=copy();
+  for(const text of [panel.querySelector('p').textContent,report]){
+   assert.match(text,/2 commands exited 0/);
+   assert.match(text,/1 command with failing tests/);
+   assert.match(text,/1 command with skipped or todo tests/);
+   assert.match(text,/1 interrupted command/);
+  }
+  assert.match(report,/stopped making progress \(60s\) while reading the response body/);
+  assert.match(report,/partial output/);
+  assert.doesNotMatch(report,/PRIVATE|fixtureAttack/);
+  show([cmd('good','exited',0,0)]);
+  fail({timeout_kind:'PRIVATE',phase:'PRIVATE',received_output:'PRIVATE'});
+  assert.doesNotMatch(copy(),/PRIVATE|partial output|interrupted command|failing tests|skipped or todo tests/);
  }finally{r.dom.window.close();}
 });
