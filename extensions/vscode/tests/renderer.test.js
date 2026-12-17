@@ -1370,7 +1370,8 @@ test('new-file review distinguishes absence, previews exact content and never re
   const controls=[...doc.querySelectorAll('#operations button')];controls.find(button=>button.textContent==='Compare changes').click();assert.equal(r.posted.at(-1).type,'review');assert.equal(r.posted.at(-1).id,operation.id);
   controls.find(button=>button.textContent==='Allow creation').click();assert.equal(r.posted.at(-1).type,'decide');assert.equal(r.posted.at(-1).decision,'allow');
   r.send({type:'operations',operations:[{...operation,state:'uncertain'}]});assert.equal(doc.querySelectorAll('#operations button').length,0);assert.match(doc.querySelector('#operations').textContent,/Creation is uncertain/);
-  r.send({type:'operations',operations:[{...operation,state:'succeeded'}]});assert.doesNotMatch(doc.querySelector('#operations').textContent,/backend must still verify/);assert.equal(doc.querySelectorAll('#operations button').length,0);r.dom.window.close();
+  r.send({type:'operations',operations:[{...operation,state:'succeeded'}]});assert.doesNotMatch(doc.querySelector('#operations').textContent,/backend must still verify/);
+  assert.deepEqual([...doc.querySelectorAll('#operations button')].map(b=>b.textContent),['Copy After snapshot']);r.dom.window.close();
 });
 
 test('external MCP review shows exact tool, resource and prompt targets before approval',()=>{
@@ -4026,5 +4027,48 @@ test('inline approval opens the selected run review before scrolling without dec
   assert.equal(button.hidden,true);assert.equal(r.posted.length,before);
   select('current');r.send({type:'operations',operations:[old,{...current,expires_unix_ms:1}]});
   assert.equal(button.hidden,true);button.click();assert.equal(events.length,2);
+ }finally{r.dom.window.close();}
+});
+
+test('copy a recorded edit without Markdown, diff markers or line ending conversion',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const show=(before,after,state='succeeded',tool='replace_file')=>{
+   r.send({type:'operations',operations:[{id:'saved-edit',workspace_id:'root',tool,state,
+    expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({path:'recipe.mk',before_content:before,after_content:after})}]});
+   return [...doc.querySelectorAll('#operations .copy-recorded')];
+  };
+  const recipe="\t# 検査\r\n\t(printf '1e2 4\\n' | ./intervals_demo); test $$? -eq 2\r\n";
+  const after='check:\r\n'+recipe+'\tfinish';
+  const [range,whole]=show('check:\r\n\tfinish',after);
+  assert.equal(range.textContent,'Copy lines 2–3');
+  assert.equal(whole.textContent,'Copy After snapshot');
+  const copies=()=>r.posted.filter(m=>m.type==='copy').map(m=>m.text);
+  range.click();whole.click();
+  assert.deepEqual(copies(),[recipe,after]);
+  for(const state of ['denied','awaiting_approval','uncertain','failed','cancelled'])assert.equal(show('a',after,state).length,0);
+  range.click();whole.click();
+  assert.deepEqual(copies(),[recipe,after]);
+  const split=show('a\nb\nc','A\nb\nC');
+  assert.equal(split.length,1);split[0].click();assert.equal(copies().at(-1),'A\nb\nC');
+  const single=show('a\nb','a\n<script>');
+  assert.equal(single[0].textContent,'Copy line 2');single[0].click();assert.equal(copies().at(-1),'<script>');
+  assert.equal(show('a','').length,0);
+  const created=show('',recipe,'succeeded','create_file');
+  assert.equal(created.length,1);created[0].click();assert.equal(copies().at(-1),recipe);
+ }finally{r.dom.window.close();}
+});
+
+test('saved patches expose only existing after snapshots and contiguous changes',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  for(const [action,count] of [['update',2],['move',2],['add',1],['delete',0]]){
+   r.send({type:'operations',operations:[{...patchFixture(action),state:'succeeded'}]});
+   const buttons=[...doc.querySelectorAll('#operations .copy-recorded')];
+   assert.equal(buttons.length,count,action);
+   for(const button of buttons){
+    button.click();assert.equal(r.posted.at(-1).type,'copy');assert.equal(r.posted.at(-1).text,'after\n');
+   }
+  }
  }finally{r.dom.window.close();}
 });

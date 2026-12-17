@@ -1809,7 +1809,7 @@ function providerTimeoutMessage(data){
 function stream(text){if(!live){live=node('article',undefined,'message assistant streaming');live.hidden=true;live.append(node('div',undefined,'message-body markdown'),node('div',undefined,'metrics response-metrics'));byId('live').append(live);byId('empty').hidden=true;}streamText+=text;queueMarkdown(live.querySelector('.message-body'),streamText);metrics(live.querySelector('.metrics'),{usage:streamUsage});}
 // Show the changed range before the complete snapshots. Bound work on large
 // files and keep the original bytes available for full review.
-function fileDelta(section,before,after){
+function fileDelta(section,before,after,applied){
   if(before===after||before.length+after.length>262144)return;
   const lines=text=>text.match(/[^\n]*\n|[^\n]+$/g)||[];
   const a=lines(before),b=lines(after);
@@ -1864,8 +1864,25 @@ function fileDelta(section,before,after){
     const detail=node('details');
     detail.append(node('summary','Show escaped characters and line numbers'),node('pre',escaped));
     delta.append(detail);
+    // Only offer a contiguous range. Joining separated replacements could
+    // silently omit intervening source. Never reconstruct text from the DOM.
+    if(applied&&!separate&&right>start){
+      const label=right===start+1?'line '+right:'lines '+(start+1)+'–'+right;
+      copyRecordedText(delta,'Copy '+label,b.slice(start,right).join(''));
+    }
   }
   section.append(delta);
+}
+
+function copyRecordedText(container,label,text){
+  if(!text||text.length>1048576)return;
+  const button=node('button',label,'copy-recorded');
+  button.type='button';
+  button.title='Copy from the saved After snapshot. The file may have changed since this edit.';
+  button.onclick=()=>{
+    if(button.isConnected)api.postMessage({type:'copy',text});
+  };
+  container.append(button);
 }
 
 // Diagnostic only. Inspect the two recorded snapshots with the bundled
@@ -1949,8 +1966,9 @@ function operations(items){
           (item.tool==='create_file'&&before!==''))throw new Error('Invalid file snapshots');
         section.append(node('strong',plan.path));
         diagnostic=syntaxReview(section,plan.path,before,plan.after_content);
-        if(item.tool==='replace_file')fileDelta(section,before,plan.after_content);
+        if(item.tool==='replace_file')fileDelta(section,before,plan.after_content,item.state==='succeeded');
         section.append(node('div','Before'),node('pre',before,'before'),node('div','After'),node('pre',plan.after_content,'after'));
+        if(item.state==='succeeded')copyRecordedText(section,'Copy After snapshot',plan.after_content);
       }catch{
         reviewable=false;
         section.append(node('p','File review is incomplete. Inspect the recorded operation before proceeding.','inspection-note'));
@@ -1974,9 +1992,13 @@ function operations(items){
             }
           }
         }
-        if(patch.after_exists)diagnostic=syntaxReview(section,patch.destination_path||patch.path,patch.before_content,patch.after_content);
+        if(patch.after_exists){
+          diagnostic=syntaxReview(section,patch.destination_path||patch.path,patch.before_content,patch.after_content);
+          if(patch.before_exists)fileDelta(section,patch.before_content,patch.after_content,item.state==='succeeded');
+        }
         for(const [label,key,exists]of [['Before','before_content',patch.before_exists],['After','after_content',patch.after_exists]])section.append(node('div',label+(exists?'':' · absent')),node('pre',patch[key],label.toLowerCase()));
         section.append(node('p','File '+(patch.patch_index+1)+' of '+patch.patch_file_count+'. Each file requires its own approval. This batch is not atomic; completed changes remain if a later file fails or is denied.'));
+        if(item.state==='succeeded'&&patch.after_exists)copyRecordedText(section,'Copy After snapshot',patch.after_content);
         if(patch.patch_files){const detail=node('details');detail.append(node('summary','Requested patch files'));const files=node('ol');for(const file of patch.patch_files)files.append(node('li',file.action.toUpperCase()+': '+file.path+(file.action==='move'?' → '+file.destination_path:'')));detail.append(files);section.append(detail);}
         if(patch.create_directories?.length){section.append(node('p','This approval also creates these missing parent folders:'));const folders=node('ul');for(const folder of patch.create_directories)folders.append(node('li',folder));section.append(folders);}
       }catch{reviewable=false;section.append(node('p','Patch review snapshots are malformed. Allow is unavailable; inspect the recorded operation.','inspection-note'));}

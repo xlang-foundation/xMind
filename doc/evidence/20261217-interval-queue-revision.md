@@ -51,3 +51,42 @@ Makefile snippet. The stored assistant message also has one dollar sign.
 The approved file correctly uses `$$?` so make passes `$?` to the shell.
 Use the actual diff for copying. This is a reporting discrepancy. The run
 only qualifies this Mac recovery path.
+
+## Copying recorded changes
+
+The shared renderer now offers **Copy lines 19–20** on this saved operation
+and **Copy After snapshot** below the complete file. The first takes a
+contiguous range directly from the stored replacement. Nonadjacent changes
+only offer the complete snapshot. Copies use historical contents and may
+differ from a later working tree. No approval or execution occurs.
+
+Reloaded the existing Edge session, opened Activity → Tools and changes,
+and verified the successful operation `8d4c4c8b18744efc3eb12692138a9b6d`,
+the two-dollar recipe and both controls. Served chat.js SHA-256
+`fcc521a8d010b5e2abc3b85f7adab76ae787498e9ba9b5e654b3f7ad3cbf9c80`
+matched the shared source. Renderer tests clicked the controls and verified
+the exact copy messages, including CRLF, tabs, literal dollar signs, Unicode
+and missing final newline. No system clipboard or installed editor test
+is claimed here.
+
+The first suite run had 981 passes and 93 failures. The default assets
+were missing for 72 tests, 20 lacked the xlang3 runtime configuration,
+and the completed creation test expected no buttons. The revised assertion
+requires exactly the snapshot copy button and still forbids all controls
+in the uncertain state. The configured run passed 1074/1074 in 20.66 s
+with no skips or cancellations. Both logs remain in the build directory
+as copy-renderer.log and copy-renderer-configured.log.
+
+With the matching UI assets installed and the existing embedded fixture,
+run from the repository root on this Mac.
+
+```sh
+d="$PWD/.agentflow/macos-web-capability"
+bin="$PWD/../out/artifacts/cantorai-macos-arm64-fixed-20261125/bin"
+export XMIND_BROWSER_TEST_ASSETS="$d/ui"
+export XMIND_BROWSER_TEST_HOST="$d/Native/xmind_browser_asgi_fixture"
+export XMIND_BROWSER_TEST_MODULES="$bin/modules"
+export XMIND_BROWSER_TEST_STDLIB="$bin/lib/python3.14"
+export XMIND_BROWSER_TEST_PACKAGES="$bin/lib/worldsense-site-packages"
+node --test extensions/vscode/tests/*.test.js views/browser/tests/*.test.cjs
+```
