@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Live progress across Edge reload — 2026-12-17
+
+[The CantorServe follow-up](evidence/20261217-live-traffic.md) kept the same request across reload. Stream comments did not reset the visible reply timer. All 1,081 configured extension and browser tests passed.
+
 ## CLI recovery after a timeout — 2026-12-17
 
 [The Mac CLI and reference host](evidence/20261217-cli-offline-timeout.md) retained the second request’s timeout details across a disconnect and offline reopen. The controlled backend recorded one submission.

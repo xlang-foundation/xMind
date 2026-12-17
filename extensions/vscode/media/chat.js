@@ -57,8 +57,9 @@ function activeCallLimit(call){
 }
 function recentProviderSample(now){
   return currentCall?.trafficAt>turnUpdate&&!cancellingRun&&turnConnection.hidden&&
-    (!currentCall.limits||(now-currentCall.trafficAt<currentCall.limits.idle_ms&&
-      now-currentCall.start<activeCallLimit(currentCall)));
+    // With no backend limits, use the UI silence threshold for freshness only.
+    now-currentCall.trafficAt<(currentCall.limits?.idle_ms??15000)&&
+    (!currentCall.limits||now-currentCall.start<activeCallLimit(currentCall));
 }
 function tickCallClock(now){
   if(!currentCall)return;
@@ -80,6 +81,8 @@ function tickCallClock(now){
       fields.push(providerSampleLabel(now),'Waiting for backend status');
     else if(now-Math.max(start,turnUpdate)>=limits.idle_ms&&!cancellingRun)
       fields.push('Network traffic can continue between updates.');
+  }else if(turnConnection.hidden&&providerSampleLabel(now)){
+    fields.push(providerSampleLabel(now));
   }
   const label=fields.join(' · ');
   if(callClock.textContent!==label)callClock.textContent=label;
@@ -220,22 +223,23 @@ function observeTurn(event,lastObservedMs){
      data.attempt_id!==currentCall.id)return;
   if(event.kind==='agent.incomplete_action_retry'&&data.rejected_attempt!==undefined&&
      (!finishedAttempt||data.rejected_attempt!==finishedAttempt))return;
-  if(Number.isSafeInteger(event.seq)){
-    if(event.seq<=turnSequence)return;
-    turnSequence=event.seq;
-  }
+  const sequenced=Number.isSafeInteger(event.seq);
+  if(sequenced&&event.seq<=turnSequence)return;
   const now=Date.now();
   if(event.kind==='agent.provider_traffic'){
     // This is a sampled transport observation, never output or evidence of reasoning.
     if(currentCall&&event.run_id===turnOwner&&data?.attempt_id===currentCall.id&&
        Number.isSafeInteger(data.at_ms)&&data.at_ms>=currentCall.start&&data.at_ms<=now&&
        data.at_ms>(currentCall.trafficAt||0)){
+      // A foreign or stale sample cannot consume the current call's cursor.
+      if(sequenced)turnSequence=event.seq;
       currentCall.trafficAt=data.at_ms;
       currentCall.comment=data.sse_comment===true;
       tickTurn();
     }
     return;
   }
+  if(sequenced)turnSequence=event.seq;
   turnUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=now?lastObservedMs:now;
   switch(event.kind){
     case 'run.running':

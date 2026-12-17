@@ -4149,3 +4149,32 @@ test('timeout recovery distinguishes exit zero from failed or skipped tests and 
   assert.doesNotMatch(copy(),/PRIVATE|partial output|interrupted command|failing tests|skipped or todo tests/);
  }finally{r.dom.window.close();}
 });
+
+test('invalid traffic cannot suppress an earlier valid sequence or keep a clock live without limits',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  let now=100000,tick;
+  win.Date.now=()=>now;win.setInterval=fn=>{tick=fn;return 1;};
+  const run_id='live',attempt_id='a'.repeat(32);
+  const event=(seq,kind,data)=>r.send({type:'event',event:{seq,kind,run_id,data}});
+  const clock=doc.getElementById('model-call-clock'),turn=doc.getElementById('turn-clock');
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'running'}]});
+  event(1,'budget.model_call.started',{attempt_id,at_ms:now});
+  now+=20000;
+  event(500,'agent.provider_traffic',{attempt_id:'b'.repeat(32),at_ms:now});
+  event(501,'agent.provider_traffic',{attempt_id,at_ms:now+1000});
+  event(2,'agent.provider_traffic',{attempt_id,at_ms:now,sse_comment:true,raw:'PRIVATE'});
+  assert.match(clock.textContent,/Stream comment received 0s ago/);
+  assert.match(turn.textContent,/No reply update for 20s/);
+  assert.equal(clock.hasAttribute('data-provider-traffic'),true);
+  now+=15000;tick();
+  assert.equal(clock.hasAttribute('data-provider-traffic'),false);
+  assert.match(clock.textContent,/Stream comment received 15s ago/);
+  assert.match(turn.textContent,/No update for 35s/);
+  assert.doesNotMatch(clock.textContent,/limit|timed out|failed|PRIVATE/i);
+  event(502,'agent.provider_traffic',{attempt_id,at_ms:now-16000});
+  event(3,'budget.model_call.finished',{attempt_id});
+  assert.equal(clock.hidden,true);
+  assert.equal(r.posted.filter(m=>['send','cancel'].includes(m.type)).length,0);
+ }finally{win.close();}
+});
