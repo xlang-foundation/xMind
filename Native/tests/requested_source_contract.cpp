@@ -630,6 +630,33 @@ int main() {
         response.tool_calls={{"id","run_command","{}"},{"bad","edit_file","{}"}};
         assert(!tools_offered(request,response));
     }
+    for(const auto prompt:{"Use the browser only. Show the count.","Only use the connected browser.",
+                           "Please use only the browser, then stop.","Verify in the browser. No other tools.",
+                           "只用浏览器。读取网页。"}){
+        auto policy=turn_limits(prompt);
+        assert(policy.browser_only&&!policy.answer_only);
+        ModelRequest request;
+        request.messages={{MessageRole::system,"base"},{MessageRole::user,prompt}};
+        request.tools={{"browser_use","Use the connected browser","{}"},{"browser_check","isolated","{}"},
+                       {"read_file","read","{}"},{"run_command","run","{}"},{"edit_file","edit","{}"}};
+        policy.add_guidance(request);
+        assert(request.tools.size()==1&&request.tools.front().name=="browser_use");
+        ModelCompletion response;
+        response.tool_calls={{"bad","run_command","{}"}};
+        assert(!tools_offered(request,response));
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(request,false,retry);
+            const auto& system=wire.messages.front().content;
+            assert(system.find("browser_use")!=std::string::npos);
+            assert(system.find("run_command")==std::string::npos&&system.find("edit_file")==std::string::npos);
+        }
+        request.tools.clear();
+        policy.add_guidance(request);
+        assert(request.tools.empty());
+    }
+    assert(!turn_limits("Use the browser only?").browser_only);
+    assert(!turn_limits("Edit the app and verify in the browser.").browser_only);
+    assert(turn_limits("Only use the browser. No tools.").answer_only);
     for(const auto prompt:{"Prove that the binary search terminates. No tools.",
                           "Give a PROOF for the bound. No edits or commands.",
                           "Find a counterexample. No tools.", "请证明算法正确。 No tools."}){

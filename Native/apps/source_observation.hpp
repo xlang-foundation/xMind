@@ -415,7 +415,29 @@ inline constexpr std::string_view proof_guidance=
     "Show a legal witness that attains the best bound. If any case is unresolved, say so. "
     "Ensure the conclusion, proof and test agree.";
 
+inline bool explicit_browser_only(std::string_view prompt){
+    const auto normalized=restriction_punctuation(prompt);
+    std::string_view remaining=normalized;
+    bool browser=false,no_other=false;
+    while(!remaining.empty()){
+        const auto end=remaining.find_first_of(".,!?;\n");
+        if(end==remaining.npos||remaining[end]!='?'){
+            const auto clause=restriction_clause(remaining.substr(0,end));
+            for(const auto* instruction:{"browser only","use the browser only","use only the browser",
+                    "only use the browser","only use the connected browser","use only the connected browser",
+                    "use the connected browser only","只用浏览器","仅使用浏览器"})
+                if(clause==instruction)return true;
+            browser|=clause.find("the browser")!=clause.npos||clause.find("the connected browser")!=clause.npos;
+            no_other|=clause=="no other tools"||clause=="do not use other tools";
+        }
+        if(end==remaining.npos)break;
+        remaining.remove_prefix(end+1);
+    }
+    return browser&&no_other;
+}
+
 struct TurnToolLimits {
+    bool browser_only=false;
     bool desktop_status_only=false, plan_first=false;
     bool answer_only=false, inspect=false, no_commands=false, automated_only=false;
     bool keep_existing=false;
@@ -441,6 +463,11 @@ struct TurnToolLimits {
     }
     SingleSave save=SingleSave::none;
     void add_guidance(ModelRequest& request) const {
+        if(browser_only){
+            std::erase_if(request.tools,[](const auto& tool){return tool.name!="browser_use";});
+            request.messages.front().content+=" Only the connected browser is authorized. Read a fresh snapshot to verify the result. Never invent page contents.";
+            return;
+        }
         request.messages.front().content+=workspace_action_guidance(request);
         if(unresolved_target)
             request.messages.front().content+=" The request limits changes to one file but does not identify a unique target. Ask for its exact workspace path before proposing changes.";
@@ -453,6 +480,8 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     limits.proof_requested=asks_for_proof(prompt);
     limits.answer_only=explicit_no_tools(prompt);
     if(limits.answer_only)return limits;
+    limits.browser_only=explicit_browser_only(prompt);
+    if(limits.browser_only)return limits;
     limits.desktop_status_only=desktop_check_only(prompt);
     const auto opening=restriction_clause(prompt.substr(0,prompt.find_first_of(".,!;:\n")));
     for(const auto* lead:{"show your plan first","show your work plan first","show the plan first",
