@@ -3005,10 +3005,37 @@ bool Repository::append_a2a_task_event(const std::string& run_id,const std::stri
     }
     impl_->event(run_id,"a2a.task_event",json);transaction.commit();return true;
 }
-std::vector<Event> Repository::event_batch(const std::string& id,std::int64_t after,std::size_t count){
+std::vector<Event> Repository::event_batch(const std::string& id,std::int64_t after,std::size_t count,bool response_times){
     if(after<0||count<1||count>256)throw std::invalid_argument("Invalid event batch");run(id);std::vector<Event> result;
     for(const auto& row:impl_->database.execute("SELECT seq,kind,payload FROM events WHERE run_id=? AND seq>? ORDER BY seq LIMIT ?",{id,after,static_cast<std::int64_t>(count)}).rows)
-        result.push_back({integer(row[0]),id,text(row[1]),text(row[2])});return result;
+        result.push_back({integer(row[0]),id,text(row[1]),text(row[2])});
+    if(!response_times)return result;
+    // Older finish events omitted the response clock. Read only the two
+    // counters from the immutable receipt for this exact owner and attempt.
+    for(auto& event:result){
+        if(event.kind!="budget.model_call.finished")continue;
+        auto data=Json::parse(event.json);
+        if(data.contains("elapsed_ms") || data.contains("first_token_ms") ||
+           !data.contains("attempt_id") || !data.at("attempt_id").is_string() ||
+           !data.contains("root_run_id") || data.at("root_run_id")!=id ||
+           !data.contains("was_started") || data.at("was_started")!=true)continue;
+        const auto rows=impl_->database.execute(R"SQL(
+            SELECT json_extract(actual_assistant_json,'$.elapsed_ms'),
+                   CASE WHEN json_type(actual_assistant_json,'$.first_token_ms')='integer'
+                        THEN json_extract(actual_assistant_json,'$.first_token_ms') END
+            FROM agent_model_call_reservations
+            WHERE root_run_id=? AND owner_run_id=? AND attempt_id=? AND state='finished'
+              AND json_type(actual_assistant_json,'$.elapsed_ms')='integer'
+        )SQL",{id,id,data.at("attempt_id").get<std::string>()}).rows;
+        if(rows.size()!=1)continue;
+        const auto elapsed=std::get_if<std::int64_t>(&rows.front()[0]);
+        const auto first=std::get_if<std::int64_t>(&rows.front()[1]);
+        if(!elapsed || *elapsed<0 || *elapsed>watch_protocol::max_cursor)continue;
+        data["elapsed_ms"]=*elapsed;
+        if(first && *first>=0 && *first<=*elapsed)data["first_token_ms"]=*first;
+        event.json=data.dump();
+    }
+    return result;
 }
 std::vector<Event> Repository::events(const std::string& id,std::int64_t after) {
     if(after<0) throw std::invalid_argument("Negative cursor"); run(id); std::vector<Event> result;

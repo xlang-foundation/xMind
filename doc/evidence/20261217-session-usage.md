@@ -77,3 +77,48 @@ lack response durations, and one retry records only the rejected attempt
 ID. The session ledger retains more information. These comparisons used
 existing history without new inference. The tests cover the installed
 Mac checkout only.
+
+## Historical watch compatibility on macOS
+
+The two discrepancies from trial 1616 were reproducible with persisted
+events. None of the 107 finish events in the two older sessions contained
+elapsed_ms. Sixty matching assistant receipts held a response duration.
+One older Vue retry had only a rejected attempt ID.
+
+Trial br1617 verified 2,924 tracked inputs against the Git index. The
+before and after inventory SHA-256 was
+19b1607ea5b6a2753493d6ff1f98eb214cebca8a88869448659538eee4498d90.
+The previous ten native checks plus xlang_repository_contract passed
+serially in 48.97 s. In a disposable repository fixture the test removes
+both timing fields from a completed event. Diagnostic replay recovers
+80 ms and 3 ms from its own response. Ordinary paging still returns the
+original record and no assistant content enters the enriched event.
+The native projection test distinguishes an identity-only retry from a
+malformed newer retry. The four host tests passed as well.
+
+Trial 1618 installed xmind SHA-256
+905be8b32b475668032d5b41ae60ac99df32f948990671d37425c1ad02331ce4.
+The backup comparison found no missing or altered prior runs, events,
+operations or inbox rows. Repeat both commands above for the same three
+visible session IDs used in trial 1616. The watch checker also compares
+retry positions, cache rates and each turn's model time and coverage.
+
+| Session | Turns | Requests | Retries | Model ms | Total turn ms | Reported tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cinema 1ef86f4b | 14 | 22 | 3 | 1,634,392 | 1,663,732 | 68,506 |
+| C++ cab586fb | 8 | 31 | 10 | 2,104,409 | 2,252,556 | ≥106,693 |
+| Vue b8d6a38d | 45 | 76 | 10 | ≥5,559,051 | ≥4,775,143 | ≥195,954 |
+
+Fresh diagnostic watch and the usage ledger agreed across 129 requests.
+Each ledger was unchanged after observation. Before and after readings
+showed 94,444 events with maximum sequence 94,444, 1,478 runs and 764
+operations. Edge Metrics for the C++ and Vue sessions matched before and
+after restart. Vue has model durations for 67 of 76 calls and wall times
+for 31 of 45 turns, so these lower bounds cover different subsets.
+C++ had token counts for 30 of 31 calls and Vue for 45 of 76.
+
+The managed preview was separately stopped and started through Edge.
+After command review, HTTP 200 and 1,593 displayed entries were verified.
+No provider requests were made by these checks. Already saved host events
+were not rewritten. Use the ledger for a fresh full report. This does
+not qualify other platforms or a signed release.

@@ -178,7 +178,7 @@ public:
     bool append_a2a_task_event(const std::string& run_id,const std::string& operation_id,const std::string& json);
     std::vector<Event> events(const std::string& id,std::int64_t after=0);
     std::optional<std::string> latest_a2a_event_id(const std::string& run_id,const std::string& operation_id);
-    std::vector<Event> event_batch(const std::string& id,std::int64_t after,std::size_t count);
+    std::vector<Event> event_batch(const std::string& id,std::int64_t after,std::size_t count,bool response_times=false);
     ProcessOutputArtifact begin_process_output(const std::string& operation_id,const std::string& run_id);
     ProcessOutputArtifact append_process_output(const std::string& operation_id,const std::string& run_id,bool stderr_channel,const std::string& bytes);
     ProcessOutputArtifact finish_process_output(const std::string& operation_id,const std::string& run_id,bool complete);

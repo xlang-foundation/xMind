@@ -256,6 +256,20 @@ int main(int argc,char** argv) {
             limits(std::string(32,'2'),20000);
             store.finish_model_call("metrics-run","metrics-run",std::string(32,'2'),
                 R"({"content":"PRIVATE","model":"receipt-model","elapsed_ms":80,"first_token_ms":3,"usage":{"prompt_tokens":16,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":0}}})");
+            {
+                XlangSqlite legacy(path,roots);
+                const auto sequence=store.events("metrics-run").back().sequence;
+                legacy.execute("UPDATE events SET payload=json_remove(payload,'$.elapsed_ms','$.first_token_ms') WHERE seq=?",{sequence});
+                const auto batch=[&](bool timing){
+                    const auto page=store.event_batch("metrics-run",sequence-1,1,timing);
+                    require(page.size()==1 && page.front().sequence==sequence,"legacy page cursor");
+                    return nlohmann::json::parse(page.front().json);
+                };
+                const auto original=batch(false), enriched=batch(true);
+                require(!original.contains("elapsed_ms") && enriched.at("elapsed_ms")==80 &&
+                        enriched.at("first_token_ms")==3 && enriched.dump().find("PRIVATE")==std::string::npos &&
+                        batch(false)==original,"legacy watch must preserve raw journal and omit assistant text");
+            }
             store.append_event("metrics-run","agent.command_report_corrected","{}");
             require(calls()[1]["status"]=="completed","command warning counted as another retry");
             const auto recorded=calls();

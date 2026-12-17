@@ -91,6 +91,7 @@ try{
   assert.equal(caps.features.watch_attempt_times,true);
   assert.equal(caps.features.watch_response_times,true);
   assert.equal(caps.features.watch_rejected_times,true);
+  assert.equal(caps.features.watch_legacy_receipts,true);
   assert.equal(caps.features.watch_tool_receipts,true);
   assert.equal(caps.workspace,undefined);
   const schema=JSON.parse(await readFile(new URL('../../doc/watch-v1.schema.json',import.meta.url),'utf8'));

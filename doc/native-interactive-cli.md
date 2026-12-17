@@ -1015,6 +1015,16 @@ ledger for wall time. Display local observations as a separate selection
 when the backend is unavailable. Adding these two reports double-counts
 turns that appear in both.
 
+When `features.watch_legacy_receipts` is available, the diagnostic client
+requests timing for older direct calls from the saved response matching
+the run, owner and attempt. This leaves the original journal intact.
+A legacy incomplete-action retry can contain only `rejected_attempt`.
+Count the matching retry but leave its detailed error and format unknown.
+Older clients that omit the legacy header keep their existing projection.
+Already committed offline events retain their original fields. Use
+`readSessionUsage` for a current report when an older offline copy lacks
+these measurements.
+
 With diagnostics and `features.watch_rejected_times`, an incomplete-action
 retry or failure can report `first_token_ms` and `rejected_attempt`. The
 host associates that latency only with the immediately preceding finished

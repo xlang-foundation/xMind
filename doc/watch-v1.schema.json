@@ -409,7 +409,8 @@
             "retry_format": { "enum": ["json", "stream"] },
             "action_error": { "enum": ["empty", "output_limit", "invalid_action", "invalid_sequence", "missing_field", "missing_plan", "invalid_block", "invalid_edit"] }
           },
-          "required": ["rejected_attempt", "action_error"],
+          "required": ["rejected_attempt"],
+          "anyOf": [{"required": ["action_error"]}, {"maxProperties": 1}],
           "if": { "required": ["retry_format"], "properties": { "retry_format": { "const": "json" } } },
           "then": { "properties": { "action_error": { "enum": ["empty", "missing_plan"] } } },
           "additionalProperties": false

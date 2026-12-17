@@ -1387,6 +1387,17 @@ int main(int argc,char** argv){
             raw["rejected_attempt"]="malformed";
             require(!project(raw,true).contains("first_token_ms"),"unbound rejected timing");
         }
+        {
+            const Json old_retry={{"rejected_attempt",std::string(32,'a')}};
+            const auto replay=[](const Json& data,bool legacy){
+                return watch_protocol::project("agent.incomplete_action_retry",data,true,false,true,true,true,true,true,legacy);
+            };
+            const auto projected=replay(old_retry,true);
+            require(projected.at("kind")=="agent.incomplete_action_retry" && projected.at("payload")==old_retry &&
+                    replay(old_retry,false).at("kind")=="progress","legacy retry projection");
+            auto malformed=old_retry;malformed["retry_format"]="invalid";
+            require(replay(malformed,true).at("kind")=="progress","invalid retry downgraded");
+        }
         const auto hit=watch_protocol::project("model.usage",Json{{"prompt_cache_hit_tokens",7},{"private",42}},true);
         require(hit.at("payload")==Json{{"cached_tokens",7}},"cache projection lost or leaked metadata");
         const auto reason=watch_protocol::project("run.failed",Json{{"reason","file_version_conflict"},{"private","text"}},true);

@@ -113,7 +113,7 @@ public:
     std::future<Run> continue_a2a_message(DynamicHumanInputSpec answer,std::string task,std::string message,std::string context,std::string identity,std::string content,std::string payload);
     std::future<std::optional<std::vector<Message>>> task_history(std::string id);
     std::future<std::optional<std::string>> incoming_message_payload(std::string run_id,std::string message_id={});
-    std::future<std::vector<Event>> event_batch(std::string id,std::int64_t after,std::size_t count);
+    std::future<std::vector<Event>> event_batch(std::string id,std::int64_t after,std::size_t count,bool response_times=false);
     std::future<RootRunPage> list_root_runs(std::string context,std::string state,std::optional<std::int64_t> since,std::size_t count,
         std::int64_t watermark=0,std::optional<std::int64_t> cursor_ms={},std::int64_t cursor_sequence=0);
     std::future<Run> start_prompt_run(std::string id,std::string session_id,std::string prompt_json,std::optional<RootBudgetSpec> budget={},std::optional<DynamicPlanCapabilities> dynamic={},std::string inbox_id={},std::int64_t inbox_workspace_revision=0);

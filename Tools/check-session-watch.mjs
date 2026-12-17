@@ -37,15 +37,21 @@ try {
   assert.equal(report.cancelled_turns,summary.cancelled);
   assert.equal(report.recorded_retries,summary.retries);
   assert.equal(report.cache_rate_requests,summary.cache_rate_requests);
+  if (summary.cache_rate_percent === null) assert.equal(report.cache_rate,null);
+  else assert.ok(report.cache_rate !== null &&
+    Math.abs(report.cache_rate*100-summary.cache_rate_percent)<1e-10);
   assert.equal(report.model_ms,summary.model_ms.value);
   assert.equal(report.model_ms_partial,summary.model_ms.partial);
   for (const [i,turn] of ledger.turns.entries()) {
     const local = report.turns[i];
     assert.equal(local.run_id,turn.run_id);
     assert.equal(local.requests.length,turn.requests.length);
+    assert.equal(local.model_ms,turn.summary.model_ms.value);
+    assert.equal(local.model_ms_partial,turn.summary.model_ms.partial);
     assert.equal(local.recorded_retries,turn.summary.retries);
     for (const [j,r] of turn.requests.entries()) {
       const saved = local.requests[j];
+      assert.equal(saved.status==='retried',r.kind==='retry','Retry position at turn '+(i+1)+' request '+(j+1));
       for (const key of ['input','output','cache','total','ttft','ms']) {
         const field = key==='ms' ? 'elapsed_ms' : key==='ttft' ? 'first_token_ms' : key;
         assert.equal(saved[field]??null,r[key]??null,'Turn '+(i+1)+' request '+(j+1)+' '+key);

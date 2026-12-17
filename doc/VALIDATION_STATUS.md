@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Historical CLI metrics on macOS — 2026-12-17
+
+[Three-session comparison](evidence/20261217-session-usage.md#historical-watch-compatibility-on-macos) matched CLI watch and usage for 67 turns and 129 saved model requests. Edge confirmed the older Vue and C++ totals. Historical measurements remain partial where no receipt exists.
+
 ## Ambiguous edits and held prompts on macOS — 2026-12-17
 
 [Edge coding and recovery checks](evidence/20261217-edit-conflict.md) preserve two failed attempts and a successful corrective turn. xMind edited one file, ran both Node test files and correctly reported 13 passes. Independent checks found 13 distinct test names. The shared UI restored held prompt text after confirmed cancellation without sending or replacing a draft. The [installed VS Code checks](evidence/20261217-editor-auth.md) confirmed reconnection and held draft recovery on this Mac. Edge and the isolated editor showed the correct answer on a repeated attachment-only review after excluding older reads. Linux and Windows still need live verification.

@@ -58,7 +58,7 @@ inline bool duplicate_edit(const Json& data){
 inline constexpr std::initializer_list<std::string_view> action_errors={
     "empty","output_limit","invalid_action","invalid_sequence","missing_field","missing_plan","invalid_block","invalid_edit"
 };
-inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false,bool edit_skips=true,bool traffic=true,bool plans=false,bool response_times=false,bool rejected_times=false){
+inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false,bool edit_skips=true,bool traffic=true,bool plans=false,bool response_times=false,bool rejected_times=false,bool legacy_receipts=false){
     Json payload=Json::object();
     // Reuse the existing completion cursor. A skipped activity has no new
     // operation. Return only its identity and the original write reference.
@@ -193,6 +193,9 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
             return {{"kind","progress"},{"payload",Json::object()}};
     }
     if(retry){
+        // The first retry format had exactly one field. A malformed newer
+        // marker must never be silently downgraded to an older one.
+        if(legacy_receipts && data.size()==1)return {{"kind",kind},{"payload",payload}};
         if(!matches("action_error",action_errors)||
            (data.contains("retry_format")&&(!matches("retry_format",{"json","stream"})||
              (data.at("retry_format")=="json" && !matches("action_error",{"empty","missing_plan"})))))
