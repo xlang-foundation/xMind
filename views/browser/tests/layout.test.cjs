@@ -508,7 +508,15 @@ test('Activity separates connection from first token and restores the backend st
   tick();assert.match(clock(),/No update for 17s/);
   emit(22,'budget.model_call.interrupted',{attempt_id});
   assert.notEqual(phase(),'Receiving complete reply…');
-  emit(23,'run.completed');assert.equal(tick,undefined);
+  emit(23,'budget.model_call.started');
+  let sequence=24;
+  for(const [draft,label] of [['create','Drafting a new file…'],['command','Drafting a command…'],
+    ['edit','Drafting an edit…'],['tool','Drafting a tool request…'],['SECRET','Receiving model output…']]){
+    emit(sequence++,'model.text',{pending:true,draft,text:'SECRET'});
+    assert.equal(phase(),label);
+    assert.doesNotMatch(doc.querySelector('.live-activity').textContent,/SECRET/);
+  }
+  emit(sequence,'run.completed');assert.equal(tick,undefined);
  }finally{win.close();}
 });
 

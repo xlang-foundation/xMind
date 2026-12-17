@@ -3158,6 +3158,13 @@ test('inline progress survives polling and restores elapsed time without replayi
   event(16,'budget.model_call.started',{},'b');assert.equal(label(),'Waiting for model…');
   event(17,'agent.incomplete_action_retry',{retry_format:'stream'},'b');
   event(18,'budget.model_call.started',{},'b');assert.equal(label(),'Waiting for model…');
+  let sequence=19;
+  for(const [draft,expected] of [['create','Drafting a new file…'],['command','Drafting a command…'],
+    ['edit','Drafting an edit…'],['tool','Drafting a tool request…'],['SECRET','Receiving model output…']]){
+    event(sequence++,'model.text',{pending:true,draft,text:'SECRET'},'b');
+    assert.equal(label(),expected);
+    assert.doesNotMatch(doc.getElementById('turn-progress').textContent,/SECRET/);
+  }
   run('b','completed');assert.equal(clock.hidden,true);assert.equal(tick,undefined);
  }finally{win.close();}
 });

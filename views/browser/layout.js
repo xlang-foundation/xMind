@@ -568,6 +568,10 @@
     }
     syncActivity();
   }
+  const draftProgressLabels=new Map([
+    ['create','Drafting a new file…'],['edit','Drafting an edit…'],
+    ['command','Drafting a command…'],['tool','Drafting a tool request…']
+  ]);
   const activePhase=()=>['queued','running','paused'].includes(activityPhase);
   const syncActivity=()=>{
     if(settledRuns.has(activityRun))activityPhase=settledRuns.get(activityRun);
@@ -915,7 +919,12 @@
         if(terminalPhase(phase))settleActivity(scope,phase);
         syncActivity();
       }
-      else if(!child&&(kind==='model.text'||kind==='model.reasoning'||kind==='model.tool_delta')){if(kind==='model.text'&&!data.pending)fragments++;const stage=kind==='model.text'&&data.pending?'Receiving model output…':kind==='model.tool_delta'?'Preparing tools…':kind==='model.text'?'Writing response…':'Thinking…';if(activityStage!==stage){activityStage=stage;syncActivity();}}
+      else if(!child&&(kind==='model.text'||kind==='model.reasoning'||kind==='model.tool_delta')){
+        if(kind==='model.text'&&!data.pending)fragments++;
+        const stage=kind==='model.text'&&data.pending?(draftProgressLabels.get(data.draft)||'Receiving model output…'):
+          kind==='model.tool_delta'?'Preparing tools…':kind==='model.text'?'Writing response…':'Thinking…';
+        if(activityStage!==stage){activityStage=stage;syncActivity();}
+      }
       return;
     }
     if(kind==='process.output'){

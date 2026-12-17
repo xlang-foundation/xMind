@@ -1,5 +1,6 @@
 #pragma once
 #include "agentflow/model_provider.hpp"
+#include "agentflow/draft_progress.hpp"
 #include "agentflow/test_first.hpp"
 #include "agentflow/public_usage.hpp"
 #include "nlohmann/json.hpp"
@@ -114,6 +115,7 @@ class PublicText {
     enum class Mode { prefix, answer, withheld };
     Mode mode;
     std::string prefix;
+    std::string_view marker=draft_progress::generic;
 public:
     explicit PublicText(bool continuation):mode(continuation?Mode::withheld:Mode::prefix){}
     void observe(const ModelEvent& event,const ChatCompletionStream::Sink& sink){
@@ -128,7 +130,7 @@ public:
                 text.remove_prefix(first);
                 bool possible=false;
                 for(std::string_view tag:{"ACTION ","RUN ","CREATE ","EDIT ","{"}){
-                    if(text.starts_with(tag)){mode=Mode::withheld;break;}
+                    if(text.starts_with(tag)){mode=Mode::withheld;marker=draft_progress::classify(text);break;}
                     if(tag.starts_with(text))possible=true;
                 }
                 for(auto tag:receipt_tags){
@@ -145,7 +147,7 @@ public:
             if(prefix.size()>4096)mode=Mode::withheld;
             if(mode==Mode::withheld)prefix.clear();
         }
-        sink({"model.text",R"({"text":"","pending":true})"});
+        sink({"model.text",std::string(marker)});
     }
     void finish(const ModelCompletion& result,const ChatCompletionStream::Sink& sink)const{
         if(mode!=Mode::answer && result.finish_reason=="stop" && result.refusal.empty() && result.tool_calls.empty() && !result.content.empty())
@@ -1945,6 +1947,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         intent.find("no separate")==intent.npos && intent.find("no extra")==intent.npos &&
         intent.find("without ")==intent.npos;
     if (propose_tests) {
+        if(intent.find("c++")!=intent.npos)
+            wire.messages.back().content+=
+                "\nBefore proposing C++ files, check how to link both the CLI and the tests. "
+                "Prefer a single source with one main and a self-test mode when compatible with the task. "
+                "If using separate mains, keep shared definitions in a file without main or guard the CLI main "
+                "so the test build excludes it. A header containing only declarations does not provide definitions. "
+                "In assert, commas inside braces or template arguments still split macro arguments. "
+                "Use assert((expression)) or compare against a named expected value.";
         wire.messages.back().content+=
             "\n\nPropose the complete implementation for review. Include the requested automated tests "
             "in the same reply. Respect all file and scope limits. Prefer one source with a test mode "

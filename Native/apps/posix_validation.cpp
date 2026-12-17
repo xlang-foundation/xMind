@@ -22,6 +22,7 @@
 #include <fstream>
 #include <map>
 #include <poll.h>
+#include <regex>
 #include <curl/curl.h>
 #include <future>
 #include <netinet/in.h>
@@ -563,6 +564,38 @@ std::string PosixValidation::output(PersistenceService& store,const std::string&
     }catch(const NotFound&){throw ToolAccessDenied("Output unavailable in this run");}
 }
 
+// Untrusted hints only. Keep diagnostic text in the original log.
+static Json compiler_locations(const Json& result,const std::string& id){
+    auto locations=Json::array();
+    if(result.contains("error") || result.value("termination","")!="exited" ||
+       result.value("exit_code",0)<=0 || result.value("truncated",true) ||
+       !result.contains("output_artifact"))return locations;
+    const auto& artifact=result.at("output_artifact");
+    const auto& part=result.at("stderr");
+    if(artifact.value("operation_id","")!=id || artifact.value("state","")!="complete" ||
+       part.value("encoding","")!="utf-8" || !part.contains("data") || !part["data"].is_string())return locations;
+    const auto& text=part["data"].get_ref<const std::string&>();
+    if(text.size()>32768 || part.at("byte_count")!=text.size() || part.at("retained_bytes")!=text.size() ||
+       artifact.at("stderr_bytes")!=text.size())return locations;
+    static const std::regex diagnostic(
+        R"(^([A-Za-z0-9_][A-Za-z0-9_./-]*:[1-9][0-9]{0,8}(:[1-9][0-9]{0,8})?): (fatal )?error: )");
+    std::size_t budget=512;
+    for(std::string_view rest=text;!rest.empty() && locations.size()<8;){
+        const auto end=rest.find('\n');
+        const auto line=rest.substr(0,std::min<std::size_t>(end,160));
+        rest.remove_prefix(end==rest.npos?rest.size():end+1);
+        std::match_results<std::string_view::const_iterator> match;
+        if(!std::regex_search(line.begin(),line.end(),match,diagnostic,std::regex_constants::match_continuous))continue;
+        auto location=match[1].str();
+        if(location.find("/.")!=location.npos || location.find("//")!=location.npos ||
+           location.find("/:")!=location.npos || location.size()>budget ||
+           std::find(locations.begin(),locations.end(),location)!=locations.end())continue;
+        budget-=location.size();
+        locations.push_back(std::move(location));
+    }
+    return locations;
+}
+
 std::string PosixValidation::observation(PersistenceService& store,const std::string& run,const std::string& receipt) const {
     auto result=Json::parse(receipt);
     // A server may have been started by a previous turn. Return its stop
@@ -596,6 +629,10 @@ std::string PosixValidation::observation(PersistenceService& store,const std::st
             window=2048;
         const auto offset=total>window?total-window:0;
         auto page=Json::parse(output(store,run,Json{{"operation_id",id},{"channel",name},{"offset",offset}}.dump()));
+        if(std::string_view(name)=="stderr" && page.value("state","")=="complete"){
+            auto locations=compiler_locations(result,id);
+            if(!locations.empty())result["reported_error_locations"]=std::move(locations);
+        }
         part={{"encoding",page.at("encoding")},{"tail",page.at("data")},{"byte_count",total},
               {"offset",page.at("offset")},{"excerpt",true}};
     }

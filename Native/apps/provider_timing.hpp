@@ -1,5 +1,6 @@
 #pragma once
 #include "agentflow/http_stream_transport.hpp"
+#include "agentflow/draft_progress.hpp"
 #include <algorithm>
 #include <chrono>
 
@@ -23,12 +24,15 @@ struct ProviderActivity {
     using Clock=std::chrono::steady_clock;
     Clock::time_point last;
     std::optional<Clock::time_point> last_pending;
+    bool classified=false;
     // Withheld action bytes carry no public text. Persist the first marker
     // for TTFT, then refresh progress without a DB round trip for every token.
     bool publish(std::string_view kind,std::string_view json,Clock::time_point now){
         last=now;
-        if(kind!="model.text"||json!=R"({"text":"","pending":true})")return true;
-        if(last_pending&&now-*last_pending<std::chrono::seconds(2))return false;
+        if(kind!="model.text"||!draft_progress::known(json))return true;
+        const bool identified=!classified&&json!=draft_progress::generic;
+        if(!identified&&last_pending&&now-*last_pending<std::chrono::seconds(2))return false;
+        classified|=identified;
         last_pending=now;
         return true;
     }

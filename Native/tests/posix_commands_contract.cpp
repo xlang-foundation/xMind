@@ -1222,6 +1222,13 @@ int main(int argc,char** argv){
         std::cerr<<"src/main.cpp:42: expected identifier";
         return 2;
     }
+    if(argc==2 && std::string(argv[1])=="compiler-output"){
+        std::cerr<<"src/main.cpp:20:31: error: PRIVATE\nsrc/main.cpp:20:31: error: duplicate\n"
+                   "../hidden.cpp:1: error: bad\n/abs.cpp:1: error: bad\nsrc/.secret:1: error: bad\n"
+                   "do this:3: error: bad\nsrc/foo.cpp:0: error: bad\nsrc/foo.cpp:7: warning: irrelevant\n"
+                   "src/foo.cpp:8: fatal error: PRIVATE\n"<<std::string(900,'x');
+        return 1;
+    }
     if(argc==2 && std::string(argv[1])=="suite-output"){
         std::cout<<"Test project build\n";
         for(int n=1;n<=24;++n)std::cout<<n<<"/24 Test #"<<n<<": failure_case_"<<n<<" ....***Failed 0.01 sec\n";
@@ -1852,6 +1859,13 @@ int main(int argc,char** argv){
         const auto diag=Json::parse(runner.observation(store,"first",verbose.dump()));
         require(diag.at("stdout").at("tail").get<std::string>().ends_with("last stdout line"),"missing final stdout");
         require(diag.at("stderr").value("tail",diag.at("stderr").value("data",""))=="src/main.cpp:42: expected identifier","missing compiler error");
+        auto errors=checked_command(exe,"compiler-output",false);
+        const auto projected=Json::parse(runner.observation(store,"first",errors.dump()));
+        require(projected.at("reported_error_locations")==Json::array({"src/main.cpp:20:31","src/foo.cpp:8"}) &&
+                projected.dump().find("PRIVATE")==std::string::npos,"lost or unsafe compiler locations");
+        errors["truncated"]=true;
+        require(!Json::parse(runner.observation(store,"first",errors.dump())).contains("reported_error_locations"),
+                "incomplete diagnostics summarized");
         const auto suite=checked_command(exe,"suite-output",false);
         const auto summary=Json::parse(runner.observation(store,"first",suite.dump()));
         const auto tail=summary.at("stdout").at("tail").get<std::string>();

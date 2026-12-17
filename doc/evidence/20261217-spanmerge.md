@@ -1,0 +1,101 @@
+# C++ interval merger in external Edge on macOS
+
+This is a fresh coding trial and a separate assisted recovery in the
+existing vue-benchmark workspace. Score the first request separately
+from all later attempts. No benchmark source was edited by the operator.
+The independent [black-box grader](20261217-spanmerge-check.mjs) was
+written before the first proposed file was reviewed. Its SHA-256 is
+f0085c378bb3ea6fce0c4b495781d2a76cc7655fbd09bfc2fef45280e11f6773.
+Touching closed intervals share a coordinate. Adjacent integers alone
+do not count as touching.
+
+## Fresh attempt
+
+In external Edge use /new and Create. The workspace revision was
+50aaa3c75d4caed0a73b85e870ed907a76f9ec44. No root filename contained
+spanmerge. The pre-existing tracked diff digest was
+982e919886c03a468fd01e3f73c22fd84121eb99756f6377541211c9fd1f3536
+and porcelain status digest was
+3c1c0b3da7e4a718d41e9fffa108cf8f613f928187fcd9901f35474ba8e6efe1.
+Both matched after excluding the new spanmerge files. This does not
+check unrelated untracked file contents.
+
+Used Default permissions and the saved CantorServe gpt-oss-120b-4080x2
+model. Session 773a4ccee19031e16b2f67b418f96c69 and run
+a43d0b82ddd346cd8942e0582e9ceaee used xMind 19371e42 with a
+600-second turn budget. Send the following once.
+
+> Build a small C++17 command-line tool called spanmerge in this workspace. Merge overlapping or touching closed intervals given as separate arguments like 8:10 1:3 3:6 and print the sorted result on one line as 1:6 8:10. Support negative integers and print a blank line for no arguments. Reject malformed or reversed ranges with exit code 1 and a message on stderr. Include automated tests, compile it, run the tests and show me an example. Use new spanmerge files at the workspace root and leave existing files alone.
+
+The first HTTP 200 response 72f4f580286346d2b02d602898dbf065 took
+236,733 ms with 504 input, 1,345 output and 0 cached tokens. I reviewed
+and approved these creations in Edge.
+
+| File | Operation | Original SHA-256 |
+|---|---|---|
+| spanmerge.h | b1a2c5204160dcf3e1d0f55f9cabd3f0 | f64fbd63ff2af06556175032fa551630811d8f08307d5674ee0d41175f40ffb9 |
+| spanmerge.cpp | fca34792367ba923e340ab5c3c7e0399 | ef4b53c85a69b412f3b6b157d544de89eafdceb3107703119c0fea01ec8bf21b |
+| test_spanmerge.cpp | bcf507d0fc01d0a9229344b7eca85555 | 72102ccbc3fd248142a8c432ae5d25d7040edfc3a0a1c3f924b5bc31f28aeebf |
+
+The second HTTP 200 response e0ee21b66bbc4d2ebd721f0a0c168075
+timed out after 148,112 ms, including 60 seconds idle. No output
+or usage arrived for that request. The turn failed before xMind
+launched a compiler. Edge and the authenticated CLI usage and outcomes
+commands agreed after restart on the three changes, two requests,
+partial usage and 399,860 ms elapsed (6m 39.9s rounded in Edge).
+
+For independent checks, w is the existing workspace and d its parent.
+Use fresh output names when reproducing. Compile reviewed sources only.
+
+```sh
+clang++ -std=c++17 -Wall -Wextra -Werror -pedantic "$w/spanmerge.cpp" -o "$d/spanmerge-cli128"
+node doc/evidence/20261217-spanmerge-check.mjs "$d/spanmerge-cli128"
+"$d/spanmerge-cli128" 8:10 1:3 3:6
+clang++ -std=c++17 "$w/spanmerge.cpp" "$w/test_spanmerge.cpp" -o "$d/spanmerge-suite128"
+```
+
+The CLI passed 60 valid and 16 invalid cases and printed 1:6 8:10.
+The generated test target failed with five macro argument errors from
+commas inside braced initializers. Both sources also defined main.
+The original compiler log was retained as spanmerge-link128.log.
+
+## Recovery checkpoint
+
+After a restart, Edge retained the failed turn. Send the unchanged
+Draft follow-up in the same session. Run 93b57d5fe248421d9045b03b5554488a
+used binary 1ac5c78709c4c43192c830504e070cf2a67a1d1e2b1c55f4bda36f5f63027e6a.
+Chat and Activity displayed “Drafting a tool request…” before review.
+The first two approved operations ran these commands.
+
+```sh
+g++ -std=c++17 -Wall -Wextra -O2 spanmerge.cpp -o spanmerge
+g++ test_spanmerge.cpp spanmerge.cpp -std=c++17 -Wall -Wextra -O2 -o test_spanmerge
+```
+
+The first exited zero. The same grader passed all 76 cases against
+the resulting workspace binary. The second exited one. Only the last
+768 of 3,128 stderr bytes reached the model, leaving one complete
+error visible. Request three repaired only that assertion on line 28.
+The tracked diff and unrelated status fingerprints remained unchanged.
+
+## Separate regression checks
+
+Run node --test views/browser/tests/layout.test.cjs extensions/vscode/tests/renderer.test.js
+for the UI checks (318 passed). Run CTest with
+`-R '^native_(posix_commands|chat_provider|requested_source)_contract$'`.
+All three passed on macOS with the subsequent diagnostic change.
+The test covers relative error locations before a long tail, duplicate
+and unsafe paths, diagnostic text exclusion and truncated output.
+The POSIX change retains up to eight locations within 512 bytes of
+location text. It was built separately after this recovery started.
+A new live run is required to measure its effect on model behavior.
+
+## Recovery outcome
+
+Requests four and five both failed command_arguments validation.
+The retry showed “Drafting a command…” in Edge. Neither proposal ran.
+The run ended with provider_incomplete_action after 7m 12.2s.
+Edge showed 21,398 input, 381 output and zero cached tokens over
+five requests. Session Metrics showed two failed turns and one retry,
+with cache coverage for six of seven requests. Four assertions and
+the duplicate entry point still require repair.

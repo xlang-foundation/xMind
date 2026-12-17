@@ -452,6 +452,14 @@ int main() {
             return true;
         };
         assert(project("Build a small C++17 command-line project called shift here. Compile it and run tests."));
+        auto native=task;
+        native.messages.back().content="Build a small C++17 command-line tool called shift. Include automated tests, compile it and run the tests.";
+        auto guidance=cantorserve::text_actions(native,false,retry).messages.back().content;
+        assert(guidance.find("assert((expression))")!=std::string::npos);
+        assert(guidance.find("link both")!=std::string::npos);
+        assert(guidance.find("END_CREATE")!=std::string::npos);
+        native.messages.back().content="Build a small Rust project called shift. Include automated tests and run the tests.";
+        assert(cantorserve::text_actions(native,false,retry).messages.back().content.find("assert((expression))")==std::string::npos);
         assert(project("Please create a Rust project named demo."));
         assert(!project("Build the existing project called shift."));
         assert(!project("Build a release for the project called shift."));

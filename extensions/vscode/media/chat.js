@@ -99,6 +99,10 @@ function editRetryLabel(previous){
     if(shape.startsWith('edit_')&&label===previous)return label+' A correction was requested.';
   return 'The proposed edit had an invalid format. xMind skipped it and requested a corrected reply.';
 }
+const draftProgressLabels=new Map([
+  ['create','Drafting a new file…'],['edit','Drafting an edit…'],
+  ['command','Drafting a command…'],['tool','Drafting a tool request…']
+]);
 const rejectedProposalLabels=new Map([
   ['command_arguments','The command lacked a valid list of program and argument strings. No command in this proposal ran.'],
   ['command_sequence','The command sequence was too long or included extra text. No command in this proposal ran.'],
@@ -284,7 +288,8 @@ function observeTurn(event,lastObservedMs){
     case 'model.http_first_body':turnStage=documentCall?'Receiving complete reply…':'Waiting for first token…';break;
     case 'model.reasoning':turnStage='Thinking…';break;
     case 'model.tool_delta':turnStage='Preparing tools…';break;
-    case 'model.text':case 'model.refusal':turnStage=data.pending?'Receiving model output…':'Writing response…';break;
+    case 'model.text':case 'model.refusal':
+      turnStage=data.pending?((event.kind==='model.text'&&draftProgressLabels.get(data.draft))||'Receiving model output…'):'Writing response…';break;
     case 'tool.started':turnStage='Running tool…';break;
     case 'process.progress':case 'process.output':turnStage='Running command…';break;
     case 'tool.completed':case 'tool.failed':turnStage='Working…';break;

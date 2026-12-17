@@ -55,6 +55,13 @@ int main(int argc,char** argv) {
             for(int n=0;n<968;++n)
                 if(activity.publish("model.text",pending,start+30s+n*10ms))++published;
             require(published==5,"Expected first pending marker and four progress samples");
+            for(const auto& marker:draft_progress::markers){
+                ProviderActivity sampled{start};
+                require(sampled.publish("model.text",pending,start)&&
+                    sampled.publish("model.text",marker.payload,start+1ms)&&
+                    !sampled.publish("model.text",marker.payload,start+2s)&&
+                    sampled.publish("model.text",marker.payload,start+2001ms),"Draft progress sampling");
+            }
             require(activity.publish("model.text",R"({"text":"visible"})",start+40s)&&
                 activity.publish("model.usage","{}",start+40s),"Public events must not be throttled");
         }
@@ -411,13 +418,21 @@ int main(int argc,char** argv) {
         for(const auto* draft:{"  ACTION {\"tool\":\"read_file\"}","RUN [\"node\"]","EDIT x\nOLD\nsecret\nNEW\nother\nEND_EDIT","CREATE x\nprivate\nEND_CREATE","{\"tool\":\"a\"}","continued file contents"}){
             cantorserve::PublicText display(std::string_view(draft).starts_with("continued"));
             unsigned markers=0;
+            const std::string_view input=draft;
+            const auto kind=input.starts_with("  ACTION ")?"tool":input.starts_with("RUN ")?"command":
+                input.starts_with("EDIT ")?"edit":input.starts_with("CREATE ")?"create":"";
+            bool identified=false;
             for(char c:std::string_view(draft)){
                 display.observe({"model.text",nlohmann::json{{"text",std::string(1,c)}}.dump()},[&](const ModelEvent& e){
-                    require(e.json==R"({"text":"","pending":true})","exposed an unclassified action");
+                    const auto marker=nlohmann::json::parse(e.json);
+                    if(marker.contains("draft"))identified=true;
+                    auto expected=nlohmann::json{{"text",""},{"pending",true}};
+                    if(identified)expected["draft"]=kind;
+                    require(marker==expected&&draft_progress::known(e.json),"exposed an unclassified action");
                     ++markers;
                 });
             }
-            require(markers>0,"missing progress for withheld action");
+            require(markers>0&&identified==(*kind!='\0'),"missing progress for withheld action");
         }
         {
             cantorserve::PublicText display(false);
