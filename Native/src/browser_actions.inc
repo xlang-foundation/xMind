@@ -1,0 +1,403 @@
+bool valid_browser_action(const Json &a) {
+  if (!a.is_object() || !a.contains("action") || !a["action"].is_string())
+    return false;
+  auto op = a.at("action").get<std::string>();
+  auto str = [&](const char *k, size_t n) {
+    return a.contains(k) && a[k].is_string() &&
+           !a[k].get_ref<const std::string &>().empty() &&
+           a[k].get_ref<const std::string &>().size() <= n;
+  };
+  auto number = [&](const char *k, int low, int high) {
+    return a.contains(k) && a[k].is_number_integer() && a[k] >= low &&
+           a[k] <= high;
+  };
+  if (op == "navigate")
+    return a.size() == 2 && str("url", 2048) &&
+           web(a.at("url").get<std::string>());
+  if (op == "search" || op == "wait")
+    return a.size() == 2 && str("text", 512);
+  if (op == "switch_tab")
+    return a.size() == 2 && str("tab", 80);
+  if (op == "scroll")
+    return a.size() == 2 && number("delta", -5000, 5000);
+  if (op == "mobile")
+    return a.size() == 3 && number("width", 240, 2000) &&
+           number("height", 240, 3000);
+  if (number("index", 0, 999999)) {
+    if (op == "key") {
+      static const std::set<std::string> keys = {
+          "Enter",   "Tab",       "Escape",    "ArrowLeft", "ArrowRight",
+          "ArrowUp", "ArrowDown", "Backspace", "Delete",    "Home",
+          "End",     "Space",     "PageUp",    "PageDown"};
+      return a.size() == 3 && str("text", 32) &&
+             keys.contains(a.at("text").get<std::string>());
+    }
+    if (op == "type")
+      return a.size() == 3 && str("text", 512);
+    if (op == "drag")
+      return a.size() == 3 && number("to", 0, 999999);
+    return a.size() == 2 && (op == "click" || op == "hover" || op == "enter" ||
+                             op == "upload" || op == "download");
+  }
+  static const std::set<std::string> simple = {
+      "snapshot", "accessibility", "back",      "forward", "reload",
+      "tabs",     "new_tab",       "close_tab", "console", "network",
+      "desktop",  "dialog",        "accept",    "dismiss", "downloads",
+      "pdf",      "screenshot"};
+  return a.size() == 1 && simple.contains(op);
+}
+static Json problem(const std::string &message) {
+  return {{"error",
+           {{"code", "browser_action_unavailable"}, {"message", message}}}};
+}
+static Json tab_action(Connection &c, const Json &args) {
+  if (!c.managed)
+    return problem("Only Settings can change a tab in an existing browser.");
+  Cdp control(c.endpoint);
+  auto op = args.at("action");
+  auto pages = tabs(control);
+  if (op == "tabs")
+    return {{"tabs", pages}, {"current", c.target}};
+  auto next = args.value("tab", "");
+  if (op == "new_tab")
+    next = control.call("Target.createTarget", {{"url", "about:blank"}})
+               .at("targetId")
+               .get<std::string>();
+  else {
+    if (op == "close_tab")
+      for (auto &page : pages)
+        if (page.at("id") != c.target) {
+          next = page.at("id").get<std::string>();
+          break;
+        }
+    if (next.empty() ||
+        std::none_of(pages.begin(), pages.end(),
+                     [&](const auto &page) { return page.at("id") == next; }))
+      return problem(
+          "Choose an available tab. Close the last tab from Settings.");
+  }
+  control.call("Target.activateTarget", {{"targetId", next}});
+  if (op == "close_tab")
+    control.call("Target.closeTarget", {{"targetId", c.target}});
+  c.target = next;
+  c.live.reset();
+  c.id = nonce();
+  c.upload = nullptr;
+  c.image.clear();
+  return {{"current", next}, {"next", "snapshot"}};
+}
+#ifdef __APPLE__
+std::string browser_pdf_text(const std::string &);
+static std::string read_pdf(Cdp &b) {
+  // Read only the current PDF, in the tab's own origin. Never follow redirects
+  // or pass cookies, response bodies or browser URLs to the model.
+  auto frame = b.call("Page.getFrameTree").at("frameTree").at("frame");
+  auto world =
+      b.call("Page.createIsolatedWorld",
+             {{"frameId", frame.at("id")}, {"worldName", "xmind-controls"}});
+  auto read =
+      b.call("Runtime.evaluate", {{"contextId", world.at("executionContextId")},
+                                  {"awaitPromise", true},
+                                  {"returnByValue", true},
+                                  {"expression", R"JS(
+    (async()=>{
+      if(document.contentType!=='application/pdf')return '';
+      const r=await fetch(location.href,{mode:'same-origin',redirect:'error',cache:'force-cache',signal:AbortSignal.timeout(3500)});
+      if(!r.ok||!r.headers.get('content-type')?.startsWith('application/pdf'))return '';
+      const reader=r.body.getReader();let size=0;const chunks=[];
+      for(;;){
+        const {done,value}=await reader.read();if(done)break;
+        if((size+=value.length)>8388608){await reader.cancel();return ''}
+        chunks.push(value);
+      }
+      const f=new FileReader();
+      return new Promise(resolve=>{f.onloadend=()=>resolve(f.result?.split(',')[1]||'');f.readAsDataURL(new Blob(chunks))});
+    })()
+  )JS"}});
+  return browser_pdf_text(read.at("result").value("value", ""));
+}
+#endif
+static Json accessibility(Cdp &b, bool pdf) {
+  b.call("Accessibility.enable");
+  auto tree = b.call("Accessibility.getFullAXTree");
+  Json nodes = Json::array();
+  std::string text;
+  for (auto &node : tree.at("nodes")) {
+    if (node.value("ignored", false))
+      continue;
+    auto role = node.value("role", Json::object()).value("value", "");
+    auto name = node.value("name", Json::object()).value("value", "");
+    if (name.empty() || role == "InlineTextBox")
+      continue;
+    if (pdf) {
+      if (role == "StaticText" || role == "paragraph")
+        text += name + "\n";
+      if (text.size() > 12000)
+        break;
+    } else {
+      nodes.push_back({{"role", role}, {"name", name.substr(0, 180)}});
+      if (nodes.size() == 100)
+        break;
+    }
+  }
+  if (!pdf)
+    return {{"nodes", nodes}};
+  if (text.empty())
+    return problem(
+        "This viewer exposes no PDF text. Scanned documents need OCR.");
+  return {{"text", text}};
+}
+static Json operate(Connection &c, const Json &args) {
+  const auto op = args.at("action").get<std::string>();
+  if (op == "tabs" || op == "new_tab" || op == "switch_tab" ||
+      op == "close_tab")
+    return tab_action(c, args);
+  if (!c.live) {
+    auto link = std::make_shared<Cdp>(c.endpoint);
+    attach(*link, c);
+    link->enable();
+    if (c.managed)
+      link->call("Emulation.setFocusEmulationEnabled", {{"enabled", true}});
+    c.live = link;
+  }
+  auto &b = *c.live;
+  auto info =
+      b.call("Target.getTargetInfo", {{"targetId", c.target}}).at("targetInfo");
+  auto url = info.value("url", "");
+  for (int retry = 0; url.empty() && retry < 20; ++retry) {
+    std::this_thread::sleep_for(50ms);
+    url = b.call("Target.getTargetInfo", {{"targetId", c.target}})
+              .at("targetInfo")
+              .value("url", "");
+  }
+  if (!web(url) && url != "about:blank")
+    return problem("Select a regular web page.");
+  if (op == "dialog")
+    return {{"dialog", b.dialog}};
+  if (op == "accept" || op == "dismiss") {
+    if (b.dialog.is_null())
+      return problem("No open dialog.");
+    b.call("Page.handleJavaScriptDialog", {{"accept", op == "accept"}});
+    return {{"handled", b.dialog.is_null()}};
+  }
+  if (!b.dialog.is_null())
+    return {{"dialog", b.dialog}, {"next", "accept or dismiss"}};
+  if (b.evaluate("!!document.getElementById('provider-settings')") == true)
+    return problem("Choose a page outside xMind.");
+  if (op == "console")
+    return {{"messages", b.console}};
+  if (op == "network")
+    return {{"responses", b.network}};
+  if (op == "downloads")
+    return {{"downloads", b.downloads}};
+  if (op == "screenshot") {
+    if (!c.vision)
+      return problem("Enable screenshot sharing with a compatible model in "
+                     "Browser use first.");
+    auto image =
+        b.call("Page.captureScreenshot", {{"format", "jpeg"}, {"quality", 60}})
+            .at("data")
+            .get<std::string>();
+    if (image.size() > 900000)
+      return problem("Resize the window for a smaller screenshot.");
+    c.image = std::move(image);
+    c.ticket = nonce();
+    return {
+        {"image_ticket", c.ticket},
+        {"note", "Image supplied only to the next compatible vision request."}};
+  }
+  if (op == "accessibility" || op == "pdf") {
+    if (op == "pdf" && b.evaluate("document.contentType==='application/"
+                                  "pdf'||!!document.querySelector('embed[type="
+                                  "\"application/pdf\"]')") != true)
+      return problem("Open a PDF in the selected tab first.");
+#ifdef __APPLE__
+    if (op == "pdf") {
+      auto text = read_pdf(b);
+      if (!text.empty())
+        return {{"text", text}, {"source", "PDFKit"}};
+    }
+#endif
+    return accessibility(b, op == "pdf");
+  }
+  if (op == "navigate" || op == "search") {
+    auto target = op == "search" ? (c.engine == "google"
+                                        ? "https://www.google.com/search?q="
+                                        : "https://www.bing.com/search?q=") +
+                                       httplib::encode_uri_component(
+                                           args.at("text").get<std::string>())
+                                 : args.at("url").get<std::string>();
+    auto response = b.call("Page.navigate", {{"url", target}});
+    if (response.contains("errorText"))
+      return problem("Navigation failed.");
+    if (response.contains("loaderId"))
+      for (int attempt = 0; attempt < 50; ++attempt) {
+        std::this_thread::sleep_for(60ms);
+        auto frame = b.call("Page.getFrameTree").at("frameTree").at("frame");
+        if (frame.value("loaderId", "") ==
+            response.at("loaderId").get<std::string>())
+          break;
+      }
+    return {{"navigation", "started"}, {"next", "snapshot"}};
+  }
+  if (op == "reload" || op == "back" || op == "forward") {
+    if (op == "reload")
+      b.call("Page.reload");
+    else {
+      auto history = b.call("Page.getNavigationHistory");
+      int index =
+          history.at("currentIndex").get<int>() + (op == "forward" ? 1 : -1);
+      auto &entries = history.at("entries");
+      if (index < 0 || size_t(index) >= entries.size() ||
+          !web(entries[index].value("url", "")))
+        return problem("No web page in that direction.");
+      b.call("Page.navigateToHistoryEntry",
+             {{"entryId", entries[index].at("id")}});
+    }
+    return {{"navigation", "started"}, {"next", "snapshot"}};
+  }
+  if (op == "desktop" || op == "mobile") {
+    bool mobile = op == "mobile";
+    if (mobile)
+      b.call("Emulation.setDeviceMetricsOverride",
+             {{"width", args.at("width")},
+              {"height", args.at("height")},
+              {"deviceScaleFactor", 1},
+              {"mobile", true}});
+    else
+      b.call("Emulation.clearDeviceMetricsOverride");
+    b.call("Emulation.setTouchEmulationEnabled", {{"enabled", mobile}});
+    return b.evaluate("({width:innerWidth,height:innerHeight,touch:navigator."
+                      "maxTouchPoints})");
+  }
+  if (op == "scroll") {
+    auto before = b.evaluate("scrollY");
+    b.call("Input.dispatchMouseEvent", {{"type", "mouseWheel"},
+                                        {"x", 30},
+                                        {"y", 100},
+                                        {"deltaX", 0},
+                                        {"deltaY", args.at("delta")}});
+    std::this_thread::sleep_for(160ms);
+    return {{"from", before}, {"to", b.evaluate("scrollY")}};
+  }
+  if (op == "snapshot" || op == "wait") {
+    for (int attempt = 0; attempt < 35; ++attempt) {
+      try {
+        if (b.evaluate("document.readyState!=='loading'&&!!document.body") ==
+            true) {
+          Json input = args;
+          input["start"] = c.next;
+          auto result = b.dom(input);
+          if (op == "snapshot") {
+            c.next = result.value("next", c.next);
+            result.erase("next");
+            return result;
+          }
+          if (result.value("found", false))
+            return result;
+        }
+      } catch (const std::runtime_error &) {
+        if (attempt == 34)
+          throw;
+      }
+      std::this_thread::sleep_for(120ms);
+    }
+    return problem("Page or requested text did not become ready.");
+  }
+  auto input = args;
+  if (op == "upload") {
+    if (c.upload.is_null())
+      return problem("Choose a file in Settings before approving upload.");
+    input["file"] = std::exchange(c.upload, Json(nullptr));
+  }
+  auto point = b.dom(input);
+  if (point.contains("error") || op == "upload")
+    return point;
+  if (op == "type") {
+    b.call("Input.insertText", {{"text", args.at("text")}});
+    input["check"] = true;
+    return b.dom(input);
+  }
+  if (op == "key" || op == "enter") {
+    b.key(op == "enter" ? "Enter" : args.at("text").get<std::string>());
+    return {{"dispatched", op}, {"next", "snapshot"}};
+  }
+  if (op == "download") {
+    if (!c.managed)
+      return problem("Use a managed browser for downloads.");
+    if (c.download_path.empty())
+      return problem("Missing managed download folder.");
+    fs::create_directories(c.download_path);
+    b.call("Page.setDownloadBehavior",
+           {{"behavior", "allow"}, {"downloadPath", c.download_path.string()}});
+  }
+  double x = point.at("x"), y = point.at("y");
+  auto dest = point;
+  if (op == "drag") {
+    dest = b.dom({{"action", "drag"}, {"index", args.at("to")}});
+    if (dest.contains("error"))
+      return dest;
+  }
+  b.mouse("mouseMoved", x, y, 0);
+  if (op == "hover")
+    return {{"dispatched", "hover"}, {"next", "snapshot"}};
+  b.mouse("mousePressed", x, y, 1);
+  if (op == "drag") {
+    double dx = dest.at("x").get<double>() - x,
+           dy = dest.at("y").get<double>() - y;
+    for (int i = 1; i <= 12; ++i)
+      b.mouse("mouseMoved", x + dx * i / 12, y + dy * i / 12, 1);
+  }
+  b.mouse("mouseReleased", dest.at("x"), dest.at("y"), 0);
+  if (op == "download")
+    return {{"requested", point["label"]}, {"next", "downloads"}};
+  if (op == "click" && point.value("search", false)) {
+    for (int i = 0; i < 40; ++i) {
+      std::this_thread::sleep_for(200ms);
+      auto current = b.call("Target.getTargetInfo", {{"targetId", c.target}})
+                         .at("targetInfo")
+                         .value("url", "");
+      if (web(current) &&
+          !std::regex_search(
+              current,
+              std::regex(
+                  R"(^https?://([a-zA-Z0-9-]+\.)*(bing|google)\.com(:[0-9]+)?/(search|url|ck/|sorry/))")))
+        return {{"clicked", point.at("label")},
+                {"destination",
+                 current.substr(
+                     0, current.find_first_of("/?#", current.find("://") + 3))},
+                {"next", "snapshot"}};
+    }
+    return problem("The selected tab did not reach a result page.");
+  }
+  return {{"dispatched", op}, {"next", "snapshot"}};
+}
+Json browser_action(const std::string &binding, const Json &args) {
+  std::lock_guard lock(gate);
+  if (!binding.empty() && valid_browser_action(args))
+    for (auto &[owner, c] : connections) {
+      if (c.id == binding && !c.target.empty()) {
+        try {
+          auto result = operate(c, args);
+          // Repair only truncated UTF-8 at bounded diagnostic string
+          // boundaries.
+          return Json::parse(
+              result.dump(-1, ' ', false, Json::error_handler_t::replace));
+        } catch (...) {
+          c.live.reset();
+          throw;
+        }
+      }
+    }
+  throw BrowserNotDispatched("Check the selected browser and parameters.");
+}
+std::string take_browser_image(const std::string &binding,
+                               const std::string &ticket) {
+  std::lock_guard lock(gate);
+  for (auto &[owner, c] : connections)
+    if (c.id == binding && !ticket.empty() && c.ticket == ticket) {
+      c.ticket.clear();
+      return std::exchange(c.image, {});
+    }
+  return {};
+}

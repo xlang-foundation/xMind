@@ -1,0 +1,383 @@
+#include "browser_session.hpp"
+#include "browser_dom.hpp"
+#include "httplib.h"
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <random>
+#include <regex>
+#include <set>
+#include <sstream>
+#include <thread>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+namespace agentflow {
+namespace {
+using Json = nlohmann::json;
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+using Socket = httplib::ws::WebSocketClient;
+std::mutex gate;
+struct Cdp;
+bool web(const std::string &);
+struct Connection {
+  std::string owner, id, endpoint, target;
+  std::string engine = "google";
+  int next = 0;
+  bool vision = false;
+  Json upload = nullptr;
+  fs::path download_path;
+  std::string image, ticket;
+  std::shared_ptr<Cdp> live;
+  int port = 0;
+  bool managed = false, headless = false;
+};
+std::map<std::string, Connection> connections;
+std::string nonce() {
+  std::random_device rng;
+  return std::to_string(rng()) + "-" + std::to_string(rng()) + "-" +
+         std::to_string(rng());
+}
+void require(bool ok, const char *msg) {
+  if (!ok)
+    throw std::runtime_error(msg);
+}
+std::string endpoint(int port) {
+  require(port >= 1024 && port <= 65535,
+          "Enter a local debugging port between 1024 and 65535.");
+  httplib::Client client("127.0.0.1", port);
+  client.set_connection_timeout(1);
+  client.set_read_timeout(3);
+  client.set_payload_max_length(65536);
+  auto res = client.Get("/json/version");
+  require(
+      res && res->status == 200,
+      "No debugging endpoint. Check the local port and browser permissions.");
+  auto url =
+      Json::parse(res->body).at("webSocketDebuggerUrl").get<std::string>();
+  auto base = "ws://127.0.0.1:" + std::to_string(port) + "/devtools/browser/";
+  require(url.starts_with(base) &&
+              std::regex_match(url.substr(base.size()),
+                               std::regex("[a-zA-Z0-9-]{1,80}")),
+          "Invalid local browser endpoint.");
+  return url;
+}
+#include "browser_cdp.inc"
+void launch(Connection &c, bool edge, bool headless, bool remember) {
+#ifdef _WIN32
+  auto home = _wgetenv(L"LOCALAPPDATA");
+  require(home, "Missing local app data.");
+  fs::path base = fs::path(home) / "xMind";
+  fs::path exe;
+  for (auto key : {L"ProgramFiles", L"ProgramFiles(x86)"})
+    if (auto p = _wgetenv(key)) {
+      auto candidate =
+          fs::path(p) / (edge ? "Microsoft/Edge/Application/msedge.exe"
+                              : "Google/Chrome/Application/chrome.exe");
+      if (fs::is_regular_file(candidate)) {
+        exe = candidate;
+        break;
+      }
+    }
+#else
+  auto home = getenv("HOME");
+  require(home, "Missing home directory.");
+#ifdef __APPLE__
+  fs::path base = fs::path(home) / "Library/Application Support/xMind";
+  fs::path exe =
+      edge ? "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
+           : "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+#else
+  fs::path base = fs::path(home) / ".local/share/xMind";
+  fs::path exe = edge ? "/usr/bin/microsoft-edge" : "/usr/bin/google-chrome";
+  if (!edge && !fs::exists(exe))
+    exe = "/usr/bin/chromium";
+#endif
+#endif
+  require(!exe.empty() && fs::is_regular_file(exe),
+          "Browser not installed. Try another browser.");
+  auto dir = base / (edge ? "edge" : "chrome") / (remember ? "saved" : c.id);
+  fs::create_directories(dir);
+#ifndef _WIN32
+  fs::permissions(dir, fs::perms::owner_all);
+#endif
+  c.download_path = base / "Downloads" / c.id;
+  auto file = dir / "DevToolsActivePort";
+  if (fs::exists(file)) {
+    std::ifstream previous(file);
+    int port = 0;
+    previous >> port;
+    previous.close();
+    bool live = false;
+    try {
+      endpoint(port);
+      live = true;
+    } catch (...) {
+    }
+    if (live)
+      throw std::runtime_error(
+          "Saved browser already running. Use Existing browser on port " +
+          std::to_string(port) + " or close it first.");
+    fs::remove(file);
+  }
+  const std::string flags =
+      "--remote-debugging-address=127.0.0.1 --remote-debugging-port=0 "
+      "--no-first-run --no-default-browser-check";
+#ifdef _WIN32
+  auto cmd = L"\"" + exe.wstring() + L"\" --user-data-dir=\"" + dir.wstring() +
+             L"\" " + std::wstring(flags.begin(), flags.end()) +
+             (headless ? L" --headless=new" : L"") + L" about:blank";
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  std::wstring env;
+  for (auto key :
+       {L"LOCALAPPDATA", L"SystemRoot", L"TEMP", L"TMP", L"USERPROFILE"})
+    if (auto value = _wgetenv(key)) {
+      env += std::wstring(key) + L"=" + value;
+      env.push_back(0);
+    }
+  env.push_back(0);
+  require(CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE,
+                         CREATE_UNICODE_ENVIRONMENT, env.data(),
+                         exe.parent_path().c_str(), &si, &pi),
+          "Browser launch failed.");
+  CloseHandle(pi.hThread);
+  std::thread([handle = pi.hProcess, remember, dir] {
+    WaitForSingleObject(handle, INFINITE);
+    CloseHandle(handle);
+#else
+  std::vector<std::string> args = {exe.string(),
+                                   "--user-data-dir=" + dir.string()};
+  std::istringstream words(flags);
+  for (std::string arg; words >> arg;)
+    args.push_back(arg);
+  if (headless)
+    args.push_back("--headless=new");
+  args.push_back("about:blank");
+  std::vector<std::string> env = {"PATH=/usr/local/bin:/usr/bin:/bin"};
+  for (auto name :
+       {"HOME", "TMPDIR", "LANG", "USER", "DISPLAY", "WAYLAND_DISPLAY",
+        "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY"})
+    if (auto val = getenv(name))
+      env.push_back(std::string(name) + "=" + val);
+  std::vector<char *> argv, envp;
+  for (auto &arg : args)
+    argv.push_back(arg.data());
+  for (auto &item : env)
+    envp.push_back(item.data());
+  argv.push_back(nullptr);
+  envp.push_back(nullptr);
+  posix_spawnattr_t attr;
+  posix_spawnattr_init(&attr);
+#ifdef __APPLE__
+  posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+#endif
+  pid_t pid;
+  auto error =
+      posix_spawn(&pid, exe.c_str(), nullptr, &attr, argv.data(), envp.data());
+  posix_spawnattr_destroy(&attr);
+  require(!error, "Browser launch failed.");
+  std::thread([pid, remember, dir] {
+    int status;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+#endif
+    if (!remember) {
+      std::error_code ec;
+      fs::remove_all(dir, ec);
+    }
+  }).detach();
+  for (int i = 0; i < 150; ++i) {
+    std::this_thread::sleep_for(100ms);
+    std::ifstream stream(file);
+    std::string path;
+    if (stream >> c.port >> path) {
+      c.endpoint = endpoint(c.port);
+      require(c.endpoint.ends_with(path), "Browser identity changed.");
+      return;
+    }
+  }
+  throw std::runtime_error(
+      "Browser startup timed out. Check for a profile already in use.");
+}
+
+bool web(const std::string &url) {
+  return (url.starts_with("http://") || url.starts_with("https://")) &&
+         url.find_first_of("\r\n\t\\") == std::string::npos &&
+         url.find('@') == std::string::npos;
+}
+Json tabs(Cdp &browser) {
+  Json pages = Json::array();
+  auto list = browser.call("Target.getTargets");
+  for (auto &tab : list.at("targetInfos")) {
+    auto url = tab.value("url", "");
+    auto title = tab.value("title", "");
+    if (title.size() > 160) {
+      size_t end = 160;
+      while (end && (static_cast<unsigned char>(title[end]) & 0xc0) == 0x80)
+        --end;
+      title.resize(end);
+    }
+    if (tab.value("type", "") == "page" && (web(url) || url == "about:blank"))
+      pages.push_back({{"id", tab.at("targetId")}, {"title", title}});
+  }
+  return pages;
+}
+void attach(Cdp &browser, const Connection &c) {
+  auto info = browser.call("Target.getTargetInfo", {{"targetId", c.target}})
+                  .at("targetInfo");
+  auto url = info.value("url", "");
+  require(info.value("type", "") == "page" &&
+              (web(url) || url == "about:blank"),
+          "Choose a regular web page.");
+  browser.session = browser
+                        .call("Target.attachToTarget",
+                              {{"targetId", c.target}, {"flatten", true}})
+                        .at("sessionId")
+                        .get<std::string>();
+  require(browser.evaluate("!document.getElementById('provider-settings')") ==
+              true,
+          "Choose a page outside xMind.");
+}
+Json describe(const Connection &c) {
+  return {{"connected", !c.target.empty()},
+          {"managed", c.managed},
+          {"engine", c.engine},
+          {"vision", c.vision},
+          {"downloads", c.download_path.string()},
+          {"headless", c.headless},
+          {"port", c.port},
+          {"target", c.target},
+          {"binding", c.id}};
+}
+} // namespace
+Json browser_settings(const Json &args) {
+  std::lock_guard lock(gate);
+  auto op = args.at("action").get<std::string>();
+  auto owner = args.at("session").get<std::string>();
+  require(!owner.empty(), "Select an xMind session first.");
+  auto found = connections.find(owner);
+  if (op == "status") {
+    if (found == connections.end())
+      return {{"connected", false}};
+    auto &active = found->second;
+    auto result = describe(active);
+    try {
+      if (!active.id.empty()) {
+        Cdp browser(active.endpoint);
+        result["tabs"] = tabs(browser);
+      }
+    } catch (...) {
+      result["offline"] = true;
+    }
+    return result;
+  }
+  if (op == "launch" || op == "discover") {
+    require(found == connections.end() && connections.size() < 8,
+            "Disconnect the current browser first.");
+    Connection c;
+    c.engine = args.value("engine", "google");
+    require(c.engine == "google" || c.engine == "bing",
+            "Unknown search engine.");
+    c.id = nonce();
+    c.owner = owner;
+    c.vision = args.value("vision", false);
+    c.managed = op == "launch";
+    c.headless = c.managed && args.value("headless", false);
+    if (c.managed)
+      launch(c, args.value("browser", "edge") == "edge", c.headless,
+             args.value("remember", false));
+    else {
+      c.port = args.at("port").get<int>();
+      c.endpoint = endpoint(c.port);
+    }
+    for (auto &[session, other] : connections)
+      require(c.endpoint != other.endpoint,
+              "This browser is already shared with another session.");
+    Cdp browser(c.endpoint);
+    auto initial = c.managed ? tabs(browser) : Json::array();
+    if (c.managed && initial.size() == 1 &&
+        initial[0]["title"] == "about:blank")
+      c.target = initial[0].at("id").get<std::string>();
+    else if (c.managed)
+      c.target = browser.call("Target.createTarget", {{"url", "about:blank"}})
+                     .at("targetId")
+                     .get<std::string>();
+    auto result = describe(c);
+    result["tabs"] = tabs(browser);
+    connections.emplace(owner, std::move(c));
+    return result;
+  }
+  require(found != connections.end(), "No browser connected.");
+  auto &active = found->second;
+  require(active.owner == owner &&
+              active.id == args.at("binding").get<std::string>(),
+          "Browser connection changed. Refresh Settings.");
+  if (op == "stage") {
+    auto name = args.at("name").get<std::string>(),
+         data = args.at("data").get<std::string>();
+    require(std::regex_match(name, std::regex("[a-zA-Z0-9 _.-]{1,120}")) &&
+                data.size() <= 700000 && data.size() % 4 == 0 &&
+                data.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM"
+                                       "NOPQRSTUVWXYZ0123456789+/=") ==
+                    std::string::npos,
+            "Choose a file under 512 KiB with a simple filename.");
+    active.upload = {{"name", name}, {"data", data}};
+    active.id =
+        nonce(); // Never reuse a pending approval for a replacement file.
+    return {{"staged", name}, {"binding", active.id}};
+  }
+  if (op == "disconnect") {
+    if (active.managed && (active.headless || !args.value("keep", false))) {
+      try {
+        Cdp browser(active.endpoint);
+        browser.call("Browser.close");
+      } catch (...) {
+        connections.erase(found);
+        return {{"connected", false}, {"checkWindow", true}};
+      }
+    }
+    connections.erase(found);
+    return {{"connected", false}};
+  }
+  Cdp browser(active.endpoint);
+  if (op == "select") {
+    auto c = active;
+    c.target = args.at("target").get<std::string>();
+    c.live.reset();
+    c.upload = nullptr;
+    c.image.clear();
+    attach(browser, c);
+    c.id = nonce();
+    auto result = describe(c);
+    result["tabs"] = tabs(browser);
+    active = c;
+    return result;
+  }
+  require(op == "preview" && !active.target.empty(), "Select a tab first.");
+  attach(browser, active);
+  auto image =
+      browser
+          .call("Page.captureScreenshot", {{"format", "jpeg"}, {"quality", 55}})
+          .at("data")
+          .get<std::string>();
+  require(image.size() < 900000, "Screenshot is too large. Resize the window.");
+  return {{"image", image},
+          {"title", browser.evaluate("document.title.slice(0,200)")}};
+}
+std::string browser_binding(const std::string &session) {
+  std::lock_guard lock(gate);
+  auto it = connections.find(session);
+  return it != connections.end() && !it->second.target.empty() ? it->second.id
+                                                               : "";
+}
+#include "browser_actions.inc"
+} // namespace agentflow

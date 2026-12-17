@@ -1,0 +1,208 @@
+#include "browser_session.hpp"
+#include "httplib.h"
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <thread>
+#include <cstdlib>
+using namespace agentflow;
+using namespace std::chrono_literals;
+using Json = nlohmann::json;
+void check(bool ok, std::string what) {
+  if (!ok)
+    throw std::runtime_error(what);
+}
+int main() {
+  httplib::Server server;
+  server.Get("/", [](const auto &, auto &r) {
+    r.set_content(
+        R"HTML(<!doctype html><meta name="viewport" content="width=device-width"><title>Test</title>
+ <h1>Browser contract</h1><p id="state">Ready</p>
+ <input placeholder="Query" onkeydown="if(event.key==='Enter')document.querySelector('h1').textContent=this.value">
+ <button onclick="this.before(document.createElement('button'));document.querySelector('p').textContent='clicked'">Insert</button>
+ <button onmouseenter="document.querySelector('p').textContent='hovered'">Hover</button>
+ <button onclick="setTimeout(()=>alert('Test dialog'),25)">Alert</button>
+ <input type="file" id="file" onchange="document.querySelector('p').textContent=this.files[0].name">
+ <a download="test.txt" href="/sample">Download</a>
+ <div id="host"></div>
+ <iframe srcdoc="<button onclick='this.innerText=&quot;frameok&quot;'>Frame</button>"></iframe>
+ <button onmousedown="window.moving=true">Drag</button>
+ <button onmouseup="if(window.moving)document.querySelector('p').textContent='dropped'">Drop</button>
+ <div style="height:1800px"></div>
+ <script>
+ document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<button onclick="this.innerText=\'shadowok\'">Shadow</button>';
+ console.error('contract-message');fetch('/sample');
+ </script>)HTML",
+        "text/html");
+  });
+  server.Get("/sample", [](const auto &, auto &r) {
+    r.set_content("hello", "text/plain");
+  });
+  server.Get("/second", [](const auto &, auto &r) {
+    r.set_content("<h1>Second</h1>", "text/html");
+  });
+  server.Get("/document.pdf", [](const auto &, auto &r) {
+    std::string bytes = "%PDF-1.4\n", xref = "xref\n0 6\n0000000000 65535 f \n";
+    int i = 0;
+    std::string text = "BT /F1 16 Tf 50 700 Td (Edge PDF text) Tj ET";
+    for (std::string obj : std::vector<std::string>{
+             "<< /Type /Catalog /Pages 2 0 R >>",
+             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources "
+             "<< /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+             "<< /Length " + std::to_string(text.size()) + " >>\nstream\n" +
+                 text + "\nendstream"}) {
+      auto n = std::to_string(bytes.size());
+      xref += std::string(10 - n.size(), '0') + n + " 00000 n \n";
+      bytes += std::to_string(++i) + " 0 obj\n" + obj + "\nendobj\n";
+    }
+    bytes += xref + "trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n" +
+             std::to_string(bytes.size()) + "\n%%EOF";
+    r.set_content(bytes, "application/pdf");
+  });
+  int port = server.bind_to_any_port("127.0.0.1");
+  std::jthread listener([&] { server.listen_after_bind(); });
+  server.wait_until_ready();
+  auto base = "http://127.0.0.1:" + std::to_string(port);
+  auto stop = [](std::string session) {
+    auto id = browser_binding(session);
+    if (!id.empty())
+      browser_settings(
+          {{"action", "disconnect"}, {"session", session}, {"binding", id}});
+  };
+  int rc = 0;
+  try {
+    auto launch = [](std::string owner) {
+      return browser_settings({{"action", "launch"},
+                               {"session", owner},
+                               {"headless",std::getenv("XMIND_TEST_VISIBLE_EDGE")==nullptr},
+                               {"vision", true}});
+    };
+    auto first = launch("one");
+    auto action = [&](std::string op, Json input = Json::object()) {
+      input["action"] = op;
+      std::cerr << op << " ";
+      auto result = browser_action(browser_binding("one"), input);
+      check(!result.contains("error"), result.dump().substr(0, 350));
+      return result;
+    };
+    auto wait = [&](std::string text) { action("wait", {{"text", text}}); };
+    action("navigate", {{"url", base + "/"}});
+    wait("Ready");
+    auto s = action("snapshot");
+    auto idx = [&](std::string name) {
+      for (auto &e : s.at("controls"))
+        if (e.at("label") == name)
+          return e.at("index");
+      throw std::runtime_error("missing " + name);
+    };
+    auto at = [&](std::string name) { return Json{{"index", idx(name)}}; };
+    check(action("accessibility").dump().find("Browser contract") !=
+              std::string::npos,
+          "AX tree");
+    auto network = action("network").at("responses");
+    bool fetched = false;
+    for (auto &response : network)
+      if (response.value("type", "") == "Fetch" && response.value("status", 0) == 200)
+        fetched = true;
+    check(fetched && network.dump().find("/sample") == std::string::npos,
+          "redacted network");
+    auto messages = action("console").at("messages");
+    bool logged = false;
+    for (auto &message : messages)
+      if (message.value("level", "") == "error" && message.value("arguments", 0) == 1)
+        logged = true;
+    check(logged && messages.dump().find("contract-message") == std::string::npos,
+          "redacted console");
+    action("click", at("Insert"));
+    wait("clicked");
+    action("hover", at("Hover"));
+    wait("hovered");
+    auto input = at("Query");
+    input["text"] = "Hello Edge";
+    check(action("type", input).at("matches") == true, "typing");
+    action("enter", at("Query"));
+    wait("Hello Edge");
+    auto again=at("Query");again["text"]="Visible Edge";check(action("type",again).at("matches")==true,"repeat typing");
+    action("key",{{"index",idx("Query")},{"text","Enter"}});wait("Visible Edge");
+    action("click", at("Shadow"));
+    action("click", at("Frame"));
+    auto embedded = action("snapshot");
+    check(embedded.dump().find("shadowok") != std::string::npos &&
+              embedded.dump().find("frameok") != std::string::npos,
+          "shadow or iframe");
+    action("drag", {{"index", idx("Drag")}, {"to", idx("Drop")}});
+    wait("dropped");
+    browser_settings({{"action", "stage"},
+                      {"session", "one"},
+                      {"binding", browser_binding("one")},
+                      {"name", "contract.txt"},
+                      {"data", "aGVsbG8="}});
+    action("upload", at("file"));
+    wait("contract.txt");
+    action("download", at("Download"));
+    auto folder =
+        std::filesystem::path(first.at("downloads").get<std::string>());
+    for (int i = 0; i < 50 && !std::filesystem::exists(folder / "test.txt");
+         i++)
+      std::this_thread::sleep_for(100ms);
+    auto downloads = action("downloads");
+    check(std::filesystem::exists(folder / "test.txt"),
+          "download missing " + downloads.dump());
+    std::filesystem::remove(folder / "test.txt");
+    std::filesystem::remove(folder);
+    action("click", at("Alert"));
+    std::this_thread::sleep_for(200ms);
+    check(action("dialog").dump().find("Test dialog") != std::string::npos,
+          "dialog");
+    action("dismiss");
+    check(action("scroll", {{"delta", 450}}).at("to") > 0, "scroll");
+    check(action("mobile", {{"width", 375}, {"height", 720}}).at("width") ==
+              375,
+          "viewport");
+    action("desktop");
+    auto ticket = action("screenshot").at("image_ticket").get<std::string>();
+    check(take_browser_image(browser_binding("one"), ticket)
+                  .starts_with("/9j/") &&
+              take_browser_image(browser_binding("one"), ticket).empty(),
+          "JPEG ticket");
+    action("navigate", {{"url", base + "/second"}});
+    wait("Second");
+    action("back");
+    wait("Insert");
+    action("forward");
+    wait("Second");
+    action("reload");
+    wait("Second");
+    auto prev = action("tabs").at("current");
+    auto next = action("new_tab").at("current");
+    action("switch_tab", {{"tab", prev}});
+    wait("Second");
+    action("switch_tab", {{"tab", next}});
+    action("close_tab");
+    wait("Second");
+    auto second = launch("two");
+    check(second["port"] != first["port"], "session isolation");
+    stop("two");
+    wait("Second");
+    action("navigate", {{"url", base + "/document.pdf"}});
+    std::this_thread::sleep_for(1400ms);
+    auto pdf = action("pdf");
+    check(pdf.dump().find("Edge PDF text") != std::string::npos,
+          pdf.dump().substr(0, 200));
+    std::cerr << "PASS\n";
+  } catch (const std::exception &e) {
+    std::cerr << e.what() << '\n';
+    rc = 1;
+  }
+  for (auto session : {"one", "two"})
+    try {
+      stop(session);
+    } catch (...) {
+      rc = 1;
+    }
+  std::this_thread::sleep_for(450ms);
+  server.stop();
+  return rc;
+}
