@@ -215,6 +215,22 @@ void reported_tests_contract(){
 void compiler_followup_contract(){
     ModelRequest request;
     request.tools={{"run_command","","{}"},{"read_file","","{}"},{"edit_file","","{}"}};
+    for(const auto* task:{"Run the first two CTest tests in the existing xlang3/build directory and tell me which passed. Leave the source files unchanged.",
+                          "Please run CTest in out/debug", "Rerun CTest in build"}){
+        request.messages={{MessageRole::system,"rules"},{MessageRole::user,task}};
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(request,false,retry);
+            const auto& policy=wire.messages.front().content;
+            require(policy.find("--test-dir")!=policy.npos && policy.find("-I")!=policy.npos &&
+                    policy.find("-j")!=policy.npos && wire.messages.back().content.starts_with(task),
+                    "CTest invocation lost build directory or test range guidance");
+        }
+    }
+    for(const auto* task:{"Explain how CTest selects tests", "Run make test", "Run myctesthelper"}){
+        request.messages={{MessageRole::system,"rules"},{MessageRole::user,task}};
+        require(cantorserve::text_actions(request).messages.front().content.find("--test-dir")==std::string::npos,
+                "irrelevant CTest guidance");
+    }
     for(const auto* task:{"Now compile src/check.cpp with clang++. Fix errors and run the test.",
                          "Next, please build main.rs with rustc. Report the result.",
                          "Please compile example.cc with c++. Run the executable."}){

@@ -1134,7 +1134,16 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         }
         return task;
     }(intent);
-    const bool command_lead=command_task.starts_with("run ")||command_task.starts_with("build and run ")||
+    const bool ctest_request=[](std::string_view text){
+        constexpr std::string_view separators=" \t\r\n/:,.;()\x60\"'";
+        for(auto pos=text.find("ctest");pos!=text.npos;pos=text.find("ctest",pos+5)){
+            if((!pos||separators.find(text[pos-1])!=text.npos)&&
+               (pos+5==text.size()||separators.find(text[pos+5])!=text.npos))return true;
+        }
+        return false;
+    }(command_task);
+    const bool command_lead=(ctest_request&&(command_task.starts_with("rerun ")||command_task.starts_with("re-run ")))||
+                            command_task.starts_with("run ")||command_task.starts_with("build and run ")||
                             command_task.starts_with("compile and run ");
     const bool command_prompt=can_run && !project_mode && !browser_example && source.unfinished_file.empty() &&
         wire.messages.back().role==MessageRole::user && command_lead;
@@ -1456,6 +1465,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     }else if(can_run && !continuing && !named_create && !project_mode && !project_command_ok && !build_retry)
         wire.messages.front().content+=" In ACTION JSON for run_command, exclude the executable from arguments. "
             "Use an empty array for no arguments. Each supplied string follows the program name.";
+    if(command_prompt && ctest_request && !source.answer_only)
+        wire.messages.front().content+=
+            "\nCTest runs from the workspace root. Preserve the requested build directory with --test-dir PATH. "
+            "Use -I START,END for a numbered range (first N means 1,N as one argument). "
+            "-j sets parallelism only. Never expand a subset to the full suite. Keep explicit user arguments.";
     separate_user_turns(wire);
     if(document_retry && focused_edit)inline_edit_reads(wire,read_task);
     // Compute this boundary before tool results are rendered as user messages.
