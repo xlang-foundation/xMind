@@ -976,6 +976,29 @@ console.log(seq, terminal, requests.length, display('input'), display('output'),
 console.log(model_ms == null ? '—' : (model_ms_partial ? '≥' : '') + model_ms + ' ms');
 ```
 
+For a session panel, pass the saved host request IDs for the turns you want
+to display. Include completed, failed, cancelled and active turns with at
+least one committed diagnostic event. Keep pending submissions separate.
+
+```js
+const panel = store.sessionUsage(session_id, request_ids);
+console.log(panel.turns.length, panel.request_count, panel.failed_turns,
+            panel.cancelled_turns, panel.recorded_retries);
+console.log(panel.cache_rate == null ? '—' : (100 * panel.cache_rate).toFixed(1) + '%',
+            panel.cache_rate_requests, 'of', panel.request_count);
+```
+
+The summary covers only the supplied selection. A host that watches only
+some turns should label it accordingly. Each entry in `turns` contains the
+request ID, run ID and the same fields as `usage`, pinned to that turn's
+committed cursor. Repeated request IDs count once. Two IDs naming the same
+run are ambiguous and raise an error. Cross-session selections also fail.
+
+Use the same partial and missing-value rules for the session totals as for
+one turn. The cache rate divides summed cache reads by summed input across
+requests with complete, consistent pairs. A zero denominator yields null.
+See the [Mac replay and controlled checks](evidence/20261217-session-usage.md).
+
 With diagnostics and `features.watch_response_times`, the store prefers
 the backend's recorded response duration (`elapsed_ms`) and retains a valid
 `first_token_ms` on the matching finished attempt. These values use the

@@ -146,10 +146,21 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
     });
   }
 
+  const sum = values => {
+    const known = values.filter(v => v != null);
+    if (!known.length) return null;
+    const n = known.reduce((a,b) => a+b, 0);
+    if (!Number.isSafeInteger(n)) throw Error('Usage exceeds safe integer range');
+    return n;
+  };
+
   // Bound every page to the same committed cursor, even if another window
   // is still watching the run. No additional writes or backend calls.
   function usage(id) {
-    const {checkpoint, terminal} = state(id);
+    return readUsage(id, state(id));
+  }
+
+  function readUsage(id, {checkpoint, terminal}) {
     if (!savedDiagnostics(id)) throw Error('Usage requires diagnostics');
     const requests = [];
     let after = 0, current, finished;
@@ -240,13 +251,6 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
         }
       }
     }
-    const sum = values => {
-      const known = values.filter(v => v != null);
-      if (!known.length) return null;
-      const n = known.reduce((a,b) => a+b, 0);
-      if (!Number.isSafeInteger(n)) throw Error('Usage exceeds safe integer range');
-      return n;
-    };
     for (const r of requests) {
       if (r.split) {
         delete r.split;
@@ -260,16 +264,52 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
         if (r.input_partial) r.total_partial = true;
       }
     }
+    if (terminal && current) current.status = 'unconfirmed';
+    const model_ms = sum(requests.map(r => r.elapsed_ms));
+    return {seq: checkpoint?.seq ?? 0, terminal, requests, totals: tokenTotals(requests), model_ms,
+      model_ms_partial: requests.some(r => r.elapsed_ms == null),
+      recorded_retries: requests.filter(r => r.status === 'retried').length};
+  }
+
+  function tokenTotals(requests) {
     const totals = {};
     for (const key of ['input', 'output', 'cache', 'total']) {
       totals[key] = sum(requests.map(r => r[key]));
       if (requests.some(r => r[key] == null || r[key + '_partial'])) totals[key + '_partial'] = true;
     }
-    if (terminal && current) current.status = 'unconfirmed';
-    const model_ms = sum(requests.map(r => r.elapsed_ms));
-    return {seq: checkpoint?.seq ?? 0, terminal, requests, totals, model_ms,
+    return totals;
+  }
+
+  // Scope is the host's explicit selection. Each turn is pinned to its
+  // committed cursor, even if a second window is still receiving events.
+  function sessionUsage(session_id, ids) {
+    if (!validId(session_id) || !Array.isArray(ids) || !ids.every(validId))
+      throw Error('Invalid session selection');
+    const runs = new Set();
+    const turns = [...new Set(ids)].map(request_id => {
+      const saved = state(request_id);
+      const cursor = saved.checkpoint;
+      if (!cursor?.seq) throw Error('No recorded events for request');
+      if (cursor.session_id !== session_id) throw Error('Request belongs to another session');
+      if (runs.has(cursor.run_id)) throw Error('Duplicate run under different request IDs');
+      runs.add(cursor.run_id);
+      return {request_id, run_id: cursor.run_id, ...readUsage(request_id, saved)};
+    });
+    const requests = turns.flatMap(t => t.requests);
+    const paired = requests.filter(r => !r.input_partial && r.input != null &&
+      r.cache != null && r.cache <= r.input);
+    const denominator = sum(paired.map(r => r.input));
+    return {
+      session_id, turns, request_count: requests.length,
+      failed_turns: turns.filter(t => t.terminal === 'run.failed').length,
+      cancelled_turns: turns.filter(t => t.terminal === 'run.cancelled').length,
+      recorded_retries: requests.filter(r => r.status === 'retried').length,
+      totals: tokenTotals(requests),
+      model_ms: sum(requests.map(r => r.elapsed_ms)),
       model_ms_partial: requests.some(r => r.elapsed_ms == null),
-      recorded_retries: requests.filter(r => r.status === 'retried').length};
+      cache_rate: denominator ? sum(paired.map(r => r.cache)) / denominator : null,
+      cache_rate_requests: paired.length
+    };
   }
 
   // Return display-only text from one failed attempt. Do not fold the
@@ -387,7 +427,7 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
   }
 
   return {
-    reserve, state, events, usage, unfinishedReply,
+    reserve, state, events, usage, sessionUsage, unfinishedReply,
     async outcomes({program, port, token, signal}, id) {
       const {checkpoint, terminal} = state(id);
       if (!terminal) throw Error('No terminal checkpoint for this request');
