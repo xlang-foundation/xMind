@@ -36,7 +36,25 @@ class CommandReplay {
     std::string applied_files() const {
         return std::to_string(file_changes_) + (file_changes_==1?" file change":" file changes");
     }
-    bool command_requested_=false, command_attempted_=false;
+    bool command_requested_=false, command_attempted_=false, edit_first_=false;
+    static bool ordered_edit(std::string_view task) {
+        if(task.starts_with("please "))task.remove_prefix(7);
+        if(!task.starts_with("edit ")&&!task.starts_with("modify ")&&!task.starts_with("update ")&&
+           !task.starts_with("change ")&&!task.starts_with("add a regression test ")&&
+           !task.starts_with("add a test ")&&!task.starts_with("add a regression check "))return false;
+        // A separate execution directive follows an imperative edit. Avoid
+        // treating examples in attached files or a baseline run as a gate.
+        task=task.substr(0,task.find("\n\nattached workspace files:"));
+        const auto at=task.find("then run ");
+        const auto after=task.find("after saving the edit, run ");
+        const auto split=std::min(at,after);
+        if(split==task.npos||!split||std::string_view(" \t\n").find(task[split-1])==task.npos)return false;
+        const auto lead=task.substr(0,split);
+        if(lead.find(" run ")!=lead.npos||lead.find("before editing")!=lead.npos||
+           lead.find("first run")!=lead.npos||lead.find('?')!=lead.npos)return false;
+        const auto end=lead.find_last_not_of(" \t\r\n");
+        return end!=lead.npos&&(lead.ends_with(" and ")||std::string_view(".,;!").find(lead[end])!=lead.npos);
+    }
     std::optional<int> latest_exit_;
     bool saw_failure_ = false;
     bool failed_without_arguments_ = false;
@@ -88,6 +106,7 @@ public:
         if(first==prompt.npos)return;
         std::string instruction(prompt.substr(first));
         for(auto& ch:instruction)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+        edit_first_=ordered_edit(instruction);
         for(const std::string_view phrase:{"do not retry","don't retry","do not rerun","don't rerun"}){
             const auto at=instruction.find(phrase);
             if(at==instruction.npos)continue;
@@ -100,8 +119,17 @@ public:
         for(auto& ch:prefix)if(ch>='A'&&ch<='Z')ch+='a'-'A';
         std::string_view task(prefix);
         if(task.starts_with("please "))task.remove_prefix(7);
-        command_requested_=task.starts_with("run ") || task.starts_with("execute ") ||
+        command_requested_=edit_first_ || task.starts_with("run ") || task.starts_with("execute ") ||
             task.starts_with("build and run ") || task.starts_with("compile and run ");
+    }
+    void defer_execution(ModelRequest& request) const {
+        if(!edit_first_||file_changes_||request.messages.empty())return;
+        const auto removed=std::erase_if(request.tools,[](const auto& tool){
+            return tool.name=="run_command"||tool.name=="run_validation"||tool.name=="dev_server";
+        });
+        if(removed)request.messages.front().content+=
+            " The user requested an edit before execution. Propose the file edit first. "
+            "Wait for a successful file change receipt before requesting the command.";
     }
     // Reject explicit opening execution claims only. Questions, refusals,
     // examples and discussions of earlier turns can legitimately lack an exit.
@@ -109,7 +137,7 @@ public:
         return command_requested_ && !command_attempted_ && !finished_;
     }
     bool can_request_command(const ModelRequest& request) const {
-        return awaiting_execution() && !request.answer_only &&
+        return awaiting_execution() && (!edit_first_||file_changes_) && !request.answer_only &&
             std::ranges::any_of(request.tools,[](const auto& tool){return tool.name=="run_command";});
     }
     void request_command(ModelRequest& request) const {

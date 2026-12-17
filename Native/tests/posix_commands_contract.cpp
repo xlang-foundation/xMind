@@ -91,6 +91,43 @@ void reported_tests_contract(){
         {"stdout",{{"data",vitest_output},{"encoding","utf-8"},{"byte_count",vitest_output.size()},{"retained_bytes",vitest_output.size()}}}};
     require(from_result(result,"a")==expected&&from_result(result,"b").is_null(),"test counts crossed operation");
     {
+        const auto offered=[](const CommandReplay& guard){
+            ModelRequest request;
+            request.messages.push_back({MessageRole::system,"Workspace rules."});
+            request.tools={{"read_file","","{}"},{"edit_file","","{}"},{"run_command","","{}"},
+                           {"run_validation","","{}"},{"dev_server","","{}"}};
+            guard.defer_execution(request);
+            require(request.messages.front().content.starts_with("Workspace rules."),"lost workspace rules");
+            return request.tools.size();
+        };
+        for(const auto* prompt:{"Add a regression test in intervals.mk. Keep all checks and change only this file. Then run make -f intervals.mk check.",
+                                "Edit intervals.mk only. After saving the edit, run make check.",
+                                "Please update a.cpp and then run tests."}){
+            CommandReplay guard;
+            guard.observe_request(prompt);
+            ModelRequest candidate;
+            candidate.tools={{"run_command","","{}"}};
+            require(guard.unsupported_execution("All tests passed.") && !guard.can_request_command(candidate),
+                    "premature claim could trigger execution before the edit");
+            require(offered(guard)==2,"execution offered before requested edit");
+            const ModelToolCall edit{"edit","edit_file","{}"};
+            Json receipt={{"operation_id","operation"},{"file_id","file"},{"content_sha256",std::string(64,'a')}};
+            auto record=[&](const Json& result){
+                guard.invoke(edit,true,[&]{return result;},[](const auto&,bool){});
+            };
+            record(Json{{"error","denied"}});
+            record(Json{{"file_id","file"},{"operation_id","operation"},{"content_sha256","invalid"}});
+            require(offered(guard)==2,"invalid edit allowed a build");
+            record(receipt);
+            require(offered(guard)==5&&guard.can_request_command(candidate),"build still withheld after confirmed edit");
+        }
+        for(const auto* prompt:{"Run make first. Then edit a.cpp.","Explain how to edit a.cpp and then run make.",
+                                "Edit a.cpp. Run the baseline before editing. Then run tests.",
+                                "Edit a.cpp.\n\nAttached workspace files:\n- foo. Then run make"}){
+            CommandReplay guard;
+            guard.observe_request(prompt);
+            require(offered(guard)==5,"unrelated request lost command access");
+        }
         CommandReplay tracked;
         require(tracked.execution_record().empty(),"ordinary chat was labelled as execution");
         tracked.observe_request("Explain how to run tests");

@@ -25,7 +25,7 @@ audit the journal read-only and check the reviewed demo.
 ```sh
 d=.agentflow/macos-web-capability
 w="$d/vue-benchmark"
-node Tools/check-interval-recovery.mjs "$d/vue-benchmark.sqlite" 93a64ee14c92b046ddc233100fdadabe "$w/intervals.mk"
+node Tools/check-interval-recovery.mjs "$d/vue-benchmark.sqlite" 93a64ee14c92b046ddc233100fdadabe "$d/interval74.before"
 node Tools/check-interval-input.mjs "$w/intervals_demo" 4db7ebce05c3ed5551d6eec93a5db4333bcb01249d563302e36dd81ad1444fab
 ```
 

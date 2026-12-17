@@ -936,6 +936,7 @@ class PosixAgent final : public RunExecutor {
                 if(!policy.requires_browser() && (work_plan.pending(policy.plan_first)||(!correcting_report && !repair.repairing() && !evidence_retry)))
                     work_plan.offer(request,policy.plan_first);
                 if(requesting_command)command_replay.request_command(request);
+                command_replay.defer_execution(request);
                 auto provider = captured.provider;
                 if(guidance.verify)guidance.verify(cancel);
                 const auto attempt = operation_id();

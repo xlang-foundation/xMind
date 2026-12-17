@@ -345,7 +345,7 @@ test('right sidebar Settings manages public connection metadata through its open
 test('editor fetches a failed prompt from the selected turn and excludes provider context',async()=>{
  const turn={run_id:'finished',session_id:'saved',first:2,last:6,state:'failed'};
  const h=harness({runs:[{id:'finished',state:'failed',session_id:'saved'}],historyPage:url=>url.searchParams.has('before')?
-  {messages:[{id:'msg_2',seq:2,role:'user',data:{content:'Earlier user text',provider_context:'PRIVATE'}}],has_more:false,next_before:null}:
+  {messages:[{id:'msg_2',seq:2,role:'user',data:{content:'Earlier user text\n\nAttached workspace files:\n- example.mk',files:[{path:'example.mk',content:'PRIVATE',folder_id:'PRIVATE'}],provider_context:'PRIVATE'}}],has_more:false,next_before:null}:
   {messages:[{id:'msg_90',seq:90,role:'assistant',data:{content:'Newer'}}],has_more:true,next_before:'msg_90',turn_metrics:[turn]}});
  await h.commands.get('agentflow.open')();const view=h.views[0];
  try{
@@ -353,7 +353,8 @@ test('editor fetches a failed prompt from the selected turn and excludes provide
   view.receive({...turn,type:'failed-prompt',ticket:'chosen'});
   await until(()=>view.posted.some(m=>m.type==='failed-prompt-result'));
   const result=view.posted.findLast(m=>m.type==='failed-prompt-result');
-  assert.equal(result.text,'Earlier user text');assert.equal(result.ticket,'chosen');
+  assert.equal(result.text,'Earlier user text\n\nAttached workspace files:\n- example.mk');assert.equal(result.ticket,'chosen');
+  assert.deepEqual(result.files,[{path:'example.mk'}]);
   assert.ok(!JSON.stringify(result).includes('PRIVATE'));
   assert.ok(h.requests.includes('/v1/sessions/saved/messages?limit=4&before=msg_6'));
  }finally{view.close();}

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Attached edit recovery and execution order on macOS — 2026-12-17
+
+[Four-turn Edge exercise](evidence/20261217-attached-revision.md) recorded a premature build proposal, an intentionally denied edit and an assisted successful revision. The separate POSIX execution-order guard passed three native tests. Live candidate qualification remains open.
+
 ## Attached prompts across reload on macOS — 2026-12-17
 
 [Send and Queue recovery](evidence/20261217-attachment-reload.md) covers a missing response in controlled tests and two live CantorServe turns in Edge. Both answers and all 3,804 tokens survived reload.

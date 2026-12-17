@@ -1259,6 +1259,14 @@ function resetLive(){streamHasTools=false;if(live)discardMarkdown(live);byId('li
 // Each failed turn can refer only to the user message at its saved first
 // sequence. Never guess from the most recent message or copy model context.
 const failedPrompts=new Map(),cancelledPrompts=new Map();
+// Native history appends a display list to the user's text. Strip exactly
+// one matching suffix for drafts only. User-authored lookalikes must survive.
+function originalPromptText(text,files){
+  if(typeof text!=='string'||!Array.isArray(files)||!files.length||files.length>32||
+     !files.every(f=>typeof f?.path==='string'&&f.path.length&&f.path.length<=4096))return text;
+  const suffix='\n\nAttached workspace files:'+files.map(f=>'\n- '+f.path).join('');
+  return text.endsWith(suffix)?text.slice(0,-suffix.length):text;
+}
 function indexFailedPrompts(history,turns){
   failedPrompts.clear();cancelledPrompts.clear();
   const messages=new Map(),seen=new Set();
@@ -1274,7 +1282,7 @@ function indexFailedPrompts(history,turns){
       failedPrompts.set(id,{key:draftKey,first:turn.first,deadline:turnDeadline(turn)});continue;
     }
     if(message?.role!=='user'||message.id!=='msg_'+turn.first)continue;
-    const text=message.data?.content;
+    const text=originalPromptText(message.data?.content,message.data?.files);
     if(typeof text==='string'&&text.trim()&&text.length<=262144)
       (turn.state==='cancelled'?cancelledPrompts:failedPrompts).set(id,{key:draftKey,first:turn.first,text,deadline:turnDeadline(turn)});
   }
@@ -1309,7 +1317,7 @@ function receiveFailedPrompt(result){
      typeof result.text!=='string'||!result.text.trim()||result.text.length>262144){
     byId('status').textContent='Could not retrieve the original prompt. Load older messages and try again.';return;
   }
-  restoreFailedText(result.text);
+  restoreFailedText(originalPromptText(result.text,result.files));
 }
 function syncFailedPrompt(){
   const previous=byId('edit-failed-prompt'),source=failedPrompts.get(failedRun);

@@ -723,6 +723,8 @@ test('older failed prompt fetch preserves new edits and ignores late or mismatch
   const two=request();answer(one);assert.ok(edit().disabled);
   answer(two,{run_id:'different'});assert.equal(prompt.value,'');assert.ok(!edit().disabled);
   answer(request());assert.equal(prompt.value,'Original 雪');assert.equal(doc.activeElement,prompt);
+  prompt.value='';answer(request(),{text:'Original 雪\n\nAttached workspace files:\n- a.mk',files:[{path:'a.mk'}]});
+  assert.equal(prompt.value,'Original 雪');
   prompt.value='';const late=request();r.send({type:'reset-run'});answer(late);assert.equal(prompt.value,'');
   assert.ok(!r.posted.some(m=>m.type==='send'));
  }finally{r.dom.window.close();}
@@ -1832,6 +1834,20 @@ test('denied file review drafts only the selected cancelled request and safe dia
    revision().click();
    assert.ok(prompt.value.startsWith((text.includes('/server')?'Original request:\n':'')+text+'\n\n'));
    assert.equal(r.posted.length,before);
+  }
+  const suffix='\n\nAttached workspace files:\n- src/名字.cpp\n- intervals.mk';
+  const files=[{path:'src/名字.cpp',content:'PRIVATE'},{path:'intervals.mk'}];
+  for(const [content,refs,expected] of [
+   ['Check'+suffix,files,'Check'],
+   ['Quote'+suffix+suffix,files,'Quote'+suffix],
+   ['Quote'+suffix,undefined,'Quote'+suffix],
+   ['Unmatched'+suffix,files.slice(1),'Unmatched'+suffix]
+  ]){
+   prompt.value='';
+   r.send({type:'history',history:[{seq:7,id:'msg_7',role:'user',data:{content,files:refs}}],turnMetrics:[turn]});
+   revision().click();
+   assert.equal(prompt.value.split('\n\nThe proposed edit was denied.')[0],expected);
+   assert.equal(doc.getElementById('prompt-files').textContent,'');
   }
   const stale=revision();prompt.value='';r.send({type:'operations',operations:[]});stale.click();assert.equal(prompt.value,'');
  }finally{win.close();}

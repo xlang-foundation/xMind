@@ -1191,7 +1191,7 @@ class SessionHistoryPager {
       if(matches.length===1&&turn.session_id===session&&turn.state==='failed'&&turn.first===first&&
          Number.isSafeInteger(turn.last)&&turn.last>=first)return turn;
     };
-    let text;
+    let text,files;
     try{
       const turn=source();
       if(turn&&current()){
@@ -1206,12 +1206,18 @@ class SessionHistoryPager {
           if(matches.length===1)item=matches[0];
         }
         const value=item?.data?.content;
-        if(item?.id==='msg_'+first&&item.role==='user'&&typeof value==='string'&&value.trim()&&value.length<=262144)
+        if(item?.id==='msg_'+first&&item.role==='user'&&typeof value==='string'&&value.trim()&&value.length<=262144){
           text=value;
+          // Only paths already shown in the native attachment footer are
+          // needed for draft recovery. Never forward stored file contents.
+          const refs=item.data.files;
+          if(Array.isArray(refs)&&refs.length&&refs.length<=32&&refs.every(f=>typeof f?.path==='string'&&f.path.length<=4096))
+            files=refs.map(f=>({path:f.path}));
+        }
       }
     }catch{/* Never expose raw errors or provider context in the draft. */}
     if(epoch===this.epoch&&current())
-      post({type:'failed-prompt-result',ticket,session_id:session,run_id:run,first,...(text&&source()?{text}:{})});
+      post({type:'failed-prompt-result',ticket,session_id:session,run_id:run,first,...(text&&source()?{text,...(files?{files}:{})}:{})});
   }
   snapshot(){return{history:this.messages,...(this.turnMetrics?{turnMetrics:this.turnMetrics}:{}),historyHasMore:this.hasMore,historyLoading:this.busy};}
   clear(){this.epoch++;this.turnMetrics=undefined;this.session=undefined;this.messages=[];this.cursor=undefined;this.hasMore=false;this.busy=false;return this.snapshot();}
