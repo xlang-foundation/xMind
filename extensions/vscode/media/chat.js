@@ -988,6 +988,7 @@ const turnStopLabels=new Map([
   ['mcp_protocol_error','The MCP response could not be validated. Check the tool outcome before retrying.'],
   ['browser_tab_unavailable','No shared browser tab was available.'],
   ['browser_binding_changed','Browser access changed during the turn. Review earlier actions before continuing.'],
+  ['browser_dispatch_blocked','xMind could not confirm browser access and did not send the last action to the browser.'],
   ['browser_evidence_missing','The agent did not verify the requested browser result.'],
   ['desktop_status_unavailable','The agent could not verify desktop access.'],
   // A saved turn describes its own environment. The current server,
@@ -1373,9 +1374,10 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
     try{
       const proposal=JSON.parse(item.arguments_json);
       const reason=JSON.parse(item.result_json).reason;
-      if(proposal.peer_tool==='browser_use'&&proposal.server_config_id.startsWith('browser-')&&
+      if(proposal.peer_tool==='browser_use'&&typeof proposal.server_config_id==='string'&&
+          proposal.server_config_id.startsWith('browser-')&&proposal.server_config_id.length>8&&
           reason==='backend_authority_unavailable_before_mcp_dispatch')
-        return {unresolved:false,browserRevoked:true,detail:'Browser action stopped before dispatch.'};
+        return {unresolved:false,browserDispatchBlocked:true,detail:'Browser action stopped before dispatch.'};
     }catch{}
   }
   if(item.tool!=='run_process'){
@@ -1432,8 +1434,8 @@ function syncFailedActions(){
   const reason=byId('run-failure').querySelector('[data-execution-fallback]');
   if(reason){
     const last=actions.at(-1);
-    reason.textContent=last&&operationRows.get(last[0]).facts.browserRevoked
-      ?'Browser access changed before the action could run. xMind did not send it to the browser. To continue, select a tab in Settings → Browser use and send a new request.'
+    reason.textContent=last&&operationRows.get(last[0]).facts.browserDispatchBlocked
+      ?browserDispatchMessage()
       :reason.dataset.executionFallback;
   }
   failedActionList.replaceChildren();failedActionList.hidden=!actions.length;
@@ -1535,6 +1537,9 @@ function incompleteReplyMessage(code,state){
   if(retryErrors.has(code))return retryErrors.get(code)+'. xMind skipped this proposal. Review earlier actions and ask for one step at a time.';
   return 'The model returned an empty or incomplete reply even after a retry. xMind did not execute the incomplete action. Check earlier tool results before trying again.';
 }
+function browserDispatchMessage(){
+  return turnStopLabels.get('browser_dispatch_blocked')+' Check earlier actions in Activity and confirm the tab in Settings → Browser use before retrying.';
+}
 function runFailure(data,runId){
   const selected=byId('runs').value;
   if(selected&&runId&&selected!==runId)return;
@@ -1555,6 +1560,8 @@ function runFailure(data,runId){
     ?'No browser tab is shared with this session. Select a tab in Settings → Browser use and send a new request.'
     :data?.reason==='browser_binding_changed'
     ?'Browser access changed during this turn. Check earlier actions in Activity, confirm the tab in Settings → Browser use and send a new request.'
+    :data?.reason==='browser_dispatch_blocked'
+    ?browserDispatchMessage()
     :data?.reason==='browser_evidence_missing'
     ?'The model did not verify the result in this turn. Check earlier actions in Activity before requesting a fresh browser snapshot.'
     :data?.reason==='desktop_status_unavailable'

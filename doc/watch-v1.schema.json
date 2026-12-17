@@ -204,6 +204,7 @@
                 "server_browser_disabled",
                 "browser_tab_unavailable",
                 "browser_binding_changed",
+                "browser_dispatch_blocked",
                 "browser_evidence_missing",
                 "desktop_status_unavailable",
                 "server_command_restricted",

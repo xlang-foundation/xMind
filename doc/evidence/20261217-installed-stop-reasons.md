@@ -110,3 +110,50 @@ internal code. The separate saved browser MCP operation was failed with
 provides the evidence that dispatch was prevented. No historical event
 was edited. Successful replay here measures agreement between clients,
 not success of all the underlying tasks.
+
+## Browser authorization failure on turn 642
+
+In the mixed session above, before the fix, expand turn 642 in Edge
+Metrics. It showed 6,294 tokens, elapsed time and one completed model
+request with no explanation for the failed turn. The initial repository
+regression failed with “Missing recorded browser dispatch rejection”.
+The renderer test also lacked a label for the new diagnostic.
+
+The original journal still has `operation.failed` at sequence 89657 and
+`run.failed` with `agent_execution_failed` at 89658. The diagnostic
+projection checks the immediately preceding event in this run and the
+matching failed browser operation, including its pre-dispatch rejection.
+No database migration or browser action replay is involved.
+
+```sh
+cmake --build "$build" --target agentflow_repository_contract xmind
+ctest --test-dir "$build" -R '^(xlang_repository_contract|native_application_cli_contract)$' --output-on-failure
+node --test extensions/vscode/tests/*.test.js Native/tests/application_session_usage.test.mjs
+node Tools/check-session-usage.mjs "$program" "$port" "$workspace" "$session"
+node Tools/check-session-watch.mjs "$program" "$port" "$workspace" "$session"
+"$program" --port "$port" --workspace "$workspace" watch 31fd0132f44f4b5fbaff3ac889570867 --after 0 --jsonl --diagnostics
+```
+
+Both CTest targets and 748 JavaScript tests passed on Apple Silicon.
+Coverage includes cursor boundaries, raw journal preservation, unrelated
+tools, unrelated servers, stale evidence and unknown dispatch outcomes.
+The upgraded local runtime SHA-256 was
+9791da747ffcc6586d6e6392105dba743fa51ebaeda15930598e404c668c5963.
+The restart comparison found no missing runs, events, inbox or operation
+rows. Stopping and restoring the preview added two local turns.
+
+Both usage and full replay exited 0. Replay took 58.796 seconds. All 22
+failed turns now have matching public reasons across the 772-turn session.
+The direct diagnostic watch reported `browser_dispatch_blocked` and exited
+1 as expected for a failed run. In Edge, expanding turn 642 explained
+that xMind could not confirm access and did not send the last browser
+action. The request still showed Completed, 6,237 input, 57 output, zero
+cached and 1m 43.3s model time. The 107-request totals above were unchanged.
+The restored site showed 1,593 entries and full-width Bai Fan matched one.
+
+External darwin-arm64 VSIX 0.1.119 installed in the isolated profile.
+SHA-256 was e5ebc29409aba6a1a108071d560794942b66fd6735d4157a67270a8b6627d340.
+The five file comparisons passed. This revision was exercised interactively
+in Edge, with shared renderer tests and an installation check for VS Code.
+The check diagnoses an existing failure and does not exercise a fresh
+browser permission revocation on another OS.

@@ -3611,13 +3611,16 @@ test('revoked browser approvals explain the stopped action on replay and never i
   const failure={type:'event',event:{kind:'run.failed',run_id:run,data:{reason:'agent_execution_failed'}}};
   r.send(failure);
   r.send({type:'operations',operations:[item]});
-  assert.match(card.textContent,/Browser access changed/);
+  assert.match(card.textContent,/could not confirm browser access/);
   assert.doesNotMatch(card.textContent,/Execution failed\. Inspect/);
   r.send(failure);
-  assert.match(card.textContent,/did not send it to the browser/);
+  assert.match(card.textContent,/did not send the last action to the browser/);
   r.send({type:'operations',operations:[{...item,state:'uncertain',result_json:'{"reason":"mcp_dispatch_outcome_unknown"}'}]});
-  assert.doesNotMatch(card.textContent,/Browser access changed/);
+  assert.doesNotMatch(card.textContent,/did not send/);
   assert.match(card.textContent,/Execution failed\. Inspect/);
+  r.send({type:'event',event:{kind:'run.failed',run_id:run,data:{reason:'browser_dispatch_blocked',message:'PRIVATE'}}});
+  assert.match(card.textContent,/did not send the last action.*Activity.*Browser use/);
+  assert.doesNotMatch(card.textContent,/PRIVATE/);
  }finally{r.dom.window.close();}
 });
 

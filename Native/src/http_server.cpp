@@ -1738,7 +1738,7 @@ struct HttpServer::Impl {
                 request.get_header_value("X-XMind-Watch-Edit-Skips")=="1";
             const bool tool_receipts=request.get_header_value_count("X-XMind-Watch-Tool-Receipts")==1&&
                 request.get_header_value("X-XMind-Watch-Tool-Receipts")=="1";
-            const auto rows=persistence.event_batch(id,after?after-1:0,watch_protocol::page_size+(after?1:0),legacy_receipts && response_times).get();
+            const auto rows=persistence.event_batch(id,after?after-1:0,watch_protocol::page_size+(after?1:0),legacy_receipts && response_times,diagnostics).get();
             if(after&&(rows.empty()||rows.front().sequence!=after)){
                 reply(response,{{"code","cursor_unavailable"}},409);return;
             }

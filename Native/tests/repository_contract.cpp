@@ -5,6 +5,7 @@
 #include "graph_schema_fixture.hpp"
 #include "../third_party/nlohmann/json.hpp"
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <random>
@@ -448,6 +449,42 @@ int main(int argc,char** argv) {
             require(failed("unknown","PRIVATE").at("status")=="unconfirmed","Never expose unknown failure reasons");
             require(failed("loop","repeated_read",true).at("status")=="unconfirmed","Loop stop is not a provider error");
             require(failed("later","provider_timeout",true).at("status")=="unconfirmed","Intervening work breaks attribution");
+            const auto blocked=[&](std::string id,std::string peer,std::string server,
+                                   std::string reason,bool intervening=false){
+                store.create_session(id,id);
+                store.start_prompt_run(id,id,R"({"content":"Check browser approval"})",budget);
+                store.transition(id,RunState::queued,RunState::running);
+                const auto op=id+"-op";
+                const OperationSpec spec{id,"workspace-"+id,"mcp_tool",
+                    nlohmann::json{{"peer_tool",peer},{"server_config_id",server},{"secret","PRIVATE"}}.dump()};
+                const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count();
+                store.request_operation(op,spec,now+60000);
+                store.decide_operation(op,OperationDecision::allow,"reviewer");
+                store.claim_operation(op,spec);
+                store.finish_operation(op,OperationState::failed,nlohmann::json{{"reason",reason},{"detail","PRIVATE"}}.dump());
+                if(intervening)store.append_event(id,"tool.started",R"({"name":"read_file"})");
+                store.transition(id,RunState::running,RunState::failed,R"({"reason":"agent_execution_failed"})");
+                const auto turn=nlohmann::json::parse(store.history_page(id,{},10).turn_metrics_json).at(0);
+                require(turn.dump().find("PRIVATE")==std::string::npos,"Leaked browser arguments");
+                require(turn.at("requests").empty(),"Invented a provider failure");
+                const auto last=store.events(id,0).back();
+                const auto replay=store.event_batch(id,last.sequence-1,1,false,true).at(0);
+                const auto expected=turn.value("failure_reason","agent_execution_failed");
+                require(nlohmann::json::parse(replay.json)==nlohmann::json{{"reason",expected}},
+                        "Watch reason differs across cursor boundary");
+                require(store.event_batch(id,last.sequence-1,1).at(0).json==last.json &&
+                        nlohmann::json::parse(last.json).at("reason")=="agent_execution_failed","Rewrote raw failure");
+                return turn.value("failure_reason","");
+            };
+            const std::string rejected="backend_authority_unavailable_before_mcp_dispatch";
+            require(blocked("blocked","browser_use","browser-fixture",rejected)=="browser_dispatch_blocked",
+                    "Missing recorded browser dispatch rejection");
+            require(blocked("unrelated","read","browser-fixture",rejected).empty(),"Wrong peer tool");
+            require(blocked("external","browser_use","other",rejected).empty(),"Wrong server");
+            require(blocked("unknown-send","browser_use","browser-fixture","mcp_dispatch_outcome_unknown").empty(),
+                    "Cannot promise an uncertain operation was stopped");
+            require(blocked("older","browser_use","browser-fixture",rejected,true).empty(),"Stale rejection");
         }
         std::cout<<"xlang3-backed repository contracts passed\n";return 0;
     } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}

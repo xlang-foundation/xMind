@@ -1580,6 +1580,15 @@ connection check clears the selection. In Settings, select the intended
 tab again, or disconnect and reconnect an offline browser. Other open tabs
 do not inherit the old authorization.
 
+Diagnostic watch and session usage can also report `browser_dispatch_blocked`.
+This means the last browser action failed its authorization check before
+dispatch. Check earlier operations independently. Confirm browser access
+before requesting another action. For a generic saved execution failure,
+xMind requires an immediately preceding failed browser operation in that
+run with a recorded pre-dispatch rejection. This works even when the
+observer resumes at the terminal event. The original journal stays intact.
+An uncertain outcome cannot establish that the action was prevented.
+
 For browser-only turns, treat pending text events as progress. Display
 the checked answer from `conversation.assistant`. A reply received after
 the shared browser changes is discarded even if the provider finished.

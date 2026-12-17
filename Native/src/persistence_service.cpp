@@ -210,9 +210,9 @@ std::future<std::optional<Run>> PersistenceService::a2a_continuation(std::string
 std::future<Run> PersistenceService::continue_a2a_message(DynamicHumanInputSpec answer,std::string task,std::string message,std::string context,std::string identity,std::string content,std::string payload){return impl_->submit([answer=std::move(answer),task=std::move(task),message=std::move(message),context=std::move(context),identity=std::move(identity),content=std::move(content),payload=std::move(payload)](Repository& repository){return repository.continue_a2a_message(task,answer,message,context,identity,content,payload);});}
 std::future<std::optional<std::vector<Message>>> PersistenceService::task_history(std::string id){return impl_->observe([id=std::move(id)](Repository& repository){return repository.task_history(id);});}
 std::future<std::optional<std::string>> PersistenceService::incoming_message_payload(std::string id,std::string message){return impl_->observe([id=std::move(id),message=std::move(message)](Repository& repository){return repository.incoming_message_payload(id,message);});}
-std::future<std::vector<Event>> PersistenceService::event_batch(std::string id,std::int64_t after,std::size_t count,bool response_times){
-    return impl_->observe([id=std::move(id),after,count,response_times](Repository& repository){
-        return repository.event_batch(id,after,count,response_times);
+std::future<std::vector<Event>> PersistenceService::event_batch(std::string id,std::int64_t after,std::size_t count,bool response_times,bool diagnostics){
+    return impl_->observe([id=std::move(id),after,count,response_times,diagnostics](Repository& repository){
+        return repository.event_batch(id,after,count,response_times,diagnostics);
     });
 }
 std::future<RootRunPage> PersistenceService::list_root_runs(std::string context,std::string state,std::optional<std::int64_t> since,std::size_t count,std::int64_t watermark,std::optional<std::int64_t> cursor_ms,std::int64_t cursor_sequence){return impl_->observe([context=std::move(context),state=std::move(state),since,count,watermark,cursor_ms,cursor_sequence](Repository& repository){return repository.list_root_runs(context,state,since,count,watermark,cursor_ms,cursor_sequence);});}

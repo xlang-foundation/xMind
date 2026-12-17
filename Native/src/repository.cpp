@@ -3005,10 +3005,36 @@ bool Repository::append_a2a_task_event(const std::string& run_id,const std::stri
     }
     impl_->event(run_id,"a2a.task_event",json);transaction.commit();return true;
 }
-std::vector<Event> Repository::event_batch(const std::string& id,std::int64_t after,std::size_t count,bool response_times){
+namespace {
+// Some browser approvals ended with a generic run failure. The operation
+// receipt can establish a pre-dispatch rejection even across a page boundary.
+// Read only a boolean and leave the original journal and raw APIs untouched.
+void explain_browser_failure(XlangSqlite& db,const std::string& run_id,std::int64_t sequence,Json& failure){
+    if(!failure.is_object()||!failure.contains("reason")||failure.at("reason")!="agent_execution_failed")return;
+    const auto found=db.execute(R"SQL(
+        SELECT 1 FROM run_status_clock c
+        JOIN events e ON e.seq=(SELECT max(prev.seq) FROM events prev
+                                 WHERE prev.run_id=c.run_id AND prev.seq<c.status_seq)
+        JOIN operations o ON o.run_id=c.run_id AND o.id=json_extract(e.payload,'$.operation_id')
+        WHERE c.run_id=? AND c.status_seq=? AND e.kind='operation.failed'
+          AND o.tool='mcp_tool' AND o.state='failed'
+          AND json_extract(o.arguments,'$.peer_tool')='browser_use'
+          AND json_extract(o.arguments,'$.server_config_id') GLOB 'browser-?*'
+          AND json_extract(o.result,'$.reason')='backend_authority_unavailable_before_mcp_dispatch'
+    )SQL",{run_id,sequence});
+    if(!found.rows.empty())failure["reason"]="browser_dispatch_blocked";
+}
+}
+std::vector<Event> Repository::event_batch(const std::string& id,std::int64_t after,std::size_t count,bool response_times,bool diagnostics){
     if(after<0||count<1||count>256)throw std::invalid_argument("Invalid event batch");run(id);std::vector<Event> result;
     for(const auto& row:impl_->database.execute("SELECT seq,kind,payload FROM events WHERE run_id=? AND seq>? ORDER BY seq LIMIT ?",{id,after,static_cast<std::int64_t>(count)}).rows)
         result.push_back({integer(row[0]),id,text(row[1]),text(row[2])});
+    if(diagnostics)for(auto& event:result){
+        if(event.kind!="run.failed")continue;
+        auto failure=Json::parse(event.json);
+        explain_browser_failure(impl_->database,id,event.sequence,failure);
+        event.json=failure.dump();
+    }
     if(!response_times)return result;
     // Older finish events omitted the response clock. Read only the two
     // counters from the immutable receipt for this exact owner and attempt.
@@ -3192,7 +3218,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                CASE WHEN e.kind IN ('run.failed','agent.command_evidence_required','agent.incomplete_action_retry',
                    'agent.provider_context_retry','agent.browser_evidence_required','agent.file_continuation') THEN
                    (SELECT max(prev.seq) FROM events prev WHERE prev.run_id=e.run_id AND prev.seq<e.seq)
-                   ELSE e.seq END,a.attempt_id,t.run_id,e.seq=c.status_seq
+                   ELSE e.seq END,a.attempt_id,t.run_id,e.seq=c.status_seq,e.seq
         FROM turns t JOIN runs r ON r.id=t.run_id AND r.session_id=?
         JOIN run_status_clock c ON c.run_id=t.run_id
         JOIN events e ON e.run_id=t.run_id AND e.kind IN
@@ -3250,6 +3276,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         if(kind=="run.failed" && text(row[2])=="failed" && integer(row[18])){
             raw_failure=Json::parse(text(row[14]),nullptr,false);
             if(!raw_failure.is_object())continue;
+            explain_browser_failure(db,text(row[17]),integer(row[19]),raw_failure);
             safe_failure=watch_protocol::project("run.failed",raw_failure,true).at("payload");
             if(safe_failure.contains("reason"))turn["failure_reason"]=safe_failure.at("reason");
         }

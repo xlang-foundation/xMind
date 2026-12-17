@@ -5,8 +5,10 @@
 [Installed editor checks and replay](evidence/20261217-installed-stop-reasons.md)
 confirmed the saved reasons on three failed turns in VS Code. Edge and
 CLI agreed on 770 turns including 467 application-prefixed runs. All
-104 available receipts matched, with 33,688 cached input tokens. One
-legacy failure still requires its operation record for a specific cause.
+104 available receipts matched, with 33,688 cached input tokens. After
+the [turn 642 fix](evidence/20261217-installed-stop-reasons.md#browser-authorization-failure-on-turn-642),
+the 772-turn replay matched all 22 public failure reasons. The browser
+authorization stop is now visible alongside the completed model request.
 
 ## Historical stop reasons on macOS — 2026-12-17
 
