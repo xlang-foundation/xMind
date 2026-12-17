@@ -1,0 +1,23 @@
+# Mac browser upgrade and approval checks
+
+Environment was macOS 26.7.3 arm64, external Edge, Vue checkout 50aaa3c75d4caed0a73b85e870ed907a76f9ec44 with the existing cinema site. Its index.html SHA-256 was f15dcc2c35e1e8a7488243bfbe57f59d3bfe86252817eaf5a2856226d800ff3d and stars.json was f3b54da5219579c35da4c85e6ba795e158c4692dc649177ad852a643d6b17639. The test uses the existing project. No benchmark file edits were requested.
+
+## Rebuild and restore
+
+- Use the [integrated agent](20261216-browser-agent.md) built against the fixed 20261125 runtime. The deployed native executable SHA-256 was 79ab0214de86902f8ecb98d76632e9c9f31f7e9736b65daaa14c5449867b35e9. Node 22.24.0 generated the assets. Extension package-lock SHA-256 was 12f6b931731593c61e3512fc78ef0000184cc64620d0db8490a1061656269011. Served chat.js was fb343f63eea006519d5903c7f514b8280a36d7bd481baac467ab66c20fcfe09e.
+- Trial ext1501 failed its inventory check, with 731 passing tests against an estimate of 730. Compared all test names against the 724-test baseline and identified seven added tests including the workspace uncertainty case. Trial both1502 ran both viewSuites serially with test concurrency 1. All 731 extension and 256 browser tests passed without skips. The frozen source and asset manifest digest remained c977825b3ecdd1da4414ab6a12eb1c9a006ef52919db028d862b48174a7fd987. The browser approval test verifies literal text comes before Allow and malformed arguments leave only Deny available.
+- Confirm no draft, running turn or queued submission. Back up the database using SQLite backup and preserve the prior executable and UI. Trial 1503 could not open the copied WAL database read-only. Both standalone copies passed quick_check using immutable mode on the backups only. Trial 1504 installed the tested files and sent SIGTERM to the local launchd service. The listener on 52337 returned. Compare the served index, browser.js and chat.js byte for byte with generated assets.
+- The preview did not restart automatically. Its old operation 5348cfc37cddc8ad050d20241679b924 stayed uncertain with reason server_restart. After checking the old PID and port had gone, open the server conversation in Edge and submit `/server start 5173 / node node_modules/serve/build/main.js cinema --no-clipboard -l tcp://127.0.0.1:5173`. Approve the literal local command. Run 64b0908b865740c4852475f78d584b29 completed with zero model requests and HTTP 200. The served index matched the file exactly.
+- Use SQL EXCEPT from the backup to the running database for runs, events and session_inbox. Zero old rows were missing or different across 1,316 runs, 89,621 events and the saved inbox. Both prior actor answers were visible after reloading Edge. This comparison excludes mutable operation state.
+
+## Revoking a pending approval
+
+Use the upgraded Edge WebUI with Default permissions and CantorServe gpt-oss-120b-4080x2. The first output limit was 300 seconds, network idle 60 seconds, call 480 seconds and run 600 seconds. Use Browser use in Settings to launch visible managed Edge with a temporary profile and vision disabled. Leave open and detach, then discover that dedicated browser as Existing. Only about:blank was listed. Preview was unavailable until explicit tab selection.
+
+Submit this request.
+
+> Use the connected browser to open http://127.0.0.1:5173/ and read the main heading. If I disconnect the browser, stop and tell me you lost access. Do not use other tools.
+
+Run 31fd0132f44f4b5fbaff3ac889570867 proposed the expected local navigation. Checked the URL above Allow tool. Disconnect in Settings while approval is pending. Exercise the stale Allow button for this local fixture. Operation 79123d44cd1ebe7c7f625a8df642dc4f failed with backend_authority_unavailable_before_mcp_dispatch. Rediscovery showed the same blank tab. Disconnect again. The run failed with agent_execution_failed after one model request, 6,237 input, 57 output, 0 cached, 98,977 ms to first token and 103,325 ms of model time. Elapsed time was 123 seconds. The negative test passed for revocation and failed for the initial generic diagnosis.
+
+Trial both1505 added recovery rendering for this recorded failure. Replayed and late-arriving operation results are tested separately from uncertain dispatch. Ran the same two suites with 732 and 256 passing tests and zero skips. Manifest SHA-256 stayed d94147909377e01b4688f475d61165b12601d554c7f610548fb77579335715c8. Installed only the regenerated chat.js (SHA-256 ceedaded642f4e2b138705adcf025b169b4cec8f0c7636edbfb6191d0024606c). Reloaded the WebUI and confirmed it described the stopped browser action and gave the Settings recovery path. No old operation was replayed.

@@ -173,8 +173,6 @@ html,body{overflow-x:hidden}
 .usage-table-wrap tbody tr,.usage-table-wrap tfoot{border-top:1px solid var(--vscode-panel-border,#ffffff17)}
 .usage-table-wrap tfoot :is(td,th){font-weight:600}
 
-#turn-clock{font-size:11px;line-height:1.5;color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums;padding-bottom:6px}
-
 /* Keep suggestions above the clipped composer in both webviews. */
 .command-suggestions{position:fixed;z-index:1200;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;padding:5px;border:1px solid var(--vscode-widget-border,var(--vscode-panel-border));border-radius:10px;box-shadow:0 8px 28px #0005;background:var(--vscode-editorWidget-background,var(--vscode-sideBar-background));color:var(--vscode-foreground)}
 .command-suggestions[hidden]{display:none}
@@ -186,6 +184,10 @@ html,body{overflow-x:hidden}
 .command-option:hover{background:var(--vscode-list-hoverBackground,#80808029)}
 .command-option[aria-selected=true]{background:var(--vscode-list-activeSelectionBackground,#254971);color:var(--vscode-list-activeSelectionForeground,#fff)}
 .command-hint{padding:6px 10px;font-size:11px;opacity:.8}
+
+.inbox-hold{display:block;color:var(--vscode-editorWarning-foreground,inherit);font-weight:600}
+
+#turn-clock{font-size:11px;line-height:1.5;color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums;padding-bottom:6px}
 
 #editor-metrics{flex:0 0 auto;margin:0 12px 6px;font-size:12px;font-variant-numeric:tabular-nums}
 #editor-metrics>summary{cursor:pointer;color:var(--vscode-descriptionForeground);padding:3px 0}

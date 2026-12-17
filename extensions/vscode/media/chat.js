@@ -1228,6 +1228,15 @@ function recordedActions(runId){
 // Only project recorded results. Exclude raw argv, process output and provider text.
 function recoveryFacts(item,outcome,verifiedFile,plan){
   const unresolved=['uncertain','executing','ready','awaiting_approval'].includes(item.state);
+  if(item.tool==='mcp_tool'&&item.state==='failed'){
+    try{
+      const proposal=JSON.parse(item.arguments_json);
+      const reason=JSON.parse(item.result_json).reason;
+      if(proposal.peer_tool==='browser_use'&&proposal.server_config_id.startsWith('browser-')&&
+          reason==='backend_authority_unavailable_before_mcp_dispatch')
+        return {unresolved:false,browserRevoked:true,detail:'Browser action stopped before dispatch.'};
+    }catch{}
+  }
   if(item.tool!=='run_process'){
     const file=['create_file','replace_file','patch_file'].includes(item.tool);
     return {unresolved:unresolved||(file&&item.state==='succeeded'&&!verifiedFile),changed:file&&verifiedFile&&item.state==='succeeded'};
@@ -1278,6 +1287,13 @@ function syncFailedActions(){
   const signature=JSON.stringify(actions.map(([id,label])=>[id,label,operationRows.get(id).facts]));
   if(failedActionKey===signature)return;
   failedActionKey=signature;
+  const reason=byId('run-failure').querySelector('[data-execution-fallback]');
+  if(reason){
+    const last=actions.at(-1);
+    reason.textContent=last&&operationRows.get(last[0]).facts.browserRevoked
+      ?'Browser access changed before the action could run. xMind did not send it to the browser. To continue, select a tab in Settings → Browser use and send a new request.'
+      :reason.dataset.executionFallback;
+  }
   failedActionList.replaceChildren();failedActionList.hidden=!actions.length;
   if(!actions.length)return;
   failedActionList.append(node('strong','Recorded actions in this run'));
@@ -1417,6 +1433,8 @@ function runFailure(data,runId){
     ?'Model service unavailable (HTTP 503). Check provider readiness and earlier tool outcomes before retrying.'
     :data?.reason==='provider_http_error'&&Number.isInteger(status)&&status>=100&&status<=599
     ?'The model provider returned HTTP '+status+'. This run stopped before completing its response.'
+    :data?.reason==='provider_protocol_error'
+    ?'The model returned an empty or invalid response. xMind could not use it. Check earlier tool results before trying again.'
     :data?.reason==='provider_transport_error'
     ?(data.native_error===12030?'The provider connection was reset while receiving the response (WinHTTP 12030).':data.native_error===12029?'xMind could not connect to the model provider (WinHTTP 12029).':'The connection to the model provider failed while sending or reading the response.')+' This run stopped. Review recorded tool outcomes before trying again.'
     :data?.reason==='provider_timeout'
@@ -1439,6 +1457,8 @@ function runFailure(data,runId){
     ?'This run reached its time limit before completing. Review the recorded edits and command results before sending a follow-up prompt for the remaining work.'
     :data?.reason==='dispatch_error'
     ?'A worker request failed before this run could finish. Completed edits and command results remain saved. Review the recorded activity and outcomes before sending a follow-up prompt.'
+    :data?.reason==='workspace_effect_uncertain'
+    ?'An earlier operation has an uncertain outcome. xMind blocked this action before it started. Review the recorded results in Activity for the earlier run and inspect the workspace before acknowledging any side effects.'
     :data?.reason==='process_effect_uncertain'
     ?'A command ended without a confirmed outcome, so this run stopped. It may already have changed files or started a service. Review the recorded command outcome and check the workspace before running it again.'
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_server_error'
@@ -1468,6 +1488,8 @@ function runFailure(data,runId){
     :data?.reason==='model_protocol_error'
     ?'The model response could not be validated, so this run stopped. Review the recorded tool outcomes before starting another run.'
     :'Execution failed. Inspect the selected run activity for the recorded reason.')));
+  if(data?.reason==='agent_execution_failed')
+    card.lastElementChild.dataset.executionFallback=card.lastElementChild.textContent;
   if(data?.reason==='provider_failure'&&observed?.status>=400){
     card.append(node('p','Last recorded provider response: HTTP '+observed.status+'.'));
     if(observed.providerErrorCode==='context_length_exceeded')
@@ -1488,7 +1510,7 @@ function runFailure(data,runId){
     }
     const fields=[
       ['Type','provider_error_type',['invalid_request_error','authentication_error','permission_error','rate_limit_error','server_error','insufficient_quota']],
-      ['Code','provider_error_code',['unsupported_parameter','unsupported_value','invalid_value','missing_required_parameter','model_not_found','invalid_api_key','insufficient_quota','context_length_exceeded','rate_limit_exceeded','NOT_FOUND','PERMISSION_DENIED','INVALID_ARGUMENT','UNAUTHENTICATED','RESOURCE_EXHAUSTED','FAILED_PRECONDITION','UNAVAILABLE','DEADLINE_EXCEEDED']],
+      ['Code','provider_error_code',['unsupported_parameter','unsupported_value','invalid_value','missing_required_parameter','model_not_found','model_unavailable','unsupported_capability','invalid_api_key','insufficient_quota','context_length_exceeded','rate_limit_exceeded','NOT_FOUND','PERMISSION_DENIED','INVALID_ARGUMENT','UNAUTHENTICATED','RESOURCE_EXHAUSTED','FAILED_PRECONDITION','UNAVAILABLE','DEADLINE_EXCEEDED']],
       ['Parameter','provider_error_param',['model','messages','tools','tool_choice','n','stream','stream_options','stream_options.include_usage','max_completion_tokens','max_tokens','temperature','top_p','reasoning_effort','response_format','input','instructions','max_output_tokens']]
     ],lines=[];
     for(const [label,key,allowed] of fields)if(allowed.includes(data[key]))lines.push(label+': '+data[key]);
@@ -1649,6 +1671,23 @@ function operations(items){
       }catch{
         reviewable=false;
         section.append(node('p','Desktop check unavailable. Inspect the proposed tool and arguments.'));
+      }
+    }
+    if(item.tool==='mcp_tool'){
+      try{
+        const plan=JSON.parse(item.arguments_json);
+        const check=plan.server_config_id==='xmind-browser'&&plan.peer_tool==='browser_check';
+        if(check||plan.peer_tool==='browser_use'){
+          const args=JSON.parse(plan.arguments_json);
+          if(!args||Array.isArray(args)||typeof args!=='object')throw new Error();
+          const target=check?args.url:args.action;
+          if(typeof target!=='string'||!target.trim())throw new Error();
+          section.append(node('strong',check?'Check page in isolated Edge':'Browser action · '+target),
+            node('pre',JSON.stringify(args,null,2)));
+        }
+      }catch{
+        reviewable=false;
+        section.append(node('p','Cannot display the tool request. You can deny it or inspect the recorded operation.','inspection-note'));
       }
     }
     if(['replace_file','create_file'].includes(item.tool)){

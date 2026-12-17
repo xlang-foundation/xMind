@@ -931,6 +931,7 @@ for(const [reason,explanation] of [
  ['server_restart',/backend restarted before this turn finished.*Pending approvals were cancelled.*may have changed files or started services/],
  ['deadline',/A time limit was reached before this run completed/],
  ['dispatch_error',/worker request failed before this run could finish/],
+ ['workspace_effect_uncertain',/earlier operation has an uncertain outcome.*blocked this action before it started/],
  ['process_effect_uncertain',/command ended without a confirmed outcome/]
 ])test(`recorded ${reason} explains why coding stopped without replaying commands`,()=>{
  const r=renderer(),doc=r.dom.window.document,initialPosts=r.posted.length;
@@ -2042,6 +2043,534 @@ test('request timeout diagnostics stay scoped to valid current deadline records'
  }finally{r.dom.window.close();}
 });
 
+test('a checked local page stays visible when the agent has no final message',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const url='http://127.0.0.1:5173/example';
+  const show=(overrides={},id='one')=>r.send({type:'history',history:[
+   {role:'assistant',data:{tool_calls:[{id:'one',name:'dev_server',arguments:JSON.stringify({action:'status',port:5173})}]}},
+   {role:'tool',data:{tool_call_id:id,content:JSON.stringify({url,http_status:200,state:'ready',port:5173,...overrides})}}
+  ]});
+  for(const invalid of [{http_status:404},{state:'starting'},{url:'http://127.0.0.1:5173@evil.test/'},{port:8080},{url:'http://127.0.0.1:5173/../foo'}]){
+   show(invalid);assert.equal(doc.querySelector('.server-receipt'),null);
+  }
+  show({},'unrelated');assert.equal(doc.querySelector('.server-receipt'),null);
+  show();const link=doc.querySelector('#history>.server-receipt a');assert.equal(link.href,url);
+  link.click();assert.equal(r.posted.at(-1).type,'openLink');assert.equal(r.posted.at(-1).url,url);
+ }finally{r.dom.window.close();}
+});
+
+test('CantorServe distinguishes missing cache usage from a measured zero',()=>{
+  const r=renderer();
+  try{
+    for(const cached_tokens of [undefined,0,5]){
+      const usage={prompt_tokens:10,completion_tokens:2,total_tokens:12,prompt_tokens_details:{cached_tokens}};
+      r.send({type:'history',history:[{role:'assistant',data:{content:'Usage test',provider_context:{provider:'cantorserve'},usage}}]});
+      const metrics=r.dom.window.document.querySelector('#history .metrics');
+      assert.deepEqual([...metrics.children].slice(0,4).map(el=>el.textContent),['In 10','Out 2','Tok 12','Cache '+(cached_tokens??'—')]);
+      if(cached_tokens===undefined)assert.match(metrics.children[3].title,/did not report cached input tokens/);
+    }
+  }finally{r.dom.window.close();}
+});
+
+test('POSIX invalid and incomplete responses explain the failure without exposing raw provider data',()=>{
+  const r=renderer();
+  try{
+    for(const [reason,expected] of [['provider_protocol_error',/empty or invalid response/],['provider_incomplete_action',/even after a retry/]]){
+      r.send({type:'event',event:{kind:'run.failed',data:{reason,message:'private fixture provider body'}}});
+      const card=r.dom.window.document.getElementById('run-failure');
+      assert.match(card.textContent,expected);
+      assert.doesNotMatch(card.textContent,/private fixture provider body|Execution failed\. Inspect/);
+    }
+  }finally{r.dom.window.close();}
+});
+
+test('split cache counters keep lower bounds out of the hit rate and preserve inclusive totals',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  r.send({type:'history',history:[{role:'user',seq:1,data:{content:'Test'}}],
+    turnMetrics:[{first:1,last:1,state:'completed',requests:[
+      {input:36,uncached:2,cache_write:13,cache:21,output:5},
+      {input:23,uncached:2,input_partial:true,cache:21,output:3},
+      {input:100,cache:80,output:1}]}]});
+  for(const root of [doc.getElementById('history'),doc.getElementById('inspector-metrics')]){
+    const rows=root.querySelectorAll('tbody tr');
+    assert.equal(rows[0].cells[1].textContent,'36');
+    assert.equal(rows[1].cells[1].textContent,'≥23');
+    assert.equal(rows[2].cells[1].textContent,'100');
+    assert.match(root.textContent,/Uncached 2 · Cache write 13 · Cache read 21/);
+    assert.match(root.textContent,/Uncached 2 · Cache write — · Cache read 21/);
+    assert.ok(root.textContent.includes('≥159')&&root.textContent.includes('≥168'));
+    assert.ok(root.textContent.includes('74.3%')&&root.textContent.includes('2 of 3 requests'));
+  }
+  const rows=doc.querySelectorAll('#history tbody tr');
+  assert.equal(rows[0].cells[4].textContent,'41');
+  assert.equal(rows[1].cells[4].textContent,'≥26');
+ }finally{r.dom.window.close();}
+});
+
+test('request limits stay on the correct attempt through retries in both metrics views',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const limits={idle_ms:90000,deadline_ms:300000,run_ms:600000,remaining_ms:510000};
+  r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
+    turnMetrics:[{first:7,last:7,state:'failed',requests:[
+      {status:'retried',kind:'retry',limits:{...limits,first_output_ms:180000}},
+      {status:'completed',limits:{...limits,remaining_ms:1}},
+      {status:'completed',limits:{...limits,idle_ms:'PRIVATE'}},
+      {status:'completed'},
+      {status:'failed',failure:'provider_timeout',timeout_kind:'idle',idle_ms:90000,deadline_ms:10000,
+       limits:{...limits,remaining_ms:10000,deadline_ms:10000}},
+      {status:'continued',failure:'provider_timeout',phase:'response_body',received_output:true,ttft:0},
+      {status:'continued'}]}]});
+  for(const root of [doc.getElementById('history'),doc.getElementById('inspector-metrics')]){
+   const rows=root.querySelectorAll('.request-meta');
+   assert.ok(rows[0].textContent.includes('First output limit 3m 0.0s · Idle limit 1m 30.0s · Call limit 5m 0.0s · Run limit 10m 0.0s · Remaining at dispatch 8m 30.0s'));
+   for(const i of [1,2,3])assert.doesNotMatch(rows[i].textContent,/limit|PRIVATE|dispatch/);
+   assert.equal(rows[4].textContent.split('Call limit').length,2);
+   assert.match(rows[5].textContent,/Continued · Provider timeout.*Reading response · Partial output/);
+   assert.doesNotMatch(rows[6].textContent,/timeout|Partial output/);
+   assert.ok(rows[4].textContent.includes('Call limit 10.00s · Run limit 10m 0.0s · Remaining at dispatch 10.00s'));
+  }
+ }finally{r.dom.window.close();}
+});
+
+test('plan retries retain their transport and reason on reload',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const requests=['json','stream'].map(retry_format=>({status:'retried',kind:'retry',
+   action_error:'missing_plan',retry_reason:'incomplete_action',retry_format,ms:500}));
+  r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Plan first'}}],
+    turnMetrics:[{first:7,last:7,state:'failed',requests}]});
+  for(const selector of ['#history .request-meta','#inspector-metrics .request-meta']){
+   const rows=doc.querySelectorAll(selector);
+   assert.match(rows[0].textContent,/Missing required plan · JSON retry/);
+   assert.match(rows[1].textContent,/Missing required plan · Streaming retry/);
+  }
+ }finally{r.dom.window.close();}
+});
+
+test('rejected streams keep measured latency distinct from unknown on reload',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
+    turnMetrics:[{first:7,last:7,state:'completed',requests:[
+      {status:'retried',kind:'retry',action_error:'invalid_edit',retry_reason:'incomplete_action',retry_format:'stream',ttft:1250,ms:2200},
+      {status:'retried',kind:'retry',action_error:'empty',retry_reason:'incomplete_action',retry_format:'json',ms:500},
+      {status:'completed',kind:'reply',ttft:0,ms:800}]}]});
+  const rows=doc.getElementById('history').querySelectorAll('tbody tr');
+  const meta=doc.getElementById('inspector-metrics').querySelectorAll('.request-meta');
+  for(const [i,expected] of ['1.25s','—','0.00s'].entries()){
+   assert.equal(rows[i].querySelectorAll('td')[4].textContent,expected);
+   assert.ok(meta[i].textContent.includes('TTFT '+expected));
+  }
+ }finally{r.dom.window.close();}
+});
+
+test('request details distinguish timeout evidence and partial cache coverage across both views',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const show=last=>r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
+   turnMetrics:[{first:7,last:7,state:'failed',requests:[
+    {input:8,cache:2,status:'completed',phase:'response_headers',failure:'provider_timeout'},
+    {input:4,cache:0,status:'retried',kind:'retry'},
+    {input:3,cache:4,status:'failed',...last}]}]});
+  const roots=[doc.getElementById('history'),doc.getElementById('inspector-metrics')];
+  show({failure:'provider_timeout',timeout_kind:'idle',idle_ms:60000,deadline_ms:300000,
+    phase:'response_headers',response_format:'json',received_output:false});
+  for(const root of roots){
+   const rows=root.querySelectorAll('.request-meta');
+   assert.doesNotMatch(rows[0].textContent,/Waiting for headers/);
+   assert.match(rows[2].textContent,/Idle limit 1m 0.0s · Call limit 5m 0.0s · JSON response · Waiting for headers · No model output/);
+   assert.match(root.textContent,/Cache rate based on 2 of 3 requests/);
+   assert.match(root.textContent,/16\.7%/);
+   assert.match(root.textContent,/≥2/);
+  }
+  for(const [status,code,label] of [[429,'insufficient_quota','Quota exhausted'],[429,'rate_limit_exceeded','Rate limited'],
+    [503,'model_unavailable','Model unavailable'],[400,'context_length_exceeded','Context limit'],
+    [401,'invalid_api_key','Invalid API key'],[404,'model_not_found','Model not found'],[501,'unsupported_capability','Unsupported capability']]){
+   show({failure:'provider_http_error',http_status:status,provider_error_code:code});
+   for(const root of roots)assert.ok(root.textContent.includes('HTTP '+status+' · '+label));
+  }
+  show({failure:'provider_http_error',http_status:503,provider_error_code:'insufficient_quota'});
+  for(const root of roots)assert.doesNotMatch(root.textContent,/Quota exhausted|Model unavailable/);
+  show({failure:'provider_timeout',phase:'PRIVATE',response_format:'PRIVATE',received_output:'false',idle_ms:60000});
+  for(const root of roots)assert.doesNotMatch(root.textContent,/PRIVATE|No model output|Idle limit|JSON response|Quota exhausted/);
+ }finally{r.dom.window.close();}
+});
+
+test('command correction counts the rejected draft exactly once in both metrics views',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  // Sanitized counters from the live five-request command recovery.
+  const requests=[['tool',4851,82],['tool',5079,62],['retry',5096,237],['tool',4483,103],['reply',4172,128]]
+   .map(([kind,input,output])=>({kind,status:kind==='retry'?'retried':'completed',input,output,cache:0}));
+  const history=[{role:'user',seq:1,data:{content:'Check'}},
+   {role:'assistant',seq:8,data:{content:'Done',usage:{prompt_tokens:4172,completion_tokens:128}}}];
+  const message={type:'history',history,turnMetrics:[{first:1,last:8,state:'completed',requests}]};
+  r.send(message);r.send(message);
+  const turn=doc.querySelector('#history .turn-usage'),panel=doc.querySelector('#editor-metrics > #inspector-metrics');
+  turn.querySelector('summary').click();
+  assert.deepEqual([...turn.querySelectorAll('.turn-counts span')].slice(0,4).map(el=>el.textContent),
+   ['In 23,681','Out 612','Cache 0','Total 24,293']);
+  for(const root of [turn,panel]){
+   const rows=root.querySelectorAll('.request-meta');
+   assert.equal(rows.length,5);
+   assert.match(rows[2].textContent,/Retried/);
+   assert.equal([...rows].filter(row=>row.textContent.includes('Retried')).length,1);
+  }
+  const totals=Object.fromEntries([...panel.querySelectorAll('dt')].map(el=>[el.textContent,el.nextElementSibling.textContent]));
+  assert.equal(totals.Retries,'1');assert.match(panel.textContent,/24,293/);
+ }finally{r.dom.window.close();}
+});
+
+test('turn totals include retries, preserve reported cache zero and expand per request',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const panel=doc.querySelector('#editor-metrics > #inspector-metrics');assert.ok(panel);
+  const history=[{role:'user',seq:292,data:{content:'Check CLI'}},{role:'assistant',seq:295,data:{content:'Passed',elapsed_ms:31985,usage:{prompt_tokens:4705,completion_tokens:48}}}];
+  const turnMetrics=[{first:292,last:295,state:'completed',requests:[{kind:'retry',input:5039,output:183,cache:4744},{kind:'tool',input:5093,output:181,cache:0,ms:44262},{kind:'reply',input:4705,output:48,cache:0,ms:31985}]}];
+  r.send({type:'history',history,turnMetrics});
+  const detail=doc.querySelector('#history .turn-usage');assert.ok(detail);assert.equal(detail.open,false);
+  assert.deepEqual([...detail.querySelectorAll('.turn-counts span')].map(n=>n.textContent),['In 14,837','Out 412','Cache 4,744','Total 15,249','Model ≥1m 16.2s']);
+  detail.querySelector('summary').click();assert.ok(detail.open);assert.equal(detail.querySelectorAll('tbody tr').length,3);
+  assert.equal(detail.querySelector('tbody tr:last-child td:nth-child(4)').textContent,'0');
+  assert.match(panel.textContent,/15,249/);assert.match(panel.textContent,/32.0%/);
+  turnMetrics[0].elapsed_ms=121000;
+  r.send({type:'transcript',history,turnMetrics});assert.ok(doc.querySelector('#history .turn-usage').open);
+  assert.match(panel.textContent,/2m 1.0s/);
+  r.send({type:'history',history:[]});assert.ok(!panel.textContent.includes('15,249'));
+ }finally{r.dom.window.close();}
+});
+
+test('timeout distinguishes interrupted model output from silence without exposing provider text',()=>{
+ const r=renderer();
+ try{
+   const failure=data=>{
+     r.send({type:'event',event:{kind:'run.failed',data:{reason:'provider_timeout',message:'SECRET',...data}}});
+     const text=r.dom.window.document.getElementById('run-failure').textContent;
+     assert.doesNotMatch(text,/SECRET/);
+     return text;
+   };
+   assert.match(failure({timeout_kind:'deadline',received_output:true,deadline_ms:300000}),/time limit \(300s\).*partial output/);
+   assert.match(failure({timeout_kind:'idle',received_output:false,idle_ms:60000}),/stopped making progress \(60s\).*No model output/);
+   assert.match(failure({timeout_kind:'idle',idle_ms:60000,phase:'response_headers',response_format:'json',received_output:false}),
+     /waiting for response headers.*single JSON response.*No model output/);
+   assert.match(failure({phase:'response_body',received_output:true}),/reading the response body.*partial output/);
+   assert.match(failure({phase:'request_send'}),/sending the request/);
+   assert.doesNotMatch(failure({phase:'SECRET',response_format:['json']}),/single JSON|headers/);
+   assert.doesNotMatch(failure({}),/No model output|partial output/);
+ }finally{r.dom.window.close();}
+});
+
+test('read-only skill review hides attachments and keeps shortcuts local',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt');
+ try{
+  r.send({type:'skills',readOnly:true,catalogue:{skills:[{id:'manual',name:'Review',model_invocable:true}]}});
+  assert.equal(d.querySelector('#skill-list button').hidden,true);
+  assert.match(d.getElementById('skills-status').textContent,/cannot attach/);
+  p.focus();p.value='/skills manual';p.dispatchEvent(new w.Event('input'));
+  assert.match(d.getElementById('command-suggestions').textContent,/Read only/);
+  d.getElementById('send').click();assert.equal(p.value,'');
+  assert.ok(d.getElementById('skills-view').open);
+  assert.ok(!r.posted.some(m=>['send','skills-change'].includes(m.type)));
+ }finally{r.dom.window.close();}
+});
+test('skill shortcuts only inspect the current catalogue and never attach or send',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),list=d.getElementById('command-suggestions');
+ const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};
+ const enter=()=>p.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',cancelable:true}));
+ const skills=[{id:'review.v2',name:'<img>Review',model_invocable:false},{id:'other',name:'Other',model_invocable:true}];
+ try{
+  p.focus();type('/ski');
+  r.send({type:'command-options',ticket:r.posted.at(-1).ticket,commands:[{id:'SKILLS',description:'shadow'}]});
+  assert.equal(list.querySelectorAll('[role=option]').length,0);
+  r.send({type:'skills',catalogue:{skills},selection:{ids:['other'],editable:true}});
+  assert.match(list.textContent,/Review workspace guides/);assert.doesNotMatch(list.textContent,/shadow/);
+  type('/skills ');assert.match(list.textContent,/Other · Attached/);
+  type('/skills rev');assert.equal(list.querySelectorAll('[role=option]').length,1);assert.equal(list.querySelector('img'),null);
+  enter();assert.equal(p.value,'/skills review.v2');assert.equal(d.getElementById('skills-view').open,false);
+  r.send({type:'skills-clear'});enter();assert.equal(p.value,'/skills review.v2');assert.match(d.getElementById('status').textContent,/unavailable/);
+  r.send({type:'skills',catalogue:{skills},selection:{ids:[],editable:true}});
+  enter();assert.equal(p.value,'');assert.ok(d.getElementById('skills-view').open);
+  assert.equal(d.activeElement,d.querySelector('.skill-row'));
+  assert.equal(r.posted.some(m=>['send','skills-change','skills-refresh'].includes(m.type)),false);
+ }finally{w.close();}
+});
+test('MCP shortcut opens settings without peer calls or model submission',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt');
+ try{
+  const advanced=d.createElement('details');d.getElementById('provider-settings').append(advanced);
+  advanced.append(d.getElementById('mcp-settings'));
+  let keyFocus=0;d.getElementById('provider-key').addEventListener('focus',()=>keyFocus++);
+  p.focus();p.value='/mc';p.dispatchEvent(new w.Event('input'));
+  r.send({type:'command-options',ticket:r.posted.at(-1).ticket,commands:[{id:'MCP',description:'shadow'}]});
+  const options=d.querySelectorAll('#command-suggestions [role=option]');assert.equal(options.length,1);
+  options[0].click();assert.equal(p.value,'/mcp');assert.equal(d.getElementById('provider-settings').open,false);
+  const count=r.posted.length;
+  d.getElementById('send').click();assert.equal(advanced.open,true);assert.equal(keyFocus,0);
+  assert.equal(d.activeElement,d.getElementById('mcp-settings'));
+  assert.equal(p.value,'');assert.deepEqual(r.posted.slice(count).map(m=>m.type),['mcp-refresh','connections-refresh']);
+ }finally{w.close();}
+});
+test('local help lists only available actions, rejects shadowing and inserts without sending',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),guide=d.getElementById('command-help');
+ const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};
+ const enter=()=>p.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',cancelable:true}));
+ try{
+  p.focus();type('/he');const old=r.posted.at(-1).ticket;
+  r.send({type:'command-options',ticket:old,commands:[{id:'HELP',description:'spoof'}]});
+  assert.doesNotMatch(d.getElementById('command-suggestions').textContent,/spoof/);
+  enter();assert.equal(p.value,'/help');assert.equal(guide.open,false);
+  enter();assert.ok(guide.open);
+  const ticket=r.posted.at(-1).ticket;
+  r.send({type:'command-options',ticket:old,servers:true,checks:true});
+  assert.doesNotMatch(guide.textContent,/server check/);
+  r.send({type:'command-options',ticket,servers:true,commands:[{id:'Metrics',description:'spoof'},{id:'build',description:'<img>build'},{id:'build'}]});
+  assert.match(guide.textContent,/server status 5173/);assert.doesNotMatch(guide.textContent,/spoof|server input|server check/);
+  assert.equal(guide.querySelector('img'),null);
+  const buttons=[...guide.querySelectorAll('button')];
+  assert.equal(buttons.filter(b=>b.textContent==='/build').length,1);
+  buttons.find(b=>b.textContent==='/server status').click();
+  assert.equal(p.value,'/server status ');assert.equal(guide.open,false);
+  type('/help');d.getElementById('send').click();assert.equal(guide.open,true);
+  r.send({type:'workspace-clear'});assert.equal(guide.open,false);
+  assert.equal(r.posted.filter(m=>m.type==='send').length,0);
+ }finally{w.close();}
+});
+test('slash menu filters, inserts without sending and ignores a stale response or IME Enter',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),list=d.getElementById('command-suggestions');
+ const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};
+ const press=(key,extra={})=>p.dispatchEvent(new w.KeyboardEvent('keydown',{key,cancelable:true,...extra}));
+ try{
+  p.focus();type('/');const ticket=r.posted.at(-1).ticket;assert.equal(r.posted.at(-1).type,'discover-commands');
+  press('Enter');assert.equal(p.value,'/');
+  r.send({type:'command-options',ticket,servers:true,commands:[{id:'server'},{id:'review/security',description:'<img onerror=bad>'},{id:'review/security'},{id:'bad space'}]});
+  assert.deepEqual([...list.querySelectorAll('[role=option] strong')].map(el=>el.textContent),
+    ['/metrics','/usage','/server','/help','/mcp','/review/security']);
+  assert.equal(list.querySelector('img'),null);
+  type('/ser');press('Enter');assert.equal(p.value,'/server ');assert.equal(list.querySelectorAll('[role=option]').length,4);
+  press('ArrowDown');press('Tab');assert.equal(p.value,'/server status ');assert.equal(list.hidden,true);
+  press('Enter',{isComposing:true});assert.equal(r.posted.some(m=>m.type==='send'),false);
+  type('/');const next=r.posted.at(-1).ticket;press('Escape');r.send({type:'command-options',ticket:next,servers:true});assert.equal(list.hidden,true);
+  type('/rev');r.send({type:'command-options',ticket:r.posted.at(-1).ticket,commands:[{id:'review/security'}]});
+  list.querySelector('[role=option]').click();assert.equal(p.value,'/review/security ');assert.equal(list.hidden,true);
+  assert.equal(r.posted.some(m=>m.type==='send'),false);
+  type('/server ');r.send({type:'command-options',ticket:r.posted.at(-1).ticket,servers:true,checks:true});
+  assert.equal(list.querySelectorAll('[role=option]').length,6);
+  r.send({type:'workspace-clear'});assert.equal(list.hidden,true);
+ }finally{w.close();}
+});
+
+test('browser panel shortcuts open locally, never submit or queue a model prompt',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),send=d.getElementById('send');
+ try{
+  let opened=0;
+  const tab=d.createElement('button');tab.id='details-metrics';tab.textContent='Metrics';tab.onclick=()=>opened++;d.body.append(tab);
+  r.send({type:'status',text:'running'});
+  p.focus();p.value='/met';p.dispatchEvent(new w.Event('input'));
+  r.send({type:'command-options',ticket:r.posted.at(-1).ticket,commands:[{id:'metrics',description:'untrusted override'}]});
+  const suggestions=d.getElementById('command-suggestions');assert.doesNotMatch(suggestions.textContent,/untrusted/);
+  p.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));assert.equal(opened,0);
+  assert.equal(p.value,'/metrics');assert.equal(send.textContent,'Open →');
+  send.click();assert.equal(opened,1);assert.equal(p.value,'');
+  assert.equal(r.posted.filter(m=>m.type==='send').length,0);
+ }finally{w.close();}
+});
+
+test('Send waits for its own acknowledgement and preserves subsequent typing and attachments',()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
+ const type=text=>{prompt.value=text;prompt.dispatchEvent(new r.dom.window.Event('input'));};
+ const sends=()=>r.posted.filter(m=>m.type==='send');
+ try{
+  r.send({type:'capabilities',execution:true,models:[]});
+  const a={folder_id:'root',path:'one.cpp'},b={folder_id:'root',path:'two.cpp'};
+  r.send({type:'prompt-files',files:[a]});type('First');button.click();button.click();
+  prompt.dispatchEvent(new r.dom.window.KeyboardEvent('keydown',{key:'Enter'}));
+  assert.equal(sends().length,1);const ticket=sends()[0].ticket;assert.ok(ticket);
+  r.send({type:'error',text:'Other operation failed'});
+  r.send({type:'submission-result',ticket:'stale',accepted:true});
+  assert.equal(button.disabled,true);assert.equal(prompt.value,'First');
+  type('Next');r.send({type:'prompt-files',files:[a,b]});
+  r.send({type:'user',text:'Earlier queued task'});r.send({type:'queued-input'});
+  r.send({type:'submission-result',ticket,accepted:true});
+  assert.equal(prompt.value,'Next');assert.equal(doc.getElementById('prompt-files').textContent,'two.cpp×');
+ }finally{r.dom.window.close();}
+});
+
+test('Rejected submissions keep the draft and a later accepted retry clears it exactly once',()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
+ try{
+  r.send({type:'capabilities',execution:true,models:[]});prompt.value='Run tests';button.click();
+  const first=r.posted.at(-1).ticket;r.send({type:'submission-result',ticket:first,accepted:false});
+  assert.equal(button.disabled,false);assert.equal(prompt.value,'Run tests');button.click();
+  const second=r.posted.at(-1).ticket;assert.notEqual(first,second);
+  r.send({type:'submission-result',ticket:first,accepted:true});assert.equal(prompt.value,'Run tests');
+  r.send({type:'submission-result',ticket:second,accepted:true});assert.equal(prompt.value,'');
+ }finally{r.dom.window.close();}
+});
+
+test('local server failures identify the corrective action and ignore untrusted output',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  r.send({type:'event',event:{kind:'run.failed',data:{reason:'server_commands_disabled',message:'PRIVATE'}}});
+  assert.match(doc.getElementById('run-failure').textContent,/--web-commands approved/);
+  assert.doesNotMatch(doc.getElementById('run-failure').textContent,/PRIVATE/);
+  for(const [reason,pattern] of [['server_invalid_command',/Invalid \/server command.*1024 to 65535.*No action ran/],
+   ['server_command_restricted',/conflicts with the tool or command restrictions.*No action ran/],
+   ['server_browser_disabled',/no browser check available/],['no_server_in_session',/does not own a server on port 5173/],['server_http_error',/HTTP 404/],['browser_check_failed',/browser check failed/]]){
+   r.send({type:'event',event:{kind:'run.failed',data:{reason,port:5173,status:404,message:'PRIVATE'}}});
+   const card=doc.getElementById('run-failure');
+   assert.equal(card.hidden,false);assert.match(card.textContent,pattern);assert.doesNotMatch(card.textContent,/PRIVATE/);
+  }
+ }finally{r.dom.window.close();}
+});
+
+test('pending adapter output stays out of chat and a disconnected composer retains the draft',()=>{
+ const r=renderer(),doc=r.dom.window.document,button=doc.getElementById('send'),prompt=doc.getElementById('prompt');
+ try{
+  r.send({type:'capabilities',execution:true,models:[]});prompt.value='Check file';button.click();
+  const ticket=r.posted.at(-1).ticket;
+  r.send({type:'submission-disconnected'});assert.equal(button.disabled,false);
+  r.send({type:'submission-result',accepted:true,ticket});assert.equal(prompt.value,'Check file');
+  r.send({type:'event',event:{kind:'model.text',data:{pending:true,text:'ACTION PRIVATE'}}});
+  assert.doesNotMatch(doc.getElementById('live').textContent,/PRIVATE/);
+ }finally{r.dom.window.close();}
+});
+
+test('Stop is immediate, bound to the selected run, and cannot be retargeted by a stale event',()=>{
+ const r=renderer(),doc=r.dom.window.document,button=doc.getElementById('cancel');
+ const runs=(id,state)=>r.send({type:'runs',selected:id,busy:state==='running',runs:[{id,state}]});
+ try{
+  runs('one','running');button.click();button.click();
+  assert.deepEqual(structuredClone(r.posted.filter(m=>m.type==='cancel')),[{type:'cancel',run_id:'one'}]);
+  r.send({type:'status',text:'running'});r.send({type:'event',event:{kind:'model.text',data:{text:'unrelated'}}});
+  assert.equal(button.disabled,true);assert.equal(button.textContent,'Cancelling…');
+  assert.equal(doc.getElementById('turn-progress-text').textContent,'Cancelling…');
+  assert.equal(doc.getElementById('operation-activity').inert,true);
+  runs('two','running');assert.equal(button.disabled,false);button.click();
+  r.send({type:'cancel-error',run_id:'one'});assert.equal(button.disabled,true);
+  r.send({type:'cancel-error',run_id:'two'});assert.equal(button.disabled,false);
+  assert.match(doc.getElementById('status').textContent,/not confirmed/);
+  assert.equal(doc.getElementById('operation-activity').inert,false);
+  button.click();runs('two','cancelled');assert.equal(button.hidden,true);
+  assert.equal(doc.getElementById('status').textContent,'cancelled');
+ }finally{r.dom.window.close();}
+});
+
+test('command titles distinguish dispatch success from the process exit and match receipt identity',()=>{
+ const r=renderer(),doc=r.dom.window.document,operation=processProposalFixture();
+ try{
+  for(const [changes,title] of [[{},'failed · exit 7'],[{termination:'cancelled',exit_code:137},'cancelled'],[{termination:'timed_out'},'timed out'],[{exit_code:0},'succeeded'],[{operation_id:'another'},'outcome unavailable']]){
+   const result={...processOutcomeFixture(),...changes};
+   r.send({type:'operations',operations:[{...operation,state:'succeeded',result_json:JSON.stringify(result)}]});
+   assert.ok(doc.querySelector('#operations h4').textContent.startsWith('Command · '+title));
+   const summary=doc.getElementById('operation-activity-summary').textContent;
+   assert.equal(summary.includes('1 nonzero exit'),title==='failed · exit 7');
+   assert.equal(summary.includes('review needed'),['timed out','cancelled','outcome unavailable'].includes(title));
+   assert.equal(!!doc.querySelector('#operations .process-result'),result.operation_id===operation.id);
+  }
+  for(const result_json of [undefined,'','null','{']){
+   r.send({type:'operations',operations:[{...operation,state:'succeeded',result_json}]});
+   assert.match(doc.querySelector('#operations h4').textContent,/outcome unavailable/);
+  }
+  const timeout=JSON.stringify({...processOutcomeFixture(),termination:'timed_out',exit_code:137});
+  for(const [state,label] of [['failed','timed out'],['uncertain','uncertain']]){
+   r.send({type:'operations',operations:[{...operation,state,result_json:timeout}]});
+   assert.ok(doc.querySelector('#operations h4').textContent.startsWith('Command · '+label));
+  }
+ }finally{r.dom.window.close();}
+});
+
+test('a claimed queue cancellation offers only inspection of the exact run across refreshes',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const select=selected=>r.send({type:'sessions',sessions:[{id:'saved',title:'Current'},{id:'other',title:'Other'}],selected});
+  select('saved');
+  const item={id:'q',session_id:'saved',state:'queued',content:'Example'};
+  r.send({type:'inbox',items:[item]});
+  doc.querySelector('.inbox-cancel').click();
+  const {ticket}=r.posted.at(-1);
+  const settled={type:'inbox-cancel-settled',id:'q',ticket,session:'saved',claimedRunId:'claimed-run'};
+  r.send({type:'inbox',items:[]});
+  const notice=()=>doc.querySelector('#inbox-claims');
+  r.send({...settled,ticket:'stale'});r.send({...settled,session:'other'});
+  assert.ok(notice()?.hidden);
+  r.send(settled);r.send({type:'status',text:'Ready'});r.send({type:'inbox',items:[]});
+  assert.equal(notice().hidden,false);
+  assert.match(notice().textContent,/claimed-run/);
+  assert.equal(r.posted.some(m=>m.type==='cancel'),false);
+  notice().querySelector('button').click();
+  assert.equal(r.posted.at(-1).type,'select-run');assert.equal(r.posted.at(-1).id,'claimed-run');
+  notice().querySelectorAll('button')[1].click();assert.equal(notice().hidden,true);
+  r.send({type:'inbox',items:[item]});doc.querySelector('.inbox-cancel').click();
+  const second=r.posted.at(-1).ticket;
+  r.send({type:'inbox',items:[{...item,state:'claimed',run_id:'new-run'}]});
+  assert.match(notice().textContent,/new-run/);
+  r.send({...settled,ticket:second,claimedRunId:'new-run'});
+  assert.equal(notice().childElementCount,1);
+  select('other');r.send(settled);assert.equal(notice().hidden,true);
+  assert.equal(notice().textContent,'');
+ }finally{r.dom.window.close();}
+});
+
+test('queue cancellation stays pending through snapshots and can retry after a failed read',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const snapshot={type:'inbox',items:[{id:'q',session_id:'saved',state:'queued',content:'Example'}]};
+  r.send(snapshot);
+  const cancel=doc.querySelector('.inbox-cancel');cancel.click();
+  const first=r.posted.at(-1);
+  assert.equal(first.expectedSession,'saved');assert.ok(first.ticket);
+  r.send(snapshot);cancel.click();
+  assert.ok(cancel.disabled);assert.equal(r.posted.at(-1),first);
+  const settle=()=>r.send({type:'inbox-cancel-settled',id:'q',ticket:first.ticket});
+  settle();assert.ok(!cancel.disabled);cancel.click();
+  assert.notEqual(r.posted.at(-1).ticket,first.ticket);
+  settle();assert.ok(cancel.disabled);
+  r.send({type:'submission-disconnected'});assert.ok(!cancel.disabled);
+ }finally{r.dom.window.close();}
+});
+
+test('held queue explains the workspace risk and leaves cancellation available',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const items=['workspace_changed','workspace_unverified','earlier_prompt'].map((hold_reason,i)=>({id:'q'+i,state:'queued',hold_reason,content:'<img src=x>',files:[{}]}));
+  r.send({type:'inbox',items});
+  const pane=doc.querySelector('#inbox-status');
+  assert.equal(pane.querySelectorAll('.inbox-hold').length,3);
+  assert.match(pane.textContent,/Workspace changed/);
+  assert.match(pane.textContent,/Cannot verify/);
+  assert.match(pane.textContent,/earlier held prompt/);
+  assert.match(pane.textContent,/1 file/);
+  assert.equal(pane.querySelector('img'),null);
+  pane.querySelector('.inbox-cancel').click();
+  assert.equal(r.posted.at(-1).type,'cancel-inbox');
+  assert.equal(r.posted.at(-1).id,'q0');
+  r.send({type:'inbox',items:[]});
+  assert.equal(pane.hidden,true);
+ }finally{r.dom.window.close();}
+});
+
+test('queued handoff keeps session approvals visible without labelling the new turn as blocked',()=>{
+ const r=renderer(),doc=r.dom.window.document,progress=()=>doc.getElementById('turn-progress-text').textContent;
+ const select=id=>r.send({type:'runs',selected:id,busy:true,runs:[{id,state:'running'}]});
+ const old={...processProposalFixture(),run_id:'old'};
+ try{
+  select('old');r.send({type:'operations',operations:[old]});
+  assert.equal(progress(),'Waiting for approval…');
+  select('new');r.send({type:'operations',operations:[old]});
+  assert.equal(progress(),'Working…');
+  assert.ok(doc.getElementById('operations').children.length);
+  r.send({type:'event',event:{kind:'budget.model_call.started',run_id:'new',data:{}}});
+  assert.equal(progress(),'Waiting for model…');
+  r.send({type:'operations',operations:[{...old,run_id:'new'}]});
+  assert.equal(progress(),'Waiting for approval…');
+  r.send({type:'operations',operations:[]});
+  assert.equal(progress(),'Working…');
+ }finally{r.dom.window.close();}
+});
+
 test('refreshing the run picker publishes one complete list and never falls back to an unrelated run',()=>{
  const r=renderer(),picker=r.dom.window.document.getElementById('runs');
  try{
@@ -2292,80 +2821,6 @@ test('an accepted editor prompt binds the turn clock before initial status polli
  }finally{win.close();}
 });
 
-test('a claimed queue cancellation offers only inspection of the exact run across refreshes',()=>{
- const r=renderer(),doc=r.dom.window.document;
- try{
-  const select=selected=>r.send({type:'sessions',sessions:[{id:'saved',title:'Current'},{id:'other',title:'Other'}],selected});
-  select('saved');
-  const item={id:'q',session_id:'saved',state:'queued',content:'Example'};
-  r.send({type:'inbox',items:[item]});
-  doc.querySelector('.inbox-cancel').click();
-  const {ticket}=r.posted.at(-1);
-  const settled={type:'inbox-cancel-settled',id:'q',ticket,session:'saved',claimedRunId:'claimed-run'};
-  r.send({type:'inbox',items:[]});
-  const notice=()=>doc.querySelector('#inbox-claims');
-  r.send({...settled,ticket:'stale'});r.send({...settled,session:'other'});
-  assert.ok(notice()?.hidden);
-  r.send(settled);r.send({type:'status',text:'Ready'});r.send({type:'inbox',items:[]});
-  assert.equal(notice().hidden,false);
-  assert.match(notice().textContent,/claimed-run/);
-  assert.equal(r.posted.some(m=>m.type==='cancel'),false);
-  notice().querySelector('button').click();
-  assert.equal(r.posted.at(-1).type,'select-run');assert.equal(r.posted.at(-1).id,'claimed-run');
-  notice().querySelectorAll('button')[1].click();assert.equal(notice().hidden,true);
-  r.send({type:'inbox',items:[item]});doc.querySelector('.inbox-cancel').click();
-  const second=r.posted.at(-1).ticket;
-  r.send({type:'inbox',items:[{...item,state:'claimed',run_id:'new-run'}]});
-  assert.match(notice().textContent,/new-run/);
-  r.send({...settled,ticket:second,claimedRunId:'new-run'});
-  assert.equal(notice().childElementCount,1);
-  select('other');r.send(settled);assert.equal(notice().hidden,true);
-  assert.equal(notice().textContent,'');
- }finally{r.dom.window.close();}
-});
-
-test('queue cancellation stays pending through snapshots and can retry after a failed read',()=>{
- const r=renderer(),doc=r.dom.window.document;
- try{
-  const snapshot={type:'inbox',items:[{id:'q',session_id:'saved',state:'queued',content:'Example'}]};
-  r.send(snapshot);
-  const cancel=doc.querySelector('.inbox-cancel');cancel.click();
-  const first=r.posted.at(-1);
-  assert.equal(first.expectedSession,'saved');assert.ok(first.ticket);
-  r.send(snapshot);cancel.click();
-  assert.ok(cancel.disabled);assert.equal(r.posted.at(-1),first);
-  const settle=()=>r.send({type:'inbox-cancel-settled',id:'q',ticket:first.ticket});
-  settle();assert.ok(!cancel.disabled);cancel.click();
-  assert.notEqual(r.posted.at(-1).ticket,first.ticket);
-  settle();assert.ok(cancel.disabled);
-  r.send({type:'submission-disconnected'});assert.ok(!cancel.disabled);
- }finally{r.dom.window.close();}
-});
-
-test('polling preserves focused cancellation and run menu entries across unchanged snapshots',()=>{
- const r=renderer(),doc=r.dom.window.document,picker=doc.getElementById('runs');
- try{
-  const runs={type:'runs',runs:[{id:'old',state:'completed'},{id:'now',state:'running'}],selected:'now',busy:true};
-  const first={id:'one',state:'queued',content:'One'},second={id:'two',state:'queued',content:'Two'};
-  const inbox=items=>r.send({type:'inbox',items});
-  r.send(runs);inbox([first,second]);
-  const option=picker.options[1],cancel=doc.querySelectorAll('.inbox-cancel')[1];
-  cancel.focus();r.send(structuredClone(runs));inbox([first,second]);
-  assert.equal(doc.activeElement,cancel);assert.equal(picker.options[1],option);
-  inbox([{...first,state:'claimed'},second]);
-  assert.equal(doc.activeElement,cancel);assert.equal(doc.querySelector('.inbox-cancel'),cancel);
-  inbox([{...second,hold_reason:'workspace_changed'}]);
-  assert.match(doc.querySelector('.inbox-hold').textContent,/Workspace changed/);
-  inbox([{...second,hold_reason:'previous_turn_failed'}]);
-  assert.match(doc.querySelector('.inbox-hold').textContent,/earlier turn failed.*cancel this prompt.*resend/);
-  inbox([{...second,hold_reason:'provider_key_unavailable'}]);
-  assert.match(doc.querySelector('.inbox-hold').textContent,/Cannot unlock the saved provider key.*retry automatically/);
-  assert.equal(doc.activeElement,cancel);
-  cancel.click();assert.equal(r.posted.at(-1).id,'two');
-  inbox([]);assert.equal(doc.querySelector('.inbox-cancel'),null);
-  r.send({...runs,selected:'old'});assert.equal(picker.value,'old');
- }finally{r.dom.window.close();}
-});
 test('an unconfirmed Send checks its original ID even after the session becomes busy',()=>{
  const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
  try{
@@ -2409,6 +2864,30 @@ test('a missing queue acknowledgement stays visible beside the draft across stat
  }finally{r.dom.window.close();}
 });
 
+test('polling preserves focused cancellation and run menu entries across unchanged snapshots',()=>{
+ const r=renderer(),doc=r.dom.window.document,picker=doc.getElementById('runs');
+ try{
+  const runs={type:'runs',runs:[{id:'old',state:'completed'},{id:'now',state:'running'}],selected:'now',busy:true};
+  const first={id:'one',state:'queued',content:'One'},second={id:'two',state:'queued',content:'Two'};
+  const inbox=items=>r.send({type:'inbox',items});
+  r.send(runs);inbox([first,second]);
+  const option=picker.options[1],cancel=doc.querySelectorAll('.inbox-cancel')[1];
+  cancel.focus();r.send(structuredClone(runs));inbox([first,second]);
+  assert.equal(doc.activeElement,cancel);assert.equal(picker.options[1],option);
+  inbox([{...first,state:'claimed'},second]);
+  assert.equal(doc.activeElement,cancel);assert.equal(doc.querySelector('.inbox-cancel'),cancel);
+  inbox([{...second,hold_reason:'workspace_changed'}]);
+  assert.match(doc.querySelector('.inbox-hold').textContent,/Workspace changed/);
+  inbox([{...second,hold_reason:'previous_turn_failed'}]);
+  assert.match(doc.querySelector('.inbox-hold').textContent,/earlier turn failed.*cancel this prompt.*resend/);
+  inbox([{...second,hold_reason:'provider_key_unavailable'}]);
+  assert.match(doc.querySelector('.inbox-hold').textContent,/Cannot unlock the saved provider key.*retry automatically/);
+  assert.equal(doc.activeElement,cancel);
+  cancel.click();assert.equal(r.posted.at(-1).id,'two');
+  inbox([]);assert.equal(doc.querySelector('.inbox-cancel'),null);
+  r.send({...runs,selected:'old'});assert.equal(picker.value,'old');
+ }finally{r.dom.window.close();}
+});
 
 for(const accepted of [false,true])test('drafts isolate late submission receipts across conversations, accepted='+accepted,()=>{
  const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
@@ -2445,201 +2924,6 @@ test('the composer changes before delayed history or session metadata arrives',(
   assert.equal(prompt.value,'Typed during restore');
   picker.value='first';picker.dispatchEvent(new r.dom.window.Event('change'));
   assert.equal(prompt.value,'First draft');
- }finally{r.dom.window.close();}
-});
-
-test('timeout distinguishes interrupted model output from silence without exposing provider text',()=>{
- const r=renderer();
- try{
-   const failure=data=>{
-     r.send({type:'event',event:{kind:'run.failed',data:{reason:'provider_timeout',message:'SECRET',...data}}});
-     const text=r.dom.window.document.getElementById('run-failure').textContent;
-     assert.doesNotMatch(text,/SECRET/);
-     return text;
-   };
-   assert.match(failure({timeout_kind:'deadline',received_output:true,deadline_ms:300000}),/time limit \(300s\).*partial output/);
-   assert.match(failure({timeout_kind:'idle',received_output:false,idle_ms:60000}),/stopped making progress \(60s\).*No model output/);
-   assert.match(failure({timeout_kind:'idle',idle_ms:60000,phase:'response_headers',response_format:'json',received_output:false}),
-     /waiting for response headers.*single JSON response.*No model output/);
-   assert.match(failure({phase:'response_body',received_output:true}),/reading the response body.*partial output/);
-   assert.match(failure({phase:'request_send'}),/sending the request/);
-   assert.doesNotMatch(failure({phase:'SECRET',response_format:['json']}),/single JSON|headers/);
-   assert.doesNotMatch(failure({}),/No model output|partial output/);
- }finally{r.dom.window.close();}
-});
-
-test('read-only skill review hides attachments and keeps shortcuts local',()=>{
- const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt');
- try{
-  r.send({type:'skills',readOnly:true,catalogue:{skills:[{id:'manual',name:'Review',model_invocable:true}]}});
-  assert.equal(d.querySelector('#skill-list button').hidden,true);
-  assert.match(d.getElementById('skills-status').textContent,/cannot attach/);
-  p.focus();p.value='/skills manual';p.dispatchEvent(new w.Event('input'));
-  assert.match(d.getElementById('command-suggestions').textContent,/Read only/);
-  d.getElementById('send').click();assert.equal(p.value,'');
-  assert.ok(d.getElementById('skills-view').open);
-  assert.ok(!r.posted.some(m=>['send','skills-change'].includes(m.type)));
- }finally{r.dom.window.close();}
-});
-test('skill shortcuts only inspect the current catalogue and never attach or send',()=>{
- const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),list=d.getElementById('command-suggestions');
- const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};
- const enter=()=>p.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',cancelable:true}));
- const skills=[{id:'review.v2',name:'<img>Review',model_invocable:false},{id:'other',name:'Other',model_invocable:true}];
- try{
-  p.focus();type('/ski');
-  r.send({type:'command-options',ticket:r.posted.at(-1).ticket,commands:[{id:'SKILLS',description:'shadow'}]});
-  assert.equal(list.querySelectorAll('[role=option]').length,0);
-  r.send({type:'skills',catalogue:{skills},selection:{ids:['other'],editable:true}});
-  assert.match(list.textContent,/Review workspace guides/);assert.doesNotMatch(list.textContent,/shadow/);
-  type('/skills ');assert.match(list.textContent,/Other · Attached/);
-  type('/skills rev');assert.equal(list.querySelectorAll('[role=option]').length,1);assert.equal(list.querySelector('img'),null);
-  enter();assert.equal(p.value,'/skills review.v2');assert.equal(d.getElementById('skills-view').open,false);
-  r.send({type:'skills-clear'});enter();assert.equal(p.value,'/skills review.v2');assert.match(d.getElementById('status').textContent,/unavailable/);
-  r.send({type:'skills',catalogue:{skills},selection:{ids:[],editable:true}});
-  enter();assert.equal(p.value,'');assert.ok(d.getElementById('skills-view').open);
-  assert.equal(d.activeElement,d.querySelector('.skill-row'));
-  assert.equal(r.posted.some(m=>['send','skills-change','skills-refresh'].includes(m.type)),false);
- }finally{w.close();}
-});
-test('MCP shortcut opens settings without peer calls or model submission',()=>{
- const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt');
- try{
-  const advanced=d.createElement('details');d.getElementById('provider-settings').append(advanced);
-  advanced.append(d.getElementById('mcp-settings'));
-  let keyFocus=0;d.getElementById('provider-key').addEventListener('focus',()=>keyFocus++);
-  p.focus();p.value='/mc';p.dispatchEvent(new w.Event('input'));
-  r.send({type:'command-options',ticket:r.posted.at(-1).ticket,commands:[{id:'MCP',description:'shadow'}]});
-  const options=d.querySelectorAll('#command-suggestions [role=option]');assert.equal(options.length,1);
-  options[0].click();assert.equal(p.value,'/mcp');assert.equal(d.getElementById('provider-settings').open,false);
-  const count=r.posted.length;
-  d.getElementById('send').click();assert.equal(advanced.open,true);assert.equal(keyFocus,0);
-  assert.equal(d.activeElement,d.getElementById('mcp-settings'));
-  assert.equal(p.value,'');assert.deepEqual(r.posted.slice(count).map(m=>m.type),['mcp-refresh','connections-refresh']);
- }finally{w.close();}
-});
-test('local help lists only available actions, rejects shadowing and inserts without sending',()=>{
- const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),guide=d.getElementById('command-help');
- const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};
- const enter=()=>p.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',cancelable:true}));
- try{
-  p.focus();type('/he');const old=r.posted.at(-1).ticket;
-  r.send({type:'command-options',ticket:old,commands:[{id:'HELP',description:'spoof'}]});
-  assert.doesNotMatch(d.getElementById('command-suggestions').textContent,/spoof/);
-  enter();assert.equal(p.value,'/help');assert.equal(guide.open,false);
-  enter();assert.ok(guide.open);
-  const ticket=r.posted.at(-1).ticket;
-  r.send({type:'command-options',ticket:old,servers:true,checks:true});
-  assert.doesNotMatch(guide.textContent,/server check/);
-  r.send({type:'command-options',ticket,servers:true,commands:[{id:'Metrics',description:'spoof'},{id:'build',description:'<img>build'},{id:'build'}]});
-  assert.match(guide.textContent,/server status 5173/);assert.doesNotMatch(guide.textContent,/spoof|server input|server check/);
-  assert.equal(guide.querySelector('img'),null);
-  const buttons=[...guide.querySelectorAll('button')];
-  assert.equal(buttons.filter(b=>b.textContent==='/build').length,1);
-  buttons.find(b=>b.textContent==='/server status').click();
-  assert.equal(p.value,'/server status ');assert.equal(guide.open,false);
-  type('/help');d.getElementById('send').click();assert.equal(guide.open,true);
-  r.send({type:'workspace-clear'});assert.equal(guide.open,false);
-  assert.equal(r.posted.filter(m=>m.type==='send').length,0);
- }finally{w.close();}
-});
-test('slash menu filters, inserts without sending and ignores a stale response or IME Enter',()=>{
- const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),list=d.getElementById('command-suggestions');
- const type=value=>{p.value=value;p.dispatchEvent(new w.Event('input'));};
- const press=(key,extra={})=>p.dispatchEvent(new w.KeyboardEvent('keydown',{key,cancelable:true,...extra}));
- try{
-  p.focus();type('/');const ticket=r.posted.at(-1).ticket;assert.equal(r.posted.at(-1).type,'discover-commands');
-  press('Enter');assert.equal(p.value,'/');
-  r.send({type:'command-options',ticket,servers:true,commands:[{id:'server'},{id:'review/security',description:'<img onerror=bad>'},{id:'review/security'},{id:'bad space'}]});
-  assert.deepEqual([...list.querySelectorAll('[role=option] strong')].map(el=>el.textContent),
-    ['/metrics','/usage','/server','/help','/mcp','/review/security']);
-  assert.equal(list.querySelector('img'),null);
-  type('/ser');press('Enter');assert.equal(p.value,'/server ');assert.equal(list.querySelectorAll('[role=option]').length,4);
-  press('ArrowDown');press('Tab');assert.equal(p.value,'/server status ');assert.equal(list.hidden,true);
-  press('Enter',{isComposing:true});assert.equal(r.posted.some(m=>m.type==='send'),false);
-  type('/');const next=r.posted.at(-1).ticket;press('Escape');r.send({type:'command-options',ticket:next,servers:true});assert.equal(list.hidden,true);
-  type('/rev');r.send({type:'command-options',ticket:r.posted.at(-1).ticket,commands:[{id:'review/security'}]});
-  list.querySelector('[role=option]').click();assert.equal(p.value,'/review/security ');assert.equal(list.hidden,true);
-  assert.equal(r.posted.some(m=>m.type==='send'),false);
-  type('/server ');r.send({type:'command-options',ticket:r.posted.at(-1).ticket,servers:true,checks:true});
-  assert.equal(list.querySelectorAll('[role=option]').length,6);
-  r.send({type:'workspace-clear'});assert.equal(list.hidden,true);
- }finally{w.close();}
-});
-
-test('Send waits for its own acknowledgement and preserves subsequent typing and attachments',()=>{
- const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
- const type=text=>{prompt.value=text;prompt.dispatchEvent(new r.dom.window.Event('input'));};
- const sends=()=>r.posted.filter(m=>m.type==='send');
- try{
-  r.send({type:'capabilities',execution:true,models:[]});
-  const a={folder_id:'root',path:'one.cpp'},b={folder_id:'root',path:'two.cpp'};
-  r.send({type:'prompt-files',files:[a]});type('First');button.click();button.click();
-  prompt.dispatchEvent(new r.dom.window.KeyboardEvent('keydown',{key:'Enter'}));
-  assert.equal(sends().length,1);const ticket=sends()[0].ticket;assert.ok(ticket);
-  r.send({type:'error',text:'Other operation failed'});
-  r.send({type:'submission-result',ticket:'stale',accepted:true});
-  assert.equal(button.disabled,true);assert.equal(prompt.value,'First');
-  type('Next');r.send({type:'prompt-files',files:[a,b]});
-  r.send({type:'user',text:'Earlier queued task'});r.send({type:'queued-input'});
-  r.send({type:'submission-result',ticket,accepted:true});
-  assert.equal(prompt.value,'Next');assert.equal(doc.getElementById('prompt-files').textContent,'two.cpp×');
- }finally{r.dom.window.close();}
-});
-
-test('Rejected submissions keep the draft and a later accepted retry clears it exactly once',()=>{
- const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
- try{
-  r.send({type:'capabilities',execution:true,models:[]});prompt.value='Run tests';button.click();
-  const first=r.posted.at(-1).ticket;r.send({type:'submission-result',ticket:first,accepted:false});
-  assert.equal(button.disabled,false);assert.equal(prompt.value,'Run tests');button.click();
-  const second=r.posted.at(-1).ticket;assert.notEqual(first,second);
-  r.send({type:'submission-result',ticket:first,accepted:true});assert.equal(prompt.value,'Run tests');
-  r.send({type:'submission-result',ticket:second,accepted:true});assert.equal(prompt.value,'');
- }finally{r.dom.window.close();}
-});
-
-test('Stop is immediate, bound to the selected run, and cannot be retargeted by a stale event',()=>{
- const r=renderer(),doc=r.dom.window.document,button=doc.getElementById('cancel');
- const runs=(id,state)=>r.send({type:'runs',selected:id,busy:state==='running',runs:[{id,state}]});
- try{
-  runs('one','running');button.click();button.click();
-  assert.deepEqual(structuredClone(r.posted.filter(m=>m.type==='cancel')),[{type:'cancel',run_id:'one'}]);
-  r.send({type:'status',text:'running'});r.send({type:'event',event:{kind:'model.text',data:{text:'unrelated'}}});
-  assert.equal(button.disabled,true);assert.equal(button.textContent,'Cancelling…');
-  assert.equal(doc.getElementById('turn-progress-text').textContent,'Cancelling…');
-  assert.equal(doc.getElementById('operation-activity').inert,true);
-  runs('two','running');assert.equal(button.disabled,false);button.click();
-  r.send({type:'cancel-error',run_id:'one'});assert.equal(button.disabled,true);
-  r.send({type:'cancel-error',run_id:'two'});assert.equal(button.disabled,false);
-  assert.match(doc.getElementById('status').textContent,/not confirmed/);
-  assert.equal(doc.getElementById('operation-activity').inert,false);
-  button.click();runs('two','cancelled');assert.equal(button.hidden,true);
-  assert.equal(doc.getElementById('status').textContent,'cancelled');
- }finally{r.dom.window.close();}
-});
-
-test('command titles distinguish dispatch success from the process exit and match receipt identity',()=>{
- const r=renderer(),doc=r.dom.window.document,operation=processProposalFixture();
- try{
-  for(const [changes,title] of [[{},'failed · exit 7'],[{termination:'cancelled',exit_code:137},'cancelled'],[{termination:'timed_out'},'timed out'],[{exit_code:0},'succeeded'],[{operation_id:'another'},'outcome unavailable']]){
-   const result={...processOutcomeFixture(),...changes};
-   r.send({type:'operations',operations:[{...operation,state:'succeeded',result_json:JSON.stringify(result)}]});
-   assert.ok(doc.querySelector('#operations h4').textContent.startsWith('Command · '+title));
-   const summary=doc.getElementById('operation-activity-summary').textContent;
-   assert.equal(summary.includes('1 nonzero exit'),title==='failed · exit 7');
-   assert.equal(summary.includes('review needed'),['timed out','cancelled','outcome unavailable'].includes(title));
-   assert.equal(!!doc.querySelector('#operations .process-result'),result.operation_id===operation.id);
-  }
-  for(const result_json of [undefined,'','null','{']){
-   r.send({type:'operations',operations:[{...operation,state:'succeeded',result_json}]});
-   assert.match(doc.querySelector('#operations h4').textContent,/outcome unavailable/);
-  }
-  const timeout=JSON.stringify({...processOutcomeFixture(),termination:'timed_out',exit_code:137});
-  for(const [state,label] of [['failed','timed out'],['uncertain','uncertain']]){
-   r.send({type:'operations',operations:[{...operation,state,result_json:timeout}]});
-   assert.ok(doc.querySelector('#operations h4').textContent.startsWith('Command · '+label));
-  }
  }finally{r.dom.window.close();}
 });
 
@@ -2994,210 +3278,6 @@ test('session metrics count failed turns and retries and expose per-request mode
  }finally{r.dom.window.close();}
 });
 
-test('a checked local page stays visible when the agent has no final message',()=>{
- const r=renderer(),doc=r.dom.window.document;
- try{
-  const url='http://127.0.0.1:5173/example';
-  const show=(overrides={},id='one')=>r.send({type:'history',history:[
-   {role:'assistant',data:{tool_calls:[{id:'one',name:'dev_server',arguments:JSON.stringify({action:'status',port:5173})}]}},
-   {role:'tool',data:{tool_call_id:id,content:JSON.stringify({url,http_status:200,state:'ready',port:5173,...overrides})}}
-  ]});
-  for(const invalid of [{http_status:404},{state:'starting'},{url:'http://127.0.0.1:5173@evil.test/'},{port:8080},{url:'http://127.0.0.1:5173/../foo'}]){
-   show(invalid);assert.equal(doc.querySelector('.server-receipt'),null);
-  }
-  show({},'unrelated');assert.equal(doc.querySelector('.server-receipt'),null);
-  show();const link=doc.querySelector('#history>.server-receipt a');assert.equal(link.href,url);
-  link.click();assert.equal(r.posted.at(-1).type,'openLink');assert.equal(r.posted.at(-1).url,url);
- }finally{r.dom.window.close();}
-});
-
-test('CantorServe distinguishes missing cache usage from a measured zero',()=>{
-  const r=renderer();
-  try{
-    for(const cached_tokens of [undefined,0,5]){
-      const usage={prompt_tokens:10,completion_tokens:2,total_tokens:12,prompt_tokens_details:{cached_tokens}};
-      r.send({type:'history',history:[{role:'assistant',data:{content:'Usage test',provider_context:{provider:'cantorserve'},usage}}]});
-      const metrics=r.dom.window.document.querySelector('#history .metrics');
-      assert.deepEqual([...metrics.children].slice(0,4).map(el=>el.textContent),['In 10','Out 2','Tok 12','Cache '+(cached_tokens??'—')]);
-      if(cached_tokens===undefined)assert.match(metrics.children[3].title,/did not report cached input tokens/);
-    }
-  }finally{r.dom.window.close();}
-});
-
-test('split cache counters keep lower bounds out of the hit rate and preserve inclusive totals',()=>{
- const r=renderer(),doc=r.dom.window.document;
- try{
-  r.send({type:'history',history:[{role:'user',seq:1,data:{content:'Test'}}],
-    turnMetrics:[{first:1,last:1,state:'completed',requests:[
-      {input:36,uncached:2,cache_write:13,cache:21,output:5},
-      {input:23,uncached:2,input_partial:true,cache:21,output:3},
-      {input:100,cache:80,output:1}]}]});
-  for(const root of [doc.getElementById('history'),doc.getElementById('inspector-metrics')]){
-    const rows=root.querySelectorAll('tbody tr');
-    assert.equal(rows[0].cells[1].textContent,'36');
-    assert.equal(rows[1].cells[1].textContent,'≥23');
-    assert.equal(rows[2].cells[1].textContent,'100');
-    assert.match(root.textContent,/Uncached 2 · Cache write 13 · Cache read 21/);
-    assert.match(root.textContent,/Uncached 2 · Cache write — · Cache read 21/);
-    assert.ok(root.textContent.includes('≥159')&&root.textContent.includes('≥168'));
-    assert.ok(root.textContent.includes('74.3%')&&root.textContent.includes('2 of 3 requests'));
-  }
-  const rows=doc.querySelectorAll('#history tbody tr');
-  assert.equal(rows[0].cells[4].textContent,'41');
-  assert.equal(rows[1].cells[4].textContent,'≥26');
- }finally{r.dom.window.close();}
-});
-
-test('request limits stay on the correct attempt through retries in both metrics views',()=>{
- const r=renderer(),doc=r.dom.window.document;
- try{
-  const limits={idle_ms:90000,deadline_ms:300000,run_ms:600000,remaining_ms:510000};
-  r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
-    turnMetrics:[{first:7,last:7,state:'failed',requests:[
-      {status:'retried',kind:'retry',limits:{...limits,first_output_ms:180000}},
-      {status:'completed',limits:{...limits,remaining_ms:1}},
-      {status:'completed',limits:{...limits,idle_ms:'PRIVATE'}},
-      {status:'completed'},
-      {status:'failed',failure:'provider_timeout',timeout_kind:'idle',idle_ms:90000,deadline_ms:10000,
-       limits:{...limits,remaining_ms:10000,deadline_ms:10000}},
-      {status:'continued',failure:'provider_timeout',phase:'response_body',received_output:true,ttft:0},
-      {status:'continued'}]}]});
-  for(const root of [doc.getElementById('history'),doc.getElementById('inspector-metrics')]){
-   const rows=root.querySelectorAll('.request-meta');
-   assert.ok(rows[0].textContent.includes('First output limit 3m 0.0s · Idle limit 1m 30.0s · Call limit 5m 0.0s · Run limit 10m 0.0s · Remaining at dispatch 8m 30.0s'));
-   for(const i of [1,2,3])assert.doesNotMatch(rows[i].textContent,/limit|PRIVATE|dispatch/);
-   assert.equal(rows[4].textContent.split('Call limit').length,2);
-   assert.match(rows[5].textContent,/Continued · Provider timeout.*Reading response · Partial output/);
-   assert.doesNotMatch(rows[6].textContent,/timeout|Partial output/);
-   assert.ok(rows[4].textContent.includes('Call limit 10.00s · Run limit 10m 0.0s · Remaining at dispatch 10.00s'));
-  }
- }finally{r.dom.window.close();}
-});
-
-test('plan retries retain their transport and reason on reload',()=>{
- const r=renderer(),doc=r.dom.window.document;
- try{
-  const requests=['json','stream'].map(retry_format=>({status:'retried',kind:'retry',
-   action_error:'missing_plan',retry_reason:'incomplete_action',retry_format,ms:500}));
-  r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Plan first'}}],
-    turnMetrics:[{first:7,last:7,state:'failed',requests}]});
-  for(const selector of ['#history .request-meta','#inspector-metrics .request-meta']){
-   const rows=doc.querySelectorAll(selector);
-   assert.match(rows[0].textContent,/Missing required plan · JSON retry/);
-   assert.match(rows[1].textContent,/Missing required plan · Streaming retry/);
-  }
- }finally{r.dom.window.close();}
-});
-
-test('rejected streams keep measured latency distinct from unknown on reload',()=>{
- const r=renderer(),doc=r.dom.window.document;
- try{
-  r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
-    turnMetrics:[{first:7,last:7,state:'completed',requests:[
-      {status:'retried',kind:'retry',action_error:'invalid_edit',retry_reason:'incomplete_action',retry_format:'stream',ttft:1250,ms:2200},
-      {status:'retried',kind:'retry',action_error:'empty',retry_reason:'incomplete_action',retry_format:'json',ms:500},
-      {status:'completed',kind:'reply',ttft:0,ms:800}]}]});
-  const rows=doc.getElementById('history').querySelectorAll('tbody tr');
-  const meta=doc.getElementById('inspector-metrics').querySelectorAll('.request-meta');
-  for(const [i,expected] of ['1.25s','—','0.00s'].entries()){
-   assert.equal(rows[i].querySelectorAll('td')[4].textContent,expected);
-   assert.ok(meta[i].textContent.includes('TTFT '+expected));
-  }
- }finally{r.dom.window.close();}
-});
-
-test('request details distinguish timeout evidence and partial cache coverage across both views',()=>{
- const r=renderer(),doc=r.dom.window.document;
- try{
-  const show=last=>r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
-   turnMetrics:[{first:7,last:7,state:'failed',requests:[
-    {input:8,cache:2,status:'completed',phase:'response_headers',failure:'provider_timeout'},
-    {input:4,cache:0,status:'retried',kind:'retry'},
-    {input:3,cache:4,status:'failed',...last}]}]});
-  const roots=[doc.getElementById('history'),doc.getElementById('inspector-metrics')];
-  show({failure:'provider_timeout',timeout_kind:'idle',idle_ms:60000,deadline_ms:300000,
-    phase:'response_headers',response_format:'json',received_output:false});
-  for(const root of roots){
-   const rows=root.querySelectorAll('.request-meta');
-   assert.doesNotMatch(rows[0].textContent,/Waiting for headers/);
-   assert.match(rows[2].textContent,/Idle limit 1m 0.0s · Call limit 5m 0.0s · JSON response · Waiting for headers · No model output/);
-   assert.match(root.textContent,/Cache rate based on 2 of 3 requests/);
-   assert.match(root.textContent,/16\.7%/);
-   assert.match(root.textContent,/≥2/);
-  }
-  for(const [status,code,label] of [[429,'insufficient_quota','Quota exhausted'],[429,'rate_limit_exceeded','Rate limited'],
-    [503,'model_unavailable','Model unavailable'],[400,'context_length_exceeded','Context limit'],
-    [401,'invalid_api_key','Invalid API key'],[404,'model_not_found','Model not found'],[501,'unsupported_capability','Unsupported capability']]){
-   show({failure:'provider_http_error',http_status:status,provider_error_code:code});
-   for(const root of roots)assert.ok(root.textContent.includes('HTTP '+status+' · '+label));
-  }
-  show({failure:'provider_http_error',http_status:503,provider_error_code:'insufficient_quota'});
-  for(const root of roots)assert.doesNotMatch(root.textContent,/Quota exhausted|Model unavailable/);
-  show({failure:'provider_timeout',phase:'PRIVATE',response_format:'PRIVATE',received_output:'false',idle_ms:60000});
-  for(const root of roots)assert.doesNotMatch(root.textContent,/PRIVATE|No model output|Idle limit|JSON response|Quota exhausted/);
- }finally{r.dom.window.close();}
-});
-
-test('command correction counts the rejected draft exactly once in both metrics views',()=>{
- const r=renderer(),doc=r.dom.window.document;
- try{
-  // Sanitized counters from the live five-request command recovery.
-  const requests=[['tool',4851,82],['tool',5079,62],['retry',5096,237],['tool',4483,103],['reply',4172,128]]
-   .map(([kind,input,output])=>({kind,status:kind==='retry'?'retried':'completed',input,output,cache:0}));
-  const history=[{role:'user',seq:1,data:{content:'Check'}},
-   {role:'assistant',seq:8,data:{content:'Done',usage:{prompt_tokens:4172,completion_tokens:128}}}];
-  const message={type:'history',history,turnMetrics:[{first:1,last:8,state:'completed',requests}]};
-  r.send(message);r.send(message);
-  const turn=doc.querySelector('#history .turn-usage'),panel=doc.querySelector('#editor-metrics > #inspector-metrics');
-  turn.querySelector('summary').click();
-  assert.deepEqual([...turn.querySelectorAll('.turn-counts span')].slice(0,4).map(el=>el.textContent),
-   ['In 23,681','Out 612','Cache 0','Total 24,293']);
-  for(const root of [turn,panel]){
-   const rows=root.querySelectorAll('.request-meta');
-   assert.equal(rows.length,5);
-   assert.match(rows[2].textContent,/Retried/);
-   assert.equal([...rows].filter(row=>row.textContent.includes('Retried')).length,1);
-  }
-  const totals=Object.fromEntries([...panel.querySelectorAll('dt')].map(el=>[el.textContent,el.nextElementSibling.textContent]));
-  assert.equal(totals.Retries,'1');assert.match(panel.textContent,/24,293/);
- }finally{r.dom.window.close();}
-});
-
-test('turn totals include retries, preserve reported cache zero and expand per request',()=>{
- const r=renderer(),doc=r.dom.window.document;
- try{
-  const panel=doc.querySelector('#editor-metrics > #inspector-metrics');assert.ok(panel);
-  const history=[{role:'user',seq:292,data:{content:'Check CLI'}},{role:'assistant',seq:295,data:{content:'Passed',elapsed_ms:31985,usage:{prompt_tokens:4705,completion_tokens:48}}}];
-  const turnMetrics=[{first:292,last:295,state:'completed',requests:[{kind:'retry',input:5039,output:183,cache:4744},{kind:'tool',input:5093,output:181,cache:0,ms:44262},{kind:'reply',input:4705,output:48,cache:0,ms:31985}]}];
-  r.send({type:'history',history,turnMetrics});
-  const detail=doc.querySelector('#history .turn-usage');assert.ok(detail);assert.equal(detail.open,false);
-  assert.deepEqual([...detail.querySelectorAll('.turn-counts span')].map(n=>n.textContent),['In 14,837','Out 412','Cache 4,744','Total 15,249','Model ≥1m 16.2s']);
-  detail.querySelector('summary').click();assert.ok(detail.open);assert.equal(detail.querySelectorAll('tbody tr').length,3);
-  assert.equal(detail.querySelector('tbody tr:last-child td:nth-child(4)').textContent,'0');
-  assert.match(panel.textContent,/15,249/);assert.match(panel.textContent,/32.0%/);
-  turnMetrics[0].elapsed_ms=121000;
-  r.send({type:'transcript',history,turnMetrics});assert.ok(doc.querySelector('#history .turn-usage').open);
-  assert.match(panel.textContent,/2m 1.0s/);
-  r.send({type:'history',history:[]});assert.ok(!panel.textContent.includes('15,249'));
- }finally{r.dom.window.close();}
-});
-
-test('local server failures identify the corrective action and ignore untrusted output',()=>{
- const r=renderer(),doc=r.dom.window.document;
- try{
-  r.send({type:'event',event:{kind:'run.failed',data:{reason:'server_commands_disabled',message:'PRIVATE'}}});
-  assert.match(doc.getElementById('run-failure').textContent,/--web-commands approved/);
-  assert.doesNotMatch(doc.getElementById('run-failure').textContent,/PRIVATE/);
-  for(const [reason,pattern] of [['server_invalid_command',/Invalid \/server command.*1024 to 65535.*No action ran/],
-   ['server_command_restricted',/conflicts with the tool or command restrictions.*No action ran/],
-   ['server_browser_disabled',/no browser check available/],['no_server_in_session',/does not own a server on port 5173/],['server_http_error',/HTTP 404/],['browser_check_failed',/browser check failed/]]){
-   r.send({type:'event',event:{kind:'run.failed',data:{reason,port:5173,status:404,message:'PRIVATE'}}});
-   const card=doc.getElementById('run-failure');
-   assert.equal(card.hidden,false);assert.match(card.textContent,pattern);assert.doesNotMatch(card.textContent,/PRIVATE/);
-  }
- }finally{r.dom.window.close();}
-});
-
 test('retry details are fixed labels bound to rejected requests, with legacy format left unknown',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
@@ -3356,5 +3436,50 @@ test('restart inspector preserves only the interrupted public answer as inert te
    assert.equal(text,variant==='normal'?'<script>half</script>':variant==='long'?'x'.repeat(16384):undefined,variant);
    assert.equal(doc.getElementById('live').children.length,0);
   }
+ }finally{r.dom.window.close();}
+});
+
+test('browser approvals show literal arguments before Allow and fail closed on unreadable actions',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const show=(id,args,check=false)=>{
+   const plan={server_config_id:check?'xmind-browser':'browser-fixture',peer_tool:check?'browser_check':'browser_use',config_revision:1,arguments_json:args};
+   r.send({type:'operations',operations:[{id,tool:'mcp_tool',state:'awaiting_approval',workspace_id:'fixture-root',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify(plan),result_json:'{}'}]});
+  };
+  const button=name=>[...doc.querySelectorAll('#operations button')].find(b=>b.textContent===name);
+  show('type',JSON.stringify({action:'type',index:0,text:'<fixture-input>'}));
+  const panel=doc.querySelector('#operations');
+  assert.match(panel.textContent,/Browser action · type/);
+  assert.ok(panel.textContent.indexOf('<fixture-input>')>=0&&panel.textContent.indexOf('<fixture-input>')<panel.textContent.indexOf('Allow tool'));
+  assert.equal(panel.querySelector('fixture-input'),null);
+  assert.equal(button('Allow tool').disabled,false);
+  for(const [i,input] of ['{','null','[]','{}','{"action":""}'].entries()){
+   show('invalid-'+i,input);
+   assert.equal(button('Allow tool').disabled,true);
+   assert.equal(button('Deny').disabled,false);
+  }
+  show('check','{}',true);
+  assert.equal(button('Allow tool').disabled,true);
+  button('Deny').click();
+  assert.equal(r.posted.at(-1).decision,'deny');
+ }finally{r.dom.window.close();}
+});
+
+test('revoked browser approvals explain the stopped action on replay and never imply unknown effects were prevented',()=>{
+ const r=renderer(),doc=r.dom.window.document,run='revoked',card=doc.getElementById('run-failure');
+ try{
+  const item={id:'revoked-op',run_id:run,tool:'mcp_tool',workspace_id:'fixture',expires_unix_ms:Date.now()+60000,
+   arguments_json:JSON.stringify({server_config_id:'browser-fixture',peer_tool:'browser_use',config_revision:1,arguments_json:'{"action":"snapshot"}'}),
+   state:'failed',result_json:'{"reason":"backend_authority_unavailable_before_mcp_dispatch"}'};
+  const failure={type:'event',event:{kind:'run.failed',run_id:run,data:{reason:'agent_execution_failed'}}};
+  r.send(failure);
+  r.send({type:'operations',operations:[item]});
+  assert.match(card.textContent,/Browser access changed/);
+  assert.doesNotMatch(card.textContent,/Execution failed\. Inspect/);
+  r.send(failure);
+  assert.match(card.textContent,/did not send it to the browser/);
+  r.send({type:'operations',operations:[{...item,state:'uncertain',result_json:'{"reason":"mcp_dispatch_outcome_unknown"}'}]});
+  assert.doesNotMatch(card.textContent,/Browser access changed/);
+  assert.match(card.textContent,/Execution failed\. Inspect/);
  }finally{r.dom.window.close();}
 });

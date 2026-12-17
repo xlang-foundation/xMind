@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Browser use and local upgrade — 2026-12-16
+
+[Native controller](evidence/20261216-native-browser.md), [two-turn managed Edge test](evidence/20261216-browser-agent.md) and [upgrade and revocation](evidence/20261216-browser-upgrade.md) cover the isolated browser, retained history, existing-tab selection and the rejected stale approval. The local preview required a fresh approved start after the service restart. Public search, the complete repair exercise and other operating systems remain open.
+
 ## Staged Mac build and CI inventory — 2026-12-16
 
 [Trials 1485–1490](evidence/20261216-staged-agent-build.md) reproduced a failed POSIX build and two rejected CI totals. After correction the staged source linked on Apple Silicon and passed 13 native, 724 extension, 254 browser and 39 embedded transport checks. This excludes local browser changes. The new Linux CI job has not run here.
