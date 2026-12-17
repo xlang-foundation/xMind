@@ -227,7 +227,8 @@
             "invalid_edit",
             "invalid_block",
             "invalid_sequence",
-            "missing_field"
+            "missing_field",
+            "missing_plan"
           ]
         },
         "retry_format": {

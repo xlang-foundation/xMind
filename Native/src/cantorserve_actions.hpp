@@ -14,6 +14,13 @@ ModelCompletion retry_empty_stream(const ChatProviderConfig&,const ModelRequest&
 ModelCompletion follow_recovered_tool(const ChatProviderConfig&,const ModelRequest&,const SecretBytes*,
     ChatCompletionStream::Sink,std::stop_token);
 
+inline bool text_action_route(const ChatProviderConfig& config,const ModelRequest& request){
+    return (request.answer_only || !request.tools.empty()) && config.tools==Capability::supported &&
+        config.endpoint=="https://serve.cantorai.com/v1/chat/completions" && config.model=="gpt-oss-120b-4080x2";
+}
+inline bool document_retry_supported(const ChatProviderConfig& config,const ModelRequest& request){
+    return text_action_route(config,request)&&config.chat_dialect==ChatDialect::openai&&config.wire==ProviderWire::chat_completions;
+}
 namespace detail {
 enum class Exchange { native_stream, text_stream, text_document, text_followup };
 ModelCompletion exchange(const ChatProviderConfig&,const ModelRequest&,const SecretBytes*,
@@ -163,13 +170,13 @@ inline const char* incomplete_code(const IncompleteAction& error){
 class ActionRetry {
     bool used=false, document=false, malformed_edit=false;
 public:
-    bool begin(const IncompleteAction& error,std::stop_token cancel){
+    bool begin(const IncompleteAction& error,std::stop_token cancel,bool allow_document=true){
         if(used||cancel.stop_requested())return false;
         used=true;
         // A failed JSON follow-up gets the usual single repair over SSE.
         const std::string_view code=incomplete_code(error);
         malformed_edit=code=="invalid_edit";
-        document=!document && (code=="empty" || code=="missing_plan");
+        document=allow_document && !document && (code=="empty" || code=="missing_plan");
         return true;
     }
     // After recovering an empty stream, try the next tool result once

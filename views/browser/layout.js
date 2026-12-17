@@ -633,6 +633,8 @@
         ?'The provider returned no usable reply text. It can report output tokens even when the reply is empty. xMind skipped that attempt and requested a complete reply.':
         kind==='agent.incomplete_action_retry'&&data.action_error==='invalid_action'
         ?'The model used an invalid action format. xMind did not run that proposal and requested a correction.':
+        kind==='agent.incomplete_action_retry'&&data.action_error==='missing_plan'
+        ?'The model did not submit the required plan. xMind requested a plan before starting work.':
         kind==='agent.incomplete_action_retry'&&data.action_error==='invalid_edit'
         ?'The proposed edit had an invalid format. xMind skipped it and requested a corrected reply.':recoveryReasons.get(kind);
       recoveryNote.hidden=false;return;

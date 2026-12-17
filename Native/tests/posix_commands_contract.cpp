@@ -280,6 +280,17 @@ void work_plan_contract(){
         const cantorserve::IncompleteAction missing("Missing required plan action");
         require(repair.begin(missing,{})&&repair.use_document()&&!repair.begin(missing,{}),
                 "missing plan must get one structured retry");
+        ChatProviderConfig config{};
+        config.tools=Capability::supported;
+        config.model="gpt-oss-120b-4080x2";
+        config.endpoint="https://serve.cantorai.com/v1/chat/completions";
+        config.wire=ProviderWire::chat_completions;
+        config.chat_dialect=ChatDialect::openai;
+        require(cantorserve::document_retry_supported(config,base),"missing text action route");
+        config.endpoint="https://example.invalid/v1/chat/completions";
+        cantorserve::ActionRetry native;
+        require(native.begin(missing,{},cantorserve::document_retry_supported(config,base))&&
+                !native.use_document()&&!native.begin(missing,{}),"native plan recovery changed protocol or retried twice");
         prose.refusal="Cannot proceed";
         require(!explicit_plan.missing_action(true,prose),"refusal triggered plan retry");
         prose.refusal.clear();

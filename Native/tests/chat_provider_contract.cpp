@@ -1,5 +1,6 @@
 #include "../src/cantorserve_actions.hpp"
 #include "../apps/provider_timing.hpp"
+#include "../apps/work_plan.hpp"
 #include "../src/provider_response_observer.hpp"
 #include "agentflow/model_provider.hpp"
 #include <chrono>
@@ -402,6 +403,30 @@ int main(int argc,char** argv) {
         SecretBytes secret({reinterpret_cast<const std::uint8_t*>(token.data()),token.size()});
         ChatProviderConfig config{base+"/chat","fixture-deployment",Capability::supported,Capability::supported,Capability::supported};
         ModelRequest request{{{MessageRole::user,"Protocol fixture"}},{{"read_file","Read a file",R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})"}},true,64};
+        for(const std::string route:{"/plan-ok","/plan-prose"}){
+            using cantorserve::detail::Exchange;
+            auto fixture=config;
+            fixture.endpoint=base+route;
+            auto input=request;
+            input.messages.insert(input.messages.begin(),ModelMessage{MessageRole::system,"Inspect only."});
+            input.messages.back().content="Plan first. Then read notes.txt.";
+            WorkPlan plan(true);
+            plan.offer(input,true);
+            cantorserve::ActionRetry retry;
+            auto sink=[](const ModelEvent&){};
+            const auto first=cantorserve::detail::exchange(fixture,input,&secret,sink,{},Exchange::text_stream);
+            const cantorserve::IncompleteAction missing("Missing required plan action");
+            require(plan.missing_action(true,first)&&retry.begin(missing,{})&&retry.use_document(),
+                    "Prose accepted instead of a plan");
+            const auto second=cantorserve::detail::exchange(fixture,input,&secret,sink,{},Exchange::text_document);
+            if(route=="/plan-ok"){
+                require(second.tool_calls.size()==1&&plan.publish(second.tool_calls.front(),true).contains("revision")&&
+                        !plan.pending(true),"Corrected plan was not accepted");
+            }else{
+                require(plan.missing_action(true,second)&&!retry.begin(missing,{})&&plan.pending(true),
+                        "Second prose reply completed work or retried again");
+            }
+        }
         try{
             cantorserve::retry_empty_stream(config,request,&secret,[](const ModelEvent&){},{});
             throw std::runtime_error("accepted unpinned retry endpoint");

@@ -1,8 +1,12 @@
 # xMind validation status
 
+## Required plan recovery — 2026-12-16
+
+[Mac Edge and CLI trials 1419–1426](evidence/20261216-plan-recovery.md) confirmed live recovery from a prose-only plan with one JSON retry. The correct line 222 answer followed one scoped read. Reloaded request labels and counts matched CLI usage. The 4m 31.5s elapsed time remains a concern. Repeated prose was tested with a controlled peer.
+
 ## Planned edits and clarification — 2026-12-16
 
-[Mac Edge trials 1403–1418](evidence/20261216-planned-edit-scope.md) reproduced a failed clarification and a prose-only false completion. After fixes, xMind asked for a single file and later applied one approved comment change in Vue. TypeScript and 31 targeted tests passed independently. Both successful replays needed a retry. Prose-only recovery still needs a live occurrence on the new build.
+[Mac Edge trials 1403–1418](evidence/20261216-planned-edit-scope.md) reproduced a failed clarification and a prose-only false completion. After fixes, xMind asked for a single file and later applied one approved comment change in Vue. TypeScript and 31 targeted tests passed independently. Both successful replays needed a retry. The subsequent live recovery is recorded above.
 
 ## Scoped edits in an existing conversation — 2026-12-16
 

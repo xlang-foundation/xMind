@@ -371,7 +371,9 @@ test('recovery notice explains a skipped action and stays scoped to the selected
     data:{action_error:'invalid_action',text:'PRIVATE'}}});
   assert.match(note.textContent,/invalid action format.*did not run/i);
   assert.doesNotMatch(note.textContent,/PRIVATE/);
-  send({type:'event',event:{seq:18,run_id:'app_one',kind:'agent.file_continuation',data:{timeout_kind:'deadline',text:'PRIVATE'}}});
+  send({type:'event',event:{seq:18,run_id:'app_one',kind:'agent.incomplete_action_retry',data:{action_error:'missing_plan',text:'PRIVATE'}}});
+  assert.match(note.textContent,/required plan.*before starting work/);assert.doesNotMatch(note.textContent,/PRIVATE/);
+  send({type:'event',event:{seq:19,run_id:'app_one',kind:'agent.file_continuation',data:{timeout_kind:'deadline',text:'PRIVATE'}}});
   assert.match(note.textContent,/timed out.*not been written/);assert.doesNotMatch(note.textContent,/PRIVATE/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
   send({type:'runs',selected:'app_two',runs:[{id:'app_two',state:'failed'}]});

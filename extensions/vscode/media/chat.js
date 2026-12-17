@@ -114,6 +114,8 @@ function observeRecovery(event){
       ?'The model timed out while drafting a file. xMind requested the rest of the file. The draft has not been written.':
     event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='invalid_action'
       ?'The model used an invalid action format. xMind did not run that proposal and requested a correction.':
+    event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='missing_plan'
+      ?'The model did not submit the required plan. xMind requested a plan before starting work.':
     event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='invalid_edit'
       ?'The proposed edit had an invalid format. xMind skipped it and requested a corrected reply.':recoveryLabels.get(event.kind);
   if(!label)return;
@@ -831,7 +833,7 @@ function requestFailureDetails(r){
 }
 const retryErrors=new Map([
   ['empty','Empty reply'],['output_limit','Output limit reached'],['invalid_action','Invalid action'],
-  ['invalid_sequence','Invalid action sequence'],['missing_field','Missing action field'],
+  ['invalid_sequence','Invalid action sequence'],['missing_field','Missing action field'],['missing_plan','Missing required plan'],
   ['invalid_block','Invalid action block'],['invalid_edit','Invalid edit']
 ]);
 const retryReasons=new Map([
@@ -843,7 +845,7 @@ function requestRetryDetails(r){
   if(retryReasons.has(r.retry_reason))return ' · '+retryReasons.get(r.retry_reason);
   if(r.retry_reason!=='incomplete_action')return '';
   if(!retryErrors.has(r.action_error))return ' · Incomplete reply';
-  const format=r.action_error==='empty'&&r.retry_format==='json'?' · JSON retry':
+  const format=['empty','missing_plan'].includes(r.action_error)&&r.retry_format==='json'?' · JSON retry':
     r.retry_format==='stream'?' · Streaming retry':'';
   return ' · '+retryErrors.get(r.action_error)+format;
 }
@@ -1096,6 +1098,10 @@ const chatStreamMessages=new Map([
   ['chat_provider_error_event','The model provider returned a stream error or an invalid response.'],
   ['chat_event_invalid','The model stream contained an invalid event.'],
   ['chat_stream_error','The provider reported an error in the response stream.'],
+  ['chat_action_unavailable','The model requested an unavailable action.'],
+  ['chat_action_fields_invalid','The proposed action included unexpected fields.'],
+  ['chat_action_field_ambiguous','The proposed action included an unknown or ambiguous field.'],
+  ['chat_action_arguments_invalid','The proposed action used an unexpected argument list.'],
   ['chat_tool_truncated','The provider cut off a tool call before it was complete.'],
   ['chat_tool_invalid','The provider reported an invalid tool call.'],
   ['chat_upstream_protocol_error','The provider reported a protocol error while generating the response.'],
@@ -1325,6 +1331,7 @@ function incompleteReplyMessage(code,state){
   }
   if(code==='output_limit')return 'The model reached its output limit. xMind skipped the incomplete action. Review earlier actions and ask for a smaller change.';
   if(code==='invalid_action')return 'Invalid action. The model returned a malformed proposal after a retry. xMind skipped it. Check earlier actions in Activity before trying again.';
+  if(code==='missing_plan')return 'The model did not submit the required plan after a retry. xMind stopped before starting the planned work.';
   if(code==='invalid_edit')return 'The model sent a malformed edit. xMind skipped that edit. Check earlier changes in Activity, then ask for one smaller edit.';
   if(retryErrors.has(code))return retryErrors.get(code)+'. xMind skipped this proposal. Review earlier actions and ask for one step at a time.';
   return 'The model returned an empty or incomplete reply even after a retry. xMind did not execute the incomplete action. Check earlier tool results before trying again.';

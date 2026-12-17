@@ -216,6 +216,10 @@
                 "chat_stream_error",
                 "chat_tool_truncated",
                 "chat_tool_invalid",
+                "chat_action_unavailable",
+                "chat_action_fields_invalid",
+                "chat_action_field_ambiguous",
+                "chat_action_arguments_invalid",
                 "chat_upstream_protocol_error",
                 "chat_quota_exhausted",
                 "chat_concurrency_limit",
@@ -395,11 +399,11 @@
           "properties": {
             "rejected_attempt": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
             "retry_format": { "enum": ["json", "stream"] },
-            "action_error": { "enum": ["empty", "output_limit", "invalid_action", "invalid_sequence", "missing_field", "invalid_block", "invalid_edit"] }
+            "action_error": { "enum": ["empty", "output_limit", "invalid_action", "invalid_sequence", "missing_field", "missing_plan", "invalid_block", "invalid_edit"] }
           },
           "required": ["rejected_attempt", "action_error"],
           "if": { "required": ["retry_format"], "properties": { "retry_format": { "const": "json" } } },
-          "then": { "properties": { "action_error": { "const": "empty" } } },
+          "then": { "properties": { "action_error": { "enum": ["empty", "missing_plan"] } } },
           "additionalProperties": false
         }
       }

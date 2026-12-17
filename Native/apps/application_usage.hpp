@@ -77,7 +77,7 @@ inline Json request_row(const Json& raw){
         if(raw.contains(key)&&one_of(raw.at(key),values))row[key]=raw.at(key);
     };
     label("retry_reason",{"context_limit","browser_evidence","command_evidence","incomplete_action"});
-    label("action_error",{"empty","output_limit","invalid_action","invalid_edit","invalid_block","invalid_sequence","missing_field"});
+    label("action_error",{"empty","output_limit","invalid_action","invalid_edit","invalid_block","invalid_sequence","missing_field","missing_plan"});
     label("retry_format",{"stream","json"});
     label("failure",{"provider_timeout","provider_protocol_error","provider_http_error","provider_incomplete_action"});
     if(row.value("failure","")=="provider_timeout" && one_of(row.at("status"),{"continued","failed"})){

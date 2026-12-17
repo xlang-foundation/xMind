@@ -606,7 +606,9 @@ class PosixAgent final : public RunExecutor {
                 if(declaration_page)declaration_page->project(request);
                 if(requested_page)requested_page->project(request);
                 for(auto it=source_pages.rbegin();it!=source_pages.rend();++it)it->project(request,policy.plan_first);
-                if(answer_only){
+                if(repair.repairing() && work_plan.pending(policy.plan_first)){
+                    request.messages.front().content+=" No plan was saved. Submit only the update_plan tool call now.";
+                }else if(answer_only){
                     if(repair.repairing())request.messages.front().content+=" Return a complete, concise plain text answer.";
                 } else if (draft.empty() && repair.repairing() && !repair.use_document() && inspection_only) {
                     request.messages.front().content+=" The previous reply was incomplete. Answer concisely from the existing results. Request another read only if necessary.";
@@ -745,7 +747,7 @@ class PosixAgent final : public RunExecutor {
                 } catch (const cantorserve::IncompleteAction& error) {
                     draft.clear();
                     (void)store_.finish_model_call(id, id, attempt).get();
-                    if (!repair.begin(error,cancel)) {
+                    if (!repair.begin(error,cancel,cantorserve::document_retry_supported(provider,request))) {
                         if(first_token)rejected_timing={{"rejected_attempt",attempt},{"first_token_ms",*first_token}};
                         throw;
                     }

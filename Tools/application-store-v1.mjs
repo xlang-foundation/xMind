@@ -196,9 +196,9 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
           previous.status = 'retried';
           previous.retry_reason = kind === 'agent.command_evidence_required' ? 'command_evidence' : 'incomplete_action';
           if (previous.retry_reason === 'incomplete_action' &&
-              ['empty','output_limit','invalid_action','invalid_sequence','missing_field','invalid_block','invalid_edit'].includes(payload.action_error)) {
+              ['empty','output_limit','invalid_action','invalid_sequence','missing_field','missing_plan','invalid_block','invalid_edit'].includes(payload.action_error)) {
             previous.action_error = payload.action_error;
-            if (payload.retry_format === 'stream' || (payload.action_error === 'empty' && payload.retry_format === 'json'))
+            if (payload.retry_format === 'stream' || (['empty','missing_plan'].includes(payload.action_error) && payload.retry_format === 'json'))
               previous.retry_format = payload.retry_format;
           }
         } else if (previous && kind === 'run.failed' &&

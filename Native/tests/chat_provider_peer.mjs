@@ -11,6 +11,26 @@ const server=createServer((request,response)=>{
     try {
       assert.equal(request.method,'POST');assert.equal(request.headers.authorization,'Bearer provider-protocol-test-not-a-real-key');
       const body=JSON.parse(source);
+      if(request.url==='/plan-ok'||request.url==='/plan-prose'){
+        assert.equal(body.tools,undefined);
+        assert.match(body.messages[0].content,/update_plan/);
+        const usage={prompt_tokens:22,completion_tokens:10,total_tokens:32};
+        const prose='First inspect the file. Then report the result.';
+        if(body.stream){
+          response.writeHead(200,{'Content-Type':'text/event-stream'});
+          const delta={role:'assistant',content:prose};
+          response.write('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:'stop'}]})+'\n\n');
+          response.end('data: '+JSON.stringify({choices:[],usage})+'\n\ndata: [DONE]\n\n');
+        }else{
+          assert.match(body.messages.at(-1).content,/No plan was saved.*\nACTION .*update_plan/s);
+          assert.ok(!JSON.stringify(body.messages).includes(prose));
+          const content=request.url==='/plan-ok'
+            ?'ACTION {"tool":"update_plan","arguments":{"steps":["inspect","report"],"current":1}}':prose;
+          response.writeHead(200,{'Content-Type':'application/json'});
+          response.end(JSON.stringify({choices:[{index:0,message:{role:'assistant',content},finish_reason:'stop'}],usage}));
+        }
+        return;
+      }
       if(request.url.startsWith('/json-stall-')){
         assert.equal(body.stream,false);
         assert.equal(body.stream_options,undefined);
@@ -161,6 +181,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date',...(process.platform==='win32'?[]:['/comments-only','/slow-output']),'/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
+  assert.deepEqual(routes,['/plan-ok','/plan-ok','/plan-prose','/plan-prose','/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date',...(process.platform==='win32'?[]:['/comments-only','/slow-output']),'/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

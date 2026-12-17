@@ -637,6 +637,10 @@ test('both native run paths explain stream failures without copying provider tex
    for(const [protocol_error_code,expected] of [
     ['chat_provider_error_event',/stream error or an invalid response/],
     ['chat_event_invalid',/invalid event/],['chat_stream_error',/error in the response stream/],
+    ['chat_action_unavailable',/The model requested an unavailable action/],
+    ['chat_action_fields_invalid',/The proposed action included unexpected fields/],
+    ['chat_action_field_ambiguous',/The proposed action included an unknown or ambiguous field/],
+    ['chat_action_arguments_invalid',/The proposed action used an unexpected argument list/],
     ['chat_tool_truncated',/cut off a tool call/],['chat_tool_invalid',/invalid tool call/],
     ['chat_quota_exhausted',/insufficient quota/],
     ['chat_concurrency_limit',/concurrency limit/],
@@ -2626,7 +2630,7 @@ test('failed replies distinguish empty text, truncation and invalid actions with
  try{
   for(const [action_error,expected] of [
    ['empty',/no usable text.*Output tokens/i],['output_limit',/output limit.*smaller/i],
-   ['invalid_sequence',/Invalid action sequence/],['missing_field',/Missing action field/],
+   ['invalid_sequence',/Invalid action sequence/],['missing_field',/Missing action field/],['missing_plan',/required plan after a retry.*stopped/],
    ['invalid_action',/Invalid action\./],['invalid_block',/Invalid action block/],
    ['PRIVATE',/empty or incomplete/],[['empty'],/empty or incomplete/]
   ]){
@@ -2635,6 +2639,18 @@ test('failed replies distinguish empty text, truncation and invalid actions with
    assert.match(card.textContent,expected);
    assert.doesNotMatch(card.textContent,/PRIVATE|No tools ran|No files changed/);
   }
+ }finally{r.dom.window.close();}
+});
+
+test('plan recovery does not expose rejected prose',()=>{
+ const r=renderer(),doc=r.dom.window.document,run='a'.repeat(32);
+ try{
+  r.send({type:'runs',selected:run,busy:true,runs:[{id:run,state:'running'}]});
+  r.send({type:'event',event:{kind:'agent.incomplete_action_retry',seq:1,run_id:run,
+   data:{action_error:'missing_plan',text:'PRIVATE'}}});
+  const notice=doc.getElementById('turn-recovery');
+  assert.match(notice.textContent,/required plan.*before starting work/);
+  assert.doesNotMatch(notice.textContent,/PRIVATE/);
  }finally{r.dom.window.close();}
 });
 
@@ -2996,6 +3012,21 @@ test('request limits stay on the correct attempt through retries in both metrics
    assert.match(rows[5].textContent,/Continued · Provider timeout.*Reading response · Partial output/);
    assert.doesNotMatch(rows[6].textContent,/timeout|Partial output/);
    assert.ok(rows[4].textContent.includes('Call limit 10.00s · Run limit 10m 0.0s · Remaining at dispatch 10.00s'));
+  }
+ }finally{r.dom.window.close();}
+});
+
+test('plan retries retain their transport and reason on reload',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const requests=['json','stream'].map(retry_format=>({status:'retried',kind:'retry',
+   action_error:'missing_plan',retry_reason:'incomplete_action',retry_format,ms:500}));
+  r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Plan first'}}],
+    turnMetrics:[{first:7,last:7,state:'failed',requests}]});
+  for(const selector of ['#history .request-meta','#inspector-metrics .request-meta']){
+   const rows=doc.querySelectorAll(selector);
+   assert.match(rows[0].textContent,/Missing required plan · JSON retry/);
+   assert.match(rows[1].textContent,/Missing required plan · Streaming retry/);
   }
  }finally{r.dom.window.close();}
 });

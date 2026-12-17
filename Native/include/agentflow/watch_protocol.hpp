@@ -184,9 +184,9 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
             return {{"kind","progress"},{"payload",Json::object()}};
     }
     if(retry){
-        if(!matches("action_error",{"empty","output_limit","invalid_action","invalid_sequence","missing_field","invalid_block","invalid_edit"})||
+        if(!matches("action_error",{"empty","output_limit","invalid_action","invalid_sequence","missing_field","missing_plan","invalid_block","invalid_edit"})||
            (data.contains("retry_format")&&(!matches("retry_format",{"json","stream"})||
-             (data.at("retry_format")=="json" && data.at("action_error")!="empty"))))
+             (data.at("retry_format")=="json" && !matches("action_error",{"empty","missing_plan"})))))
             return {{"kind","progress"},{"payload",Json::object()}};
         // Older journals did not record a wire format. Never infer one on replay.
         if(data.contains("retry_format"))payload["retry_format"]=data.at("retry_format");
@@ -222,7 +222,11 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
         payload["reason"]=data.at("reason");
         if(matches("reason",{"provider_protocol_error","model_protocol_error"})&&
            matches("protocol_error_code",{"chat_provider_error_event","chat_event_invalid","chat_stream_error",
-               "chat_tool_truncated","chat_tool_invalid","chat_upstream_protocol_error","chat_rate_limit",
+               "chat_tool_truncated","chat_tool_invalid",
+                "chat_action_unavailable",
+                "chat_action_fields_invalid",
+                "chat_action_field_ambiguous",
+                "chat_action_arguments_invalid","chat_upstream_protocol_error","chat_rate_limit",
                "chat_quota_exhausted","chat_concurrency_limit","chat_authentication",
                "chat_model_unavailable","chat_context_limit"}))
             payload["protocol_error_code"]=data.at("protocol_error_code");
