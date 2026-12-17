@@ -804,7 +804,8 @@ try{
  ]);
  for(const [name,fields] of [['Stream',{reason:'provider_protocol_error',protocol_error_code:'chat_tool_truncated'}],
   ...['server_invalid_command','server_command_restricted','server_browser_disabled','server_commands_disabled',
-      'browser_tab_unavailable','browser_binding_changed','browser_evidence_missing','desktop_status_unavailable']
+      'browser_tab_unavailable','browser_binding_changed','browser_evidence_missing','desktop_status_unavailable',
+      'repeated_read','repeated_edit_conflict','repeated_command','file_version_conflict']
     .map(reason=>['Server_'+reason,{reason}]),
   ...['chat_quota_exhausted','chat_concurrency_limit','chat_authentication','chat_model_unavailable','chat_context_limit']
     .map(protocol_error_code=>['Chat_'+protocol_error_code,{reason:'provider_protocol_error',protocol_error_code}]),

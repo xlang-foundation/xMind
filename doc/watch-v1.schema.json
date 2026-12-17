@@ -183,6 +183,8 @@
                 "mcp_protocol_error",
                 "requested_source_unavailable",
                 "repeated_command",
+                "repeated_read",
+                "repeated_edit_conflict",
                 "file_version_conflict",
                 "no_server_in_session",
                 "port_in_use",

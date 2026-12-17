@@ -1572,6 +1572,19 @@ before asking for another action, especially after a click or form entry.
 `desktop_status_unavailable` means xMind could not check desktop access.
 These reasons require `watch --diagnostics` and an updated watch v1 validator.
 
+Update strict watch v1 validators before enabling diagnostics. On a POSIX
+direct-agent turn, `run.failed` can carry either of these loop limits.
+
+- `repeated_read` means four consecutive reads returned the same unchanged
+  page. Check the requested path and range before continuing.
+- `repeated_edit_conflict` means the same replacement failed three times.
+  Intervening file inspections do not reset this count. Those proposals
+  made no changes. Check earlier operation outcomes separately and choose
+  a unique range before retrying.
+
+Without diagnostics, these failures still report the terminal state
+`failed` and omit the reason.
+
 A POSIX direct-agent turn can end with `run.failed` and diagnostic reason
 `file_version_conflict`. Update strict watch validators before enabling
 diagnostics. The edit did not apply and xMind skipped later actions in the

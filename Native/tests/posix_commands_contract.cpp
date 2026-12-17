@@ -1420,8 +1420,13 @@ int main(int argc,char** argv){
         }
         const auto hit=watch_protocol::project("model.usage",Json{{"prompt_cache_hit_tokens",7},{"private",42}},true);
         require(hit.at("payload")==Json{{"cached_tokens",7}},"cache projection lost or leaked metadata");
-        const auto reason=watch_protocol::project("run.failed",Json{{"reason","file_version_conflict"},{"private","text"}},true);
-        require(reason.at("payload")==Json{{"state","failed"},{"reason","file_version_conflict"}},"CLI conflict projection");
+        for(auto code:{"file_version_conflict","repeated_command","repeated_read","repeated_edit_conflict"}){
+            const Json failure={{"reason",code},{"private","text"}};
+            const auto reason=watch_protocol::project("run.failed",failure,true);
+            require(reason.at("payload")==Json{{"state","failed"},{"reason",code}},"CLI conflict projection");
+            require(watch_protocol::project("run.failed",failure).at("payload")==Json{{"state","failed"}},
+                    "CLI diagnostic reason exposed by default");
+        }
         std::cout<<"File version checks protected concurrent changes before and during review\n";
         bool escaped=false;
         try{files.execute_creation(store,"escape","first","../"+filename,"outside",expiry);}catch(const ToolAccessDenied&){escaped=true;}
