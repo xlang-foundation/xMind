@@ -645,3 +645,42 @@ test('closing browser settings discards a late preview and tab details',async()=
   assert.equal(panel.querySelector('[role=status]').textContent,'');
  }finally{f.close();}
 });
+
+test('background refresh recovers independently without hiding action errors or submitting drafts',async()=>{
+ const timers=new Map(),writes=[];
+ let offline=false;
+ const f=await fixture({withChat:true,beforeConnect(window){
+  const schedule=window.setTimeout.bind(window);
+  window.setTimeout=(fn,delay,...args)=>{
+   if(delay!==2500&&delay!==5000)return schedule(fn,delay,...args);
+   timers.set(delay,fn);
+   return delay;
+  };
+ },fetchReply(url,init){
+  if(url.pathname==='/v1/sessions/active')return {ok:true,status:200,json:async()=>({data:{}})};
+  if(url.pathname==='/v1/health')return {ok:true,status:200,json:async()=>({agent_execution:false,active_session_map:true})};
+  if(init.method==='POST'&&url.pathname.startsWith('/v1/sessions'))writes.push(url.pathname);
+  if(offline&&(url.pathname==='/v1/sessions'||url.pathname.endsWith('/permissions')))throw new TypeError('Failed to fetch');
+ }});
+ try{
+  await until(()=>timers.has(2500)&&timers.has(5000)&&f.element('workspace-control').dataset.switching==='false');
+  const notice=f.element('refresh-notice'),draft=f.element('prompt');
+  draft.value='unsent draft';
+  offline=true;
+  await timers.get(2500)();
+  assert.match(notice.textContent,/Approval updates interrupted/);
+  await timers.get(5000)();
+  assert.match(notice.textContent,/Session and approval updates interrupted/);
+  assert.equal(notice.hidden,false);
+  assert.ok(!f.posted.some(m=>m.type==='error'&&m.text==='Failed to fetch'));
+  f.window.dispatchEvent(new f.window.MessageEvent('message',{data:{type:'error',text:'Action failed'},origin:f.window.location.origin,source:f.window}));
+  offline=false;
+  await timers.get(2500)();
+  assert.match(notice.textContent,/Session updates interrupted/);
+  await timers.get(5000)();
+  assert.equal(notice.hidden,true);
+  assert.equal(f.element('status').textContent,'Action failed');
+  assert.equal(draft.value,'unsent draft');
+  assert.deepEqual(writes,[]);
+ }finally{f.close();}
+});

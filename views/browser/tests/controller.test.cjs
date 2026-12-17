@@ -1327,3 +1327,17 @@ test('new conversation settles the matching composer ticket on success and failu
   }finally{view.dispose();}
  }
 });
+
+test('background refresh keeps programming errors visible and ignores stale failures',async()=>{
+ const posted=[],view=new BrowserController({},m=>posted.push(m));
+ try{
+  const version=view.generation;
+  const fail=async()=>{throw new TypeError('invalid permission receipt');};
+  await view.observeRefresh('permissions',version,fail);
+  assert.deepEqual(posted,[{type:'error',text:'invalid permission receipt'}]);
+  const late=view.observeRefresh('permissions',version,fail);
+  view.stop();
+  await late;
+  assert.equal(posted.filter(m=>m.type==='error').length,1);
+ }finally{view.dispose();}
+});

@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Managed Edge loss and WebUI reconnect on macOS — 2026-12-17
+
+[Managed browser loss and reconnect checks](evidence/20261217-browser-loss.md)
+verified cancellation before navigation, fresh approvals and a correct
+page read. The updated UI preserved an unsent draft across restart.
+All 254 selected browser tests passed.
+
 ## Installed editor and mixed session replay on macOS — 2026-12-17
 
 [Installed editor checks and replay](evidence/20261217-installed-stop-reasons.md)
