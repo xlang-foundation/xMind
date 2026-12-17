@@ -2167,6 +2167,28 @@ test('split cache counters keep lower bounds out of the hit rate and preserve in
  }finally{r.dom.window.close();}
 });
 
+test('every public stop code has a fixed explanation even without a model request',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const reasons=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../doc/session-usage-v1.schema.json'),'utf8'))
+    .definitions.turn.properties.failure_reason.enum;
+  for(const reason of reasons){
+   r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
+     turnMetrics:[{first:7,last:7,state:'failed',failure_reason:reason,message:'PRIVATE',requests:[]}]});
+   const body=doc.querySelector('#inspector-metrics .turn-usage .usage-body');
+   assert.ok(body.children.length>=2,reason);
+   if(reason==='server_browser_disabled')assert.match(body.textContent,/unavailable during this turn/);
+   if(reason==='port_in_use')assert.match(body.textContent,/port was already in use/);
+   if(reason==='already_started_use_status')assert.match(body.textContent,/server was already running/);
+   assert.doesNotMatch(body.textContent,/PRIVATE/);
+   assert.ok(!body.textContent.includes(reason),reason);
+   r.send({type:'event',event:{kind:'run.failed',data:{reason,message:'PRIVATE'}}});
+   const card=doc.getElementById('run-failure');
+   assert.doesNotMatch(card.textContent,/Execution failed\. Inspect|PRIVATE/,reason);
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('turn stop explanations survive history refresh without blaming a completed request',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

@@ -9,7 +9,7 @@ import {readFile,realpath,rm,stat} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
-import {followTurn,readSessionUsage} from '../../Tools/application-client-v1.mjs';
+import {followTurn,readSessionUsage,readWatchIdentity} from '../../Tools/application-client-v1.mjs';
 import {checkSubscriptionIds} from './cli_a2a_resubscribe.mjs';
 const [program,modules,...rest]=process.argv.slice(2);
 const bundled=modules==='--bundled';
@@ -805,7 +805,8 @@ try{
  for(const [name,fields] of [['Stream',{reason:'provider_protocol_error',protocol_error_code:'chat_tool_truncated'}],
   ...['server_invalid_command','server_command_restricted','server_browser_disabled','server_commands_disabled',
       'browser_tab_unavailable','browser_binding_changed','browser_evidence_missing','desktop_status_unavailable',
-      'repeated_read','repeated_edit_conflict','repeated_command','file_version_conflict']
+      'repeated_read','repeated_edit_conflict','repeated_command','file_version_conflict',
+      'execution_budget_exhausted','model_turn_limit','context_capacity_exceeded','context_unavailable']
     .map(reason=>['Server_'+reason,{reason}]),
   ...['chat_quota_exhausted','chat_concurrency_limit','chat_authentication','chat_model_unavailable','chat_context_limit']
     .map(protocol_error_code=>['Chat_'+protocol_error_code,{reason:'provider_protocol_error',protocol_error_code}]),
@@ -1336,6 +1337,17 @@ if(process.platform!=='win32'){
    assert.equal(found.terminal,'run.completed');
    assert.deepEqual(found.checkpoint,{request_id,session_id,run_id:recoveredRun,seq:2});
    assert.deepEqual(calls,['GET /v1/health','GET /v1/info','GET /v1/workspace','GET '+recoveryPath]);
+   const target={session_id,run_id:recoveredRun};
+   const identify=(run=target)=>readWatchIdentity({...connection,workspace:root},run);
+   calls=[];
+   await assert.rejects(identify({...target,prompt}),/scoped run/);
+   assert.deepEqual(calls,[]);
+   assert.deepEqual(await identify(),{...target,request_id});
+   await assert.rejects(identify({...target,session_id:'different'}),/watch identity/);
+   scenario='unrelated';await assert.rejects(identify(),/watch identity/);
+   scenario='missing';await assert.rejects(identify(),/identity unavailable/);
+   assert.ok(calls.every(c=>c.startsWith('GET ')));
+   scenario='readonly';
    await assert.rejects(lookup({request_id,session_id:'different'}),/event identity/);
    scenario='unrelated';await assert.rejects(lookup({request_id}),/event identity/);
    scenario='missing';

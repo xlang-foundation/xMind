@@ -1420,10 +1420,11 @@ int main(int argc,char** argv){
         }
         const auto hit=watch_protocol::project("model.usage",Json{{"prompt_cache_hit_tokens",7},{"private",42}},true);
         require(hit.at("payload")==Json{{"cached_tokens",7}},"cache projection lost or leaked metadata");
-        for(auto code:{"file_version_conflict","repeated_command","repeated_read","repeated_edit_conflict"}){
+        for(auto code:{"file_version_conflict","repeated_command","repeated_read","repeated_edit_conflict",
+                       "execution_budget_exhausted","model_turn_limit","context_capacity_exceeded","context_unavailable"}){
             const Json failure={{"reason",code},{"private","text"}};
             const auto reason=watch_protocol::project("run.failed",failure,true);
-            require(reason.at("payload")==Json{{"state","failed"},{"reason",code}},"CLI conflict projection");
+            require(reason.at("payload")==Json{{"state","failed"},{"reason",code}},"CLI stop reason projection");
             require(watch_protocol::project("run.failed",failure).at("payload")==Json{{"state","failed"}},
                     "CLI diagnostic reason exposed by default");
         }

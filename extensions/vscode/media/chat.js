@@ -970,6 +970,42 @@ const turnStopLabels=new Map([
   ['provider_timeout','The model request timed out.'],
   ['provider_http_error','The provider returned an HTTP error.'],
   ['provider_protocol_error','The provider response could not be processed.'],
+  ['provider_failure','The model provider could not complete the request.'],
+  ['provider_transport_error','The connection to the model provider failed.'],
+  ['model_protocol_error','The model response could not be validated.'],
+  ['context_capacity_exceeded','The request exceeded the available model context. Reduce the attached content or start a shorter conversation.'],
+  ['context_unavailable','The backend could not prepare the saved conversation context.'],
+  ['execution_budget','The turn reached its execution budget.'],
+  ['execution_budget_exhausted','The turn reached its execution budget.'],
+  ['model_turn_limit','The agent reached its model turn limit.'],
+  ['agent_timeout','The agent reached its time limit.'],
+  ['process_effect_uncertain','The command outcome is unknown. Check for changes and running processes before retrying.'],
+  ['workspace_effect_uncertain','An earlier operation has an unknown outcome. Check the workspace before continuing.'],
+  ['file_effect_uncertain','The file operation has an unknown outcome. Inspect the file before retrying.'],
+  ['permission_expired','Permission expired. Review the proposed action before granting access again.'],
+  ['mcp_effect_uncertain','The MCP tool may have acted. Verify the result before retrying.'],
+  ['mcp_transport_error','Communication with the MCP server failed. Check the tool outcome before retrying.'],
+  ['mcp_protocol_error','The MCP response could not be validated. Check the tool outcome before retrying.'],
+  ['browser_tab_unavailable','No shared browser tab was available.'],
+  ['browser_binding_changed','Browser access changed during the turn. Review earlier actions before continuing.'],
+  ['browser_evidence_missing','The agent did not verify the requested browser result.'],
+  ['desktop_status_unavailable','The agent could not verify desktop access.'],
+  // A saved turn describes its own environment. The current server,
+  // browser permissions and port owner may have changed since then.
+  ['no_server_in_session','This conversation had no server on the requested port.'],
+  ['port_in_use','The requested port was already in use.'],
+  ['already_started_use_status','The server was already running.'],
+  ['invalid_page_path','The requested local page path was invalid.'],
+  ['server_http_error','The local server returned an unsuccessful HTTP response.'],
+  ['server_not_ready','The local server was not ready when checked.'],
+  ['server_exited','The local server exited unexpectedly.'],
+  ['server_stop_unconfirmed','The server stop was not confirmed. Check its current status before restarting.'],
+  ['browser_check_failed','The browser check failed. Review the recorded result in Activity.'],
+  ['server_request_failed','The local server request failed.'],
+  ['server_invalid_command','The /server command was invalid.'],
+  ['server_browser_disabled','Browser checks were unavailable during this turn.'],
+  ['server_command_restricted','The prompt restricted this server command.'],
+  ['server_commands_disabled','Local server commands were disabled during this turn.'],
   ['server_restart','The runtime restarted during this turn.'],
   ['deadline','The turn reached its time limit.'],
   ['model_call_limit','The turn reached its model request limit.']
@@ -1604,7 +1640,7 @@ function runFailure(data,runId){
     ?'The Claude stream ended with an error. Incomplete tool calls from this response were discarded.'
     :data?.reason==='model_protocol_error'
     ?'The model response could not be validated, so this run stopped. Review the recorded tool outcomes before starting another run.'
-    :'Execution failed. Inspect the selected run activity for the recorded reason.')));
+    :turnStopLabels.get(data?.reason)??'Execution failed. Inspect the selected run activity for the recorded reason.')));
   if(data?.reason==='agent_execution_failed')
     card.lastElementChild.dataset.executionFallback=card.lastElementChild.textContent;
   if(data?.reason==='provider_failure'&&observed?.status>=400){

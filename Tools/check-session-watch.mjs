@@ -1,11 +1,10 @@
-// Read-only parity check for an idle Edge session. Requires Node SQLite and
-// the editor's test dependencies. Application-owned runs need their original
-// request IDs and are outside this check.
+// Read-only parity check for an idle session, including mixed Edge and exec
+// turns. Requires Node SQLite and the editor's test dependencies.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
 import {applicationStore} from './application-store-v1.mjs';
-import {readSessionUsage} from './application-client-v1.mjs';
+import {readSessionUsage,readWatchIdentity} from './application-client-v1.mjs';
 const require = createRequire(import.meta.url);
 const Ajv = require('../extensions/vscode/node_modules/ajv');
 const ajv = new Ajv({strict:false});
@@ -17,15 +16,18 @@ const connection = {program,port:Number(port),workspace,token:process.env.XMIND_
 const ledger = await readSessionUsage(connection,session);
 console.log(JSON.stringify(ledger.summary));
 assert.ok(ledger.turns.length && ledger.turns.every(t =>
-  !t.run_id.startsWith('app_') && ['completed','cancelled','failed'].includes(t.state)),
-  'Select a settled Edge session');
+  ['completed','cancelled','failed'].includes(t.state)), 'Select a settled session');
 const db = new DatabaseSync(':memory:');
 try {
   const open = () => applicationStore(db,{workspace,backend:'local',caller:'parity',validate});
   const host = open();
-  const ids = ledger.turns.map(t=>t.run_id);
+  const ids = [];
   for (const {run_id,state} of ledger.turns) {
-    const result = await host.attach(connection,{session_id:session,request_id:run_id,run_id});
+    const target = run_id.startsWith('app_')
+      ? await readWatchIdentity({...connection,validate},{session_id:session,run_id})
+      : {session_id:session,request_id:run_id,run_id};
+    const result = await host.attach(connection,target);
+    ids.push(target.request_id);
     assert.equal(result.terminal,'run.'+state);
   }
   const report = open().sessionUsage(session,ids);

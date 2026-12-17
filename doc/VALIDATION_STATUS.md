@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Installed editor and mixed session replay on macOS — 2026-12-17
+
+[Installed editor checks and replay](evidence/20261217-installed-stop-reasons.md)
+confirmed the saved reasons on three failed turns in VS Code. Edge and
+CLI agreed on 770 turns including 467 application-prefixed runs. All
+104 available receipts matched, with 33,688 cached input tokens. One
+legacy failure still requires its operation record for a specific cause.
+
 ## Historical stop reasons on macOS — 2026-12-17
 
 [Repeated reads and historical failure reasons](evidence/20261217-edit-stop-watch.md#four-identical-reads-and-historical-failure-reasons)

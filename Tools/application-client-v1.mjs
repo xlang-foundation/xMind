@@ -6,6 +6,8 @@ import {isAbsolute} from 'node:path';
 
 const id=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const terminalCodes=new Map([['run.completed',0],['run.failed',1],['run.cancelled',130]]);
+const applicationRunId=request=> 'app_'+createHash('sha256').update('xmind.exec.v1/'+request).digest('hex');
+const identityObserved=Symbol('identity observed');
 
 async function invoke(program,port,token,args,input,consume,signal){
   signal?.throwIfAborted();
@@ -30,7 +32,7 @@ async function invoke(program,port,token,args,input,consume,signal){
         let record;
         try{record=JSON.parse(line);}catch{throw Error('Invalid CLI record');}
         signal?.throwIfAborted();
-        await consume(record);
+        if(await consume(record)===identityObserved)return identityObserved;
         signal?.throwIfAborted();
         line='';
       }
@@ -46,6 +48,29 @@ async function invoke(program,port,token,args,input,consume,signal){
     if(child.exitCode===null&&child.signalCode===null)child.kill();
     await closed;
   }
+}
+
+// Read only the first watch record of a known run. No submission, recovery
+// by guessed request ID or checkpoint advancement. A later attach replays
+// from zero and verifies this identity on every committed event.
+export async function readWatchIdentity({program,port,token,workspace,signal,validate},target){
+  const {session_id,run_id}=target??{};
+  if(typeof program!=='string'||!isAbsolute(program)||typeof workspace!=='string'||!isAbsolute(workspace)||
+     !Number.isInteger(port)||port<1||port>65535||!token||typeof validate!=='function'||
+     !id(session_id)||!id(run_id)||run_id.startsWith('-')||Object.keys(target).length!==2)
+    throw Error('Expected a scoped run and session');
+  let identity;
+  const result=await invoke(program,port,token,
+    ['--workspace',workspace,'watch',run_id,'--after','0','--jsonl'],undefined,record=>{
+      if(validate(record)!==true||record.seq<1||record.session_id!==session_id||record.run_id!==run_id||
+         !id(record.request_id)||(record.request_id!==run_id&&applicationRunId(record.request_id)!==run_id))
+        throw Error('Unexpected watch identity');
+      identity=Object.freeze({request_id:record.request_id,session_id,run_id});
+      return identityObserved;
+    },signal);
+  signal?.throwIfAborted();
+  if(result!==identityObserved)throw Error('Watch identity unavailable');
+  return identity;
 }
 
 export async function followTurn({program,port,token,validate,commit,workspace,input,checkpoint,recover,signal,stopOnInput=false,diagnostics=false,toolReceipts=false,beforeExec}){
@@ -64,7 +89,7 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
   const {request_id,session_id}=source;
   // Mirrors the native v1 admission key. This is a lookup hint only. Each
   // event must still match the original request and any supplied session.
-  const run_id=recover?'app_'+createHash('sha256').update('xmind.exec.v1/'+request_id).digest('hex'):checkpoint?.run_id;
+  const run_id=recover?applicationRunId(request_id):checkpoint?.run_id;
   const seq=checkpoint?.seq??0;
   const body=resume?undefined:JSON.stringify(input);
   const call=(args,data,consume)=>invoke(program,port,token,args,data,consume,signal);

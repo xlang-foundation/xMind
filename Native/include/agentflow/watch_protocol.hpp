@@ -227,6 +227,7 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
     if(diagnostics&&kind=="run.failed"&&matches("reason",{
         "server_restart","provider_http_error","provider_timeout","provider_failure","provider_transport_error","provider_protocol_error",
         "provider_incomplete_action","model_protocol_error","execution_budget","deadline","agent_timeout",
+        "execution_budget_exhausted","model_turn_limit","context_capacity_exceeded","context_unavailable",
         "process_effect_uncertain","workspace_effect_uncertain","file_effect_uncertain","permission_expired",
         "model_call_limit","mcp_effect_uncertain","mcp_transport_error","mcp_protocol_error","requested_source_unavailable",
         "repeated_command","repeated_read","repeated_edit_conflict","file_version_conflict",

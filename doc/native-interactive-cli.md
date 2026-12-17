@@ -856,7 +856,15 @@ can reopen the result offline. Keep the queue ID for inbox operations.
 To observe a turn submitted in Edge, use the run and session IDs from the
 selected conversation. An ordinary Edge run uses its run ID as the watch
 request ID. For a turn originally submitted through `exec`, use the original
-request ID from its receipt. Attach once to a new identity in this host store.
+request ID from its receipt. If you only have the session and run IDs
+from a mixed session ledger, call `readWatchIdentity` from
+`Tools/application-client-v1.mjs` with the scoped connection, a compiled
+watch validator and `{session_id, run_id}`. It reads the first public watch
+record, checks the session and run, and verifies the request ID against
+the run ID or the deterministic v1 admission key. The observer then
+detaches without advancing a checkpoint. Use the returned identity
+with `store.attach` to replay from zero. This lookup never submits a turn.
+Attach once to a new identity in this host store.
 
 ```js
 const target = {request_id: run_id, run_id, session_id};
@@ -1595,6 +1603,10 @@ direct-agent turn, `run.failed` can carry either of these loop limits.
 
 Without diagnostics, these failures still report the terminal state
 `failed` and omit the reason.
+
+The same diagnostic projection covers `execution_budget_exhausted`,
+`model_turn_limit`, `context_capacity_exceeded` and `context_unavailable`.
+Check the turn reason separately from any individual model request.
 
 A POSIX direct-agent turn can end with `run.failed` and diagnostic reason
 `file_version_conflict`. Update strict watch validators before enabling
