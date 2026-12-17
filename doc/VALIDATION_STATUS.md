@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Staged Mac build and CI inventory — 2026-12-16
+
+[Trials 1485–1490](evidence/20261216-staged-agent-build.md) reproduced a failed POSIX build and two rejected CI totals. After correction the staged source linked on Apple Silicon and passed 13 native, 724 extension, 254 browser and 39 embedded transport checks. This excludes local browser changes. The new Linux CI job has not run here.
+
 ## Installed sidebar queue recovery and path rendering — 2026-12-16
 
 [Mac trials 1466–1480](evidence/20261216-installed-queue-restart.md) verified the installed extension across a profile restart and upgrade with CLI work queued. Edge and the editor retained the inspected Vue command and restored literal test paths. The incomplete historical output answer remains recorded. Credential persistence, standard trust settings, signed releases and other platforms remain open.

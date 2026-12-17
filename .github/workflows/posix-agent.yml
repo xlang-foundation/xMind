@@ -1,0 +1,32 @@
+name: POSIX agent source contracts
+on:
+  push:
+    branches: [main, 'checkpoint/**']
+    paths: ['Native/**', '.github/workflows/posix-agent.yml']
+  pull_request:
+    paths: ['Native/**', '.github/workflows/posix-agent.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  agent:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # Compile the shared POSIX agent without an SDK or generated desktop
+      # bindings. The linked application still needs separate qualification.
+      - name: Compile the agent and run source request contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=(-std=c++20 -I Native/include -I Native/third_party -I Native/third_party/cpp-httplib -I Native/third_party/yaml-cpp/include)
+          c++ "${flags[@]}" -DXMIND_UNIFIED_EXECUTABLE -c Native/apps/posix_agent.cpp -o "$RUNNER_TEMP/posix_agent.o"
+          c++ "${flags[@]}" Native/tests/requested_source_contract.cpp -o "$RUNNER_TEMP/requested_source_contract"
+          "$RUNNER_TEMP/requested_source_contract"

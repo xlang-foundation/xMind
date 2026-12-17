@@ -634,7 +634,7 @@ class PosixAgent final : public RunExecutor {
                 bound_historical_file_reads(request, nullptr, nullptr, small_context, small_context ? &scope : nullptr);
                 command_replay.annotate_latest_exit(request,correcting_report);
                 request.unfinished_file=draft;
-                if(work_plan.pending(policy.plan_first)||(!correcting_report && !repair.repairing() && !evidence_retry))
+                if(work_plan.pending(policy.plan_first)||(!correcting_report && !repair.repairing()))
                     work_plan.offer(request,policy.plan_first);
                 auto provider = captured.provider;
                 if(guidance.verify)guidance.verify(cancel);
