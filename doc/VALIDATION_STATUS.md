@@ -1,5 +1,14 @@
 # xMind validation status
 
+## VS Code and Edge handoff on macOS — 2026-12-17
+
+[Five live turns with CantorServe](evidence/20261217-editor-creation.md)
+covered double-click session creation, draft restoration, a queued follow-up,
+two failed turns, cross-client approval, restart and a counted edit.
+Both successful repairs passed all 14 tests. Edge totals agreed with
+13 persisted usage receipts. Conflict recovery on the new build still
+needs a live failure exercise.
+
 ## Live test-first repair and session creation on macOS — 2026-12-17
 
 [External Edge and CantorServe](evidence/20261217-full-width-search.md) exercised two failed turns, one denied edit and a successful failing-test and repair sequence. The queued follow-up survived reload and ran once. Both test files passed with 14 tests. All 1,593 full-width name variants matched. The upgraded Mac UI created one session on double-click and retained the earlier history.
