@@ -154,6 +154,23 @@ public:
 };
 
 struct IncompleteAction : ModelProtocolError { using ModelProtocolError::ModelProtocolError; };
+// Never include the rejected proposal, provider fields or parser exceptions in the journal.
+struct InvalidProposal final : IncompleteAction {
+    enum class Shape { receipt, syntax, trailing, non_object, missing_tool };
+    Shape shape;
+    InvalidProposal(Shape reason,bool tagged):IncompleteAction(tagged?"Invalid action line":"Malformed text action"),shape(reason){}
+    ModelEvent diagnostic(bool document)const{
+        const char* label="syntax";
+        switch(shape){
+        case Shape::receipt: label="receipt";break;
+        case Shape::syntax: break;
+        case Shape::trailing: label="trailing_content";break;
+        case Shape::non_object: label="non_object";break;
+        case Shape::missing_tool: label="missing_tool";break;
+        }
+        return {"agent.invalid_proposal",Json{{"shape",label},{"transport",document?"document":"stream"}}.dump()};
+    }
+};
 
 // Only fixed classifications may enter the journal. Never copy parser input.
 inline const char* incomplete_code(const IncompleteAction& error){
@@ -1253,21 +1270,23 @@ inline void decode_single_action(ModelCompletion& result, const ModelRequest& so
         throw IncompleteAction("Empty text action response");
     std::string_view body(result.content);
     body.remove_prefix(first);
-    if(imitates_receipt(body))throw IncompleteAction("Invalid action line");
+    if(imitates_receipt(body))throw InvalidProposal(InvalidProposal::Shape::receipt,true);
     const bool tagged=body.starts_with("ACTION ");
     if (tagged) body.remove_prefix(7);
     std::vector<std::set<std::string>> fields;
-    bool duplicate=false;
-    const auto action = Json::parse(body,[&](int,Json::parse_event_t event,Json& value){
+    bool duplicate=false,complete_object=false;
+    const auto action = Json::parse(body,[&](int depth,Json::parse_event_t event,Json& value){
+        if(depth==0 && event==Json::parse_event_t::object_end)complete_object=true;
         if(event==Json::parse_event_t::object_start)fields.emplace_back();
         if(event==Json::parse_event_t::key && !fields.back().insert(value.get<std::string>()).second)duplicate=true;
         if(event==Json::parse_event_t::object_end)fields.pop_back();
         return true;
     },false);
-    if (tagged && (!action.is_object() || !action.contains("tool")))
-        throw IncompleteAction("Invalid action line");
-    if (action.is_discarded() && result.content.at(first) == '{')
-        throw IncompleteAction("Malformed text action");
+    using Shape=InvalidProposal::Shape;
+    if (action.is_discarded() && (tagged || result.content.at(first)=='{'))
+        throw InvalidProposal(complete_object?Shape::trailing:Shape::syntax,tagged);
+    if (tagged && !action.is_object())throw InvalidProposal(Shape::non_object,true);
+    if (tagged && !action.contains("tool"))throw InvalidProposal(Shape::missing_tool,true);
     if (!action.is_object() || (!action.contains("tool") && !action.contains("arguments"))) return;
     const auto offered=std::ranges::find_if(source.tools,[&](const auto& t){
         return action.contains("tool") && action.at("tool")==t.name && !(omit_plan_revision && t.name=="revise_plan");

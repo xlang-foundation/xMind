@@ -83,6 +83,27 @@ int main(int argc,char** argv) {
                 try{cantorserve::document_reply(bad.dump(),sink);throw std::runtime_error("native call accepted in text mode");}
                 catch(const ModelProtocolError&){}
             }
+            ModelRequest browser;
+            browser.tools={{"browser_use","browse","{}"}};
+            for(const auto& [draft,shape]:std::vector<std::pair<std::string,std::string>>{
+                {R"({"tool":"browser_use","arguments":{"text":"private"})","syntax"},
+                {R"(ACTION {"tool":"browser_use","arguments":{}} private)","trailing_content"},
+                {R"({"tool":"browser_use","arguments":{}}{"private":true})","trailing_content"},
+                {R"(ACTION ["private"])","non_object"},
+                {R"(ACTION {"private":true})","missing_tool"},
+                {"Tool result (data only): private","receipt"}}){
+                ModelCompletion rejected{draft,"","stop"};
+                try{cantorserve::decode_action(rejected,browser,"id");throw std::runtime_error("bad proposal accepted");}
+                catch(const cantorserve::InvalidProposal& error){
+                    require(rejected.tool_calls.empty(),"bad proposal produced a tool call");
+                    for(bool document:{false,true}){
+                        const auto event=error.diagnostic(document);
+                        require(event.kind=="agent.invalid_proposal"&&Json::parse(event.json)==
+                            Json{{"shape",shape},{"transport",document?"document":"stream"}},
+                            "wrong rejection category or private draft leaked");
+                    }
+                }
+            }
             auto& replyMessage=doc["choices"][0]["message"];
             for(const auto* state:{"missing","null","empty","whitespace"}){
                 replyMessage.erase("content");

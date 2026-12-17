@@ -247,7 +247,15 @@
   // Display only fixed descriptions. Model drafts and provider errors can contain private input.
   const recoveryNote=make('p',undefined,'activity-recovery');
   recoveryNote.hidden=true;now.after(recoveryNote);
+  const rejectedProposalLabels=new Map([
+    ['trailing_content','The model added extra content after an action. xMind skipped the proposal.'],
+    ['syntax','The model returned malformed JSON. xMind skipped the proposal.'],
+    ['missing_tool','The model omitted the tool name. xMind skipped the proposal.'],
+    ['non_object','The action must be a JSON object. xMind skipped the proposal.'],
+    ['receipt','The model supplied an unverified tool result. xMind ignored it.']
+  ]);
   const recoveryReasons=new Map([
+    ['agent.invalid_proposal','xMind skipped an invalid proposal.'],
     ['agent.incomplete_action_retry','Incomplete reply skipped. xMind retried without executing that reply.'],
     ['agent.provider_context_retry','The provider rejected the input length. xMind retried with less context.'],
     ['agent.file_continuation','The model reached its output limit. xMind requested the rest of the file.'],
@@ -645,6 +653,10 @@
     }
     if(!child&&recoveryReasons.has(kind)&&(!activityRun||!event.run_id||event.run_id===activityRun)){
       if(kind==='agent.incomplete_action_retry')nextDocument=data.retry_format==='json';
+      if(kind==='agent.invalid_proposal'){
+        recoveryNote.textContent=rejectedProposalLabels.get(data.shape)||recoveryReasons.get(kind);
+        recoveryNote.hidden=false;return;
+      }
       const code=data?.previous_exit_code;
       recoveryNote.textContent=kind==='agent.command_repeat_skipped'&&Number.isInteger(code)&&code>=0&&code<=255
         ?'Skipped a duplicate command. Previous exit code '+code+'.' :

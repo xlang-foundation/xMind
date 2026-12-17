@@ -89,7 +89,15 @@ const turnRecovery=document.createElement('div');
 turnRecovery.id='turn-recovery';turnRecovery.hidden=true;
 turnRecovery.setAttribute('role','status');
 if(!globalThis.xMindView)turnClock.after(turnRecovery);
+const rejectedProposalLabels=new Map([
+  ['trailing_content','The model added extra content after an action. xMind skipped the proposal.'],
+  ['syntax','The model returned malformed JSON. xMind skipped the proposal.'],
+  ['missing_tool','The model omitted the tool name. xMind skipped the proposal.'],
+  ['non_object','The action must be a JSON object. xMind skipped the proposal.'],
+  ['receipt','The model supplied an unverified tool result. xMind ignored it.']
+]);
 const recoveryLabels=new Map([
+  ['agent.invalid_proposal','xMind skipped an invalid proposal.'],
   ['agent.incomplete_action_retry','Incomplete reply skipped. xMind retried without executing that reply.'],
   ['agent.provider_context_retry','The provider rejected the input length. xMind retried with less context.'],
   ['agent.file_continuation','The model reached its output limit. xMind requested the rest of the file.'],
@@ -107,6 +115,11 @@ function selectRecoveryRun(id){
 function observeRecovery(event){
   if(!turnRecovery.isConnected||!recoveryOwner||event.run_id!==recoveryOwner||
      !Number.isSafeInteger(event.seq)||event.seq<=recoverySequence)return;
+  if(event.kind==='agent.invalid_proposal'){
+    recoverySequence=event.seq;
+    turnRecovery.textContent=rejectedProposalLabels.get(event.data?.shape)||recoveryLabels.get(event.kind);
+    turnRecovery.hidden=false;return;
+  }
   const duplicateEdit=event.kind==='tool.completed'&&event.data?.name==='edit_file'&&
     event.data?.data?.skipped==='duplicate_edit';
   const label=duplicateEdit?'Skipped a duplicate edit. The earlier change was already applied.':

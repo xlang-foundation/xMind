@@ -120,7 +120,12 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         std::ostringstream id;
         id<<std::hex<<std::setfill('0');
         for(int i=0;i<4;++i)id<<std::setw(8)<<static_cast<std::uint32_t>(source());
-        cantorserve::decode_action(result,request,id.str(),config.omit_plan_revision);
+        try{
+            cantorserve::decode_action(result,request,id.str(),config.omit_plan_revision);
+        }catch(const cantorserve::InvalidProposal& error){
+            sink(error.diagnostic(mode==Exchange::text_document||mode==Exchange::text_followup));
+            throw;
+        }
     }
     validate_model_recovery_read(request,result);
     if(!request.recovery_read){
