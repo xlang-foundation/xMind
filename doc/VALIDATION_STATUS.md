@@ -7,7 +7,14 @@ two turns failed. The third repaired a missing include, built the
 program and ran its self-tests and sample. Both the xMind build and an
 independent strict build passed 79 original checks. Five of eight
 additional flag cases failed. The fourth turn received two empty
-replies and left both files untouched. First-turn completion remains open.
+replies and left both files untouched. The fifth failed to apply an
+edit. The sixth read all 133 lines and repaired the flag check. The
+seventh rebuilt the program. Both turns failed during follow-up model
+requests. The [eighth turn](evidence/20261217-bytefreq.md#eighth-turn--explicit-execution)
+ran both commands and correctly reported exits 0 and 1. Both builds
+passed all 87 external checks after repair. Reloaded Edge usage matched
+all 28 model receipts. First-turn completion and an intermittent POSIX
+process test failure remain open.
 
 ## C++ test recovery in Edge — 2026-12-17
 
