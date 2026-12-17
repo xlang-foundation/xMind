@@ -58,6 +58,25 @@ inline bool duplicate_edit(const Json& data){
 inline constexpr std::initializer_list<std::string_view> action_errors={
     "empty","output_limit","invalid_action","invalid_sequence","missing_field","missing_plan","invalid_block","invalid_edit"
 };
+// Dispatch receipts and historical usage expose the same bounded values.
+// An incomplete set cannot establish a deadline for a particular attempt.
+inline Json public_call_limits(const Json& data){
+    Json limits=Json::object();
+    if(!data.is_object())return limits;
+    for(const auto* key:{"deadline_ms","idle_ms","run_ms","remaining_ms","first_output_ms"}){
+        if(!data.contains(key)){
+            if(std::string_view(key)=="first_output_ms")continue;
+            return Json::object();
+        }
+        const auto& value=data.at(key);
+        if(!value.is_number_integer()||value<1||value>600000)return Json::object();
+        limits[key]=value;
+    }
+    if(limits.at("deadline_ms")>limits.at("remaining_ms")||limits.at("remaining_ms")>limits.at("run_ms")||
+       (limits.contains("first_output_ms")&&limits.at("first_output_ms")>limits.at("deadline_ms")))
+        return Json::object();
+    return limits;
+}
 inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false,bool edit_skips=true,bool traffic=true,bool plans=false,bool response_times=false,bool rejected_times=false,bool legacy_receipts=false){
     Json payload=Json::object();
     // Reuse the existing completion cursor. A skipped activity has no new
@@ -171,18 +190,9 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
         const auto& id=payload.at("attempt_id").get_ref<const std::string&>();
         if(id.size()!=32 || id.find_first_not_of("0123456789abcdef")!=std::string::npos)
             return {{"kind","progress"},{"payload",Json::object()}};
-        for(const auto key:{"deadline_ms","idle_ms","run_ms","remaining_ms"}){
-            if(!count(key,600000)||data.at(key)==0)return {{"kind","progress"},{"payload",Json::object()}};
-            payload[key]=data.at(key);
-        }
-        if(data.contains("first_output_ms")){
-            if(!count("first_output_ms",600000)||data.at("first_output_ms")==0||
-               data.at("first_output_ms")>payload.at("deadline_ms"))
-                return {{"kind","progress"},{"payload",Json::object()}};
-            payload["first_output_ms"]=data.at("first_output_ms");
-        }
-        if(payload.at("deadline_ms")>payload.at("remaining_ms")||payload.at("remaining_ms")>payload.at("run_ms"))
-            return {{"kind","progress"},{"payload",Json::object()}};
+        auto limits=public_call_limits(data);
+        if(limits.empty())return {{"kind","progress"},{"payload",Json::object()}};
+        payload.update(limits);
     }
     if(retry||skipped){
         const auto key=skipped?"previous_operation_id":"rejected_attempt";

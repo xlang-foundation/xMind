@@ -659,6 +659,11 @@ the directory and reads membership. Save `workspace.workspace_id` and
 JSON. An absent workspace object gives no assurance about workspace identity.
 Recheck the saved scope on reconnect before acting on a queued prompt.
 
+For a backend offering session usage without an application inbox,
+scoped discovery returns only `workspace.workspace_id`. This allows
+read-only reports to be checked against their workspace. A missing
+revision gives no authority to enqueue a prompt.
+
 ### Discover slash commands from an application
 
 Check the **scoped** capabilities response for `commands` in `json_commands`.
@@ -1028,6 +1033,11 @@ ledger for wall time. Display local observations as a separate selection
 when the backend is unavailable. Adding these two reports double-counts
 turns that appear in both.
 
+For per-request dispatch limits, pass `limits: true` alongside
+`validateUsage` and use the updated usage schema. The client checks
+`features.usage_limits` first and rejects an unsupported request.
+Omitting the option keeps the original JSON shape.
+
 When `features.watch_legacy_receipts` is available, the diagnostic client
 requests timing for older direct calls from the saved response matching
 the run, owner and attempt. This leaves the original journal intact.
@@ -1123,6 +1133,17 @@ For example, `repeated_read` means the agent stopped after reading the
 same unchanged page four times. The last model request can still have
 succeeded. Check `requests[].failure` separately for provider failures.
 Older backends and unknown reasons leave the turn field absent.
+
+When scoped capabilities advertise `features.usage_limits`, use
+`xmind --port "$PORT" --workspace "$PROJECT" usage "$SESSION" --limits --json`
+to include the recorded budgets in each `turns[].requests[].limits`.
+All values are positive milliseconds. `run_ms` is the turn budget,
+`remaining_ms` is the time left at dispatch, `deadline_ms` is the call
+limit, and `idle_ms` is the inactivity limit. `first_output_ms` is optional.
+The call limit cannot exceed the remaining time. The first-output limit
+cannot exceed the call limit. Missing or inconsistent budgets leave the
+object absent. Never substitute another request's values. A timeout may
+also carry its own observed limits directly on the request row.
 
 - `summary` covers all recorded turns, including turns with no model request. Each item in `turns` includes its run ID, state, summary and chronological request rows. A running turn can change. Replace a snapshot when refreshing it. Adding successive snapshots double counts usage.
 - A request with `status: continued` and `failure: provider_timeout` ended while the model was drafting a file. Check the next request separately. Only an operation receipt can confirm a write. Timeout rows can include the phase, format, deadline, idle limit and whether output arrived. The optional `ttft` is measured in milliseconds. Missing timing or token counts are unknown even if partial output arrived.

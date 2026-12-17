@@ -24,6 +24,22 @@ assert.ok(validate(report),'Usage snapshot failed schema validation');
 assert.equal(report.session_id,session);
 assert.equal(report.workspace_id,caps.workspace.workspace_id);
 const {turns,summary}=report;
+assert.ok(turns.every(t=>t.requests.every(r=>!Object.hasOwn(r,'limits'))));
+if(caps.features?.usage_limits===true){
+  const extended=lookup('usage',session,'--limits');
+  assert.ok(validate(extended),'Extended snapshot failed schema validation');
+  let recorded=0;
+  for(const turn of extended.turns)for(const row of turn.requests){
+    if(!row.limits)continue;
+    const {first_output_ms,deadline_ms,remaining_ms,run_ms}=row.limits;
+    assert.ok(first_output_ms===undefined||first_output_ms<=deadline_ms);
+    assert.ok(deadline_ms<=remaining_ms&&remaining_ms<=run_ms);
+    recorded++;
+    delete row.limits;
+  }
+  assert.deepEqual(extended,report,'Usage changed between the two idle snapshots');
+  console.log('Verified dispatch limits on',recorded,'of',summary.requests,'requests.');
+}
 assert.equal(new Set(turns.map(t=>t.run_id)).size,turns.length);
 assert.equal(summary.turns,turns.length);
 for(const state of ['failed','cancelled'])

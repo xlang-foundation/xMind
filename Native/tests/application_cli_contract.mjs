@@ -26,10 +26,11 @@ function fixtureRecord(value){
 const runtime=bundled?[]:['--modules',modules,'--stdlib',stdlib];
 const web=bundled?['--web-port','0','--workspace',workspace]:assets?['--web-port','0','--web-assets',assets,'--workspace',workspace,'--web-packages',packages,
   '--web-module-dir',webModuleDir??fileURLToPath(new URL('../../views/browser/',import.meta.url))]:[];
-let validate;
+let validate,validateUsage;
 if(ajv||existsSync(localAjv)){
   const Ajv=createRequire(import.meta.url)(ajv||localAjv);
   validate=new Ajv({strict:false}).compile(JSON.parse(await readFile(new URL('../../doc/watch-v1.schema.json',import.meta.url),'utf8')));
+  validateUsage=new Ajv({strict:false}).compile(JSON.parse(await readFile(new URL('../../doc/session-usage-v1.schema.json',import.meta.url),'utf8')));
 }
 const db=resolve('cli-'+randomBytes(12).toString('hex')+'.sqlite');
 const token=randomBytes(32).toString('hex');
@@ -117,6 +118,10 @@ try{
     ...(web.length?['enqueue','inbox','cancel-input','review','decide']:[])]);
   invoke(['outcomes','selected','--json'],2);
   invoke(['usage','selected','--json'],2);
+  invoke(['usage','selected','--limits','--json'],2);
+  invoke(['--workspace',workspace||process.cwd(),'usage','selected','--limits','--limits','--json'],2);
+  invoke(['--workspace',workspace||process.cwd(),'usage','selected','--unknown','--json'],2);
+  assert.equal(caps.features.usage_limits,undefined);
   invoke(['--workspace',workspace||process.cwd(),'usage','../bad','--json'],2);
   invoke(['review','missing','op','--json'],web.length?1:5);
   invoke(['review','missing','op','--json'],3,randomBytes(32).toString('hex'));
@@ -226,6 +231,7 @@ async function checkHeadlessRestart(folder){
       assert.ok(scoped.json_commands.includes('outcomes'));
       assert.ok(scoped.json_commands.includes('commands'));
       assert.ok(scoped.json_commands.includes('usage'));
+      assert.equal(scoped.features.usage_limits,true);
       const emptyUsage=cli('--workspace',root,'usage',session.id,'--json');
       assert.equal(emptyUsage.schema_version,1);
       assert.equal(emptyUsage.session_id,session.id);
@@ -235,6 +241,7 @@ async function checkHeadlessRestart(folder){
       const usageConnection={program:resolve(program),workspace:root,port:Number(port),token,
         validateUsage:report=>report.type==='session_usage'};
       assert.deepEqual(await readSessionUsage(usageConnection,session.id),emptyUsage);
+      assert.deepEqual(await readSessionUsage({...usageConnection,limits:true},session.id),emptyUsage);
       await assert.rejects(readSessionUsage({...usageConnection,validateUsage:()=>false},session.id),/Invalid session/);
       await assert.rejects(readSessionUsage(usageConnection,'--help'),/scoped session/);
       const menu=cli('--workspace',root,'commands',session.id,'--json');
@@ -892,6 +899,7 @@ if(process.platform!=='win32'){
    await new Promise(resolve=>hold(resolve));
   }
   if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',watch_jsonl:true,application_inbox:scenario.startsWith('queue')||scenario.startsWith('outcome'),
+   session_usage:scenario.startsWith('sessionUsage'),watch_call_limits:scenario==='sessionUsageLimits',
    watch_tool_receipts:scenario.startsWith('outcome')||['diagnostic','hostApproval','hostRestart'].includes(scenario),watch_diagnostics:scenario.startsWith('retryDisk')||['diagnostic','hostApproval','hostRestart','hostUsage'].includes(scenario),exec_jsonl:scenario!=='readonly'});
   if(req.url==='/v1/info')return send({version:'test'});
   if(req.url==='/v1/workspace')return send({configured:true,root,workspace_id:scenario==='wrong'?'foreign':workspace_id,
@@ -907,6 +915,11 @@ if(process.platform!=='win32'){
     {run_id:'second',session_id,state:'failed',requests:[{kind:'attempt',status:'failed',failure:'provider_timeout',ms:100,phase:'response_body',received_output:true,ttft:0,timeout_kind:'deadline',response_format:token}]},
     {run_id:'local',session_id,state:'completed',elapsed_ms:30,requests:[]}];
    if(scenario==='sessionUsageIncomplete')rows[1].requests[0]={kind:'attempt',status:'failed',failure:'provider_incomplete_action',action_error:'invalid_action',ms:100,content:token};
+   const limits={deadline_ms:2000,idle_ms:500,remaining_ms:3000,run_ms:4000,first_output_ms:1000,private:token};
+   rows[0].requests[0].limits=limits;
+   rows[0].requests[1].limits={...limits,remaining_ms:1000};
+   rows[1].requests[0].limits={...limits,first_output_ms:2001};
+   if(scenario==='sessionUsageLimits')rows[0].requests[1].limits={deadline_ms:900,idle_ms:500,remaining_ms:900,run_ms:4000};
    rows[0].failure_reason='repeated_read';
    rows[1].failure_reason=scenario==='sessionUsageIncomplete'?token:'provider_timeout';
    if(scenario==='sessionUsageMismatch')rows[1].session_id='other';
@@ -1167,16 +1180,27 @@ if(process.platform!=='win32'){
    assert.doesNotMatch(notes,/Observed command exits|Attached to run/);
    assert.ok(calls.every(c=>c.startsWith('GET ')));
   }
-  for(const [name,status] of Object.entries({sessionUsageValid:0,sessionUsageIncomplete:0,sessionUsageMissing:1,sessionUsageDenied:3,
+  const budgetClient={program:resolve(program),workspace:root,port:backend.address().port,token,
+   limits:true,validateUsage:validateUsage??(report=>report.type==='session_usage')};
+  scenario='sessionUsageValid';calls=[];
+  await assert.rejects(readSessionUsage(budgetClient,session_id),/Scoped usage limits unavailable/);
+  assert.ok(!calls.some(call=>call.endsWith('/usage')));
+  scenario='sessionUsageLimits';calls=[];
+  const withLimits=await readSessionUsage(budgetClient,session_id);
+  assert.equal(withLimits.turns[0].requests[0].limits.first_output_ms,1000);
+  assert.equal(withLimits.turns[0].requests[1].limits.first_output_ms,undefined);
+  for(const [name,status] of Object.entries({sessionUsageValid:0,sessionUsageLimits:0,sessionUsageBadLimits:0,sessionUsageIncomplete:0,sessionUsageMissing:1,sessionUsageDenied:3,
    sessionUsageMismatch:5,sessionUsageDuplicate:5,sessionUsageNegative:5,sessionUsageOverflow:5})){
    scenario=name;calls=[];
-   const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'usage',session_id,'--json'],
+   const limits=name.endsWith('Limits');
+   const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'usage',session_id,...(limits?['--limits']:[]),'--json'],
     {env,stdio:['ignore','pipe','pipe']});
    let out='',err='';child.stdout.on('data',x=>out+=x);child.stderr.on('data',x=>err+=x);
    assert.equal((await once(child,'close'))[0],status,name+' '+err);
    assert.ok(calls.every(c=>c.startsWith('GET ')));assert.ok(!(out+err).includes(token));
    if(status){assert.equal(out,'');continue;}
    const result=JSON.parse(out),s=result.summary;
+   if(validateUsage)assert.ok(validateUsage(result),JSON.stringify(validateUsage.errors));
    assert.equal(result.workspace_id,workspace_id);assert.equal(result.session_id,session_id);
    assert.equal(s.turns,3);assert.equal(s.requests,3);assert.equal(s.failed,1);assert.equal(s.retries,1);
    assert.deepEqual(s.input,{value:27,partial:true,reported:2});
@@ -1185,6 +1209,10 @@ if(process.platform!=='win32'){
    assert.deepEqual(s.model_ms,{value:2800,partial:false,reported:3});
    assert.deepEqual(s.elapsed_ms,{value:5030,partial:true,reported:2});
    assert.equal(result.turns[0].requests[0].model,'model-1');
+   assert.deepEqual(result.turns[0].requests[0].limits,limits?
+     {deadline_ms:2000,idle_ms:500,remaining_ms:3000,run_ms:4000,first_output_ms:1000}:undefined);
+   assert.deepEqual(result.turns[0].requests[1].limits,name==='sessionUsageLimits'?
+     {deadline_ms:900,idle_ms:500,remaining_ms:900,run_ms:4000}:undefined);
    assert.equal(result.turns[0].failure_reason,undefined);
    assert.equal(result.turns[1].failure_reason,name==='sessionUsageIncomplete'?undefined:'provider_timeout');
    assert.equal(result.turns[0].requests[0].ttft,500);

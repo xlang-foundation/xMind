@@ -1,5 +1,14 @@
 # xMind validation status
 
+## CLI request budgets and Edge Metrics — 2026-12-17
+
+[The Mac comparison](evidence/20261217-cli-usage-limits.md) matched
+15 request budgets and token records across two real Edge sessions.
+`usage SESSION --limits --json` exposes the recorded limits on demand.
+Default reports matched the previous binary. The application client also
+verified scoped usage discovery without an inbox against a controlled
+backend. The three selected native tests passed.
+
 ## Single-file denial and C++ recovery — 2026-12-17
 
 In the [Mac Edge exercise](evidence/20261217-interval-recovery.md),

@@ -186,11 +186,11 @@ function scopedLookup({program, port, token, workspace, signal}) {
 
 // Read the complete backend ledger, including turns the host never watched.
 // Supply a validator compiled from doc/session-usage-v1.schema.json.
-export async function readSessionUsage({program, port, token, workspace, signal, validateUsage},
+export async function readSessionUsage({program, port, token, workspace, signal, validateUsage, limits=false},
                                        session_id) {
   if (typeof program !== 'string' || !isAbsolute(program) || typeof workspace !== 'string' ||
       !isAbsolute(workspace) || !Number.isInteger(port) || port < 1 || port > 65535 ||
-      !token || !id(session_id) || session_id.startsWith('-') || typeof validateUsage !== 'function')
+      typeof limits !== 'boolean' || !token || !id(session_id) || session_id.startsWith('-') || typeof validateUsage !== 'function')
     throw Error('Expected a scoped session usage request');
   const lookup = scopedLookup({program, port, token, workspace, signal});
   const caps = await lookup('capabilities');
@@ -198,7 +198,8 @@ export async function readSessionUsage({program, port, token, workspace, signal,
   if (caps.backend_api !== 'v1' || !Array.isArray(caps.json_commands) ||
       !caps.json_commands.includes('usage') || typeof workspace_id !== 'string' || !workspace_id)
     throw Error('Scoped CLI usage unavailable');
-  const report = await lookup('usage', session_id);
+  if (limits && caps.features?.usage_limits !== true) throw Error('Scoped usage limits unavailable');
+  const report = await lookup('usage', session_id, ...(limits ? ['--limits'] : []));
   if (validateUsage(report) !== true || report.workspace_id !== workspace_id ||
       report.session_id !== session_id || report.type !== 'session_usage' ||
       report.turns.length !== report.summary.turns ||

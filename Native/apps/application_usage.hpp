@@ -61,7 +61,7 @@ inline bool one_of(const Json& value,std::initializer_list<std::string_view> opt
     return std::find(options.begin(),options.end(),text)!=options.end();
 }
 // Never forward arbitrary server fields, text, provider payloads or tool output.
-inline Json request_row(const Json& raw){
+inline Json request_row(const Json& raw,bool include_limits=false){
     require(one_of(raw.at("kind"),{"tool","reply","retry","attempt"}));
     require(one_of(raw.at("status"),{"retried","completed","running","continued","unconfirmed","interrupted","failed"}));
     Json row={{"kind",raw.at("kind")},{"status",raw.at("status")}};
@@ -88,6 +88,10 @@ inline Json request_row(const Json& raw){
         if(raw.contains("received_output")&&raw.at("received_output").is_boolean())
             row["received_output"]=raw.at("received_output");
     }
+    if(include_limits&&raw.contains("limits")){
+        auto limits=watch_protocol::public_call_limits(raw.at("limits"));
+        if(!limits.empty())row["limits"]=std::move(limits);
+    }
     if(raw.value("input_partial",false))row["input_partial"]=true;
     if(row.contains("input")&&row.contains("cache")&&row.at("cache")>row.at("input"))row.erase("cache");
     // Inclusive input already accounts for cache reads and writes.
@@ -97,7 +101,7 @@ inline Json request_row(const Json& raw){
     }
     return row;
 }
-inline Json project(const Json& source,const std::string& session,const std::string& workspace){
+inline Json project(const Json& source,const std::string& session,const std::string& workspace,bool include_limits=false){
     require(source.at("session_id")==session&&source.at("turns").is_array());
     std::set<std::string> seen;
     Summary all;
@@ -114,7 +118,7 @@ inline Json project(const Json& source,const std::string& session,const std::str
         turn.elapsed.add(t,"elapsed_ms");
         Json rows=Json::array();
         for(const auto& call:t.at("requests")){
-            auto row=request_row(call);
+            auto row=request_row(call,include_limits);
             turn.add(row);
             all.add(row);
             rows.push_back(std::move(row));
@@ -132,14 +136,14 @@ inline Json project(const Json& source,const std::string& session,const std::str
     return {{"schema_version",1},{"type","session_usage"},{"workspace_id",workspace},{"session_id",session},
             {"summary",std::move(summary)},{"turns",std::move(turns)}};
 }
-inline int read(ConsoleTransport& client,const httplib::Headers& headers,const std::string& session,bool human=false){
+inline int read(ConsoleTransport& client,const httplib::Headers& headers,const std::string& session,bool human=false,bool include_limits=false){
     try{
         const auto response=client.Get("/v1/sessions/"+session+"/usage",headers);
         if(!response)throw std::runtime_error("Disconnected");
         if(response->status==401||response->status==403)throw ConsoleScopeDenied("Denied");
         if(response->status==404){std::cerr<<"Session usage not found\n";return 1;}
         require(response->status==200&&response->body.size()<=64*1024*1024);
-        const auto report=project(application_outcomes::parse(response->body),session,client.workspace_id());
+        const auto report=project(application_outcomes::parse(response->body),session,client.workspace_id(),include_limits);
         if(!human)std::cout<<report.dump(-1,' ',true)<<'\n';
         else{
             const auto& totals=report.at("summary");

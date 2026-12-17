@@ -2306,8 +2306,9 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             }
         }
         else if(command=="usage"){
-            if(workspace.empty()||argc!=5||!json_flag||!agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'){
-                std::cerr<<"Usage: --workspace DIR usage SESSION --json\n";return 2;
+            const bool limits=argc==6&&std::string_view(argv[4])=="--limits";
+            if(workspace.empty()||(argc!=5&&!limits)||!json_flag||!agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'){
+                std::cerr<<"Usage: --workspace DIR usage SESSION [--limits] --json\n";return 2;
             }
         }
         else if(command=="outcomes"){
@@ -2502,7 +2503,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         agentflow::ConsoleTransport client(port,selected);
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
-        if(command=="usage")return agentflow::application_usage::read(client,headers,argv[3]);
+        if(command=="usage")return agentflow::application_usage::read(client,headers,argv[3],false,argc==6);
         if(command=="outcomes")return agentflow::application_outcomes::read(client,headers,argv[3]);
         if(queue)return application_inbox(client,headers,command,queue_session,queue_id,body);
         if(review||decision)return application_decision(client,headers,argv[3],argv[4],body);
@@ -2607,7 +2608,10 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             }
             Json commands=Json::array({"capabilities","sessions","status","cancel"});
             if(!workspace.empty()&&health.value("watch_tool_receipts",false))commands.push_back("outcomes");
-            if(!workspace.empty()&&health.value("session_usage",false))commands.push_back("usage");
+            if(!workspace.empty()&&health.value("session_usage",false)){
+                commands.push_back("usage");
+                if(health.value("watch_call_limits",false))features["usage_limits"]=true;
+            }
             if(health.value("application_inbox",false)){
                 commands.push_back("enqueue");commands.push_back("inbox");commands.push_back("cancel-input");
             }
@@ -2634,6 +2638,10 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                     throw std::runtime_error("Invalid workspace revision");
                 result["workspace"]={{"workspace_id",client.workspace_id()},{"workspace_revision",revision}};
                 if(health.value("session_access_modes",false))result["json_commands"].push_back("commands");
+            }else if(!menu&&!client.workspace_id().empty()&&health.value("session_usage",false)){
+                // A read-only ledger still has a verified workspace. Do not
+                // invent an inbox revision or advertise mutation support.
+                result["workspace"]={{"workspace_id",client.workspace_id()}};
             }
             if(menu){
                 if(!result.contains("workspace")||!health.value("session_access_modes",false)){
