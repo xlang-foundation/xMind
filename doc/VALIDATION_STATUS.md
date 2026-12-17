@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Single-file denial and C++ recovery — 2026-12-17
+
+In the [Mac Edge exercise](evidence/20261217-interval-recovery.md),
+two denied proposals left all six benchmark files intact. After feedback,
+xMind fixed one Make recipe, rebuilt both binaries and passed the checks.
+Independent verification covered 1,006 interval checks, 28 demo inputs and
+six output and exit combinations. The compact review now displays escaped
+characters on demand. All 821 selected Node checks passed. Edge restored
+the exact changed lines and all three usage rows after the upgrade.
+
 ## Single-file scope and a queued test in Edge — 2026-12-17
 
 [The cinema workflow](evidence/20261217-cinema-scope.md) exposed a missed
