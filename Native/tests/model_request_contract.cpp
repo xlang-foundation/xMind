@@ -32,6 +32,15 @@ int main() {
             annotated.erase("native_process_feedback");
             require(annotated==receipt,"Feedback must preserve the observed exit and channels");
         }
+        ChatProviderConfig vision;
+        vision.model="test-vision";
+        vision.endpoint="https://example.org/v1/chat/completions";
+        ModelRequest screenshot{{{MessageRole::user,"Inspect the selected tab"}}};
+        screenshot.browser_jpeg="/9j/AA==";
+        auto body_with_image=Json::parse(serialize_chat_request(vision,screenshot));
+        require(body_with_image.at("messages").back().at("content").at(1).at("image_url").at("url")=="data:image/jpeg;base64,/9j/AA==","JPEG was not attached");
+        screenshot.browser_jpeg="https://example.org/image";
+        rejects([&]{serialize_chat_request(vision,screenshot);});
         const auto mistral_policy=documented_mistral_model_policy();validate_provider_model_policy(mistral_policy);
         require(mistral_policy.models.size()==13&&mistral_policy.models.contains("devstral-latest"),"Mistral policy must declare the documented function-capable models only");
         ChatProviderConfig mistral;mistral.endpoint="https://api.mistral.ai/v1/chat/completions";mistral.wire=ProviderWire::chat_completions;mistral.chat_dialect=ChatDialect::mistral;

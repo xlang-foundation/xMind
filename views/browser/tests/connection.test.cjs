@@ -342,6 +342,41 @@ test('Send with an expired cookie restores the draft and never replays the rejec
  }finally{f.close();}
 });
 
+test('browser sharing requires a tab selection and disconnects without closing an existing browser',async()=>{
+ const sent=[];
+ const f=await fixture({fetchReply:(url,init)=>{
+  if(url.pathname!=='/v1/browser')return;
+  const args=JSON.parse(init.body);sent.push(args);
+  const reply={
+   discover:{binding:'found',port:9222,tabs:[{id:'tab',title:'Test page'}]},
+   select:{binding:'selected',target:'tab',port:9222,connected:true,tabs:[{id:'tab',title:'Test page'}]},
+   disconnect:{connected:false}
+  };
+  return {ok:true,json:async()=>reply[args.action]||{connected:false}};
+ }});
+ try{
+  const panel=f.window.document.querySelector('.browser-use');
+  const button=action=>panel.querySelector('[data-action="'+action+'"]');
+  const mode=panel.querySelector('[name=mode]');
+  mode.value='discover';mode.dispatchEvent(new f.window.Event('change'));
+  button('discover').click();
+  await until(()=>!panel.querySelector('[data-live]').hidden);
+  assert.equal(sent[0].port,9222);
+  assert.equal(sent[0].engine,'google');
+  assert.ok(sent[0].session);
+  assert.equal(button('preview').hidden,true);
+  button('select').click();
+  await until(()=>!button('preview').hidden);
+  assert.equal(sent[1].target,'tab');
+  assert.equal(sent[1].binding,'found');
+  assert.equal(button('detach').hidden,true);
+  button('disconnect').click();
+  await until(()=>panel.querySelector('[data-live]').hidden);
+  assert.equal(sent[2].binding,'selected');
+  assert.equal(sent[2].action,'disconnect');
+ }finally{f.close();}
+});
+
 test('reauthentication into a different conversation cannot transplant an unsent draft',async()=>{
  let armed=false,changed=false;
  const f=await fixture({withChat:true,fetchReply:url=>{
@@ -584,5 +619,29 @@ test('browser draft returns only to its own workspace even when session IDs matc
   prompt.value='Second workspace question';
   await switchTo(first);assert.equal(prompt.value,'First workspace question');
   assert.ok(!f.requests.includes('/v1/runs'));
+ }finally{f.close();}
+});
+
+test('closing browser settings discards a late preview and tab details',async()=>{
+ let finish;
+ const f=await fixture({fetchReply:(url,init)=>{
+  if(url.pathname!=='/v1/browser')return;
+  const args=JSON.parse(init.body);
+  if(args.action==='preview')return new Promise(resolve=>{finish=resolve;});
+  return {ok:true,json:async()=>({binding:'bound',target:'tab',connected:true,tabs:[{id:'tab',title:'Private page'}]})};
+ }});
+ try{
+  const panel=f.window.document.querySelector('.browser-use');
+  const action=name=>panel.querySelector('[data-action="'+name+'"]');
+  action('status').click();
+  await until(()=>!action('preview').hidden&&panel.querySelector('[name=target]').value==='tab');
+  action('preview').click();
+  await until(()=>!!finish);
+  f.element('provider-settings').dispatchEvent(new f.window.Event('close'));
+  finish({ok:true,json:async()=>({title:'Late page',image:'YWJj'})});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(panel.querySelector('img').hasAttribute('src'),false);
+  assert.equal(panel.querySelector('[name=target]').options.length,0);
+  assert.equal(panel.querySelector('[role=status]').textContent,'');
  }finally{f.close();}
 });

@@ -20,6 +20,7 @@
     "/v1/connection-bindings/[a-f0-9]{32}/sessions/[A-Za-z0-9_-]+/runs/[A-Za-z0-9_-]+/(?:operations(?:/[A-Za-z0-9_-]+)?|(?:events|graph-events|tree-events)/stream)"
   ],
   "POST": [
+    "/v1/browser",
     "/v1/(?:sessions|runs|graph-runs|session-archives|connections|connection-bindings|vcs/init)",
     "/v1/connections/(?:authentication|authenticate|authorized-scopes|scope-run|scope-run-event-consumer-open|scope-run-snapshot-(?:open|read|observe|reset))",
     "/v1/provider/(?:configuration|models|profiles(?:/(?:select|models))?)",

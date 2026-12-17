@@ -261,6 +261,14 @@ body select option:disabled{color:#9ea9ba}
 #inspector-metrics summary{padding:10px 0;justify-content:space-between}
 #inspector-metrics .usage-table-wrap :is(th,td){padding:4px 2px}
 #inspector-metrics .usage-caption{margin:4px 0}
+.browser-use fieldset{border:0;margin:0;padding:0;min-width:0}
+.browser-use label{display:flex;align-items:center;gap:8px;margin:10px 0}
+.browser-use select,.browser-use input[type=number]{min-width:0;flex:1}
+.browser-use input[type=checkbox]{width:auto;margin:0}
+.browser-use button{margin:4px 6px 4px 0}
+.browser-use p{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.browser-use img{max-width:100%;border-radius:5px}
+.browser-use [hidden]{display:none!important}
 .activity-time{margin:-6px 0 12px;font-size:11px;color:#9facbf;font-variant-numeric:tabular-nums}
 .activity-now[data-stalled=true] .activity-dot{animation:none;background:#d2b47c}
 #activity-running{max-height:42vh;overflow:auto}

@@ -46,6 +46,8 @@ try{
     await api('provider/profiles',{id:'local',route_id:'openai.compatible',model:'original',api_key:key,activate:true,expected_revision:0});
     session=(await api('sessions',{title:'Model selection'})).id;
    }
+   assert.deepEqual(await api('browser',{action:'status',session}),{connected:false});
+   await api('browser',{action:'status',session:'unknown_browser_session'},404);
    const path='sessions/'+session+'/model';
    if(!pass){
     assert.equal((await api(path)).revision,0);

@@ -290,3 +290,57 @@ The current workspace pane supports operation comparison, not a complete file
 explorer/editor. Actual IDE invocation of the shared browser command and broad
 frontier-provider coverage remain outstanding. Remote/team view policy belongs
 to private Nexus.
+
+## Development commands and browser checks
+
+On macOS and Linux, add `--web-commands approved` to the embedded web launch for a trusted project. Use `--workspace-edits approved` to enable separate edit proposals. The default web provider for either option is CantorServe at `https://serve.cantorai.com/v1`. Select a saved provider and model in the composer. HTTP 429 with `insufficient_quota` requires a provider quota change. A successful local command does not establish provider availability.
+
+The agent can inspect files, propose literal command arguments, review output and request a development server. Review the executable, arguments and working directory before approval. Scripts execute as the local user and can access files outside the project. Bind servers to 127.0.0.1 and avoid serving directories with secrets. The server address is a loopback probe target. It does not restrict a program's own network bindings.
+
+When the command capability is enabled, a configured chat also accepts these local controls without a model request. Use double quotes for arguments containing spaces. Shell operators have no special meaning.
+
+```text
+/server start 5173 / npm run dev -- --host 127.0.0.1 --port 5173
+/server status 5173 /about
+/server restart 5173
+/server stop 5173
+```
+
+The example assumes a project with a compatible dev script. Start and restart require approval. Status checks a plain path without a query or fragment and remembers that path for subsequent checks. A successful HTTP 2xx response produces a link. Redirects are not followed. A job belongs to one conversation and has an eight-hour limit. Stop jobs before replacing the backend. The runtime does not resume old processes on startup.
+
+For the optional browser check, install Microsoft Edge and place a trusted copy of `Tools/browser-check.mjs` with `playwright-core` (tested with 1.66.0) in the runtime installation outside the project. Set `XMIND_BROWSER_NODE` and `XMIND_BROWSER_PEER` to absolute paths for Node and the peer before launching xMind. Each check needs its own MCP approval and uses a fresh headless Edge context with no personal browser session. It restricts page requests to same-origin GETs, blocks WebSockets and service workers, and reports visible text and page errors. Never enter passwords or sensitive data. Arguments and outcomes are recorded in the local history and can be sent to the configured model.
+
+```text
+/server check 5173 "Expected text" "Button label"
+/server input 5173 "Field placeholder" "Sample item" "Sample item"
+```
+
+Check optionally clicks the second text argument before looking for the first. Input fills the field, presses Enter and looks for the expected text. Both use the current verified page for the session's server.
+
+Windows uses registered process profiles. For a local HTTP service, include `background`, `persistent`, `server_port` and optionally `server_path` with `run_process`. Review the HTTP target during approval. Use `wait_process` with a short timeout for a status check, then `stop_process` to retire the job. Restart by submitting the original command again. The POSIX chat shortcuts do not apply to this execution owner.
+
+## Using a browser from a coding session
+
+Open a conversation and choose **Settings → Browser use**. Up to eight conversations can connect to distinct browser instances. Each conversation controls one selected tab at a time. Commands are serialized.
+
+* **Managed browser** starts Edge or Chrome with a separate xMind profile. Leave **Remember logins** unchecked for a temporary profile. Select **Run without a window** for headless use. Use **Close managed browser** before stopping xMind so the runtime can clean up the temporary profile.
+* **Existing browser** requires an Edge or Chrome instance already offering a local DevTools port. Enter the port, choose **Find tabs**, select the test page and click **Use selected tab**. Discovery alone leaves the agent disconnected. Disconnecting leaves the browser running. To try this with a dedicated window, start a visible managed browser and choose **Leave open and detach**, then select **Existing browser** and use the displayed port.
+
+Use a dedicated test profile. Local debugging grants broad access to other software on the same computer. Keep the endpoint on loopback. Close the separate browser when finished. xMind does not enable debugging on a personal profile.
+
+Try asking “Open https://example.org/ in the connected tab and tell me the heading.” The native MCP tool supports navigation, web searches (Google by default, with Bing selectable before connection), visible page text and numbered controls, clicks, text entry and Enter. Review the action before approving. Page text may be sent to the configured model and stored in conversation history. Never use sensitive test data. **Preview tab** displays a screenshot locally in Settings. Switching tabs invalidates pending actions for the prior selection.
+
+The browser tool requires an execution-enabled coding session with web commands enabled on macOS and Linux. It uses native C++ and the Chrome DevTools Protocol. The optional development-server check described above is independent.
+
+### Browser actions and limits
+
+- **Inspect a page.** Request a snapshot for visible text, headings, code blocks and stable control indices. The same element keeps its number when siblings move. Read a fresh snapshot after navigation or a stale-control error. The snapshot includes accessible same-origin frames and open shadow roots. Use accessibility for the first 100 named nodes, or wait for visible text. Waits retry reads only.
+- **Interact.** Click, hover, scroll, drag between two visible controls, type text and send navigation keys. Ask for the resulting page state to verify an effect. A dispatched event by itself does not prove the application accepted a change. Dialogs can be inspected, accepted or dismissed. Mobile mode changes viewport and touch settings. Desktop restores them.
+- **Select an option.** Read a snapshot and use `select(index,text)` with the exact label of an enabled option in a single-selection dropdown. The snapshot lists up to 50 choices. Refresh it after a change. Duplicate labels and stale options are rejected.
+- **Navigate.** Back and forward are limited to HTTP(S) history entries. Reload refreshes the current page. Managed mode also permits listing, creating, switching and closing tabs. Keep the last tab open until you close the browser through Settings.
+- **Diagnose.** Console and network show up to 40 recent events on the attached tab. Network entries show resource type and response status or failure. Console entries show severity and argument count or exception location. Raw URLs, exception descriptions and console arguments are excluded from these diagnostics. Page snapshots can still contain sensitive content. Use a test account.
+- **Transfer files.** Stage one file of up to 512 KiB in Settings. Approve upload to a specific file input. The agent cannot choose arbitrary local paths through this tool. Managed downloads use the folder shown under Browser use. Ask for downloads to check their progress. Do not open untrusted downloads.
+- **Read a PDF.** Open a text PDF in the selected tab. On macOS the reader uses PDFKit for same-origin PDFs up to 8 MiB, with a 50-page and 12,000-byte excerpt limit. Other platforms depend on text exposed by the PDF viewer's accessibility tree. Image-only pages need separate OCR.
+- **Analyze a screenshot.** Local Preview stays in Settings. To share an image, enable screenshot sharing before connecting and approve a screenshot action. The macOS/Linux chat agent attaches the JPEG to the next Chat Completions request. The image is not saved in the MCP receipt. Use a model that accepts image input.
+
+For the optional real Edge regression test, build the CMake target `xmind_browser_edge_contract` and run its executable on a host with Edge installed. It serves a local in-memory test page and starts temporary headless browsers. The default `native_browser_session_contract` uses a mock endpoint and checks connection and session boundaries.

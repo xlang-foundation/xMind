@@ -981,6 +981,122 @@ else {
     void initialization.catch(error=>{if(generation===connectionGeneration&&controller===made.next)post({type:'error',text:'Workspace details could not be loaded · '+error.message});});
     void refreshWorkspaceCanvas(client,workspace.workspace_id).catch(error=>{if(generation===connectionGeneration&&client===activeWorkspaceClient)fileState.textContent=workspaceBrowseFailure(error);});
   }
+  const browserPanel=document.createElement('details');
+  browserPanel.className='settings-advanced browser-use';
+  browserPanel.innerHTML=`<summary>Browser use</summary>
+    <p>Share one tab with this session. Page text can be sent to your model provider and saved in history. Use test data only.</p>
+    <fieldset>
+      <div data-setup>
+        <label><input type="checkbox" name="vision"> Allow approved screenshots to go to a vision-capable chat model</label>
+        <label>Search engine <select name="engine"><option value="google">Google</option><option value="bing">Bing</option></select></label>
+        <label>Browser mode <select name="mode"><option value="launch">Managed browser</option><option value="discover">Existing browser</option></select></label>
+        <div data-managed>
+          <label>Browser <select name="browser"><option value="edge">Microsoft Edge</option><option value="chrome">Google Chrome</option></select></label>
+          <label><input type="checkbox" name="headless"> Run without a window</label>
+          <label><input type="checkbox" name="remember"> Remember logins in a separate xMind profile</label>
+          <button type="button" data-action="launch">Start browser</button>
+        </div>
+        <div data-existing hidden>
+          <p>Use Edge or Chrome with local remote debugging enabled. Approve access in the browser if prompted. Only connect a trusted test profile.</p>
+          <label>Local debugging port <input type="number" name="port" min="1024" max="65535" value="9222"></label>
+          <button type="button" data-action="discover">Find tabs</button>
+        </div>
+      </div>
+      <div data-live hidden>
+        <p data-downloads hidden></p>
+        <div data-upload hidden>
+          <label>Stage one file for upload (512 KiB maximum) <input type="file" name="upload"></label>
+          <button type="button" data-action="stage">Stage selected file</button>
+        </div>
+        <label>Available tabs <select name="target"></select></label>
+        <div class="browser-actions">
+          <button type="button" data-action="select">Use selected tab</button>
+          <button type="button" data-action="preview">Preview tab</button>
+          <button type="button" data-action="detach">Leave open and detach</button>
+          <button type="button" data-action="disconnect">Disconnect</button>
+        </div>
+      </div>
+      <button type="button" data-action="status">Refresh browser status</button>
+    </fieldset>
+    <p role="status"></p><img hidden alt="Connected browser tab preview">`;
+  element('provider-settings').append(browserPanel);
+  const part=selector=>browserPanel.querySelector(selector), input=name=>part('[name="'+name+'"]');
+  input('mode').onchange=()=>{
+    part('[data-managed]').hidden=input('mode').value!=='launch';
+    part('[data-existing]').hidden=input('mode').value==='launch';
+  };
+  let binding,browserRequest=0;
+  function resetBrowserPanel(){
+    ++browserRequest;
+    binding=undefined;
+    input('upload').value='';
+    input('target').replaceChildren();
+    part('[data-downloads]').textContent='';
+    part('[data-live]').hidden=true;
+    part('[data-setup]').hidden=false;
+    part('img').hidden=true;
+    part('img').removeAttribute('src');
+    part('fieldset').disabled=false;
+    part('[role=status]').textContent='';
+  }
+  async function browserCommand(action){
+    const status=part('[role=status]'),image=part('img'),session=controller?.session;
+    const client=activeWorkspaceClient,request=++browserRequest;
+    const current=()=>request===browserRequest&&controller?.session===session&&activeWorkspaceClient===client;
+    image.hidden=true;image.removeAttribute('src');
+    if(!session){status.textContent='Select a session first.';return;}
+    status.textContent='Connecting…';part('fieldset').disabled=true;
+    try{
+      const payload={session,binding,action};
+      if(action==='launch'||action==='discover')Object.assign(payload,{engine:input('engine').value,vision:input('vision').checked});
+      if(action==='stage'){
+        const file=input('upload').files[0];
+        if(!file||file.size>524288)throw new Error('Choose a file no larger than 512 KiB.');
+        payload.name=file.name;
+        const bytes=new Uint8Array(await file.arrayBuffer());
+        let raw='';
+        for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
+        payload.data=btoa(raw);
+      }
+      if(action==='launch')Object.assign(payload,{browser:input('browser').value,headless:input('headless').checked,remember:input('remember').checked});
+      if(action==='discover')payload.port=Number(input('port').value);
+      if(action==='select')payload.target=input('target').value;
+      if(action==='detach')Object.assign(payload,{action:'disconnect',keep:true});
+      if(!current())return;
+      const result=await client.request('/v1/browser',payload,25000);
+      if(!current())return;
+      if(result.error)throw new Error(result.error);
+      if(result.staged){binding=result.binding;input('upload').value='';status.textContent='Staged for one approved upload · '+result.staged;return;}
+      if(result.image){
+        image.src='data:image/jpeg;base64,'+result.image;image.hidden=false;
+        status.textContent='Preview · '+(result.title||'Blank tab');return;
+      }
+      binding=result.binding;
+      part('[data-upload]').hidden=!result.connected;
+      part('[data-downloads]').hidden=!result.downloads;
+      part('[data-downloads]').textContent=result.downloads?'Managed downloads · '+result.downloads:'';
+      input('upload').value='';
+      part('[data-setup]').hidden=Boolean(binding||result.busy);
+      part('[data-live]').hidden=!binding;
+      if(result.port)input('port').value=result.port;
+      input('target').replaceChildren(...(result.tabs||[]).map(tab=>new Option(tab.title||'Blank tab',tab.id,false,tab.id===result.target)));
+      part('[data-action="select"]').disabled=!input('target').value;
+      part('[data-action="preview"]').hidden=!result.connected||result.offline;
+      part('[data-action="detach"]').hidden=!result.managed||result.headless;
+      part('[data-action="disconnect"]').textContent=result.managed?'Close managed browser':'Disconnect';
+      status.textContent=result.busy?'Another session has the browser. Disconnect it there first.':
+        result.checkWindow?'Disconnected. Check whether the window closed.':
+        result.offline?'Browser unavailable. Disconnect and try again.':
+        !binding?'Disconnected':(result.connected?'Connected':'Choose a tab to share')+' · '+(result.managed?'Managed':'Existing')+' · '+(result.engine==='bing'?'Bing':'Google')+' · 127.0.0.1:'+result.port;
+    }catch(error){if(current())status.textContent=error.message;}
+    finally{
+      if(current())part('fieldset').disabled=false;
+      else if(request===browserRequest)resetBrowserPanel();
+    }
+  }
+  browserPanel.ontoggle=()=>{resetBrowserPanel();if(browserPanel.open)void browserCommand('status');};
+  browserPanel.onclick=event=>{if(event.target.dataset.action)void browserCommand(event.target.dataset.action);};
+  element('provider-settings').addEventListener('close',()=>{browserPanel.open=false;resetBrowserPanel();});
   element('disconnect-view').onclick=async()=>{await closeBrowserTerminal('View disconnected · terminal closed');abortConnection();controller?.dispose();controller=undefined;post({type:'provider-clear'});post({type:'capabilities',execution:false,models:[]});post({type:'graph-clear'});post({type:'operations',operations:[]});post({type:'history',history:[]});post({type:'status',text:'View disconnected · backend runs continue'});element('disconnect-view').hidden=true;element('connect-view').hidden=false;element('workspace-info').textContent='Connect to local xMind on this computer.';clearWorkspaceUi();try{await browserFetch('/ui/session/disconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',credentials:'same-origin'});}catch{element('connection-error').textContent='Connection ended; local session cleanup could not be confirmed.';}};
   const openWorkspaceConfig=()=>{if(!controller||workspaceBusy)return;element('workspace-name').value=element('workspace-name').dataset.expectedName||'';element('workspace-name-save').disabled=true;element('workspace-name-status').hidden=true;workspaceConfigError.textContent='';workspaceConfigDialog.showModal();};element('workspace-config-open').onclick=openWorkspaceConfig;element('workspace-label-open').onclick=openWorkspaceConfig;const closeWorkspaceConfig=()=>{if(!workspaceBusy)workspaceConfigDialog.close();};element('workspace-config-close').onclick=closeWorkspaceConfig;workspaceConfigDialog.addEventListener('cancel',event=>{if(workspaceBusy){event.preventDefault();return;}workspaceConfigDialog.close();});
   function finishWorkspaceChange(){

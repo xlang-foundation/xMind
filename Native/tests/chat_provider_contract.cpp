@@ -2,6 +2,7 @@
 #include "../apps/provider_timing.hpp"
 #include "../apps/work_plan.hpp"
 #include "../src/provider_response_observer.hpp"
+#include "../src/browser_check.hpp"
 #include "agentflow/model_provider.hpp"
 #include <chrono>
 #include <iostream>
@@ -180,6 +181,23 @@ int main(int argc,char** argv) {
             require(shown=="CREATED the file.","answer repeated after validation");
         }
         {
+            auto options=nlohmann::json::parse(R"({"click":null,"type":"item","placeholder":"Name","expect":"item","port":8080})");
+            normalize_browser_options(options);
+            require(!options.contains("click") && options.at("expect")=="item","unused click not omitted");
+            options["placeholder"]=nullptr;
+            bool partial=false;
+            try{normalize_browser_options(options);}catch(const std::invalid_argument&){partial=true;}
+            require(partial,"partial input accepted");
+            BrowserEvidence check("Please use browser_check to verify the page");
+            require(check.requested && !check.checked && !check.passed,"unverified browser request");
+            check.record({{"http_status",200},{"state","ready"}});
+            require(!check.checked,"HTTP response cannot prove browser interaction");
+            check.record({{"passed",false}});
+            require(check.checked && !check.passed,"failed check was treated as success");
+            check.record({{"passed",true},{"typed",true},{"matched",true}});
+            require(check.passed && check.form && check.matched && !check.clicked,"browser result lost");
+            require(!BrowserEvidence("Explain the browser_check syntax").requested,"documentation question forced a check");
+            require(!BrowserEvidence("Do not use browser_check").requested,"negative instruction forced a check");
             ModelRequest original;
             original.messages = {{MessageRole::system,"instructions"},{MessageRole::user,"task"},
                 {MessageRole::assistant,"",{{"id","read_file","{}"}}},{MessageRole::tool,"untrusted",{},"id"}};

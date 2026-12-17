@@ -4,6 +4,7 @@
 namespace agentflow {
 nlohmann::json browser_settings(const nlohmann::json &);
 std::string browser_binding(const std::string &session);
+void release_browser_session(const std::string &session);
 std::string take_browser_image(const std::string &binding,
                                const std::string &ticket);
 nlohmann::json browser_action(const std::string &binding,

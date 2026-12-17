@@ -259,6 +259,22 @@ Json describe(const Connection &c) {
           {"binding", c.id}};
 }
 } // namespace
+void release_browser_session(const std::string &session) {
+  std::lock_guard lock(gate);
+  auto found = connections.find(session);
+  if (found == connections.end())
+    return;
+  auto connection = std::move(found->second);
+  connections.erase(found);
+  if (connection.managed) {
+    try {
+      Cdp browser(connection.endpoint);
+      browser.call("Browser.close");
+    } catch (...) {
+      // A manually closed browser must not keep a deleted session authorized.
+    }
+  }
+}
 Json browser_settings(const Json &args) {
   std::lock_guard lock(gate);
   auto op = args.at("action").get<std::string>();

@@ -138,6 +138,17 @@ int main() {
                       {"session", "one"},
                       {"binding", staged.at("binding")}});
     check(closed == 0 && browser_binding("one").empty());
+    select["binding"] = browser_settings(discover).at("binding");
+    auto prior = browser_settings(select).at("binding").get<std::string>();
+    release_browser_session("one");
+    check(closed == 0 && browser_binding("one").empty());
+    refused = false;
+    try {
+      browser_action(prior, nav);
+    } catch (const BrowserNotDispatched &) {
+      refused = true;
+    }
+    check(refused && navigated == 1);
   } catch (const std::exception &e) {
     server.stop();
     std::cerr << e.what() << '\n';

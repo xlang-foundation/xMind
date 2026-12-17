@@ -43,6 +43,8 @@ struct ModelRequest {
     std::optional<ResponsesCanonicalWindow> canonical_window;
     // Backend-owned, one-request restriction for a native coding recovery.
     std::optional<ModelRecoveryRead> recovery_read;
+    // Ephemeral and never part of the persisted message history.
+    std::string browser_jpeg;
     // In-memory draft for the CantorServe text adapter only. Never dispatch it.
     std::string unfinished_file;
     // Keep the text adapter for earlier tool history, even with no current tools.

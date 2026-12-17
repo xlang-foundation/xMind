@@ -8,6 +8,8 @@
 #include "posix_workspace_files.hpp"
 #include "agentflow/context_records.hpp"
 #include "desktop_agent_contract.hpp"
+#include "browser_check.hpp"
+#include "browser_session.hpp"
 #endif
 #include <array>
 #include <map>
@@ -63,7 +65,7 @@ void evaluate_schema(const std::string& schema,std::optional<std::string> instan
     if(schema.size()>4096)throw SchemaInvalid("Unsupported peer schema");
     const auto trusted=Json::parse(schema);
     const bool desktop_read=trusted==desktop::agent_schema(false)||trusted==desktop::agent_schema(true);
-    if(!desktop_read)throw SchemaInvalid("Unsupported peer schema");
+    if(!desktop_read&&trusted!=browser_check_schema()&&trusted!=browser_schema())throw SchemaInvalid("Unsupported peer schema");
     if(instance)JsonSchema(trusted.dump()).validate_object(*instance);
 #endif
 }

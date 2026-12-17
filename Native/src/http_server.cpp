@@ -1,3 +1,4 @@
+#include "browser_session.hpp"
 #include "connection_binding_values.hpp"
 #include "connection_run_input.hpp"
 #include "agentflow/http_server.hpp"
@@ -332,6 +333,7 @@ struct HttpServer::Impl {
     std::shared_ptr<SessionInboxService> inbox_service;bool owns_inbox=false;
     std::mutex application_admission_mutex;
     std::mutex vcs_initialization_mutex;
+    std::mutex browser_settings_mutex;
     std::atomic<std::size_t> active_streams=0;
     struct StreamLease {
         std::atomic<std::size_t>& active;bool acquired=false;
@@ -452,7 +454,7 @@ struct HttpServer::Impl {
             bool authenticated=request.get_header_value_count("Authorization")==1 && equal_token(request.get_header_value("Authorization"),authorization);
 #if defined(_WIN32)
             const auto supplied=request.get_header_value("Authorization");
-            static const std::regex view_route(R"(^/v1/(health|workspace(/(membership|skills|commands|files|file))?|workspaces|connections(/(select|capabilities|authentication|authenticate|authorized-scopes|scope-session|scope-run|scope-run-events|scope-run-snapshot-open|scope-run-snapshot-read|scope-run-snapshot-observe|scope-run-snapshot-reset|scope-run-event-consumer-open|scope-run-event-consumer-read|scope-run-event-consumer-accept|scope-run-submit|scope-run-cancel|scope-session-create|scope-request|scope-request-reconcile))?|connection-bindings(/[0-9a-f]{32}(/(identity|workspace(/(membership|files|file|find))?|commands|models|providers(/(select|save|models|import))?|graphs|graph-runs(/[A-Za-z0-9_-]+(/(children|resume|human/[A-Za-z0-9_.-]+|invocations/[A-Za-z0-9_-]+/human/[A-Za-z0-9_.-]+))?)?|sessions(/[A-Za-z0-9_-]+(/permissions(/[A-Za-z0-9_-]+/reply)?|/permission-grants(/[A-Za-z0-9_-]+)?|/commands|/model|/messages|/runs/[A-Za-z0-9_-]+/(history|children/[A-Za-z0-9_-]+/history|operations(/[A-Za-z0-9_-]+(/decision)?)?))?)?|runs(/[A-Za-z0-9_-]+(/cancel)?)?|events))?)?|models|language-servers|language-server/query|process/profiles|agents|graphs|mcp/resources|vcs/(init|status|info|branches|base|diff)|a2a/agents(/register|/[A-Za-z0-9_.-]{1,64}/(enabled|remove))?|agent/(delegation|planning)|provider/(configuration|models|profiles(/(select|models))?)|sessions/[A-Za-z0-9_-]+|sessions(/active|/import|/[A-Za-z0-9_-]+/(history|export|inbox|messages(/[A-Za-z0-9_-]+)?|runs|title|interrupt|skills|commands|agent(/events)?|permissions(/[A-Za-z0-9_-]+/reply)?|permission-grants(/[A-Za-z0-9_-]+)?|access|terminals(/[A-Za-z0-9a-f]{32})?|context(/(compact|requests/[A-Za-z0-9_-]+))?))?|terminals/[A-Za-z0-9a-f]{32}(/(output|input|resize|close))?|runs(/[A-Za-z0-9_-]+(/(events|tree-events|children(/[A-Za-z0-9_-]+/history)?|cancel|operations|plan(/(human/[A-Za-z0-9_-]+|resume))?))?)?|graph-runs(/[A-Za-z0-9_-]+(/(children(/[A-Za-z0-9_-]+/history)?|events|human/[A-Za-z0-9_.-]+|resume))?)?|operations/[A-Za-z0-9_-]+(/(output|inspection|decision|reconcile|restore|a2a/(inspect|resubscribe|cancel|follow-up)))?|view-sessions/(current|revoke))$)");
+            static const std::regex view_route(R"(^/v1/(health|browser|workspace(/(membership|skills|commands|files|file))?|workspaces|connections(/(select|capabilities|authentication|authenticate|authorized-scopes|scope-session|scope-run|scope-run-events|scope-run-snapshot-open|scope-run-snapshot-read|scope-run-snapshot-observe|scope-run-snapshot-reset|scope-run-event-consumer-open|scope-run-event-consumer-read|scope-run-event-consumer-accept|scope-run-submit|scope-run-cancel|scope-session-create|scope-request|scope-request-reconcile))?|connection-bindings(/[0-9a-f]{32}(/(identity|workspace(/(membership|files|file|find))?|commands|models|providers(/(select|save|models|import))?|graphs|graph-runs(/[A-Za-z0-9_-]+(/(children|resume|human/[A-Za-z0-9_.-]+|invocations/[A-Za-z0-9_-]+/human/[A-Za-z0-9_.-]+))?)?|sessions(/[A-Za-z0-9_-]+(/permissions(/[A-Za-z0-9_-]+/reply)?|/permission-grants(/[A-Za-z0-9_-]+)?|/commands|/model|/messages|/runs/[A-Za-z0-9_-]+/(history|children/[A-Za-z0-9_-]+/history|operations(/[A-Za-z0-9_-]+(/decision)?)?))?)?|runs(/[A-Za-z0-9_-]+(/cancel)?)?|events))?)?|models|language-servers|language-server/query|process/profiles|agents|graphs|mcp/resources|vcs/(init|status|info|branches|base|diff)|a2a/agents(/register|/[A-Za-z0-9_.-]{1,64}/(enabled|remove))?|agent/(delegation|planning)|provider/(configuration|models|profiles(/(select|models))?)|sessions/[A-Za-z0-9_-]+|sessions(/active|/import|/[A-Za-z0-9_-]+/(history|export|inbox|messages(/[A-Za-z0-9_-]+)?|runs|title|interrupt|skills|commands|agent(/events)?|permissions(/[A-Za-z0-9_-]+/reply)?|permission-grants(/[A-Za-z0-9_-]+)?|access|terminals(/[A-Za-z0-9a-f]{32})?|context(/(compact|requests/[A-Za-z0-9_-]+))?))?|terminals/[A-Za-z0-9a-f]{32}(/(output|input|resize|close))?|runs(/[A-Za-z0-9_-]+(/(events|tree-events|children(/[A-Za-z0-9_-]+/history)?|cancel|operations|plan(/(human/[A-Za-z0-9_-]+|resume))?))?)?|graph-runs(/[A-Za-z0-9_-]+(/(children(/[A-Za-z0-9_-]+/history)?|events|human/[A-Za-z0-9_.-]+|resume))?)?|operations/[A-Za-z0-9_-]+(/(output|inspection|decision|reconcile|restore|a2a/(inspect|resubscribe|cancel|follow-up)))?|view-sessions/(current|revoke))$)");
             static const std::regex session_model_route(R"(^/v1/sessions/[A-Za-z0-9_-]+/model$)");
             static const std::regex view_session_delete_route(R"(^/v1/sessions/[A-Za-z0-9_-]+$)");
             static const std::regex owned_read_route(R"(^/v1/(workspace/(membership|skills|commands|files|file)|agent/(delegation|planning)|runs/[A-Za-z0-9_-]+/(tree-events|children(/[A-Za-z0-9_-]+/history)?|plan)|sessions/[A-Za-z0-9_-]+/(messages(/[A-Za-z0-9_-]+)?|context(/requests/[A-Za-z0-9_-]+)?))$)");
@@ -613,6 +615,15 @@ struct HttpServer::Impl {
                 {"securitySchemes",{{"ownerToken",{{"type","http"},{"scheme","bearer"}}}}},{"security",Json::array({{{"ownerToken",Json::array()}}})},
                 {"defaultInputModes",Json::array({"text/plain","application/json"})},{"defaultOutputModes",Json::array({"text/plain"})},{"skills",std::move(skills)},{"supportsAuthenticatedExtendedCard",false}});
         }));
+        server.Post("/v1/browser",guarded([this](const Request& request,Response& response){
+            auto args=body(request,{"action","session","binding","port","target","browser","engine","headless","remember","keep","vision","name","data"});
+            std::lock_guard lock(browser_settings_mutex);
+            (void)persistence.session(identifier(string_field(args,"session",128))).get();
+            try { reply(response,browser_settings(args)); }
+            catch(const Json::exception&) { reply(response,Json{{"error","Invalid browser request or debugging response."}}); }
+            catch(const std::filesystem::filesystem_error&) { reply(response,Json{{"error","Cannot open the xMind browser profile."}}); }
+            catch(const std::runtime_error& e) { reply(response,Json{{"error",e.what()}}); }
+        }));
         server.Get("/v1/health",guarded([this,graphs](const Request&,Response& response) {
             const auto models=executor?executor->models():std::vector<std::string>{};
             auto health=Json{{"status",executor && !executor->healthy()?"degraded":"ok"},{"api_version","v1"},{"core","C++"},{"storage","xlang3-sqlite"},{"session_access_modes",executor!=nullptr},{"session_rename",true},{"session_fork",true},{"active_session_map",true},{"session_inbox_dispatch",executor!=nullptr},{ "skill_controls",executor&&executor->supports_session_skills()},{"agent_selection",executor&&executor->supports_agent_selection()},{"session_model_selection",executor&&executor->supports_session_models()},{"file_edit_proposals",executor&&executor->supports_file_edit_proposals()},{"backend_owner_control",owner_control!=nullptr},{"agent_execution",owner_admission_open() && executor && executor->available()},{"model",models.empty()?"":models.front()},{"provider_profile_admission",executor&&executor->supports_profile_admission()},{"graph_provider_profile_admission",graphs&&graphs->supports_graph_profile_admission()},{"graph_tree_human_input",graphs&&graphs->supports_graph_tree_human_input()},{"owned_child_observation",true},{"agent_delegation",executor&&executor->supports_delegation()},{"agent_planning",executor&&executor->supports_dynamic_planning()},{"context_controls",executor&&executor->supports_context()},{"mcp_elicitation",true}};
@@ -620,7 +631,6 @@ struct HttpServer::Impl {
             health["inbox_claim_lookup"]=true;
             health["watch_jsonl"]=true;
             health["skill_catalogue"]=executor&&executor->supports_skill_catalogue();
-            if(executor && executor->supports_dev_servers())health["dev_servers"]=true;
             health["application_inbox"]=executor&&executor->execution_workspace().configured;
             health["watch_diagnostics"]=true;
             health["watch_tool_receipts"]=true;
@@ -636,6 +646,13 @@ struct HttpServer::Impl {
             health["watch_response_times"]=true;
             health["exec_jsonl"]=health.at("agent_execution");
             health["application_decisions"]=executor&&executor->execution_workspace().configured;
+            if(executor && executor->supports_dev_servers())health["dev_servers"]=true;
+            if(executor && executor->supports_server_browser_checks())health["server_browser_checks"]=true;
+#if defined(_WIN32)
+            health["workspace_commands"]=executor && executor->supports_workspace_browsing();
+#else
+            health["workspace_commands"]=false;
+#endif
             if(provider_profiles&&!health.at("provider_profile_admission").get<bool>())health["provider_profile_setup"]=true;
 #if defined(_WIN32)
             health["local_connection_admission"]=1;
@@ -1399,7 +1416,11 @@ struct HttpServer::Impl {
                 if(!running)break;if(std::chrono::steady_clock::now()>=deadline)throw Conflict("Session interruption did not settle within 30 seconds; the session was retained");
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
-            persistence.delete_session(session).get();
+            {
+                std::lock_guard lock(browser_settings_mutex);
+                persistence.delete_session(session).get();
+                for(const auto& target:affected)release_browser_session(target);
+            }
 #if defined(_WIN32)
             if(terminals)for(const auto& target:affected)terminals->close_session(target);
 #endif
