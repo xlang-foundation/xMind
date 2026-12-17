@@ -749,6 +749,30 @@ int main() {
     }
     {
         AttachedBrowserEvidence evidence;
+        assert(turn_limits("Using only the attached browser tab, open http://127.0.0.1:5173/ and tell me the second and third names listed on the page. Leave the page open.").page_read_url=="http://127.0.0.1:5173/");
+        assert(turn_limits("Use the browser only. Open https://example.org/Case and summarize the article.").page_read_url=="https://example.org/Case");
+        for(auto prompt:{"Use the browser only. Do not open https://example.org/ and read it.",
+                         "Explain using only the browser, open https://example.org/ and read it.",
+                         "Use the browser only. Open https://user@example.org and read it.",
+                         "Use the browser only. Open https://example.org/?key=secret and read it.",
+                         "Use the browser only. Open https://example.org and read it then click the link.",
+                         "Use only the browser. Open file:///tmp/private and read it.",
+                         "Use only the browser. Open https://example.org/ and tell me the title. Submit the form."})
+            assert(turn_limits(prompt).page_read_url.empty());
+        ModelRequest repeated;
+        repeated.messages={{MessageRole::system,"base"},{MessageRole::user,"Do not change files."},
+            {MessageRole::assistant,"old navigation"},{MessageRole::tool,"previous page"},
+            {MessageRole::assistant,"old answer"},{MessageRole::user,"Use only the browser. Open https://example.net/"}};
+        auto follow=repeated;
+        follow.messages.back().content="Read the second link on that page.";
+        evidence.guide(follow);
+        assert(follow.messages.size()==6);
+        repeated.messages.push_back({MessageRole::assistant,"new navigation"});
+        repeated.messages.push_back({MessageRole::tool,"new page"});
+        evidence.guide(repeated);
+        assert(repeated.messages.size()==5 && repeated.messages[1].content=="Do not change files.");
+        assert(repeated.messages[2].content.ends_with("example.net/"));
+        assert(repeated.messages[3].content=="new navigation" && repeated.messages[4].content=="new page");
         assert(!evidence.observed);
         evidence.record({{"navigation","started"},{"next","snapshot"}});
         assert(!evidence.observed && evidence.needs_snapshot);

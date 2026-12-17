@@ -1,8 +1,12 @@
 # xMind validation status
 
+## Approved browser read on macOS — 2026-12-16
+
+[Explicit page read and stale approval](evidence/20261216-browser-agent.md#explicit-page-read-and-stale-approval) covers two failed provider trials, a successful approved navigation and snapshot followed by one CantorServe answer, independent Edge comparison and CLI replay. A stale approval remained clickable after browser replacement. The backend stopped it before dispatch and the replacement tab stayed blank.
+
 ## Unavailable browser in Edge and CLI — 2026-12-16
 
-[Disconnected turn replay](evidence/20261216-browser-agent.md#disconnected-turn-replay) now reports failure in Edge, persisted metrics, CLI watch and outcomes. The original completed record remains intact. [Revocation during inference](evidence/20261216-browser-agent.md#revocation-during-inference) stopped a live proposal before approval and retained usage. An attached test rejected two unsupported answers but did not complete the read. A pending approval and an unavailable desktop peer still need live tests.
+[Disconnected turn replay](evidence/20261216-browser-agent.md#disconnected-turn-replay) now reports failure in Edge, persisted metrics, CLI watch and outcomes. The original completed record remains intact. [Revocation during inference](evidence/20261216-browser-agent.md#revocation-during-inference) stopped a live proposal before approval and retained usage. An attached test rejected two unsupported answers but did not complete the read. The newer page read test covers pending browser approval. An unavailable desktop peer still needs a live test.
 
 ## Attached tab through CantorServe — 2026-12-16
 

@@ -482,6 +482,36 @@ inline bool explicit_browser_only(std::string_view prompt){
     return browser&&no_other;
 }
 
+// Only shortcut a direct read with one literal destination. Do not infer
+// destinations from conversation history, tool output or quoted instructions.
+inline std::string explicit_page_read(std::string_view prompt){
+    if(prompt.size()>2048 || prompt.find_first_of("\r\n\t")!=prompt.npos)return {};
+    std::string lower(prompt);
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+    const auto start=lower.find("open ");
+    if(start==lower.npos)return {};
+    const auto prefix=std::string_view(lower).substr(0,start);
+    if(prefix!="using only the attached browser tab, " && prefix!="using only the browser, " &&
+       prefix!="use the browser only. " && prefix!="only use the attached tab. " &&
+       prefix!="use only the browser. ")return {};
+    const auto end=lower.find(' ',start+5);
+    if(end==lower.npos)return {};
+    const auto url=prompt.substr(start+5,end-start-5);
+    if(!(url.starts_with("https://")||url.starts_with("http://")) ||
+       url.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~:/")!=url.npos ||
+       url.substr(url.find("://")+3).find("://")!=url.npos)return {};
+    auto task=std::string_view(lower).substr(end);
+    if(!task.starts_with(" and tell me ")&&!task.starts_with(" and read ")&&
+       !task.starts_with(" and summarize ")&&!task.starts_with(" and report "))return {};
+    if(task.ends_with(" leave the page open."))task.remove_suffix(std::string_view(" leave the page open.").size());
+    if(task.ends_with('.'))task.remove_suffix(1);
+    if(task.find_first_of(".:;!?")!=task.npos)return {};
+    for(auto verb:{" click"," type "," select "," enter "," submit"," download"," upload"," sign ",
+                   " log "," scroll"," search"," close"," then "," if "," unless "," do not "," don't "," without "})
+        if(task.find(verb)!=task.npos)return {};
+    return std::string(url);
+}
+
 struct BrowserBindingChanged {};
 // Only observations from this turn can support a browser-only answer.
 struct AttachedBrowserEvidence {
@@ -504,6 +534,23 @@ struct AttachedBrowserEvidence {
         observed=true;
     }
     void guide(ModelRequest& request) const {
+        // Prior snapshots can contain the complete answer and obsolete control
+        // indices. Keep user constraints and this turn's tool chain. Follow-ups
+        // referring to the current page still need the conversation context.
+        auto& messages=request.messages;
+        const auto latest=std::find_if(messages.rbegin(),messages.rend(),
+            [](const auto& m){return m.role==MessageRole::user;});
+        if(latest!=messages.rend()){
+            std::string prompt=latest->content;
+            for(auto& c:prompt)if(c>='A'&&c<='Z')c+='a'-'A';
+            const bool opening=prompt.find("open http://")!=prompt.npos || prompt.find("open https://")!=prompt.npos;
+            if(opening){
+                const auto end=latest.base()-1;
+                messages.erase(std::remove_if(messages.begin(),end,[](const auto& m){
+                    return m.role==MessageRole::assistant || m.role==MessageRole::tool;
+                }),end);
+            }
+        }
         if(observed)return;
         auto& system=request.messages.front().content;
         system+=" No current browser evidence yet. Prior turns cannot verify this page.";
@@ -514,6 +561,7 @@ struct AttachedBrowserEvidence {
 
 struct TurnToolLimits {
     bool browser_only=false;
+    std::string page_read_url;
     bool desktop_status_only=false, plan_first=false;
     bool answer_only=false, inspect=false, no_commands=false, automated_only=false;
     bool keep_existing=false;
@@ -557,7 +605,10 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     limits.answer_only=explicit_no_tools(prompt);
     if(limits.answer_only)return limits;
     limits.browser_only=explicit_browser_only(prompt);
-    if(limits.browser_only)return limits;
+    if(limits.browser_only){
+        limits.page_read_url=explicit_page_read(prompt);
+        return limits;
+    }
     limits.desktop_status_only=desktop_check_only(prompt);
     const auto opening=restriction_clause(prompt.substr(0,prompt.find_first_of(".,!;:\n")));
     for(const auto* lead:{"show your plan first","show your work plan first","show the plan first",
