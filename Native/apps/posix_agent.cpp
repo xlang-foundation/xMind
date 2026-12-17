@@ -525,7 +525,10 @@ class PosixAgent final : public RunExecutor {
                 auto& latest=request.messages.back();
                 const bool initial_request=!answer_only && turn==0 && latest.role==MessageRole::user;
                 if(initial_request)command_replay.observe_request(latest.content);
-                if(initial_request && policy.plan_first)pending_pages=planned_read_ranges(latest.content);
+                if(initial_request && policy.plan_first){
+                    pending_pages=planned_read_ranges(latest.content);
+                    publish_plan(work_plan.begin_inspection(policy.plan_first,!pending_pages.empty()));
+                }
                 if((initial_request && !policy.plan_first) || (!pending_pages.empty()&&!work_plan.pending(true))){
                     const auto named=policy.plan_first?std::nullopt:turn_definition(request);
                     std::vector<RequestedRange> pages;

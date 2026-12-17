@@ -418,6 +418,16 @@ void work_plan_progress_contract(){
     WorkPlan::Batch reads;
     reads.add(read,receipt);
     reads.add(read,receipt);
+    WorkPlan local(true),editable;
+    require(local.begin_inspection(false,true).is_null()&&local.begin_inspection(true,false).is_null()&&
+            editable.begin_inspection(true,true).is_null()&&editable.pending(true),"unscoped local plan");
+    auto intent=local.begin_inspection(true,true);
+    require(intent.at("current")==1&&intent.at("revision")==1&&
+            intent.at("steps")==Json::array({"inspect","review","report"})&&
+            !local.pending(true)&&local.begin_inspection(true,true).is_null(),"inspection plan was not unique");
+    require(local.report().is_null()&&local.advance({}).is_null(),"intent mistaken for observation");
+    require(local.advance(reads).at("current")==2&&local.report().at("current")==3,
+            "local plan did not follow the actual read and report");
     auto review=plan.advance(reads);
     require(review.at("current")==2&&review.at("revision")==2,"read batch must advance just once");
     request.tools.clear();

@@ -35,6 +35,14 @@ public:
         }
         return line;
     }
+    // With named source pages and inspection-only authority the runtime
+    // already knows the whole sequence. Publish intent before the first read.
+    Json begin_inspection(bool required,bool has_pages){
+        if(!required||!has_pages||!inspection_only_||revision_||!can_update_||correcting_)return nullptr;
+        current_={{"steps",inspection_phases()},{"current",1},{"revision",++revision_}};
+        can_update_=false;
+        return current_;
+    }
     bool pending(bool required)const{return required&&!revision_;}
     bool missing_action(bool required,const ModelCompletion& reply)const{
         return pending(required)&&reply.tool_calls.empty()&&reply.refusal.empty()&&reply.finish_reason=="stop";

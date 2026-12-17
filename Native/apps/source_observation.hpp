@@ -329,18 +329,24 @@ inline WorkspaceRestrictions workspace_restrictions(std::string_view input){
     const auto normalized=restriction_punctuation(input);
     std::string_view prompt=normalized;
     WorkspaceRestrictions result;
+    bool standalone_read_only=false;
     while(!prompt.empty()){
         const auto stop=prompt.find_first_of(".!?,;\n");
         if(stop==prompt.npos||prompt[stop]!='?'){
             const auto clause=restriction_clause(prompt.substr(0,stop));
-            // "Read only" can describe a field. Keep the terminal-only rule.
-            if((clause=="read only"||clause=="read-only") &&
-               (stop==prompt.npos||prompt.find_first_not_of(" \t\r\n.!",stop)==prompt.npos))result.read_only=true;
+            // Match a whole directive, never a phrase such as "make this field read only".
+            if(clause=="read only"||clause=="read-only"){
+                standalone_read_only=true;
+                if(prompt.data()==normalized.data()||stop==prompt.npos||
+                   prompt.find_first_not_of(" \t\r\n.!",stop)==prompt.npos)result.read_only=true;
+            }
             result.clause(clause);
         }
         if(stop==prompt.npos)break;
         prompt.remove_prefix(stop+1);
     }
+    // A companion prohibition can follow the read-only directive.
+    if(standalone_read_only&&(result.commands||result.edits))result.read_only=true;
     return result;
 }
 inline bool source_inspection_only(std::string_view prompt){
@@ -692,7 +698,7 @@ inline std::vector<RequestedRange> planned_read_ranges(std::string_view prompt){
 
 inline bool explicit_source_request(std::string_view prompt){
     return requested_search(prompt).has_value() || !requested_ranges(prompt).empty() ||
-           !requested_read_list(prompt).empty();
+           !requested_read_list(prompt).empty() || !planned_read_ranges(prompt).empty();
 }
 
 // Only consider verification directives in a read-only turn. Require a

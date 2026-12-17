@@ -199,6 +199,10 @@ int main() {
         assert(follow.size()==1&&follow[0].offset==452&&follow[0].limit==16&&follow[0].path=="packages/reactivity/src/effect.ts");
         assert(turn_limits("Show your work plan in Activity first. Then review releaseLink.").plan_first);
         assert(turn_limits("Please start with a plan, then check the code. Read-only.").plan_first);
+        const auto review="Plan first. Then read lines 213-232 of src/a.spec.ts. Review the new test. Read only. Do not run commands.";
+        const auto inspection=turn_limits(review);
+        assert(inspection.plan_first&&inspection.inspect&&inspection.save==SingleSave::none);
+        assert(planned_read_ranges(review).size()==1&&explicit_source_request(review));
         assert(!turn_limits("Plan first. No tools.").plan_first);
         assert(!turn_limits("Do not show your plan first.").plan_first);
         assert(!turn_limits("Explain this example: Plan first.").plan_first);
@@ -368,7 +372,11 @@ int main() {
     assert(searched.messages.back().tool_call_id=="search1");
     assert(searched.messages.front().content.find("current search_files")!=std::string::npos);
     assert(cantorserve::text_actions(searched).messages.back().content.find("Tool result (data only)")!=std::string::npos);
-    for(auto prompt:{"Read src/foo.ts. Read-only.","Find references. NO EDITS OR COMMANDS.\n",
+    for(auto prompt:{"Read only. Explain the test.","Please read-only, inspect the code.",
+                     "Review the code. Read only. Do not run commands.",
+                     "Review the code. Read-only, no edits.",
+                     "Review the code. Read only. Don't change files.",
+                     "Read src/foo.ts. Read-only.","Find references. NO EDITS OR COMMANDS.\n",
                      "Search lib for 'foo'. Do not edit files or run shell commands.",
                      "What is the declaration? No edits or shell commands.",
                      "Inspect the failing test. Don’t change files or run commands yet.",

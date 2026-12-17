@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Planned read-only source review — 2026-12-16
+
+[Trials 1427–1434](evidence/20261216-read-only-plan.md) reproduced a read-only instruction order bug. After the fix, the same Edge review used one request in 1m 47.9s versus three in 4m 31.5s. A two-file follow-up corrected an unsupported assumption and agreed with an independent in-memory check. These timings are individual observations.
+
 ## Required plan recovery — 2026-12-16
 
 [Mac Edge and CLI trials 1419–1426](evidence/20261216-plan-recovery.md) confirmed live recovery from a prose-only plan with one JSON retry. The correct line 222 answer followed one scoped read. Reloaded request labels and counts matched CLI usage. The 4m 31.5s elapsed time remains a concern. Repeated prose was tested with a controlled peer.
