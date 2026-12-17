@@ -1678,6 +1678,15 @@ test('review isolates changed lines and refuses incomplete file snapshots',()=>{
  assert.equal(delta.querySelector('script,img'),null);
  assert.equal(section.querySelector('pre.before').textContent,before);
  assert.equal(section.querySelector('pre.after').textContent,after);
+ const exact=(before_content,after_content)=>show('replace_file',{path:'recipe.mk',before_content,after_content})
+   .querySelector('.file-delta details pre')?.textContent;
+ assert.equal(exact('\tcmd\r\n','        cmd\\r\n'),
+   '- 1 "\\tcmd\\r\\n"\n+ 1 "        cmd\\\\r\\n"');
+ assert.equal(exact('a\n','a \n'),'- 1 "a\\n"\n+ 1 "a \\n"');
+ assert.equal(exact('x\n','x\u202e<img>\u200b\n'),'- 1 "x\\n"\n+ 1 "x\\u202e<img>\\u200b\\n"');
+ assert.equal(exact('a\n','a\n\tb\n'),'+ 2 "\\tb\\n"');
+ assert.equal(exact('a\nb\n','b\n'),'- 1 "a\\n"');
+ assert.equal(exact('a\n','\t'.repeat(4097)),undefined);
  const gap='preserved source\n'.repeat(14);
  const separate=overlap('head\n123\n'+gap+'id(123)\n','head\n"sample"\n'+gap+'id("sample")\n');
  assert.ok(separate.includes('Line 2\n- 123\n+ "sample"\nLine 17\n- id(123)\n+ id("sample")'));

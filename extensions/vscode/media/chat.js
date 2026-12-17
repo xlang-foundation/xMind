@@ -1792,8 +1792,9 @@ function fileDelta(section,before,after){
       break boundaries;
     }
   }
-  const rows=[];
-  const appendLine=(sign,line)=>{
+  const rows=[],exact=[];
+  const appendLine=(sign,line,index)=>{
+    exact.push({sign,line,index});
     const closed=line.endsWith('\n');
     rows.push(sign+(closed?line.slice(0,-1):line).replace(/\r/g,'\\r'));
     if(!closed)rows.push('\\ No newline at end of file');
@@ -1801,14 +1802,24 @@ function fileDelta(section,before,after){
   if(separate){
     for(const i of changed){
       rows.push('Line '+(i+1));
-      appendLine('- ',a[i]);appendLine('+ ',b[i]);
+      appendLine('- ',a[i],i);appendLine('+ ',b[i],i);
     }
   }else if(left+right-2*start<=24){
     for(const [source,end,sign] of [[a,left,'- '],[b,right,'+ ']])
-      for(let i=start;i<end;i++)appendLine(sign,source[i]);
+      for(let i=start;i<end;i++)appendLine(sign,source[i],i);
   }
   const text=rows.join('\n');
-  if(text&&text.length<=4096)delta.append(node('pre',text));
+  if(text&&text.length<=4096){
+    delta.append(node('pre',text));
+    // Keep the compact diff readable. A second, reversible view distinguishes
+    // a literal backslash from CR, a recipe tab from spaces and LF from EOF.
+    const escaped=exact.map(({sign,index,line})=>sign+(index+1)+' '+JSON.stringify(line)
+      .replace(/[\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}\p{Zs}]/gu,c=>c===' '?c:
+        c.split('').map(unit=>'\\u'+unit.charCodeAt(0).toString(16).padStart(4,'0')).join(''))).join('\n');
+    const detail=node('details');
+    detail.append(node('summary','Show escaped characters and line numbers'),node('pre',escaped));
+    delta.append(detail);
+  }
   section.append(delta);
 }
 
