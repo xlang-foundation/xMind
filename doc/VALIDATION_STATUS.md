@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Reconnecting across history pages — 2026-12-17
+
+[Edge and saved message ID checks](evidence/20261217-history-gap.md) verified 85 consecutive rows after a simulated interruption and complete recovery of 1,717 IDs across 13 replay cases.
+
 ## Late Activity results — 2026-12-17
 
 [Edge verification and regression tests](evidence/20261217-earlier-receipts.md) cover delayed failures in expanded historical rows.

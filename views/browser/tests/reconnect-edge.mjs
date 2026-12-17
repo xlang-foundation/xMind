@@ -11,6 +11,9 @@ const workspace={workspace_id:'posix-local-file-v1:edge-fixture',root:'/fixture'
 const session={id:'existing',title:'Session expiry test'};
 const longActivity=process.argv.includes('--long-activity');
 const lateActivity=longActivity&&process.argv.includes('--late-activity');
+// Combine with --long-activity --late-activity to simulate missed messages
+// during the same delayed event. The first 40-message page misses rows 5–45.
+const historyGap=lateActivity&&process.argv.includes('--history-gap');
 const progress=longActivity||process.argv.includes('--retry-progress');
 const busy={id:'busy',session_id:session.id,state:'running',parent_id:'',node_id:'',graph_root:false};
 
@@ -100,7 +103,17 @@ function serve(queued){
       // In progress mode a creation attempt receives a malformed 200
       // (the catalogue instead of a session). Existing observation must resume.
       case '/v1/sessions':return json([session]);
-      case '/v1/sessions/existing/messages':return json({messages:[],has_more:false,next_before:null});
+      case '/v1/sessions/existing/messages':{
+        if(!historyGap)return json({messages:[],has_more:false,next_before:null});
+        const query=new URL(req.url,base).searchParams;
+        const before=query.get('before'),end=before?Number(before.slice(4))-1:events.length>256?85:4;
+        const start=Math.max(0,end-Number(query.get('limit')));
+        const messages=Array.from({length:end-start},(_,i)=>{
+          const seq=start+i+1;
+          return {id:'msg_'+seq,seq,role:seq%2?'user':'assistant',data:{content:'History row '+seq}};
+        });
+        return json({messages,has_more:start>0,next_before:start?messages[0].id:null});
+      }
       case '/v1/sessions/existing/permissions':return json({session_id:session.id,requests:[]});
       case '/v1/sessions/existing/inbox':return json({items:[]});
       case '/v1/sessions/existing/runs':return json(queued&&!id?[busy]:[]);

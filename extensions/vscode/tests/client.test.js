@@ -79,7 +79,7 @@ test('session history page client validates bounded chronological pages and curs
  const requests=[],page={messages:[8,9].map(seq=>({id:`msg_${seq}`,seq,role:'user',data:{content:`m${seq}`}})),has_more:true,next_before:'msg_8'};
  const client=new BackendClient('http://127.0.0.1:8765',()=> 'synthetic-client-token-32-bytes-long',async(url,options)=>{requests.push({url,options});return{ok:true,json:async()=>page};});
  assert.deepEqual(await client.historyPage('session',2),page);assert.equal(new URL(requests[0].url).pathname,'/v1/sessions/session/messages');assert.equal(new URL(requests[0].url).search,'?limit=2');
- assert.deepEqual(await client.historyPage('session',2,'msg_8'),page);assert.equal(new URL(requests[1].url).search,'?limit=2&before=msg_8');
+ await assert.rejects(client.historyPage('session',2,'msg_8'),/cursor response/);assert.equal(new URL(requests[1].url).search,'?limit=2&before=msg_8');
  await assert.rejects(client.historyPage('session',0),/page size/);await assert.rejects(client.historyPage('session',1001),/page size/);await assert.rejects(client.historyPage('session',10,'msg_bad'),/cursor/);
  page.next_before='msg_7';await assert.rejects(client.historyPage('session',2),/history page/);
 });
@@ -1270,4 +1270,68 @@ test('cancellation checks the actual claim, including after loss of the DELETE r
  drop=true;state='queued';await assert.rejects(cancel(),/not confirmed/);
  state='cancelled';await cancel();
  assert.deepEqual(calls,['DELETE','GET','DELETE','GET','DELETE','GET']);
+});
+
+test('refresh bridges disjoint history pages by message ID and keeps the latest metrics',async()=>{
+ const rows=[],calls=[];
+ // Other sessions consume sequence numbers between these messages.
+ const append=n=>{while(rows.length<n){const seq=rows.length*3+1;rows.push({seq,id:'msg_'+seq});}};
+ const pager=new SessionHistoryPager({async historyPage(session,limit,before){
+   calls.push(before);
+   const end=before?rows.findIndex(m=>m.id===before):rows.length,start=Math.max(0,end-limit);
+   return {messages:rows.slice(start,end),has_more:start>0,next_before:start?rows[start].id:null,
+     ...(!before?{turn_metrics:[{last:rows.at(-1)?.seq}]}:{})};
+ }},3);
+ append(6);await pager.select('one');await pager.older();
+ append(13);let view=await pager.refresh();
+ assert.deepEqual(view.history,rows);
+ assert.deepEqual(view.turnMetrics,[{last:37}]);
+ assert.equal(view.historyHasMore,false);
+ assert.deepEqual(calls.slice(-3),[undefined,'msg_31','msg_22']);
+ // A prolonged absence must not create an unbounded chain of reads.
+ append(30);calls.length=0;view=await pager.refresh();
+ assert.equal(calls.length,3);
+ assert.deepEqual(view.history,rows.slice(-9));
+ assert.equal(view.historyHasMore,true);
+ while(view.historyHasMore)view=await pager.older();
+ assert.deepEqual(view.history,rows);
+ assert.deepEqual(view.turnMetrics,[{last:88}]);
+});
+test('a session switch retires an in-flight history bridge before it can publish anything',async()=>{
+ let release,signal;
+ const waiting=new Promise(resolve=>signal=resolve);
+ const page=(seq,more)=>({messages:[{seq,id:'msg_'+seq}],has_more:more,next_before:more?'msg_'+seq:null,turn_metrics:[{last:seq}]});
+ let first=true;
+ const pager=new SessionHistoryPager({async historyPage(session,limit,before){
+   if(session==='new')return page(8,false);
+   if(first){first=false;return page(1,false);}
+   if(!before)return page(5,true);
+   signal();return new Promise(resolve=>release=resolve);
+ }},1);
+ await pager.select('old');const refresh=pager.refresh();
+ await waiting;
+ assert.deepEqual(pager.snapshot().turnMetrics,[{last:1}]);
+ const selected=await pager.select('new');release(page(3,true));
+ assert.deepEqual(await refresh,selected);assert.deepEqual(pager.snapshot(),selected);
+});
+test('empty sessions acquire a cursor and a failed catch-up never mixes snapshots',async()=>{
+ let phase=0;
+ const page=(seq,more)=>({messages:seq.map(n=>({seq:n,id:'msg_'+n})),has_more:more,
+   next_before:more?'msg_'+seq[0]:null,turn_metrics:[{last:seq.at(-1)}]});
+ const pager=new SessionHistoryPager({async historyPage(session,limit,before){
+   if(!phase)return page([],false);
+   if(phase===1)return page([3,4],true);
+   if(!before)return page([6,7],true);
+   if(phase===2)throw Error('Offline');
+   if(phase===3)return page([5,6],true);
+   return before==='msg_6'?page([4,5],true):page([1,2],false);
+ }},2);
+ await pager.select('session');
+ phase=1;const initial=await pager.refresh();assert.equal(initial.historyHasMore,true);
+ phase=2;await assert.rejects(pager.refresh(),/Offline/);assert.deepEqual(pager.snapshot(),initial);
+ phase=3;await assert.rejects(pager.refresh(),/cursor response/);assert.deepEqual(pager.snapshot(),initial);
+ phase=4;const recovered=await pager.refresh();
+ assert.deepEqual(recovered.history.map(m=>m.seq),[3,4,5,6,7]);
+ assert.deepEqual((await pager.older()).history.map(m=>m.seq),[1,2,3,4,5,6,7]);
+ assert.deepEqual(pager.snapshot().turnMetrics,[{last:7}]);
 });

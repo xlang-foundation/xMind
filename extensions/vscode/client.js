@@ -984,6 +984,7 @@ class BackendClient {
     }else value=await this.request(`/v1/sessions/${encodeURIComponent(id)}/messages?${query}`);
     if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).filter(k=>k!=='turn_metrics').sort().join(',')!=='has_more,messages,next_before'||(Object.hasOwn(value,'turn_metrics')&&!Array.isArray(value.turn_metrics))||!Array.isArray(value.messages)||value.messages.length>limit||typeof value.has_more!=='boolean'||(value.next_before!==null&&(typeof value.next_before!=='string'||!/^msg_[1-9][0-9]*$/.test(value.next_before)))||value.has_more!==(value.next_before!==null)||(value.has_more&&(!value.messages.length||value.next_before!==value.messages[0].id)))throw new Error('Invalid session history page');
     let prior=0;for(const item of value.messages){if(!item||typeof item!=='object'||!Number.isSafeInteger(item.seq)||item.seq<=prior||item.id!==`msg_${item.seq}`||typeof item.role!=='string'||!item.data||typeof item.data!=='object'||Array.isArray(item.data))throw new Error('Invalid session history message');prior=item.seq;}
+    if(before!==undefined&&prior>=Number(before.slice(4)))throw new Error('Invalid session history cursor response');
     return value;
   }
   async sessionMessage(id,messageId) {
@@ -1222,7 +1223,45 @@ class SessionHistoryPager {
   snapshot(){return{history:this.messages,...(this.turnMetrics?{turnMetrics:this.turnMetrics}:{}),historyHasMore:this.hasMore,historyLoading:this.busy};}
   clear(){this.epoch++;this.turnMetrics=undefined;this.session=undefined;this.messages=[];this.cursor=undefined;this.hasMore=false;this.busy=false;return this.snapshot();}
   async select(session){executionIdentity(session);const epoch=++this.epoch;this.session=session;this.turnMetrics=undefined;this.messages=[];this.cursor=undefined;this.hasMore=false;this.busy=true;try{const page=await this.page(session);if(epoch!==this.epoch)return this.snapshot();this.turnMetrics=page.turn_metrics;this.messages=page.messages;this.hasMore=page.has_more;this.cursor=page.next_before||this.messages[0]?.id;this.busy=false;return this.snapshot();}finally{if(epoch===this.epoch)this.busy=false;}}
-  async refresh(){const session=this.session,epoch=this.epoch;if(!session||this.busy)return this.snapshot();this.busy=true;try{const page=await this.page(session);if(epoch!==this.epoch||session!==this.session)return this.snapshot();this.turnMetrics=page.turn_metrics;if(typeof this.client.historyPage!=='function')this.messages=page.messages;else{const previousHasMore=this.hasMore,merged=new Map(this.messages.map(item=>[item.id,item]));for(const item of page.messages)merged.set(item.id,item);this.messages=[...merged.values()].sort((a,b)=>a.seq-b.seq);this.hasMore=previousHasMore;this.cursor=previousHasMore?this.messages[0]?.id:undefined;}this.busy=false;return this.snapshot();}finally{if(epoch===this.epoch)this.busy=false;}}
+  async refresh(){
+    const session=this.session,epoch=this.epoch;
+    if(!session||this.busy)return this.snapshot();
+    const current=()=>epoch===this.epoch&&session===this.session;
+    this.busy=true;
+    try{
+      const latest=await this.page(session);
+      if(!current())return this.snapshot();
+      let oldest=latest,messages=latest.messages,hasMore=latest.has_more;
+      const tail=this.messages.at(-1);
+      if(tail&&typeof this.client.historyPage==='function'){
+        // A reconnect can skip an entire page. Sequence numbers are shared
+        // across sessions, so only an overlapping message proves continuity.
+        // Bound catch-up work. Otherwise leave the contiguous suffix pageable.
+        for(let reads=0;reads<2&&oldest.has_more&&messages[0]?.seq>tail.seq;reads++){
+          const earlier=await this.page(session,oldest.next_before);
+          if(!current())return this.snapshot();
+          if(!earlier.messages.length||earlier.messages.at(-1).seq>=messages[0].seq)
+            throw new Error('Invalid session history cursor response');
+          messages=earlier.messages.concat(messages);
+          oldest=earlier;
+        }
+        hasMore=oldest.has_more;
+        if(hasMore&&messages.some(item=>item.id===tail.id)){
+          const start=this.messages.findIndex(item=>item.id===messages[0].id);
+          if(start>=0){
+            messages=this.messages.slice(0,start).concat(messages);
+            hasMore=this.hasMore;
+          }
+        }
+      }
+      this.messages=messages;
+      this.hasMore=hasMore;
+      this.cursor=hasMore?messages[0]?.id:undefined;
+      this.turnMetrics=latest.turn_metrics;
+      this.busy=false;
+      return this.snapshot();
+    }finally{if(current())this.busy=false;}
+  }
   async older(){if(!this.session||!this.hasMore||this.busy)return this.snapshot();const session=this.session,epoch=this.epoch,before=this.cursor||this.messages[0]?.id;if(!before){this.hasMore=false;return this.snapshot();}this.busy=true;try{const page=await this.page(session,before);if(epoch!==this.epoch||session!==this.session)return this.snapshot();const merged=new Map(this.messages.map(item=>[item.id,item]));for(const item of page.messages)merged.set(item.id,item);this.messages=[...merged.values()].sort((a,b)=>a.seq-b.seq);this.hasMore=page.has_more;this.cursor=page.next_before||this.messages[0]?.id;this.busy=false;return this.snapshot();}finally{if(epoch===this.epoch)this.busy=false;}}
 }
 
