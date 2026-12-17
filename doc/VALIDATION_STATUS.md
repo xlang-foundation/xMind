@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Foreground command deadlines — 2026-12-17
+
+[Mac timeout evidence](evidence/20261217-process-timeout.md) covers a real Edge timeout, process retirement, quarantine, manual acknowledgment and CLI replay across restart.
+
 ## Command evidence after an empty reply — 2026-12-17
 
 [Edge replay on macOS](evidence/20261217-command-evidence.md) preserves a false execution claim and verifies one approved command, an accurate final answer and independent C++ results.

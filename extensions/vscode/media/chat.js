@@ -1027,6 +1027,7 @@ const turnStopLabels=new Map([
   ['model_turn_limit','The agent reached its model turn limit.'],
   ['agent_timeout','The agent reached its time limit.'],
   ['process_effect_uncertain','The command outcome is unknown. Check for changes and running processes before retrying.'],
+  ['process_timeout_uncertain','The command timed out. Its process group stopped, but changes may remain.'],
   ['workspace_effect_uncertain','An earlier operation has an unknown outcome. Check the workspace before continuing.'],
   ['file_effect_uncertain','The file operation has an unknown outcome. Inspect the file before retrying.'],
   ['permission_expired','Permission expired. Review the proposed action before granting access again.'],
@@ -1686,6 +1687,8 @@ function runFailure(data,runId){
     ?'A worker request failed before this run could finish. Completed edits and command results remain saved. Review the recorded activity and outcomes before sending a follow-up prompt.'
     :data?.reason==='workspace_effect_uncertain'
     ?'An earlier operation has an uncertain outcome. xMind blocked this action before it started. Review the recorded results in Activity for the earlier run and inspect the workspace before acknowledging any side effects.'
+    :data?.reason==='process_timeout_uncertain'
+    ?turnStopLabels.get(data.reason)+' Review the recorded command output in Activity and inspect the workspace before acknowledging possible effects. xMind will not retry the command automatically.'
     :data?.reason==='process_effect_uncertain'
     ?'A command ended without a confirmed outcome, so this run stopped. It may already have changed files or started a service. Review the recorded command outcome and check the workspace before running it again.'
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_server_error'
@@ -1993,7 +1996,8 @@ function operations(items){
       section.append(node('p',lostServer
         ?'The backend restarted and lost control of this server. It may still be running. Check which process owns the requested port before starting another server. xMind did not relaunch it.'
         :'Possible command effects remain uncertain. Further effects in this workspace and through this profile are blocked; xMind will not retry the command.','inspection-note'));
-      if(receipt?.process_tree_retired===true&&receipt?.output_artifact?.state==='complete'){
+      // Only the validated outcome for this operation and profile can justify review.
+      if(outcome?.output_artifact?.state==='complete'){
         section.append(node('p','Inspect the workspace and the saved command output before releasing the quarantine. This records that you accept possible side effects; it does not claim the command had none.','inspection-note'));
         const note=node('textarea');note.rows=2;note.maxLength=1024;note.placeholder='What did you inspect?';note.setAttribute('aria-label','Process reconciliation note');section.append(note);
         const acknowledge=node('input');acknowledge.type='checkbox';const label=node('label','I inspected the workspace and accept possible command side effects.');label.prepend(acknowledge);section.append(label);

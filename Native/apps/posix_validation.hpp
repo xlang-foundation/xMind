@@ -1,6 +1,7 @@
 #pragma once
 #include "agentflow/instruction_precondition.hpp"
 #include "agentflow/model_provider.hpp"
+#include "agentflow/process.hpp"
 #include <memory>
 #include <charconv>
 #include <iomanip>
@@ -9,6 +10,11 @@
 #include "nlohmann/json.hpp"
 
 namespace agentflow {
+// Only emitted after recording the timed-out operation and retired group.
+// The command's effects are still uncertain and must stay quarantined.
+struct ProcessTimeoutUncertain final : ProcessEffectUncertain {
+    using ProcessEffectUncertain::ProcessEffectUncertain;
+};
 class PersistenceService;
 struct ExecutionWorkspaceMetadata;
 // Recognize local intent even when the backend has commands disabled. A

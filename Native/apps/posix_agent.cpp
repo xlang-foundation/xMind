@@ -1253,6 +1253,8 @@ class PosixAgent final : public RunExecutor {
             failure = "browser_origin_changed";
         } catch (const BrowserBindingChanged&) {
             failure = "browser_binding_changed";
+        } catch (const ProcessTimeoutUncertain&) {
+            failure = "process_timeout_uncertain";
         } catch (const ProcessEffectUncertain&) {
             failure = "process_effect_uncertain";
         } catch (const WorkspaceEffectUncertain&) {

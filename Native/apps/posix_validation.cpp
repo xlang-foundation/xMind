@@ -638,6 +638,8 @@ std::string PosixValidation::Impl::dispatch(PersistenceService& store,std::strin
                 {"stderr_bytes",artifact.stderr_bytes},{"state",artifact.state}}}}.dump();
         const bool retired=exited || service;
         finish(retired?OperationState::succeeded:OperationState::uncertain,outcome);
+        if(!retired && result.termination==ProcessTermination::timed_out)
+            throw ProcessTimeoutUncertain("Command timed out with possible side effects");
         if(!retired)throw ProcessEffectUncertain("Interrupted validation has possible effects");
         return outcome;
     }catch(const ProcessEffectUncertain&){throw;}

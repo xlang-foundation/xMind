@@ -949,6 +949,7 @@ for(const [reason,explanation] of [
  ['deadline',/A time limit was reached before this run completed/],
  ['dispatch_error',/worker request failed before this run could finish/],
  ['workspace_effect_uncertain',/earlier operation has an uncertain outcome.*blocked this action before it started/],
+ ['process_timeout_uncertain',/command timed out.*process group stopped.*changes may remain.*Activity.*before acknowledging/i],
  ['process_effect_uncertain',/command ended without a confirmed outcome/]
 ])test(`recorded ${reason} explains why coding stopped without replaying commands`,()=>{
  const r=renderer(),doc=r.dom.window.document,initialPosts=r.posted.length;
@@ -1447,8 +1448,27 @@ test('recorded MCP errors require a review note and acknowledgment while lost or
   for(const changed of [{...receipt,reason:'mcp_dispatch_outcome_unknown'},{...receipt,response_json:JSON.stringify({jsonrpc:'2.0',id:'wrong',result:{isError:true,content:[]}})}]){r.send({type:'operations',operations:[{...operation,result_json:JSON.stringify(changed)}]});assert.equal(doc.querySelector('textarea[aria-label="MCP error review note"]'),null);}
  }finally{r.dom.window.close();}
 });
+const timedOutProcess=()=>{
+ const result={...processOutcomeFixture(),termination:'timed_out',
+  output_artifact:{operation_id:'fixture-command',stdout_bytes:90,stderr_bytes:4,state:'complete'}};
+ return {...processProposalFixture(),run_id:'run',state:'uncertain',result_json:JSON.stringify(result)};
+};
+test('uncertain process review cannot release quarantine with mismatched or incomplete evidence',()=>{
+ const r=renderer(),doc=r.dom.window.document,operation=timedOutProcess(),receipt=JSON.parse(operation.result_json);
+ try{
+  for(const patch of [{operation_id:'other'},{profile_id:'other'},{process_tree_retired:false},
+    {output_artifact:{...receipt.output_artifact,operation_id:'other'}},
+    {output_artifact:{...receipt.output_artifact,stdout_bytes:91}},
+    {output_artifact:{...receipt.output_artifact,state:'incomplete'}}]){
+   r.send({type:'operations',operations:[{...operation,result_json:JSON.stringify({...receipt,...patch})}]});
+   assert.equal(doc.querySelector('#operations textarea[aria-label="Process reconciliation note"]'),null);
+   assert.match(doc.querySelector('#operations').textContent,/remain uncertain/);
+  }
+  assert.ok(!r.posted.some(event=>event.type==='reconcile-process'));
+ }finally{r.dom.window.close();}
+});
 test('retired uncertain processes require an explicit side-effect acknowledgment and UTF-8 bounded audit note before reconciliation',()=>{
- const r=renderer(),doc=r.dom.window.document,operation={id:'process-reconcile',run_id:'run',workspace_id:'fixture-root',tool:'run_process',state:'uncertain',expires_unix_ms:0,arguments_json:'{}',result_json:JSON.stringify({termination:'timed_out',process_tree_retired:true,output_artifact:{operation_id:'process-reconcile',state:'complete'}})};
+ const r=renderer(),doc=r.dom.window.document,operation=timedOutProcess();
  try{r.send({type:'operations',operations:[operation]});const card=doc.querySelector('#operations .operation'),button=[...card.querySelectorAll('button')].find(item=>item.textContent==='Acknowledge and release workspace quarantine'),note=card.querySelector('textarea[aria-label="Process reconciliation note"]'),ack=card.querySelector('input[type="checkbox"]');assert.ok(button&&note&&ack);assert.equal(button.disabled,true);note.value='Inspected workspace and output.';note.dispatchEvent(new r.dom.window.Event('input'));assert.equal(button.disabled,true);ack.checked=true;ack.dispatchEvent(new r.dom.window.Event('change'));assert.equal(button.disabled,false);
   for(const value of ['é'.repeat(513),'short','Audit note with\nnewline']){note.value=value;note.dispatchEvent(new r.dom.window.Event('input'));assert.equal(button.disabled,true,'Invalid audit note must disable submission');}
   for(const value of ['é'.repeat(512),'已检查工作区及输出']){note.value=value;note.dispatchEvent(new r.dom.window.Event('input'));assert.equal(button.disabled,false,'Valid UTF-8 note must be accepted');}

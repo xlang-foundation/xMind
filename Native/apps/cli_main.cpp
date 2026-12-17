@@ -1200,7 +1200,11 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                         detail=timeout=="idle"?"Provider network idle timeout":timeout=="deadline"?"Provider call deadline reached":"Provider timeout";
                         if(safe.contains("elapsed_ms"))detail+=" after "+std::to_string(safe.at("elapsed_ms").get<std::int64_t>())+" ms";
                         detail+=". Treat any unfinished reply as partial.";
-                    }else if(reason=="command_evidence_missing")
+                    }else if(reason=="process_timeout_uncertain")
+                        detail="The command timed out. Its process group stopped, but changes may remain. Review output and workspace changes before acknowledging possible effects. Do not retry automatically.";
+                    else if(reason=="process_effect_uncertain")
+                        detail="The command outcome is unknown. Check running processes and workspace changes before retrying.";
+                    else if(reason=="command_evidence_missing")
                         detail="The model claimed execution without a command attempt in this turn. Check Activity before retrying.";
                     else if(reason=="provider_incomplete_action")
                         detail="The provider returned an incomplete reply. xMind did not execute the incomplete action.";

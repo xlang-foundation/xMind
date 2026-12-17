@@ -1627,6 +1627,44 @@ int main(int argc,char** argv){
             for(const auto pid:{root_pid,child,group,-group})require(::kill(pid,0)<0 && errno==ESRCH,"cancel left a live process");
         }
         store.transition("sixth",RunState::running,RunState::cancelled).get();
+        // Reconcile only our fixture, after verifying every process above.
+        store.reconcile_interrupted_process("cancel-tree","local-owner",
+            "Verified the fixture group retired after cancellation.").get();
+        begin("timeout-run","owner");
+        const auto timeout_expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
+            (std::chrono::system_clock::now()+2s).time_since_epoch()).count();
+        bool timed_out=false;
+        try{review("timeout-tree",[&]{
+            return runner.command(store,"timeout-run","timeout-tree",exe,{"wait-tree"},timeout_expiry,{});
+        });}catch(const ProcessTimeoutUncertain&){timed_out=true;}
+        require(timed_out,"timeout did not preserve its specific uncertain outcome");
+        const auto interrupted=store.operation("timeout-tree").get();
+        const auto receipt_timeout=Json::parse(interrupted.result_json);
+        require(interrupted.state==OperationState::uncertain && receipt_timeout.at("termination")=="timed_out" &&
+            receipt_timeout.at("process_tree_retired")==true && receipt_timeout.at("output_artifact").at("state")=="complete",
+            "timeout lost output or quarantine");
+        pid_t child=0,group=0;
+        std::istringstream identities(receipt_timeout.at("stdout").at("data").get<std::string>());
+        require(bool(identities>>child>>group)&&child>1&&group>1,"timeout fixture identities missing");
+        for(const auto pid:{receipt_timeout.at("pid").get<int>(),child,group,-group})
+            require(::kill(pid,0)<0 && errno==ESRCH,"timeout left a live process");
+        store.transition("timeout-run",RunState::running,RunState::failed,
+            R"({"reason":"process_timeout_uncertain"})").get();
+        begin("after-timeout","owner");
+        auto next_spec=interrupted.spec;
+        next_spec.run_id="after-timeout";
+        store.request_operation("blocked-retry",next_spec,expiry).get();
+        store.decide_operation("blocked-retry",OperationDecision::allow,"local-owner").get();
+        bool quarantined=false;
+        try{store.claim_operation("blocked-retry",next_spec).get();}
+        catch(const WorkspaceEffectUncertain&){quarantined=true;}
+        require(quarantined,"a new approval bypassed the uncertain command");
+        store.cancel_operation("blocked-retry",next_spec).get();
+        store.transition("after-timeout",RunState::running,RunState::cancelled).get();
+        const auto settled=store.reconcile_interrupted_process("timeout-tree","local-owner",
+            "Inspected the wait-only fixture output and verified process retirement.").get();
+        require(settled.state==OperationState::failed && Json::parse(settled.result_json).at("termination")=="timed_out",
+            "reconciliation erased the timeout or implied success");
         std::cout<<"Command decisions, paged diagnostics, run isolation, occupied port, HTTP readiness, session ownership, restart and cleanup passed\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

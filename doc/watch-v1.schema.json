@@ -178,6 +178,7 @@
                 "deadline",
                 "agent_timeout",
                 "process_effect_uncertain",
+                "process_timeout_uncertain",
                 "workspace_effect_uncertain",
                 "file_effect_uncertain",
                 "permission_expired",

@@ -1647,6 +1647,15 @@ The same diagnostic projection covers `execution_budget_exhausted`,
 `model_turn_limit`, `context_capacity_exceeded` and `context_unavailable`.
 Check the turn reason separately from any individual model request.
 
+For POSIX foreground commands, `process_timeout_uncertain` means the
+command exceeded its deadline and xMind retired the process group.
+Changes to files or external systems may remain. Keep the operation
+quarantined. Review its saved output and inspect the workspace before
+acknowledging possible effects. Acknowledgment records a failed operation
+and never retries it. The broader `process_effect_uncertain` reason alone
+does not establish a timeout or process retirement. Update watch and
+session usage v1 validators before consuming the new reason.
+
 A POSIX direct-agent turn can end with `run.failed` and diagnostic reason
 `file_version_conflict`. Update strict watch validators before enabling
 diagnostics. The edit did not apply and xMind skipped later actions in the
