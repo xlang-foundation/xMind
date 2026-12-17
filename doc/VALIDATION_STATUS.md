@@ -1,5 +1,9 @@
 # xMind validation status
 
+## No-tools instructions and quoted source on macOS — 2026-12-17
+
+[Edge follow-up and renderer checks](evidence/20261217-posix-prompt-files.md#no-tools-follow-up-on-december-17) confirmed a trailing no-tools instruction prevented all reads and a queued follow-up read one file. The saved assertion now displays its exact internal spaces. Only the controlled provider test exercised the new retry path.
+
 ## Workspace attachments on macOS — 2026-12-17
 
 [Edge attachment tests](evidence/20261217-posix-prompt-files.md) cover Send, queue admission and recovery from an oversized file. Stored contents matched the workspace. One answer misstated Unicode behavior and a separate model response failed validation. Both attempts remain in the record.

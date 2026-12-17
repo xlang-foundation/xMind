@@ -32,6 +32,23 @@ test('conversation turns show right-side prompts, collapsed activity and the fin
   r.send({type:'status',text:'running'});assert.equal(doc.getElementById('turn-progress').hidden,false);r.send({type:'event',event:{kind:'model.text',data:{text:'intermediate'}}});assert.equal(doc.querySelector('#live .streaming').hidden,true);r.send({type:'event',event:{kind:'model.tool_delta',data:{}}});r.send({type:'event',event:{kind:'model.done',data:{}}});assert.equal(doc.querySelector('#live article').hidden,true);r.send({type:'status',text:'completed'});assert.equal(doc.getElementById('turn-progress').hidden,true);
  }finally{r.dom.window.close();}
 });
+test('assistant paragraphs and inline code preserve spaces inside quoted source',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document;
+ try{
+  const css=d.createElement('style');
+  css.textContent=fs.readFileSync(path.join(__dirname,'../media/chat.css'),'utf8');
+  d.head.append(css);
+  const line="assert.equal(matchesName('Jackie Chan', '  CHAN  '), true);";
+  r.send({type:'history',history:[{id:'quoted',role:'assistant',data:{content:line+'\n\n`'+line+'`\n\n~~~\n'+line+'\n~~~'}}]});
+  for(const selector of ['p','code']){
+   const el=d.querySelector('#history .assistant .message-body '+selector);
+   assert.equal(el.textContent,line);
+   assert.equal(w.getComputedStyle(el).whiteSpace,'pre-wrap');
+  }
+  assert.equal(w.getComputedStyle(d.querySelector('#history .assistant pre')).whiteSpace,'pre');
+  assert.notEqual(w.getComputedStyle(d.querySelector('#history .assistant pre code')).whiteSpace,'pre-wrap');
+ }finally{w.close();}
+});
 test('session usage shortcuts open locally in the editor and browser',()=>{
  const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),panel=d.getElementById('editor-metrics');
  try{

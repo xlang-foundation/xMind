@@ -37,3 +37,9 @@ In the same conversation attach both files again and submit the exact step 5 que
 The repeated user payload was byte-identical. Run `91544860161a47098fa916042ff0b8e8` completed in one request (1,578 input, 157 output, zero cached, first token 41.235 s). It correctly suggested matchesName(null, 'Ada') should return false. No tool, approval, operation or retry occurred. The earlier failed request used 2,562 input tokens and has no recorded first-token timing. Only the controlled contract exercised the retry branch.
 
 Queued run `6aa59f2dfe9e3b1c690bbd4432ddd77a` was claimed once. One read_file matched the independent file SHA-256 `bf6cbfb6ec3ba81c2fefc193855c90ae7e80b23ff07da5d5c05bc3229733c04a`. Its one request reported 2,655 input, 86 output, zero cached, first token 52.823 s. The stored assertion matched after trimming indentation. Edge displayed only one space on each side of CHAN despite two spaces in the stored text and DOM. This exposed a separate rendering defect.
+
+## Exact source display
+
+The shared chat stylesheet now preserves whitespace in assistant paragraphs and inline code. Fenced blocks retain their existing horizontal scrolling. Run `node --test --test-concurrency=1 extensions/vscode/tests/renderer.test.js` from the repository root. All 246 tests passed, including the new quoted assertion and fenced block test.
+
+The runtime cached the old stylesheet until restart. After restart the served chat.css SHA-256 was `6e2476c16fbc360b938c3e321fbf880428080c6d10cff7752398b92dd0f41661`. Reopen the same conversation in Edge without submitting a new prompt. The rendered paragraph's innerText and textContent both matched the source line after trimming its indentation, with two spaces on each side of CHAN. Computed white-space changed from normal to pre-wrap. The preview reloaded with 1,593 entries. This checks Edge and the shared renderer contract. The installed VS Code extension still needs live verification of this change.

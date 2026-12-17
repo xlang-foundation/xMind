@@ -96,6 +96,8 @@ html,body{overflow-x:hidden}
 #history .message.user{margin:0 0 0 12%;padding:8px 12px;border-radius:13px 13px 4px 13px}
 #history .message.user.forkable{padding-right:34px}
 .message.user .message-body{white-space:pre-wrap;overflow-wrap:anywhere}
+.message.assistant .message-body p,
+.message.assistant .message-body :not(pre)>code{white-space:pre-wrap;overflow-wrap:anywhere}
 #history .message-body p{margin:4px 0}
 #history .message-body>:first-child{margin-top:0}
 #history .message-body>:last-child{margin-bottom:0}
