@@ -1,5 +1,14 @@
 # xMind validation status
 
+## C++ follow-up repairs in Edge — 2026-12-17
+
+In the [byte histogram trial](evidence/20261217-bytefreq.md), the first
+two turns failed. The third repaired a missing include, built the
+program and ran its self-tests and sample. Both the xMind build and an
+independent strict build passed 79 original checks. Five of eight
+additional flag cases failed. The fourth turn received two empty
+replies and left both files untouched. First-turn completion remains open.
+
 ## C++ test recovery in Edge — 2026-12-17
 
 The [interval merger trial](evidence/20261217-spanmerge.md) timed out
