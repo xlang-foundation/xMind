@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
-import {realpathSync,rmSync} from 'node:fs';
+import {constants,existsSync,lstatSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {open} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
+import {createInterface} from 'node:readline/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import editor from '../../extensions/vscode/client.js';
@@ -13,8 +16,13 @@ const db=join(scratch,'mcp-cli-'+randomBytes(12).toString('hex')+'.sqlite');
 const peer=fileURLToPath(new URL('./mcp_release_note_peer.mjs',import.meta.url));
 const modules=fileURLToPath(new URL('../../views/browser',import.meta.url));
 const root=realpathSync(workspace);
+const editorPipe=process.argv[7]==='--editor'?process.argv[8]:undefined;
+const interactive=process.argv[7]==='--edge'||!!editorPipe;
+assert.ok(process.argv.length===7||(interactive&&process.argv.length===(editorPipe?9:8)),'Choose --edge or --editor PRIVATE_FIFO');
+const marker=db+'.listing';
 const config={servers:[{id:'release',enabled:true,revision:1,transport:'stdio',
   working_directory:root,executable:realpathSync(process.execPath),arguments:[peer]}]};
+if(interactive)config.servers[0].arguments.push('--hold-first-list',marker);
 async function verify(restarted){
   const token=randomBytes(32).toString('hex');
   const env={...process.env,XMIND_AUTH_TOKEN:token,XMIND_CREDENTIAL_KEY_FILE:db+'.key',
@@ -58,6 +66,41 @@ async function verify(restarted){
     }
     const check=['mcp-check','release','1'];
     const change=['mcp-enable','release','false','1','1'];
+    if(interactive){
+      list(true,1);
+      if(editorPipe){
+        const info=lstatSync(editorPipe);
+        assert.ok(info.isFIFO()&&info.uid===process.getuid()&&!(info.mode&0o077));
+        console.log('Editor backend origin http://127.0.0.1:'+port);
+        const pipe=await open(editorPipe,constants.O_WRONLY|constants.O_NOFOLLOW);
+        try{
+          const actual=await pipe.stat();
+          assert.ok(actual.dev===info.dev&&actual.ino===info.ino);
+          rmSync(editorPipe);
+          await pipe.writeFile(token);
+        }finally{await pipe.close();}
+      }else{
+        const url=output.match(/Browser listening on (http:\/\/127\.0\.0\.1:\d+\/ui\/)/)[1];
+        console.log('Open',url,'in Edge.');
+      }
+      console.log('Open MCP settings and click Check connection once.');
+      while(!existsSync(marker)){
+        assert.equal(server.exitCode,null);
+        assert.equal(server.signalCode,null);
+        await delay(40);
+      }
+      run(change);
+      list(false,2);
+      writeFileSync(marker+'.released','disabled',{flag:'wx',mode:0o600});
+      const input=createInterface({input:process.stdin,output:process.stdout});
+      try{
+        await input.question('Confirm disabled controls, enable and check again. Press Enter when done.\n');
+        assert.ok(existsSync(marker+'.resumed'));
+        list(true,3);
+        console.log('CLI disabled during discovery and confirmed restored revision 3.');
+      }finally{input.close();}
+      return;
+    }
     if(!restarted){
       list(true,1);
       run(change,3,randomBytes(32).toString('hex'));
@@ -115,5 +158,6 @@ async function verify(restarted){
   }
 }
 await verify(false);
-await verify(true);
+if(!interactive)await verify(true);
+if(interactive)for(const suffix of ['','.released','.resumed'])rmSync(marker+suffix,{force:true});
 for(const suffix of ['','-wal','-shm','.key'])rmSync(db+suffix,{force:true});

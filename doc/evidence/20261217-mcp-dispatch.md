@@ -382,3 +382,51 @@ ff331781f305ab0c3d5a4a775819a284627f9f495b5f6e078de194d5fe1b8957.
 The same backend process remained live and port 5173 returned HTTP 200.
 An already open tab needs a reload. This does not establish rendered
 Edge or VS Code acceptance for the concurrent change.
+
+## Rendered discovery during revocation on macOS
+
+On December 17 the native candidate ec82b371985580ceeee8b4af77f0013de62c3ab930df8eeeb39cdd6257da1096
+served the browser client ff331781f305ab0c3d5a4a775819a284627f9f495b5f6e078de194d5fe1b8957.
+Run each mode separately with the existing Vue benchmark and scratch
+directory. Each run creates its own temporary database. No provider
+credentials or model calls are needed.
+
+```sh
+node Native/tests/mcp_access_cli_contract.mjs "$binary" "$sdk" "$assets" "$workspace" "$scratch" --edge
+# After finishing Edge, use a fresh private FIFO for the installed editor.
+mkfifo -m 600 "$scratch/mcp-editor.fifo"
+node Native/tests/mcp_access_cli_contract.mjs "$binary" "$sdk" "$assets" "$workspace" "$scratch" --editor "$scratch/mcp-editor.fifo"
+```
+
+For Edge open the printed browser URL, then Settings → Advanced. For
+the editor use the [isolated test host](20261215-installed-external-vsix.md)
+with installed external 0.1.126, the printed native origin and that FIFO.
+Set XMIND_UI_BACKEND_ORIGIN, XMIND_UI_TOKEN_PIPE, XMIND_UI_READY_FILE and
+XMIND_UI_INSTALLED_PATH for [the bootstrap](../../Tools/open-vscode-ui.cjs).
+The development path contained an inert test manifest. Only the isolated
+test host used disabled workspace trust and in-memory secrets. Open Settings
+in the xMind sidebar. The VS Code agent host logged a marketplace policy
+error when listing its own installations. The xMind server list loaded.
+
+1. Click Check connection. The local fixture holds the first tools/list
+   response until the CLI disables access and verifies revision 2. Edge
+   first displayed “Checking connection…”. Both clients then displayed
+   “MCP settings changed during the check. Review the updated server list.”
+   Use in chat and Check connection were disabled, Enable was available
+   and there was no stale tool list.
+2. Click Enable and Check connection. Both rendered “Check passed · MCP
+   2026-07-28 · tools” and “tool · save_release_note”. In VS Code, Use in
+   chat focused a draft containing the release prefix with a trailing space.
+   The session selector still displayed “No sessions yet”.
+3. Close the test host and press Enter in the fixture terminal. Both CLI
+   runs confirmed that the held peer resumed and access was enabled at
+   revision 3. Both exited 0. The editor launcher exited 0. All 25 installed
+   files matched the archive. Restore the previous isolated settings after
+   checking the only difference is the temporary API port.
+
+The existing release note retained SHA-256
+8140002d523d0f3225c881d2c622b5b84ea3a7053ef36340068b4b8817d8918d.
+The normal automated contract passed again after consolidating imports
+and tightening fixture argument and child checks. The interactive runs
+preceded those test-only edits. These checks cover rendered discovery and
+revocation, not tool execution or platform release acceptance.
