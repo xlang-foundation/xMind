@@ -379,3 +379,83 @@ Restarted with native SHA-256
 after stopping the managed preview. Restored it through Edge with HTTP
 200. Repeated the same prompt in 16d062d39d77f9120dc16b2d40e137b3,
 run 02b1b6364bec46b9b7ca18f1706f14dd under Default permissions.
+
+Operation ab80564da2b23b6dfde8760e85c3ad83 reproduced duplicate main.
+Reads 7911 and 7912 covered both files. Edge Activity at 31 and 36
+seconds showed 269 and 264 seconds to the first output limit. The 335px
+panel fit the text without overflow. During edit drafting it showed 387
+seconds to the call limit at 93 seconds. Operation
+7c163790f001be9e39c0a12f50393ab1 added only three preprocessor lines
+around the CLI main. The new spanmerge.cpp SHA-256 was
+`9024cc63f1e6468b7f31ba2d4d6d5758f06202217dfa212592c4d165602b11b5`.
+Filtering those directives out of the byte stream reproduced the
+original hash. The header and tests were unchanged. A strict clang++
+rebuild still passed all 76 independent checks and the sample. The
+unrelated workspace fingerprints matched.
+
+Operation c860e42492173fb02aa8191dcc765e52 compiled both files again
+without defining SPANMERGE_MAIN. It exited 1. Messages 7918 and 7919
+recorded a new read of each file. The running process remained on the
+same build throughout. A separate candidate recognizes a simple
+conditional around main in a confirmed edit or complete read and reminds
+the model of the guard when asked to run tests. It never executes a
+command. Requested-source, POSIX commands and provider contracts passed
+in 19.51s including stale receipt, incomplete page and invalid name cases.
+
+Operation b5d8d10a48ee08001ec29575f6c4cd3e switched to a positive
+`#ifdef SPANMERGE_CLI` guard. The CLI now needs -DSPANMERGE_CLI.
+The generated tests need no additional flags. The new source SHA-256
+is `7b0091f1e89f720d405f0fb52f5ae3ad15316f2b9c33ec92a38e2f9576b9829b`.
+Removing the two directives from a stream reproduced the original
+SHA-256. The tests and header retained their previous hashes.
+
+Independent verification from the xMind checkout used the existing
+benchmark root in w and its parent in d. Both binaries were new.
+
+```sh
+clang++ -std=c++17 -Wall -Wextra -Werror -pedantic -DSPANMERGE_CLI "$w/spanmerge.cpp" -o "$d/spanmerge-cli145"
+node doc/evidence/20261217-spanmerge-check.mjs "$d/spanmerge-cli145"
+"$d/spanmerge-cli145" 8:10 1:3 3:6
+clang++ -std=c++17 -Wall -Wextra -Werror -pedantic "$w/test_spanmerge.cpp" "$w/spanmerge.cpp" -o "$d/spanmerge-suite145"
+"$d/spanmerge-suite145"
+```
+
+All 76 CLI checks passed, the sample printed `1:6 8:10`, and the suite
+printed `All tests passed.` with exit 0. The agent itself hit its
+ten-minute limit after two edits and two failed commands. The ninth
+call started with 79.318s remaining and returned no output before the
+deadline. Edge showed 9m 35.4s of model time, 18,438 input, 1,259 output
+and zero cached across eight reported requests, with partial totals.
+
+## Verification after timeout
+
+Submitted “Compile test_spanmerge.cpp with spanmerge.cpp and run the
+tests. Tell me the result.” through Edge in the same conversation,
+run 81162d6397d141388a66085b425b5b90.
+
+Compiler operation 2a73c41f6aa5568f6ff30ed22345ed4d produced test_spanmerge
+in 472 ms with exit 0. The two subsequent replies were empty. Edge
+retained the failed turn and the successful compiler receipt. A separate
+rebuild using the same g++ arguments in the same working directory
+with output in the parent had identical Mach-O __text and __cstring
+sections. The whole-file hashes differed. The xMind binary for this test
+had SHA-256 `d9c902a9d11eb73645c04388009a9b0ceb08b855358af883b283076f2c0a5130`.
+
+Sent “Run the test_spanmerge executable you just built and show me its
+output.” Run ec67c9f66d2d4bcea30865c56e11ba01 proposed ./test_spanmerge
+with no arguments. Approved 9c8f44b9c3dedc3e09a21b32d769b181. The test
+program contains 16 assertions. It exited 0 in 313 ms with 18 stdout
+bytes and no stderr. The final answer in Edge matched “All tests passed.”
+The final turn took 90.5s over two requests, with 3,945 input, 34 output
+and zero cached tokens.
+
+The three turns used 15 requests. Edge showed two failed turns, five
+empty replies (four retried and one failed, 210 output tokens), model
+time 13m 56.4s, wall time 14m 46.4s and partial totals of 28,248 input,
+1,497 output and zero cached for 14 reporting requests. This demonstrates
+multi-turn recovery. The initial single-request project goal remains open.
+
+A subsequent isolated build reduced competing command formats after a
+successful named build and retained command restrictions, inspection
+and review. Three native contracts passed in 19.20s. That build was
+not used in the three turns above.

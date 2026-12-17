@@ -1919,6 +1919,19 @@ int main() {
             return true;
         };
         assert(pending(task)&&pending(task,true));
+        for(bool retry:{false,true}){
+            auto suite=task;
+            suite.messages[suite.messages.size()-3].content="Compile test_parser.cpp with parser.cpp and run the tests.";
+            suite.messages[suite.messages.size()-2].tool_calls.front().arguments_json=
+                R"({"executable":"g++","arguments":["test_parser.cpp","parser.cpp","-o","test_parser"]})";
+            const auto view=cantorserve::text_actions(suite,false,retry);
+            const auto& rules=view.messages.front().content;
+            assert(rules.find("Command restrictions:")!=std::string::npos);
+            assert(rules.find("Available tools:")==std::string::npos);
+            assert((rules.find("previous reply was empty")!=std::string::npos)==retry);
+            assert(view.messages.back().content.find("standalone test binary")!=std::string::npos);
+            assert(view.messages[view.messages.size()-2].content.find("test_parser")!=std::string::npos);
+        }
         auto bad=task;
         bad.messages.back().tool_call_id="some-other-id";
         assert(!pending(bad));
@@ -2224,6 +2237,26 @@ int main() {
                 inspected.messages.push_back({MessageRole::tool,R"({"path":"util.cpp","content":"int main(){return 0;}","offset":1,"has_more":false,"truncated_lines":[]})",{},"source"});
                 auto rendered=[&]{return cantorserve::text_actions(inspected,false,document).messages.back().content;};
                 assert(rendered().find("preserving both the normal executable")!=std::string::npos);
+                auto plain=inspected;
+                inspected.messages[2].content+=" Then run the tests.";
+                const std::string guarded="#ifndef CHECK_CLI\n#define CHECK_CLI\nint main(){return 0;}\n#endif\n";
+                auto page=cantorserve::Json::parse(inspected.messages.back().content);
+                page["content"]=guarded;
+                inspected.messages.back().content=page.dump();
+                assert(rendered().find("one -D argument")!=std::string::npos);
+                page["has_more"]=true;
+                inspected.messages.back().content=page.dump();
+                assert(rendered().find("one -D argument")==std::string::npos);
+                inspected.messages.push_back({MessageRole::assistant,"",{{"edit","edit_file",cantorserve::Json{
+                    {"path","util.cpp"},{"old_text","int main(){return 0;}"},{"new_text",guarded}}.dump()}}});
+                inspected.messages.push_back({MessageRole::tool,cantorserve::Json{{"path","util.cpp"},
+                    {"content_sha256",std::string(64,'a')},{"operation_id","saved"}}.dump(),{},"edit"});
+                assert(rendered().find("one -D argument")!=std::string::npos);
+                inspected.messages.back().tool_call_id="stale";
+                assert(rendered().find("one -D argument")==std::string::npos);
+                for(auto name:{"NDEBUG","A -o file","bad","9","A;rm","A\n#define B"})
+                    assert(cantorserve::guarded_main(std::string("#ifndef ")+name+"\nint main(){}\n#endif").empty());
+                inspected=plain;
                 auto rejected=[&](std::string replacement,std::string path="util.cpp"){
                     ModelCompletion edit;
                     edit.tool_calls.push_back({"edit","edit_file",cantorserve::Json{

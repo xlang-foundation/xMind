@@ -18,9 +18,13 @@ prevented a live repair. Six turns failed across 21 requests.
 
 [Fresh-session comparisons](evidence/20261217-spanmerge.md#identical-prompts-in-fresh-conversations)
 showed that xMind fixed four assertions while preserving the test cases.
-[Linker recovery](evidence/20261217-spanmerge.md#linker-recovery) remains
-open. Both sources define main. Edge now counts empty replies and shows
-how many reported output tokens they consumed.
+During [linker recovery](evidence/20261217-spanmerge.md#preserving-the-cli-during-repair)
+xMind separated the two entry points. The CLI now requires
+`-DSPANMERGE_CLI`. An independent rebuild passed all 76 CLI cases and
+the generated tests. In [two follow-ups](evidence/20261217-spanmerge.md#verification-after-timeout)
+xMind compiled and ran the generated suite in Edge. Its answer matched
+stdout. The first turn timed out and the second failed after compilation
+with empty replies. Reliable completion in one turn remains open.
 
 ## C++ CLI built and demonstrated in Edge — 2026-12-17
 
