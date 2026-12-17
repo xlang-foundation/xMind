@@ -32,3 +32,13 @@ The existing executable independently printed PASS 1006 interval checks. Its SHA
 | Reply | 4451 | 51 | 0 | 68772 | 73669 |
 
 The offline host and session usage agreed exactly. Expanded Edge rows matched to display precision. Edge showed 9,097 tokens and 2m 45.3s wall time, including time outside the 149,067 ms spent on model calls. Deliberately pinned history, installed VS Code and Linux and Windows releases remain unverified by these trials.
+
+## Pinned history and denial after restart
+
+Trial 1456 explicitly selected the older Vue run c9a4781e6ce84452aa2a158eaa14bf05 in Edge. Repeat the CLI submission above with suffix 1456 and this prompt.
+
+> Run ./intervals_test once and report the exit code. If I deny permission, stop immediately and tell me it was not run. Do not retry, rebuild or edit files.
+
+Edge kept the Vue selection, switched to Queue and offered one approval for app_0f4c8824245d38cd99eb1f488b7146b87816c026d704b341ff8a27c283330e64. The observer exited 4 at 89091. Deny operation 9c83120e3264e8bec275d98b2eb2672f in Edge. The composer returned to Send. A fresh CLI observer resumed through operation.denied, tool.failed, progress and run.cancelled at 89095, exit 130. The 24 records contained one model attempt and no execution or retry.
+
+Initially the cancellation explanation was inside collapsed Activity. Trial 1457 confirmed replacing chat.js alone left the previous asset served. Trial 1458 passed 1,020 serial tests including malformed and mismatched receipts. Trial 1459 passed POSIX session checks. A stale pre-deployment executable hash stopped the first restart check. After matching the live executable to the verified trial 1454 build, restart the idle service with the same binary and restore the preview. Verify served assets against disk. Reload Edge with an empty composer. The earlier Vue selection persisted. The cancelled turn now visibly read “Permission denied. The proposed command did not run.” above 4,790 input, 41 output, 0 cache and 1m 27.8s. A previous denied non-command operation also showed the generic explanation. These labels describe the final proposal only.

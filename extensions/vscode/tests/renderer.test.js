@@ -1624,6 +1624,30 @@ test('review isolates changed lines and refuses incomplete file snapshots',()=>{
  r.dom.window.close();
 });
 
+test('cancelled command explains a matched final denial outside collapsed activity',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ const turn={run_id:'external',first:7,last:9,state:'cancelled',requests:[]};
+ const call={id:'call',name:'run_command',arguments:'{}'};
+ const error={code:'permission_denied',message:'The user denied this operation. It was not executed.'};
+ const show=(t=turn,id='call',data={error},calls=[call])=>{
+  r.send({type:'transcript',history:[
+   {seq:7,role:'user',data:{content:'Test'}},
+   {seq:8,role:'assistant',data:{tool_calls:calls}},
+   {seq:9,role:'tool',data:{tool_call_id:id,content:JSON.stringify(data)}}],turnMetrics:[t]});
+  return doc.querySelector('#history > .turn-denial')?.textContent;
+ };
+ try{
+  assert.equal(show(),'Permission denied. The proposed command did not run.');
+  assert.equal(show({...turn,state:'completed'}),undefined);
+  assert.equal(show(turn,'other'),undefined);
+  assert.equal(show(turn,'call',{error,exit_code:0}),undefined);
+  assert.equal(show(turn,'call',{error:{...error,message:'unverified'}}),undefined);
+  assert.equal(show(turn,'call',{error},[call,call]),undefined);
+  assert.equal(show({...turn,first:8}),undefined);
+  assert.equal(show(turn,'call',{error},[{...call,name:'patch_file'}]),'Permission denied. The proposed operation did not run.');
+ }finally{r.dom.window.close();}
+});
+
 test('denied file review drafts only the selected cancelled request and safe diagnostics',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document,prompt=doc.getElementById('prompt');
  const run_id='declined',session_id='review',turn={run_id,session_id,state:'cancelled',first:7,last:9,requests:[]};

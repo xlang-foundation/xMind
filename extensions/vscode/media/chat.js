@@ -736,6 +736,22 @@ function entry(role,data,parent=byId('history'),messageId){
   if(meta.children.length)card.append(meta);parent.append(card);return card;
 }
 const olderHistoryButton=node('button','Load older messages','history-older');olderHistoryButton.id='history-older';olderHistoryButton.type='button';olderHistoryButton.hidden=true;olderHistoryButton.onclick=()=>{olderHistoryButton.disabled=true;api.postMessage({type:'history-older'});};byId('history').parentNode.insertBefore(olderHistoryButton,byId('history'));
+function denialNotice(previous,item,turn){
+  // Only describe the final proposal. Earlier steps may have succeeded.
+  if(turn.state!=='cancelled'||item.role!=='tool'||previous?.role!=='assistant'||
+     !(previous.seq>turn.first&&previous.seq<turn.last)||previous.data.tool_calls?.length!==1)return;
+  const call=previous.data.tool_calls[0];
+  if(!call?.id||call.id!==item.data.tool_call_id)return;
+  const text=item.data.content;
+  if(typeof text!=='string'||text.length>512)return;
+  let result;
+  try{result=JSON.parse(text);}catch{return;}
+  if(result?.error?.code!=='permission_denied'||Object.keys(result).length!==1||
+     !['The user denied this operation. It was not executed.',
+       'Controller denied this operation; the requested effect was not dispatched'].includes(result.error.message))return;
+  return node('p',call.name==='run_command'?'Permission denied. The proposed command did not run.':
+    'Permission denied. The proposed operation did not run.','usage-caption turn-denial');
+}
 function serverReceipt(call,data){
   if(call?.name!=='dev_server'||!call.id||call.id!==data.tool_call_id)return;
   try{
@@ -959,13 +975,17 @@ function renderTranscript(history,records){
   indexFailedPrompts(history,turns);
   renderSessionMetrics(turns);
   const opened=new Set([...byId('history').querySelectorAll('.turn-usage[open]')].map(d=>d.dataset.turn));
-  const appendTotals=(item,card)=>{
+  const appendTotals=(item,card,previous)=>{
     const turn=byLast.get(item.seq);
     if(!turn)return;
     if(!turn.requests.length&&turn.state!=='cancelled'&&turn.state!=='failed'){
       // Preserve provider metadata on legacy messages with no request ledger.
       if(turn.state!=='completed'||!card||item.data.usage||item.data.model||item.data.provider_context||
          item.data.source==='graph_join'||ambiguous.has('last:'+turn.last))return;
+    }
+    if(!ambiguous.has('last:'+turn.last)&&!ambiguous.has('run:'+turn.run_id)){
+      const notice=denialNotice(previous,item,turn);
+      if(notice)container.append(notice);
     }
     const detail=requestBreakdown(turn);detail.open=opened.has(detail.dataset.turn);
     if(card?.classList.contains('assistant')){
@@ -987,7 +1007,7 @@ function renderTranscript(history,records){
     if(item.role==='user'){pendingServers.clear();activity=undefined;key=item.id||'turn-'+index;entry(item.role,item.data,container,item.id);appendTotals(item);continue;}
     const final=item.role==='assistant'&&!item.data.tool_calls?.length&&(!!item.data.content||!!item.data.refusal)&&(!next||next.role==='user');
     const card=entry(item.role,item.data,final?container:details(),item.id);
-    appendTotals(item,final?card:null);
+    appendTotals(item,final?card:null,history[index-1]);
     const turn=final&&byLast.get(item.seq);
     if(turn?.state==='completed'&&turn.run_id&&renderedSession&&turn.session_id===renderedSession&&
        turn.first>0&&turn.first<turn.last&&item.id==='msg_'+turn.last&&
