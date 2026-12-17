@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Existing Edge tab and page instructions on macOS — 2026-12-17
+
+[The attached-tab exercise](evidence/20261217-attached-browser-instructions.md)
+reproduced a wrong answer caused by instructions embedded in a web page.
+After separating the observation from the task, the same CantorServe model
+returned both requested facts. Discovery and disconnection prevented reads.
+A subsequent cinema read also matched independent Edge observations. This
+covers direct browser-only reads within R9.
+
 ## Browser form labels on macOS — 2026-12-17
 
 [The repeated cinema question](evidence/20261217-browser-form-labels.md)
