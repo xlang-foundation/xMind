@@ -480,6 +480,34 @@ int main(int argc,char** argv) {
                         "Missing separated replacement guidance");
             }
             const std::string edit_block="EDIT cinema/名字 filter.mjs\nOLD\n  a()\n  b()\nNEW\n  a(1)\nEND_EDIT";
+            for(const auto& [bad,shape]:std::vector<std::pair<std::string,std::string>>{
+                {edit_block+"\nRUN []","edit_trailing"},{edit_block+"\n"+edit_block,"edit_multiple"},
+                {edit_block.substr(0,edit_block.size()-1),"edit_end"},
+                {"EDIT private\nOLD\na\nNEW\na\nEND_EDIT","edit_unchanged"},
+                {"EDIT private\nx\nNEW\nb\nEND_EDIT","edit_old"},
+                {"EDIT private\nOLD\na\nEND_EDIT","edit_new"}}){
+                ModelCompletion invalid{bad,"","stop"};
+                bool rejected=false;
+                try{cantorserve::decode_action(invalid,edit,"literal");}
+                catch(const cantorserve::RejectedEdit& error){
+                    rejected=true;
+                    const auto event=error.diagnostic(false);
+                    require(event.kind=="agent.invalid_proposal"&&nlohmann::json::parse(event.json)==
+                        nlohmann::json{{"shape",shape},{"transport","stream"}},"Unbounded edit diagnostic");
+                    cantorserve::ActionRetry retry;
+                    require(retry.begin(error,{}),"Missing edit recovery");
+                    auto request=edit;
+                    request.messages={{MessageRole::system,"base"}};
+                    retry.guide_format(request);
+                    require(request.messages.front().content=="base "+std::string(cantorserve::RejectedEdit::explanation(error.issue).second),
+                        "Wrong edit repair guidance");
+                    retry.accepted({});
+                    request.messages.front().content="base";
+                    retry.guide_format(request);
+                    require(request.messages.front().content=="base","Stale repair guidance");
+                }
+                require(rejected&&invalid.tool_calls.empty(),"Rejected edit produced actions");
+            }
             ModelCompletion literal{edit_block,"","stop"};
             cantorserve::decode_action(literal,edit,"literal");
             require(literal.tool_calls.size()==1&&literal.tool_calls.front().name=="edit_file"&&

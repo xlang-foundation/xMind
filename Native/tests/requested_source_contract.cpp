@@ -630,6 +630,29 @@ int main() {
         }
         assert(turn_limits("Read lines 2-4 and 6-8 of `src/a b.ts`. Only change this file.").edit_target=="src/a b.ts");
         assert(turn_limits("Fix error at src/lib.rs:205:13. Only edit this file.").edit_target=="src/lib.rs");
+        for(auto prompt:{"In cinema/index.html the search input is inside the Gender label. Give it a label. Only edit this file.",
+                         "Please edit only cinema/index.html to fix the labels.",
+                         "Only edit `cinema/index.html` to fix the labels."}){
+            const auto scoped=turn_limits(prompt);
+            assert(scoped.edit_target=="cinema/index.html"&&!scoped.inspect);
+            ModelRequest source;
+            source.messages={{MessageRole::user,prompt}};
+            assert(requested_turn_source(source)==scoped.edit_target);
+            auto request=single;
+            scoped.restrict_edits(request);
+            ModelCompletion proposal;
+            proposal.tool_calls={{"1","edit_file",R"({"path":"other.html"})"}};
+            assert(!tools_offered(request,proposal,scoped.edit_target));
+        }
+        for(auto prompt:{"In a.ts and b.ts the labels are wrong. Only edit this file.",
+                         "In src/a.ts the bug is in src/b.ts. Only edit this file.",
+                         "Edit only ../secret.ts to fix the labels.",
+                         "Edit only https://host/page.html to fix the labels.",
+                         "Edit only src/a.ts and src/b.ts to fix the labels.",
+                         "In a.ts the bug is here. Do not read files. Only edit this file."}){
+            const auto scoped=turn_limits(prompt);
+            assert(!scoped.edit_target&&scoped.inspect);
+        }
         for(auto task:{"Plan first. Then edit src/a.ts and run tests. Only change this file.",
                        "Start with a plan, then read lines 2-4 of src/a.ts. Only modify this file.",
                        "Please show your work plan first. Read src/a.ts and fix it. Only edit this file."}){

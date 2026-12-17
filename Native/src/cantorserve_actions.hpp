@@ -155,6 +155,27 @@ public:
 };
 
 struct IncompleteAction : ModelProtocolError { using ModelProtocolError::ModelProtocolError; };
+struct RejectedEdit final : IncompleteAction {
+    EditIssue issue;
+    explicit RejectedEdit(EditIssue why):IncompleteAction("Invalid edit block"),issue(why){}
+    static std::pair<const char*,const char*> explanation(EditIssue why){
+        switch(why){
+        case EditIssue::missing_old:return {"edit_old","Put OLD alone immediately below the EDIT path line."};
+        case EditIssue::missing_new:return {"edit_new","Separate the source and replacement with NEW alone on a line."};
+        case EditIssue::missing_end:return {"edit_end","End the replacement with END_EDIT alone on a new line."};
+        case EditIssue::trailing:return {"edit_trailing","Stop immediately after END_EDIT. Omit all following text."};
+        case EditIssue::multiple:return {"edit_multiple","Repeated markers or another action were found. Use one OLD and one NEW for a single contiguous replacement. Defer unrelated changes."};
+        case EditIssue::unchanged:return {"edit_unchanged","OLD and NEW were identical. Include the actual change in NEW or answer directly if no change is needed."};
+        case EditIssue::gap:return {"edit_gap","The omitted lines could not be verified. Copy a short contiguous excerpt without omissions."};
+        case EditIssue::unobserved:return {"edit_unobserved","Use the exact path from the current file observation."};
+        case EditIssue::syntax:break;
+        }
+        return {"edit_syntax","Use one relative path and a nonempty original excerpt. Use LF line endings."};
+    }
+    ModelEvent diagnostic(bool document)const{
+        return {"agent.invalid_proposal",Json{{"shape",explanation(issue).first},{"transport",document?"document":"stream"}}.dump()};
+    }
+};
 // Never include the rejected proposal, provider fields or parser exceptions in the journal.
 struct InvalidProposal final : IncompleteAction {
     enum class Shape { receipt, syntax, trailing, non_object, missing_tool };
@@ -186,6 +207,7 @@ inline const char* incomplete_code(const IncompleteAction& error){
     return "invalid_block";
 }
 class ActionRetry {
+    std::optional<EditIssue> edit_issue;
     bool used=false, document=false, malformed_edit=false;
     bool missing_tool=false;
 public:
@@ -195,6 +217,8 @@ public:
         // A failed JSON follow-up gets the usual single repair over SSE.
         const std::string_view code=incomplete_code(error);
         malformed_edit=code=="invalid_edit";
+        edit_issue.reset();
+        if(const auto* edit=dynamic_cast<const RejectedEdit*>(&error))edit_issue=edit->issue;
         const auto* proposal=dynamic_cast<const InvalidProposal*>(&error);
         missing_tool=proposal && proposal->shape==InvalidProposal::Shape::missing_tool;
         document=allow_document && !document && (code=="empty" || code=="missing_plan");
@@ -210,8 +234,11 @@ public:
     bool repairing()const{return used;}
     bool retrying_edit()const{return used && malformed_edit;}
     void guide_format(ModelRequest& request)const{
-        if(!used || !missing_tool || request.answer_only || request.tools.empty() ||
+        if(!used || request.answer_only || request.tools.empty() ||
            request.messages.empty() || request.messages.front().role!=MessageRole::system)return;
+        if(edit_issue && std::ranges::any_of(request.tools,[](const auto& t){return t.name=="edit_file";}))
+            request.messages.front().content+=" "+std::string(RejectedEdit::explanation(*edit_issue).second);
+        if(!missing_tool)return;
         request.messages.front().content+=
             " The rejected ACTION omitted its required top-level \"tool\" field. Nothing ran. "
             "For an ACTION, put the exact offered name in \"tool\" and parameters inside \"arguments\". "
@@ -413,7 +440,7 @@ inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest&
     };
     if(edit.before.find(gap)==std::string_view::npos&&edit.after.find(gap)==std::string_view::npos)
         return encode(edit.before,edit.after);
-    const IncompleteAction invalid("Invalid edit block");
+    const RejectedEdit invalid(EditIssue::gap);
     const auto& history=source.messages;
     if(history.size()<3)throw invalid;
     const auto& read=history[history.size()-2];
@@ -923,8 +950,10 @@ inline void repair_page_proposal(ModelCompletion& result,const RepairPages& page
         return;
     }
 
-    const auto edit=literal_edit(std::string_view(result.content).substr(first));
-    if(!edit||!pages.observed.contains(std::string(edit->path)))throw IncompleteAction("Invalid edit block");
+    EditIssue issue;
+    const auto edit=literal_edit(std::string_view(result.content).substr(first),issue);
+    if(!edit)throw RejectedEdit(issue);
+    if(!pages.observed.contains(std::string(edit->path)))throw RejectedEdit(EditIssue::unobserved);
 }
 
 inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revision=false,bool document_retry=false) {
@@ -1812,8 +1841,9 @@ inline void decode_action(ModelCompletion& result, const ModelRequest& source, c
            source.recovery_read||!source.unfinished_file.empty()||
            !std::ranges::any_of(source.tools,[](const auto& t){return t.name=="edit_file";}))
             throw IncompleteAction("Edit unavailable");
-        const auto parsed=literal_edit(std::string_view(result.content).substr(start));
-        if(!parsed)throw IncompleteAction("Invalid edit block");
+        EditIssue issue;
+        const auto parsed=literal_edit(std::string_view(result.content).substr(start),issue);
+        if(!parsed)throw RejectedEdit(issue);
         const auto args=literal_arguments(*parsed,source);
         if(args.size()>65536)throw IncompleteAction("Edit block too large");
         result.tool_calls.push_back({id,"edit_file",args});

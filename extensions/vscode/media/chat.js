@@ -89,9 +89,23 @@ const turnRecovery=document.createElement('div');
 turnRecovery.id='turn-recovery';turnRecovery.hidden=true;
 turnRecovery.setAttribute('role','status');
 if(!globalThis.xMindView)turnClock.after(turnRecovery);
+function editRetryLabel(previous){
+  for(const [shape,label] of rejectedProposalLabels)
+    if(shape.startsWith('edit_')&&label===previous)return label+' A correction was requested.';
+  return 'The proposed edit had an invalid format. xMind skipped it and requested a corrected reply.';
+}
 const rejectedProposalLabels=new Map([
   ['trailing_content','The model added extra content after an action. xMind skipped the proposal.'],
   ['syntax','The model returned malformed JSON. xMind skipped the proposal.'],
+  ['edit_old','The edit lacks a valid OLD marker. xMind skipped this edit.'],
+  ['edit_new','The edit lacks a valid NEW marker. xMind skipped this edit.'],
+  ['edit_end','The edit lacks a valid END_EDIT marker. xMind skipped this edit.'],
+  ['edit_trailing','Extra text followed the edit. xMind skipped this edit.'],
+  ['edit_multiple','The edit included repeated markers or another action. xMind skipped this edit.'],
+  ['edit_unchanged','The proposed replacement was identical to the original. xMind skipped this edit.'],
+  ['edit_gap','The omitted lines could not be verified. xMind skipped this edit.'],
+  ['edit_unobserved','The edit named a file outside the current observation. xMind skipped this edit.'],
+  ['edit_syntax','The edit path or block format was invalid. xMind skipped this edit.'],
   ['missing_tool','The model omitted the tool name. xMind skipped the proposal.'],
   ['non_object','The action must be a JSON object. xMind skipped the proposal.'],
   ['receipt','The model supplied an unverified tool result. xMind ignored it.']
@@ -130,7 +144,7 @@ function observeRecovery(event){
     event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='missing_plan'
       ?'The model did not submit the required plan. xMind requested a plan before starting work.':
     event.kind==='agent.incomplete_action_retry'&&event.data?.action_error==='invalid_edit'
-      ?'The proposed edit had an invalid format. xMind skipped it and requested a corrected reply.':recoveryLabels.get(event.kind);
+      ?editRetryLabel(turnRecovery.textContent):recoveryLabels.get(event.kind);
   if(!label)return;
   recoverySequence=event.seq;
   const code=event.data?.previous_exit_code;
@@ -1122,7 +1136,12 @@ function renderTranscript(history,records){
     }
     if(!ambiguous.has('last:'+turn.last)&&!ambiguous.has('run:'+turn.run_id)){
       const notice=denialNotice(previous,item,turn);
-      if(notice)container.append(notice);
+      if(notice){
+        container.append(notice);
+        if(renderedSession&&turn.session_id===renderedSession&&turn.run_id&&
+           turn.first>0&&item.id==='msg_'+turn.last)
+          completedCards.set(turn.run_id,notice);
+      }
     }
     const detail=requestBreakdown(turn);detail.open=opened.has(detail.dataset.turn);
     if(card?.classList.contains('assistant')){
@@ -1485,7 +1504,7 @@ function appendRecordedActions(target,runId,actions){
 }
 
 // Operation pages belong to the selected run. Anchor them only to an
-// unambiguous saved assistant reply, independent of model wording.
+// unambiguous saved assistant reply or verified final denial.
 const completedCards=new Map();
 let completedPanel,completedSignature;
 function clearCompletedActions(){
@@ -1519,7 +1538,8 @@ function syncCompletedActions(){
     'command with skipped or todo tests','commands with skipped or todo tests');
   completedPanel.append(heading);
   appendRecordedActions(completedPanel,runId,actions);
-  card.prepend(completedPanel);
+  if(card.classList.contains('turn-denial'))card.after(completedPanel);
+  else card.prepend(completedPanel);
 }
 function incompleteReplyMessage(code,state){
   if(code==='empty'){

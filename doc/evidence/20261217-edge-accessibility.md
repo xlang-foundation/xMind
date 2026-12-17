@@ -66,3 +66,54 @@ and managed Microsoft Edge with login retention off.
    entries. Direct case-insensitive substring comparison on the data gives
    13 matches for “bai”, five male and eight female. All 14 filter tests
    passed before the edit.
+
+## Partial edits and recovery
+
+Run `c42ff53e0c5246948c045db11ccb1213` read the file. After a malformed
+edit, its corrected proposal changed Show to Gender. Approving it produced
+“Gender: All” on the textbox and left the dropdown unnamed. The next
+proposal removed dynamic input creation while referencing a nonexistent
+element. Deny that change. The page continued to work. Follow-up
+`8d34a54f29934516a1ec3249e05e59bf` failed twice on malformed edits.
+The exact rejected syntax cannot be recovered from those older records.
+
+With the updated renderer select the cancelled run in Activity. The denial
+now shows both “Edited cinema/index.html” and “File change · denied”.
+The Review buttons focused operations `dea108c41f74bac50d9aa4287f423471`
+and `6c2a187cc24b1ddf411c85d700fe720a` respectively in Edge. Neither
+operation was repeated. CLI usage and watch replay agreed on five turns,
+ten requests, three retries, 28,816 input, 3,952 output and zero cached
+tokens. Three failed turns and the cancelled turn remained visible.
+
+The native provider now emits fixed diagnostic categories for invalid
+literal edit blocks and gives the single allowed repair a matching hint.
+The grammar still rejects combined edits, extra actions, missing delimiters
+and unchanged replacements. The provider contract checks exact diagnostic
+JSON without draft content. The transcript and Activity use fixed text
+for known shapes. Unknown values cannot supply display text.
+
+Trial ax37repair passed the native Edge exercise and five CTest cases
+including native_chat_provider_contract. The shared renderer and browser
+controller, layout, connection and classic-script suites passed 506 tests.
+
+## Explicit file scope
+
+In a new conversation in the same workspace, send “In cinema/index.html
+the search input is inside the Gender label. Give the search input its
+own visible ‘Search name’ label outside the Gender label. Keep both filters
+working. Only edit this file.” Run `13a624de599942cea79be11929cb597f`
+asked which path to edit without making a model call. The clarification
+starting “Please edit only cinema/index.html” failed with empty content
+after two model requests in `69b15b5f965f49d4b63d85d53185fb43`.
+
+Trial ax38scope passed the same native Edge exercise and five CTest cases.
+The scope tests check the read target and reject a different edit path,
+multiple files, traversal, URLs and prohibited reads. Install SHA-256
+`860d75d7300af5bf2d4c161a8a3c303c3938f4c3d8f232dbf18e5b6da30a695f`
+preserved all compared runtime rows. Repeating the original request in
+the same Edge conversation started run `77b609f910884ee0bffd8e47b083071d`.
+Its first tool read cinema/index.html before the first model call.
+The first streamed reply produced `agent.invalid_proposal` with just
+`shape=edit_multiple` and `transport=stream`. Edge displayed the repeated
+marker or additional action warning through the automatic retry. No
+operation was proposed by the rejected attempt.

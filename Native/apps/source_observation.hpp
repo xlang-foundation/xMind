@@ -5,6 +5,7 @@
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <charconv>
+#include <cctype>
 #include <string>
 #include <utility>
 #include <vector>
@@ -646,6 +647,44 @@ struct TurnToolLimits {
     }
 };
 inline void bind_requested_file(TurnToolLimits&,std::string_view);
+// A leading single-file qualifier binds to the submitted path, never a
+// suggestion from history. A descriptive opening needs an explicit scope.
+inline std::optional<std::string_view> scoped_file_opening(std::string_view prompt,bool this_file){
+    using namespace std::literals;
+    if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
+    for(auto lead:{"Edit only "sv,"edit only "sv,"Modify only "sv,"modify only "sv,
+                   "Change only "sv,"change only "sv,"Only edit "sv,"only edit "sv}){
+        if(prompt.starts_with(lead))return prompt.substr(lead.size());
+    }
+    if(this_file&&(prompt.starts_with("In ")||prompt.starts_with("in ")))return prompt.substr(3);
+    return {};
+}
+inline std::optional<std::string> scoped_file_target(std::string_view prompt,bool this_file){
+    const auto opening=scoped_file_opening(prompt,this_file);
+    if(!opening||opening->empty())return {};
+    std::string lower(prompt);
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+    if(source_read_vetoed(lower))return {};
+    const auto text=*opening;
+    const auto quote=text.front();
+    const bool quoted=quote=='`'||quote=='"'||quote=='\'';
+    const auto end=quoted?text.find(quote,1):text.find_first_of(" ,\r\n");
+    if(end==0||end==text.npos||end>4097)return {};
+    const auto length=end+(quoted?1:0);
+    auto rest=text.substr(length);
+    if(rest.starts_with(", "))rest.remove_prefix(2);
+    else if(rest.starts_with(" "))rest.remove_prefix(1);
+    else return {};
+    // Do not guess between multiple targets or interpret a URL as a file.
+    if(rest.empty()||rest.starts_with("and ")||rest.starts_with("or ")||
+       rest.find_first_of("/\\")!=rest.npos)return {};
+    for(auto dot=rest.find('.');dot!=rest.npos;dot=rest.find('.',dot+1))
+        if(dot+1<rest.size()&&std::isalnum(static_cast<unsigned char>(rest[dot+1])))return {};
+    const auto path=text.substr(0,length);
+    auto target=requested_source("Edit "+std::string(path));
+    if(!target||*target!=(quoted?path.substr(1,path.size()-2):path))return {};
+    return target;
+}
 inline TurnToolLimits turn_limits(std::string_view prompt){
     TurnToolLimits limits;
     limits.proof_requested=asks_for_proof(prompt);
@@ -678,7 +717,8 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     limits.no_edits=restrictions.edits;
     limits.keep_existing=restrictions.existing;
     limits.inspect=restrictions.inspection();
-    if(restrictions.this_file_only&&!limits.inspect)bind_requested_file(limits,prompt);
+    if(!limits.inspect&&(restrictions.this_file_only||scoped_file_opening(prompt,false)))
+        bind_requested_file(limits,prompt);
     if(limits.inspect)return limits;
     limits.automated_only=no_manual_edits(prompt);
     if(!limits.no_edits)limits.save=single_save_limit(prompt);
@@ -892,6 +932,8 @@ inline std::vector<RequestedRange> direct_read_ranges(std::string_view prompt,bo
         for(const auto& path:requested_read_list(prompt))pages.push_back({path,0,0});
     }else if(auto target=requested_source(prompt)){
         pages.push_back({*target,0,0});
+    }else if(auto target=scoped_file_target(prompt,workspace_restrictions(prompt).this_file_only)){
+        pages.push_back({*target,0,0});
     }
     return pages;
 }
@@ -987,6 +1029,7 @@ inline std::optional<std::string> requested_turn_source(const ModelRequest& requ
         return paths.front();
     }
     if(auto direct=requested_source(prompt))return direct;
+    if(auto target=scoped_file_target(prompt,workspace_restrictions(prompt).this_file_only))return target;
     if(!source_inspection_only(prompt))return {};
     std::string lower(prompt);
     for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';

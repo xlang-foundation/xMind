@@ -147,6 +147,9 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             if(!listed.empty()&&mode==Exchange::text_document)single_listed_read(result,listed,id.str());
             else if(!listed.empty())listed_read_proposals(result,listed,id.str());
             else cantorserve::decode_action(result,offered,id.str(),config.omit_plan_revision);
+        }catch(const cantorserve::RejectedEdit& error){
+            sink(error.diagnostic(mode==Exchange::text_document||mode==Exchange::text_followup));
+            throw;
         }catch(const cantorserve::InvalidProposal& error){
             sink(error.diagnostic(mode==Exchange::text_document||mode==Exchange::text_followup));
             throw;

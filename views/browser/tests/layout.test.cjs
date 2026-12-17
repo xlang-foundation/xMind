@@ -430,10 +430,12 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   assert.match(note.textContent,/required plan.*before starting work/);assert.doesNotMatch(note.textContent,/PRIVATE/);
   send({type:'event',event:{seq:19,run_id:'app_one',kind:'agent.file_continuation',data:{timeout_kind:'deadline',text:'PRIVATE'}}});
   assert.match(note.textContent,/timed out.*not been written/);assert.doesNotMatch(note.textContent,/PRIVATE/);
-  for(const [seq,shape,pattern] of [[20,'trailing_content',/extra content/],[21,'syntax',/malformed JSON/],[22,'PRIVATE',/invalid proposal/]]){
+  for(const [seq,shape,pattern] of [[20,'trailing_content',/extra content/],[21,'syntax',/malformed JSON/],[22,'PRIVATE',/invalid proposal/],[23,'edit_multiple',/repeated markers/]]){
     send({type:'event',event:{seq,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     assert.match(note.textContent,pattern);assert.doesNotMatch(note.textContent,/PRIVATE/);
   }
+  send({type:'event',event:{seq:24,run_id:'app_one',kind:'agent.incomplete_action_retry',data:{action_error:'invalid_edit'}}});
+  assert.match(note.textContent,/repeated markers.*correction was requested/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
   send({type:'runs',selected:'app_two',runs:[{id:'app_two',state:'failed'}]});
   send({type:'event',event:{seq:19,run_id:'app_two',kind:'agent.file_continuation',data:{timeout_kind:'deadline'}}});

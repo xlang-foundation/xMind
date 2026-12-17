@@ -3133,11 +3133,13 @@ test('malformed action recovery explains the rejected format without exposing th
   const notice=doc.getElementById('turn-recovery');
   assert.match(notice.textContent,/invalid action format.*did not run/i);
   assert.doesNotMatch(notice.textContent,/PRIVATE/);
-  for(const [seq,shape,pattern] of [[2,'trailing_content',/extra content/],[3,'syntax',/malformed JSON/],[4,'PRIVATE',/invalid proposal/]]){
+  for(const [seq,shape,pattern] of [[2,'trailing_content',/extra content/],[3,'syntax',/malformed JSON/],[4,'PRIVATE',/invalid proposal/],[5,'edit_multiple',/repeated markers/]]){
     r.send({type:'event',event:{seq,run_id:run,kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     assert.match(notice.textContent,pattern);assert.doesNotMatch(notice.textContent,/PRIVATE/);
   }
-  r.send({type:'event',event:{kind:'run.failed',seq:5,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
+  r.send({type:'event',event:{seq:6,run_id:run,kind:'agent.incomplete_action_retry',data:{action_error:'invalid_edit'}}});
+  assert.match(notice.textContent,/repeated markers.*correction was requested/);
+  r.send({type:'event',event:{kind:'run.failed',seq:7,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
   const card=doc.getElementById('run-failure');
   assert.match(card.textContent,/Invalid action\. .*malformed proposal after a retry.*skipped it/);assert.doesNotMatch(card.textContent,/PRIVATE/);
  }finally{r.dom.window.close();}
@@ -3695,4 +3697,35 @@ test('new conversation blocks duplicate creation and stale Send until its own ac
   fresh.click();r.send({type:'submission-disconnected'});
   assert.equal(fresh.disabled,false);assert.equal(prompt.value,'old draft');
  }finally{win.close();}
+});
+
+for(const first of ['history','operations'])test('a final denial retains earlier saved edits for review, first '+first,()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='partial',session_id='session',workspace_id='fixture-root';
+ const plan={workspace_id,folder_id:'folder',workspace_revision:2,target_workspace_id:'folder',path:'cinema/index.html',
+  file_id:'file',before_content:'PRIVATE',after_content:'SECRET',before_sha256:'a'.repeat(64),after_sha256:'b'.repeat(64)};
+ const saved={id:'applied',run_id,workspace_id,tool:'replace_file',state:'succeeded',expires_unix_ms:0,
+  arguments_json:JSON.stringify(plan),result_json:JSON.stringify({path:plan.path,file_id:plan.file_id,after_sha256:plan.after_sha256})};
+ const actions=()=>r.send({type:'operations',operations:[saved,{...saved,id:'rejected',state:'denied',result_json:'{}'},
+  {...saved,id:'foreign',run_id:'other'}]});
+ const turn={session_id,run_id,state:'cancelled',first:1,last:5,requests:[]};
+ const transcript=(turnMetrics=[turn])=>r.send({type:'transcript',turnMetrics,history:[
+  {id:'msg_1',seq:1,role:'user',data:{content:'Change the labels'}},
+  {id:'msg_4',seq:4,role:'assistant',data:{tool_calls:[{id:'second',name:'edit_file',arguments:'{}'}]}},
+  {id:'msg_5',seq:5,role:'tool',data:{tool_call_id:'second',content:JSON.stringify({error:{
+    code:'permission_denied',message:'The user denied this operation. It was not executed.'}})}}]});
+ const panel=()=>doc.querySelector('#history .turn-denial + .completed-actions');
+ try{
+  r.send({type:'sessions',selected:session_id,workspace_id,sessions:[{id:session_id,title:'Test'}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'cancelled'}]});
+  if(first==='history'){transcript();actions();}else{actions();transcript();}
+  assert.deepEqual([...panel().querySelectorAll('bdi')].map(n=>n.textContent),['Edited cinema/index.html','File change · denied']);
+  assert.doesNotMatch(panel().textContent,/SECRET|PRIVATE/);
+  const review=panel().querySelector('button'),sent=r.posted.length;
+  review.click();assert.equal(doc.activeElement.dataset.operationId,'applied');assert.equal(r.posted.length,sent);
+  transcript([{...turn,session_id:'other'}]);assert.equal(panel(),null);
+  transcript([turn,turn]);assert.equal(panel(),null);
+  transcript();assert.ok(panel());
+  r.send({type:'runs',selected:'other',runs:[{id:'other',state:'completed'}]});
+  assert.equal(panel(),null);review.click();assert.equal(r.posted.length,sent);
+ }finally{r.dom.window.close();}
 });
