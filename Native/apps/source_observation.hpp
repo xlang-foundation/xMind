@@ -376,9 +376,17 @@ struct WorkspaceRestrictions {
         if(!imperative&&(text=="edits"||text=="file edits"||text=="file changes"||text=="changes"))edits=true;
     }
     void clause(std::string_view text){
-        if(text=="only change this file"||text=="only edit this file"||text=="only modify this file"||
-           text=="only change this test file"||text=="only edit this test file"||text=="only modify this test file")
-            this_file_only=true;
+        auto directive=text;
+        if(directive.starts_with("then "))directive.remove_prefix(5);
+        for(std::string_view prefix:{"only change ","only edit ","only modify ","change only ","edit only ","modify only "}){
+            if(!directive.starts_with(prefix))continue;
+            const auto target=directive.substr(prefix.size());
+            for(std::string_view file:{"this file","that file","this test file","that test file"}){
+                if(!target.starts_with(file))continue;
+                const auto rest=target.substr(file.size());
+                if(rest.empty()||rest.starts_with(" so ")||rest.starts_with(" to "))this_file_only=true;
+            }
+        }
         for(std::string_view prefix:{"i'll ask you to run ","i’ll ask you to run ","i will ask you to run "}){
             if(!text.starts_with(prefix))continue;
             const auto task=text.substr(prefix.size());
@@ -1032,10 +1040,13 @@ inline std::vector<RequestedRange> direct_read_ranges(std::string_view prompt,bo
     if(prompt.starts_with("Read ")||prompt.starts_with("read ")||
        prompt.starts_with("Please read ")||prompt.starts_with("please read ")){
         for(const auto& path:requested_read_list(prompt))pages.push_back({path,0,0});
-    }else if(auto target=requested_source(prompt)){
-        pages.push_back({*target,0,0});
-    }else if(auto target=scoped_file_target(prompt,workspace_restrictions(prompt).this_file_only)){
-        pages.push_back({*target,0,0});
+    }else{
+        // A path-first imperative may mention a second file. Do not let
+        // generic read inference decide which file a pronoun authorizes.
+        const bool scoped=workspace_restrictions(prompt).this_file_only;
+        const auto target=scoped_file_opening(prompt,scoped)
+            ?scoped_file_target(prompt,scoped):requested_source(prompt);
+        if(target)pages.push_back({*target,0,0});
     }
     return pages;
 }

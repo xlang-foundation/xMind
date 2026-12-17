@@ -631,6 +631,8 @@ int main() {
         assert(turn_limits("Read lines 2-4 and 6-8 of `src/a b.ts`. Only change this file.").edit_target=="src/a b.ts");
         assert(turn_limits("Fix error at src/lib.rs:205:13. Only edit this file.").edit_target=="src/lib.rs");
         for(auto prompt:{"In cinema/index.html the search input is inside the Gender label. Give it a label. Only edit this file.",
+                         "In cinema/index.html, make Escape clear the name search and refresh the results when the search field is focused. Keep the selected gender and keyboard focus. Leave other keys alone. Only edit that file.",
+                         "Read cinema/index.html first. Then edit only that file so pressing Escape clears the search.",
                          "Please edit only cinema/index.html to fix the labels.",
                          "Only edit `cinema/index.html` to fix the labels."}){
             const auto scoped=turn_limits(prompt);
@@ -646,6 +648,10 @@ int main() {
         }
         for(auto prompt:{"In a.ts and b.ts the labels are wrong. Only edit this file.",
                          "In src/a.ts the bug is in src/b.ts. Only edit this file.",
+                         "In src/a.ts the bug is in src/b.ts. Only edit that file.",
+                         "In src/a.ts, fix the import from src/b.ts. Only edit that file.",
+                         "Only modify that file.",
+                         "In src/a.ts, make a change. Do not read files. Only change that file.",
                          "Edit only ../secret.ts to fix the labels.",
                          "Edit only https://host/page.html to fix the labels.",
                          "Edit only src/a.ts and src/b.ts to fix the labels.",
