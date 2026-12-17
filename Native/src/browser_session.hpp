@@ -10,7 +10,8 @@ void release_browser_session(const std::string &session);
 std::string take_browser_image(const std::string &binding,
                                const std::string &ticket);
 nlohmann::json browser_action(const std::string &binding,
-                              const nlohmann::json &args);
+                              const nlohmann::json &args,
+                              std::string *successor = nullptr);
 struct BrowserNotDispatched : std::runtime_error {
   using std::runtime_error::runtime_error;
 };

@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Managed tab changes on macOS — 2026-12-17
+
+[External Edge and CantorServe checks](evidence/20261217-managed-tabs.md)
+confirmed an approved new-tab read, cancellation before navigation when
+the user selected another tab, and a fresh read identifying a missing
+button. The answer confused placeholders and options with labels. The
+managed-tab test covers part of R9 on macOS.
+
 ## Browser redirect recovery on macOS — 2026-12-17
 
 [Edge redirect checks](evidence/20261217-browser-redirect.md) confirmed that

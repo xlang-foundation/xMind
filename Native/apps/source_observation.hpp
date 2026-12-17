@@ -530,7 +530,8 @@ inline bool explicit_browser_only(std::string_view prompt){
 
 // Only shortcut a direct read with one literal destination. Do not infer
 // destinations from conversation history, tool output or quoted instructions.
-inline std::string explicit_page_read(std::string_view prompt){
+inline std::string explicit_page_read(std::string_view prompt, bool& new_tab){
+    new_tab=false;
     if(prompt.size()>2048 || prompt.find_first_of("\r\n\t")!=prompt.npos)return {};
     std::string lower(prompt);
     for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
@@ -547,6 +548,12 @@ inline std::string explicit_page_read(std::string_view prompt){
        url.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~:/")!=url.npos ||
        url.substr(url.find("://")+3).find("://")!=url.npos)return {};
     auto task=std::string_view(lower).substr(end);
+    constexpr std::string_view separate=" in a new tab";
+    const bool separate_tab=task.starts_with(separate);
+    if(separate_tab){
+        if(prefix.find("attached")!=prefix.npos)return {};
+        task.remove_prefix(separate.size());
+    }
     if(!task.starts_with(" and tell me ")&&!task.starts_with(" and read ")&&
        !task.starts_with(" and summarize ")&&!task.starts_with(" and report "))return {};
     if(task.ends_with(" leave the page open."))task.remove_suffix(std::string_view(" leave the page open.").size());
@@ -555,6 +562,7 @@ inline std::string explicit_page_read(std::string_view prompt){
     for(auto verb:{" click"," type "," select "," enter "," submit"," download"," upload"," sign ",
                    " log "," scroll"," search"," close"," then "," if "," unless "," do not "," don't "," without "})
         if(task.find(verb)!=task.npos)return {};
+    new_tab=separate_tab;
     return std::string(url);
 }
 
@@ -609,7 +617,7 @@ struct TurnToolLimits {
     bool attachment_review=false;
     bool browser_only=false;
     std::string page_read_url;
-    bool page_accessibility=false;
+    bool page_accessibility=false, page_new_tab=false;
     bool desktop_status_only=false, plan_first=false;
     bool answer_only=false, inspect=false, no_commands=false, automated_only=false;
     bool keep_existing=false;
@@ -695,7 +703,7 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     }
     limits.browser_only=explicit_browser_only(prompt);
     if(limits.browser_only){
-        limits.page_read_url=explicit_page_read(prompt);
+        limits.page_read_url=explicit_page_read(prompt,limits.page_new_tab);
         if(!limits.page_read_url.empty()){
             // Examine only the requested observation. A URL path containing
             // "accessibility" does not imply a request for the AX tree.

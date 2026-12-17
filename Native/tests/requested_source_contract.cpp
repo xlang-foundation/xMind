@@ -811,6 +811,11 @@ int main() {
     }
     {
         AttachedBrowserEvidence evidence;
+        const auto separate=turn_limits("Use the browser only. Open https://example.org/Case in a new tab and report the heading.");
+        assert(separate.page_new_tab && separate.page_read_url=="https://example.org/Case");
+        assert(!turn_limits("Use the browser only. Open https://example.org/ and read the new tab instructions.").page_new_tab);
+        assert(!turn_limits("Use the browser only. Open https://example.org/ in a new tab and report the title then click a link.").page_new_tab);
+        assert(turn_limits("Using only the attached browser tab, open https://example.org/ in a new tab and read the title.").page_read_url.empty());
         assert(turn_limits("Using only the attached browser tab, open http://127.0.0.1:5173/ and tell me the second and third names listed on the page. Leave the page open.").page_read_url=="http://127.0.0.1:5173/");
         assert(turn_limits("Use the browser only. Open https://example.org/Case and summarize the article.").page_read_url=="https://example.org/Case");
         assert(turn_limits("Use the browser only. Open https://example.org/ and report the accessible names of the form controls.").page_accessibility);

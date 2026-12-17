@@ -5,6 +5,7 @@ namespace agentflow {
 class BrowserPeer final : public McpToolClient {
   using Json = nlohmann::json;
   std::string binding_;
+  std::string successor_;
   unsigned sequence_ = 0;
   McpServerDescription description_{
       McpWireEra::legacy, "2025-11-25", R"({"tools":{}})",
@@ -12,6 +13,7 @@ class BrowserPeer final : public McpToolClient {
 
 public:
   explicit BrowserPeer(std::string binding) : binding_(std::move(binding)) {}
+  const std::string &successor() const { return successor_; }
   bool ready() const override { return !binding_.empty(); }
   const McpServerDescription &server() const override { return description_; }
   void shutdown() noexcept override { binding_.clear(); }
@@ -35,7 +37,7 @@ private:
       throw McpDispatchFailure(false, id, "");
     Json observation;
     try {
-      observation = browser_action(binding_, args);
+      observation = browser_action(binding_, args, &successor_);
     } catch (const BrowserNotDispatched &) {
       throw McpDispatchFailure(false, id, "");
     }

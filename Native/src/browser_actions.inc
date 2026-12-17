@@ -463,7 +463,9 @@ static Json operate(Connection &c, const Json &args) {
   }
   return {{"dispatched", op}, {"next", "snapshot"}};
 }
-Json browser_action(const std::string &binding, const Json &args) {
+Json browser_action(const std::string &binding, const Json &args,
+                    std::string *successor) {
+  if (successor) successor->clear();
   std::lock_guard lock(gate);
   if (!binding.empty() && valid_browser_action(args))
     for (auto &[owner, c] : connections) {
@@ -472,6 +474,11 @@ Json browser_action(const std::string &binding, const Json &args) {
           check_navigation(c);
           auto result = operate(c, args);
           check_navigation(c);
+          // Capture the new binding under the same lock as the approved tab
+          // operation. A concurrent Settings selection must never qualify.
+          if (successor && c.managed && c.id != binding && result.contains("current") &&
+              !result.contains("error") && result.at("current") == c.target)
+            *successor = c.id;
           // Repair only truncated UTF-8 at bounded diagnostic string
           // boundaries.
           return Json::parse(

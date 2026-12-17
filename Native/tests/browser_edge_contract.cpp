@@ -35,8 +35,11 @@ static void existing_tab(int port, std::string selected, std::string other, cons
     throw std::runtime_error("revoked binding dispatched");
   };
   for(auto args : {Json{{"action","tabs"}}, Json{{"action","switch_tab"},{"tab",other}},
-                   Json{{"action","close_tab"}},Json{{"action","new_tab"}}})
-    check(browser_action(binding,args).contains("error"),"attached tab escaped scope");
+                   Json{{"action","close_tab"}},Json{{"action","new_tab"}}}) {
+    std::string successor="stale";
+    check(browser_action(binding,args,&successor).contains("error") && successor.empty(),
+          "attached tab escaped scope");
+  }
   auto read=[&]{return browser_action(binding,{{"action","snapshot"}});};
   auto redirected=browser_action(binding,{{"action","navigate"},{"url",base+"/redirect"}});
   check(redirected.at("error").at("code")=="browser_origin_changed" &&
@@ -191,8 +194,19 @@ int main(int argc,char** argv) {
     auto action = [&](std::string op, Json input = Json::object()) {
       input["action"] = op;
       std::cerr << op << " ";
-      auto result = browser_action(browser_binding("one"), input);
+      const auto previous=browser_binding("one");
+      std::string successor="stale";
+      auto result = browser_action(previous, input, &successor);
       check(!result.contains("error"), result.dump().substr(0, 350));
+      if (op=="new_tab" || op=="switch_tab" || op=="close_tab") {
+        check(!successor.empty() && successor!=previous && successor==live_browser_binding("one"),
+              "tab action did not transfer the exact new binding");
+        check(result.dump().find(successor)==std::string::npos,"binding leaked into observation");
+        bool refused=false;
+        try { browser_action(previous,{{"action","snapshot"}}); }
+        catch(const BrowserNotDispatched&) { refused=true; }
+        check(refused,"previous tab binding remained valid");
+      } else check(successor.empty(),"unrelated action transferred browser access");
       return result;
     };
     auto wait = [&](std::string text) { action("wait", {{"text", text}}); };
