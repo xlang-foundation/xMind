@@ -838,11 +838,23 @@ if(process.platform!=='win32'){
  const recoveredRun='app_'+createHash('sha256').update('xmind.exec.v1/'+request_id).digest('hex');
  const recoveryPath='/v1/runs/'+recoveredRun+'/event-page?after=0';
  let scenario,calls=[],writes=0,holdDiscovery;
+ const controls=[];
  const backend=createServer(async(req,res)=>{
   calls.push(req.method+' '+req.url);
   assert.ok(req.headers.authorization==='Bearer '+token);
   const send=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
-  if(scenario==='humanWatch'){
+  if(scenario==='literalControls'){
+   if(req.url==='/v1/runs/'+run_id)return send({id:run_id,session_id,state:'running',graph_root:false,parent_id:''});
+   if(req.url.startsWith('/v1/runs/'+run_id+'/events?after=')||req.url==='/v1/runs/'+run_id+'/operations')return send([]);
+   if(req.method==='POST'){
+    let body='';for await(const chunk of req)body+=chunk;
+    if(req.url==='/v1/runs/'+run_id+'/cancel'){controls.push('cancel');return send({state:'running'});}
+    assert.equal(req.url,'/v1/sessions/'+session_id+'/inbox');
+    const item=JSON.parse(body);controls.push(['queued',item.content]);
+    return send({...item,session_id,state:'queued',created_ms:123},202);
+   }
+  }
+  if(scenario==='humanWatch'||scenario==='literalControls'){
    assert.equal(req.method,'GET');
    if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',agent_execution:true,
     provider_profile_admission:true,session_model_selection:true,session_access_modes:true,active_session_map:true,session_usage:true});
@@ -1141,6 +1153,20 @@ if(process.platform!=='win32'){
   }else assert.equal(rows.at(-1).kind,'run.completed');
  }
  try{
+  {
+   scenario='literalControls';calls=[];
+   const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'chat'],
+    {env,stdio:['pipe','pipe','pipe'],timeout:8000});
+   const done=once(child,'close');let err='';
+   child.stdout.resume();child.stderr.on('data',x=>err+=x);
+   // Keep stdin open so these lines take the live interactive path.
+   child.stdin.write('//server stop 5173\n/watch '+run_id+'\n//cancel\n//exit\n//SERVER\tstop 5173\n///path\n/cancel\n/exit\n');
+   const [code]=await done;
+   assert.equal(code,0,err);
+   assert.deepEqual(controls,[['queued','/cancel'],['queued','/exit'],['queued','//path'],'cancel']);
+   assert.equal(err.match(/Cannot send \/\/server/g)?.length,2);
+   assert.match(err,/Detached from run/);
+  }
   {
    scenario='humanWatch';calls=[];
    const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'chat'],

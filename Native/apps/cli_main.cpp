@@ -1,6 +1,7 @@
 #include "agentflow/watch_protocol.hpp"
 #include "application_outcomes.hpp"
 #include "application_usage.hpp"
+#include "local_server_prompt.hpp"
 #include "work_plan.hpp"
 #include "agentflow/console_transport.hpp"
 #include "agentflow/program_entries.hpp"
@@ -579,6 +580,17 @@ void print_process_preview(const nlohmann::json& operation)noexcept{
         if(plan.contains("environment")&&plan["environment"].is_array()&&!plan["environment"].empty()){std::cerr<<"  Environment variables:";for(const auto& item:plan["environment"])if(item.is_object()&&item.contains("name")&&item["name"].is_string())std::cerr<<" "<<Json(item["name"].get<std::string>()).dump();std::cerr<<"\n";}
     }catch(...){std::cerr<<"\nProcess approval preview unavailable; review the recorded operation before deciding.\n";}
 }
+// Decode only after checking the original line for interactive controls.
+// The backend recognizes /server independently, even with commands disabled.
+bool decode_chat_literal(std::string& line){
+    if(!line.starts_with("//"))return true;
+    if(agentflow::local_server_prompt(std::string_view(line).substr(1))){
+        std::cerr<<"Cannot send //server as literal text. The backend reserves /server. Nothing was sent.\n";
+        return false;
+    }
+    line.erase(0,1);
+    return true;
+}
 class ChatInput {
     struct State {
         std::mutex mutex;
@@ -666,7 +678,6 @@ public:
             state->deferred.push_back(std::move(line));state->changed.notify_all();return std::nullopt;
         }
         state->queued_bytes-=line.size();--state->queued_lines;state->changed.notify_all();
-        if(line.starts_with("//"))line.erase(0,1);
         return line;
     }
 private:
@@ -1241,7 +1252,7 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
         if(value!="queued" && value!="running" && value!="paused")throw std::runtime_error("Unknown backend run state");
         if(interactive){
             if(input){
-                const auto control=input->control_line();
+                auto control=input->control_line();
                 if(control&&*control=="/exit"){
                     std::cerr<<"Detached from run "<<run<<"; backend execution continues.\n";
                     return run_detached;
@@ -1256,6 +1267,7 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                     continue; // Re-read durable state; never ask for new approval after cancellation.
                 }
                 if(control&&!control->empty()&&control->find_first_not_of(" \t\r\n")!=std::string::npos){
+                    if(!decode_chat_literal(*control))continue;
                     const auto inbox_id=queued_input_id();const Json queued={{"id",inbox_id},{"content",*control}};
                     const auto response=client.Post("/v1/sessions/"+session+"/inbox",headers,queued.dump(),"application/json");
                     if(!response)throw std::runtime_error("Cannot reach xMind Server while saving queued chat input; inspect the session inbox before resubmitting");
@@ -1958,7 +1970,9 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
         }
         std::optional<std::string> workspace_command;std::string workspace_command_arguments;Json workspace_command_catalogue;
         if(!composed&&!graphSubmission&&!validation&&repair_root.empty()&&prompt.front()=='/'){
-            if(prompt.starts_with("//"))prompt.erase(0,1);
+            if(prompt.starts_with("//")){
+                if(!decode_chat_literal(prompt))continue;
+            }
             else {
                 try{workspace_command_catalogue=request("/v1/workspace/commands");}
                 catch(const std::exception& error){if(prompt=="/commands"){std::cerr<<error.what()<<'\n';continue;}std::cerr<<"Unknown chat command. Use /help, /commands, or // to send a literal slash request.\n";continue;}

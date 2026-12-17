@@ -289,6 +289,15 @@ and writes it to conversation history exactly once. Slash commands remain queued
 for normal processing after the active turn. Closed scripted input is drained as
 commands instead of being interpreted as a live cancellation or detach request.
 
+In ordinary chat and while watching a running turn, double the initial slash
+to send a slash-prefixed prompt. For example, `//cancel` queues the text
+`/cancel` during a run and `//exit` queues `/exit`. Neither controls the run.
+Use `//Users/me/project` for the absolute path `/Users/me/project`.
+The CLI rejects `//server` as a standalone command name, including when
+followed by arguments, because the backend reserves `/server`. To discuss
+that command, start the message with a question such as “What does
+`/server status 5173` do?” Approval and multiline input have separate rules.
+
 At an actual approval prompt, `/allow ID` and `/deny ID` use only the displayed
 owned operation; the backend revalidates its exact plan, arguments and expiry.
 At a graph human prompt, `/input NODE_PATH JSON` forwards strict bounded JSON with
