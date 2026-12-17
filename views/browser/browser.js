@@ -830,20 +830,23 @@ function activityReceipts(storage,workspace,now=Date.now){
     const {run_id:id,seq}=message.event||{};
     if(typeof id!=='string'||!id||id.length>128||!Number.isSafeInteger(seq)||seq<=0)return message;
     const time=now(),previous=seen.get(id);
-    const start=message.event.kind==='tool.started';
+    // Store only sequence and local observation time. Execution can start
+    // much later than the tool request, after the user reviews the operation.
+    const stampKey=message.event.kind==='tool.started'?'toolStartedMs':
+      message.event.kind==='operation.executing'?'executionObservedMs':undefined;
     const starts=previous&&previous[2]<=time?previous[3]:[];
     if(previous&&seq<=previous[1]&&previous[2]<=time){
-      const observed=start&&starts.find(pair=>pair[0]===seq);
-      return {...message,lastObservedMs:previous[2],...(observed?{toolStartedMs:observed[1]}:{})};
+      const observed=stampKey&&starts.find(pair=>pair[0]===seq);
+      return {...message,lastObservedMs:previous[2],...(observed?{[stampKey]:observed[1]}:{})};
     }
-    if(start){
+    if(stampKey){
       starts.push([seq,time]);
       if(starts.length>100)starts.shift();
     }
     seen.delete(id);seen.set(id,[id,seq,time,starts]);dirty=true;
     if(seen.size>12)seen.delete(seen.keys().next().value);
-    if(start||written===undefined||time-written>=1000)flush();
-    return {...message,lastObservedMs:time,...(start?{toolStartedMs:time}:{})};
+    if(stampKey||written===undefined||time-written>=1000)flush();
+    return {...message,lastObservedMs:time,...(stampKey?{[stampKey]:time}:{})};
   }
   return {stamp,flush};
 }

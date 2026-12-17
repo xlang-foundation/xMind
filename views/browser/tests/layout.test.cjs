@@ -705,7 +705,7 @@ test('restored tool activity stays quiet until a fresh operation update in eithe
    assert.equal(row.dataset.stalled,'true');
    now+=1000;send(replay.stamp(event(3,'operation.executing')));
    assert.equal(row.dataset.stalled,'false');
-   assert.equal(row.querySelector('small:last-child').textContent,'23s');
+   assert.equal(row.querySelector('small:last-child').textContent,'Observed 0s','Execution observation must exclude the earlier 23s of preparation');
   }finally{win.close();}
  }
 });
@@ -843,4 +843,74 @@ test('browser activity names the action and only binds a safe origin to the exac
   assert.equal(JSON.parse(rows[1].querySelector('pre:not(.activity-output)').textContent).action,'Select option');
   for(const row of rows)assert.doesNotMatch(row.textContent,/SECRET/);
  }finally{win.close();}
+});
+
+test('command clock excludes approval and keeps its observed start across reload and output',()=>{
+ const {activityReceipts}=require('../browser.js');
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  let now=10000,tick;
+  win.Date.now=()=>now;win.setInterval=fn=>{tick=fn;return 1;};
+  const open=()=>activityReceipts(win.sessionStorage,'workspace',()=>now);
+  const event=(seq,kind)=>({type:'event',event:{run_id:'root',seq,kind,data:{operation_id:'op',activity_id:'a',name:'run_command',arguments:{executable:'sleep'}}}});
+  const events=[event(1,'tool.started'),event(2,'operation.awaiting_approval'),event(3,'operation.executing'),event(4,'process.output')];
+  const prior=open();prior.stamp(events[0]);prior.stamp(events[1]);now+=60000;prior.stamp(events[2]);
+  now+=5000;prior.stamp(events[3]);prior.flush();now+=17000;
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  const snapshot=(run_id,timeout_ms)=>send({type:'operations',operations:[{id:'op',run_id,tool:'run_process',state:'executing',arguments_json:JSON.stringify({timeout_ms,background:false,arguments:['PRIVATE']})}]});
+  snapshot('other',99000);
+  const replay=open();for(const event of events)send(replay.stamp(event));
+  const row=doc.querySelector('#activity-running .activity-item');
+  assert.doesNotMatch(row.textContent,/99s|PRIVATE/);
+  snapshot('root',120000);
+  assert.match(row.textContent,/Observed 22s · Limit 120s/);
+  const accessible=()=>row.querySelector('summary').getAttribute('aria-label');
+  const running=accessible();
+  assert.match(running,/Running · Limit 120s$/);
+  assert.equal(doc.querySelector('#activity-now').textContent,'Running command');
+  assert.match(doc.querySelector('.activity-time').textContent,/Last update 17s ago/);
+  assert.equal(row.dataset.stalled,'true');
+  now+=3000;tick();assert.match(row.textContent,/Observed 25s · Limit 120s/);
+  assert.equal(accessible(),running,'Timer ticks must not change the accessible name');
+  snapshot('root','PRIVATE');
+  assert.doesNotMatch(accessible(),/Limit|PRIVATE/);
+  assert.doesNotMatch(row.textContent,/PRIVATE|82s/);
+  send({type:'event',event:{seq:5,run_id:'root',kind:'run.failed'}});
+  assert.equal(doc.querySelector('#activity-running').children.length,0);
+ }finally{win.close();}
+});
+
+test('reviewed command replaces an uncertain phase only with matching reconciliation evidence',()=>{
+ for(const first of [true,false]){
+  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+  try{
+   win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+   const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+   const event=(seq,kind)=>send({type:'event',event:{run_id:'root',seq,kind,data:{name:'run_command',activity_id:'a',operation_id:'op',arguments:{executable:'sleep'}}}});
+   const receipt=(artifact='op',ack=true)=>send({type:'operations',operations:[{
+    id:'op',tool:'run_process',run_id:'root',state:'failed',arguments_json:'{"profile_id":"workspace-command"}',
+    result_json:JSON.stringify({operation_id:'op',profile_id:'workspace-command',process_tree_retired:true,termination:'timed_out',elapsed_ms:120025,exit_code:137,
+     output_artifact:{operation_id:artifact,state:'complete'},reconciliation:{acknowledges_possible_side_effects:ack,reconciled_unix_ms:10000,note:'PRIVATE'}})
+   }]});
+   send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+   event(1,'tool.started');
+   if(first)receipt();
+   event(2,'operation.uncertain');event(3,'run.failed');
+   const row=doc.querySelector('#activity-finished .activity-item');
+   if(!first){
+    assert.match(row.textContent,/Uncertain/);
+    receipt('other');receipt('op',false);
+    assert.match(row.textContent,/Uncertain/);
+    receipt();
+   }
+   event(4,'operation.uncertain');
+   assert.equal(row.dataset.phase,'timed_out');
+   assert.match(row.textContent,/Exit 137 · 120025 ms process.*Timed out/);
+   assert.equal(JSON.parse(row.querySelector('pre:not(.activity-output)').textContent).state,'timed_out');
+   assert.doesNotMatch(row.textContent,/PRIVATE/);
+   assert.equal(doc.querySelectorAll('#activity-finished .activity-item').length,1);
+  }finally{win.close();}
+ }
 });

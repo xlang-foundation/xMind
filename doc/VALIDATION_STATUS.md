@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Command timing and reviewed history — 2026-12-17
+
+[Edge recovery check](evidence/20261217-activity-command-clock.md) separates approval wait from observed execution, verifies the reconciled timeout row and follows a successful second turn through reload.
+
 ## Foreground command deadlines — 2026-12-17
 
 [Mac timeout evidence](evidence/20261217-process-timeout.md) covers a real Edge timeout, process retirement, quarantine, manual acknowledgment and CLI replay across restart.

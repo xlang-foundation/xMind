@@ -288,20 +288,28 @@
   let nextDocument=false,documentCall=false,formatAttempt,liveAttempt,finishedAttempt,modelSequence=0;
   let startedAt,lastUpdate,ticker,requestNumber=0,fragments=0,backendStart;
   const seconds=ms=>Math.max(0,Math.floor(ms/1000))+'s';
+  const executingCommand=row=>row.kind==='command'&&row.state==='running'&&row.operationPhase==='executing'&&row.card.dataset.phase==='working';
   function tickActivity(){
     const time=Date.now(),quiet=time-lastUpdate;
     const stalled=quiet>=15000 && now.dataset.state==='running';
     now.dataset.stalled=String(stalled);
     const parts=[backendStart?'Elapsed '+seconds(time-backendStart):'Observed '+seconds(time-startedAt)];
-    if(requestNumber)parts.push('Request '+requestNumber);
-    if(fragments)parts.push(fragments+(fragments===1?' chunk':' chunks'));
+    const commandActive=[...activityRows.values()].some(executingCommand);
+    if(!commandActive&&requestNumber)parts.push('Request '+requestNumber);
+    if(!commandActive&&fragments)parts.push(fragments+(fragments===1?' chunk':' chunks'));
     // The shared call clock validates run, attempt and timestamp before marking traffic.
     const silence=modelClock?.hasAttribute('data-provider-traffic')?'No reply update for ':'No update for ';
-    parts.push(stalled?silence+seconds(quiet):'Last update '+seconds(quiet)+' ago');
+    parts.push(stalled&&!commandActive?silence+seconds(quiet):'Last update '+seconds(quiet)+' ago');
     clockLine.textContent=parts.join(' · ');
     for(const row of activityRows.values())if(row.state==='running'){
       const silent=time-row.updated;
       row.card.dataset.stalled=String(silent>=15000);
+      if(executingCommand(row)&&(row.executionObserved||row.commandLimit)){
+        // This is observation time, never a promised deadline or execution receipt.
+        const timing=row.executionObserved?'Observed '+seconds(time-row.executionObserved):'';
+        row.duration.textContent=[timing,row.commandLimit].filter(Boolean).join(' · ');
+        continue;
+      }
       row.duration.textContent=seconds(time-row.started)+(silent>=15000 && row.card.dataset.phase==='working'?' · No update for '+seconds(silent):'');
     }
   }
@@ -348,7 +356,12 @@
        !['cancelled','timed_out','exited'].includes(result.termination))return;
     // Never retain stdout, stderr or the command line in the activity cache.
     const tests=result.termination==='exited'&&result.truncated===false?reportedTestLabel(item.reported_tests):'';
-    return {termination:result.termination,tests,exit:validExit(result.exit_code)?result.exit_code:undefined,
+    const review=result.reconciliation;
+    const reconciled=item.state==='failed'&&['cancelled','timed_out'].includes(result.termination)&&
+      review?.acknowledges_possible_side_effects===true&&Number.isSafeInteger(review.reconciled_unix_ms)&&review.reconciled_unix_ms>0&&
+      result.output_artifact?.operation_id===item.id&&result.output_artifact.state==='complete'&&
+      typeof result.profile_id==='string'&&!!result.profile_id&&result.profile_id===parseArguments(item.arguments_json)?.profile_id;
+    return {termination:result.termination,reconciled,tests,exit:validExit(result.exit_code)?result.exit_code:undefined,
       elapsed:Number.isSafeInteger(result.elapsed_ms)&&result.elapsed_ms>=0?result.elapsed_ms:undefined};
   }
   const syncOperationRows=()=>{
@@ -373,18 +386,22 @@
       if(earlyOperations.has(key)){
         const early=earlyOperations.get(key);
         advanceOperation(row,early.state,early.observed);
+        if(early.executionObserved)row.executionObserved=early.executionObserved;
         earlyOperations.delete(key);
       }
       // A first snapshot may already be present when the saved start is replayed.
       advanceOperation(row,binding?.state,row.operationPhase?Date.now():row.observed);
+      if(binding?.tool==='run_process')row.commandLimit=binding.commandLimit;
       if(row.state==='running'&&row.operationPhase==='awaiting_approval')approvals.add(key);
       else approvals.delete(key);
     }
-    const operation=row.operationPhase;
     // A process receipt may arrive before or after the tool event. Only
     // associate it by exact run and operation, never by executable or profile.
-    if(row.boundId&&binding?.receipt&&!row.receipt)row.receipt=binding.receipt;
+    if(row.boundId&&binding?.receipt&&(!row.receipt||binding.receipt.reconciled))row.receipt=binding.receipt;
     const receipt=row.receipt;
+    // Reconciliation happens after the terminal event. A verified failed
+    // receipt supersedes the earlier uncertainty, even on out-of-order replay.
+    const operation=row.operationPhase==='uncertain'&&receipt?.reconciled?'failed':row.operationPhase;
     const finished=row.state!=='running';
     const command=finished&&row.kind==='command';
     const code=command?(row.evidence?.exit_code??receipt?.exit):undefined;
@@ -438,7 +455,9 @@
         row.testLabel.remove();row.testLabel=undefined;
       }
     }
-    row.summary.title=(row.isMcp?row.card.querySelector('strong').textContent:row.label)+(row.resource?' · '+row.resource:'')+' · '+(phase==='waiting'?'Waiting for approval':phase==='input'?'Waiting for input':phase==='timed_out'?'timed out':phase);
+    const phaseLabel=executingCommand(row)?['Running',row.commandLimit].filter(Boolean).join(' · '):
+      phase==='waiting'?'Waiting for approval':phase==='input'?'Waiting for input':phase==='timed_out'?'timed out':phase;
+    row.summary.title=(row.isMcp?row.card.querySelector('strong').textContent:row.label)+(row.resource?' · '+row.resource:'')+' · '+phaseLabel;
     for(const field of [exit,processTime,toolTime,tests,row.readRange])if(field)row.summary.title+=' · '+field;
     row.summary.setAttribute('aria-label',row.summary.title);row.card.classList.toggle('needs-review',phase==='waiting');
     }
@@ -476,7 +495,8 @@
     const executing=[...activityRows.values()].find(row=>row.state==='running'),activeCount=[...activityRows.values()].filter(row=>row.state==='running').length,busy=activePhase()||!!executing;
     if(!activePhase()||activityRun!==stoppingRun)stoppingRun=undefined;
     const notice=busy&&streamNotice;
-    const label=notice?(stoppingRun?'Cancellation unconfirmed · ':'')+notice:stoppingRun?'Cancelling…':activityApprovals?'Waiting for approval · '+activityApprovals:pendingMcpOperations.size?'Waiting for input · '+pendingMcpOperations.size:activityPhase==='paused'?'Paused':executing?'Working'+(activeCount>1?' · '+activeCount:'…'):activityStage||(activityPhase==='running'?'Working…':activityPhase==='queued'?'Starting…':activityPhase==='paused'?'Paused':activityPhase==='completed'?'Completed':activityPhase==='failed'?'Run failed':activityPhase==='cancelled'?'Cancelled':'Ready');
+    const working=activeCount>1?'Working · '+activeCount:executing&&executingCommand(executing)?'Running command':'Working…';
+    const label=notice?(stoppingRun?'Cancellation unconfirmed · ':'')+notice:stoppingRun?'Cancelling…':activityApprovals?'Waiting for approval · '+activityApprovals:pendingMcpOperations.size?'Waiting for input · '+pendingMcpOperations.size:activityPhase==='paused'?'Paused':executing?working:activityStage||(activityPhase==='running'?'Working…':activityPhase==='queued'?'Starting…':activityPhase==='paused'?'Paused':activityPhase==='completed'?'Completed':activityPhase==='failed'?'Run failed':activityPhase==='cancelled'?'Cancelled':'Ready');
     if(nowText.textContent!==label)nowText.textContent=label;now.dataset.state=notice||activityApprovals||pendingMcpOperations.size||activityPhase==='paused'?'waiting':busy?'running':activityPhase==='failed'?'failed':'idle';
     byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||activityRows.size>0;finished.hidden=finishedList.children.length===0;
     let finishedText='Finished · '+finishedList.children.length;
@@ -631,7 +651,7 @@
   };
   const trimActivity=()=>{while(activityRows.size>100){const oldest=[...activityRows].find(([,row])=>row.state!=='running');if(!oldest)break;oldest[1].card.remove();activityRows.delete(oldest[0]);}};
   const flushOutput=()=>{outputFrame=undefined;for(const row of activityRows.values())if(row.outputDirty){row.outputDirty=false;const follow=row.output.scrollHeight-row.output.scrollTop-row.output.clientHeight<24;row.output.hidden=false;row.output.textContent=row.tail;if(follow)row.output.scrollTop=row.output.scrollHeight;}};
-  const handleActivityEvent=(event,child,lastObservedMs,toolStartedMs)=>{
+  const handleActivityEvent=(event,child,lastObservedMs,toolStartedMs,executionObservedMs)=>{
     if(!event||typeof event.kind!=='string')return;
     const kind=event.kind,data=event.data||{},scope=child||event.run_id||activityRun||'root';
     if(!child && activityRun && event.run_id && event.run_id!==activityRun)return;
@@ -676,12 +696,15 @@
     if(kind.startsWith('operation.')&&data.operation_id){
       const row=[...activityRows.values()].find(item=>item.scope===scope&&item.boundId===data.operation_id);
       const phase=kind.slice('operation.'.length);
+      const executionObserved=phase==='executing'&&Number.isSafeInteger(executionObservedMs)&&
+        executionObservedMs>0&&executionObservedMs<=received?executionObservedMs:undefined;
       if(row){
+        if(executionObserved&&!row.executionObserved)row.executionObserved=executionObserved;
         advanceOperation(row,phase,lastUpdate);syncActivity();
       }else if((!late||replay)&&Object.hasOwn(operationRank,phase)){
         const key=operationKey(scope,data.operation_id);
         if(operationRank[phase]>(operationRank[earlyOperations.get(key)?.state]||0))
-          remember(earlyOperations,key,{state:phase,observed:lastUpdate});
+          remember(earlyOperations,key,{state:phase,observed:lastUpdate,executionObserved});
       }
       return;
     }
@@ -761,11 +784,14 @@
     else if(message.type==='operations'){const items=message.operations||[],ids=new Set(items.map(item=>operationKey(item.run_id,item.id)));for(const id of operationStates.keys())if(!ids.has(id))operationStates.delete(id);for(const item of items){
       const key=operationKey(item.run_id,item.id),old=operationStates.get(key);
       const receipt=processReceipt(item);
-      if(old){old.state=item.state;if(receipt)old.receipt=receipt;continue;}
       const args=parseArguments(item.arguments_json)||{};
+      const limit=args.timeout_ms;
+      const commandLimit=item.tool==='run_process'&&args.background===false&&Number.isSafeInteger(limit)&&limit>0&&limit<=86400000?
+        'Limit '+limit/1000+'s':undefined;
+      if(old){old.state=item.state;if(receipt)old.receipt=receipt;old.commandLimit=commandLimit;continue;}
       const browser=item.tool==='mcp_tool'&&args.peer_tool==='browser_use'?parseArguments(args.arguments_json):null;
       const origin=browser?.action==='navigate'?resourceLabel({url:browser.url}):'';
-      operationStates.set(key,{id:item.id,receipt,origin,alias:args.alias,peerTool:peerIdentifier(args.peer_tool||args.peer_name),server:peerIdentifier(args.server_config_id),run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
+      operationStates.set(key,{id:item.id,receipt,commandLimit,origin,alias:args.alias,peerTool:peerIdentifier(args.peer_tool||args.peer_name),server:peerIdentifier(args.server_config_id),run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});}syncActivity();}
     else if(message.type==='mcp-inputs'){
       pendingMcpOperations.clear();
       for(const {run_id,operation_id} of message.requests||[]){
@@ -774,7 +800,7 @@
       }
       syncActivity();
     }
-    else if(['event','owned-event','graph-event'].includes(message.type))handleActivityEvent(message.event,message.type==='event'?undefined:message.child_id||message.event?.run_id||'child',message.lastObservedMs,message.toolStartedMs);
+    else if(['event','owned-event','graph-event'].includes(message.type))handleActivityEvent(message.event,message.type==='event'?undefined:message.child_id||message.event?.run_id||'child',message.lastObservedMs,message.toolStartedMs,message.executionObservedMs);
   });
   syncActivity();
   // Native comparison controls stay in Changes; terminal remains independent.
