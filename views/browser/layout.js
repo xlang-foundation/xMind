@@ -570,7 +570,7 @@
       row.duration.before(make('small','Already applied'));
     }
     if(state==='failed' && !row.isMcp && row.name==='edit_file'){
-      const reason=new Map([['invalid_arguments','Invalid edit arguments'],['content_conflict','Text did not match'],
+      const reason=new Map([['invalid_arguments','Invalid edit arguments'],['content_conflict','Text did not match'],['duplicate_binding','Duplicate local declaration'],
         ['file_version_conflict','File changed'],['workspace_access_denied','Path denied'],
         ['file_unavailable','File unavailable'],['permission_denied','Permission denied']]).get(result?.failure_code);
       if(reason){

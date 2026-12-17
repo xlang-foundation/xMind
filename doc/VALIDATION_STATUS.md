@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Failed test counts and JavaScript edit review — 2026-12-16
+
+[Edge apostrophe repair](evidence/20261216-cinema-repair.md#guarding-javascript-edits-and-restoring-failed-counts) restored both failed test counts after an update. The first turn reproduced the regression but proposed a duplicate declaration. The reviewer denied it. The follow-up passed 11 tests, independently verified with 72 additional comparisons. The new backend guard has synthetic coverage. Single-turn repair remains open.
+
 ## Saved regression and runner recovery — 2026-12-16
 
 [Two-turn Edge repair](evidence/20261216-cinema-repair.md#continuing-a-saved-failing-test) fixed the whitespace bug. The initial turn added the failing test. After an update, xMind found the implementation and corrected the runner from Vitest to Node without command coaching. Both xMind and independent checks passed ten tests. Edge confirmed the search results. The first turn failed and the follow-up took over five minutes. Single-turn reliability remains open.

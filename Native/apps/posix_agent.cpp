@@ -287,6 +287,8 @@ class PosixAgent final : public RunExecutor {
                     {"message","This exact edit already succeeded in this turn and the file is unchanged since that save. "
                                "No additional write was made. Report the observed results or continue with a distinct step."}};
             }
+            if(new_duplicate_binding(path,plan.before.content,plan.after_content))
+                return {{"error",{{"code","duplicate_binding"},{"message","No change was applied. The proposed JavaScript repeats a local declaration. Replace the original declaration instead of adding a second one."}}}};
             const auto actual = [&]{
                 try {return files_.execute_edit(store_, operation, run, plan, expiry, cancel,guidance);}
                 catch(const ToolGuidanceChanged&){throw;}

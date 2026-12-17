@@ -146,3 +146,32 @@ Run f1981546e6b241ca98bcafea108de041 listed cinema, read all 36 lines of filter.
 Independent verification used `node --test cinema/*.test.mjs` (10/10). For each name containing an ASCII space, replace every space in the query with U+00A0 followed by two ASCII spaces and evaluate matchesName against the original. All 1,581 matched. In the reloaded Edge preview the single, double, nonbreaking and mixed spacing queries each found Bai Fan once. BaiFan returned zero. The decomposed Lü Yunfeng query returned one and clearing restored 1,593. Inventory c410c74269e1e752c167ee5ccee7571c6cdf910c3b2ff1b1ada05880585259b0 differed from the initial inventory only in the helper and regression test. It remained identical after the final turn.
 
 This is a two-turn repair spanning a runtime update. The original turn failed. It does not demonstrate a one-request repair on one build, or a correct first choice of test runner. The displayed failure notice could better distinguish an incompatible runner from a failing assertion. R4 remains open.
+
+## Apostrophes and failed-test counts
+
+On the installed f7fa69e2 build, inventory c410c74269e1e752c167ee5ccee7571c6cdf910c3b2ff1b1ada05880585259b0 still matched. The independently checked ten cases passed. External Edge found one Bao Bei'er with the ASCII apostrophe and zero with U+2019 or with the apostrophe omitted. In a new Default conversation on the same CantorServe profile, send the following.
+
+> In the cinema project, searching for Bao Bei’er with a curly apostrophe misses Bao Bei'er. Please add a failing regression test, run it to confirm the bug, fix the search so straight and curly apostrophes match each other, then run the full cinema test suite and report the results. Keep the data and previous tests intact.
+
+Run 94744aee2d444b0b833fa301b93c4741 listed cinema and read filter.test.mjs and 名字 filter.mjs. Operation d0818d2dcf0010212dcd6be46006e2c1 appended four lines testing the reverse direction. The first 36 lines still matched the previous test hash and only the test file changed (SHA-256 c6707314e056aa5a64597a2987111510b6ae20baabf7f6181bd2b89f2bb57e0e). Independent Node verification passed the original ten cases and failed only the new one.
+
+- Operation 05404663bb52b381c785b2b1f5d96f74 ran `node --test cinema/filter.test.mjs`. Exit 1 in 146 ms, 8 tests with 7 passing and 1 failing.
+- Operation 7e27cdd45fde55e2144e59bcd92ced72 added cinema/filter.invalid.test.mjs to the same command. Exit 1 in 144 ms, 11 tests with 10 passing and 1 failing.
+- Node emitted assertion details after the summary. Activity displayed each exit but omitted both counts. The original output included the totals and the failure on line 39.
+- After an empty response, proposal c099294ee8fb08a513924313a586d2bb replaced the query declaration with both query and name declarations. The original name declaration would remain. Edge warned of a syntax error on line 10. Denying the proposal cancelled the run and left the benchmark identical to the failing-test inventory. Five requests used 15,207 input, 613 output and 0 cached in 331.9 s. This single-request trial reproduced the bug but did not repair it.
+
+## Guarding JavaScript edits and restoring failed counts
+
+br1553 added support for the Node spec reporter’s diagnostic section following a failure summary. The parser requires a complete footer, positive failure count, location and failure title. It rejects duplicate summaries and retains the normal full-output checks. It does not derive exit status from text. The 420 UI tests, 16 focused native checks (49.74 s) and visible Edge controller exercise passed on manifest da4a707f7f51c5d12aebd126c21690b464b389f3d1e10544ea67f8201929480d. The original request continued on the previous runtime until cancellation.
+
+br1555 also screened new duplicate local declarations before proposing an edit. The native check examines short runs of simple JavaScript const and let assignments, clears its window across braces and skips multiline strings and block comments. It does not parse arbitrary JavaScript. Synthetic tests exercise the rejected shape, correction guidance, unaffected scopes, and the redacted Activity reason. The combined build passed 420 controller/layout/renderer tests, 16 native checks in 49.85 s and the visible Edge controller exercise. Manifest 71e7ef2de63fdb512a7a5d4c540323455abd99bf9743f90d8206f690b1d12aad stayed stable.
+
+Upgrade1556 installed c6a73078a0ddd6c1758614ef4861cf2a3bbf1864f0e6237aff9de371fb7b4777 and updated layout.js. No prior run, operation, event or inbox rows were missing. Reopening 64302401428a85478a5de8cdd5ac013a in Edge displayed both retained exit-1 commands with 7/8 and 10/11 passing respectively, and the denied edit. No failed command was replayed to obtain its counts.
+
+Send the following in that conversation using the same Default permissions and CantorServe model.
+
+> In the cinema project, fix the apostrophe search bug covered by the existing failing regression test. Straight and curly apostrophes should match in either direction. Leave tests and data intact, run all cinema tests and report the results.
+
+Run 95c7e9a26d1444b39596ad96800fe191 listed cinema and read the test and helper. Approved edit e27b938a055d4dbf88a238139ca8267a replaced both declarations, mapping U+2018 and U+2019 to ASCII apostrophes after NFC normalization. The proposal was valid on the first attempt, so the new duplicate guard has synthetic coverage only. Node operation 4ac44e31e424a1fd20e0f62b79aa081d passed all eight tests in the single file in 144 ms. Operation f773408d39e54c4348cf115d96dbbfd4 passed all eleven with the literal argument `cinema/*.test.mjs` in 138 ms. Edge reload restored all six Activity rows, the eleven-test answer and usage. The journal agreed on 4 requests, 15,618 input, 479 output and 0 cached. Elapsed time was 302.6 s.
+
+Independent verification passed all eleven tests. For all eight names containing an ASCII apostrophe in stars.json, substitute each of the three forms on both sides of matchesName. All 72 pairs passed. Omitting the apostrophe still failed. The live Edge site showed one result for each form of Bao Bei'er, zero for Bao Beier, one for Bai Fan with double spaces, one for the decomposed Lü Yunfeng query and 1,593 when cleared. Inventory 4c40a1778d35d478f9e8aef9c6aecefe4fe92c56fee6748082e9717e0f0d26f0 changed only the test and helper from the initial inventory. This was a two-turn repair with an intervening update. The unassisted single-turn gate remains open.

@@ -110,6 +110,16 @@ int main() {
         assert(effects==2);
     }
     {
+        using agentflow::new_duplicate_binding;
+        const std::string original="function read(){\n  const key = item.name;\n  const value = item.value;\n}";
+        const std::string invalid="function read(){\n  const key = item.name;\n  // normalize\n  const value = item.value\n    .trim();\n  const key = item.name.trim();\n}";
+        assert(new_duplicate_binding("src/名字 file.mjs",original,invalid));
+        assert(new_duplicate_binding("src/file.js","let id = 1;","let id = 1;\nconst id = 2;"));
+        assert(!new_duplicate_binding("readme.md",original,invalid));
+        assert(!new_duplicate_binding("a.js",invalid,invalid+"\n"));
+        assert(!new_duplicate_binding("a.js",original,original+"\n"+original));
+        assert(!new_duplicate_binding("a.js",original,"/*\n"+invalid+"\n*/"));
+        assert(!new_duplicate_binding("a.js",original,"const source = "+std::string(1,char(96))+invalid+char(96)));
         using agentflow::repeated_edit_lines;
         const std::string block="int hours;\nint minutes;\nint seconds;\n";
         auto warning=repeated_edit_lines("old\n"+block,"new\n"+block+block);
@@ -1301,6 +1311,10 @@ int main() {
             assert(next.find("Fix the failing test")!=std::string::npos && next.find("END_EDIT")==std::string::npos);
             assert(work.messages[3].tool_calls.front().arguments_json==draft);
         }
+        auto collision=work;
+        collision.messages.back().content=R"({"error":{"code":"duplicate_binding"}})";
+        const auto repair=agentflow::cantorserve::text_actions(collision);
+        assert(repair.messages.back().content.find("original declaration")!=std::string::npos);
         auto mismatch=work;
         const auto candidate=cantorserve::Json{{"path","file.ts"},{"old_text","    first\n      second\n    last"},{"new_text","REJECTED_SOURCE"}}.dump();
         mismatch.messages[3].tool_calls.front().arguments_json=candidate;

@@ -225,6 +225,9 @@ test('compact rows pause native edit aliases for approval and preserve failed ou
   const failed=doc.querySelector('#activity-finished [data-state=failed]');
   assert.match(failed.querySelector('summary').textContent,/Invalid edit arguments/);
   assert.doesNotMatch(failed.textContent,/SECRET/);
+  const collision={...invalid,call_id:'collision',arguments:{path:'code.js'}};
+  tool(25,'tool.started',collision);tool(26,'tool.failed',{...collision,data:{failure_code:'duplicate_binding',message:'SECRET'}});
+  assert.match(doc.getElementById('activity-finished').textContent,/Duplicate local declaration/);
   const unknown={...invalid,call_id:'unknown',arguments:{path:'other.cpp'}};
   tool(23,'tool.started',unknown);tool(24,'tool.failed',{...unknown,data:{failure_code:'SECRET'}});
   assert.doesNotMatch(doc.getElementById('activity-finished').textContent,/SECRET/);

@@ -10,6 +10,41 @@
 #include <vector>
 
 namespace agentflow {
+// Catch an accidental second local binding in a short straight-line edit.
+// This is deliberately narrower than the JS parser in the approval UI.
+// Skip multiline literals/comments and never compare across braces.
+inline bool new_duplicate_binding(std::string_view path,std::string_view before,std::string_view after){
+    if(!path.ends_with(".js")&&!path.ends_with(".mjs")&&!path.ends_with(".cjs"))return false;
+    const auto duplicate=[](std::string_view text){
+        std::vector<std::string_view> recent;
+        while(!text.empty()){
+            const auto end=text.find('\n');
+            auto line=text.substr(0,end);
+            text=end==text.npos?std::string_view{}:text.substr(end+1);
+            const auto first=line.find_first_not_of(" \t");
+            if(first==line.npos)continue;
+            line.remove_prefix(first);
+            if(line.starts_with("//"))continue;
+            if(line.find_first_of("{}")!=line.npos){recent.clear();continue;}
+            if(recent.size()==12)recent.erase(recent.begin());
+            recent.push_back({});
+            if(line.starts_with("const "))line.remove_prefix(6);
+            else if(line.starts_with("let "))line.remove_prefix(4);
+            else continue;
+            auto n=line.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$");
+            if(!n||n==line.npos||!line.substr(n).starts_with(" ="))continue;
+            auto name=line.substr(0,n);
+            if(std::ranges::find(recent,name)!=recent.end())return true;
+            recent.back()=name;
+        }
+        return false;
+    };
+    for(auto source:{before,after})
+        if(source.size()>131072||source.find(char(96))!=source.npos||source.find("/*")!=source.npos||
+           source.find("\\\n")!=source.npos||source.find("\\\r")!=source.npos)return false;
+    return duplicate(after)&&!duplicate(before);
+}
+
 // Compare only complete adjacent lines across a changed boundary. Report
 // coordinates, never copy surrounding file contents into a write receipt.
 inline std::optional<std::string> repeated_edit_lines(std::string_view before,std::string_view after){
@@ -61,7 +96,7 @@ inline void describe_edit_failure(nlohmann::json& result,nlohmann::json& receipt
     if(!result.is_object() || !result.contains("error"))return;
     auto& error=result.at("error");
     if(!error.is_object() || !error.contains("code"))return;
-    for(const auto* code:{"invalid_arguments","content_conflict","file_version_conflict",
+    for(const auto* code:{"invalid_arguments","content_conflict","file_version_conflict","duplicate_binding",
                           "workspace_access_denied","file_unavailable","permission_denied"}){
         if(error.at("code")!=code)continue;
         receipt["failure_code"]=code;

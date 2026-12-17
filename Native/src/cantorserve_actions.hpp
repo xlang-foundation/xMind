@@ -1054,10 +1054,12 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                     if(can_read && can_edit && call.name=="edit_file" && source.unfinished_file.empty()){
                         const auto reply=Json::parse(wire.messages.back().content,nullptr,false);
                         invalid_edit=reply.contains("error") && reply["error"].contains("code") &&
-                            (reply["error"]["code"]=="content_conflict" ||
+                            (reply["error"]["code"]=="content_conflict" || reply["error"]["code"]=="duplicate_binding" ||
                              (document_retry && reply["error"]["code"]=="invalid_arguments"));
                         if(invalid_edit && reply["error"]["code"]=="content_conflict")
                             edit_hint=indentation_hint(source);
+                        if(invalid_edit && reply["error"]["code"]=="duplicate_binding")
+                            edit_hint="\nThe proposed replacement declared a local name twice. Include the original declaration in the replaced range.";
                     }
                     if(can_run && (call.name=="edit_file" || call.name=="create_file") &&
                        source.unfinished_file.empty()){

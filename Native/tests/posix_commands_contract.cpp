@@ -46,6 +46,14 @@ void reported_tests_contract(){
     require(footer(spec+tap).is_null()&&footer(tap+spec).is_null()&&footer(spec+spec).is_null()&&
         footer(spec.substr(0,spec.find("ℹ pass"))+tap.substr(tap.find("# pass"))).is_null()&&
         footer(spec.substr(0,spec.find("3.582584"))+"3.5.1").is_null(),"ambiguous Node counts");
+    const std::string red="ℹ tests 8\nℹ suites 0\nℹ pass 7\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 47.971708\n";
+    const std::string detail="\n✖ failing tests:\n\ntest at src/example.test.mjs:38:1\n✖ missing match (0.35ms)\n  AssertionError: PRIVATE\n";
+    require(footer(red+detail)==Json{{"runner","Node"},{"total",8},{"passed",7},{"failed",1},{"skipped",0},{"todo",0}},
+        "Node assertion diagnostics hid the failure counts");
+    require(footer(spec+detail).is_null()&&footer(red+detail+tap).is_null()&&footer(red+detail+spec).is_null()&&
+        footer(red+detail+detail).is_null()&&footer(red+"✖ failing tests:\n").is_null()&&
+        footer(red+"✖ failing tests:\nnot a location").is_null()&&footer(red+"other output").is_null(),
+        "Ambiguous failure footer accepted");
     const auto expected=Json{{"runner","Vitest"},{"total",462},{"passed",458},{"skipped",4},{"failed",0},{"todo",0}};
     require(footer(vitest_output)==expected,"Vitest test count vs file count");
     require(footer(tap)==Json{{"runner","TAP"},{"total",3},{"passed",1},{"failed",1},{"skipped",0},{"todo",1}},"TAP counts");

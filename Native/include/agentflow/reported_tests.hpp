@@ -62,13 +62,29 @@ inline Json footer(View output){
     // Retain only the last nonempty lines. Reject multiple suite summaries.
     std::array<View,8> tail{};
     int summaries=0;
+    enum class Diagnostics { none, location, title, body };
+    auto diagnostic=Diagnostics::none;
     while(!output.empty()){
         const auto end=output.find('\n');
         const auto line=trim(output.substr(0,end));
         if(!line.empty()){
             if(line.starts_with("Tests ")||line.starts_with("# tests ")||line.starts_with("ℹ tests "))++summaries;
-            for(std::size_t i=1;i<tail.size();++i)tail[i-1]=tail[i];
-            tail.back()=line;
+            // Node's spec reporter repeats failures after the counts.
+            // Freeze the footer, but keep scanning for conflicting summaries.
+            if(line=="✖ failing tests:"){
+                if(diagnostic!=Diagnostics::none||!tail[0].starts_with("ℹ tests ")||
+                   !tail.back().starts_with("ℹ duration_ms "))return nullptr;
+                diagnostic=Diagnostics::location;
+            }else if(diagnostic==Diagnostics::location){
+                if(!line.starts_with("test at "))return nullptr;
+                diagnostic=Diagnostics::title;
+            }else if(diagnostic==Diagnostics::title){
+                if(!line.starts_with("✖ "))return nullptr;
+                diagnostic=Diagnostics::body;
+            }else if(diagnostic==Diagnostics::none){
+                for(std::size_t i=1;i<tail.size();++i)tail[i-1]=tail[i];
+                tail.back()=line;
+            }
         }
         if(end==output.npos)break;
         output.remove_prefix(end+1);
@@ -90,6 +106,7 @@ inline Json footer(View output){
     const auto dot=duration.find('.');
     if(duration.empty()||duration.find_first_not_of("0123456789.")!=View::npos||
        dot==0||dot==duration.size()-1||dot!=duration.rfind('.'))return nullptr;
+    if(diagnostic!=Diagnostics::none&&(diagnostic!=Diagnostics::body||number(tail[3])<=0))return nullptr;
     if(number(tail[1])<0||number(tail[4])!=0)return nullptr;
     return Counts{number(tail[0]),number(tail[2]),number(tail[3]),number(tail[5]),number(tail[6])}.summary(node?"Node":"TAP");
 }
