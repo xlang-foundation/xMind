@@ -90,3 +90,17 @@ test('incomplete split input is a lower bound and is excluded from the weighted 
   assert.equal(report.totals.cache,21);
   assert.equal(report.totals.cache_partial,true);
 });
+
+test('rejected latency needs an adjacent matching attempt and a valid duration', t => {
+  const {host,save} = fixture(t);
+  for (const [key,latency,expected] of [['valid',8,8],['zero',0,0],['late',11,undefined],
+      ['foreign',5,undefined],['gap',3,undefined],['original',4,2]]) {
+    const rows = call(12,6);
+    if (key==='original') rows[2][1].first_token_ms=2;
+    if (key==='gap') rows.push(['progress',{}]);
+    const timing = {rejected_attempt:key==='foreign'?'b'.repeat(32):attempt_id,first_token_ms:latency};
+    save(key,[...rows,['agent.incomplete_action_retry',{...timing,action_error:'invalid_action'}],end('completed')]);
+    save(key+'fail',[...rows,['run.failed',{...timing,state:'failed',reason:'provider_incomplete_action'}]]);
+    for (const id of [key,key+'fail']) assert.equal(host.usage(id).requests[0].first_token_ms,expected);
+  }
+});

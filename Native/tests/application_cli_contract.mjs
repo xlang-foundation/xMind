@@ -9,7 +9,7 @@ import {readFile,realpath,rm,stat} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
-import {followTurn} from '../../Tools/application-client-v1.mjs';
+import {followTurn,readSessionUsage} from '../../Tools/application-client-v1.mjs';
 import {checkSubscriptionIds} from './cli_a2a_resubscribe.mjs';
 const [program,modules,...rest]=process.argv.slice(2);
 const bundled=modules==='--bundled';
@@ -90,6 +90,7 @@ try{
   assert.equal(caps.features.watch_diagnostics,true);
   assert.equal(caps.features.watch_attempt_times,true);
   assert.equal(caps.features.watch_response_times,true);
+  assert.equal(caps.features.watch_rejected_times,true);
   assert.equal(caps.features.watch_tool_receipts,true);
   assert.equal(caps.workspace,undefined);
   const schema=JSON.parse(await readFile(new URL('../../doc/watch-v1.schema.json',import.meta.url),'utf8'));
@@ -230,6 +231,11 @@ async function checkHeadlessRestart(folder){
       assert.deepEqual(emptyUsage.turns,[]);
       assert.equal(emptyUsage.summary.requests,0);
       assert.equal(emptyUsage.summary.total.value,null);
+      const usageConnection={program:resolve(program),workspace:root,port:Number(port),token,
+        validateUsage:report=>report.type==='session_usage'};
+      assert.deepEqual(await readSessionUsage(usageConnection,session.id),emptyUsage);
+      await assert.rejects(readSessionUsage({...usageConnection,validateUsage:()=>false},session.id),/Invalid session/);
+      await assert.rejects(readSessionUsage(usageConnection,'--help'),/scoped session/);
       const menu=cli('--workspace',root,'commands',session.id,'--json');
       assert.equal(menu.schema_version,1);
       assert.deepEqual(menu.workspace,scoped.workspace);

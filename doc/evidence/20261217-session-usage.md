@@ -28,3 +28,52 @@ turn time shown in Edge cannot substitute for model time.
 This checks stored receipts for one real turn and controlled sessions with
 multiple turns. It does not verify a complete live session across clients,
 wall time over CLI watch, or Linux and Windows. No model call was replayed.
+
+## Complete Edge session and watch replay
+
+Run the two checks with Node 26.12.0 and the configured local CLI owner
+environment. Use the existing vue-benchmark workspace and an idle, visible
+session composed of browser turns. Do not submit the prompts again.
+
+```sh
+node Tools/check-session-usage.mjs "$PROGRAM" "$PORT" "$PROJECT" "$SESSION"
+node Tools/check-session-watch.mjs "$PROGRAM" "$PORT" "$PROJECT" "$SESSION"
+node --test Native/tests/application_session_usage.test.mjs
+```
+
+Trial 1613 in session 1ef86f4bea0a34285dded58786050d3b matched total
+usage, but watch omitted the rejected request's first token at 100,689 ms
+on turn 9, request 3. The retry receipt carried the measurement. Both
+projection layers now negotiate rejected timing with diagnostics. The
+fourth host test failed before the change, then all four passed. The
+native test verifies the prior shape without negotiation, bounded timing,
+no private metadata and stable second projection on retry and failure.
+
+Trial br1614 verified 2,924 tracked inputs against the index. The before and
+after inventory hash was dd3e4c5667361df94f4eefaa7251d9cdfef5677f2f0f2446dca6b91c627122dd.
+The [ten native checks](20261217-edit-conflict.md#verification) passed in
+48.66 s. The installed xmind SHA-256 was 9d90d99a68807570f542c4371ff3f11f59f4a37e02d5ec87f494348ae9ded336.
+All earlier runs, operations, events and inbox rows survived restart.
+Trial 1615 matched the above conversation. A second ID belonged to a
+deleted session and the CLI correctly returned 1. It stayed deleted.
+
+Trial 1616 compared the complete ledger and watch receipts on this Mac.
+No changes to the 94,428 event count and high-water mark, 1,476 runs or
+763 operations occurred during the reads. The first session matched all
+22 requests, with 14 turns, 5 failures, 3 retries, 65,585 input, 2,921
+output, 68,506 total and 22 measured cache zeros. Model time was
+1,634,392 ms. The separate session ledger reported 1,663,732 ms total
+turn time. External Edge showed the matching rounded totals and the
+expanded failed turn 9 showed request 3 as retried with TTFT 1m 40.7s.
+The separate preview session restarted the cinema server after explicit
+review. The reloaded Edge site showed 1,593 entries.
+
+Two older sessions exposed compatibility gaps. Both matched token sums
+and partial flags. In cab586fbfd4ef8603ea9c2f77d8b7bbd, the 31 watch
+requests summed to 2,104,435 ms versus 2,104,409 ms from the ledger.
+For b8d6a38da0763af4c6f0df71a9082fe1, 76 requests yielded 4,675,246 ms
+versus 5,559,051 ms and nine retries versus ten. The old finish events
+lack response durations, and one retry records only the rejected attempt
+ID. The session ledger retains more information. These comparisons used
+existing history without new inference. The tests cover the installed
+Mac checkout only.

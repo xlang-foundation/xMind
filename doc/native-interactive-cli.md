@@ -999,6 +999,29 @@ one turn. The cache rate divides summed cache reads by summed input across
 requests with complete, consistent pairs. A zero denominator yields null.
 See the [Mac replay and controlled checks](evidence/20261217-session-usage.md).
 
+For a complete session, including turns sent from another client, use the
+[application client](../Tools/application-client-v1.mjs) with a validator
+compiled from the [usage schema](session-usage-v1.schema.json).
+
+```js
+const ledger = await readSessionUsage(
+  {program, port, token, workspace, signal, validateUsage}, session_id);
+console.log(ledger.summary.elapsed_ms, ledger.summary.model_ms);
+```
+
+The client checks scoped capabilities, invokes `usage SESSION --json` and
+checks the workspace, session, unique run IDs and request counts. Use the
+ledger for wall time. Display local observations as a separate selection
+when the backend is unavailable. Adding these two reports double-counts
+turns that appear in both.
+
+With diagnostics and `features.watch_rejected_times`, an incomplete-action
+retry or failure can report `first_token_ms` and `rejected_attempt`. The
+host associates that latency only with the immediately preceding finished
+attempt, checks its ID and duration, and preserves any earlier measurement.
+Older clients that omit the rejected-times header receive the prior event
+projection. Missing latency remains unknown.
+
 With diagnostics and `features.watch_response_times`, the store prefers
 the backend's recorded response duration (`elapsed_ms`) and retains a valid
 `first_token_ms` on the matching finished attempt. These values use the

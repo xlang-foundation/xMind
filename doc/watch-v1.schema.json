@@ -256,6 +256,7 @@
               "$ref": "#/definitions/number"
             },
             "first_token_ms": {"$ref": "#/definitions/number"},
+            "rejected_attempt": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
             "received_output": {
               "type": "boolean"
             }
@@ -404,6 +405,7 @@
           "type": "object",
           "properties": {
             "rejected_attempt": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+            "first_token_ms": {"$ref": "#/definitions/number"},
             "retry_format": { "enum": ["json", "stream"] },
             "action_error": { "enum": ["empty", "output_limit", "invalid_action", "invalid_sequence", "missing_field", "missing_plan", "invalid_block", "invalid_edit"] }
           },

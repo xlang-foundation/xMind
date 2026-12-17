@@ -58,7 +58,7 @@ inline bool duplicate_edit(const Json& data){
 inline constexpr std::initializer_list<std::string_view> action_errors={
     "empty","output_limit","invalid_action","invalid_sequence","missing_field","missing_plan","invalid_block","invalid_edit"
 };
-inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false,bool edit_skips=true,bool traffic=true,bool plans=false,bool response_times=false){
+inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false,bool edit_skips=true,bool traffic=true,bool plans=false,bool response_times=false,bool rejected_times=false){
     Json payload=Json::object();
     // Reuse the existing completion cursor. A skipped activity has no new
     // operation. Return only its identity and the original write reference.
@@ -200,6 +200,7 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
         // Older journals did not record a wire format. Never infer one on replay.
         if(data.contains("retry_format"))payload["retry_format"]=data.at("retry_format");
         payload["action_error"]=data.at("action_error");
+        if(rejected_times&&count("first_token_ms"))payload["first_token_ms"]=data.at("first_token_ms");
     }
     if(interrupted){
         if(!payload.contains("attempt_id")||!data.contains("was_started")||!data.at("was_started").is_boolean())
@@ -240,6 +241,14 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
                "chat_quota_exhausted","chat_concurrency_limit","chat_authentication",
                "chat_model_unavailable","chat_context_limit"}))
             payload["protocol_error_code"]=data.at("protocol_error_code");
+        if(rejected_times && payload.at("reason")=="provider_incomplete_action" &&
+           count("first_token_ms") && data.contains("rejected_attempt") && data.at("rejected_attempt").is_string()){
+            const auto& rejected=data.at("rejected_attempt").get_ref<const std::string&>();
+            if(rejected.size()==32&&rejected.find_first_not_of("0123456789abcdef")==std::string::npos){
+                payload["rejected_attempt"]=rejected;
+                payload["first_token_ms"]=data.at("first_token_ms");
+            }
+        }
         if(payload.at("reason")=="provider_timeout"){
             if(matches("phase",{"request_send","response_headers","response_body"}))payload["phase"]=data.at("phase");
             if(matches("response_format",{"json","stream"}))payload["response_format"]=data.at("response_format");

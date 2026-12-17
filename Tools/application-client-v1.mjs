@@ -144,13 +144,7 @@ export async function readQueuedTurn({program, port, token, workspace, signal}, 
     ...(item.state === 'queued' && item.hold_reason ? {hold_reason: item.hold_reason} : {})};
 }
 
-// Re-read the backend after a terminal checkpoint. Never submit a turn here.
-export async function readTurnOutcomes({program, port, token, workspace, checkpoint, terminal, signal}) {
-  if (!isAbsolute(program) || !isAbsolute(workspace) || !Number.isInteger(port) ||
-      port < 1 || port > 65535 || !token || !terminalCodes.has(terminal) ||
-      !id(checkpoint?.run_id) || !id(checkpoint.session_id))
-    throw Error('Expected a scoped terminal checkpoint');
-  const {run_id, session_id} = checkpoint;
+function scopedLookup({program, port, token, workspace, signal}) {
   async function lookup(...args) {
     let result;
     const code = await invoke(program, port, token, ['--workspace', workspace, ...args, '--json'],
@@ -162,6 +156,42 @@ export async function readTurnOutcomes({program, port, token, workspace, checkpo
       throw Object.assign(Error('CLI snapshot unavailable'), {code});
     return result;
   }
+  return lookup;
+}
+
+// Read the complete backend ledger, including turns the host never watched.
+// Supply a validator compiled from doc/session-usage-v1.schema.json.
+export async function readSessionUsage({program, port, token, workspace, signal, validateUsage},
+                                       session_id) {
+  if (typeof program !== 'string' || !isAbsolute(program) || typeof workspace !== 'string' ||
+      !isAbsolute(workspace) || !Number.isInteger(port) || port < 1 || port > 65535 ||
+      !token || !id(session_id) || session_id.startsWith('-') || typeof validateUsage !== 'function')
+    throw Error('Expected a scoped session usage request');
+  const lookup = scopedLookup({program, port, token, workspace, signal});
+  const caps = await lookup('capabilities');
+  const workspace_id = caps.workspace?.workspace_id;
+  if (caps.backend_api !== 'v1' || !Array.isArray(caps.json_commands) ||
+      !caps.json_commands.includes('usage') || typeof workspace_id !== 'string' || !workspace_id)
+    throw Error('Scoped CLI usage unavailable');
+  const report = await lookup('usage', session_id);
+  if (validateUsage(report) !== true || report.workspace_id !== workspace_id ||
+      report.session_id !== session_id || report.type !== 'session_usage' ||
+      report.turns.length !== report.summary.turns ||
+      new Set(report.turns.map(t => t.run_id)).size !== report.turns.length ||
+      report.turns.some(t => t.requests.length !== t.summary.requests) ||
+      report.turns.reduce((n,t) => n+t.requests.length, 0) !== report.summary.requests)
+    throw Error('Invalid session usage snapshot');
+  return report;
+}
+
+// Re-read the backend after a terminal checkpoint. Never submit a turn here.
+export async function readTurnOutcomes({program, port, token, workspace, checkpoint, terminal, signal}) {
+  if (!isAbsolute(program) || !isAbsolute(workspace) || !Number.isInteger(port) ||
+      port < 1 || port > 65535 || !token || !terminalCodes.has(terminal) ||
+      !id(checkpoint?.run_id) || !id(checkpoint.session_id))
+    throw Error('Expected a scoped terminal checkpoint');
+  const {run_id, session_id} = checkpoint;
+  const lookup = scopedLookup({program, port, token, workspace, signal});
   const caps = await lookup('capabilities');
   const workspace_id = caps.workspace?.workspace_id;
   if (caps.backend_api !== 'v1' || !Array.isArray(caps.json_commands) ||

@@ -1372,6 +1372,21 @@ int main(int argc,char** argv){
             const auto changed=files.plan_replacement(filename,"new","new\nextra",1,{},&versions);
             require(versions.prior_edit(changed.before,"new","new\nextra").empty(),"fresh user content suppressed");
         }
+        for(const std::string kind:{"agent.incomplete_action_retry","run.failed"}){
+            Json raw={{"action_error","invalid_action"},{"reason","provider_incomplete_action"},
+                      {"rejected_attempt",std::string(32,'a')},{"first_token_ms",100689},{"private","omit"}};
+            auto project=[&](const Json& data,bool enabled){
+                return watch_protocol::project(kind,data,true,false,true,true,true,true,enabled).at("payload");
+            };
+            const auto result=project(raw,true);
+            require(result.at("first_token_ms")==100689 && !result.contains("private") &&
+                    project(result,true)==result && !project(raw,false).contains("first_token_ms"),"rejected timing negotiation");
+            raw["first_token_ms"]=-1;
+            require(!project(raw,true).contains("first_token_ms"),"negative rejected latency");
+            raw["first_token_ms"]=0;
+            raw["rejected_attempt"]="malformed";
+            require(!project(raw,true).contains("first_token_ms"),"unbound rejected timing");
+        }
         const auto hit=watch_protocol::project("model.usage",Json{{"prompt_cache_hit_tokens",7},{"private",42}},true);
         require(hit.at("payload")==Json{{"cached_tokens",7}},"cache projection lost or leaked metadata");
         const auto reason=watch_protocol::project("run.failed",Json{{"reason","file_version_conflict"},{"private","text"}},true);

@@ -173,6 +173,15 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
         // on another page. Never apply a late marker to an unrelated call.
         const previous = finished;
         finished = undefined;
+        // Rejected responses have no assistant receipt. Only an adjacent,
+        // identified rejection may fill a missing first-token measurement.
+        if (previous && previous.first_token_ms == null && previous.attempt_id &&
+            (kind === 'agent.incomplete_action_retry' ||
+              (kind === 'run.failed' && payload.reason === 'provider_incomplete_action')) &&
+            payload.rejected_attempt === previous.attempt_id &&
+            Number.isSafeInteger(payload.first_token_ms) && payload.first_token_ms >= 0 &&
+            payload.first_token_ms <= previous.elapsed_ms)
+          previous.first_token_ms = payload.first_token_ms;
         if (kind === 'budget.model_call.started') {
           if (current) throw Error('Overlapping model calls');
           current = {seq, attempt_id: payload.attempt_id, status: 'running'};
