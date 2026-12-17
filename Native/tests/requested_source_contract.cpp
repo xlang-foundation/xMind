@@ -1335,6 +1335,26 @@ int main() {
             assert(text.find("Read missing.ts")==std::string::npos);
         }
     }
+    for(bool retry:{false,true}){
+        const auto inspect=[&](std::string path,std::string receipt,std::string prompt){
+            auto task=history;
+            task.messages.back().content=prompt;
+            restrict_source_inspection(task);
+            SourceObservation{{"recipe","read_file",nlohmann::json{{"path",path}}.dump()},
+                nlohmann::json{{"path",receipt},{"content","check:\n\t./test\n"}}.dump()}.project(task);
+            const auto wire=cantorserve::text_actions(task,false,retry);
+            assert(wire.tools.empty() && wire.messages.back().content.find(prompt)!=std::string::npos);
+            return wire.messages.back().content;
+        };
+        const std::string prompt="Read build/Tests.mk. Which target runs the checks and what exact make command would run it? No edits or commands.";
+        assert(inspect("build/Tests.mk","build/Tests.mk",prompt).find("make -f build/Tests.mk")!=std::string::npos);
+        assert(inspect("build/Tests.mk","wrong.mk",prompt).find("make -f")==std::string::npos);
+        assert(inspect("Tests.mk","Tests.mk",prompt).find("make -f")==std::string::npos);
+        assert(inspect("a.mk","a.mk","Read a.mk.old. Which make target?").find("make -f")==std::string::npos);
+        assert(inspect("Makefile","Makefile","Read Makefile. Which make command runs the tests?").find("make -f")==std::string::npos);
+        assert(inspect("a.mk","a.mk","Read a.mk. What license does it use?").find("make -f")==std::string::npos);
+        assert(inspect("bad;cmd.mk","bad;cmd.mk","Read bad;cmd.mk. What make command runs the tests?").find("make -f bad;cmd.mk")==std::string::npos);
+    }
     page.project(first);
     assert(first.messages.size()==5&&first.messages[2].content.find("Current request")!=std::string::npos);
     assert(first.messages[3].tool_calls.at(0).id=="file1"&&first.messages[4].tool_call_id=="file1");

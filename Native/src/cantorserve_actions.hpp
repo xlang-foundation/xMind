@@ -413,6 +413,21 @@ inline std::string numbered_excerpt(const Json& page,std::string_view text){
 
 // Format a matching read for the model only. Keep source bytes and offsets
 // in the journal unchanged, including on a document retry.
+inline bool named_makefile(std::string_view task,std::string_view path){
+    if(!path.ends_with(".mk") || path.size()>256 || path.starts_with('/') || path.starts_with('-') ||
+       path.find("..")!=path.npos ||
+       path.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-")!=path.npos)
+        return false;
+    constexpr std::string_view separators=" \t\r\n`'\"()[],:?!";
+    for(auto pos=task.find(path);pos!=task.npos;pos=task.find(path,pos+1)){
+        if(pos && separators.find(task[pos-1])==separators.npos)continue;
+        auto end=pos+path.size();
+        if(end<task.size() && task[end]=='.')++end;
+        if(end==task.size() || separators.find(task[end])!=separators.npos)return true;
+    }
+    return false;
+}
+
 inline std::string source_excerpt(const Json& page,const Json& args,bool number,bool require_numbers=false){
     if(!page.contains("content") || !page["content"].is_string() || page.contains("error") ||
        !args.contains("path") || !args["path"].is_string() ||
@@ -1158,7 +1173,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     const bool coverage_review=intent.find("untested")!=intent.npos || intent.find("coverage")!=intent.npos ||
         intent.find("test cover")!=intent.npos || intent.find("test prove")!=intent.npos ||
         intent.find("test check")!=intent.npos;
-    std::string literal_page,edit_hint,observed_read;
+    std::string literal_page,edit_hint,observed_read,make_invocation;
     bool counted_edit=false;
     bool project_command_ok=false,readback=false,compiled_for_tests=false;
     const bool tests_requested=(intent.find("run tests")!=intent.npos ||
@@ -1203,6 +1218,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                         const auto args=Json::parse(call.arguments_json,nullptr,false);
                         literal_page=source_excerpt(page,args,!can_edit && !can_create &&
                             (args.contains("symbol") || intent.find("line")!=intent.npos || coverage_review));
+                        // A named makefile can coexist with an unrelated default
+                        // Makefile. Only describe the path bound to this receipt.
+                        if(inspection && !literal_page.empty() && intent.find("make")!=intent.npos &&
+                           (intent.find("command")!=intent.npos || intent.find("target")!=intent.npos)){
+                            const auto& path=args.at("path").get_ref<const std::string&>();
+                            if(named_makefile(latest->content,path))
+                                make_invocation="make -f "+path;
+                        }
                         readback=!literal_page.empty() && can_edit && verified_readback(wire.messages,page);
                         // The literal EDIT block always means one match. Use the existing
                         // counted JSON tool only for an explicit request and a complete page.
@@ -1505,6 +1528,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                 "\nTrace each assertion through its setup, callbacks and loop iterations. Cite the lines that "
                 "check the behavior. Before claiming a gap, give a concrete faulty behavior that would still "
                 "pass all visible assertions. Limit conclusions to the excerpt if the file is incomplete.";
+        if(!make_invocation.empty())
+            wire.messages.back().content+="\nFor a command targeting the inspected makefile, use the explicit prefix "+
+                make_invocation+" followed by the requested target. Bare make reads the default Makefile. "
+                "Only describe the command. Do not execute it.";
         wire.messages.back().content+="\nCurrent user task: "+read_task;
     }
     if(project_command_ok){

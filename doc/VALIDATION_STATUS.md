@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Make command and client handoff — 2026-12-17
+
+[Mac evidence](evidence/20261217-cli-editor-make.md) covers the failed turn, one approved C++ check, matching client totals and the corrected read-only replay.
+
 ## CLI request budgets and Edge Metrics — 2026-12-17
 
 [The Mac comparison](evidence/20261217-cli-usage-limits.md) matched
