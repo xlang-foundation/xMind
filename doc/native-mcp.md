@@ -1,5 +1,23 @@
 # Native MCP implementation boundary
 
+## POSIX registry schema limits
+
+The macOS and Linux registry accepts bounded peer-defined object schemas
+alongside the built-in browser and desktop definitions. The schema limit
+is 4,096 bytes and the object instance limit is 65,536 bytes. The root
+must declare object type. Structural nesting is limited to 12 levels.
+Supported constraints include named properties, required fields, boolean
+additionalProperties, homogeneous array items, primitive enum values,
+length and count limits, minimum and maximum. Required and enum lists
+allow up to 64 entries. Unknown keywords, patterns, reference resolution
+and composition are rejected before compilation. The native JSON Schema
+validator checks the admitted document at discovery and validates instances
+at use. This in-process subset does not provide worker isolation. See the
+[Mac registry evidence](evidence/20261217-mcp-dispatch.md#independent-tool-schemas-on-macos)
+for tested scope.
+
+## Graph integration
+
 Direct MCP graph tool nodes now share the existing native registry, exact
 controller approval and durable operation journal. A model-free registered
 graph can invoke a pinned server revision/fingerprint alias, then feed its

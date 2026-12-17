@@ -1,11 +1,19 @@
 // Independent stdio peer. The fixed private marker is the only write target.
-// Use the supported browser-check schema, without starting a browser.
+// Keep one built-in compatibility case. Other cases use the peer’s own contract.
 import {appendFileSync,readFileSync} from 'node:fs';
 import {createInterface} from 'node:readline';
 import assert from 'node:assert/strict';
 const [mode,marker,schema]=process.argv.slice(2);
 const reply=(id,result)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,result})+'\n');
 const dynamic=['notify','drift','duplicate','refresh-loss','stable'].includes(mode);
+const external=mode!=='complete';
+const inputSchema={type:'object',properties:{body:{type:'string',minLength:1,maxLength:32},
+  tags:{type:'array',items:{type:'string',enum:['test','demo']},maxItems:2}},
+  required:['body','tags'],additionalProperties:false};
+const outputSchema={type:'object',properties:{written:{type:'boolean'}},required:['written'],additionalProperties:false};
+if(mode==='regex')inputSchema.properties.body.pattern='(x+)+$';
+if(mode==='reference')inputSchema.properties.body={$ref:'#'};
+if(mode==='bad-type')inputSchema.properties.body.type='unknown';
 let lists=0;
 let first,second,cancelled=false;
 for await(const line of createInterface({input:process.stdin})){
@@ -15,7 +23,7 @@ for await(const line of createInterface({input:process.stdin})){
   }else if(method==='tools/list'){
     ++lists;
     if(mode==='refresh-loss'&&lists===2)process.exit(0);
-    const tool={name:'fixture.write',description:mode==='drift'&&lists>1?'Changed':'Write marker',inputSchema:JSON.parse(schema)};
+    const tool={name:'fixture.write',description:mode==='drift'&&lists>1?'Changed':'Write marker',...(external?{inputSchema,outputSchema}:{inputSchema:JSON.parse(schema)})};
     if(lists===2&&['stable','duplicate'].includes(mode)){
       reply(id,{resultType:'complete',tools:mode==='stable'?[]:[tool],nextCursor:'more'});
     }else{
@@ -36,12 +44,14 @@ for await(const line of createInterface({input:process.stdin})){
     }
     if(mode==='stable')assert.equal(lists,3);
     assert.equal(params.name,'fixture.write');
-    assert.deepEqual(params.arguments,{url:'https://example.invalid/'});
+    assert.deepEqual(params.arguments,external?{body:'record',tags:['test']}:{url:'https://example.invalid/'});
     if(!first){
       first=id;
       assert.equal(readFileSync(marker,'utf8'),'fixture\n');
-      appendFileSync(marker,id+'\n');
+      appendFileSync(marker,(external?params.arguments.body+' ': '')+id+'\n');
       if(mode==='complete'||mode==='stable')reply(id,{resultType:'complete',content:[],structuredContent:{written:true}});
+      else if(mode==='peer-error')reply(id,{resultType:'complete',isError:true,content:[{type:'text',text:'PRIVATE'}]});
+      else if(mode==='invalid-output')reply(id,{resultType:'complete',content:[],structuredContent:{written:'PRIVATE'}});
       else if(mode==='malformed')reply(id,{resultType:'complete',content:'PRIVATE-MALFORMED'});
       else reply(id,{resultType:'input_required',requestState:'PRIVATE-CONTINUATION'});
     }else{

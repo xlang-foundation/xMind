@@ -82,3 +82,36 @@ candidate SHA-256 6ce23406f4669513a37450e986853090d22e6376bef2d71b32e896695993a0
 The check cannot prevent changes after the last response. Peers without
 advertised change support do not get a second list request. The earlier
 platform, deployment and UI limitations still apply.
+
+## Independent tool schemas on macOS
+
+The earlier fixture borrowed a browser schema. The revised peer declares
+its own body and tags inputs plus a required boolean written output. The
+first two fixture runs exposed a syntax error and a stale schema selection
+in the test peer. After fixing those, the previous registry rejected the
+valid external schema with “Unsupported peer schema”. Local logs are
+mcp95-fixture.log, mcp95-fixture2.log and mcp95-red-ctest.log.
+
+On the isolated Mac build, the peer read the private fixture, received
+no call on denial, then appended the approved text and wire ID once.
+The controller verified the file and the structured response. A missing
+field, extra field, invalid enum member and empty body produced no approval
+record. Discovery rejected regex, self-reference and invalid type cases.
+An invalid output and an explicit peer error each left a single write and
+an uncertain receipt carrying the matching request ID and distinct reason.
+Neither receipt contained the private peer payload. One built-in browser
+schema case remains as a compatibility check.
+
+Run from the configured native build directory.
+
+```sh
+cmake --build . --target xmind xmind_posix_mcp_dispatch_contract xmind_posix_mcp_contract agentflow_mcp_wire_contract agentflow_json_schema_contract
+ctest --output-on-failure -R '^native_(posix_mcp_dispatch|posix_mcp|json_schema|mcp_wire)_contract$'
+ctest --repeat until-fail:3 --output-on-failure -R '^native_posix_mcp_dispatch_contract$'
+```
+
+Four contracts passed in 6.64 s and three repeat runs passed in 14.42 s.
+Candidate SHA-256 9e0a6b51fff8328779d90e3b2aa1c4e19fc7f4a209ea4c3e4af3c956be3ca8d5.
+This exercises the registry from a native harness. The Mac agent still
+needs external server configuration and end-to-end UI coverage. The
+candidate is undeployed. Linux and Windows remain unverified here.

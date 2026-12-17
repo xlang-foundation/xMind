@@ -55,18 +55,49 @@ std::string file_uri(std::string path){
 }
 std::string mcp_input_id(){std::random_device source;std::ostringstream out;out<<std::hex<<std::setfill('0');for(int i=0;i<4;++i)out<<std::setw(8)<<static_cast<std::uint32_t>(source());return out.str();}
 std::int64_t unix_ms(){return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();}
+#ifndef _WIN32
+// Permit structural validation only. Each child schema consumes a distinct
+// property or array element. Never compile peer regexes, references, or
+// branching/composition keywords inside the backend process.
+void check_structural_schema(const Json& node,unsigned depth=0){
+    if(depth>12||!node.is_object()||(!depth&&node.value("type",Json(nullptr))!="object"))
+        throw SchemaInvalid("Expected a bounded MCP object schema");
+    for(const auto& [key,value]:node.items()){
+        if(key=="properties"&&value.is_object()){
+            for(const auto& child:value)check_structural_schema(child,depth+1);
+        }else if(key=="items"){
+            check_structural_schema(value,depth+1);
+        }else if(key=="additionalProperties"&&value.is_boolean()){
+            continue;
+        }else if((key=="type"||key=="description"||key=="title"||(!depth&&key=="$schema"))&&value.is_string()){
+            continue;
+        }else if((key=="minLength"||key=="maxLength"||key=="minItems"||key=="maxItems"||
+                  key=="minProperties"||key=="maxProperties")&&value.is_number_unsigned()&&value<=65536){
+            continue;
+        }else if((key=="minimum"||key=="maximum")&&value.is_number()){
+            continue;
+        }else if((key=="required"||key=="enum")&&value.is_array()&&value.size()<=64){
+            for(const auto& item:value)
+                if(key=="required"?!item.is_string():!item.is_primitive())
+                    throw SchemaInvalid("Invalid MCP schema list");
+        }else throw SchemaInvalid("Unsupported MCP schema keyword or value");
+    }
+}
+#endif
 void evaluate_schema(const std::string& schema,std::optional<std::string> instance,McpToolClient::Deadline deadline,std::stop_token cancel={}){
 #ifdef _WIN32
     SchemaWorker().evaluate(schema,std::move(instance),deadline,cancel);
 #else
-    // Only exact built-in schemas can be evaluated in the POSIX host.
     if(cancel.stop_requested() || std::chrono::steady_clock::now()>=deadline)
         throw SchemaEvaluationCancelled("MCP validation cancelled");
     if(schema.size()>4096)throw SchemaInvalid("Unsupported peer schema");
-    const auto trusted=Json::parse(schema);
+    const auto trusted=Json::parse(mcp_compact_object(schema));
     const bool desktop_read=trusted==desktop::agent_schema(false)||trusted==desktop::agent_schema(true);
-    if(!desktop_read&&trusted!=browser_check_schema()&&trusted!=browser_schema())throw SchemaInvalid("Unsupported peer schema");
-    if(instance)JsonSchema(trusted.dump()).validate_object(*instance);
+    if(!desktop_read&&trusted!=browser_check_schema()&&trusted!=browser_schema())
+        check_structural_schema(trusted);
+    if(instance&&instance->size()>65536)throw SchemaArgumentsInvalid("MCP arguments exceed validation limits");
+    JsonSchema compiled(schema);
+    if(instance)compiled.validate_object(*instance);
 #endif
 }
 void validate_elicitation_request(const Json& request,McpToolClient::Deadline deadline,std::stop_token cancel){
@@ -271,8 +302,7 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
         catch(const McpOutcomeUnrecorded&){throw;}catch(...){throw McpOutcomeUnrecorded("Acknowledged MCP read outcome could not be recorded; recovery is required");}
     }
     try {
-        // A peer error does not establish that no partial external effect took
-        // place. Preserve its actual reply and quarantine instead of retrying.
+        // Preserve the request identity and quarantine unsuccessful effects.
         if(reply.is_error)throw McpEffectUncertain("MCP peer reported a tool error with unknown effects");
         if(entry.description.output_schema_json) {
             const auto content=mcp_object_member(reply.result_json,"structuredContent");
@@ -282,9 +312,9 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
             // independent bounded worker budget. Do not discard or replay it.
             evaluate_schema(*entry.description.output_schema_json,*content,std::chrono::steady_clock::now()+std::chrono::seconds(2));
         }
-    }catch(const SchemaArgumentsInvalid&) {finish(OperationState::uncertain,Json{{"reason","mcp_output_schema_rejected"},{"request_id",reply.request_id},{"response_json",reply.response_json}}.dump());throw McpEffectUncertain("MCP output was rejected; quarantine remains in force");}
-    catch(const McpEffectUncertain&) {finish(OperationState::uncertain,Json{{"reason","mcp_peer_reported_tool_error"},{"request_id",reply.request_id},{"response_json",reply.response_json}}.dump());throw;}
-    catch(...) {finish(OperationState::uncertain,Json{{"reason","mcp_output_validation_unavailable"},{"request_id",reply.request_id},{"response_json",reply.response_json}}.dump());throw McpEffectUncertain("MCP output validation did not complete; quarantine remains in force");}
+    }catch(const SchemaArgumentsInvalid&) {finish(OperationState::uncertain,Json{{"reason","mcp_output_schema_rejected"},{"request_id",reply.request_id}}.dump());throw McpEffectUncertain("MCP output was rejected; quarantine remains in force");}
+    catch(const McpEffectUncertain&) {finish(OperationState::uncertain,Json{{"reason","mcp_peer_reported_tool_error"},{"request_id",reply.request_id}}.dump());throw;}
+    catch(...) {finish(OperationState::uncertain,Json{{"reason","mcp_output_validation_unavailable"},{"request_id",reply.request_id}}.dump());throw McpEffectUncertain("MCP output validation did not complete; quarantine remains in force");}
     try {
         const auto result=Json{{"operation_id",id},{"request_id",reply.request_id},{"server_config_id",state.config_id},{"config_revision",state.revision},{"acknowledged_by_peer",true},{"independently_verified",false},{"response_json",reply.response_json}}.dump();
         finish(OperationState::succeeded,result);return result;

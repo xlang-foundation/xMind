@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Independent MCP tool inputs and results — 2026-12-17
+
+[Mac registry checks](evidence/20261217-mcp-dispatch.md#independent-tool-schemas-on-macos) verified a peer-defined tool with structured input and output, approval, one observed write and redacted failure receipts. [Schema limits](native-mcp.md#posix-registry-schema-limits) apply. User-configured external servers in the Mac agent still need integration.
+
 ## MCP changes during approval — 2026-12-17
 
 [Stdio approval checks](evidence/20261217-mcp-dispatch.md#changes-during-review) reproduced a stale call from a separate peer. The isolated Mac build rejected outdated approvals and ran an unchanged paginated tool once. Three focused contracts passed, followed by three repeat dispatch runs.
