@@ -242,7 +242,7 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
     try {if(entry.kind==EntryKind::tool)reply=state.client.call_tool(entry.peer_name,approved,deadline,cancel,fulfill_input);else if(entry.kind==EntryKind::resource)readonly=state.client.read_resource(entry.resource_uri,deadline,cancel);else readonly=state.client.get_prompt(entry.peer_name,approved,deadline,cancel);}
     catch(const McpDispatchFailure& failure) {
         if(entry.kind!=EntryKind::tool){finish(OperationState::failed,Json{{"reason","mcp_read_failed"},{"request_id",failure.request_id}}.dump());throw McpReadFailed("MCP read did not complete; no result was exposed");}
-        finish(failure.possibly_sent?OperationState::uncertain:OperationState::failed,Json{{"reason",failure.possibly_sent?"mcp_dispatch_outcome_unknown":"mcp_not_dispatched"},{"request_id",failure.request_id},{"response_json",failure.response_json}}.dump());
+        finish(failure.possibly_sent?OperationState::uncertain:OperationState::failed,Json{{"reason",failure.possibly_sent?"mcp_dispatch_outcome_unknown":"mcp_not_dispatched"},{"request_id",failure.request_id}}.dump());
         if(failure.possibly_sent)throw McpEffectUncertain("MCP effect is uncertain; quarantine remains in force");
         throw McpEffectNotDispatched("MCP request was not dispatched");
     }

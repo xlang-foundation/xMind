@@ -1,5 +1,9 @@
 # xMind validation status
 
+## MCP dispatch failures on macOS — 2026-12-17
+
+[Stdio fault checks](evidence/20261217-mcp-dispatch.md) verified one approved write, denial, uncertain outcomes and quarantine across peer restarts. Failed continuations no longer record earlier response bodies under the new request ID. HTTP has syntax coverage only for this change.
+
 ## Literal slash prompts and reconnect — 2026-12-17
 
 [External Edge and editor host checks](evidence/20261217-literal-drafts.md) verified escaped input, rejection and draft restoration. Each interrupted browser submission had one write across reload. All 1,103 configured tests passed. [Live Edge and installed VS Code 0.1.125](evidence/20261217-literal-drafts.md#live-client-upgrade-and-multi-turn-check) then shared four CantorServe turns and two queued prompts. The revised router passed 54 checks after feedback.

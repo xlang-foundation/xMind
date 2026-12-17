@@ -47,7 +47,7 @@ struct McpHttpClient::Impl {
     }
     std::optional<McpCorrelatedReply> exchange(const std::string& frame,McpWireEra era,
         const std::string& expected,Deadline deadline,std::stop_token cancel,bool& attempted,
-        const std::optional<std::string>& schema={},bool initializing=false,std::string* observed_response=nullptr,
+        const std::optional<std::string>& schema={},bool initializing=false,
         const std::function<void(const McpWireMessage&)>& notification={},bool require_event_stream=false,
         bool allow_legacy_fallback=false,bool* legacy_fallback=nullptr,
         const McpInputFulfillment* fulfill_peer_request=nullptr) {
@@ -100,7 +100,6 @@ struct McpHttpClient::Impl {
                     }
                     const auto reply=requests.receive(message);
                     if(!reply || reply->request.id!=expected || result)throw McpProtocolError("MCP HTTP response identity changed");
-                    if(observed_response)*observed_response=reply->response.raw_json;
                     result=*reply;
                 });
             },[&](std::string_view bytes){if(!decoder){if(fallback_status)return;throw McpProtocolError("MCP notification returned response bytes");}if(decode_failure)return;try{decoder->feed(bytes);}catch(...){decode_failure=std::current_exception();}},[&]{attempted=true;},cancel);
@@ -136,7 +135,7 @@ void McpHttpClient::connect(Deadline deadline,std::stop_token cancel) {
     try {
         auto request=state.handshake.begin();auto era=McpWireEra::modern;
         while(!state.handshake.ready()) {
-            bool attempted=false,legacy_fallback=false;const auto reply=state.exchange(request.frame,era,request.request.id,deadline,cancel,attempted,{},request.request.method=="initialize",nullptr,{},false,request.request.method=="server/discover",&legacy_fallback);
+            bool attempted=false,legacy_fallback=false;const auto reply=state.exchange(request.frame,era,request.request.id,deadline,cancel,attempted,{},request.request.method=="initialize",{},false,request.request.method=="server/discover",&legacy_fallback);
             if(legacy_fallback){request=state.handshake.probe_unrecognized_response();era=McpWireEra::legacy;continue;}
             if(!reply)throw McpProtocolError("MCP discovery ended without a correlated response");
             const auto action=state.handshake.accept(*reply);
@@ -204,7 +203,7 @@ McpSubscriptionAcknowledgement McpHttpClient::listen_subscriptions(const McpSubs
         const auto params=mcp_subscription_request_params(requested);
         const auto request=state.requests.prepare("subscriptions/listen",params,McpWireEra::modern);
         McpSubscriptionTracker tracker(requested,state.handshake.server(),request.request.id);
-        bool attempted=false;const auto reply=state.exchange(request.frame,McpWireEra::modern,request.request.id,deadline,cancel,attempted,{},false,nullptr,[&](const McpWireMessage& message){
+        bool attempted=false;const auto reply=state.exchange(request.frame,McpWireEra::modern,request.request.id,deadline,cancel,attempted,{},false,[&](const McpWireMessage& message){
             tracker.notification(message);
             if(message.method=="notifications/subscriptions/acknowledged") {
                 if(on_acknowledgement)on_acknowledgement(*tracker.acknowledgement());
@@ -217,7 +216,7 @@ McpSubscriptionAcknowledgement McpHttpClient::listen_subscriptions(const McpSubs
     }catch(...){state.retire();throw;}
 }
 McpToolReply McpHttpClient::call_tool(const std::string& name,std::string_view arguments,Deadline deadline,std::stop_token cancel,const McpInputFulfillment& fulfill_input) {
-    auto& state=*impl_;bool attempted=false;std::string request_id,response;
+    auto& state=*impl_;bool attempted=false;std::string request_id;
     try {
         if(!ready() || cancel.stop_requested() || std::chrono::steady_clock::now()>=deadline)throw McpTransportError("MCP HTTP tool stopped before dispatch");
         const auto found=state.tools.find(name);if(found==state.tools.end() || arguments.size()>65536)throw McpProtocolError("MCP HTTP tool was not discovered");
@@ -226,8 +225,8 @@ McpToolReply McpHttpClient::call_tool(const std::string& name,std::string_view a
         auto params=mcp_tool_call_params(name,arguments);
         for(std::size_t round=0;round<10;++round) {
             const auto request=state.requests.prepare("tools/call",params,state.handshake.server().era);request_id=request.request.id;
-            const auto reply=state.exchange(request.frame,state.handshake.server().era,request_id,deadline,cancel,attempted,found->second.schema,false,&response,{},false,false,nullptr,&fulfill_input);
-            if(!reply)throw McpProtocolError("MCP HTTP tool call ended without a correlated reply");response=reply->response.raw_json;
+            const auto reply=state.exchange(request.frame,state.handshake.server().era,request_id,deadline,cancel,attempted,found->second.schema,false,{},false,false,nullptr,&fulfill_input);
+            if(!reply)throw McpProtocolError("MCP HTTP tool call ended without a correlated reply");
             auto result=mcp_decode_tool_reply(request_id,reply->response,state.handshake.server().era);
             if(!result.input_required)return result;
             if(round==9)return result;
@@ -239,7 +238,7 @@ McpToolReply McpHttpClient::call_tool(const std::string& name,std::string_view a
             params=mcp_tool_call_params(name,arguments,responses,result.input_required->request_state);
         }
         throw McpProtocolError("MCP input-required round limit was exceeded");
-    }catch(...){state.retire();throw McpDispatchFailure(attempted,std::move(request_id),std::move(response));}
+    }catch(...){state.retire();throw McpDispatchFailure(attempted,std::move(request_id));}
 }
 bool McpHttpClient::ready() const {return impl_->live && !impl_->closed;}
 const McpServerDescription& McpHttpClient::server() const {if(!ready())throw McpProtocolError("MCP HTTP client is not ready");return impl_->handshake.server();}

@@ -25,8 +25,10 @@ using McpInputFulfillment=std::function<std::optional<std::string>(std::string_v
 struct McpToolReply {std::string request_id,response_json,result_json;bool is_error=false;std::optional<McpInputRequired> input_required;};
 struct McpDispatchFailure : McpTransportError {
     bool possibly_sent;
-    std::string request_id,response_json;
-    McpDispatchFailure(bool sent,std::string id,std::string response):McpTransportError("MCP tool dispatch did not complete"),possibly_sent(sent),request_id(std::move(id)),response_json(std::move(response)) {}
+    // A failed exchange has no validated reply. In particular, an earlier
+    // input_required body may contain private state for a different ID.
+    std::string request_id;
+    McpDispatchFailure(bool sent,std::string id):McpTransportError("MCP tool dispatch did not complete"),possibly_sent(sent),request_id(std::move(id)) {}
 };
 struct McpToolPage {
     std::vector<McpToolDescription> tools;

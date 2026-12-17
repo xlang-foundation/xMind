@@ -198,7 +198,7 @@ bool McpStdioClient::ready() const {
     return !observed.closed && !observed.faulted && !observed.exit_code;
 }
 McpToolReply McpStdioClient::call_tool(const std::string& name,std::string_view arguments,Deadline deadline,std::stop_token cancel,const McpInputFulfillment& fulfill_input) {
-    auto& state=*impl_;bool attempted=false;std::string request_id,response_json;
+    auto& state=*impl_;bool attempted=false;std::string request_id;
     try {
         if(!ready() || cancel.stop_requested() || std::chrono::steady_clock::now()>=deadline)throw McpTransportError("MCP tool stopped before dispatch");
         if(name.empty() || name.size()>128 || name.find('\0')!=std::string::npos || arguments.size()>65536)throw McpProtocolError("Invalid MCP tool call");
@@ -216,7 +216,7 @@ McpToolReply McpStdioClient::call_tool(const std::string& name,std::string_view 
                     if(reply->request.id!=request_id)throw McpProtocolError("MCP tool response identity changed");correlated=*reply;
                 }
             }
-            response_json=correlated->response.raw_json;auto result=mcp_decode_tool_reply(request_id,correlated->response,state.handshake.server().era);
+            auto result=mcp_decode_tool_reply(request_id,correlated->response,state.handshake.server().era);
             if(!result.input_required)return result;
             if(round==9)return result;
             std::map<std::string,std::string> responses;
@@ -229,7 +229,7 @@ McpToolReply McpStdioClient::call_tool(const std::string& name,std::string_view 
             params=mcp_tool_call_params(name,arguments,responses,result.input_required->request_state);
         }
         throw McpProtocolError("MCP input-required round limit was exceeded");
-    }catch(...) {state.retire();throw McpDispatchFailure(attempted,std::move(request_id),std::move(response_json));}
+    }catch(...) {state.retire();throw McpDispatchFailure(attempted,std::move(request_id));}
 }
 const McpServerDescription& McpStdioClient::server() const {if(!ready())throw McpProtocolError("MCP client is not ready");return impl_->handshake.server();}
 McpStdioStatus McpStdioClient::status() const {return impl_->process.status();}

@@ -31,15 +31,15 @@ private:
     auto id = "browser-" + std::to_string(++sequence_);
     if (name != "browser_use" || cancel.stop_requested() ||
         std::chrono::steady_clock::now() >= deadline)
-      throw McpDispatchFailure(false, id, "");
+      throw McpDispatchFailure(false, id);
     auto args = Json::parse(input);
     if (!valid_browser_action(args))
-      throw McpDispatchFailure(false, id, "");
+      throw McpDispatchFailure(false, id);
     Json observation;
     try {
       observation = browser_action(binding_, args, &successor_);
     } catch (const BrowserNotDispatched &) {
-      throw McpDispatchFailure(false, id, "");
+      throw McpDispatchFailure(false, id);
     }
     Json result = {
         {"content",

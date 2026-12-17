@@ -1,0 +1,60 @@
+# MCP dispatch and failed continuations on macOS
+
+Partial R8 evidence from the isolated ARM64 build. A stdio peer returned
+an input_required response with opaque state. When the next call lost
+its reply, the journal paired the new request ID with the previous raw
+response. The first regression run passed the normal approved write and
+then failed with “unverified MCP payload persisted in failure receipt”.
+
+McpDispatchFailure now carries the request ID and whether a send was
+possible. Removing the unvalidated body at the source also prevents
+malformed replies from being saved through this exception path. The
+registry retains the operation, state, reason and request ID. Completed
+validated results still have their own reply handling. Existing records
+are unchanged.
+
+## Checks
+
+The [native contract](../../Native/tests/posix_mcp_dispatch_contract.cpp)
+uses the actual registry, permission waiter, embedded xlang3 persistence
+and [independent Node peer](../../Native/tests/posix_mcp_dispatch_peer.mjs).
+The peer uses an allowed built-in schema and a private marker in the
+existing build directory. It never navigates to the example URL.
+
+- Denial preserved the fixture. Approval produced one append with the
+  exact request ID and a structured success response.
+- Setting the catalogue invalidation flag during review prevented dispatch
+  despite an allow decision. This simulates the signal, not peer discovery
+  of a changed list.
+- Peer exit on continuation, malformed response, deadline and caller
+  cancellation all recorded uncertain outcomes under the last request
+  ID without raw bodies. The peer checked cancellation IDs on deadline
+  and caller stop. For each fault a freshly negotiated replacement with
+  the same binding received no repeat effect, even after fresh approval.
+  The replacement proposal was cancelled and the marker stayed unchanged.
+
+An intermediate run shared a journal across faults. The first uncertain
+effect quarantined subsequent claims as designed. The final test isolates
+faults in separate temporary journals and checks quarantine within each.
+Another trial cancelled the replacement approval in the stop case. The
+fixture now requests stop only on the original operation.
+
+## Reproduction
+
+Use the existing isolated build with the changed sources and CMake target.
+
+```sh
+build="$PWD/.agentflow/macos-web-capability/.native-source-179/build"
+cmake --build "$build" --target xmind xmind_posix_mcp_dispatch_contract xmind_posix_mcp_contract agentflow_mcp_wire_contract -j3
+ctest --test-dir "$build" --output-on-failure -R '^native_(posix_mcp_dispatch|posix_mcp|mcp_wire)_contract$'
+ctest --test-dir "$build" --repeat until-fail:3 --output-on-failure -R '^native_posix_mcp_dispatch_contract$'
+clang++ -std=c++20 -I Native/include -I Native/third_party -I Native/third_party/cpp-httplib -fsyntax-only Native/src/mcp_http_client.cpp
+```
+
+The three focused contracts passed in 5.05 s. The new contract then passed
+three consecutive runs in 8.99 s. Candidate xmind SHA-256
+6abaebb9e4e1509f615d3c018a139945dbec28e8df6b0897bc82ec0470b883b5.
+The candidate excludes unrelated work and has not replaced the live
+Mac executable. HTTP client coverage is syntax only. Authenticated
+HTTP, credential renewal, arbitrary external schemas, other operating
+systems and end-to-end UI acceptance remain open for this change.

@@ -534,6 +534,16 @@ if(BUILD_TESTING)
       target_link_libraries(xmind_posix_mcp_contract PRIVATE agentflow_mcp_wire Threads::Threads)
       add_test(NAME native_posix_mcp_contract COMMAND xmind_posix_mcp_contract "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/mcp_client_peer.mjs" "${CMAKE_CURRENT_SOURCE_DIR}")
       set_tests_properties(native_posix_mcp_contract PROPERTIES TIMEOUT 45)
+      add_executable(xmind_posix_mcp_dispatch_contract tests/posix_mcp_dispatch_contract.cpp
+        src/posix_mcp_stdio.cpp src/mcp_client.cpp src/mcp_tool_registry.cpp
+        src/posix_workspace_files.cpp src/approved_workspace_edit.cpp src/path_ignore.cpp src/path_glob.cpp)
+      target_include_directories(xmind_posix_mcp_dispatch_contract PRIVATE include third_party)
+      target_link_libraries(xmind_posix_mcp_dispatch_contract PRIVATE agentflow_core agentflow_policy
+        agentflow_xlang3 agentflow_mcp_wire agentflow_models)
+      add_test(NAME native_posix_mcp_dispatch_contract COMMAND xmind_posix_mcp_dispatch_contract
+        "${CMAKE_CURRENT_BINARY_DIR}" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}"
+        "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/posix_mcp_dispatch_peer.mjs")
+      set_tests_properties(native_posix_mcp_dispatch_contract PROPERTIES TIMEOUT 45)
     endif()
     if(APPLE AND TARGET xmind_posix_mcp_contract)
       add_test(NAME native_desktop_discovery_contract COMMAND xmind_posix_mcp_contract --desktop
