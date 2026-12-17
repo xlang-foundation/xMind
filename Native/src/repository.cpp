@@ -3268,7 +3268,17 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                reason=="provider_http_error" || reason=="provider_protocol_error"){
                 call["status"]="failed";
                 call["failure"]=reason;
-                if(reason=="provider_incomplete_action")project_rejected_timing(raw);
+                if(reason=="provider_incomplete_action"){
+                    project_rejected_timing(raw);
+                    // Older failures may lack an attempt ID. The adjacent finish
+                    // above establishes ownership unless the journal contradicts it.
+                    const auto error=raw.find("action_error");
+                    if((!raw.contains("rejected_attempt") || raw.at("rejected_attempt")==direct_attempt) &&
+                       error!=raw.end() && error->is_string() &&
+                       std::ranges::find(watch_protocol::action_errors,error->get_ref<const std::string&>())!=
+                           watch_protocol::action_errors.end())
+                        call["action_error"]=*error;
+                }
                 if(reason=="provider_timeout"){
                     project_timeout(safe);
                 }else if(reason=="provider_http_error" && safe.contains("status")){

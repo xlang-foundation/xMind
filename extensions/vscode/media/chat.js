@@ -902,7 +902,9 @@ function requestMetadata(r,i,sidebar){
   const model=value=>typeof value==='string'&&/^(?!sk-)[a-zA-Z0-9_.:/-]{1,256}$/.test(value);
   const label=model(r.model)?r.model:model(r.requested_model)?'Requested '+r.requested_model:'Model —';
   const status=requestStates.get(r.status)??(r.kind==='retry'?'Retried':'Status —');
-  const failure=(r.status==='failed'||(r.status==='continued'&&r.failure==='provider_timeout'))&&requestFailures.get(r.failure);
+  const failure=r.status==='failed'&&r.failure==='provider_incomplete_action'&&retryErrors.has(r.action_error)
+    ?retryErrors.get(r.action_error)
+    :(r.status==='failed'||(r.status==='continued'&&r.failure==='provider_timeout'))&&requestFailures.get(r.failure);
   const text='#'+(i+1)+' · '+status+requestRetryDetails(r)+(failure?' · '+failure:'')+' · '+label+(sidebar?' · TTFT '+duration(r.ttft):'');
   const split=validCount(r.uncached)||validCount(r.cache_write)
     ?' · Uncached '+count(r.uncached)+' · Cache write '+count(r.cache_write)+' · Cache read '+count(r.cache):'';

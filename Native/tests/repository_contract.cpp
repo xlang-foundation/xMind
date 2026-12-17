@@ -390,22 +390,30 @@ int main(int argc,char** argv) {
                     if(attempt==id+"-first")store.append_event(id,"agent.incomplete_action_retry","{}");
                 }
                 if(intervening)store.append_event(id,"tool.started",R"({"name":"read_file"})");
-                store.transition(id,RunState::running,RunState::failed,
-                    nlohmann::json{{"reason",reason},{"message","PRIVATE"},{"phase","response_headers"},
+                auto failure=nlohmann::json{{"reason",reason},{"message","PRIVATE"},{"phase","response_headers"},
+                        {"action_error",id=="unsafe-category"?"PRIVATE":"invalid_action"},
                         {"response_format","json"},{"timeout_kind","idle"},{"idle_ms",60000},{"deadline_ms",300000},
                         {"received_output",false},{"status",429},{"provider_error_code","insufficient_quota"},
                         {"first_token_ms",0},{"rejected_attempt",id=="stale-timing"?id+"-first":id+"-last"},
-                        {"headers","PRIVATE"}}.dump());
+                        {"headers","PRIVATE"}};
+                if(id=="legacy-category")failure.erase("rejected_attempt");
+                store.transition(id,RunState::running,RunState::failed,failure.dump());
                 const auto requests=nlohmann::json::parse(store.history_page(id,{},10).turn_metrics_json).at(0).at("requests");
                 require(requests.size()==2 && requests[0]["status"]=="retried" && requests[1]["input"]==10 &&
                     !requests[0].contains("phase") && !requests[0].contains("http_status") &&
                     !requests[0].contains("ttft") && !requests[1].contains("cache") &&
                     requests.dump().find("PRIVATE")==std::string::npos,"Keep retry and partial counts without provider text");
-                if(reason=="provider_incomplete_action" && !intervening && id!="stale-timing")
+                require(!requests[0].contains("action_error"),"Failure attributed to original retry");
+                if(reason=="provider_incomplete_action" && !intervening && id!="stale-timing" && id!="unsafe-category")
+                    require(requests[1].value("action_error","")=="invalid_action","Missing final failure category");
+                else require(!requests[1].contains("action_error"),"Untrusted or mismatched failure category");
+                if(reason=="provider_incomplete_action" && !intervening && id!="stale-timing" && id!="legacy-category")
                     require(requests[1].value("ttft",-1)==0,"Missing rejected final attempt timing");
                 else require(!requests[1].contains("ttft"),"Misattributed rejected attempt timing");
                 return requests.at(1);
             };
+            failed("legacy-category","provider_incomplete_action");
+            failed("unsafe-category","provider_incomplete_action");
             failed("stale-timing","provider_incomplete_action");
             failed("late-timing","provider_incomplete_action",true);
             for(const std::string reason:{"provider_incomplete_action","provider_timeout","provider_protocol_error","provider_http_error"}){

@@ -896,6 +896,7 @@ if(process.platform!=='win32'){
     {kind:'reply',status:'completed',input:15,input_partial:true,output:5,cache:6,ms:1400}]},
     {run_id:'second',session_id,state:'failed',requests:[{kind:'attempt',status:'failed',failure:'provider_timeout',ms:100,phase:'response_body',received_output:true,ttft:0,timeout_kind:'deadline',response_format:token}]},
     {run_id:'local',session_id,state:'completed',elapsed_ms:30,requests:[]}];
+   if(scenario==='sessionUsageIncomplete')rows[1].requests[0]={kind:'attempt',status:'failed',failure:'provider_incomplete_action',action_error:'invalid_action',ms:100,content:token};
    if(scenario==='sessionUsageMismatch')rows[1].session_id='other';
    if(scenario==='sessionUsageDuplicate')rows.push(rows[0]);
    if(scenario==='sessionUsageNegative')rows[0].requests[0].input=-1;
@@ -1139,7 +1140,7 @@ if(process.platform!=='win32'){
    assert.doesNotMatch(notes,/Observed command exits|Attached to run/);
    assert.ok(calls.every(c=>c.startsWith('GET ')));
   }
-  for(const [name,status] of Object.entries({sessionUsageValid:0,sessionUsageMissing:1,sessionUsageDenied:3,
+  for(const [name,status] of Object.entries({sessionUsageValid:0,sessionUsageIncomplete:0,sessionUsageMissing:1,sessionUsageDenied:3,
    sessionUsageMismatch:5,sessionUsageDuplicate:5,sessionUsageNegative:5,sessionUsageOverflow:5})){
    scenario=name;calls=[];
    const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'usage',session_id,'--json'],
@@ -1158,7 +1159,8 @@ if(process.platform!=='win32'){
    assert.deepEqual(s.elapsed_ms,{value:5030,partial:true,reported:2});
    assert.equal(result.turns[0].requests[0].model,'model-1');
    assert.equal(result.turns[0].requests[0].ttft,500);
-   assert.deepEqual(result.turns[1].requests[0],{kind:'attempt',status:'failed',failure:'provider_timeout',ms:100,ttft:0,phase:'response_body',received_output:true,timeout_kind:'deadline'});
+   if(name==='sessionUsageIncomplete')assert.deepEqual(result.turns[1].requests[0],{kind:'attempt',status:'failed',failure:'provider_incomplete_action',action_error:'invalid_action',ms:100});
+   else assert.deepEqual(result.turns[1].requests[0],{kind:'attempt',status:'failed',failure:'provider_timeout',ms:100,ttft:0,phase:'response_body',received_output:true,timeout_kind:'deadline'});
    assert.equal(result.turns[0].requests[0].action_error,'empty');
    assert.equal(result.turns[0].summary.output.value,9);
    assert.equal(result.turns[0].summary.input.partial,true);

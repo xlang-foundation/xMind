@@ -3091,10 +3091,12 @@ test('confirmed provider failures retain usage and expose only recognized reason
  const r=renderer(),doc=r.dom.window.document;
  try{
   const panel=doc.querySelector('#editor-metrics > #inspector-metrics');assert.ok(panel);
-  for(const [failure,label] of [['provider_incomplete_action','Incomplete reply'],['provider_timeout','Provider timeout'],
+  for(const [failure,label,action_error] of [['provider_incomplete_action','Incomplete reply'],
+      ['provider_incomplete_action','Invalid action','invalid_action'],['provider_incomplete_action','Empty reply','empty'],
+      ['provider_incomplete_action','Incomplete reply','PRIVATE'],['provider_timeout','Provider timeout','invalid_action'],
       ['provider_http_error','Provider HTTP error'],['provider_protocol_error','Invalid provider response'],['PRIVATE','']]){
    const requests=[{kind:'retry',status:'retried',input:1459,output:41,cache:0},
-     {kind:'attempt',status:'failed',failure,input:1570,output:39,cache:0,ms:26964}];
+     {kind:'attempt',status:'failed',failure,action_error,input:1570,output:39,cache:0,ms:26964}];
    r.send({type:'history',history:[{role:'user',seq:1,data:{content:'Check'}}],
      turnMetrics:[{first:1,last:1,state:'failed',requests}]});
    for(const root of [panel,doc.getElementById('history')]){
