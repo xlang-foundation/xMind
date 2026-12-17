@@ -457,6 +457,68 @@ inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest&
     return encode(text.substr(first,end-first),replacement);
 }
 
+// A fresh read following an ambiguous edit can explain which complete
+// lines distinguish the matches. Return coordinates only. The model still
+// chooses the target and supplies the literal bytes for normal validation.
+inline std::string match_context_hint(const ModelRequest& source){
+    const auto& history=source.messages;
+    if(history.size()<5)return {};
+    const auto& read=history[history.size()-2];
+    const auto& edit=history[history.size()-4];
+    const auto& rejected=history[history.size()-3];
+    const auto& receipt=history.back();
+    const auto paired=[](const auto& msg,const auto& result,std::string_view name){
+        return msg.role==MessageRole::assistant && msg.tool_calls.size()==1 &&
+            msg.tool_calls.front().name==name && !msg.tool_calls.front().id.empty() &&
+            result.role==MessageRole::tool && result.tool_call_id==msg.tool_calls.front().id;
+    };
+    if(!paired(edit,rejected,"edit_file") || !paired(read,receipt,"read_file"))return {};
+    const auto failure=Json::parse(rejected.content,nullptr,false);
+    if(!failure.contains("error") || !failure["error"].contains("code") ||
+       failure["error"]["code"]!="content_conflict" || !failure["error"].contains("reason") ||
+       failure["error"]["reason"]!="too_many_matches")return {};
+    const auto args=Json::parse(read.tool_calls.front().arguments_json,nullptr,false);
+    const auto change=Json::parse(edit.tool_calls.front().arguments_json,nullptr,false);
+    const auto page=Json::parse(receipt.content,nullptr,false);
+    if(source_excerpt(page,args,true,true).empty() || (args.contains("offset") && args["offset"]!=1) ||
+       !page.contains("offset") || page["offset"]!=1 ||
+       !page.contains("has_more") || page["has_more"]!=false || !page.contains("truncated_lines") ||
+       page["truncated_lines"]!=Json::array() || args.contains("folder_id") || change.contains("folder_id") ||
+       !change.contains("path") || change["path"]!=args["path"] ||
+       !change.contains("old_text") || !change["old_text"].is_string())return {};
+    const std::string_view text=page["content"].get_ref<const std::string&>();
+    const std::string_view anchor=change["old_text"].get_ref<const std::string&>();
+    if(anchor.empty() || anchor.find_first_of("\r\n")!=anchor.npos)return {};
+    std::vector<std::size_t> starts{0};
+    for(std::size_t i=0;i<text.size();++i)if(text[i]=='\n' && i+1<text.size())starts.push_back(i+1);
+    starts.push_back(text.size());
+    unsigned matches=0;
+    std::string hint;
+    for(std::size_t i=0;i+1<starts.size();++i){
+        const auto line=text.substr(starts[i],starts[i+1]-starts[i]);
+        const auto found=line.find(anchor);
+        if(found==line.npos)continue;
+        if(++matches>6 || line.find(anchor,found+1)!=line.npos)return {};
+        bool unique=false;
+        for(std::size_t width=1;width<=5 && !unique;++width){
+            for(std::size_t first=i+1>width?i+1-width:0;first<=i && first+width<starts.size();++first){
+                auto block=text.substr(starts[first],starts[first+width]-starts[first]);
+                if(block.ends_with('\n'))block.remove_suffix(1);
+                if(text.find(block)!=starts[first] || text.find(block,starts[first]+1)!=text.npos)continue;
+                hint+=" Match on line "+std::to_string(i+1)+", unique range "+
+                    std::to_string(first+1)+"-"+std::to_string(first+width)+".";
+                unique=true;
+                break;
+            }
+        }
+        if(!unique)return {};
+    }
+    if(matches<2)return {};
+    return "\nThe first attempt was rejected and the file has now been reread."+hint+
+        " Use the complete unique range for the requested occurrence only. Copy the surrounding lines unchanged "
+        "into the replacement. Do not include line numbers, repeat the ambiguous edit or raise the match count.";
+}
+
 // Report only a uniform indentation difference against the immediately
 // preceding read. No fuzzy matching, automatic rewriting or extra file I/O.
 inline std::string indentation_hint(const ModelRequest& source){
@@ -1624,6 +1686,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "\nChoose the action required by the user. Use only observed control indices. "
             "If the task is verified or cannot continue, report the result in plain text instead.";
     }
+    if(can_edit && !literal_page.empty() && !readback && !counted_edit && !project_mode)
+        wire.messages.back().content+=match_context_hint(source);
     return wire;
 }
 

@@ -544,6 +544,8 @@ class PosixAgent final : public RunExecutor {
             std::optional<BrowserEvidence> browser;
             std::optional<SourceObservation> requested_page;
             std::vector<SourceObservation> source_pages;
+            std::optional<SourceObservation> conflict_refresh;
+            std::string refresh_after;
             std::vector<RequestedRange> pending_pages;
             std::optional<SourceObservation> declaration_page;
             const bool inspection_only=policy.inspect;
@@ -572,6 +574,7 @@ class PosixAgent final : public RunExecutor {
             }
             CommandReplay command_replay;
             ReadProgress reads;
+            RejectedEditProgress conflicts;
             WorkPlan work_plan(inspection_only);
             const auto publish_plan=[&](const Json& revision){
                 if(!revision.is_null()&&!cancel.stop_requested())
@@ -768,10 +771,45 @@ class PosixAgent final : public RunExecutor {
                 else if(policy.automated_only)restrict_manual_edits(request);
                 if(!inspection_only)policy.restrict_edits(request);
                 limit_to_single_save(request,save_limit);
+                if(!conflict_refresh && source_pages.size()==1 && !policy.plan_first &&
+                   requested_conflict_refresh(request,source_pages.front())){
+                    if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                    if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
+                    const auto& original=source_pages.front();
+                    const ModelToolCall reread{operation_id(),"read_file",original.read.arguments_json};
+                    // A verification read must not advance the original edit
+                    // precondition, even for an identical save-by-rename.
+                    PosixEditVersions verification;
+                    const auto page=tool(verification,reread,id,deadline,cancel,guidance);
+                    if(page.contains("error")){
+                        failure="requested_source_unavailable";
+                        throw ToolFileError("Requested source unavailable");
+                    }
+                    // Keep a changed source out of the failed proposal's context.
+                    if(page.dump()!=original.result){
+                        (void)store_.transition(id,state,RunState::failed,R"({"reason":"file_version_conflict"})").get();
+                        return;
+                    }
+                    refresh_after=request.messages.back().tool_call_id;
+                    conflict_refresh=SourceObservation{reread,page.dump()};
+                }
                 // Insert after the user message and any required plan receipts.
                 if(declaration_page)declaration_page->project(request);
                 if(requested_page)requested_page->project(request);
                 for(auto it=source_pages.rbegin();it!=source_pages.rend();++it)it->project(request,policy.plan_first);
+                if(conflict_refresh){
+                    const auto anchor=std::find_if(request.messages.rbegin(),request.messages.rend(),[&](const auto& msg){
+                        return msg.role==MessageRole::user || (msg.role==MessageRole::tool && msg.tool_call_id==refresh_after);
+                    });
+                    if(anchor!=request.messages.rend() && anchor->role==MessageRole::tool){
+                        ModelMessage receipt{MessageRole::tool,conflict_refresh->result};
+                        receipt.tool_call_id=conflict_refresh->read.id;
+                        request.messages.insert(anchor.base(),{
+                            ModelMessage{MessageRole::assistant,"",{conflict_refresh->read}},std::move(receipt)});
+                        request.messages.front().content+=" The requested reread after the rejected edit is recorded. "
+                            "Do not repeat the failed edit. Include enough unique context and preserve unrelated lines.";
+                    }
+                }
                 if(browser && browser->requested && !browser->checked){
                     request.messages.front().content+=" This request requires an actual browser_check result. No browser result exists for this turn. Never report success based on history.";
                     if(evidence_retry || repair.repairing()){
@@ -1063,6 +1101,10 @@ class PosixAgent final : public RunExecutor {
                 for (const auto& call : completion.tool_calls) {
                     if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
                     if (Clock::now() >= deadline) throw RootBudgetExhausted("Run deadline reached");
+                    if(conflicts.stopped()){
+                        results.push_back(Json{{"tool_call_id",call.id},{"content",R"({"error":{"code":"skipped_after_edit_conflict_limit"}})"}}.dump());
+                        continue;
+                    }
                     if(call.name=="update_plan"){
                         auto result=work_plan.publish(call,policy.plan_first);
                         if(result.contains("revision"))plan_revision=result;
@@ -1084,6 +1126,7 @@ class PosixAgent final : public RunExecutor {
                                 });
                         });
                     reads.observe(call.name,observation);
+                    conflicts.observe(call.name,call.arguments_json,observation);
                     if(work_plan.active())observed.add(call,observation);
                     if(saved_receipt(save_limit,call.name,observation))edit_saved=true;
                     if(call.name=="edit_file" && observation.contains("error") &&
@@ -1114,6 +1157,10 @@ class PosixAgent final : public RunExecutor {
                 else publish_plan(work_plan.advance(observed));
                 if(stale_edit){
                     (void)store_.transition(id,state,RunState::failed,R"({"reason":"file_version_conflict"})").get();
+                    return;
+                }
+                if(conflicts.stopped()){
+                    (void)store_.transition(id,state,RunState::failed,R"({"reason":"repeated_edit_conflict"})").get();
                     return;
                 }
                 if(reads.stopped()){

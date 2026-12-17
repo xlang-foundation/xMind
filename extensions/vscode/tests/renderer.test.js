@@ -3236,6 +3236,9 @@ test('repeated reads explain the stop without disclosing file content',()=>{
   assert.equal(card.hidden,false);
   assert.match(card.textContent,/unchanged file page four times.*skipped the remaining actions.*Activity/);
   assert.doesNotMatch(card.textContent,/PRIVATE/);
+  r.send({type:'event',event:{kind:'run.failed',data:{reason:'repeated_edit_conflict',message:'PRIVATE'}}});
+  assert.match(card.textContent,/same edit failed to match three times.*None of those attempts.*Activity/);
+  assert.doesNotMatch(card.textContent,/PRIVATE/);
  }finally{r.dom.window.close();}
 });
 

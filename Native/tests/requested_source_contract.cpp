@@ -1436,6 +1436,36 @@ int main() {
         }
         auto ambiguous=work;
         ambiguous.messages.back().content=R"({"error":{"code":"content_conflict","reason":"too_many_matches"}})";
+        {
+            const SourceObservation full{{"r","read_file",R"({"path":"src/名字 file.ts"})"},
+                R"({"path":"src/名字 file.ts","content":"a\na\n","offset":1,"has_more":false,"truncated_lines":[]})"};
+            auto request=ambiguous;
+            const std::string task="Read `src/名字 file.ts`. Change only the first a. ";
+            auto check=[&](std::string suffix){
+                request.messages[2].content=task+suffix;
+                return requested_conflict_refresh(request,full);
+            };
+            assert(check("If ambiguous, re-read and use more context."));
+            assert(check("On conflict, read again."));
+            assert(!check("Do not re-read."));
+            assert(!check("Read once. If ambiguous, re-read."));
+            assert(!check("If ambiguous, reread another.ts."));
+            assert(!check("Only edit this file."));
+            request.messages.back().tool_call_id="other";
+            assert(!check("If ambiguous, re-read."));
+            request.messages.back().tool_call_id="edit1";
+            request.messages.back().content=R"({"error":{"code":"content_conflict","reason":"too_few_matches"}})";
+            assert(!check("If ambiguous, re-read."));
+            assert(check("If the edit fails, reread the file."));
+            auto partial=full;
+            partial.result=R"({"path":"src/名字 file.ts","offset":1,"has_more":true,"truncated_lines":[]})";
+            assert(!requested_conflict_refresh(request,partial));
+            request.messages[3].tool_calls.front().arguments_json=R"({"path":"other.ts"})";
+            assert(!check("On conflict, read again."));
+            request=ambiguous;
+            restrict_source_inspection(request);
+            assert(!check("If ambiguous, re-read."));
+        }
         for(bool retry:{false,true}){
             const auto wire=cantorserve::text_actions(ambiguous,false,retry);
             const auto& recovery=wire.messages.back().content;
@@ -1447,6 +1477,29 @@ int main() {
             assert(prior.find("Too many matches")!=std::string::npos && prior.find("REJECTED_SOURCE")==std::string::npos);
         }
         auto observed=ambiguous;
+        {
+            auto reread=ambiguous;
+            reread.messages[3].tool_calls.front().arguments_json=R"({"path":"src/名字 file.ts","old_text":"same","new_text":"REJECTED_SOURCE"})";
+            reread.messages.push_back({MessageRole::assistant,"",{{"r","read_file",R"({"path":"src/名字 file.ts"})"}}});
+            reread.messages.push_back({MessageRole::tool,R"({"path":"src/名字 file.ts","content":"same\nfirst\nsame\nsecond\n","offset":1,"lines_read":4,"truncated_lines":[],"has_more":false})",{},"r"});
+            for(bool retry:{false,true}){
+                const auto text=cantorserve::text_actions(reread,false,retry).messages.back().content;
+                assert(text.find("Match on line 1, unique range 1-2.")!=std::string::npos);
+                assert(text.find("Match on line 3, unique range 2-3.")!=std::string::npos);
+                assert(text.find("REJECTED_SOURCE")==std::string::npos);
+            }
+            reread.messages.back().tool_call_id="other";
+            assert(cantorserve::match_context_hint(reread).empty());
+            reread.messages.back().tool_call_id="r";
+            auto page=cantorserve::Json::parse(reread.messages.back().content);
+            page["has_more"]=true;
+            reread.messages.back().content=page.dump();
+            assert(cantorserve::match_context_hint(reread).empty());
+            page["has_more"]=false;
+            page["content"]="same same\nfirst\nsame\nsecond\n";
+            reread.messages.back().content=page.dump();
+            assert(cantorserve::match_context_hint(reread).empty());
+        }
         observed.messages.insert(observed.messages.end()-2,{
             {MessageRole::assistant,"",{{"r","read_file",R"({"path":"src/名字 file.ts"})"}}},
             {MessageRole::tool,R"({"path":"src/名字 file.ts","content":"UNTRUSTED"})",{},"r"}});

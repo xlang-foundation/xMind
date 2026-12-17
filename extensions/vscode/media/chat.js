@@ -1565,6 +1565,8 @@ function runFailure(data,runId){
     ?'The model provider reported a server error. This run stopped before completing its response. Review recorded tool outcomes before trying again.'
     :data?.reason==='file_version_conflict'
     ?'The file changed or was busy. xMind stopped before applying this edit and skipped the remaining actions. Check earlier changes in Activity, then ask xMind to reread the current file before editing.'
+    :data?.reason==='repeated_edit_conflict'
+    ?'The same edit failed to match three times. None of those attempts changed the file. xMind stopped and skipped the remaining actions. Review earlier changes in Activity and specify the surrounding lines before retrying.'
     :data?.reason==='repeated_read'
     ?'The model read the same unchanged file page four times in a row. xMind stopped and skipped the remaining actions. Check the file and line range in Activity before continuing.'
     :data?.reason==='repeated_command'

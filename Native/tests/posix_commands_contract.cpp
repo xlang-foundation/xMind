@@ -496,6 +496,26 @@ void work_plan_progress_contract(){
 
 void read_progress_contract(){
     using Json=nlohmann::json;
+    {
+        agentflow::RejectedEditProgress conflicts;
+        const Json rejected={{"error",{{"code","content_conflict"},{"reason","too_many_matches"}}}};
+        const auto edit=R"({"path":"a","old_text":"x","new_text":"y"})";
+        const auto same=R"({"expected_occurrences":1,"old_text":"x","path":"a","new_text":"y"})";
+        const auto other=R"({"path":"b","old_text":"x","new_text":"y"})";
+        const auto attempt=[&](const char* args){conflicts.observe("edit_file",args,rejected);};
+        attempt(edit);attempt(edit);attempt(other);attempt(other);
+        require(!conflicts.stopped(),"different edit inherited another conflict");
+        conflicts.observe("edit_file",other,Json{{"operation_id","save"}});
+        attempt(other);attempt(other);
+        require(!conflicts.stopped(),"successful save did not break conflict sequence");
+        attempt(edit);
+        conflicts.observe("read_file","{}",Json::object());
+        attempt(same);
+        require(!conflicts.stopped(),"second rejected proposal stopped early");
+        conflicts.observe("read_file","{}",Json::object());
+        attempt(edit);
+        require(conflicts.stopped()&&!agentflow::RejectedEditProgress{}.stopped(),"identical rejected edit loop escaped");
+    }
     agentflow::ReadProgress progress;
     auto read=[&](const char* path,int offset,const char* content,bool more){
         Json page={{"path",path},{"offset",offset},{"content",content},{"has_more",more}};

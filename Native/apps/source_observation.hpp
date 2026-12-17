@@ -1457,4 +1457,58 @@ struct SourceObservation {
         messages.insert(insert+1,std::move(response));
     }
 };
+
+// A requested reread may repeat a single whole-file observation once. Bind
+// it to the initial user-selected path, never to a path suggested by the model.
+inline bool requested_conflict_refresh(const ModelRequest& request,const SourceObservation& initial){
+    using Json=nlohmann::json;
+    const auto& history=request.messages;
+    if(history.size()<3 || initial.read.name!="read_file" || request.answer_only ||
+       request.recovery_read || !request.unfinished_file.empty())return false;
+    const auto& user=history[history.size()-3];
+    const auto& proposal=history[history.size()-2];
+    const auto& result=history.back();
+    if(user.role!=MessageRole::user || proposal.role!=MessageRole::assistant ||
+       proposal.tool_calls.size()!=1 || result.role!=MessageRole::tool)return false;
+    const auto& edit=proposal.tool_calls.front();
+    if(edit.name!="edit_file" || edit.id.empty() || result.tool_call_id!=edit.id)return false;
+    for(auto name:{"read_file","edit_file"})
+        if(!std::ranges::any_of(request.tools,[&](const auto& t){return t.name==name;}))return false;
+    auto lower=user.content;
+    for(auto& ch:lower)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+    if(source_read_vetoed(lower))return false;
+    for(auto veto:{"only once","read once","one read","single read","no further reads","do not re-read",
+                   "don't re-read","never re-read","do not reread","don't reread","never reread"})
+        if(lower.find(veto)!=lower.npos)return false;
+    const auto receipt=Json::parse(result.content,nullptr,false);
+    if(!receipt.contains("error"))return false;
+    const auto& error=receipt["error"];
+    if(!error.contains("code") || error["code"]!="content_conflict" || !error.contains("reason"))return false;
+    const bool ambiguous=error["reason"]=="too_many_matches";
+    if(!ambiguous && error["reason"]!="too_few_matches")return false;
+    bool requested=false;
+    for(auto condition:{"if ambiguous, ","if the edit fails, ","if the replacement fails, ","on conflict, "}) {
+        if(!ambiguous && std::string_view(condition)=="if ambiguous, ")continue;
+        for(auto verb:{"re-read","reread","read again"}){
+            const auto phrase=std::string(condition)+verb;
+            const auto pos=lower.find(phrase);
+            if(pos==lower.npos || (pos && lower[pos-1]!='\n' &&
+               (pos<2 || std::string_view(lower).substr(pos-2,2)!=". ")))continue;
+            const auto tail=std::string_view(lower).substr(pos+phrase.size());
+            if(tail.empty() || tail.starts_with(".") || tail.starts_with(" and ") ||
+               tail.starts_with(" the file.") || tail.starts_with(" the file and "))
+                requested=true;
+        }
+    }
+    if(!requested)return false;
+    const auto args=Json::parse(initial.read.arguments_json,nullptr,false);
+    const auto page=Json::parse(initial.result,nullptr,false);
+    const auto change=Json::parse(edit.arguments_json,nullptr,false);
+    return args.size()==1 && args.contains("path") && args["path"].is_string() &&
+        requested_source(user.content)==args["path"].get<std::string>() &&
+        change.contains("path") && change["path"]==args["path"] && !change.contains("folder_id") &&
+        page.contains("path") && page["path"]==args["path"] && !page.contains("error") &&
+        page.contains("offset") && page["offset"]==1 && page.contains("has_more") && page["has_more"]==false &&
+        page.contains("truncated_lines") && page["truncated_lines"]==Json::array();
+}
 }
