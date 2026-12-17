@@ -2,7 +2,7 @@
 const vscode = require('vscode');
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { copyToClipboard,actionError,BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = require('./client');
+const { copyToClipboard,actionError,BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = require('./client');
 const { html } = require('./webview');
 const { editReview } = require('./edit-review');
 const {patchReview,canRestoreFileOperation}=require('./patch-review');
@@ -1102,9 +1102,10 @@ async function activate(context) {
           if(Number.isSafeInteger(message.revision)&&message.revision>0)promptWorkspaceRevision=message.revision;
           promptFiles=Array.isArray(message.files)?message.files:[];if(!promptFiles.length)promptWorkspaceRevision=0;
         } else if (message.type === 'send' && typeof message.prompt === 'string' && message.prompt.trim()) {
+          const {prompt,literal}=decodeChatPrompt(message.prompt);
           const files=promptFiles;if(files.length>32)throw new Error('A prompt can include up to 32 workspace files.');
           const receiptClient=client,receiptVersion=generation;
-          const submitted=message.checkQueue!==undefined?undefined:await receiptClient?.recoverSubmittedTurn?.(sessionId,message.prompt,files,promptWorkspaceRevision||undefined,message.checkRun);
+          const submitted=message.checkQueue!==undefined?undefined:await receiptClient?.recoverSubmittedTurn?.(sessionId,prompt,files,promptWorkspaceRevision||undefined,message.checkRun);
           if(message.checkRun!==undefined&&(!submitted||submitted.id!==message.checkRun))
             throw new Error('Unable to confirm the original run. Nothing was sent.');
           if(submitted){
@@ -1115,7 +1116,7 @@ async function activate(context) {
             return;
           }
           if(panel!==view||client!==receiptClient||generation!==receiptVersion)return;
-          const recovered=await receiptClient?.recoverQueuedInput?.(sessionId,message.prompt,files,message.checkQueue);
+          const recovered=await receiptClient?.recoverQueuedInput?.(sessionId,prompt,files,message.checkQueue);
           if(message.checkQueue!==undefined&&(!recovered||recovered.id!==message.checkQueue))
             throw new Error('Unable to confirm the original queued prompt. Nothing was sent.');
           if(panel!==view||client!==receiptClient||generation!==receiptVersion)return;
@@ -1126,24 +1127,24 @@ async function activate(context) {
             return;
           }
           if(sessionId&&(recovered||busySession())){
-            if(message.prompt.startsWith('/'))throw new Error('Workspace commands cannot be queued yet. Wait for the active run to finish, then send the command.');
+            if(!literal&&prompt.startsWith('/'))throw new Error('Workspace commands cannot be queued yet. Wait for the active run to finish, then send the command.');
             // Native dispatch targets the session regardless of inspection. Older
             // backends rely on the editor observing the active run to dispatch.
             const selected=sessionRuns.find(run=>run.id===runId);
             if(!recovered&&health?.session_inbox_dispatch!==true&&selected&&!['queued','running','paused'].includes(selected.state))throw new Error('Select the active run before queuing another prompt.');
-            await queuePrompt(message.prompt,files,promptWorkspaceRevision||undefined,acknowledge,recovered);if(files.length){promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});}return;
+            await queuePrompt(prompt,files,promptWorkspaceRevision||undefined,acknowledge,recovered);if(files.length){promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});}return;
           }
           const graph=selectedGraph?graphCatalogue.find(g=>g.id===selectedGraph&&g.executable):undefined;
           if(selectedGraph&&!graph)throw new Error('Graph is not executable on this backend.');
           if (!graph&&!health.agent_execution) throw new Error('Configure a model on xMind Server before submitting an agent run.');
           const commandGeneration=generation,submissionClient=client;
-          const slashCommand=message.prompt.startsWith('/')&&(graph||health.dev_servers!==true||!/^\/server(?: |$)/.test(message.prompt))?parseWorkspaceCommand(message.prompt,await client.commands()):undefined;
+          const slashCommand=!literal&&prompt.startsWith('/')&&(graph||health.dev_servers!==true||!/^\/server(?: |$)/.test(prompt))?parseWorkspaceCommand(prompt,await client.commands()):undefined;
           if(panel!==view||generation!==commandGeneration||client!==submissionClient||configuredOrigin()!==client.baseUrl)return;
           const admissionVersion=generation;
           const binding=(graph?health.graph_provider_profile_admission:health.provider_profile_admission)===true?await profileController.admission():undefined;
           if(panel!==view||admissionVersion!==generation||configuredOrigin()!==client.baseUrl)return;
           if (!sessionId) {
-            const session = await submissionClient.createSession(message.prompt.slice(0, 80));
+            const session = await submissionClient.createSession(prompt.slice(0, 80));
             if (panel !== view||generation!==admissionVersion||client!==submissionClient) return;
             await selectSession(session.id);
             await refresh();
@@ -1152,7 +1153,7 @@ async function activate(context) {
           if (panel !== view) return;
           const admissionClient=client,runVersion=generation;let run;
           if(files.length&&slashCommand)throw new Error('Workspace commands do not accept file attachments.');
-          try{run=slashCommand?await admissionClient.runCommand(sessionId,slashCommand.id,slashCommand.arguments,selectedModel,binding,graph):graph?await admissionClient.graphRun(sessionId,graph.id,graph.revision,message.prompt,selectedModel,binding,files,promptWorkspaceRevision||undefined):await admissionClient.run(sessionId,message.prompt,selectedModel,binding,undefined,files,promptWorkspaceRevision||undefined,!!message.ticket);}
+          try{run=slashCommand?await admissionClient.runCommand(sessionId,slashCommand.id,slashCommand.arguments,selectedModel,binding,graph):graph?await admissionClient.graphRun(sessionId,graph.id,graph.revision,prompt,selectedModel,binding,files,promptWorkspaceRevision||undefined):await admissionClient.run(sessionId,prompt,selectedModel,binding,undefined,files,promptWorkspaceRevision||undefined,!!message.ticket);}
           catch(error){
             if(panel!==view||generation!==runVersion||client!==admissionClient)return;
             const changed=await profileController.reconcileAdmission(binding,error).catch(()=>false);
@@ -1175,7 +1176,7 @@ async function activate(context) {
           await context.workspaceState.update(runStateKey,{...connectionState(),session_id:sessionId,id:run.id});
           if(panel!==view||client!==admissionClient) return;
           reviewed.clear(); post({ type: 'operations', operations: [] });
-          post({ type: 'user', text: message.prompt,files });promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:promptFiles});
+          post({ type: 'user', text: prompt,files });promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:promptFiles});
           watch();
           await poll();
 

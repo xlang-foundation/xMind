@@ -2761,6 +2761,7 @@ test('only a confirmed held cancellation can restore full text to an empty draft
   prompt.value='current draft';edit.click();assert.equal(prompt.value,'current draft');
   prompt.value='';edit.click();assert.equal(prompt.value,item.content);
   assert.equal(r.posted.length,count);assert.equal(notice.hidden,true);
+  prompt.value='';item.content='/new';r.send(cancel());notice.querySelector('button').click();assert.equal(prompt.value,'//new');
   prompt.value='';r.send(cancel());const stale=notice.querySelector('button');select('other');stale.click();
   assert.equal(notice.hidden,true);assert.equal(prompt.value,'');
  }finally{r.dom.window.close();}

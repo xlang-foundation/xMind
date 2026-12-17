@@ -1304,7 +1304,8 @@ function draftAvailable(){
 }
 function restoreFailedText(text){
   const prompt=byId('prompt');
-  prompt.value=text;++draftRevision;rejectedDraft=false;submissionNotice.hidden=true;
+  // Restoring journal text must never turn a literal into a local action.
+  prompt.value=text.startsWith('/')?'/'+text:text;++draftRevision;rejectedDraft=false;submissionNotice.hidden=true;
   commandMenu.close();resizePrompt();refreshSendControl();prompt.focus();
   byId('status').textContent='Original text restored. Review previous actions and reattach any files before sending.';
 }
@@ -3075,7 +3076,7 @@ const commandMenu=(()=>{
       };
       line.append(button,node('code',args?' '+args:''),node('div',description));body.append(line);
     };
-    body.append(node('h4','Local shortcuts · no model request'));
+    body.append(node('p','Double the first slash to send text. For example, //Users/me/file sends /Users/me/file. The backend reserves /server.'),node('h4','Local shortcuts · no model request'));
     for(const [value,description] of panelCommands)if(panelTarget(value))add(value,'',description);
     add('/new','',newDescription);
     add('/mcp','','Inspect MCP settings. Listing resources requires a separate action.');

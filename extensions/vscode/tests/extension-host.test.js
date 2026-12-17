@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const { actionError,BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = require('../client');
+const { actionError,BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = require('../client');
 const {planFixture,inputMessage,nestedWaitPlanFixture}=require('./plan-fixture');
 
 function harness(options={}) {
@@ -214,7 +214,7 @@ function harness(options={}) {
   }
   let intervalID=0;
   const requireExtension=name=>require(name.startsWith('./')?'../'+name.slice(2):name);
-  const sandbox={module:{exports:{}},URL,require:name=>name==='vscode'?vscode:name==='./client'?{copyToClipboard:require('../client').copyToClipboard,actionError,BackendClient:TestClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory}:name==='./webview'?require('../webview'):requireExtension(name),
+  const sandbox={module:{exports:{}},URL,require:name=>name==='vscode'?vscode:name==='./client'?{copyToClipboard:require('../client').copyToClipboard,actionError,BackendClient:TestClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory}:name==='./webview'?require('../webview'):requireExtension(name),
     setTimeout:(callback,delay)=>{bootstrapTasks.push(callback);scheduledTasks.push({callback,delay});return scheduledTasks.length;},clearTimeout(){},setInterval:callback=>{const id=++intervalID;intervals.set(id,callback);return id;},clearInterval:id=>intervals.delete(id)};
   if(options.bootstrap)sandbox.process={env:{XMIND_UI_BACKEND_ORIGIN:'http://localhost:8765',XMIND_UI_BOOTSTRAP_TOKEN:token,XMIND_UI_READY_FILE:'labeled-fixture-marker'}};
   const originalRequire=sandbox.require;sandbox.require=name=>name==='./workspace-backend'?{WorkspaceBackend:TestWorkspaceBackend,machineSetting:(_,key)=>key==='backendMode'&&options.external?'external':key==='backendUrl'?(options.backendUrl??'http://localhost:8765'):key==='openOnStartup'&&options.openOnStartup===true?true:undefined}:name==='./language-server-editor'?{LanguageServerEditor:TestLanguageServerEditor}:name==='./native-runtime'?{resolveNativeRuntime:async()=>{throw new Error('No actual runtime in mocked host');}}:name==='./editor-selection'?{captureEditorSelection:options.captureSelection??require('../editor-selection').captureEditorSelection}:name==='./browser-view'?require('../browser-view'):name==='./terminal'?require('../terminal'):name==='./patch-review'?require('../patch-review'):name==='./edit-review'?require('../edit-review'):name==='./git-changes-tree'?require('../git-changes-tree'):name==='node:fs'?{writeFileSync:(file,data)=>{const value=JSON.parse(data);if(file==='labeled-fixture-marker')ready.push(value);else previewFailures.push(value);}}:originalRequire(name);
@@ -1825,4 +1825,39 @@ test('VS Code accepts queued Send while older history is stalled',async()=>{
    assert.equal(options.inboxItems.length,1);assert.equal(reads,1);
    release();await until(()=>view.posted.some(m=>m.preserveOlder&&m.history.length===2));
  }finally{release();view.close();}
+});
+
+test('literal slash prompts use the normal editor inbox and preserve exactly one escape on retry',async()=>{
+ const run={id:'active',session_id:'saved',state:'running',graph_root:false,parent_id:'',node_id:''};
+ const options={health:{agent_execution:true,session_inbox_dispatch:true,dev_servers:true},running:true,runs:[run],inboxItems:[],inboxFull:true};
+ const host=harness(options);await host.commands.get('agentflow.open')();const view=host.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>host.streams.length===1&&view.posted.some(m=>m.type==='inbox'));
+  const send=async(ticket,prompt)=>{
+   view.receive({type:'send',ticket,prompt});
+   const result=()=>view.posted.find(m=>m.type==='submission-result'&&m.ticket===ticket);
+   await until(result);return result();
+  };
+  assert.equal((await send('first','//cancel')).rejection,'queue_full');
+  options.inboxFull=false;
+  assert.equal((await send('retry','//cancel')).accepted,true);
+  assert.equal((await send('path','///path')).accepted,true);
+  assert.equal((await send('server','//server stop 5173')).accepted,false);
+  assert.equal((await send('command','/review/security')).accepted,false);
+  assert.deepEqual(options.inboxItems.map(item=>item.content),['/cancel','//path']);
+  assert.deepEqual(host.commandRequests,[]);assert.ok(!host.requests.some(x=>x.endsWith('/cancel')));
+ }finally{view.close();}
+});
+
+test('literal slash in the idle editor bypasses the workspace catalogue',async()=>{
+ const admissions=[],run={id:'literal',session_id:'saved',state:'queued',graph_root:false,parent_id:'',node_id:''};
+ const host=harness({onAdmission:body=>{admissions.push(body);return {ok:true,status:202,json:async()=>run};}});
+ await host.commands.get('agentflow.open')();const view=host.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='history'));
+  view.receive({type:'send',prompt:'//review/security "file name.cpp"'});
+  await until(()=>admissions.length===1);
+  assert.equal(admissions[0].prompt,'/review/security "file name.cpp"');
+  assert.deepEqual(host.commandRequests,[]);
+ }finally{view.close();}
 });

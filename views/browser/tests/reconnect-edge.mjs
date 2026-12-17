@@ -9,6 +9,8 @@ if(!assets)throw Error('Set XMIND_BROWSER_TEST_ASSETS to the generated browser U
 const page=readFileSync(join(assets,'index.html'));
 const workspace={workspace_id:'posix-local-file-v1:edge-fixture',root:'/fixture',name:'Reconnect test'};
 const session={id:'existing',title:'Session expiry test'};
+// Enter //Users/me/目录 with spaces/file.cpp into each composer.
+const literalSlash=process.argv.includes('--literal-slash');
 const longActivity=process.argv.includes('--long-activity');
 const lateActivity=longActivity&&process.argv.includes('--late-activity');
 // Combine with --long-activity --late-activity to simulate missed messages
@@ -69,7 +71,18 @@ function serve(queued){
       for await(const chunk of req){body+=chunk;if(body.length>65536)return res.destroy();}
       ++writes;
       let received;
-      try{received=JSON.parse(body).id;}catch{return json({},400);}
+      try{
+        const data=JSON.parse(body);
+        received=data.id;
+        if(literalSlash){
+          if((queued?data.content:data.prompt)!=='/Users/me/目录 with spaces/file.cpp'){
+            console.error(mode,'literal path mismatch');
+            process.exitCode=1;
+            return json({},400);
+          }
+          console.log(mode,'exact literal path');
+        }
+      }catch{return json({},400);}
       if(typeof received!=='string'||!(queued?/^inbox_[0-9a-f]{32}$/:/^[0-9a-f]{32}$/).test(received))return json({},400);
       if(writes>1){
         if(replay&&writes===2&&received===id&&reads===0){

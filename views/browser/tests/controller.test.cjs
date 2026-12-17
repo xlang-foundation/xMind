@@ -1422,3 +1422,49 @@ test('browser accepts queued Send while older history is stalled',async()=>{
   assert.equal(posted.find(m=>m.preserveOlder).history.length,2);
  }finally{release?.();view.dispose();}
 });
+
+test('literal slash Send uses the decoded text for receipt recovery and never invokes a command',async()=>{
+ const posted=[],lookups=[],runs=[];
+ const client={
+  recoverSubmittedTurn:async(_,text)=>{lookups.push(text);},
+  recoverQueuedInput:async(_,text)=>{lookups.push(text);},
+  commands:async()=>assert.fail('unexpected discovery'),
+  run:async(session,text)=>{
+   runs.push(text);view.onSendDispatch(session,text,{checkRun:'id'});
+   return {id:'id',session_id:session,state:'completed',parent_id:'',node_id:'',graph_root:false};
+  },sessions:async()=>[{id:'saved',title:'Saved'}]
+ };
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.health={agent_execution:true,dev_servers:true};view.readContext=async()=>{};
+ try{
+  const prompt='/review/security "名 字"';
+  await view.handle({type:'send',prompt:'/'+prompt,ticket:'send'});
+  assert.deepEqual(runs,[prompt]);assert.deepEqual(lookups,[prompt,prompt]);
+  assert.ok(posted.some(m=>m.type==='submission-dispatched'&&m.ticket==='send'));
+  assert.ok(posted.some(m=>m.type==='user'&&m.text===prompt));
+  await view.handle({type:'send',prompt:'//SERVER\tstop 5173',ticket:'bad'});
+  assert.equal(posted.find(m=>m.ticket==='bad').accepted,false);
+  assert.deepEqual(lookups,[prompt,prompt]);assert.deepEqual(runs,[prompt]);
+ }finally{view.dispose();}
+});
+
+test('literal slash queue recovery checks the exact original path without a second enqueue',async()=>{
+ const posted=[],items=[],checks=[];
+ const client={
+  enqueueSessionInput:async(session_id,content,id)=>{
+   const item={session_id,id,content,state:'queued'};items.push(item);return item;
+  },sessionInbox:async()=>({items}),
+  recoverQueuedInput:async(session,text,files,id)=>{checks.push([text,id]);if(id)return items.find(i=>i.id===id&&i.content===text);}
+ };
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.health={agent_execution:true,session_inbox_dispatch:true};
+ view.runs=[{id:'active',state:'running'}];view.runId='active';
+ try{
+  const text='/Users/me/目录 with spaces/file.cpp',prompt='/'+text;
+  await view.handle({type:'send',prompt,ticket:'send'});
+  assert.equal(items[0].content,text);
+  await view.handle({type:'send',prompt,ticket:'check',checkQueue:items[0].id});
+  assert.equal(posted.find(m=>m.ticket==='check'&&m.type==='submission-result').accepted,true);
+  assert.deepEqual(checks,[[text,undefined],[text,items[0].id]]);assert.equal(items.length,1);
+ }finally{view.dispose();}
+});

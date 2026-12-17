@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Literal slash prompts and reconnect — 2026-12-17
+
+[External Edge and editor host checks](evidence/20261217-literal-drafts.md) verified escaped input, rejection and draft restoration. Each interrupted browser submission had one write across reload. All 1,103 configured tests passed.
+
 ## Escaped controls in interactive CLI — 2026-12-17
 
 [Mac subprocess regression](evidence/20261217-cli-literal-controls.md) reproduced accidental cancellation and detach during a live watch. The fixed CLI queued escaped inputs, preserved explicit controls and rejected escaped server actions.
