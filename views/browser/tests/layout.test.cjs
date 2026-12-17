@@ -233,6 +233,9 @@ test('compact rows pause native edit aliases for approval and preserve failed ou
     tool(seq,'tool.started',edit);tool(seq+1,'tool.failed',{...edit,data:{failure_code:code,message:'SECRET'}});
     assert.ok(doc.getElementById('activity-finished').textContent.includes(label));
   }
+  const existing={call_id:'existing',name:'create_file',arguments:{path:'existing.test.mjs'}};
+  tool(31,'tool.started',existing);tool(32,'tool.failed',{...existing,data:{failure_code:'target_exists',message:'SECRET'}});
+  assert.match(doc.getElementById('activity-finished').textContent,/Path already exists · Nothing created/);
   const unknown={...invalid,call_id:'unknown',arguments:{path:'other.cpp'}};
   tool(23,'tool.started',unknown);tool(24,'tool.failed',{...unknown,data:{failure_code:'SECRET'}});
   assert.doesNotMatch(doc.getElementById('activity-finished').textContent,/SECRET/);

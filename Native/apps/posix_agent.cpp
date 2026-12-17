@@ -326,6 +326,10 @@ class PosixAgent final : public RunExecutor {
             throw;
         } catch (const ToolEditObservationStale&) {
             return {{"error",{{"code","file_version_conflict"},{"message","The edit was not applied. Review the current file before trying again."}}}};
+        } catch (const ToolCreationTargetExists&) {
+            return {{"error",{{"code","target_exists"},{"message",
+                "Nothing was created. The path already exists. Do not retry create_file there. "
+                "If the user requested an update, first use read_file on that path, then propose a focused edit_file replacement."}}}};
         } catch (const ToolEditTooManyMatches&) {
             return {{"error",{{"code","content_conflict"},{"reason","too_many_matches"},
                 {"message","No edit was applied. More matches than requested. Include unique adjacent lines in old_text and preserve them in new_text."}}}};
@@ -395,6 +399,8 @@ class PosixAgent final : public RunExecutor {
         const bool failed = server_failed || result.contains("error") || (command &&
             (result.value("exit_code",-1)!=0 || result.value("termination","")!="exited"));
         Json receipt{{"elapsed_ms",std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count()}};
+        if(call.name=="create_file" && result.contains("error") && result.at("error").value("code","")=="target_exists")
+            receipt["failure_code"]="target_exists";
         if(call.name=="edit_file"){
             describe_edit_failure(result,receipt);
             if(result.value("skipped","")=="duplicate_edit"){

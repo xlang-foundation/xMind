@@ -8,6 +8,9 @@
 
 namespace agentflow {
 class PersistenceService;
+struct ToolCreationTargetExists : ToolContentConflict {
+    using ToolContentConflict::ToolContentConflict;
+};
 struct ToolEditTooManyMatches : ToolEditLiteralMismatch {
     using ToolEditLiteralMismatch::ToolEditLiteralMismatch;
 };

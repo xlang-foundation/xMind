@@ -576,6 +576,10 @@
       evidence.reason='duplicate_edit';
       row.duration.before(make('small','Already applied'));
     }
+    if(state==='failed' && !row.isMcp && row.name==='create_file' && result?.failure_code==='target_exists'){
+      evidence.failure_code='target_exists';
+      row.duration.before(make('small','Path already exists · Nothing created'));
+    }
     if(state==='failed' && !row.isMcp && row.name==='edit_file'){
       const reason=new Map([['invalid_arguments','Invalid edit arguments'],['content_conflict','Text did not match'],['duplicate_binding','Duplicate local declaration'],
         ['too_many_matches','More matches than requested'],['too_few_matches','Fewer matches than requested'],

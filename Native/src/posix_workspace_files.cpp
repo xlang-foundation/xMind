@@ -478,7 +478,7 @@ WorkspaceSnapshot PosixWorkspaceFiles::execute_creation(PersistenceService& stor
     if(!expected_parent.empty()&&parent_id!=expected_parent)throw ToolContentConflict("Creation parent changed");
     struct stat existing{};
     if (::fstatat(parent.get(),name.c_str(),&existing,AT_SYMLINK_NOFOLLOW)==0)
-        throw ToolContentConflict("File already exists");
+        throw ToolCreationTargetExists("File already exists");
     if (errno!=ENOENT) throw ToolFileError("Cannot inspect file");
     const auto digest = context_digest(content);
     OperationSpec spec{run,identity(),"create_file",Json{
@@ -501,7 +501,7 @@ WorkspaceSnapshot PosixWorkspaceFiles::execute_creation(PersistenceService& stor
         const auto current=impl_->open(parent_path,O_DIRECTORY|O_RDONLY);
         if (file_identity(attributes(current))!=parent_id) throw ToolContentConflict("Parent changed");
         const int fd=::openat(current.get(),name.c_str(),O_CREAT|O_EXCL|O_NOFOLLOW|O_RDWR|O_CLOEXEC,0600);
-        if (fd<0 && errno==EEXIST) throw ToolContentConflict("File already exists");
+        if (fd<0 && errno==EEXIST) throw ToolCreationTargetExists("File already exists");
         FileHandle file(fd);
         created=true;
         for (std::size_t pos=0;pos<content.size();) {

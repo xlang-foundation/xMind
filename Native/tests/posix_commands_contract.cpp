@@ -1184,7 +1184,7 @@ int main(int argc,char** argv){
             "stale guide creation claim not settled");
         require(create("create-allow",OperationDecision::allow).content=="sample\n","creation content mismatch");
         bool conflict=false;
-        try{files.execute_creation(store,"overwrite","first",filename,"different",expiry);}catch(const ToolContentConflict&){conflict=true;}
+        try{files.execute_creation(store,"overwrite","first",filename,"different",expiry);}catch(const ToolCreationTargetExists&){conflict=true;}
         require(conflict && files.snapshot_file(filename).content=="sample\n","overwrote existing file");
         // Changing a different line must invalidate an edit even when the
         // literal still occurs exactly once and the byte length is unchanged.
