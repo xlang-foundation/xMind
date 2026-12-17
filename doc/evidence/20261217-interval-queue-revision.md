@@ -90,3 +90,41 @@ export XMIND_BROWSER_TEST_STDLIB="$bin/lib/python3.14"
 export XMIND_BROWSER_TEST_PACKAGES="$bin/lib/worldsense-site-packages"
 node --test extensions/vscode/tests/*.test.js views/browser/tests/*.test.cjs
 ```
+
+## Live Edge clipboard and installed payload follow-up
+
+On the same Mac, start with an empty clipboard and open the corrected
+turn in Activity → Tools and changes. Under the successful replacement,
+click Copy lines 19–20. The clipboard equalled both lines including tabs,
+the literal backslash-n, two dollar signs and final LF (100 characters).
+Copy After snapshot produced 1,334 bytes, began with the expected Makefile
+header and contained both lines. The clipboard API rejected restoring an
+empty item list, so the test cleared its own text and verified empty text.
+
+The shared renderer now waits for a client receipt. Copy failures and
+timeouts stay on the button. Only the most recent click can update that
+button. With the updated scripts served, repeated the line copy in Edge,
+observed Copied, compared the text exactly, cleared the test text and saw
+the original label return. The session retained two completed runs and
+one cancelled run. No new prompt was sent. All three HTTP assets matched
+the checkout byte for byte.
+
+Repeated the Node command and environment above. 1,077 passed in 20.65 s,
+zero skipped, cancelled or failed (copy-feedback-122.log). Host fixtures
+cover rejected clipboard writes, delayed acknowledgements and error
+redaction. These are separate from the real Edge success check.
+
+Using the [isolated profile procedure](20261216-installed-handoff.md),
+packaged and installed the previous renderer as 0.1.121 and the receipt
+changes as 0.1.122. Code listed only agentflow-local.agentflow@0.1.122
+after the second install. Both installs matched all 25 archive payloads
+and the manifest, excluding VS Code's added package metadata. The latest
+installed client.js, media/chat.js and extension.js also matched source.
+The current shell lacked the local server credential for the private
+pipe. Live sidebar clipboard testing remains open. No Keychain prompt,
+server restart or change to the user's normal Code profile was required.
+
+| Local ARM64 VSIX | SHA-256 |
+|---|---|
+| 0.1.121 | b82ec6f89ccce8a473a798fecb8f021d58aa06dba1ff3e359d0f8eb7f261bd7d |
+| 0.1.122 | 33299984296a226d4ad927aa586a16a2bfe94e2de9d4dd0e5d097f5722acb1bd |

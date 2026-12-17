@@ -1359,3 +1359,20 @@ test('background refresh keeps programming errors visible and ignores stale fail
   assert.equal(posted.filter(m=>m.type==='error').length,1);
  }finally{view.dispose();}
 });
+
+test('browser clipboard receipts reflect completed writes without leaking source or errors',async()=>{
+ const posted=[],writes=[];
+ let finish;
+ const controller=new BrowserController({},m=>posted.push(m),{copy:text=>{
+  writes.push(text);
+  if(writes.length===1)return new Promise(resolve=>{finish=resolve;});
+  throw Error('sensitive platform message');
+ }});
+ const first=controller.command({type:'copy',text:'\t$$?\n',ticket:1});
+ assert.deepEqual(posted,[]);
+ await controller.command({type:'copy',text:'second',ticket:2});
+ await controller.command({type:'copy',text:'x'.repeat(1048577),ticket:3});
+ finish();await first;
+ assert.deepEqual(writes,['\t$$?\n','second']);
+ assert.deepEqual(posted,[{type:'copy-result',ticket:2,success:false},{type:'copy-result',ticket:3,success:false},{type:'copy-result',ticket:1,success:true}]);
+});

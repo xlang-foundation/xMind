@@ -600,7 +600,7 @@ function markdown(el,text){
   }
   for(const table of el.querySelectorAll('table')){const region=node('div',undefined,'markdown-table-scroll');region.setAttribute('role','region');region.setAttribute('aria-label','Response table');region.tabIndex=0;table.before(region);region.append(table);}
   for(const anchor of el.querySelectorAll('a')){anchor.addEventListener('click',event=>{event.preventDefault();api.postMessage({type:'openLink',url:anchor.getAttribute('href')});});}
-  for(const block of el.querySelectorAll('pre')){const button=node('button','Copy code','copy-code');button.onclick=()=>api.postMessage({type:'copy',text:block.querySelector('code')?.textContent||block.textContent});block.after(button);}
+  for(const block of el.querySelectorAll('pre')){const button=node('button','Copy code','copy-code');button.onclick=()=>requestCopy(button,block.querySelector('code')?.textContent||block.textContent);block.after(button);}
 }
 // Accumulate stream text immediately, but parse/sanitize each live body once
 // per frame. Terminal events flush synchronously; retired nodes never repaint.
@@ -1551,7 +1551,7 @@ function syncFailedActions(){
     if(!copy.isConnected||failedRun!==run||byId('runs').value!==run||failedActionKey!==signature)return;
     const lines=actions.map(([id,label],i)=>[String(i+1)+'. '+label,operationRows.get(id).facts.detail].filter(Boolean).join(' · '));
     const text=[failedActionList.dataset.reason,byId('turn-deadline-note')?.textContent,summary,...lines].filter(Boolean).join('\n');
-    if(text.length<=1048576)api.postMessage({type:'copy',text});
+    if(text.length<=1048576)requestCopy(copy,text);
     else byId('status').textContent='Report too large to copy. Review the individual actions.';
   };
   failedActionList.append(copy);
@@ -1874,13 +1874,40 @@ function fileDelta(section,before,after,applied){
   section.append(delta);
 }
 
+let copySequence=0;
+const pendingCopies=new Map(),copyTimers=new WeakMap();
+function requestCopy(button,text){
+  if(!button.isConnected)return;
+  const ticket=++copySequence;
+  button.dataset.copyLabel??=button.textContent;
+  pendingCopies.delete(Number(button.dataset.copyTicket));
+  window.clearTimeout(copyTimers.get(button));
+  pendingCopies.set(ticket,button);
+  button.dataset.copyTicket=String(ticket);
+  button.setAttribute('aria-live','polite');
+  button.textContent='Copying…';
+  copyTimers.set(button,window.setTimeout(()=>finishCopy(ticket,null),10000));
+  api.postMessage({type:'copy',text,ticket});
+}
+function finishCopy(ticket,success){
+  if(!Number.isSafeInteger(ticket))return;
+  const button=pendingCopies.get(ticket);
+  pendingCopies.delete(ticket);
+  if(!button||!button.isConnected)return;
+  window.clearTimeout(copyTimers.get(button));
+  delete button.dataset.copyTicket;
+  button.textContent=success===true?'Copied':success===false?'Copy failed · retry':'Copy unconfirmed · retry';
+  copyTimers.set(button,window.setTimeout(()=>{
+    if(button.isConnected)button.textContent=button.dataset.copyLabel;
+  },2500));
+}
 function copyRecordedText(container,label,text){
   if(!text||text.length>1048576)return;
   const button=node('button',label,'copy-recorded');
   button.type='button';
   button.title='Copy from the saved After snapshot. The file may have changed since this edit.';
   button.onclick=()=>{
-    if(button.isConnected)api.postMessage({type:'copy',text});
+    requestCopy(button,text);
   };
   container.append(button);
 }
@@ -3287,6 +3314,7 @@ function renderModels(models,selected){byId('model').replaceChildren();const pro
 window.addEventListener('message',event=>{
   if(globalThis.xMindView&&(event.source!==window||event.origin!==location.origin))return;
   const m=event.data;if(!m||typeof m.type!=='string')return;
+  if(m.type==='copy-result'){finishCopy(m.ticket,m.success);return;}
   const scroll=byId('scroll'),follow=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80,priorHeight=scroll.scrollHeight,priorTop=scroll.scrollTop;
   // Observation failures are independent of any pending command, approval
   // or settings submission. Keep them out of the action error path.

@@ -2,7 +2,7 @@
 const vscode = require('vscode');
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { actionError,BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = require('./client');
+const { copyToClipboard,actionError,BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = require('./client');
 const { html } = require('./webview');
 const { editReview } = require('./edit-review');
 const {patchReview,canRestoreFileOperation}=require('./patch-review');
@@ -745,6 +745,12 @@ async function activate(context) {
     }
     receiveSubscription=panel.webview.onDidReceiveMessage(message => {
       if(panel!==view||workspaceBackend.epoch!==workspaceEpoch)return;
+      if(message?.type==='copy'){
+        void copyToClipboard(message,text=>vscode.env.clipboard.writeText(text),receipt=>{
+          if(panel===view&&workspaceBackend.epoch===workspaceEpoch)post(receipt);
+        });
+        return;
+      }
       if(message?.type==='failed-prompt'){
         const epoch=generation,session=sessionId,run=runId,target=client;
         void historyPager?.failedPrompt(message,session,run,post,()=>panel===view&&client===target&&
@@ -1172,8 +1178,6 @@ async function activate(context) {
           watch();
           await poll();
 
-        } else if (message.type === 'copy' && typeof message.text === 'string' && message.text.length <= 1048576) {
-          await vscode.env.clipboard.writeText(message.text);
         } else if (message.type === 'openLink' && typeof message.url === 'string') {
           const link = new URL(message.url);
           if (!['https:','http:'].includes(link.protocol)) throw new Error('Only HTTP/HTTPS links can be opened.');

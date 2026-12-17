@@ -4072,3 +4072,19 @@ test('saved patches expose only existing after snapshots and contiguous changes'
   }
  }finally{r.dom.window.close();}
 });
+
+test('copy feedback follows the newest click without changing run status',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  r.send({type:'operations',operations:[{id:'saved',workspace_id:'root',tool:'create_file',state:'succeeded',
+   expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({path:'a',after_content:'source'})}]});
+  const button=doc.querySelector('.copy-recorded'),status=doc.getElementById('status');
+  status.textContent='Running tests';
+  button.click();const first=r.posted.at(-1).ticket;
+  button.click();const second=r.posted.at(-1).ticket;
+  r.send({type:'copy-result',ticket:first,success:true});assert.equal(button.textContent,'Copying…');
+  r.send({type:'copy-result',ticket:second,success:false});assert.match(button.textContent,/failed/);
+  button.click();r.send({type:'copy-result',ticket:r.posted.at(-1).ticket,success:true});
+  assert.equal(button.textContent,'Copied');assert.equal(status.textContent,'Running tests');
+ }finally{r.dom.window.close();}
+});

@@ -162,6 +162,7 @@ function harness(options={}) {
   }
   class TestTreeItem{constructor(label,collapsibleState){this.label=label;this.collapsibleState=collapsibleState;}}
   const vscode={
+    env:{clipboard:{writeText:options.writeClipboard}},
     CancellationTokenSource:class{
       token={onCancellationRequested:fn=>{this.notify=fn;}};
       cancel(){this.notify?.();}
@@ -213,7 +214,7 @@ function harness(options={}) {
   }
   let intervalID=0;
   const requireExtension=name=>require(name.startsWith('./')?'../'+name.slice(2):name);
-  const sandbox={module:{exports:{}},URL,require:name=>name==='vscode'?vscode:name==='./client'?{actionError,BackendClient:TestClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory}:name==='./webview'?require('../webview'):requireExtension(name),
+  const sandbox={module:{exports:{}},URL,require:name=>name==='vscode'?vscode:name==='./client'?{copyToClipboard:require('../client').copyToClipboard,actionError,BackendClient:TestClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory}:name==='./webview'?require('../webview'):requireExtension(name),
     setTimeout:(callback,delay)=>{bootstrapTasks.push(callback);scheduledTasks.push({callback,delay});return scheduledTasks.length;},clearTimeout(){},setInterval:callback=>{const id=++intervalID;intervals.set(id,callback);return id;},clearInterval:id=>intervals.delete(id)};
   if(options.bootstrap)sandbox.process={env:{XMIND_UI_BACKEND_ORIGIN:'http://localhost:8765',XMIND_UI_BOOTSTRAP_TOKEN:token,XMIND_UI_READY_FILE:'labeled-fixture-marker'}};
   const originalRequire=sandbox.require;sandbox.require=name=>name==='./workspace-backend'?{WorkspaceBackend:TestWorkspaceBackend,machineSetting:(_,key)=>key==='backendMode'&&options.external?'external':key==='backendUrl'?(options.backendUrl??'http://localhost:8765'):key==='openOnStartup'&&options.openOnStartup===true?true:undefined}:name==='./language-server-editor'?{LanguageServerEditor:TestLanguageServerEditor}:name==='./native-runtime'?{resolveNativeRuntime:async()=>{throw new Error('No actual runtime in mocked host');}}:name==='./editor-selection'?{captureEditorSelection:options.captureSelection??require('../editor-selection').captureEditorSelection}:name==='./browser-view'?require('../browser-view'):name==='./terminal'?require('../terminal'):name==='./patch-review'?require('../patch-review'):name==='./edit-review'?require('../edit-review'):name==='./git-changes-tree'?require('../git-changes-tree'):name==='node:fs'?{writeFileSync:(file,data)=>{const value=JSON.parse(data);if(file==='labeled-fixture-marker')ready.push(value);else previewFailures.push(value);}}:originalRequire(name);
@@ -1789,4 +1790,17 @@ test('VS Code settles the new conversation ticket after handling creation',async
  view.receive({type:'new',creationTicket:'new-1'});
  await until(()=>view.posted.some(m=>m.type==='creation-settled'));
  assert.deepEqual(view.posted.filter(m=>m.type==='creation-settled').map(m=>m.creationTicket),['new-1']);
+});
+
+test('editor clipboard acknowledges only the requested copy and hides platform errors',async()=>{
+ const writes=[],host=harness({writeClipboard:async text=>{writes.push(text);if(writes.length>1)throw Error('private clipboard error');}});
+ await host.commands.get('agentflow.open')();const view=host.views[0];
+ try{
+  for(const ticket of [1,2]){
+   view.receive({type:'copy',text:'\t$$?\n',ticket});
+   await until(()=>view.posted.some(m=>m.type==='copy-result'&&m.ticket===ticket));
+   assert.deepEqual({...view.posted.find(m=>m.type==='copy-result'&&m.ticket===ticket)},{type:'copy-result',ticket,success:ticket===1});
+  }
+  assert.deepEqual(writes,['\t$$?\n','\t$$?\n']);
+ }finally{view.close();}
 });
