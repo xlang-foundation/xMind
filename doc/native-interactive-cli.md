@@ -1058,8 +1058,13 @@ console.log(ledger.summary.elapsed_ms, ledger.summary.model_ms);
 ```
 
 The client checks scoped capabilities, invokes `usage SESSION --json` and
-checks the workspace, session, unique run IDs and request counts. Use the
-ledger for wall time. Display local observations as a separate selection
+checks the workspace, session and unique run IDs. It recomputes request,
+retry, failure and cancellation counts, token sums, cache rates and model
+time from the rows. It checks total elapsed time against the individual
+turn durations. When timing is present, it also verifies the longest wait
+and the paired timing sums. A mismatch rejects the snapshot. Keep the last
+verified snapshot and refresh from the backend before displaying new totals.
+Use the ledger for wall time. Display local observations as a separate selection
 when the backend is unavailable. Adding these two reports double-counts
 turns that appear in both.
 

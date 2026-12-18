@@ -3,6 +3,7 @@
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {isAbsolute} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
 
 const id=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const terminalCodes=new Map([['run.completed',0],['run.failed',1],['run.cancelled',130]]);
@@ -184,6 +185,51 @@ function scopedLookup({program, port, token, workspace, signal}) {
   return lookup;
 }
 
+// JSON Schema checks field shapes. Check arithmetic separately before a host
+// stores a snapshot or uses the longest-wait link to open a request.
+function matchesUsage(summary, turns) {
+  const sums = {};
+  for (const key of ['input','output','cache','total','model_ms','elapsed_ms'])
+    sums[key] = {reported:0, partial:false, value:null};
+  function add(key, value, incomplete=false) {
+    const sum = sums[key];
+    if (value == null) { sum.partial = true; return; }
+    sum.reported++;
+    sum.value = (sum.value ?? 0) + value;
+    sum.partial ||= incomplete;
+  }
+  let requests=0, retries=0, pairs=0, input=0, hits=0;
+  const timing = {paired_requests:0, to_first_token_ms:null, after_first_token_ms:null, longest_wait:null};
+  for (const turn of turns) {
+    add('elapsed_ms', turn.summary.elapsed_ms.value);
+    for (const [index, row] of turn.requests.entries()) {
+      requests++;
+      if (row.kind === 'retry') retries++;
+      for (const key of ['input','output','cache','total']) add(key, row[key], row[key+'_partial']);
+      add('model_ms', row.ms);
+      if (!row.input_partial && row.input !== undefined && row.cache !== undefined) {
+        pairs++;
+        input += row.input;
+        hits += row.cache;
+      }
+      // A measured first token may have no duration yet. Such a request
+      // can still be the longest wait but cannot contribute to paired time.
+      if (!summary.timing || row.ttft === undefined || (row.ms !== undefined && row.ttft > row.ms)) continue;
+      if (row.ms !== undefined) {
+        timing.paired_requests++;
+        timing.to_first_token_ms = (timing.to_first_token_ms ?? 0) + row.ttft;
+        timing.after_first_token_ms = (timing.after_first_token_ms ?? 0) + (row.ms - row.ttft);
+      }
+      if (!timing.longest_wait || row.ttft > timing.longest_wait.ttft_ms)
+        timing.longest_wait = {run_id:turn.run_id, request:index+1, ttft_ms:row.ttft};
+    }
+  }
+  return summary.requests === requests && summary.retries === retries &&
+    summary.cache_rate_requests === pairs && summary.cache_rate_percent === (input ? 100*hits/input : null) &&
+    Object.entries(sums).every(([key,sum]) => isDeepStrictEqual(summary[key], sum)) &&
+    (!summary.timing || isDeepStrictEqual(summary.timing, timing));
+}
+
 // Read the complete backend ledger, including turns the host never watched.
 // Supply a validator compiled from doc/session-usage-v1.schema.json.
 export async function readSessionUsage({program, port, token, workspace, signal, validateUsage, limits=false, timing=false, diagnostics=false},
@@ -208,8 +254,10 @@ export async function readSessionUsage({program, port, token, workspace, signal,
       (timing && (!report.summary.timing || report.turns.some(t=>!t.summary.timing))) ||
       report.turns.length !== report.summary.turns ||
       new Set(report.turns.map(t => t.run_id)).size !== report.turns.length ||
-      report.turns.some(t => t.requests.length !== t.summary.requests) ||
-      report.turns.reduce((n,t) => n+t.requests.length, 0) !== report.summary.requests)
+      report.summary.failed !== report.turns.filter(t => t.state === 'failed').length ||
+      report.summary.cancelled !== report.turns.filter(t => t.state === 'cancelled').length ||
+      report.turns.some(t => !matchesUsage(t.summary, [t])) ||
+      !matchesUsage(report.summary, report.turns))
     throw Error('Invalid session usage snapshot');
   return report;
 }

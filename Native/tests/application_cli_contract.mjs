@@ -1338,6 +1338,25 @@ if(process.platform!=='win32'){
     longest_wait:{run_id:'second',request:1,ttft_ms:0}});
   const unknownTiming={paired_requests:0,to_first_token_ms:null,after_first_token_ms:null,longest_wait:null};
   assert.deepEqual(timed.turns[2].summary.timing,unknownTiming);
+  // These changes preserve JSON shape but contradict individual receipts.
+  for(const corrupt of [
+    report=>report.summary.failed++,
+    report=>report.turns[0].summary.retries++,
+    report=>report.summary.input.value++,
+    report=>report.turns[0].summary.cache.reported++,
+    report=>report.summary.total.partial=!report.summary.total.partial,
+    report=>report.summary.model_ms.value++,
+    report=>report.summary.elapsed_ms.value++,
+    report=>report.summary.cache_rate_requests++,
+    report=>report.turns[0].summary.timing.longest_wait.request++,
+    report=>report.summary.timing.after_first_token_ms++
+  ]){
+    await assert.rejects(readSessionUsage({...budgetClient,timing:true,validateUsage(report){
+      corrupt(report);
+      assert.equal(budgetClient.validateUsage(report),true);
+      return true;
+    }},session_id),/Invalid session usage snapshot/);
+  }
   delete timed.summary.timing;
   for(const turn of timed.turns)delete turn.summary.timing;
   assert.deepEqual(timed,withLimits);
