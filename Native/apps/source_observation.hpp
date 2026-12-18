@@ -839,6 +839,14 @@ inline std::optional<std::string_view> scoped_file_opening(std::string_view prom
                    "Change only "sv,"change only "sv,"Only edit "sv,"only edit "sv}){
         if(prompt.starts_with(lead))return prompt.substr(lead.size());
     }
+    // "Fix only the failing assertion" scopes behavior, not a filename.
+    for(auto lead:{"Fix only "sv,"fix only "sv,"Only fix "sv,"only fix "sv,
+                   "Update only "sv,"update only "sv,"Only update "sv,"only update "sv}){
+        if(!prompt.starts_with(lead))continue;
+        const auto target=prompt.substr(lead.size());
+        const auto token=target.substr(0,target.find_first_of(" ,\r\n"));
+        if(token.find_first_of("./\\`'\"")!=token.npos)return target;
+    }
     if(this_file&&(prompt.starts_with("In ")||prompt.starts_with("in ")))return prompt.substr(3);
     return {};
 }
@@ -853,9 +861,10 @@ inline std::optional<std::string> scoped_file_target(std::string_view prompt,boo
     const bool quoted=quote=='`'||quote=='"'||quote=='\'';
     const auto end=quoted?text.find(quote,1):text.find_first_of(" ,\r\n");
     if(end==0||end==text.npos||end>4097)return {};
-    const auto length=end+(quoted?1:0);
+    auto length=end+(quoted?1:0);
+    if(!quoted && text[length-1]=='.' && text[end]==' ')--length;
     auto rest=text.substr(length);
-    if(rest.starts_with(", "))rest.remove_prefix(2);
+    if(rest.starts_with(", ")||rest.starts_with(". "))rest.remove_prefix(2);
     else if(rest.starts_with(" "))rest.remove_prefix(1);
     else return {};
     // Do not guess between multiple targets or interpret a URL as a file.

@@ -124,6 +124,17 @@ int main() {
             assert(text.find("No ellipses")!=std::string::npos);
             assert(text.find("if(argc>1){}")!=std::string::npos);
             assert(text.find(request.messages[1].content)!=std::string::npos);
+            for(const auto prompt:{"Fix only args.cpp. Validate the input.",
+                                   "Only fix `args.cpp` to reject invalid input.",
+                                   "Please fix only args.cpp, validate inputs."}){
+                auto scoped=request;
+                scoped.messages[1].content=prompt;
+                const auto projected=cantorserve::text_actions(scoped,false,retry);
+                assert(projected.messages.front().content.find("run_command")==std::string::npos);
+                const auto& body=projected.messages.back().content;
+                assert(body.find("EDIT <relative path>")!=body.npos);
+                assert(body.find("if(argc>1){}")!=body.npos && body.find(prompt)!=body.npos);
+            }
             for(const auto other:{"Update args.cpp to validate inputs. Rebuild and run tests.",
                                   "Please change args.cpp so flags work. Compile it.",
                                   "Edit args.cpp and run its tests."}){
@@ -148,7 +159,8 @@ int main() {
                 copy.messages.push_back({MessageRole::tool,R"({"path":"args.cpp","operation_id":"saved"})",{},"e"});
                 assert(cantorserve::text_actions(copy,false,retry).messages.front().content.find("run_command")!=std::string::npos);
             }
-            for(const auto other:{"Fix args.cpp.old and rebuild.","Read args.cpp then compile it.",
+            for(const auto other:{"Fix only args.cpp.old and rebuild.","Only fix `args.cpp.old` now.",
+                                  "Fix args.cpp.old and rebuild.","Read args.cpp then compile it.",
                                   "Update other.cpp and compile it.","Change args.cpp.old and run it."}){
                 auto copy=request;
                 copy.messages[1].content=other;
@@ -1020,7 +1032,27 @@ int main() {
             proposal.tool_calls={{"1","edit_file",R"({"path":"other.html"})"}};
             assert(!tools_offered(request,proposal,scoped.edit_target));
         }
-        for(auto prompt:{"In a.ts and b.ts the labels are wrong. Only edit this file.",
+        for(auto prompt:{"Fix only calc.cpp. Validate every argument, even a single one.",
+                         "Only fix calc.cpp to reject invalid input.",
+                         "Please update only `calc.cpp`. Preserve existing behavior.",
+                         "Edit only calc.cpp. Validate input."}){
+            const auto scoped=turn_limits(prompt);
+            assert(scoped.edit_target=="calc.cpp" && !scoped.inspect);
+            ModelRequest source;
+            source.messages={{MessageRole::user,prompt}};
+            assert(requested_turn_source(source)==scoped.edit_target);
+            auto request=single;
+            scoped.restrict_edits(request);
+            ModelCompletion proposal;
+            proposal.tool_calls={{"1","edit_file",R"({"path":"other.cpp"})"}};
+            assert(!tools_offered(request,proposal,scoped.edit_target));
+        }
+        assert(!scoped_file_opening("Fix only the failing assertion.",false));
+        for(auto prompt:{"Fix only ../calc.cpp. Check errors.",
+                         "Only fix calc.cpp. Also edit other.cpp.",
+                         "Update only calc.cpp. Do not read files.",
+                         "Fix only https://example.org/calc.cpp. Validate inputs.",
+                         "In a.ts and b.ts the labels are wrong. Only edit this file.",
                          "In src/a.ts the bug is in src/b.ts. Only edit this file.",
                          "In src/a.ts the bug is in src/b.ts. Only edit that file.",
                          "In src/a.ts, fix the import from src/b.ts. Only edit that file.",

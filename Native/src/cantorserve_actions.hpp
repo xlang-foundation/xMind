@@ -2222,16 +2222,30 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         constexpr std::string_view prefix="Previous conversation is background only. Current request:\n";
         if(task.starts_with(prefix))task.remove_prefix(prefix.size());
         if(task.starts_with("Please ")||task.starts_with("please "))task.remove_prefix(7);
+        const bool leading_only=task.starts_with("Only ")||task.starts_with("only ");
+        if(leading_only)task.remove_prefix(5);
         const auto space=task.find(' ');
         if(space==task.npos)return {};
         const auto verb=task.substr(0,space);
         if(verb!="Fix"&&verb!="fix"&&verb!="Update"&&verb!="update"&&
            verb!="Change"&&verb!="change"&&verb!="Edit"&&verb!="edit")return {};
         task.remove_prefix(space+1);
+        const bool scoped=leading_only || task.starts_with("only ");
+        if(scoped && !leading_only)task.remove_prefix(5);
         const auto page=Json::parse(wire.messages.back().content,nullptr,false);
         if(!page.contains("path")||!page["path"].is_string())return {};
         const auto& path=page["path"].get_ref<const std::string&>();
-        if(path.empty()||!task.starts_with(path+" "))return {};
+        if(path.empty())return {};
+        if(scoped && !task.empty() && (task.front()=='`'||task.front()=='"'||task.front()=='\'')){
+            const char quote=task.front();
+            task.remove_prefix(1);
+            if(!task.starts_with(path+quote))return {};
+            task.remove_prefix(path.size()+1);
+        }else{
+            if(!task.starts_with(path))return {};
+            task.remove_prefix(path.size());
+        }
+        if(!task.starts_with(" ") && !(scoped && (task.starts_with(". ")||task.starts_with(", "))))return {};
         // Keep makefile and other specialized edit projections intact.
         const bool script=path.ends_with(".ts") || path.ends_with(".tsx") ||
             path.ends_with(".js") || path.ends_with(".jsx") ||
