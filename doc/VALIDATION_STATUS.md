@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Vue regression test in Edge — 2026-12-17
+
+[One-prompt test addition](evidence/20261217-vue-insertion.md) passed all
+90 shared tests in xMind and independently on macOS. The generated test
+caught three simulated bugs missed by the original suite. The final turn
+used three requests with zero retries. Earlier failed attempts are retained.
+
 ## Vue public helper in Edge — 2026-12-17
 
 [Assisted Vue repair](evidence/20261217-vue-signature.md) passed 89 shared
