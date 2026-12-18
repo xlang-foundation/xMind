@@ -269,7 +269,7 @@ class BrowserController {
       if(!this.current(version)||target!==this.client||session!==this.session)return;
       if(JSON.stringify(runs)!==JSON.stringify(this.runs)){
         const selected=this.runId;
-        const next=runs.find(run=>run.session_id===session&&!run.parent_id&&['queued','running','paused'].includes(run.state));
+        const next=QueuedRunSelection.externalTarget(session,this.runs,runs);
         if(followExternal&&selected&&this.inspectedRun!==selected&&next&&next.id!==selected){
           // Only the background timer can wait on the command queue. A Send
           // or an explicit selection may have won while the list was read.

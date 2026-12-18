@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Following fast external turns — 2026-12-18
+
+[Mac two-way selection check](evidence/20261218-external-turn-selection.md)
+resolves the stale failure observed below. Edge and VS Code 0.1.138 followed
+both immediate failures and the subsequent successful CantorServe response.
+
 ## Installed Mac attachment recovery — 2026-12-18
 
 [VS Code and Edge](evidence/20261218-installed-attachments.md) agreed on

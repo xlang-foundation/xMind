@@ -1349,3 +1349,15 @@ test('empty sessions acquire a cursor and a failed catch-up never mixes snapshot
  assert.deepEqual((await pager.older()).history.map(m=>m.seq),[1,2,3,4,5,6,7]);
  assert.deepEqual(pager.snapshot().turnMetrics,[{last:7}]);
 });
+
+test('external selection follows only newly admitted roots when idle',()=>{
+ const {QueuedRunSelection}=require('../client');
+ const old={session_id:'s',id:'old',state:'completed'},failed={...old,id:'failed',state:'failed'};
+ const last={...old,id:'last',state:'cancelled'};
+ const target=runs=>QueuedRunSelection.externalTarget('s',[old,failed],runs);
+ assert.equal(target([old,failed,{...old,id:'middle'},last]),last);
+ assert.equal(target([old,{...failed,state:'completed'}]),undefined);
+ assert.equal(target([old]),undefined);
+ assert.equal(target([old,failed,{...last,session_id:'other'}]),undefined);
+ assert.equal(target([old,failed,{...last,parent_id:'old'}]),undefined);
+});

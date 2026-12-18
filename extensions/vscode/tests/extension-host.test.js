@@ -1772,25 +1772,26 @@ test('editor selection ticket completes once and rejects a Send made during load
  }finally{view.close();}
 });
 
-for(const phase of ['startup','background','pinned'])test('editor follows active CLI turns and preserves explicit inspection · '+phase,async()=>{
+for(const [phase,state] of [['startup','running'],['pinned','running'],...['running','completed','failed','cancelled'].flatMap(state=>[['background',state],['inspect',state]])])test('editor follows external turns and preserves explicit inspection · '+phase+' '+state,async()=>{
+ const pinned=phase==='pinned'||phase==='inspect',background=phase==='background'||phase==='inspect';
  const old={id:'old',session_id:'saved',state:'completed',parent_id:'',node_id:'',graph_root:false};
- const active={...old,id:'app_'+'b'.repeat(64),state:'running'};
- const options={health:{agent_execution:true,active_session_map:true},runs:phase==='background'?[old]:[old,active]};
+ const active={...old,id:'app_'+'b'.repeat(64),state};
+ const options={health:{agent_execution:true,active_session_map:true},runs:background?[old]:[old,active]};
  const h=harness(options);
- h.state.set('xmind.observedRun',{url:'http://127.0.0.1:8765',session_id:'saved',id:old.id,...(phase==='pinned'?{inspect:true}:{})});
+ h.state.set('xmind.observedRun',{url:'http://127.0.0.1:8765',session_id:'saved',id:old.id,...(pinned?{inspect:true}:{})});
  await h.commands.get('agentflow.open')();const view=h.views[0];
  try{
   view.receive({type:'ready'});
   await until(()=>h.scheduledTasks.some(task=>task.delay===5000));
-  if(phase==='background'){
+  if(background){
    assert.equal(view.posted.findLast(m=>m.type==='runs').selected,old.id);
-   options.runs=[old,active];options.activeSessions={saved:{type:'running'}};
+   options.runs=[old,active];options.activeSessions=state==='running'?{saved:{type:'running'}}:{};
    await h.scheduledTasks.findLast(task=>task.delay===5000).callback();
   }
-  const expected=phase==='pinned'?old.id:active.id;
+  const expected=pinned?old.id:active.id;
   assert.equal(view.posted.findLast(m=>m.type==='runs').selected,expected);
   assert.equal(h.state.get('xmind.observedRun').id,expected);
-  assert.equal(h.state.get('xmind.observedRun').inspect,phase==='pinned'?true:undefined);
+  assert.equal(h.state.get('xmind.observedRun').inspect,pinned?true:undefined);
   assert.ok(!h.requests.includes('/v1/runs'));assert.equal(h.decisions.length,0);
  }finally{view.close();}
 });

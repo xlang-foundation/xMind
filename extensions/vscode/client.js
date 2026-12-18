@@ -48,6 +48,15 @@ class ApprovalHistory {
 // Queue following is a view selection intent, separate from session activity.
 // Keep its epoch so a later explicit inspection cannot be replaced by a claim.
 class QueuedRunSelection {
+  // The session endpoint returns roots in admission order. Follow a new
+  // tail even if it already finished, never a metadata change or removal.
+  static externalTarget(session,previous,runs){
+    const root=run=>run.session_id===session&&!run.parent_id;
+    const active=runs.find(run=>root(run)&&['queued','running','paused'].includes(run.state));
+    if(active)return active;
+    const latest=runs.at(-1);
+    if(latest&&root(latest)&&!previous.some(run=>run.id===latest.id))return latest;
+  }
   constructor(){this.observed=new Map();}
   remember(item,session,epoch,follow=true){
     const prior=this.observed.get(item.id);

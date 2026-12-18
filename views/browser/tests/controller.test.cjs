@@ -1282,8 +1282,8 @@ for(const state of ['running','queued','paused','completed'])test('reload follow
  try{assert.equal(missing.runId,'next');assert.equal(saved.inspect,undefined);}finally{missing.dispose();}
 });
 
-test('background discovery follows an external turn after local work and respects history and session changes',async()=>{
- const old={id:'past',state:'completed',session_id:'saved'},next={...old,id:'cli',state:'running'};
+for(const state of ['running','failed','completed','cancelled'])test('background discovery respects history and session changes for an external turn · '+state,async()=>{
+ const old={id:'past',state:'completed',session_id:'saved'},next={...old,id:'cli',state};
  for(const scenario of ['follow','inspect','switch','send']){
   let release;const pending=new Promise(resolve=>{release=resolve;});
   const view=new BrowserController({sessions:async()=>[{id:'saved'}],runs:async()=>[old,next]},()=>{});

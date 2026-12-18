@@ -508,11 +508,13 @@ async function activate(context) {
     await readSkills();await readAgentSelection();
   }
 
-  async function selectRun(id,inspect=false) {
+  async function selectRun(id,inspect=false,{followExternal=false}={}) {
     if(!sessionId) throw new Error('Select a conversation before choosing a run.');
     const version=generation;
     const runs=await client.runs(sessionId);
     if(version!==generation || !panel) return;
+    // Another fast turn may have arrived while this refresh waited on Send.
+    if(followExternal)id=QueuedRunSelection.externalTarget(sessionId,sessionRuns,runs)?.id??id;
     if(!runs.some(run=>run.id===id)) throw new Error('Run does not belong to the selected conversation.');
     inspectedRun=inspect?id:undefined;
     clearGraph();sessionRuns=runs;runId=id;cursor=0;reviewed.clear();
@@ -561,15 +563,15 @@ async function activate(context) {
       if(version!==generation||!panel||target!==client||session!==sessionId)return;
       if(JSON.stringify(runs)!==JSON.stringify(sessionRuns)){
         const previous=runId;
-        const active=runs.find(run=>run.session_id===session&&!run.parent_id&&['queued','running','paused'].includes(run.state));
-        if(followExternal&&previous&&previous!==inspectedRun&&active&&active.id!==previous){
+        const next=QueuedRunSelection.externalTarget(session,sessionRuns,runs);
+        if(followExternal&&previous&&previous!==inspectedRun&&next&&next.id!==previous){
           // Only the background timer may wait on the message chain. Check
           // ownership again after any pending Send or selection has settled.
           messages=messages.then(async()=>{
             if(!panel||target!==client||session!==sessionId||version!==generation||
                loadingSession!==undefined||previous!==runId||previous===inspectedRun||busySession())return;
             stop();
-            await selectRun(active.id);
+            await selectRun(next.id,false,{followExternal:true});
           }).catch(error=>{if(panel&&target===client&&session===sessionId)post({type:'error',text:error.message});});
           await messages;
           return;
