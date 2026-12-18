@@ -387,7 +387,9 @@ class BackendClient {
       try{run=verify(await this.status(id));}
       catch{/* Remain uncertain until this exact root is observable. */}
       if(run&&current()){
-        await clear();
+        // A read-only check with stale attachment metadata must not consume
+        // the only ID that can still reconcile the original submission.
+        if(checkRun===undefined||ticket===id+suffix)await clear();
         if(ticket!==id+suffix)throw new Error('Confirmed earlier run '+id+' with different attachments or workspace revision. Your draft is kept. Review that run before sending a new one.');
         return run;
       }

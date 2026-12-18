@@ -1365,6 +1365,31 @@ test('selecting an active external run binds the clock before its first replayed
   }finally{view.close();}
 });
 
+for(const queued of [false,true])test('editor checks original attachments after '+(queued?'Queue':'Send')+' while keeping newly staged files',async()=>{
+ const active={id:'8'.repeat(32),session_id:'saved',state:'running',graph_root:false,parent_id:'',node_id:''};
+ const options={health:{agent_execution:true,session_inbox_dispatch:true},running:true,runs:[active],inboxItems:[]};
+ const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>h.streams.length===1&&view.posted.some(m=>m.type==='inbox'));
+  const scope=h.backendOwners[0].metadata.workspace_id,prompt='Review the previous source',id=queued?'inbox_saved':active.id;
+  const key=(queued?'xmind.pendingQueue.':'xmind.pendingTurn.')+require('node:crypto').createHash('sha256').update(JSON.stringify([scope,'saved',prompt])).digest('hex');
+  const files=queued?[{path:'original.cpp',folder_id:scope,name:'original.cpp'}]:[];
+  h.state.set(key,id);
+  if(queued)options.inboxItems.push({id,session_id:'saved',content:prompt,state:'queued',workspace_id:scope,workspace_revision:1,created_ms:10,files});
+  const staged=[{path:'next.cpp',folder_id:scope,name:'next.cpp'}];
+  view.receive({type:'prompt-files-change',files:staged,revision:1});
+  view.receive({type:'send',prompt,files,ticket:'lookup',[queued?'checkQueue':'checkRun']:id});
+  await until(()=>view.posted.some(m=>m.type==='submission-result'&&m.ticket==='lookup'));
+  assert.equal(view.posted.findLast(m=>m.type==='submission-result').accepted,true);
+  assert.equal(h.state.get(key),undefined);
+  assert.equal(options.inboxItems.length,Number(queued));assert.ok(!h.requests.includes('/v1/runs'));
+  view.receive({type:'send',prompt:'Review the next file',ticket:'next'});
+  await until(()=>view.posted.some(m=>m.type==='submission-result'&&m.ticket==='next'));
+  assert.equal(options.inboxItems.length,Number(queued)+1);
+  assert.deepEqual(options.inboxItems.at(-1).files,staged);
+ }finally{view.close();}
+});
+
 test('Check queue selects the older verified claim in the editor',async()=>{
  const old={id:'old',session_id:'saved',state:'completed',parent_id:'',node_id:'',graph_root:false};
  const options={health:{agent_execution:true,session_inbox_dispatch:true,inbox_receipts:true,inbox_claim_lookup:true},

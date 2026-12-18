@@ -6,7 +6,9 @@
 recovered after the browser test transport discarded Send and Queue
 responses. Undo restored both lookup controls. The stock UI recovered
 the queued prompt after reload. Exactly two runs completed with 3,750
-tokens and no duplicate admissions. Installed editor coverage remains open.
+tokens and no duplicate admissions. A [third turn with a C++ attachment](evidence/20261217-undo-receipts.md#attachment-changes-during-receipt-recovery)
+kept a reattached file after recovery. The installed Mac 0.1.129 modules
+passed 168 simulated host tests. Live editor interaction remains open.
 
 ## C++ recovery and test quality — 2026-12-17
 

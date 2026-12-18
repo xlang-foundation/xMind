@@ -1107,15 +1107,19 @@ async function activate(context) {
           promptFiles=Array.isArray(message.files)?message.files:[];if(!promptFiles.length)promptWorkspaceRevision=0;
         } else if (message.type === 'send' && typeof message.prompt === 'string' && message.prompt.trim()) {
           const {prompt,literal}=decodeChatPrompt(message.prompt);
-          const files=promptFiles;if(files.length>32)throw new Error('A prompt can include up to 32 workspace files.');
+          // Only an explicit lookup can use the renderer's original snapshot.
+          // New admissions always use the host's current workspace selection.
+          const checking=message.checkRun!==undefined||message.checkQueue!==undefined;
+          const files=checking&&message.files!==undefined?message.files:promptFiles;
+          if(!Array.isArray(files)||files.length>32)throw new Error('A prompt can include up to 32 workspace files.');
           const receiptClient=client,receiptVersion=generation;
-          const submitted=message.checkQueue!==undefined?undefined:await receiptClient?.recoverSubmittedTurn?.(sessionId,prompt,files,promptWorkspaceRevision||undefined,message.checkRun);
+          const submitted=message.checkQueue!==undefined?undefined:await receiptClient?.recoverSubmittedTurn?.(sessionId,prompt,files,checking?undefined:promptWorkspaceRevision||undefined,message.checkRun);
           if(message.checkRun!==undefined&&(!submitted||submitted.id!==message.checkRun))
             throw new Error('Unable to confirm the original run. Nothing was sent.');
           if(submitted){
             acknowledge(true);
             if(panel!==view||client!==receiptClient||generation!==receiptVersion)return;
-            if(files.length&&promptFiles===files){promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});}
+            if(!checking&&files.length&&promptFiles===files){promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});}
             await selectSession(sessionId,submitted.id);
             return;
           }
@@ -1126,7 +1130,6 @@ async function activate(context) {
           if(panel!==view||client!==receiptClient||generation!==receiptVersion)return;
           if(message.checkQueue&&recovered?.state==='claimed'){
             acknowledge(true);
-            if(files.length&&promptFiles===files){promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});}
             await selectSession(sessionId,recovered.run_id,true);
             return;
           }
@@ -1136,7 +1139,7 @@ async function activate(context) {
             // backends rely on the editor observing the active run to dispatch.
             const selected=sessionRuns.find(run=>run.id===runId);
             if(!recovered&&health?.session_inbox_dispatch!==true&&selected&&!['queued','running','paused'].includes(selected.state))throw new Error('Select the active run before queuing another prompt.');
-            await queuePrompt(prompt,files,promptWorkspaceRevision||undefined,acknowledge,recovered);if(files.length){promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});}return;
+            await queuePrompt(prompt,files,promptWorkspaceRevision||undefined,acknowledge,recovered);if(!checking&&files.length){promptFiles=[];promptWorkspaceRevision=0;post({type:'prompt-files',files:[]});}return;
           }
           const graph=selectedGraph?graphCatalogue.find(g=>g.id===selectedGraph&&g.executable):undefined;
           if(selectedGraph&&!graph)throw new Error('Graph is not executable on this backend.');

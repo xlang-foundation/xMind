@@ -92,3 +92,56 @@ turn time. This demonstrates one admission per prompt. No network trace
 was taken to count raw POST attempts. The fault occurred in the temporary
 browser transport after response headers arrived. The native service,
 renderer, provider and host network configuration were unchanged.
+
+## Attachment changes during receipt recovery
+
+The editor used the current attachment list to check an older submission.
+Both host cases failed when the user had staged next.cpp. A separate
+client test showed an explicit mismatched lookup consumed the saved ID.
+The renderer also dropped a freshly reattached keep.cpp because it had
+the same path as a file from the original submission.
+
+The editor now uses the original snapshot only for explicit receipt checks.
+A new admission still uses host-selected files. An explicit lookup with
+mismatched attachments preserves the ID. The shared renderer tracks which
+files stayed continuously staged when the host sends a cloned list.
+
+From the checkout, using the existing isolated Apple Silicon profile
+described in [installed VS Code](20261215-installed-external-vsix.md).
+
+```sh
+d="$PWD/.agentflow/macos-web-capability"
+XMIND_BROWSER_TEST_ASSETS="$d/ui" node --test extensions/vscode/tests/*.test.js views/browser/tests/{connection,layout}.test.cjs
+node extensions/vscode/scripts/package-external.mjs darwin-arm64 "$d/xmind-0.1.129-darwin-arm64.vsix" 0.1.129
+```
+
+The first build 0.1.128 passed 916 checks before the same-path case.
+0.1.129 passed 917 with zero skips. VSIX SHA-256
+`f89930740af2d845634e35ba85b12af092b64e98444dee25b31f3d19243c4548`.
+The VS Code CLI installed both upgrades. Each installation matched all
+25 payload files and .vsixmanifest after excluding installer-added
+package.json __metadata. The 168 extension-host tests also passed against
+each installation by resolving ../ imports and extension.js to the
+installed directory and plan-fixture to the original test directory.
+These exercise installed code with simulated editor APIs. A live editor
+interaction with changing attachments remains open.
+
+In Edge, repeat the response-loss exercise in the same session with this
+replacement first fixture prompt and attach streak.cpp via Files.
+
+> Read the attached streak.cpp. Which system calls does its invalid-input self-test use to start and wait for the child? Answer briefly, with no edits or commands.
+
+After Send unconfirmed, remove streak.cpp and attach it again. Check run
+cleared the prompt, returned to Queue and left Remove streak.cpp visible.
+Remove the new test attachment. Restore the normal browser.js as above.
+The test transport asset SHA-256 was
+`baf232622106f53d8db6118b31a397899db7795512887f4167fef8ff21e9b745`.
+
+Reloaded Edge showed one additional completed turn
+`c96dfc716f1f44b6aa32ac8f346a2ce6` with one model request and no
+operations. The answer “fork, waitpid” matched lines 83 and 93.
+Source SHA-256 remained
+`101aefe372ccfa41a28f24da779e13082ebb28de4e985fe1204c152ee3c5aa10`.
+Expanded usage matched 2,905 input, 55 output, zero cached, 57,141 ms
+to first token and 57,830 ms model time. The correct response is
+consistent with the attachment. There was no separate file-read operation.

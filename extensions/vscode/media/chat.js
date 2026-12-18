@@ -2816,7 +2816,7 @@ function finishSend(message){
         if(active){prompt.value='';commandMenu.close();resizePrompt();}
       }
       if(submitted.files.length&&!submitted.restored){
-        draft.files=draft.files.filter(file=>!submitted.files.some(sent=>sent.path===file.path&&sent.folder_id===file.folder_id));
+        draft.files=draft.files.filter(file=>!submitted.files.includes(file));
         if(active){promptFiles=draft.files;syncDraftFiles();}
       }
       if(!active&&!draft.text&&!draft.files.length)drafts.delete(submitted.key);
@@ -3005,6 +3005,18 @@ function graphEvent(message){
   const body=row.stream.querySelector('.message-body');if(event.kind==='model.text'||event.kind==='model.refusal')queueMarkdown(body,row.text);metrics(row.stream.querySelector('.metrics'),{usage:row.usage});if(event.kind==='model.done'){flushMarkdown(body);row.stream.firstChild.classList.remove('streaming');}
 }
 byId('workflow').onchange=()=>{workflowExecutable=!!byId('workflow').selectedOptions[0]?.dataset.executable;api.postMessage({type:'graph-select',id:byId('workflow').value});refreshSendControl();};
+function updatePromptFiles(files,revision){
+  // Both hosts clone the list on each update. Keep identity only while the
+  // same attachment stays staged. Removing and reattaching starts a new one.
+  const prior=revision===attachmentRevision?promptFiles.slice():[];
+  promptFiles=files.map(file=>{
+    const index=prior.findIndex(item=>item.path===file.path&&item.folder_id===file.folder_id&&
+      item.name===file.name&&item.description===file.description&&item.mention===file.mention);
+    return index<0?file:prior.splice(index,1)[0];
+  });
+  attachmentRevision=revision;
+  showPromptFiles();
+}
 function showPromptFiles(){const list=byId('prompt-files');list.replaceChildren();list.hidden=!promptFiles.length;for(const file of promptFiles){const item=node('span',file.path,'prompt-file');const remove=node('button','×');remove.type='button';remove.title='Remove '+file.path;remove.setAttribute('aria-label','Remove '+file.path);remove.onclick=()=>{promptFiles=promptFiles.filter(value=>value!==file);showPromptFiles();api.postMessage({type:'prompt-files-change',files:promptFiles});};item.append(remove);list.append(item);}}
 function send(){
   if(pendingCreation)return;
@@ -3642,7 +3654,7 @@ window.addEventListener('message',event=>{
   if(m.type==='workspace-clear'){updateForkContext();syncStopControl();clearInboxClaims();clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();cancelledPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
   else if(m.type==='workspace-clear'){stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
-  else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){promptFiles=m.files;attachmentRevision=m.revision;showPromptFiles();}}
+  else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){updatePromptFiles(m.files,m.revision);}}
   else if(m.type==='graphs'){const select=byId('workflow');select.replaceChildren();const single=node('option','Agent (default)');single.value='';select.append(single);for(const graph of m.graphs){const option=node('option',graph.id+' · '+graph.node_count+' nodes'+(graph.executable?'':' · unavailable'));option.value=graph.id;option.disabled=!graph.executable;option.dataset.executable=graph.executable?'true':'';option.selected=graph.id===m.selected;select.append(option);}if(!m.selected)select.value='';workflowExecutable=!!m.graphs.find(g=>g.id===m.selected&&g.executable);byId('workflow-picker').hidden=!m.graphs.length;refreshSendControl();}
   else if(m.type==='graph-clear')clearGraph();
   else if(m.type==='skills'){renderSkills(m);commandMenu.skillsChanged();}

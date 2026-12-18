@@ -1049,8 +1049,14 @@ test('a new loopback port reconciles a lost turn before queue or direct admissio
  await assert.rejects(send(second,undefined),/different attachments/);
  assert.equal(store.records.size,0);assert.equal(posts,1);
  ready=false;await assert.rejects(send(first,'private.ts'),/Could not confirm/);
- ready=true;assert.deepEqual(await send(second,'private.ts'),run);
+ ready=true;
+ await assert.rejects(second.recoverSubmittedTurn('saved','Review',[{path:'other.ts'}],undefined,run.id),/different attachments/);
+ assert.equal(store.records.size,1,'explicit lookup must leave the original ID recoverable');
+ assert.deepEqual(await second.recoverSubmittedTurn('saved','Review',[{path:'private.ts'}],undefined,run.id),run);
  assert.equal(posts,2);assert.equal(store.records.size,0);
+ ready=false;await assert.rejects(send(first,'private.ts'),/Could not confirm/);
+ ready=true;assert.deepEqual(await send(second,'private.ts'),run);
+ assert.equal(posts,3);assert.equal(store.records.size,0);
 });
 
 for(const queue of [false,true])test('ambiguous capacity reply preserves '+(queue?'Queue':'Send')+' identity',async()=>{

@@ -3341,6 +3341,24 @@ for(const queued of [false,true])test('undo after a lost '+(queued?'Queue':'Send
  }finally{win.close();}
 });
 
+test('receipt lookup keeps a reattached path but clears the original uninterrupted attachment',()=>{
+ const r=renderer(),doc=r.dom.window.document,button=doc.getElementById('send'),prompt=doc.getElementById('prompt');
+ const files=paths=>r.send({type:'prompt-files',files:paths.map(path=>({path,folder_id:'root'})),revision:1});
+ try{
+  r.send({type:'sessions',sessions:[{id:'s',title:'Session'}],selected:'s'});
+  r.send({type:'capabilities',execution:true,models:[{id:'fixture'}],model:'fixture'});
+  files(['keep.cpp','old.cpp']);prompt.value='Review';button.click();
+  r.send({type:'submission-result',ticket:r.posted.at(-1).ticket,accepted:false,checkRun:'a'.repeat(32)});
+  doc.querySelector('[aria-label="Remove keep.cpp"]').click();
+  files(['old.cpp','keep.cpp','next.cpp']);
+  button.click();const check=r.posted.at(-1);
+  assert.equal(check.files.map(f=>f.path).join(','),'keep.cpp,old.cpp');
+  r.send({type:'submission-result',ticket:check.ticket,accepted:true});
+  assert.equal(r.posted.at(-1).type,'prompt-files-change');
+  assert.equal(r.posted.at(-1).files.map(f=>f.path).join(','),'keep.cpp,next.cpp');
+ }finally{r.dom.window.close();}
+});
+
 test('an unconfirmed Send checks its original ID even after the session becomes busy',()=>{
  const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
  try{
