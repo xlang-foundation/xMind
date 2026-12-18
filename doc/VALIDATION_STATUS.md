@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Fresh C++ generation and stale build recovery — 2026-12-17
+
+In the [streak trial](evidence/20261217-streak.md), xMind generated a
+CLI, ran its tests and repaired a failing assertion fixture. The first
+turn proposed the old executable after the repair. A follow-up rebuilt
+and passed the tests plus 131 independent cases. The new same-turn
+stale executable check has native contract coverage. Two native suites
+and 322 UI tests passed with the new signal reporting. The initial
+single-turn trial remains a failure.
+
 ## Live C++ denial and recovery — 2026-12-17
 
 The [Edge revision trial](evidence/20261217-edge-edit-recovery.md)
