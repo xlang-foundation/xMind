@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Named function recovery on macOS — 2026-12-18
+
+[Peakgap turn eighteen](evidence/20261218-peakgap.md#turn-eighteen-named-function-and-file)
+read the named file before the first model call and changed only the
+requested function. The expanded checker improved from 25/30 to 30/30
+injected faults detected. All 198 program checks passed. Edge and the
+71 stored usage receipts agreed. This three-request turn needed no
+retry. The cause of the earlier empty provider responses remains open.
+
 ## Assisted C++ test repair on macOS — 2026-12-18
 
 [Peakgap turn seventeen](evidence/20261218-peakgap.md#turn-seventeen-assisted-cleanup-and-byte-checks)
