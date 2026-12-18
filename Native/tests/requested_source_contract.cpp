@@ -2751,12 +2751,16 @@ int main() {
             const auto& last=wire.messages.back().content;
             const bool found=last.find("Never guess script names")!=last.npos;
             if(found){
-                assert(last.find("package.json")!=last.npos);
+                assert(last.find(R"(ACTION {"tool":"read_file","arguments":{"path":"package.json"}})")!=last.npos);
                 assert(last.find("What remains to verify?")==last.npos);
             }
             return found;
         };
         assert(hint(work) && hint(work,true));
+        auto verification=work;
+        verification.messages.erase(verification.messages.begin()+3,verification.messages.begin()+5);
+        verification.messages[2].content="Please run npm test -- shared, then type-check the project. Tell me which checks passed. Leave the source files unchanged.";
+        assert(hint(verification) && hint(verification,true));
         for(auto manager:{"pnpm","yarn"}){
             auto copy=work;
             copy.messages[5].tool_calls.front().arguments_json=cantorserve::Json{{"executable",manager},{"arguments",{"run","test"}}}.dump();
