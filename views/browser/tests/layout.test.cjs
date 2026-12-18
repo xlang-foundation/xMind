@@ -254,6 +254,9 @@ test('compact rows pause native edit aliases for approval and preserve failed ou
     const edit={...invalid,call_id:code,arguments:{path:code+'.js'}};
     tool(seq,'tool.started',edit);tool(seq+1,'tool.failed',{...edit,data:{failure_code:code,message:'SECRET'}});
     assert.ok(doc.getElementById('activity-finished').textContent.includes(label+' · Edit not applied'));
+    const summary=doc.querySelector('#activity-finished > summary');
+    assert.ok(summary.textContent.includes((seq===27?'1 edit':'2 edits')+' not applied (unexpected number of matches)'));
+    assert.equal(summary.getAttribute('aria-label'),summary.textContent);
   }
   const existing={call_id:'existing',name:'create_file',arguments:{path:'existing.test.mjs'}};
   tool(31,'tool.started',existing);tool(32,'tool.failed',{...existing,data:{failure_code:'target_exists',message:'SECRET'}});

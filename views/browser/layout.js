@@ -621,6 +621,9 @@
     const failedChecks=history.filter(row=>row.evidence?.browser_check?.startsWith('failed')).length;
     const conflicts=history.filter(row=>row.state==='failed'&&row.name==='create_file'&&
       !row.isMcp&&row.evidence?.failure_code==='target_exists').length;
+    const unmatched=history.filter(row=>row.state==='failed'&&row.name==='edit_file'&&!row.isMcp&&
+      ['too_few_matches','too_many_matches'].includes(row.evidence?.failure_code)).length;
+    if(unmatched)finishedText+=' · '+unmatched+(unmatched===1?' edit':' edits')+' not applied (unexpected number of matches)';
     if(conflicts)finishedText+=' · '+conflicts+(conflicts===1?' file creation blocked':' file creations blocked')+' (already exists)';
     if(failedTests)finishedText+=' · '+failedTests+(failedTests===1?' command':' commands')+' with failing tests';
     if(cancelledTests)finishedText+=' · '+cancelledTests+(cancelledTests===1?' command':' commands')+' with cancelled tests';
