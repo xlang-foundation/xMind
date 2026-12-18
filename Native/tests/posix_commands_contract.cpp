@@ -521,6 +521,21 @@ void compiler_followup_contract(){
                     "CTest invocation lost build directory or test range guidance");
         }
     }
+    {
+        auto saved=request;
+        saved.messages={{MessageRole::system,"rules"},{MessageRole::user,
+            "Fix tests/check.py so it handles paths. Run the cli_compat test with CTest in nested/build."},
+            {MessageRole::assistant,""},{MessageRole::tool,nlohmann::json{{"path","tests/check.py"},
+                {"operation_id","save"},{"content_sha256",std::string(64,'a')}}.dump()}};
+        saved.messages[2].tool_calls.push_back({"call","edit_file",R"({"path":"tests/check.py"})"});
+        saved.messages.back().tool_call_id="call";
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(saved,false,retry);
+            const auto& policy=wire.messages.front().content;
+            require(policy.find("--test-dir")!=policy.npos && policy.find("-R")!=policy.npos &&
+                    policy.find("Zero tests")!=policy.npos,"Lost scoped CTest guidance after an edit");
+        }
+    }
     for(const auto* task:{"Explain how CTest selects tests", "Run make test", "Run myctesthelper"}){
         request.messages={{MessageRole::system,"rules"},{MessageRole::user,task}};
         require(cantorserve::text_actions(request).messages.front().content.find("--test-dir")==std::string::npos,

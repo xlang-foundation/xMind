@@ -34,3 +34,29 @@ All five passed in 23.59 seconds. Runtime SHA-256
 `b0fc8ab018c9f1e071addf5c40ff50767630b89885df3b885431484ab45693da`
 retained all 1,947 runs and 116,306 events across restart. The cinema
 preview reopened in Edge with 1,593 entries.
+
+## Edge retry and command review
+
+Run `77b6dd88c1a94c80b1e212717e55dfd9` repeated the request. xMind
+proposed a contiguous 271-byte match, so this run did not exercise gap
+expansion. Approved edit `21d9dd3e65f8f58a5dcf596ee3590b9e` changed only
+the two working directories on lines 33–34. The script matched the baseline
+with exactly two `], work)` to `], str(work))` substitutions and hashed to
+`c196ba2bf742478701731d26ff44472f0d4935a04ebbb79c6999264b2daf514c`.
+Engine source and binary hashes stayed unchanged. Independent focused
+CTest passed 1/1 in 1.66s.
+
+Denied command `80f7534893a57531464f43182047e4bf` omitted the requested
+build directory and proposed Debug and four jobs at the Vue root.
+The turn ended cancelled with the approved change intact. The command
+guidance now also applies after a confirmed write on both transport paths.
+All five native contracts passed again in 23.38s including this regression.
+
+Follow-up `12eda4ca15414bacadd3629c22b98ac4` requested just the test in
+xlang3/build. After an empty stream, xMind proposed
+`ctest -R xlang3_cli_compat --test-dir xlang3/build`. An independent -N
+listing matched exactly test 57. Approved operation
+`55582a7b527f23a9b99b425923aec13a` exited zero. Edge showed 1/1 passed
+in 0.55s and the reply agreed. The turn took 150.7s across three requests
+with 7,362 input, 184 output and zero cached tokens. This follow-up
+preceded installation of the new post-edit guidance.

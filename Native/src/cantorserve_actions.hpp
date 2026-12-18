@@ -2257,9 +2257,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     if(command_prompt&&!source.answer_only&&command_task.find(" once")!=command_task.npos)
         wire.messages.front().content+="\nA trailing unquoted 'once' in a request to run a command limits execution to one time. "
             "Keep it out of the argument array. Preserve quoted literal arguments. Ask if unclear.";
-    if(command_prompt && ctest_request && !source.answer_only)
+    if((command_prompt || (after_write && can_run)) && ctest_request && !source.answer_only)
         wire.messages.front().content+=
             "\nCTest runs from the workspace root. Preserve the requested build directory with --test-dir PATH. "
+            "For one named test use -R with an anchored, escaped test name. Do not invent a configuration or job count. "
+            "Zero tests executed is not a pass. "
             "Use -I START,END for a numbered range (first N means 1,N as one argument). "
             "-j sets parallelism only. Never expand a subset to the full suite. Keep explicit user arguments.";
     separate_user_turns(wire);
