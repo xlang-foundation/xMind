@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Command history in Edge — 2026-12-17
+
+[Command history check](evidence/20261217-command-history.md) reduced
+six projected command receipts by 578 bytes while retaining the output.
+A fourth turn recovered four Vitest durations without executing tools.
+
 ## Live command results and first-token waits — 2026-12-17
 
 [Third Vue turn in Edge](evidence/20261217-live-command-results.md)
