@@ -11,6 +11,25 @@ const server=createServer((request,response)=>{
     try {
       assert.equal(request.method,'POST');assert.equal(request.headers.authorization,'Bearer provider-protocol-test-not-a-real-key');
       const body=JSON.parse(source);
+      if(request.url==='/command-correction'){
+        const attempt=routes.filter(path=>path===request.url).length;
+        assert.equal(body.stream,attempt<3);
+        assert.equal(body.tools,undefined);
+        assert.doesNotMatch(source,/rejected-private/);
+        if(attempt>1)assert.match(body.messages.at(-1).content,/ACTION \{"tool":"run_command"/);
+        const usage={prompt_tokens:20,completion_tokens:3,total_tokens:23};
+        if(body.stream){
+          const delta={role:'assistant',content:attempt===1?'RUN ["rejected-private",["bad"]]':''};
+          response.writeHead(200,{'Content-Type':'text/event-stream'});
+          response.write('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:'stop'}]})+'\n\n');
+          response.end('data: '+JSON.stringify({choices:[],usage})+'\n\ndata: [DONE]\n\n');
+        }else{
+          const content='ACTION {"tool":"run_command","arguments":{"executable":"c++","arguments":["parser.cpp","-o","parser"]}}';
+          response.writeHead(200,{'Content-Type':'application/json'});
+          response.end(JSON.stringify({choices:[{index:0,message:{role:'assistant',content},finish_reason:'stop'}],usage}));
+        }
+        return;
+      }
       if(request.url==='/plan-ok'||request.url==='/plan-prose'){
         assert.equal(body.tools,undefined);
         assert.match(body.messages[0].content,/update_plan/);
@@ -214,6 +233,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/plan-ok','/plan-ok','/plan-prose','/plan-prose','/repair-selection','/repair-selection','/repair-draft','/compiled-suite','/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date',...(process.platform==='win32'?[]:['/comments-only','/slow-output']),'/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
+  assert.deepEqual(routes,['/plan-ok','/plan-ok','/plan-prose','/plan-prose','/repair-selection','/repair-selection','/repair-draft','/compiled-suite','/command-correction','/command-correction','/command-correction','/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date',...(process.platform==='win32'?[]:['/comments-only','/slow-output']),'/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
