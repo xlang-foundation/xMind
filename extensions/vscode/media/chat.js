@@ -1786,6 +1786,8 @@ function syncCompletedActions(){
   flag(facts.filter(f=>f.commandFailed).length,'failed command','failed commands','process-interrupted');
   flag(facts.filter(f=>f.nonzeroExit).length,'nonzero exit','nonzero exits','process-interrupted');
   flagRecordedOutcomes(facts,flag);
+  if(facts.some(f=>f.lostServer))
+    heading.append(node('span',' · Server status unknown after restart. Check the port before relying on an earlier HTTP result.','process-interrupted'));
   completedPanel.append(heading);
   appendRecordedActions(completedPanel,runId,actions);
   if(card.classList.contains('turn-denial'))card.after(completedPanel);
@@ -2266,11 +2268,12 @@ function operations(items){
       const detail=node('details');detail.append(node('summary','Outcome'),node('pre',item.result_json));section.append(detail);
       if(verifiedFile){const restore=node('button','Restore saved change','operation-restore');restore.title='Start a native restore run using this conversation’s permissions';restore.onclick=()=>{section.querySelector('.restore-error')?.remove();restore.disabled=true;api.postMessage({type:'restore-operation',id:item.id});};section.append(restore);}
     }
+    let lostServer=false;
     if(item.tool==='run_process'&&item.state==='uncertain'){
       let receipt,plan;
       try{receipt=JSON.parse(item.result_json);}catch{}
       try{plan=JSON.parse(item.arguments_json);}catch{}
-      const lostServer=receipt?.reason==='server_restart'&&plan?.profile_id==='development-server'&&
+      lostServer=receipt?.reason==='server_restart'&&plan?.profile_id==='development-server'&&
         plan.background===true&&plan.persistent===true;
       if(receipt?.reason==='process_effect_uncertain'&&item.id&&receipt.operation_id===item.id&&
          typeof plan?.profile_id==='string'&&plan.profile_id&&receipt.profile_id===plan.profile_id){
@@ -2334,6 +2337,7 @@ function operations(items){
     operationExtras(section,item,reviewable,fileReviewActions);
     if(fileReviewActions?.childElementCount){const before=section.querySelector('pre.before'),anchor=before?.previousSibling||section.querySelector('.inspection-note')||null;section.insertBefore(fileReviewActions,anchor);}
     const facts=recoveryFacts(item,outcome,verifiedFile,processPlan);
+    if(lostServer)facts.lostServer=true;
     if(check==='outcome unavailable')facts.unresolved=true;
     if(check?.startsWith('failed'))facts.checkFailed=true;
     operationRows.set(item.id,{signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile,check),facts});sections.push(section);

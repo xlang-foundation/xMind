@@ -825,6 +825,19 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   actions([{...cmd,state:'failed'}]);
   assert.match(record().textContent,/1 failed command/);
   assert.doesNotMatch(record().textContent,/nonzero exit/);
+  const interrupted={...cmd,state:'uncertain',result_json:JSON.stringify({reason:'server_restart'}),
+    arguments_json:JSON.stringify({...JSON.parse(cmd.arguments_json),profile_id:'development-server',
+      persistent:true,background:true,server_url:'http://127.0.0.1:5173/PRIVATE'})};
+  actions([interrupted]);
+  assert.match(record().textContent,/Server status unknown after restart/);
+  assert.match(record().textContent,/earlier HTTP result/);
+  assert.doesNotMatch(record().textContent,/PRIVATE/);
+  actions([{...interrupted,arguments_json:cmd.arguments_json}]);
+  assert.doesNotMatch(record().textContent,/Server status unknown/);
+  actions([{...interrupted,result_json:'{}'}]);
+  assert.doesNotMatch(record().textContent,/Server status unknown/);
+  actions([{...interrupted,state:'executing'}]);
+  assert.doesNotMatch(record().textContent,/Server status unknown/);
   const withArgs=args=>({...cmd,arguments_json:JSON.stringify({...JSON.parse(cmd.arguments_json),arguments:args})});
   for(const [args,expected] of [[[],'No arguments'],[[''],'1 argument'],[['PRIVATE','SECRET'],'2 arguments']]){
    actions([withArgs(args)]);

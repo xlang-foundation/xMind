@@ -63,3 +63,25 @@ The served index matched again. The new backend owned a separate guard
 and Node in the same group. This covers same-group descendants on macOS.
 Processes that deliberately detach, Linux runtime behavior and Windows
 job cleanup require separate evidence.
+
+## Identifying a historical HTTP result
+
+In Edge, select the interrupted run above in the history picker. Once
+its operations load, the recorded action header warns that the server
+status is unknown after restart. The saved HTTP 200 remains in history.
+Select the replacement run. The warning clears and the command shows
+still executing. No command or model request is needed to inspect either.
+The warning depends on the selected run's uncertain persistent background
+development-server receipt with reason server_restart. It does not poll
+the URL or infer liveness from the transcript.
+
+Both renderer ordering cases initially failed to show the warning.
+After the fix 917 tests passed with no skips.
+
+```sh
+XMIND_BROWSER_TEST_ASSETS=.agentflow/macos-web-capability/ui node --test extensions/vscode/tests/*.test.js views/browser/tests/connection.test.cjs views/browser/tests/layout.test.cjs
+```
+
+The served chat.js SHA-256 was
+`0da53cf77f422d904bb276a278a96c54623c5ce86119907f9d822577cd53beee`.
+The installed editor package predates this renderer change.
