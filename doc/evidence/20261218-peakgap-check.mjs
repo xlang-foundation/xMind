@@ -36,9 +36,18 @@ function check(args, reject=false) {
   if(!ok && ++failures<=6)console.error(JSON.stringify({args:args.slice(0,6),status,signal,stdout:stdout.slice(0,80),stderr:stderr.slice(0,80)}));
 }
 for(const args of valid)check(args);
-if(mode)for(const token of bad)for(const args of [[token],[token,3],[2,token,3],[3,token]]) {
-  invalid++;
-  check(args,true);
+const validFailures=failures;
+const invalidFailures={sole:0,first:0,middle:0,last:0};
+if(mode)for(const token of bad) {
+  const cases={sole:[token],first:[token,3],middle:[2,token,3],last:[3,token]};
+  for(const [position,args] of Object.entries(cases)) {
+    const before=failures;
+    invalid++;
+    check(args,true);
+    invalidFailures[position]+=failures-before;
+  }
 }
-console.log(JSON.stringify({valid:valid.length,invalid,failures}));
+assert.equal(valid.length,mode?130:125);
+assert.equal(invalid,mode?68:0);
+console.log(JSON.stringify({valid:valid.length,invalid,failures,validFailures,invalidFailures}));
 if(failures)process.exitCode=1;
