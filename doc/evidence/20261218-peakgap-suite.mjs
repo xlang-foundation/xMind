@@ -5,7 +5,8 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 
-const [workspace, scriptHash, binaryHash] = process.argv.slice(2);
+const [workspace, scriptHash, binaryHash, mode] = process.argv.slice(2);
+assert(mode===undefined||mode==='--byte-streams','Unknown suite mode');
 assert(workspace && scriptHash && binaryHash, 'Expected workspace, reviewed script SHA-256 and binary SHA-256');
 const cwd=resolve(workspace);
 function checkFiles(){
@@ -44,6 +45,7 @@ function ./peakgap {
     valid_exit) command ./peakgap "$@"; return 1 ;;
     silent) return 2 ;;
     stdout) echo stray; command ./peakgap "$@" ;;
+    blank_stdout) printf "\n"; command ./peakgap "$@" ;;
     wrong_exit) command ./peakgap "$@" || return 1 ;;
     success) command ./peakgap "$@" || return 0 ;;
   esac
@@ -64,7 +66,9 @@ assert.equal(control.status,0,'Unmodified behavior must pass before testing faul
 let failures=0;
 for(const group of ['none','one','original','ascending','descending','single','mixed']){
   const invalid=group==='single'||group==='mixed';
-  for(const fault of invalid?['wrong_exit','success','silent','stdout']:['output','valid_exit']){
+  const faults=invalid?['wrong_exit','success','silent','stdout']:['output','valid_exit'];
+  if(invalid && mode==='--byte-streams')faults.push('blank_stdout');
+  for(const fault of faults){
     const result=run(group,fault);
     const verdict=!result.output[3].includes('hit')?'unreached':result.status===0?'missed':'detected';
     console.log(group,fault,verdict);
