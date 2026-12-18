@@ -5,7 +5,15 @@ const fs=require('node:fs');
 const {createHash}=require('node:crypto');
 
 exports.run=async()=>{
-  const {BackendClient}=require('../extensions/vscode/client.js');
+  // Observe the same module instance the extension will load. An installed
+  // VSIX has its own client, distinct from the development checkout.
+  const installed=process.env.XMIND_UI_INSTALLED_PATH;
+  if(installed){
+    const extension=require('vscode').extensions.getExtension('agentflow-local.agentflow');
+    if(!extension||fs.realpathSync(extension.extensionPath)!==fs.realpathSync(installed))
+      throw new Error('Expected the selected installed xMind client.');
+  }
+  const {BackendClient}=require(installed?require('node:path').join(installed,'client.js'):'../extensions/vscode/client.js');
   const origin=process.env.XMIND_UI_BACKEND_ORIGIN;
   const ready=process.env.XMIND_UI_READY_FILE;
   const session=process.env.XMIND_TEST_SESSION;

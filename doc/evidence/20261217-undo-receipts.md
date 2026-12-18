@@ -145,3 +145,55 @@ Source SHA-256 remained
 Expanded usage matched 2,905 input, 55 output, zero cached, 57,141 ms
 to first token and 57,830 ms model time. The correct response is
 consistent with the attachment. There was no separate file-read operation.
+
+## Installed VS Code and Edge on the same Mac
+
+Use the installed external client 0.1.129 from the previous section with
+[the isolated bootstrap](20261215-installed-external-vsix.md). The test
+entry point [vscode-lost-receipt.cjs](../../Tools/vscode-lost-receipt.cjs)
+now verifies the installed extension path and loads that installation's
+client module. Use an inert driver manifest in the isolated profile as
+extensionDevelopmentPath. Supply XMIND_UI_INSTALLED_PATH, the one-use
+private pipe, in-memory secrets, the loopback origin, an unused ready
+path and XMIND_TEST_SESSION=0dd4298ea08fdf213fe56bd21133d836.
+Set XMIND_TEST_PROMPT_SHA256 to the UTF-8 digest of the first question
+without a newline. Leave XMIND_TEST_QUEUE unset. Keep the session idle
+until the test reports armed. Default access, CantorServe gpt-oss-120b-4080x2.
+
+1. The installed sidebar restored the first three turns. Attach streak.cpp
+   in the native file chooser. Send once.
+
+   > Read the attached streak.cpp. Which header declares waitpid, and what invalid string does the self-test pass to the parser? No edits or commands.
+
+2. The fault log recorded admission_reply_dropped and first_lookup_unavailable
+   for `840088cb19114a2590610277a4a1a3a8`. Remove streak.cpp from the composer,
+   attach bitcount.cpp and click Check run. The selected ID stayed the same,
+   the text cleared and Remove bitcount.cpp remained visible. Queue once.
+
+   > Now read bitcount.cpp. What input format does it accept, and how does it count set bits? Answer in two sentences. No edits or commands.
+
+3. The sidebar showed one queued item with one file. The journal recorded
+   `inbox_261716ea0acfe25d9924f9d510063efc` with only bitcount.cpp, claimed
+   by `cc1438a8506394226c90efb7b052b533`. Both clients showed the first
+   attachment on turn four and only the second attachment on turn five.
+   There were five runs in total, no new tool operations and one model
+   request per new turn.
+
+| Turn | Input | Output | Cached | First token ms | Model ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 | 1,825 | 63 | 0 | 36,088 | 39,709 |
+| 5 | 1,767 | 130 | 0 | 36,082 | 44,310 |
+
+The installed sidebar showed 10,495 session tokens. Both clients showed
+4m 12.8s total turn time and the same turn counts and usage. The first
+answer matched sys/wait.h and bad_input on lines 5 and 86 of streak.cpp.
+The second identified unsigned decimal uint64 input, --self-test and
+counting the low bit before each right shift. Verified against the parser,
+main and count_bits in bitcount.cpp (SHA-256
+`c7fbd0f913801c8676b5188c3a72b524be1418e757c1f931fd300025dd125465`).
+
+This was an interactive observation. The editor's extension host logged
+exit 0 on manual quit. The outer test launcher exited 1 because the
+interactive test waits indefinitely. The queue acknowledgement was intact.
+A fresh editor process recovering an interrupted attached prompt remains
+a separate check.

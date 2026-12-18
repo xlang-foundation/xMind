@@ -8,7 +8,9 @@ responses. Undo restored both lookup controls. The stock UI recovered
 the queued prompt after reload. Exactly two runs completed with 3,750
 tokens and no duplicate admissions. A [third turn with a C++ attachment](evidence/20261217-undo-receipts.md#attachment-changes-during-receipt-recovery)
 kept a reattached file after recovery. The installed Mac 0.1.129 modules
-passed 168 simulated host tests. Live editor interaction remains open.
+passed 168 simulated host tests. [Live editor recovery](evidence/20261217-undo-receipts.md#installed-vs-code-and-edge-on-the-same-mac)
+preserved the next attachment after a lost Send response. The queued
+turn ran once and both clients agreed on the usage.
 
 ## C++ recovery and test quality — 2026-12-17
 
