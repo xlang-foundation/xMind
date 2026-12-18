@@ -47,5 +47,27 @@ The local external darwin-arm64 VSIX 0.1.132 had SHA-256
 44027485b9847ee5f55236ea51a348dbac6cc80574fb0a1611395e54dc0902c5.
 The isolated VS Code profile installed it with a DEP0169 warning. Installed
 chat.js and chat.css matched the served files byte for byte. All 286 installed
-renderer tests passed using simulated editor APIs. A live VS Code interaction
-and other operating systems remain unverified for this change.
+renderer tests passed using simulated editor APIs. The later installed UI check is below.
+Other operating systems remain unverified for this change.
+
+## Installed editor interaction on macOS
+
+After the automated checks above, opened the installed external client
+0.1.132 in the [isolated VS Code profile](20261215-installed-external-vsix.md).
+The old one-use FIFO had expired. Stopped the owner preview through Edge,
+verified no active runs, pending operations or queued items and restarted
+the unchanged benchmark service. Used the existing private bootstrap with
+in-memory editor secrets, an inert driver and Tools/open-vscode-ui.cjs.
+The bootstrap verified the installed path, external default and actual
+Vue workspace. Reapproved the existing cinema command in Edge and counted
+1593 displayed entries after reloading the preview.
+
+In the native VS Code window, expand Session metrics and activate Longest
+recorded wait in each conversation. The macOS accessibility tree showed
+the same two timing splits and coverage values as Edge. The focused target
+in 64592801 was #1, Completed, TTFT 3m 34.0s. The selected run stayed
+3100de0c. In 8c280eb3, #1 showed Retried at 28.89s and #2 showed Completed
+at 14.46s. Focus landed on #3 at 51.37s, retaining selection 67f315c3.
+The journal still contained two runs per session. The isolated host exited
+0 after the check. This covers actual saved-session navigation on macOS,
+not a new model submission or other platforms.

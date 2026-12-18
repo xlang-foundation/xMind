@@ -4,14 +4,17 @@
 
 [Two saved CantorServe conversations](evidence/20261217-model-time-breakdown.md)
 matched the request timings in Edge. The longest recorded wait opened the
-correct request in both sessions. Installed Mac renderer tests passed.
+correct request in both sessions. The installed VS Code sidebar on macOS
+matched the timing splits, coverage and focused requests.
 
 ## First-output deadline and cancellation — 2026-12-17
 
 [Transport and live Edge checks](evidence/20261217-first-output-transport.md)
 passed on macOS. A queued CantorServe follow-up completed once after Stop
 and reload, with 214 s to first output. The Windows transport now honors
-the supplied first-output clock. Native Windows and Linux runs remain open.
+the supplied first-output clock. The [cross-compilation check](evidence/20261217-cross-transport.md)
+linked the Windows x64 test and built Linux x64 and ARM64 objects.
+Native Windows and Linux execution remains open.
 
 ## Source evidence after a command — 2026-12-17
 
