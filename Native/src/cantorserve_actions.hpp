@@ -1523,8 +1523,20 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         else return false;
         const auto split=task.find_first_of(" \t\r\n");
         if(split==task.npos)return false;
-        const auto file=task.substr(0,split);
-        const auto tail=task.substr(split);
+        auto file=task.substr(0,split);
+        auto tail=task.substr(split);
+        // "Rebuild <output> from <source> and run ..." names the input
+        // second. Do not mistake a list of build inputs for a single file.
+        if(tail.starts_with(" from ")){
+            if(file.empty() || file.starts_with('-') || file.starts_with('.') ||
+               file.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_.-")!=file.npos)return false;
+            tail.remove_prefix(6);
+            const auto end=tail.find_first_of(" \t\r\n");
+            if(end==tail.npos || !compiler_source_name(tail.substr(0,end)))return false;
+            file=tail.substr(0,end);
+            tail.remove_prefix(end);
+            if(!tail.starts_with(" and run "))return false;
+        }
         if(!tail.starts_with(" with ")&&
            !(tail.starts_with(" and run ")&&compiler_source_name(std::string(file))))return false;
         const auto dot=file.rfind('.');
@@ -1621,7 +1633,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         !source.answer_only && intent.find("do not ")==intent.npos && intent.find("don't ")==intent.npos &&
         intent.find("without ")==intent.npos;
     bool named_build_complete=false,silent_build=false;
-    std::string main_guard;
+    std::string main_guard,saved_build_source;
     if(!source.recovery_read && latest!=wire.messages.rend() &&
        wire.messages.back().role==MessageRole::tool && latest->content.size()<=4096){
         // Earlier reads from this task also need absolute coordinates.
@@ -1737,6 +1749,12 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                         // Only a bound write result can lead into verification.
                         // Never take a suggested command from a tool payload.
                         after_write=confirmed_write(call.arguments_json,wire.messages.back().content);
+                        if(after_write && tests_requested && !project_mode){
+                            const auto args=Json::parse(call.arguments_json);
+                            const auto& path=args.at("path").get_ref<const std::string&>();
+                            if(compiler_source_name(path) && task_names_path(latest->content,path))
+                                saved_build_source=path;
+                        }
                         if(after_write && tests_requested && call.name=="edit_file"){
                             const auto edit=Json::parse(call.arguments_json,nullptr,false);
                             const auto& path=edit["path"].get_ref<const std::string&>();
@@ -2267,7 +2285,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.back().content+=
             "\nIf ready to compile, propose one command for approval in the final answer. "
             "For a command use RUN followed by a JSON array of literal strings instead of ACTION. "
-            "The first string is the program. Example for another task: RUN [\"make\",\"check\"]\n"
+            "The first string is the program. Syntax: RUN [\"compiler\",\"argument\"]\n"
             "No shell or markdown. Wait for the exit status before the next step. "
             "Use ACTION for other permitted tools when needed. Report only observed results.";
     }else if(command_prompt || (after_write && !project_mode)){
@@ -2361,6 +2379,15 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "Use the usual ACTION format for a read. Answer directly if no action is needed.";
     }
 
+    if(!source.answer_only && !source.recovery_read &&
+       (!saved_build_source.empty() || (compile_prompt && named_build && compiler_source_name(build_target)))){
+        wire.messages.back().content+=
+            "\nIf compilation is requested and permitted, build the named source (untrusted path): "+
+            Json(saved_build_source.empty()?build_target:saved_build_source).dump()+
+            ". For a standalone program, propose the compiler with the source and output path as separate arguments. "
+            "Never assume a default build target covers that file. Verify project recipes before relying on them. "
+            "Wait for a successful build before running its tests.";
+    }
     if(!main_guard.empty() && (after_write||entry_conflict) && !source.answer_only && !source.recovery_read)
         wire.messages.back().content+=
             "\nThe CLI main already has a conditional guard (untrusted identifier): "+Json(main_guard).dump()+

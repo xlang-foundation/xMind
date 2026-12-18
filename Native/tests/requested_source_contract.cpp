@@ -1997,6 +1997,7 @@ int main() {
             assert(prompt.find("RUN [")!=std::string::npos && prompt.find("operation_id")==std::string::npos);
             assert(suite.messages.back().content==receipt.dump());
             for(auto instruction:{"Rebuild test_parser.cpp and run both test_parser --test and test_parser --test FF. Report exits.",
+                                  "Rebuild test_parser from test_parser.cpp and run its self-tests. Report the output and exit status.",
                                   "Previous conversation is background only. Current request:\nBuild test_parser.cpp and run ./test_parser --self-test"}){
                 auto rebuilt=suite;
                 auto& taskText=rebuilt.messages[rebuilt.messages.size()-3].content;
@@ -2155,6 +2156,25 @@ int main() {
         const auto text=last();
         assert(text.find("RUN [")!=std::string::npos && text.find("as ACTION")==std::string::npos);
         assert(text.find("Current user task: Fix app.cpp and run the tests.")!=std::string::npos);
+        for(bool retry:{false,true}){
+            auto revised=work;
+            revised.messages[revised.messages.size()-3].content="Change app.cpp so --test prints a success message. Rebuild and run the self-tests.";
+            const auto guide=[&]{return cantorserve::text_actions(revised,false,retry).messages.back().content;};
+            assert(guide().find("build the named source")!=std::string::npos);
+            revised.messages.back().tool_call_id="wrong";
+            assert(guide().find("build the named source")==std::string::npos);
+            auto direct=history;
+            direct.messages.back().content="Rebuild App from App.cpp and run its self-tests. Report the exit status.";
+            const auto prompt=[&]{return cantorserve::text_actions(direct,false,retry).messages.back().content;};
+            assert(prompt().find("build the named source")!=std::string::npos);
+            assert(prompt().find("App.cpp")!=std::string::npos && prompt().find("make\",\"check")==std::string::npos);
+            for(auto task:{"Rebuild app from app.cpp.bak and run its tests.",
+                           "Rebuild app from ../app.cpp and run its tests.",
+                           "Rebuild app from app.cpp and other.cpp and run its tests."}){
+                direct.messages.back().content=task;
+                assert(prompt().find("build the named source")==std::string::npos);
+            }
+        }
         auto with_history=work;
         with_history.messages.insert(with_history.messages.end()-3,{
             {MessageRole::assistant,"",{{"prev","run_command",R"({"executable":"make","arguments":["clean-check"]})"}}},
