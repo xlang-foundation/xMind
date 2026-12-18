@@ -709,7 +709,30 @@ int main() {
                      "No tools for now. Explain this.", "Please don’t use any tools, explain this.", "Search . for 'x'. Do not use tools!",
                      "Please read a.js. NO TOOLS OR FILE CHANGES. ", "Answer. No tools, edits or commands."})
         assert(explicit_no_tools(prompt));
+    for(auto prompt:{"Read cinema/index.html. No tool calls.",
+                     "Read cinema/index.html only if already included in this conversation. No tool calls. If the file is unavailable, reply with just UNAVAILABLE.",
+                     "Edit main.cpp. Please don't call any tools.",
+                     "No tools: explain this from our conversation.",
+                     "No tool calls, explain the previous change.",
+                     "Please do not make any tool calls: answer from memory.",
+                     "Answer without calling any tools. Read the prior answer.",
+                     "Read main.cpp. Do not invoke tools.",
+                     "请不要调用任何工具：根据之前的回复回答。"}){
+        const auto limits=turn_limits(prompt);
+        assert(limits.answer_only && !limits.requires_browser() && !limits.edit_target);
+        auto restricted=history;
+        restricted.messages.push_back({MessageRole::user,prompt});
+        if(limits.answer_only)restrict_to_answer(restricted);
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(restricted,false,retry);
+            assert(wire.tools.empty() && wire.messages.back().content==prompt);
+            assert(wire.messages.front().content.find("Available tools")==std::string::npos);
+        }
+    }
     for(auto prompt:{"Explain the phrase 'Without using tools, answer this.'", "Without using tools?",
+                     "Explain 'No tools: just answer'.", "Did the run make no tool calls?",
+                     "No tool calls failed.", "No tools installed: what next?",
+                     "Answer without calling tools if possible.", "Read src/no-tools.ts.",
                      "Without tools installed, can I run it?", "Explain the phrase no tools.", "No tools?", "No tools needed to build the app?",
                      "Explain 'read a.js, no tools'.", "Read it, no tools installed.", "Compare, no tools?",
                      "Read no.tools", "No edits or commands.", "Can you answer briefly without tools?",

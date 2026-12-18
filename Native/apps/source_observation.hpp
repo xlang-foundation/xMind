@@ -326,6 +326,11 @@ inline std::string restriction_punctuation(std::string_view prompt){
 inline bool no_tools_clause(std::string_view text){
     // Accept a complete response directive, never a substring of an
     // example, question or a description of unavailable tooling.
+    for(std::string_view phrase:{"no tools","no tool calls","no tools or changes","no tools or edits",
+        "no tools or file changes","no tools, edits or commands","no tools, edits, or commands",
+        "do not use tools","do not use any tools","do not call tools","do not call any tools",
+        "do not invoke tools","do not invoke any tools","do not make tool calls","do not make any tool calls"})
+        if(text==phrase)return true;
     const auto modifier=[](std::string_view part){
         for(std::string_view word:{"briefly ","concisely ","directly "})
             if(part.starts_with(word))return part.substr(word.size());
@@ -338,11 +343,13 @@ inline bool no_tools_clause(std::string_view text){
         break;
     }
     if(instruction=="without tools"||instruction=="without any tools"||
-       instruction=="without using tools"||instruction=="without using any tools")
+       instruction=="without using tools"||instruction=="without using any tools"||
+       instruction=="without calling tools"||instruction=="without calling any tools"||
+       instruction=="without tool calls"||instruction=="without any tool calls")
         return true;
     if(text.starts_with("请"))text.remove_prefix(std::string_view("请").size());
     return text=="不要使用工具"||text=="不要调用工具"||text=="不使用工具"||
-           text=="禁止使用工具"||text=="不要使用任何工具";
+           text=="禁止使用工具"||text=="不要使用任何工具"||text=="不要调用任何工具";
 }
 
 // Evaluate the submitted user text once, before attaching guidance or
@@ -354,27 +361,18 @@ inline bool explicit_no_tools(std::string_view input){
     const auto start=prompt.find_first_not_of(" \t\r\n");
     if(start==prompt.npos)return false;
     prompt.remove_prefix(start);
-    const auto comma=prompt.find(',');
-    if(comma!=prompt.npos){
-        const auto prefix=restriction_clause(prompt.substr(0,comma));
-        if(no_tools_clause(prefix))return true;
-        for(auto phrase:{"do not use tools","do not use any tools","no tools"})
-            if(prefix==phrase)return true;
-    }
+    const auto restricted=[](std::string_view part){
+        return no_tools_clause(restriction_clause(part));
+    };
     while(!prompt.empty()){
         const auto stop=prompt.find_first_of(".!?;\n");
         auto clause=prompt.substr(0,stop);
+        // A leading directive also governs a question after the separator.
+        // Keep colons inside URLs, quoted examples and paths out of the split.
+        const auto separator=std::min(clause.find_first_of(",:"),clause.find("："));
+        if(separator!=clause.npos&&restricted(clause.substr(0,separator)))return true;
         const auto first=clause.find_first_not_of(" \t\r");
         if(first!=clause.npos && (stop==prompt.npos || prompt[stop]!='?')){
-            const auto restricted=[](std::string_view part){
-                const auto instruction=restriction_clause(part);
-                if(no_tools_clause(instruction))return true;
-                for(std::string_view phrase:{"no tools","no tools or changes","no tools or edits",
-                    "no tools or file changes","no tools, edits or commands","no tools, edits, or commands",
-                    "do not use tools","do not use any tools"})
-                    if(instruction==phrase)return true;
-                return false;
-            };
             if(restricted(clause))return true;
             // Only a bounded suffix can be a restriction. Never match a
             // substring in prose such as "no tools installed".

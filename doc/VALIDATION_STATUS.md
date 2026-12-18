@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Explicit no-tool requests — 2026-12-18
+
+[Three consecutive Edge turns](evidence/20261218-no-tool-calls.md)
+recorded zero tools, one authorized read and zero tools on macOS.
+The last turn answered from history. The six native suites passed.
+The live requests needed no retries. Retry coverage came from native tests.
+
 ## Installed VS Code and Edge — 2026-12-18
 
 [The installed Mac client and Edge](evidence/20261218-installed-live-results.md)
