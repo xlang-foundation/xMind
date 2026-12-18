@@ -2129,7 +2129,7 @@ function providerTimeoutDetails(data){
 function stream(text){if(!live){live=node('article',undefined,'message assistant streaming');live.hidden=true;live.append(node('div',undefined,'message-body markdown'),node('div',undefined,'metrics response-metrics'));byId('live').append(live);byId('empty').hidden=true;}streamText+=text;queueMarkdown(live.querySelector('.message-body'),streamText);metrics(live.querySelector('.metrics'),{usage:streamUsage});}
 // Show the changed range before the complete snapshots. Bound work on large
 // files and keep the original bytes available for full review.
-function fileDelta(section,before,after,applied){
+function fileDelta(section,before,after,applied,path){
   if(before===after||before.length+after.length>262144)return;
   const lines=text=>text.match(/[^\n]*\n|[^\n]+$/g)||[];
   const a=lines(before),b=lines(after);
@@ -2137,6 +2137,13 @@ function fileDelta(section,before,after,applied){
   while(start<left&&start<right&&a[start]===b[start])start++;
   while(left>start&&right>start&&a[left-1]===b[right-1]){left--;right--;}
   const delta=node('div',undefined,'file-delta');
+  // Report a textual change only. A shell can disable errexit intentionally
+  // when testing failures, but that also affects subsequent success cases.
+  if(/\.(?:sh|bash|zsh)$/i.test(path)){
+    const disables=lines=>lines.filter(line=>/^set[ \t]+(?:\+e|\+o[ \t]+errexit)(?:[ \t]+(?:#.*)?)?\r?\n?$/.test(line)).length;
+    if(disables(b)>disables(a))delta.append(node('p',
+      'A new line can disable exit on error. Check that the script still detects unexpected failures.','warning'));
+  }
   const count=n=>n+(n===1?' line':' lines');
   // Two nearby replacements can surround unchanged code. Count aligned
   // changes explicitly so review doesn't mark that code as removed and added.
@@ -2334,7 +2341,7 @@ function operations(items){
           (item.tool==='create_file'&&before!==''))throw new Error('Invalid file snapshots');
         section.append(node('strong',plan.path));
         diagnostic=syntaxReview(section,plan.path,before,plan.after_content);
-        if(item.tool==='replace_file')fileDelta(section,before,plan.after_content,item.state==='succeeded');
+        if(item.tool==='replace_file')fileDelta(section,before,plan.after_content,item.state==='succeeded',plan.path);
         section.append(node('div','Before'),node('pre',before,'before'),node('div','After'),node('pre',plan.after_content,'after'));
         if(item.state==='succeeded')copyRecordedText(section,'Copy After snapshot',plan.after_content);
       }catch{
@@ -2362,7 +2369,7 @@ function operations(items){
         }
         if(patch.after_exists){
           diagnostic=syntaxReview(section,patch.destination_path||patch.path,patch.before_content,patch.after_content);
-          if(patch.before_exists)fileDelta(section,patch.before_content,patch.after_content,item.state==='succeeded');
+          if(patch.before_exists)fileDelta(section,patch.before_content,patch.after_content,item.state==='succeeded',patch.destination_path||patch.path);
         }
         for(const [label,key,exists]of [['Before','before_content',patch.before_exists],['After','after_content',patch.after_exists]])section.append(node('div',label+(exists?'':' · absent')),node('pre',patch[key],label.toLowerCase()));
         section.append(node('p','File '+(patch.patch_index+1)+' of '+patch.patch_file_count+'. Each file requires its own approval. This batch is not atomic; completed changes remain if a later file fails or is denied.'));

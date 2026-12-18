@@ -1958,6 +1958,13 @@ test('review isolates changed lines and refuses incomplete file snapshots',t=>{
  };
  const block='int hours;\nint minutes;\nint seconds;\n';
  const overlap=(before_content,after_content)=>show('replace_file',{path:'time.cpp',before_content,after_content}).querySelector('.file-delta').textContent;
+ const shellWarning=(before_content,after_content,path='tests.sh')=>
+   show('replace_file',{path,before_content,after_content}).querySelector('.file-delta .warning')?.textContent;
+ assert.match(shellWarning('set -e\n','set +e\n'),/disable exit on error/);
+ assert.match(shellWarning('set -e\n','set +o errexit # intentional\r\n','check.bash'),/unexpected failures/);
+ assert.equal(shellWarning('set +e\n','set +e\ncheck\n'),undefined);
+ assert.equal(shellWarning('','set +e\n','test.cpp'),undefined);
+ assert.equal(shellWarning('','# set +e\necho set +e\nset +example\n'),undefined);
  assert.match(overlap('  assert(valid);\nassert(parsed == expected);\n','  assert(valid);\n// assert removed\n'),/Assertion lines decreased from 2 to 1/);
  assert.match(overlap('  EXPECT_EQ(a, b);\n',''),/Assertion lines decreased from 1 to 0/);
  assert.doesNotMatch(overlap('assert(a);\n','assert(b);\n'),/Assertion lines/);
