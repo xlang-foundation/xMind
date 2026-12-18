@@ -366,6 +366,7 @@ const modelRequestTimeoutPhaseMessages=new Map([
 ]);
 let currentOperations=[];
 let pendingOperations=[];
+let approvalTimer;
 let operationProgress;
 const turnReview=document.createElement('button');
 turnReview.type='button';
@@ -420,6 +421,24 @@ function syncOperationActivity(){
   else if(activeRun&&previous&&byId('turn-progress-text').textContent===previous)progress('Working…');
 }
 function pendingApprovals(){return pendingOperations.filter(item=>Date.now()<item.expires_unix_ms&&operationRows.get(item.id)?.section.isConnected);}
+function tickApprovals(){
+  const now=Date.now();
+  for(const item of pendingOperations){
+    const section=operationRows.get(item.id)?.section;
+    const clock=section?.querySelector('.approval-time');
+    if(!clock)continue;
+    const seconds=Math.ceil((item.expires_unix_ms-now)/1000);
+    const remaining=seconds>=60?Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s':seconds+'s';
+    const text=seconds>0?'Approval expires in '+remaining:'Approval expired';
+    if(clock.textContent!==text)clock.textContent=text;
+    if(!(seconds>0))for(const button of section.querySelectorAll('button:not(.draft-revision)'))button.disabled=true;
+  }
+  if(refreshPendingApprovals()){
+    if(approvalTimer===undefined)approvalTimer=window.setInterval(tickApprovals,1000);
+  }else if(approvalTimer!==undefined){
+    window.clearInterval(approvalTimer);approvalTimer=undefined;
+  }
+}
 function refreshPendingApprovals(){
   const pending=pendingApprovals(),notice=byId('approval-notice'),label=byId('approval-count');
   notice.hidden=!pending.length;
@@ -2213,18 +2232,27 @@ function operations(items){
       }catch{reviewable=false;section.append(node('p','Repository guidance binding is malformed. Allow is unavailable; inspect the recorded operation.','inspection-note'));}
     }
     if(item.state==='awaiting_approval'){
+      const clock=node('span',undefined,'approval-time');
+      clock.setAttribute('role','timer');
+      (fileReviewActions||section).append(clock);
+      const decide=(decision,options={})=>{
+        if(!section.isConnected||operationRows.get(item.id)?.section!==section)return;
+        if(!(Date.now()<item.expires_unix_ms)){tickApprovals();return;}
+        for(const control of section.querySelectorAll('button'))control.disabled=true;
+        api.postMessage({type:'decide',id:item.id,decision,...options});
+      };
       for(const decision of ['allow','deny']){
         const labels={replace_file:'Allow edit',create_file:'Allow creation',run_process:'Allow command',patch_file:({add:'Allow patch creation',update:'Allow patch edit',delete:'Allow deletion',move:'Allow move'})[patch?.action]||'Allow patch'};
         const button=node('button',decision==='allow'?(labels[item.tool]||'Allow tool'):'Deny',decision==='allow'?'primary':'');
         button.disabled=Date.now()>=item.expires_unix_ms||(decision==='allow'&&!reviewable);
-        button.onclick=()=>{for(const control of section.querySelectorAll('button'))control.disabled=true;api.postMessage({type:'decide',id:item.id,decision});};(fileReviewActions||section).append(button);
+        button.onclick=()=>decide(decision);(fileReviewActions||section).append(button);
       }
       const permission=item.agent_permission_request;
       if(permission?.grantable===true&&typeof permission.action==='string'&&typeof permission.resource==='string'){
         section.append(node('p','Applies only to '+permission.action+' on '+permission.resource+' in this workspace and permission policy.'));
         const grant=node('button','Always allow this resource in this conversation');
         grant.disabled=Date.now()>=item.expires_unix_ms||!reviewable;
-        grant.onclick=()=>{for(const control of section.querySelectorAll('button'))control.disabled=true;api.postMessage({type:'decide',id:item.id,decision:'allow',grantResource:true});};(fileReviewActions||section).append(grant);
+        grant.onclick=()=>decide('allow',{grantResource:true});(fileReviewActions||section).append(grant);
       }
     }else{
       if(outcome)renderProcessOutcome(section,outcome,item.reported_tests);
@@ -2307,7 +2335,7 @@ function operations(items){
   syncFailedActions();syncCompletedActions();
   pendingOperations=items.filter(item=>item.state==='awaiting_approval');
   syncOperationActivity();
-  refreshPendingApprovals();
+  tickApprovals();
 }
 function operationExtras(section,item,reviewable=true,fileReviewActions=null){
   if(item.tool==='a2a_delegate'&&item.state==='uncertain'){

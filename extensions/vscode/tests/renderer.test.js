@@ -1335,6 +1335,32 @@ test('approval polling preserves inspected nodes, focus and pending decisions wh
  }finally{r.dom.window.close();}
 });
 
+test('approval countdown expires without a refresh and rejects clicks between ticks',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  let now=100000,tick,cleared=false;
+  win.Date.now=()=>now;
+  win.setInterval=(fn,ms)=>{assert.equal(ms,1000);tick=fn;return 777;};
+  win.clearInterval=id=>{if(id===777)cleared=true;};
+  const cmd={...processProposalFixture(),expires_unix_ms:now+61500};
+  const edit={id:'second',tool:'create_file',state:'awaiting_approval',workspace_id:'fixture-root',
+   expires_unix_ms:now+500,arguments_json:'{"path":"hello.py","before_content":"","after_content":"hello"}',result_json:'{}'};
+  r.send({type:'operations',operations:[cmd,edit]});
+  const timers=doc.querySelectorAll('#operations [role=timer]');
+  assert.equal(timers.length,2);assert.match(timers[0].textContent,/1m 02s/);assert.match(timers[1].textContent,/1s/);
+  const buttons=[...doc.querySelectorAll('#operations button')],posted=r.posted.length;
+  const allow=buttons.find(b=>b.textContent==='Allow command');allow.focus();
+  now+=510;buttons.find(b=>b.textContent==='Allow creation').click();
+  assert.equal(r.posted.length,posted);tick();
+  assert.equal(doc.activeElement,allow);assert.equal(allow.disabled,false);
+  assert.match(timers[1].textContent,/expired/i);assert.equal(cleared,false);
+  now=cmd.expires_unix_ms;tick();
+  assert.equal(allow.disabled,true);assert.equal(cleared,true);
+  assert.equal(doc.getElementById('approval-notice').hidden,true);
+  assert.match(timers[0].textContent,/expired/i);
+ }finally{win.close();}
+});
+
 test('malformed or expired command proposals cannot be allowed',()=>{
   const r=renderer(),doc=r.dom.window.document,operation=processProposalFixture();
   r.send({type:'operations',operations:[{...operation,arguments_json:'{"profile_id":"fixture-profile"}'}]});
