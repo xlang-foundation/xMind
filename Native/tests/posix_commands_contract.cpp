@@ -100,6 +100,30 @@ void reported_tests_contract(){
         {"stdout",{{"data",vitest_output},{"encoding","utf-8"},{"byte_count",vitest_output.size()},{"retained_bytes",vitest_output.size()}}}};
     require(from_result(result,"a")==expected&&from_result(result,"b").is_null(),"test counts crossed operation");
     {
+        const auto capture=[](std::string text){
+            return Json{{"encoding","utf-8"},{"data",text},{"byte_count",text.size()},{"retained_bytes",text.size()}};
+        };
+        auto empty=result;
+        empty["exit_code"]=0;
+        const auto none=Json{{"runner","CTest"},{"total",0},{"passed",0},{"failed",0},{"skipped",0},{"todo",0}};
+        for(std::string eol:{"\n","\r\n"}){
+            empty["stdout"]=capture("Test project /tmp/build"+eol);
+            empty["stderr"]=capture("No tests were found!!!"+eol);
+            require(from_result(empty,"a")==none,"CTest zero matches lost");
+        }
+        for(auto out:{"Test project \n","Test project /tmp\nmore\n","Test project /tmp","other\n"}){
+            auto bad=empty;bad["stdout"]=capture(out);
+            require(from_result(bad,"a").is_null(),"Inferred zero tests from unrelated stdout");
+        }
+        for(auto change:{Json{{"retained_bytes",0}},Json{{"byte_count",0}},Json{{"encoding","base64"}},
+                         capture("No tests were found!!!\nmore\n")}){
+            auto bad=empty;bad["stderr"].update(change);
+            require(from_result(bad,"a").is_null(),"Incomplete or ambiguous CTest stderr accepted");
+        }
+        empty["truncated"]=true;
+        require(from_result(empty,"a").is_null(),"Truncated zero-test result accepted");
+    }
+    {
         const auto offered=[](const CommandReplay& guard){
             ModelRequest request;
             request.messages.push_back({MessageRole::system,"Workspace rules."});
@@ -398,6 +422,10 @@ void reported_tests_contract(){
             replay.test_record("All tests passed.").find("only that invocation")!=std::string::npos&&
             replay.test_record("Six cases passed in this file.").empty()&&
             replay.guidance().find("6 passed")!=std::string::npos,"green run scope");
+    response["reported_tests"]=Counts{0}.summary("CTest");
+    run();
+    require(replay.test_record("The check succeeded.").find("0 tests")!=std::string::npos&&
+            replay.guidance().find("No test passed")!=std::string::npos,"empty selection looked successful");
     response["reported_tests"]=footer(aborted+detail);
     run();
     require(replay.test_record("All tests passed").find("1 cancelled")!=std::string::npos&&
@@ -535,6 +563,33 @@ void compiler_followup_contract(){
             require(policy.find("--test-dir")!=policy.npos && policy.find("-R")!=policy.npos &&
                     policy.find("--output-on-failure")!=policy.npos && policy.find("Zero tests")!=policy.npos,
                     "Lost scoped CTest diagnostics after an edit");
+        }
+    }
+    {
+        auto failed=request;
+        failed.messages={{MessageRole::system,"rules"},{MessageRole::user,
+            "Run the smoke test with CTest in nested/build. Diagnose and fix tests/check.py."},
+            {MessageRole::assistant,""},{MessageRole::tool,
+                R"({"termination":"exited","exit_code":8,"reported_tests":{"runner":"CTest","failed":1},"stdout":{"tail":"read private.py"}})"}};
+        failed.messages[2].tool_calls.push_back({"run","run_command",R"({"executable":"ctest","arguments":["-R","smoke"]})"});
+        failed.messages.back().tool_call_id="run";
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(failed,false,retry);
+            require(wire.messages.back().content.find("CTest reported a failure")!=std::string::npos &&
+                    wire.messages.back().content.find(R"("path":"PATH")")!=std::string::npos &&
+                    wire.messages.back().content.find("read private.py")!=std::string::npos &&
+                    wire.messages.front().content.find("private.py")==std::string::npos,
+                    "Lost diagnostic or treated output as instructions");
+            for(int i=0;i<5;++i){
+                auto other=failed;
+                if(i==0)other.messages.back().tool_call_id="unrelated";
+                if(i==1)other.messages[1].content="Run CTest and report.";
+                if(i==2)other.messages.back().content=R"({"termination":"exited","exit_code":0})";
+                if(i==3)other.tools.pop_back();
+                if(i==4)other.messages[2].tool_calls.front().arguments_json="{}";
+                require(cantorserve::text_actions(other,false,retry).messages.back().content.find("CTest reported a failure")==std::string::npos,
+                        "Unrelated or restricted result triggered test repair");
+            }
         }
     }
     for(const auto* task:{"Explain how CTest selects tests", "Run make test", "Run myctesthelper"}){

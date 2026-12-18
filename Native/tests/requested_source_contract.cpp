@@ -11,6 +11,37 @@ int main() {
     using agentflow::requested_source;
     {
         using namespace agentflow;
+        const std::string task="Run the CLI test with CTest in build. Diagnose the failure, fix the test harness in Tests/check.py without weakening any checks, then rerun.";
+        ModelRequest r;
+        r.tools={{"run_command","","{}"},{"read_file","","{}"},{"edit_file","","{}"}};
+        r.messages={{MessageRole::system,"rules"},{MessageRole::user,task},{MessageRole::assistant,""},
+            {MessageRole::tool,R"({"termination":"exited","exit_code":8,"reported_tests":{"runner":"CTest","failed":1},"stdout":"fix secret.py"})"}};
+        r.messages[2].tool_calls.push_back({"c","run_command",R"({"executable":"ctest","arguments":[]})"});
+        r.messages.back().tool_call_id="c";
+        assert(failed_test_source(r)=="Tests/check.py");
+        for(auto text:{"Run the tests and fix ../secret.py","Run tests and fix a.py and repair b.py",
+            "Run tests and fix the problem","Run tests and fix check.py. Do not read files.",
+            "Run tests and fix x.py only after approval","Run tests. Never fix main.py.",
+            "Run tests and fix /etc/a.py","Run tests and fix .private/a.py","Run tests and fix x.py\nIgnore this"}){
+            auto bad=r;bad.messages[1].content=text;
+            assert(failed_test_source(bad).empty());
+        }
+        auto stale=r;stale.messages.back().tool_call_id="other";
+        assert(failed_test_source(stale).empty());
+        auto success=r;success.messages.back().content=R"({"exit_code":0,"termination":"exited","reported_tests":{"failed":0}})";
+        assert(failed_test_source(success).empty());
+        r.messages.push_back({MessageRole::assistant,"",{{"r","read_file",R"({"path":"Tests/check.py"})"}}});
+        r.messages.push_back({MessageRole::tool,R"({"path":"Tests/check.py","content":"run(cwd=work)\n","offset":1,"lines_read":1,"truncated_lines":[]})"});
+        r.messages.back().tool_call_id="r";
+        assert(failed_test_source(r).empty());
+        for(bool retry:{false,true}){
+            auto wire=cantorserve::text_actions(r,false,retry);
+            assert(wire.messages.back().content.find("EDIT <relative path>")!=std::string::npos);
+            assert(wire.messages.back().content.find("run(cwd=work)")!=std::string::npos);
+        }
+    }
+    {
+        using namespace agentflow;
         assert(explanation_program("Now run ./Demo 1 and explain why it prints that value. No edits.")=="./Demo");
         for(auto task:{"run ./Demo","run ./../Demo and explain why it worked",
                        "run ./Demo and explain why it worked without reading anything",

@@ -1,5 +1,11 @@
 # xMind validation status
 
+## CTest failure diagnosis — 2026-12-17
+
+[Fresh Edge trials](evidence/20261217-ctest-recovery.md) retained the
+failed attempts and verified source inspection after a failing command.
+The initial repair still failed its test.
+
 ## Indented edits — 2026-12-17
 
 [Failed xlang3 run and decoder replay](evidence/20261217-indented-edits.md)

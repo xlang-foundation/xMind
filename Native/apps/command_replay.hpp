@@ -212,6 +212,7 @@ class CommandReplay {
         }
         return false;
     }
+    static constexpr std::string_view no_tests="0 tests. No test passed in this invocation.";
     static std::string test_summary(const Json& result){
         if(!result.contains("reported_tests"))return {};
         const auto& counts=result.at("reported_tests");
@@ -226,6 +227,7 @@ class CommandReplay {
         if(cancelled!=counts.end()&&(!cancelled->is_number_integer()||*cancelled<0||*cancelled>99999999))return {};
         const int aborted=counts.value("cancelled",0);
         if(passed+failed+skipped+todo+aborted!=counts.at("total"))return {};
+        if(counts.at("total")==0)return std::string(no_tests);
         return std::to_string(passed)+" passed, "+std::to_string(failed)+" failed, "+
                std::to_string(skipped)+" skipped, "+std::to_string(todo)+" todo"+
                (aborted?", "+std::to_string(aborted)+" cancelled.":".");
@@ -493,6 +495,9 @@ public:
     // from an unqualified opening claim. Never infer a write from prose.
     std::string test_record(std::string reply) const {
         if(latest_tests_.empty()&&!build_driver_)return {};
+        if(latest_tests_==no_tests)
+            return "**xMind test record** · The latest runner reported "+latest_tests_+
+                   " Check the test selector and working directory in Activity.\n\n";
         const auto citation=build_driver_?build_excerpt_.citation(reply):std::string{};
         for(auto& c:reply)if(c>='A'&&c<='Z')c+='a'-'A';
         if(build_driver_&&claims_combined_count(reply)){

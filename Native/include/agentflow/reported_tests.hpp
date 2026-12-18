@@ -205,17 +205,32 @@ inline Json footer(View output){
     if(number(tail[1])<0)return nullptr;
     return counts.summary(node?"Node":"TAP");
 }
+inline std::optional<View> complete_channel(const Json& channel){
+    if(!channel.is_object()||!channel.contains("encoding")||channel["encoding"]!="utf-8"||
+       !channel.contains("data")||!channel["data"].is_string())return {};
+    const auto& text=channel["data"].get_ref<const std::string&>();
+    if(text.size()>524288||!channel.contains("byte_count")||!channel.contains("retained_bytes")||
+       channel["byte_count"]!=text.size()||channel["retained_bytes"]!=text.size())return {};
+    return text;
+}
 inline Json from_result(const Json& receipt,const std::string& id){
     if(!receipt.is_object()||!receipt.contains("operation_id")||receipt["operation_id"]!=id||
        !receipt.contains("process_tree_retired")||receipt["process_tree_retired"]!=true||
        !receipt.contains("termination")||receipt["termination"]!="exited"||
        !receipt.contains("truncated")||receipt["truncated"]!=false||!receipt.contains("stdout"))return nullptr;
-    const auto& channel=receipt["stdout"];
-    if(!channel.is_object()||!channel.contains("encoding")||channel["encoding"]!="utf-8"||
-       !channel.contains("data")||!channel["data"].is_string())return nullptr;
-    const auto& text=channel["data"].get_ref<const std::string&>();
-    if(text.size()>524288||!channel.contains("byte_count")||!channel.contains("retained_bytes")||
-       channel["byte_count"]!=text.size()||channel["retained_bytes"]!=text.size())return nullptr;
-    return footer(text);
+    const auto output=complete_channel(receipt["stdout"]);
+    if(!output)return nullptr;
+    // CTest can exit 0 without a footer when no tests match. Require the
+    // complete project header and its separate stderr diagnostic together.
+    constexpr View header="Test project ";
+    if(output->starts_with(header)&&output->ends_with('\n')&&receipt.contains("stderr")){
+        auto project=output->substr(header.size());
+        project.remove_suffix(project.ends_with("\r\n")?2:1);
+        const auto error=complete_channel(receipt["stderr"]);
+        if(!trim(project).empty()&&project.find_first_of("\r\n\0",0,3)==View::npos&&error&&
+           (*error=="No tests were found!!!\n"||*error=="No tests were found!!!\r\n"))
+            return Counts{0}.summary("CTest");
+    }
+    return footer(*output);
 }
 }

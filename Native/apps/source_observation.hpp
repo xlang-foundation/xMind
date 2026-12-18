@@ -13,6 +13,49 @@
 #include <vector>
 
 namespace agentflow {
+// Resolve a repair target only from the current user instruction, after the
+// first requested test command failed. Output can never name a file to open.
+inline std::string failed_test_source(const ModelRequest& request){
+    const auto& m=request.messages;
+    if(m.size()<3 || m[m.size()-3].role!=MessageRole::user || m.back().role!=MessageRole::tool)return {};
+    const auto& proposal=m[m.size()-2];
+    if(proposal.role!=MessageRole::assistant || proposal.tool_calls.size()!=1)return {};
+    const auto& call=proposal.tool_calls.front();
+    if(call.name!="run_command" || call.id.empty() || call.id!=m.back().tool_call_id)return {};
+    using Json=nlohmann::json;
+    const auto result=Json::parse(m.back().content,nullptr,false);
+    if(result.contains("error") || !result.contains("termination") || result["termination"]!="exited" ||
+       !result.contains("exit_code") || !result["exit_code"].is_number_integer() || result["exit_code"]<=0 ||
+       !result.contains("reported_tests"))return {};
+    const auto& tests=result["reported_tests"];
+    if(!tests.contains("failed") || !tests["failed"].is_number_integer() || tests["failed"]<=0)return {};
+    const auto task=command_instruction(m[m.size()-3].content);
+    std::string lower(task);
+    for(auto& ch:lower)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+    if(!lower.starts_with("run ") || lower.find("test")==lower.npos || source_read_vetoed(lower) ||
+       lower.find_first_of("\r\n\"'\x60;|&?")!=lower.npos)return {};
+    for(auto veto:{" not "," no "," never "," avoid "," skip "," only "," ask "," before "," except ",
+                   " instead "," unless "," wait "," without permission"," without approval"," if "," example "})
+        if(lower.find(veto)!=lower.npos)return {};
+    std::string target;
+    for(std::string_view verb:{"fix ","repair "}){
+        for(auto pos=lower.find(verb);pos!=lower.npos;pos=lower.find(verb,pos+verb.size())){
+            const auto lead=std::string_view(lower).substr(0,pos);
+            if(!lead.ends_with(". ")&&!lead.ends_with(", ")&&!lead.ends_with(" and ")&&!lead.ends_with(" then "))continue;
+            auto suffix=std::string_view(lower).substr(pos+verb.size());
+            for(std::string_view prefix:{"the test harness in ","the tests in ","the test in ","the failure in ","the bug in "})
+                if(suffix.starts_with(prefix)){suffix.remove_prefix(prefix.size());break;}
+            auto path=task.substr(task.size()-suffix.size(),suffix.find_first_of(" ,"));
+            if(path.ends_with('.'))path.remove_suffix(1);
+            if(!target.empty()||path.empty()||path.size()>256||path.starts_with('-')||
+               path.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-")!=path.npos||
+               requested_source("Fix "+std::string(path))!=path)return {};
+            target=path;
+        }
+    }
+    return target;
+}
+
 // Only infer a sibling for a directly requested, successfully executed program.
 // Neither tool output nor text from an earlier turn may name the file.
 inline std::string explanation_program(std::string_view prompt){
