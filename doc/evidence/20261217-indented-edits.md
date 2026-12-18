@@ -60,3 +60,22 @@ listing matched exactly test 57. Approved operation
 in 0.55s and the reply agreed. The turn took 150.7s across three requests
 with 7,362 input, 184 output and zero cached tokens. This follow-up
 preceded installation of the new post-edit guidance.
+
+## Version JSON regression
+
+On runtime `59529467a0d94b8eca90ea9135c9643ec8fb5e6f71a70b72b2adf07cf26a89e3`,
+run `9f9781ad37cf49d79bde914f1852b12a` requested complete JSON coverage
+using the existing assertion helper, keeping all prior checks. Edit
+`1642df17a13d07149ea5babdc94f5a66` initially expected only the version.
+It was approved in the benchmark to exercise failure recovery.
+Command `254a7701792337f220fa021e9ab9afa6` targeted the correct build
+and single test immediately, with the previous successful command also
+available in history. It exited 8. Edge showed zero passed and one failed.
+Independent CTest with --output-on-failure and CTest's LastTest.log
+agreed that the actual output included implementation before version.
+
+The streamed reply and its document retry were empty. The run failed.
+The next user turn supplied the actual line from the log. This explicitly
+assists recovery. In a separate build we added guidance to request
+--output-on-failure when choosing flags. All five contracts passed in
+23.50s. This separate build did not serve the assisted turn.

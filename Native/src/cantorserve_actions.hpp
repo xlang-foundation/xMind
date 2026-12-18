@@ -2261,7 +2261,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.front().content+=
             "\nCTest runs from the workspace root. Preserve the requested build directory with --test-dir PATH. "
             "For one named test use -R with an anchored, escaped test name. Do not invent a configuration or job count. "
-            "Zero tests executed is not a pass. "
+            "When choosing flags, include --output-on-failure to see diagnostics in the same run. "
+            "Preserve exact commands supplied by the user. Zero tests executed is not a pass. "
             "Use -I START,END for a numbered range (first N means 1,N as one argument). "
             "-j sets parallelism only. Never expand a subset to the full suite. Keep explicit user arguments.";
     separate_user_turns(wire);

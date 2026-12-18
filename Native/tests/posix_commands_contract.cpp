@@ -533,7 +533,8 @@ void compiler_followup_contract(){
             const auto wire=cantorserve::text_actions(saved,false,retry);
             const auto& policy=wire.messages.front().content;
             require(policy.find("--test-dir")!=policy.npos && policy.find("-R")!=policy.npos &&
-                    policy.find("Zero tests")!=policy.npos,"Lost scoped CTest guidance after an edit");
+                    policy.find("--output-on-failure")!=policy.npos && policy.find("Zero tests")!=policy.npos,
+                    "Lost scoped CTest diagnostics after an edit");
         }
     }
     for(const auto* task:{"Explain how CTest selects tests", "Run make test", "Run myctesthelper"}){
