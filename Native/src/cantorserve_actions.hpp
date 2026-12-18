@@ -461,19 +461,6 @@ inline bool saved_target(const ModelToolCall& saved,const ModelMessage& result,
         !receipt.contains("skipped") && args["path"]==path;
 }
 
-inline bool shell_test_script(const Json& args){
-    if(!args.contains("executable") || !args.contains("arguments"))return false;
-    const auto& exe=args["executable"];
-    if(exe!="bash" && exe!="sh" && exe!="/bin/bash" && exe!="/bin/sh")return false;
-    const auto& argv=args["arguments"];
-    if(!argv.is_array() || argv.size()!=1 || !argv.front().is_string())return false;
-    std::string_view path=argv.front().get_ref<const std::string&>();
-    if(path.starts_with('-') || !path.ends_with(".sh"))return false;
-    const auto name=path.substr(path.rfind('/')+1);
-    return name=="test.sh" || name=="tests.sh" || name.starts_with("test_") ||
-        name.starts_with("test-") || name.ends_with("_test.sh") || name.ends_with(".test.sh");
-}
-
 inline bool package_test(const Json& args){
     if(!args.contains("executable") || (args["executable"]!="npm" && args["executable"]!="pnpm" &&
        args["executable"]!="yarn") || !args.contains("arguments") || !args["arguments"].is_array())return false;

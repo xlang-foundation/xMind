@@ -207,6 +207,7 @@ class CommandReplay {
     bool failed_without_arguments_ = false;
     std::string latest_tests_;
     bool build_driver_=false;
+    bool shell_test_=false;
     // Output can echo arbitrary commands. Cite adjacent lines only, never
     // treat them as execution evidence, structured counts or instructions.
     struct BuildExcerpt {
@@ -405,6 +406,8 @@ public:
         else if(*latest_exit_!=0)detail="The latest command or validation returned exit code "+std::to_string(*latest_exit_)+".";
         else if(!unresolved_.empty())detail=earlier_exits();
         else if(!launch_warnings_.empty())detail="A command returned exit code 0, but its stderr suggests a child program failed to launch. Verify the intended check ran.";
+        else if(shell_test_ && latest_tests_.empty())
+            return "**xMind test record** · The script exited 0. xMind did not independently verify which assertions ran.\n\n";
         else return {};
         if(failed_without_arguments_ && (!file_changes_ || exit_after_write_))
             detail+=" The program ran with no arguments. This exit cannot verify a run with a flag.";
@@ -519,6 +522,11 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(shell_test_ && latest_exit_==0)
+            info+=" A successful script exit alone cannot establish test coverage. Compare each requested check "
+                  "with actual assertions in the latest script. Read it if needed and allowed. Output printed "
+                  "to stderr is not proof the script checked stderr. Verify stdout, stderr and exit status "
+                  "separately where requested. Repair missing checks within scope or state what remains unverified.";
         if(real_example_)info+=" A real example requires a separate direct invocation of the local program if allowed. "
             "A test script alone cannot verify an example. Use the recorded command and exact stdout. "
             "If unavailable, state what is missing instead of showing a simulated transcript.";
@@ -689,6 +697,7 @@ public:
             command_attempted_=true;
             latest_exit_.reset();
             failed_without_arguments_=false;
+            shell_test_=false;
             build_driver_=false;
             latest_tests_.clear();
         }
@@ -708,6 +717,7 @@ public:
                         }
                     }
                     latest_tests_.clear();
+                    shell_test_=false;
                     build_driver_=false;
                     examples_.clear();
                     ++file_changes_;
@@ -728,6 +738,7 @@ public:
         if(call.name=="run_command"){
             const auto args=Json::parse(call.arguments_json);
             const auto& argv=args.at("arguments");
+            shell_test_=shell_test_script(args);
             failed_without_arguments_=*code!=0&&argv.empty();
             const auto& executable=args.at("executable").get_ref<const std::string&>();
             const auto name=std::string_view(executable).substr(executable.rfind('/')+1);
