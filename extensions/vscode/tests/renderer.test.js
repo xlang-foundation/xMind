@@ -2739,6 +2739,39 @@ test('plan retries retain their transport and reason on reload',()=>{
  }finally{r.dom.window.close();}
 });
 
+test('long metrics keep complete totals and reveal older reports without rendering intervening requests',()=>{
+ const r=renderer(),doc=r.dom.window.document,panel=doc.getElementById('inspector-metrics');
+ const rows=()=>[...panel.querySelectorAll('details.turn-usage')];
+ const more=()=>panel.querySelector('.older-turns');
+ const turns=Array.from({length:115},(_,i)=>({first:i+1,last:i+1,state:'completed',session_id:'one',
+   requests:[{status:'completed',input:1,output:2,cache:i===4?null:0,ms:1000,ttft:i===1?999:1}]}));
+ const show=turnMetrics=>r.send({type:'history',history:[],turnMetrics});
+ try{
+  show(turns);
+  assert.equal(rows().length,50);
+  assert.equal(panel.querySelectorAll('table').length,50);
+  assert.match(panel.textContent,/Turns115Requests115/);
+  assert.match(panel.textContent,/Total tokens345/);
+  const jump=panel.querySelector('.request-timing button'),oldMore=more();
+  jump.click();
+  assert.equal(rows().length,51);
+  assert.equal(doc.activeElement.closest('details').dataset.turn,'2');
+  panel.querySelector('.usage-gaps button').click();
+  assert.equal(doc.activeElement.closest('details').dataset.turn,'5');
+  assert.deepEqual(rows().slice(-2).map(d=>d.dataset.turn),['5','2']);
+  more().click();assert.equal(rows().length,102);
+  show(turns);
+  assert.equal(rows().length,102);
+  assert.deepEqual(rows().filter(d=>d.open).map(d=>d.dataset.turn),['5','2']);
+  more().click();assert.equal(more(),null);
+  assert.deepEqual(rows().map(d=>Number(d.dataset.turn)),turns.map(t=>t.first).reverse());
+  show(turns.map(t=>({...t,session_id:'two'})));
+  jump.click();oldMore.click();
+  assert.equal(rows().length,50);assert.ok(rows().every(d=>!d.open));
+  assert.equal(panel.querySelectorAll('table').length,50);
+ }finally{r.dom.window.close();}
+});
+
 test('session timing pairs recorded durations and jumps to the slowest request across turns',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

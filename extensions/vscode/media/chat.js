@@ -1332,7 +1332,7 @@ function requestBreakdown(turn,sidebar=false){
 }
 // Keep both parts on the same denominator. In particular a cancelled
 // request with elapsed time but no first token belongs to neither part.
-function renderRequestTiming(panel,turns,total){
+function renderRequestTiming(panel,turns,total,reveal){
   if(!total)return;
   let before=0,after=0,paired=0,longest;
   for(const turn of turns)turn.requests.forEach((request,index)=>{
@@ -1359,15 +1359,16 @@ function renderRequestTiming(panel,turns,total){
     (total===1?' request.':' requests.'),'usage-caption'));
   if(longest){
     const {turn,index,ttft}=longest;
-    group.append(requestJump(panel,turn,index,'Longest recorded wait · '+duration(ttft)));
+    group.append(requestJump(reveal,turn,index,'Longest recorded wait · '+duration(ttft)));
   }
   panel.append(group);
 }
-function requestJump(panel,turn,index,label){
+function requestJump(reveal,turn,index,label){
   const jump=node('button',label+' · Turn '+turn.number+' / #'+(index+1),'timing-jump');
   jump.type='button';
   jump.addEventListener('click',()=>{
-    const details=[...panel.querySelectorAll('details.turn-usage')].find(item=>item.dataset.turn===String(turn.first));
+    if(!jump.isConnected)return;
+    const details=reveal(turn);
     const target=details?.querySelectorAll('.request-meta')[index];
     if(!target)return;
     details.open=true;
@@ -1377,7 +1378,7 @@ function requestJump(panel,turn,index,label){
   });
   return jump;
 }
-function renderUsageGaps(panel,turns,open){
+function renderUsageGaps(panel,turns,open,reveal){
   const gaps=[];
   for(const turn of [...turns].reverse())turn.requests.forEach((request,index)=>{
     const missing=['input','output','cache'].filter(key=>!validCount(request[key]));
@@ -1387,7 +1388,7 @@ function renderUsageGaps(panel,turns,open){
     const label=missing.length===3&&!validCount(request.total)?'No token counts':'Missing '+fields.join(', ');
     const failure=request.status==='failed'&&requestFailures.get(request.failure);
     const state=failure||(turn.state==='cancelled'&&request.status==='unconfirmed'?'Cancelled turn':requestStates.get(request.status));
-    gaps.push(requestJump(panel,turn,index,label+(state?' · '+state:'')));
+    gaps.push(requestJump(reveal,turn,index,label+(state?' · '+state:'')));
   });
   if(!gaps.length)return;
   const details=node('details',undefined,'usage-gaps');
@@ -1396,10 +1397,16 @@ function renderUsageGaps(panel,turns,open){
   for(const jump of gaps)details.append(jump);
   panel.append(details);
 }
+const metricPageSize=50;
+let metricSession,metricDepth=0;
 function renderSessionMetrics(turns){
   const panel=byId('inspector-metrics');if(!panel)return;
-  const gapsOpen=panel.querySelector('.usage-gaps')?.open===true;
-  const expanded=new Set([...panel.querySelectorAll('details.turn-usage[open]')].map(d=>d.dataset.turn));
+  const session=turns[0]?.session_id||renderedSession;
+  const same=turns.length>0&&session===metricSession;
+  metricSession=session;
+  metricDepth=Math.min(turns.length,Math.max(metricPageSize,same?metricDepth:0));
+  const gapsOpen=same&&panel.querySelector('.usage-gaps')?.open===true;
+  const expanded=new Set(same?[...panel.querySelectorAll('details.turn-usage[open]')].map(d=>d.dataset.turn):[]);
   panel.replaceChildren(node('h3','Session metrics'));
   updateForkMetrics();
   if(!turns.length){panel.append(node('p','No recorded turns yet.','usage-caption'));return;}
@@ -1430,12 +1437,46 @@ function renderSessionMetrics(turns){
   if(streams+documents)panel.append(node('p','Empty reply format · Streaming '+count(streams)+
     ' · JSON '+count(documents)+(unknown?' · Unknown '+count(unknown):''),'usage-caption'));
   if(wall.partial||Object.values(stats).some(s=>s.partial))panel.append(node('p','— unavailable · ≥ partial total','usage-caption'));
-  renderRequestTiming(panel,turns,requests.length);
-  renderUsageGaps(panel,turns,gapsOpen);
-  panel.append(node('h4','Turns · newest first'));
-  for(const turn of [...turns].reverse()){
-    const detail=requestBreakdown(turn,true);detail.open=expanded.has(detail.dataset.turn);panel.append(detail);
-  }
+  // Totals and diagnostics cover the entire ledger. Build only the visible
+  // part of the list, plus individual older turns reached by a direct link.
+  const rows=new Map(),more=node('button',undefined,'older-turns');
+  more.type='button';
+  const refresh=()=>{
+    const remaining=turns.length-rows.size;
+    if(!remaining){more.remove();return;}
+    more.textContent='Show older turns ('+count(remaining)+' remaining)';
+  };
+  const reveal=turn=>{
+    if(rows.has(turn))return rows.get(turn);
+    const detail=requestBreakdown(turn,true);
+    detail.open=expanded.has(detail.dataset.turn);
+    detail.dataset.number=String(turn.number);
+    let before=more;
+    while(before.previousElementSibling?.classList.contains('turn-usage')&&
+          Number(before.previousElementSibling.dataset.number)<turn.number)
+      before=before.previousElementSibling;
+    panel.insertBefore(detail,before);
+    rows.set(turn,detail);
+    refresh();
+    return detail;
+  };
+  renderRequestTiming(panel,turns,requests.length,reveal);
+  renderUsageGaps(panel,turns,gapsOpen,reveal);
+  panel.append(node('h4','Turns · newest first'),more);
+  for(let i=turns.length-1;i>=0;i--)
+    if(i>=turns.length-metricDepth||expanded.has(String(turns[i].first)))reveal(turns[i]);
+  more.onclick=()=>{
+    if(!more.isConnected)return;
+    let first,added=0;
+    while(metricDepth<turns.length&&added<metricPageSize){
+      const turn=turns[turns.length-1-metricDepth++];
+      if(rows.has(turn))continue;
+      const detail=reveal(turn);
+      if(!first)first=detail;
+      added++;
+    }
+    first?.querySelector('summary')?.focus();
+  };
 }
 function renderTranscript(history,records){
   const turns=normalizeTurns(records),byLast=new Map(turns.map(t=>[t.last,t]));

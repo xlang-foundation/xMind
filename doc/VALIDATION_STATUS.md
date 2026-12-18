@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Long session metrics and local Send on macOS — 2026-12-18
+
+[Two 30-send samples in Edge](evidence/20261218-long-session-metrics.md)
+measured p95 acknowledgement at 485 ms before and 399 ms after paging
+the Metrics list. All 60 results persisted in order. Host and CLI
+matched across 1,143 turns. The shared suites passed 908 checks.
+
 ## Stop after command execution on macOS — 2026-12-18
 
 [Live Edge cancellation and recovery](evidence/20261218-stop-after-command.md)
