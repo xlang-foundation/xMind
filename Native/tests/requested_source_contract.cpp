@@ -1015,7 +1015,11 @@ int main() {
             mixed.tool_calls.back().arguments_json=R"({"path":"src/a.ts"})";
             assert(tools_offered(request,mixed,planned.edit_target));
         }
-        for(auto task:{"Plan first. Then read a.ts and b.ts. Only change this file.",
+        const auto finish=turn_limits("Finish the JavaScript in cinema/index.html. Show the existing no-match block only when filtered.length is zero. Wire its reset button to clear search, select all, render and focus search. Preserve Escape and counts. Only edit this file.");
+        assert(finish.edit_target=="cinema/index.html" && !finish.unresolved_target && !finish.no_edits);
+        for(auto task:{"Finish the work in ../secret.ts. Only edit this file.",
+                       "Finish the work in the project. Only edit this file.",
+                       "Plan first. Then read a.ts and b.ts. Only change this file.",
                        "Start with a plan. Only edit this file.",
                        "Only modify this file. Make one edit and stop."}){
             const auto missing=turn_limits(task);

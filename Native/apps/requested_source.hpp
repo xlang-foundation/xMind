@@ -261,6 +261,7 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
             else if(phrase.starts_with("insert "))phrase.remove_prefix(7);
             else if(phrase.starts_with("strengthen "))phrase.remove_prefix(11);
             else if(phrase.starts_with("improve "))phrase.remove_prefix(8);
+            else if(phrase.starts_with("finish "))phrase.remove_prefix(7);
             else return {};
             unsigned words=0;
             bool signature=false;
