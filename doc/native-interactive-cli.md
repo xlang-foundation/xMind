@@ -283,9 +283,17 @@ Chat keeps a bounded input queue active while a run streams. `/cancel` sends one
 backend cancellation request and continues observing until the server records a
 terminal state. `/exit` detaches immediately and leaves the server-owned run
 untouched. Ordinary prompt lines entered during an active run are saved to the
-durable session inbox. Once the run ends, the CLI admits queued prompts in order
-through the regular run API; SQLite atomically claims each prompt with the run
-and writes it to conversation history exactly once. Slash commands remain queued
+durable session inbox. With server dispatch enabled, the server claims each
+prompt and records the run and user message together. The console follows
+its own acknowledged follow-ups even when dispatch beats its first inbox
+read. Older servers without dispatch use client admission through the run API.
+
+After an ambiguous queue response the console looks up the original ID
+without repeating the submission. In JSON mode, `prompt_queued` with
+`recovered: true` identifies a recovered receipt. On `prompt_queue_unconfirmed`,
+keep the returned draft and inspect the inbox by ID before resubmitting.
+A `prompt_held` record explains why dispatch stopped and returns control
+to the user. Slash commands remain queued
 for normal processing after the active turn. Closed scripted input is drained as
 commands instead of being interpreted as a live cancellation or detach request.
 

@@ -1,5 +1,12 @@
 # xMind validation status
 
+## CLI queue handoff — 2026-12-17
+
+[Edge and CLI on macOS](evidence/20261217-cli-queue-handoff.md)
+followed one queued CantorServe turn through reload and automatic dispatch.
+All eight usage records matched the session totals. Windows and Linux
+checks covered object compilation only.
+
 ## CTest command review — 2026-12-17
 
 [Mac command review](evidence/20261217-ctest-recovery.md#command-scope-review)

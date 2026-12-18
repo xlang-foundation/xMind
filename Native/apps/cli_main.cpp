@@ -721,6 +721,27 @@ public:
         else return false;
         state->queued_bytes-=line.size();--state->queued_lines;state->changed.notify_all();return true;
     }
+    // Server dispatch can finish before the first inbox read after a turn.
+    // Only follow historical claims acknowledged by this console.
+    void remember_prompt(const nlohmann::json& item){
+        if(outstanding_.size()==128)outstanding_.pop_front();
+        outstanding_.push_back(item);
+    }
+    bool owns_prompt(const nlohmann::json& item)const{
+        for(const auto& saved:outstanding_){
+            if(saved.at("id")!=item.at("id"))continue;
+            for(const auto key:{"session_id","content","created_ms","workspace_id","workspace_revision","run_id"}){
+                if(saved.contains(key)?(!item.contains(key)||saved.at(key)!=item.at(key)):
+                   (item.contains(key)&&std::string_view(key)!="run_id"))
+                    throw std::runtime_error("Queued prompt identity changed before dispatch");
+            }
+            return true;
+        }
+        return false;
+    }
+    void forget_prompt(const std::string& id){
+        std::erase_if(outstanding_,[&](const auto& row){return row.at("id")==id;});
+    }
     bool source_closed()const{
         std::lock_guard lock(state_->mutex);return state_->source_closed||state_->eof;
     }
@@ -742,6 +763,7 @@ public:
         return line;
     }
 private:
+    std::deque<nlohmann::json> outstanding_;
     std::shared_ptr<State> state_;
     std::thread reader_;
 };
@@ -929,6 +951,124 @@ int application_decision(agentflow::ConsoleTransport& client,const httplib::Head
         return std::cout?0:uncertain();
     }catch(const agentflow::ConsoleScopeDenied&){return fail(3,"access_denied");}
     catch(const std::exception&){return uncertain();}
+}
+
+// A transport failure is not a rejection. Keep one id for the entire
+// admission and reconcile only by reading that id, never by posting again.
+void queue_chat_input(agentflow::ConsoleTransport& client,const httplib::Headers& headers,
+                      const std::string& session,const std::string& prompt,ChatInput& input){
+    using Json=nlohmann::json;
+    namespace protocol=agentflow::watch_protocol;
+    const auto id=queued_input_id(),route="/v1/sessions/"+session+"/inbox";
+    Json request={{"id",id},{"content",prompt}};
+    auto emit=[](const Json& record){
+        std::cout<<record.dump()<<'\n'<<std::flush;
+        if(!std::cout)throw std::runtime_error("Queued-input output is unavailable");
+    };
+    Json draft={{"session_id",session},{"inbox_id",id},{"content",prompt}};
+    if(!client.workspace_id().empty()){
+        try{
+            const auto scope=client.Get("/v1/workspace/membership",headers);
+            if(!scope||scope->status!=200)throw std::runtime_error("Missing membership");
+            const auto membership=Json::parse(scope->body);
+            const auto& revision=membership.at("revision");
+            if(membership.at("workspace_id")!=client.workspace_id()||!revision.is_number_integer()||
+               revision<1||revision>protocol::max_cursor)throw std::runtime_error("Invalid membership");
+            request["expected_workspace_revision"]=revision;
+        }catch(const std::exception&){
+            draft["type"]="prompt_queue_rejected";draft["reason"]="workspace_unverified";
+            emit(draft);
+            std::cerr<<"Workspace membership unavailable. Nothing was queued. Draft retained above.\n";
+            return;
+        }
+    }
+    auto validate=[&](const std::string& body,bool lookup){
+        auto item=flat_object(body,{"id","session_id","content","created_ms","state","workspace_id",
+                                    "workspace_revision","hold_reason","run_id"});
+        const auto& state=item.at("state");
+        const auto& created=item.at("created_ms");
+        if(item.at("id")!=id||item.at("session_id")!=session||
+           (lookup?item.contains("content"):item.at("content")!=prompt)||
+           !created.is_number_integer()||created<1||created>protocol::max_cursor||
+           (state!="queued"&&state!="claimed"&&!(lookup&&state=="cancelled"))||
+           (state=="claimed"? !protocol::identity(item.at("run_id").get<std::string>()):item.contains("run_id")))
+            throw std::runtime_error("Invalid queue identity");
+        if(item.contains("workspace_id")||item.contains("workspace_revision")||!client.workspace_id().empty()){
+            const auto& revision=item.at("workspace_revision");
+            if(item.at("workspace_id").get<std::string>().empty()||!revision.is_number_integer()||
+               revision<1||revision>protocol::max_cursor||
+               (!client.workspace_id().empty()&&(item.at("workspace_id")!=client.workspace_id()||
+                revision!=request.at("expected_workspace_revision"))))
+                throw std::runtime_error("Invalid queued workspace");
+        }
+        if(item.contains("hold_reason")&&(state!="queued"||item.at("hold_reason")!="previous_turn_failed"))
+            throw std::runtime_error("Invalid queue hold");
+        if(lookup)item["content"]=prompt;
+        return item;
+    };
+    Json item;
+    int status=0;
+    bool rejected=false;
+    try{
+        const auto reply=client.Post(route,headers,request.dump(),"application/json");
+        if(reply){
+            status=reply->status;
+            rejected=status==400||status==401||status==403||status==404||status==409||status==413||
+                (status==503&&reply->body.size()<=4096&&flat_object(reply->body,{"detail"})==Json{{"detail","Agent queue is full"}});
+            if(status==202)item=validate(reply->body,false);
+        }
+    }catch(const std::exception&){/* The submission may already be durable. */}
+    if(rejected){
+        draft["type"]="prompt_queue_rejected";draft["http_status"]=status;emit(draft);
+        std::cerr<<"Backend rejected the queued prompt (HTTP "<<status<<"). Draft retained above.\n";
+        return;
+    }
+    const bool recovered=item.is_null();
+    if(recovered){
+        try{
+            const auto observed=client.Get(route+"/"+id,headers);
+            if(observed&&observed->status==200)item=validate(observed->body,true);
+        }catch(const std::exception&){/* No trustworthy receipt. */}
+        if(item.is_null()){
+            draft["type"]="prompt_queue_unconfirmed";draft["http_status"]=status;emit(draft);
+            throw std::runtime_error("Cannot confirm queued input "+id+". Inspect the session inbox before resubmitting. No retry was sent.");
+        }
+    }
+    Json record={{"type","prompt_queued"},{"item",item}};
+    if(recovered){
+        record["recovered"]=true;
+        std::cerr<<"Recovered queued input "<<id<<" ("<<item.at("state").get<std::string>()<<") without resubmitting.\n";
+    }
+    if(item.at("state")=="cancelled"){
+        record["type"]="prompt_cancelled";record["inbox_id"]=id;record["session_id"]=session;
+    }else{
+        input.remember_prompt(item);
+        if(human_console_output()){std::cerr<<"Queued prompt "<<id<<".\n";return;}
+    }
+    emit(record);
+}
+
+// A held input cannot be dispatched by polling faster. Return to the
+// command loop without attempting fallback admission or consuming stdin.
+bool show_held_input(const nlohmann::json& item){
+    if(item.at("state")!="queued"||!item.contains("hold_reason"))return false;
+    static const std::map<std::string,std::string> explanations{
+        {"previous_turn_failed","The previous turn failed. Review its effects before continuing."},
+        {"workspace_changed","Workspace membership changed. Check the original workspace."},
+        {"workspace_unverified","Workspace membership could not be verified."},
+        {"provider_key_unavailable","The provider key is unavailable. Check the provider in Settings."},
+        {"earlier_prompt","An earlier queued prompt needs attention."}
+    };
+    const auto reason=item.at("hold_reason").get<std::string>();
+    const auto id=item.at("id").get<std::string>();
+    if(!agentflow::watch_protocol::identity(id)||!explanations.contains(reason))
+        throw std::runtime_error("Invalid queue hold");
+    std::cout<<nlohmann::json{{"type","prompt_held"},{"session_id",item.at("session_id")},
+        {"inbox_id",id},{"hold_reason",reason}}.dump()<<'\n'<<std::flush;
+    if(!std::cout)throw std::runtime_error("Queued-input output is unavailable");
+    std::cerr<<"Queued input "<<id<<" is on hold. "<<explanations.at(reason)
+             <<" The prompt remains saved. Check the queue before sending it again.\n";
+    return true;
 }
 
 int application_inbox(agentflow::ConsoleTransport& client,const httplib::Headers& headers,
@@ -1343,16 +1483,7 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                 }
                 if(control&&!control->empty()&&control->find_first_not_of(" \t\r\n")!=std::string::npos){
                     if(!decode_chat_literal(*control))continue;
-                    const auto inbox_id=queued_input_id();const Json queued={{"id",inbox_id},{"content",*control}};
-                    const auto response=client.Post("/v1/sessions/"+session+"/inbox",headers,queued.dump(),"application/json");
-                    if(!response)throw std::runtime_error("Cannot reach xMind Server while saving queued chat input; inspect the session inbox before resubmitting");
-                    if(response->status==202){
-                        const auto item=Json::parse(response->body);if(!item.is_object()||item.value("id",std::string{})!=inbox_id||item.value("session_id",std::string{})!=session||item.value("content",std::string{})!=*control||!item.contains("state")||!item["state"].is_string()||(item["state"]!="queued"&&item["state"]!="claimed")||!item.contains("created_ms")||!item["created_ms"].is_number_integer())throw std::runtime_error("Invalid durable queued-input acknowledgement");
-                        std::cout<<Json{{"type","prompt_queued"},{"item",item}}.dump()<<'\n'<<std::flush;if(!std::cout)throw std::runtime_error("Queued-input output is unavailable");
-                    }else{
-                        std::cout<<Json{{"type","prompt_queue_rejected"},{"session_id",session},{"http_status",response->status},{"content",*control}}.dump()<<'\n'<<std::flush;
-                        std::cerr<<"Backend did not save the queued prompt (HTTP "<<response->status<<"); the prompt is retained above.\n";
-                    }
+                    queue_chat_input(client,headers,session,*control,*input);
                     continue;
                 }
             }
@@ -1602,13 +1733,16 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             const Json* next=nullptr;
             for(const auto& item:snapshot["items"]){
                 if(!item.is_object()||!item.contains("id")||!item["id"].is_string()||item.value("session_id",std::string{})!=session||!item.contains("content")||!item["content"].is_string()||item["content"].get_ref<const std::string&>().empty()||!item.contains("state")||!item["state"].is_string()||(item["state"]!="queued"&&item["state"]!="claimed")||!item.contains("created_ms")||!item["created_ms"].is_number_integer())throw std::runtime_error("Invalid session prompt inbox item");
-                if(item["state"]=="queued"&&!next)next=&item;
+                const bool owned=session_inbox_dispatch&&input.owns_prompt(item);
+                if(!next&&(item["state"]=="queued"||owned))next=&item;
             }
             if(!next)return false;
+            if(show_held_input(*next))return false;
             const auto inbox_id=next->at("id").get<std::string>(),queued_prompt=next->at("content").get<std::string>();
             if(session_inbox_dispatch){
                 for(;;){
-                    if(const auto control=input.control_line()){
+                    const bool claimed=next->at("state")=="claimed";
+                    if(const auto control=claimed?std::nullopt:input.control_line()){
                         if(*control=="/exit"){std::cerr<<"Detached while xMind Server dispatches the queued prompt; backend work remains owned by the server.\n";return true;}
                         if(*control=="/cancel"){
                             const auto cancelled=client.Delete("/v1/sessions/"+session+"/inbox/"+inbox_id,headers);
@@ -1616,36 +1750,37 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
                             std::cout<<Json{{"type",cancelled->status==204?"prompt_cancelled":"prompt_cancel_rejected"},{"session_id",session},{"inbox_id",inbox_id},{"http_status",cancelled->status}}.dump()<<'\n'<<std::flush;
                             if(!std::cout)throw std::runtime_error("Queued cancellation output is unavailable");
                             if(cancelled->status!=204)std::cerr<<"The queued prompt was already claimed or could not be cancelled (HTTP "<<cancelled->status<<").\n";
+                            if(cancelled->status==204)input.forget_prompt(inbox_id);
                             if(cancelled->status==409)continue; // Re-read the row and attach if native dispatch won the race.
                             break;
                         }
                         if(!control->empty()&&control->find_first_not_of(" \t\r\n")!=std::string::npos){
-                            const auto additional_id=queued_input_id();const Json queued={{"id",additional_id},{"content",*control}};
-                            const auto response=client.Post("/v1/sessions/"+session+"/inbox",headers,queued.dump(),"application/json");
-                            if(!response)throw std::runtime_error("Cannot reach xMind Server while saving queued chat input; inspect the session inbox before resubmitting");
-                            if(response->status==202){
-                                const auto item=Json::parse(response->body);if(!item.is_object()||item.value("id",std::string{})!=additional_id||item.value("session_id",std::string{})!=session||item.value("content",std::string{})!=*control||!item.contains("state")||!item["state"].is_string()||(item["state"]!="queued"&&item["state"]!="claimed")||!item.contains("created_ms")||!item["created_ms"].is_number_integer())throw std::runtime_error("Invalid durable queued-input acknowledgement");
-                                std::cout<<Json{{"type","prompt_queued"},{"item",item}}.dump()<<'\n'<<std::flush;if(!std::cout)throw std::runtime_error("Queued-input output is unavailable");
-                            }else{
-                                std::cout<<Json{{"type","prompt_queue_rejected"},{"session_id",session},{"http_status",response->status},{"content",*control}}.dump()<<'\n'<<std::flush;
-                                std::cerr<<"Backend did not save the queued prompt (HTTP "<<response->status<<"); the prompt is retained above.\n";
-                            }
+                            auto text=*control;
+                            if(decode_chat_literal(text))queue_chat_input(client,headers,session,text,input);
                         }
                     }
-                    const auto current=request("/v1/sessions/"+session+"/inbox");
+                    const auto current=claimed?Json{}:request("/v1/sessions/"+session+"/inbox");
+                    const Json* observed=claimed?next:nullptr;
+                    if(!claimed){
                     if(!current.is_object()||current.size()!=1||!current.contains("items")||!current["items"].is_array()||current["items"].size()>128)throw std::runtime_error("Invalid session prompt inbox");
-                    const Json* observed=nullptr;
                     for(const auto& item:current["items"])if(item.is_object()&&item.value("id",std::string{})==inbox_id){observed=&item;break;}
-                    if(!observed)break; // Another client cancelled this queued item.
+                    if(!observed){input.forget_prompt(inbox_id);break;}
+                    input.owns_prompt(*observed);
+                    }
                     if(observed->value("session_id",std::string{})!=session||observed->value("content",std::string{})!=queued_prompt||!observed->contains("state")||!observed->at("state").is_string()||((*observed)["state"]!="queued"&&(*observed)["state"]!="claimed"))throw std::runtime_error("Queued prompt changed while awaiting native dispatch");
+                    if(show_held_input(*observed))return false;
                     if((*observed)["state"]=="claimed"){
                         if(!observed->contains("run_id")||!(*observed)["run_id"].is_string())throw std::runtime_error("Claimed prompt has no durable run identity");
                         const auto id=(*observed)["run_id"].get<std::string>();if(id.empty()||id.size()>128||id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)throw std::runtime_error("Invalid queued run identity");
                         const auto run=request("/v1/runs/"+id);
                         if(!run.is_object()||run.value("id",std::string{})!=id||run.value("session_id",std::string{})!=session||run.value("graph_root",false)||!run.value("parent_id",std::string{}).empty())throw std::runtime_error("Claimed prompt run does not belong to this root session");
-                        std::cout<<Json{{"type","queued_run"},{"inbox_id",inbox_id},{"run",run}}.dump()<<'\n'<<std::flush;if(!std::cout)throw std::runtime_error("Queued-run output is unavailable");
+                        input.forget_prompt(inbox_id);
+                        if(human)std::cerr<<"Following queued run "<<id<<".\n";
+                        else std::cout<<Json{{"type","queued_run"},{"inbox_id",inbox_id},{"run",run}}.dump()<<'\n'<<std::flush;
+                        if(!std::cout)throw std::runtime_error("Queued-run output is unavailable");
                         const auto watched=watch_run(client,headers,id,0,false,true,&input);if(watched==run_detached)return true;last_result=watched;profile_result=0;
-                        std::cout<<Json{{"type","turn_finished"},{"run_id",id},{"exit_status",last_result},{"queued",true}}.dump()<<'\n'<<std::flush;if(!std::cout)throw std::runtime_error("Queued turn output is unavailable");
+                        if(!human)std::cout<<Json{{"type","turn_finished"},{"run_id",id},{"exit_status",last_result},{"queued",true}}.dump()<<'\n'<<std::flush;
+                        if(!std::cout)throw std::runtime_error("Queued turn output is unavailable");
                         break;
                     }
                     std::this_thread::sleep_for(std::chrono::milliseconds(250));
