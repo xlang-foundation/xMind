@@ -169,6 +169,34 @@ void reported_tests_contract(){
         };
         Json done={{"operation_id","first"},{"termination","exited"},{"exit_code",0},{"process_tree_retired",true}};
         {
+            const ModelToolCall test{"test","run_command",R"({"executable":"./suite","arguments":["--test"]})"};
+            const auto receipt=[&](std::string line){
+                auto result=done;
+                result["stderr"]={{"encoding","utf-8"},{"data",line},{"byte_count",line.size()}};
+                return result;
+            };
+            for(const auto line:{"sh: ./PRIVATE: No such file or directory\n","sh: 1: ./PRIVATE: not found\n",
+                                 "log\nbash: line 1: ./PRIVATE: command not found\r\n"}){
+                CommandReplay check;
+                const auto raw=receipt(line);
+                require(check.invoke(test,false,[&]{return raw;},[](const auto&,bool){})==raw,"Altered parent exit");
+                const auto warning=check.execution_record();
+                require(warning.find("exit code 0")!=std::string::npos&&warning.find("launch")!=std::string::npos&&
+                        warning.find("PRIVATE")==std::string::npos&&check.guidance().find("launch")!=std::string::npos,
+                        "Missing child launch warning or leaked stderr");
+                check.invoke(invoke,false,[&]{return done;},[](const auto&,bool){});
+                require(!check.execution_record().empty(),"Unrelated exit cleared launch warning");
+                check.invoke(test,false,[&]{return done;},[](const auto&,bool){});
+                require(check.execution_record().empty(),"Clean rerun retained warning");
+            }
+            for(const auto line:{"Invalid integer argument: bad_input\n","fixture not found\n",
+                                 "expected sh: ./tool: not found\n","sh: ./tool: not found in fixture\n"}){
+                CommandReplay check;
+                check.invoke(test,false,[&]{return receipt(line);},[](const auto&,bool){});
+                require(check.execution_record().empty(),"Ordinary stderr misclassified as launch failure");
+            }
+        }
+        {
             auto verified=tracked;
             verified.invoke(invoke,false,[&]{return done;},[](const auto&,bool){});
             require(!verified.unsupported_execution("The command has been executed."),"verified exit rejected");

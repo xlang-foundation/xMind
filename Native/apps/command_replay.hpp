@@ -27,6 +27,27 @@ class CommandReplay {
     std::map<std::string, Receipt> once_failed_;
     // Edits reset retry limits, but only a matching exit can resolve a prior result.
     std::set<std::string> unresolved_;
+    std::set<std::string> launch_warnings_;
+    // This is a diagnostic hint, never proof of a child exit or grounds
+    // to change the receipt, grant access, or rerun a command.
+    static bool missing_program_hint(const Json& result){
+        if(!result.contains("stderr"))return false;
+        const auto& channel=result.at("stderr");
+        if(!text(channel,"data")||!channel.contains("encoding")||channel.at("encoding")!="utf-8")return false;
+        std::string_view lines=channel.at("data").get_ref<const std::string&>();
+        if(!channel.contains("byte_count")||channel.at("byte_count")!=lines.size())return false;
+        while(!lines.empty()){
+            const auto next=lines.find('\n');
+            auto line=lines.substr(0,next);
+            if(line.ends_with('\r'))line.remove_suffix(1);
+            if((line.starts_with("sh: ")||line.starts_with("/bin/sh: ")||line.starts_with("bash: ")||
+                line.starts_with("/bin/bash: "))&&(line.ends_with(": No such file or directory")||
+                line.ends_with(": not found")||line.ends_with(": command not found")))return true;
+            if(next==lines.npos)break;
+            lines.remove_prefix(next+1);
+        }
+        return false;
+    }
     std::optional<std::pair<std::string, Receipt>> success_;
     bool warned_ = false;
     int exit_ = 0;
@@ -275,6 +296,7 @@ public:
         else if(!latest_exit_)detail="The latest command or validation attempt has no confirmed exit.";
         else if(*latest_exit_!=0)detail="The latest command or validation returned exit code "+std::to_string(*latest_exit_)+".";
         else if(!unresolved_.empty())detail=earlier_exits();
+        else if(!launch_warnings_.empty())detail="A command returned exit code 0, but its stderr suggests a child program failed to launch. Verify the intended check ran.";
         else return {};
         if(failed_without_arguments_ && (!file_changes_ || exit_after_write_))
             detail+=" The program ran with no arguments. This exit cannot verify a run with a flag.";
@@ -389,6 +411,9 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(!launch_warnings_.empty())info+=" A successful parent command printed a possible child launch error. "
+            "Check the recorded stderr and distinguish the parent exit from verification of the child. "
+            "Do not claim all tests passed from the parent status alone.";
         if(std::ranges::any_of(builds_,[](const auto& pair){return pair.second.stale;}))
             info+=" A source used by a successful compiler command changed. Rebuild the affected program "
                   "using the earlier compiler arguments before running it again. Wait for a successful "
@@ -560,6 +585,10 @@ public:
         const auto code = exit_code(result);
         if (!code) return result;
         latest_exit_=*code;
+        if(*code==0){
+            if(missing_program_hint(result))launch_warnings_.insert(id);
+            else launch_warnings_.erase(id);
+        }
         // A nonempty command key validates the literal argument array. Never
         // infer the invocation from untrusted stdout or usage examples.
         if(call.name=="run_command"){
