@@ -10,6 +10,11 @@ stale executable check has native contract coverage. Two native suites
 and 322 UI tests passed with the new signal reporting. The initial
 single-turn trial remains a failure.
 
+The [strict integer follow-up](evidence/20261217-streak.md#turn-three--strict-integer-follow-up)
+failed twice during edit parsing in one turn. No writes occurred.
+Four macOS native suites passed after adding support for combining
+complete edits verified against the same source page.
+
 ## Live C++ denial and recovery — 2026-12-17
 
 The [Edge revision trial](evidence/20261217-edge-edit-recovery.md)
