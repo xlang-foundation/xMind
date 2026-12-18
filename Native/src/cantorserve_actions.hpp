@@ -1977,7 +1977,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         const auto& path=page["path"].get_ref<const std::string&>();
         if(path.empty()||!task.starts_with(path+" "))return {};
         // Keep makefile and other specialized edit projections intact.
-        if(verb!="Fix"&&verb!="fix"&&!compiler_source_name(path))return {};
+        const bool script=path.ends_with(".ts") || path.ends_with(".tsx") ||
+            path.ends_with(".js") || path.ends_with(".jsx") ||
+            path.ends_with(".mjs") || path.ends_with(".cjs");
+        if(verb!="Fix"&&verb!="fix"&&!compiler_source_name(path)&&!script)return {};
         return verb;
     }();
     const bool named_repair=named_edit=="Fix"||named_edit=="fix";
@@ -2436,6 +2439,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.back().content+=
             "\nFor a requested edit, write exactly one raw text block for approval. Replace the placeholders below. "
             "Use the actual relative path and copy a unique substring of the current source exactly, including indentation. "
+            "For insertions, anchor on a unique statement, not a closing delimiter. "
+            "When changing an import and adding a test, consider placing the test next to that import if appropriate. "
             "Preserve tabs and backslashes. No JSON escaping or Markdown. ";
         wire.messages.back().content+=(named_repair||source.retry_invalid_edit)
             ? "Use the smallest contiguous replacement. No ellipses. Never guess lines beyond this page.\n"

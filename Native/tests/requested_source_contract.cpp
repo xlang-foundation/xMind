@@ -72,6 +72,18 @@ int main() {
             assert(typedText.find("plain boolean")<typedText.find("Current user task:"));
             typed.messages[1].content="Fix api.ts and run tests.";
             assert(cantorserve::text_actions(typed,false,retry).messages.back().content.find(guidance)==std::string::npos);
+            for(auto path:{"lib/api.spec.ts","widget.test.tsx","test.js","test.jsx","suite.mjs","test.cjs"}){
+                auto script=typed;
+                script.messages[1].content=std::string("Update ")+path+" with new tests and run the suite.";
+                script.messages[2].tool_calls[0].arguments_json=nlohmann::json{{"path",path}}.dump();
+                script.messages.back().content=nlohmann::json{{"path",path},{"content","import { check } from './api'"},{"offset",1},{"has_more",false}}.dump();
+                const auto focused=cantorserve::text_actions(script,false,retry);
+                assert(focused.messages.front().content.find("run_command")==std::string::npos);
+                assert(focused.messages.back().content.find("anchor on a unique statement")!=std::string::npos);
+                assert(focused.messages.back().content.find("EDIT <relative path>")!=std::string::npos);
+                script.messages[1].content="Update other.ts and run the suite.";
+                assert(cantorserve::text_actions(script,false,retry).messages.front().content.find("run_command")!=std::string::npos);
+            }
             const auto wire=cantorserve::text_actions(request,false,retry);
             assert(wire.messages.front().content.starts_with("Keep policy."));
             assert(wire.messages.front().content.find("run_command")==std::string::npos);

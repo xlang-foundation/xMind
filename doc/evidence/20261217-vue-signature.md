@@ -95,3 +95,20 @@ gets TS2339. The unrelated tracked diff still hashed to
 The turn then failed with two empty replies. Edge preserved the edit
 and identified it in the failure panel. The 88 tests above were run by
 the independent reviewer. The agent had not added or executed any tests.
+
+## Test insertion
+
+> Update packages/shared/__tests__/general.spec.ts with tests for isNonEmptyString through the public import. Cover empty strings, whitespace, ordinary strings, non-strings and boxed strings. Keep existing tests and run the shared suite.
+
+Run `7540782d84d54a2b949a409735672004` read the existing test, failed
+with too many matches, reread it, then failed with too few and too many
+matches. Empty replies ended the run after eight requests, 29,871 input
+tokens, 1,554 output tokens, 0 cached tokens and 10m 16.9s. No write
+occurred. The next read confirmed all 51 original lines with SHA-256
+`a21dabee6993360b9607127cb6edbc8a3895fc9b8df31034401251324f90014b`.
+
+The isolated adapter now offers a focused edit for Update, Change and
+Edit after a matching read of a named JS or TS source, including JSX,
+TSX, MJS and CJS. Mismatched paths keep the general tools. The same five
+focused contracts passed in 23.52s. This change was not in the live
+runtime for the next assisted request.
