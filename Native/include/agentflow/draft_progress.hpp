@@ -8,6 +8,7 @@ struct Marker { std::string_view prefix, payload; };
 inline constexpr Marker markers[]={
     {"CREATE ",R"({"text":"","pending":true,"draft":"create"})"},
     {"EDIT ",R"({"text":"","pending":true,"draft":"edit"})"},
+    {"BEGIN_TEST\n",R"({"text":"","pending":true,"draft":"edit"})"},
     {"RUN ",R"({"text":"","pending":true,"draft":"command"})"},
     {"ACTION ",R"({"text":"","pending":true,"draft":"tool"})"}
 };

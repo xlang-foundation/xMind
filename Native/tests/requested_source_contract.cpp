@@ -2653,8 +2653,10 @@ int main() {
         request.messages.push_back({MessageRole::assistant,"",{{"read","read_file",R"({"path":"suite.spec.ts"})"}}});
         const std::string original="test('one', () => {\n})\ntest('two', () => {\n})\n";
         Json page={{"path","suite.spec.ts"},{"content",original},{"offset",1},{"has_more",false},
-            {"lines_read",4},{"truncated_lines",Json::array()}};
+            {"lines_read",4},{"truncated_lines",Json::array()},
+            {"folder_id","root"},{"workspace_id","root"},{"workspace_revision",1}};
         request.messages.push_back({MessageRole::tool,page.dump(),{},"read"});
+        WorkPlan{}.offer(request,false);
         for(auto intent:{cantorserve::RepairIntent::test_first,cantorserve::RepairIntent::recover}){
             auto wire=request;
             auto proposal=cantorserve::focus_repair_pages(wire,intent);
@@ -2678,14 +2680,15 @@ int main() {
         other=request;other.answer_only=true;excluded(other);
         other=request;WorkPlan{}.offer(other,true);excluded(other);
         other=request;other.tools.push_back({"revise_plan","","{}"});excluded(other);
-        other=request;WorkPlan{}.offer(other,false);
+        other=request;
         assert(other.tools.back().name=="update_plan");
         assert(cantorserve::focus_repair_pages(other,cantorserve::RepairIntent::test_first));
-        other=request;WorkPlan{}.offer(other,false);
+        other=request;
         other.messages[2].content="Update suite.spec.ts to cover tabs and run tests.";
         assert(cantorserve::text_actions(other).messages.back().content.find("EDIT <relative path>")!=std::string::npos);
         for(auto delta:{Json{{"offset",2}},Json{{"has_more",true}},Json{{"truncated_lines",{2}}},
-                        Json{{"lines_read",5}},Json{{"folder_id","foreign"}},Json{{"next_offset",5}}}){
+                        Json{{"lines_read",5}},Json{{"folder_id","foreign"}},Json{{"next_offset",5}},
+                        Json{{"workspace_revision",2}},Json{{"workspace_id",nullptr}}}){
             auto modified=page;modified.update(delta);
             other=request;other.messages.back().content=modified.dump();excluded(other);
         }

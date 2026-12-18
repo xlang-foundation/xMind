@@ -130,9 +130,10 @@ public:
                 std::string_view text(prefix);
                 text.remove_prefix(first);
                 bool possible=false;
-                for(std::string_view tag:{"ACTION ","RUN ","CREATE ","EDIT ","{"}){
-                    if(text.starts_with(tag)){mode=Mode::withheld;marker=draft_progress::classify(text);break;}
-                    if(tag.starts_with(text))possible=true;
+                if(text.starts_with('{'))mode=Mode::withheld;
+                for(const auto& draft:draft_progress::markers){
+                    if(text.starts_with(draft.prefix)){mode=Mode::withheld;marker=draft.payload;break;}
+                    if(draft.prefix.starts_with(text))possible=true;
                 }
                 for(auto tag:receipt_tags){
                     if(text.starts_with(tag)){mode=Mode::withheld;break;}
@@ -974,7 +975,17 @@ inline std::optional<Json> append_test_page(const ModelRequest& source){
     if(call.name!="read_file" || call.id!=receipt.tool_call_id)return {};
     const auto args=Json::parse(call.arguments_json,nullptr,false);
     auto page=Json::parse(receipt.content,nullptr,false);
-    if(args.contains("folder_id") || page.contains("folder_id") || source_excerpt(page,args,true,true).empty() ||
+    // The POSIX single-root reader annotates implicit reads with its
+    // workspace identity. Never project an explicitly selected folder or
+    // discard a different root when turning the read into an edit.
+    if(page.contains("folder_id") || page.contains("workspace_id") || page.contains("workspace_revision")){
+        if(!page.contains("folder_id") || !page["folder_id"].is_string() ||
+           page["folder_id"].get_ref<const std::string&>().empty() ||
+           !page.contains("workspace_id") || page["workspace_id"]!=page["folder_id"] ||
+           !page.contains("workspace_revision") || !page["workspace_revision"].is_number_unsigned() ||
+           page["workspace_revision"]!=1)return {};
+    }
+    if(args.contains("folder_id") || source_excerpt(page,args,true,true).empty() ||
        !page.contains("offset") || page["offset"]!=1 || (args.contains("offset") && args["offset"]!=1) ||
        !page.contains("has_more") || page["has_more"]!=false || page.contains("next_offset") ||
        !page.contains("truncated_lines") || page["truncated_lines"]!=Json::array())return {};

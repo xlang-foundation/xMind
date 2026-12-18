@@ -439,12 +439,12 @@ int main(int argc,char** argv) {
                 require(answer.content==text&&answer.tool_calls.empty(),"ordinary answer blocked");
             }
         }
-        for(const auto* draft:{"  ACTION {\"tool\":\"read_file\"}","RUN [\"node\"]","EDIT x\nOLD\nsecret\nNEW\nother\nEND_EDIT","CREATE x\nprivate\nEND_CREATE","{\"tool\":\"a\"}","continued file contents"}){
+        for(const auto* draft:{"  ACTION {\"tool\":\"read_file\"}","RUN [\"node\"]","EDIT x\nOLD\nsecret\nNEW\nother\nEND_EDIT","BEGIN_TEST\nprivate\nEND_TEST","CREATE x\nprivate\nEND_CREATE","{\"tool\":\"a\"}","continued file contents"}){
             cantorserve::PublicText display(std::string_view(draft).starts_with("continued"));
             unsigned markers=0;
             const std::string_view input=draft;
             const auto kind=input.starts_with("  ACTION ")?"tool":input.starts_with("RUN ")?"command":
-                input.starts_with("EDIT ")?"edit":input.starts_with("CREATE ")?"create":"";
+                (input.starts_with("EDIT ")||input.starts_with("BEGIN_TEST\n"))?"edit":input.starts_with("CREATE ")?"create":"";
             bool identified=false;
             for(char c:std::string_view(draft)){
                 display.observe({"model.text",nlohmann::json{{"text",std::string(1,c)}}.dump()},[&](const ModelEvent& e){
