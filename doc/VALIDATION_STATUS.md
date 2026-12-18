@@ -1,5 +1,12 @@
 # xMind validation status
 
+## C++ denial and revision on macOS — 2026-12-18
+
+[Edge revision and independent binary checks](evidence/20261218-edge-cpp-revision.md)
+verified denial without a write, automatic recovery after a failed edit,
+one build across an approval reload, 1,006 C++ checks, two new CLI
+cases and six matching request totals. This was a guided exercise.
+
 ## Ordered file reads on macOS — 2026-12-18
 
 [Edge read retries and native cycle tests](evidence/20261218-read-cycles.md)
