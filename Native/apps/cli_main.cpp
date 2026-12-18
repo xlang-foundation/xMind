@@ -115,6 +115,50 @@ std::string terminal_safe_text(std::string_view value){
 }
 // Only consume the watch protocol's filtered run.failed payload. Format the
 // original absolute retry instant so replay never starts a new waiting period.
+// Only fixed descriptions may reach the terminal. These two fields are
+// present in the local event log but not in the application watch schema.
+std::string_view incomplete_description(const nlohmann::json& data){
+    const auto code=data.find("action_error");
+    if(code==data.end()||!code->is_string())return "The provider returned an incomplete reply.";
+    if(*code=="empty"){
+        const auto state=data.find("content_state");
+        if(state!=data.end()){
+            if(*state=="empty")return "The model returned an empty string.";
+            if(*state=="missing")return "The model omitted the content field.";
+            if(*state=="null")return "The model returned null content.";
+            if(*state=="whitespace")return "The model returned only whitespace.";
+        }
+        return "The model returned no usable text.";
+    }
+    if(*code=="output_limit")return "The model reached its output limit.";
+    if(*code=="invalid_edit")return "The model proposed a malformed edit.";
+    if(*code=="missing_plan")return "The model omitted the required plan.";
+    if(*code=="invalid_action")return "The model proposed a malformed action.";
+    if(*code=="invalid_sequence")return "The model returned an invalid action sequence.";
+    if(*code=="invalid_block")return "The model returned an invalid action block.";
+    if(*code=="missing_field")return "The proposed action lacked a required field.";
+    return "The provider returned an incomplete reply.";
+}
+
+std::string human_protocol_failure(const nlohmann::json& safe){
+    const auto code=safe.value("protocol_error_code","");
+    if(code=="chat_quota_exhausted")return "The provider reported insufficient quota. Check the project budget.";
+    if(code=="chat_concurrency_limit")return "The provider reached its concurrency limit. Wait for another request to finish.";
+    if(code=="chat_rate_limit")return "The provider reported a rate limit. Wait for capacity before retrying.";
+    if(code=="chat_authentication")return "Authentication failed. Check the saved provider credentials.";
+    if(code=="chat_model_unavailable")return "The selected model is unavailable. Check its status or select another model.";
+    if(code=="chat_context_limit")return "The request exceeded the model context limit. Reduce the supplied context.";
+    if(code=="chat_tool_truncated")return "The provider returned a truncated tool call. Request a smaller change.";
+    if(code=="chat_tool_invalid")return "The provider returned an invalid tool call.";
+    if(code=="chat_action_unavailable")return "The model requested an unavailable action.";
+    if(code=="chat_action_fields_invalid")return "The proposed action included unexpected fields.";
+    if(code=="chat_action_field_ambiguous")return "The proposed action included an ambiguous field.";
+    if(code=="chat_action_arguments_invalid")return "The proposed action used an unexpected argument list.";
+    if(code=="chat_upstream_protocol_error")return "The upstream provider reported a protocol error.";
+    if(code=="chat_stream_error"||code=="chat_provider_error_event")return "The provider reported an error in the response stream.";
+    return "The provider returned an invalid response.";
+}
+
 std::string human_provider_failure(const nlohmann::json& safe){
     using namespace std::chrono;
     const int status=safe.at("status").get<int>();
@@ -1353,7 +1397,9 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                         std::cerr<<"\nModel request started.\n";
                     }else if(kind=="agent.incomplete_action_retry"){
                         if(safe.contains("action_error"))
-                            std::cerr<<"\nIncomplete reply skipped. Retrying without executing it.\n";
+                            std::cerr<<"\nIncomplete reply skipped. "
+                                     <<(safe.at("action_error")=="empty"?"The reply was empty. ":std::string(incomplete_description(safe))+" ")
+                                     <<"Retrying without executing it.\n";
                     }else if(auto it=attempts.find(owner);it!=attempts.end()&&safe.value("attempt_id","")==it->second.id){
                         auto& attempt=it->second;
                         if(kind=="agent.provider_traffic"){
@@ -1432,8 +1478,15 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                         detail="The command outcome is unknown. Check running processes and workspace changes before retrying.";
                     else if(reason=="command_evidence_missing")
                         detail="The model claimed execution without a command attempt in this turn. Check Activity before retrying.";
-                    else if(reason=="provider_incomplete_action")
-                        detail="The provider returned an incomplete reply. xMind did not execute the incomplete action.";
+                    else if(reason=="provider_incomplete_action"){
+                        detail=incomplete_description(data);
+                        if(data.contains("action_error")&&data.at("action_error")=="empty")
+                            detail+=" Output tokens can still count toward usage.";
+                        detail+=" xMind executed nothing from this reply. Review earlier actions before retrying.";
+                        if(data.contains("action_error")&&data.at("action_error")=="output_limit")
+                            detail+=" Ask for a smaller change.";
+                    }else if(reason=="provider_protocol_error"||reason=="model_protocol_error")
+                        detail=human_protocol_failure(safe)+" Review earlier actions before retrying.";
                     else if(reason=="provider_http_error"&&safe.contains("status"))
                         detail=human_provider_failure(safe);
                     else if(!reason.empty())detail=reason+".";

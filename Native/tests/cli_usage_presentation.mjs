@@ -112,6 +112,37 @@ export async function verifyCliUsagePresentation(binary) {
     result=await invoke();assert.equal(result.code,1);assert.deepEqual(lines(result),['Input 5 tokens']);
     assert.match(result.stderr,/Run failed\./);assert.doesNotMatch(result.stderr,/Fixture provider stopped/,'Unknown backend text must stay private');
     const secret='private-provider-body\x1b[2J';
+    for(const [action_error,content_state,message] of [
+      ['empty','empty',/empty string/],['empty','null',/null content/],
+      ['empty','missing',/omitted the content field/],['empty','whitespace',/only whitespace/],
+      ['empty',secret,/no usable text/],['output_limit','empty',/output limit/],
+      ['invalid_edit',secret,/malformed edit/],['missing_plan',secret,/required plan/],
+      ['invalid_sequence',secret,/action sequence/],['invalid_block',secret,/action block/],
+      ['invalid_action',secret,/malformed action/],['missing_field',secret,/required field/],
+      [secret,'empty',/incomplete reply/],[{},null,/incomplete reply/]
+    ]){
+      set([['run.failed',{reason:'provider_incomplete_action',action_error,content_state,private:secret}]],'failed');
+      result=await invoke();assert.equal(result.code,1);assert.equal(result.stdout,'');
+      assert.match(result.stderr,message);assert.match(result.stderr,/earlier actions/);
+      assert.doesNotMatch(result.stderr,/private-provider-body|\x1b/);
+      if(action_error!=='empty')assert.doesNotMatch(result.stderr,/empty string/);
+    }
+    for(const [protocol_error_code,message] of [
+      ['chat_concurrency_limit',/concurrency limit/],['chat_quota_exhausted',/quota/],
+      ['chat_rate_limit',/rate limit/],['chat_authentication',/credentials/],
+      ['chat_model_unavailable',/model is unavailable/],['chat_context_limit',/context limit/],
+      ['chat_tool_truncated',/truncated tool call/],[secret,/invalid response/]
+    ]){
+      set([['run.failed',{reason:'provider_protocol_error',protocol_error_code,private:secret}]],'failed');
+      result=await invoke();assert.equal(result.code,1);assert.equal(result.stdout,'');
+      assert.match(result.stderr,message);assert.doesNotMatch(result.stderr,/private-provider-body|\x1b/);
+    }
+    set([['agent.incomplete_action_retry',{rejected_attempt:'1'.repeat(32),action_error:'empty',retry_format:'json'}],
+      ['model.usage',{prompt_tokens:1721,completion_tokens:41,prompt_tokens_details:{cached_tokens:0}}],
+      ['run.failed',{reason:'provider_incomplete_action',action_error:'empty',content_state:'empty'}]],'failed');
+    result=await invoke();assert.equal(result.code,1);
+    assert.match(result.stderr,/Incomplete reply skipped.*empty.*[Rr]etrying/);
+    assert.match(result.stderr,/Output tokens can still count/);assert.match(result.stderr,/Output 41/);
     for(const [status,provider_error_code,message,retry_at_ms,expected] of [
       [429,'insufficient_quota',/Quota exhausted/,0,'1970-01-01 00:00:00.000 UTC'],
       [429,'rate_limit_exceeded',/Rate limit reached/,Date.UTC(2028,1,29,3,4,5,6),'2028-02-29 03:04:05.006 UTC'],

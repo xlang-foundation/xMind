@@ -896,7 +896,12 @@ if(process.platform!=='win32'){
     if(req.url==='/v1/runs/'+run_id+'/cancel'){controls.push('cancel');return send({state:'running'});}
     assert.equal(req.url,'/v1/sessions/'+session_id+'/inbox');
     const item=JSON.parse(body);controls.push(['queued',item.content]);
-    return send({...item,session_id,state:'queued',created_ms:123},202);
+    assert.equal(item.expected_workspace_id,workspace_id);
+    assert.equal(item.expected_workspace_authority_id,authority_id);
+    assert.equal(item.expected_workspace_revision,1);
+    assert.match(item.id,/^inbox_[a-f0-9]{32}$/);
+    return send({id:item.id,content:item.content,session_id,state:'queued',created_ms:123,
+     workspace_id,workspace_revision:1},202);
    }
   }
   if(scenario==='humanWatch'||scenario==='literalControls'){
@@ -1227,6 +1232,7 @@ if(process.platform!=='win32'){
    const [code]=await done;
    assert.equal(code,0,err);
    assert.deepEqual(controls,[['queued','/cancel'],['queued','/exit'],['queued','//path'],'cancel']);
+   assert.equal(calls.filter(call=>call.startsWith('GET /v1/sessions/'+session_id+'/inbox/')).length,0);
    assert.equal(err.match(/Cannot send \/\/server/g)?.length,2);
    assert.match(err,/Detached from run/);
   }

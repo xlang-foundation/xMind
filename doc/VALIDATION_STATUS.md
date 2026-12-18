@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Human CLI failure diagnostics — 2026-12-18
+
+[Authenticated CLI and Edge replay](evidence/20261218-cli-provider-diagnostics.md)
+matched both empty requests and the original failure after restart.
+The application CLI contract passed after correcting its simulated
+inbox acknowledgement. The provider’s reason for returning empty text
+remains unknown.
+
 ## Follow-up after a denied edit — 2026-12-18
 
 [Mac Edge retest](evidence/20261218-denied-edit-recovery.md) verified

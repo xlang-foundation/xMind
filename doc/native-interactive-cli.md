@@ -1444,6 +1444,17 @@ milliseconds. Reopening the run preserves that time. The console schedules no
 retry. Check earlier tool results before submitting another turn. Unknown
 failure text and provider response bodies stay out of this diagnostic.
 
+When a provider returns HTTP 200 but reports a failure in the stream,
+the console uses recognized diagnostic codes to distinguish quota,
+concurrency, rate, authentication, model availability and context limits.
+For an incomplete action it distinguishes output truncation, malformed
+actions and missing plans. When recorded, the final empty reply is
+identified as missing content, null, an empty string or whitespace.
+An empty reply can still count toward the provider’s reported output tokens.
+Review earlier actions before repeating a failed turn. A replayed retry
+notice describes an event in the saved run. Watching it makes no new
+model request.
+
 At the end of observation the terminal counts zero, nonzero and unavailable
 codes separately. The counts cover the command and validation results seen
 by this watcher, including observed children. A cursor excludes earlier
