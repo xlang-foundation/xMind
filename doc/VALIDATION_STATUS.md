@@ -1,5 +1,10 @@
 # xMind validation status
 
+## Installed Metrics filters on macOS — 2026-12-18
+
+[VS Code upgrade and comparison with Edge and CLI](evidence/20261218-installed-metric-filters.md)
+covered 1,155 turns, all three filters and navigation to the slowest first token.
+
 ## Queue recovery on macOS — 2026-12-18
 
 [Edge cancellation and CLI receipts](evidence/20261218-queue-hold-receipts.md)
