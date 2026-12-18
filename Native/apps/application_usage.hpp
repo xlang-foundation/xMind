@@ -31,6 +31,29 @@ struct Sum {
         return {{"value",reported?Json(value):Json(nullptr)},{"reported",reported},{"partial",partial}};
     }
 };
+// Sum only matched pairs so a cancelled call with no output cannot be
+// counted as time spent generating a reply. Keep a measured zero distinct.
+struct Timing {
+    Count matched=0,before=0,after=0;
+    Json longest=nullptr;
+    void add(const Json& row,const std::string& run,Count ordinal){
+        if(!row.contains("ttft"))return;
+        const auto wait=counter(row.at("ttft"));
+        if(row.contains("ms")){
+            const auto elapsed=counter(row.at("ms"));
+            if(wait>elapsed)return;
+            ++matched;
+            before=plus(before,wait);
+            after=plus(after,elapsed-wait);
+        }
+        if(longest.is_null()||wait>longest.at("ttft_ms"))
+            longest={{"run_id",run},{"request",ordinal},{"ttft_ms",wait}};
+    }
+    Json json()const{
+        return {{"paired_requests",matched},{"to_first_token_ms",matched?Json(before):Json(nullptr)},
+                {"after_first_token_ms",matched?Json(after):Json(nullptr)},{"longest_wait",longest}};
+    }
+};
 struct Summary {
     Count requests=0,retries=0,paired=0,denominator=0,hits=0;
     Sum input,output,total,cache,ms,elapsed;
@@ -101,10 +124,11 @@ inline Json request_row(const Json& raw,bool include_limits=false){
     }
     return row;
 }
-inline Json project(const Json& source,const std::string& session,const std::string& workspace,bool include_limits=false){
+inline Json project(const Json& source,const std::string& session,const std::string& workspace,bool include_limits=false,bool timing=false){
     require(source.at("session_id")==session&&source.at("turns").is_array());
     std::set<std::string> seen;
     Summary all;
+    Timing all_time;
     Count failed=0,cancelled=0;
     Json turns=Json::array();
     for(const auto& t:source.at("turns")){
@@ -114,6 +138,7 @@ inline Json project(const Json& source,const std::string& session,const std::str
         if(t.at("state")=="failed")++failed;
         if(t.at("state")=="cancelled")++cancelled;
         Summary turn;
+        Timing turn_time;
         all.elapsed.add(t,"elapsed_ms");
         turn.elapsed.add(t,"elapsed_ms");
         Json rows=Json::array();
@@ -121,29 +146,35 @@ inline Json project(const Json& source,const std::string& session,const std::str
             auto row=request_row(call,include_limits);
             turn.add(row);
             all.add(row);
+            if(timing){
+                turn_time.add(row,id,turn.requests);
+                all_time.add(row,id,turn.requests);
+            }
             rows.push_back(std::move(row));
         }
         turns.push_back({{"run_id",id},{"state",t.at("state")},{"summary",turn.json()},{"requests",std::move(rows)}});
+        if(timing)turns.back()["summary"]["timing"]=turn_time.json();
         if(t.at("state")=="failed" && t.contains("failure_reason")){
             const auto safe=watch_protocol::project("run.failed",Json{{"reason",t.at("failure_reason")}},true).at("payload");
             if(safe.contains("reason"))turns.back()["failure_reason"]=safe.at("reason");
         }
     }
     auto summary=all.json();
+    if(timing)summary["timing"]=all_time.json();
     summary["turns"]=turns.size();
     summary["failed"]=failed;
     summary["cancelled"]=cancelled;
     return {{"schema_version",1},{"type","session_usage"},{"workspace_id",workspace},{"session_id",session},
             {"summary",std::move(summary)},{"turns",std::move(turns)}};
 }
-inline int read(ConsoleTransport& client,const httplib::Headers& headers,const std::string& session,bool human=false,bool include_limits=false){
+inline int read(ConsoleTransport& client,const httplib::Headers& headers,const std::string& session,bool human=false,bool include_limits=false,bool timing=false){
     try{
         const auto response=client.Get("/v1/sessions/"+session+"/usage",headers);
         if(!response)throw std::runtime_error("Disconnected");
         if(response->status==401||response->status==403)throw ConsoleScopeDenied("Denied");
         if(response->status==404){std::cerr<<"Session usage not found\n";return 1;}
         require(response->status==200&&response->body.size()<=64*1024*1024);
-        const auto report=project(application_outcomes::parse(response->body),session,client.workspace_id(),include_limits);
+        const auto report=project(application_outcomes::parse(response->body),session,client.workspace_id(),include_limits,timing);
         if(!human)std::cout<<report.dump(-1,' ',true)<<'\n';
         else{
             const auto& totals=report.at("summary");

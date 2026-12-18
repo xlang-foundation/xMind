@@ -186,11 +186,11 @@ function scopedLookup({program, port, token, workspace, signal}) {
 
 // Read the complete backend ledger, including turns the host never watched.
 // Supply a validator compiled from doc/session-usage-v1.schema.json.
-export async function readSessionUsage({program, port, token, workspace, signal, validateUsage, limits=false},
+export async function readSessionUsage({program, port, token, workspace, signal, validateUsage, limits=false, timing=false},
                                        session_id) {
   if (typeof program !== 'string' || !isAbsolute(program) || typeof workspace !== 'string' ||
       !isAbsolute(workspace) || !Number.isInteger(port) || port < 1 || port > 65535 ||
-      typeof limits !== 'boolean' || !token || !id(session_id) || session_id.startsWith('-') || typeof validateUsage !== 'function')
+      typeof limits !== 'boolean' || typeof timing !== 'boolean' || !token || !id(session_id) || session_id.startsWith('-') || typeof validateUsage !== 'function')
     throw Error('Expected a scoped session usage request');
   const lookup = scopedLookup({program, port, token, workspace, signal});
   const caps = await lookup('capabilities');
@@ -199,9 +199,11 @@ export async function readSessionUsage({program, port, token, workspace, signal,
       !caps.json_commands.includes('usage') || typeof workspace_id !== 'string' || !workspace_id)
     throw Error('Scoped CLI usage unavailable');
   if (limits && caps.features?.usage_limits !== true) throw Error('Scoped usage limits unavailable');
-  const report = await lookup('usage', session_id, ...(limits ? ['--limits'] : []));
+  if (timing && caps.features?.usage_timing !== true) throw Error('Scoped usage timing unavailable');
+  const report = await lookup('usage', session_id, ...(limits ? ['--limits'] : []), ...(timing ? ['--timing'] : []));
   if (validateUsage(report) !== true || report.workspace_id !== workspace_id ||
       report.session_id !== session_id || report.type !== 'session_usage' ||
+      (timing && (!report.summary.timing || report.turns.some(t=>!t.summary.timing))) ||
       report.turns.length !== report.summary.turns ||
       new Set(report.turns.map(t => t.run_id)).size !== report.turns.length ||
       report.turns.some(t => t.requests.length !== t.summary.requests) ||

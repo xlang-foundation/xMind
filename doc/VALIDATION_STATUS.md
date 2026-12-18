@@ -1,5 +1,11 @@
 # xMind validation status
 
+## CLI request timing — 2026-12-17
+
+[Three session checks](evidence/20261217-cli-timing.md) matched Edge and
+the previous CLI on macOS. Scoped clients can request timing summaries
+with `usage SESSION --timing --json`. Seven CLI tests passed.
+
 ## Model timing in Metrics — 2026-12-17
 
 [Two saved CantorServe conversations](evidence/20261217-model-time-breakdown.md)

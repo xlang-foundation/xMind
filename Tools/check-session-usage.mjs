@@ -24,6 +24,27 @@ assert.ok(validate(report),'Usage snapshot failed schema validation');
 assert.equal(report.session_id,session);
 assert.equal(report.workspace_id,caps.workspace.workspace_id);
 const {turns,summary}=report;
+if(caps.features?.usage_timing===true){
+  const timed=lookup('usage',session,'--timing');
+  assert.ok(validate(timed),'Timing snapshot failed schema validation');
+  function checkTiming(summary,group){
+    const readings=group.flatMap(t=>t.requests.map((r,i)=>({...r,run_id:t.run_id,request:i+1})))
+      .filter(r=>Number.isSafeInteger(r.ttft)&&(r.ms===undefined||r.ttft<=r.ms));
+    const paired=readings.filter(r=>Number.isSafeInteger(r.ms));
+    const max=readings.reduce((best,r)=>!best||r.ttft>best.ttft?r:best,null);
+    assert.deepEqual(summary.timing,{
+      paired_requests:paired.length,
+      to_first_token_ms:paired.length?paired.reduce((sum,r)=>sum+r.ttft,0):null,
+      after_first_token_ms:paired.length?paired.reduce((sum,r)=>sum+r.ms-r.ttft,0):null,
+      longest_wait:max?{run_id:max.run_id,request:max.request,ttft_ms:max.ttft}:null
+    });
+    delete summary.timing;
+  }
+  checkTiming(timed.summary,timed.turns);
+  for(const turn of timed.turns)checkTiming(turn.summary,[turn]);
+  assert.deepEqual(timed,report,'Timing changed the original idle snapshot');
+  console.log('Verified timing across',turns.length,'turns.');
+}
 assert.ok(turns.every(t=>t.requests.every(r=>!Object.hasOwn(r,'limits'))));
 if(caps.features?.usage_limits===true){
   const extended=lookup('usage',session,'--limits');

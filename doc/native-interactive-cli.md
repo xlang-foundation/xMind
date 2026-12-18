@@ -1054,6 +1054,26 @@ For per-request dispatch limits, pass `limits: true` alongside
 `features.usage_limits` first and rejects an unsupported request.
 Omitting the option keeps the original JSON shape.
 
+When scoped capabilities include `features.usage_timing`, pass
+`timing: true` to `readSessionUsage` or run
+`xmind --workspace DIR usage SESSION --timing --json`. Combine with
+`--limits` to inspect request budgets. The CLI derives the session and turn
+`summary.timing` objects from the same read-only snapshot.
+
+- `paired_requests` counts requests with both elapsed and first-token times
+  where the first token arrived within the recorded duration.
+- `to_first_token_ms` and `after_first_token_ms` sum those same requests.
+  Both are null if no pairs exist. A measured zero is valid. Compare
+  `paired_requests` to `summary.requests` before interpreting the split.
+- `longest_wait` points to a `run_id`, a one-based `request` in that run
+  and `ttft_ms`. It includes measured waits even if elapsed time is still
+  unknown. Ties use the first entry in ledger order. Without a valid
+  first-token measurement the value is null.
+
+Retries count individually. A cancelled request without a first token can
+contribute to model time while remaining outside both parts of the split.
+Time after the first token includes transport and processing overhead.
+
 When `features.watch_legacy_receipts` is available, the diagnostic client
 requests timing for older direct calls from the saved response matching
 the run, owner and attempt. This leaves the original journal intact.

@@ -65,6 +65,41 @@
         }
       }
     },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["paired_requests", "to_first_token_ms", "after_first_token_ms", "longest_wait"],
+      "properties": {
+        "paired_requests": {"$ref": "#/definitions/count"},
+        "longest_wait": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["run_id", "request", "ttft_ms"],
+              "properties": {
+                "run_id": {"$ref": "#/definitions/id"},
+                "request": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+                "ttft_ms": {"$ref": "#/definitions/count"}
+              }
+            }
+          ]
+        },
+        "to_first_token_ms": {},
+        "after_first_token_ms": {}
+      },
+      "if": {"properties": {"paired_requests": {"const": 0}}},
+      "then": {"properties": {
+        "to_first_token_ms": {"type": "null"},
+        "after_first_token_ms": {"type": "null"}
+      }},
+      "else": {"properties": {
+        "to_first_token_ms": {"$ref": "#/definitions/count"},
+        "after_first_token_ms": {"$ref": "#/definitions/count"},
+        "longest_wait": {"type": "object"}
+      }}
+    },
     "session": {
       "type": "object",
       "additionalProperties": false,
@@ -100,6 +135,7 @@
         "cache": {"$ref": "#/definitions/sum"},
         "total": {"$ref": "#/definitions/sum"},
         "model_ms": {"$ref": "#/definitions/sum"},
+        "timing": {"$ref": "#/definitions/timing"},
         "elapsed_ms": {"$ref": "#/definitions/sum"},
         "turns": {"$ref": "#/definitions/count"},
         "failed": {"$ref": "#/definitions/count"},
@@ -215,6 +251,7 @@
             "cache": {"$ref": "#/definitions/sum"},
             "total": {"$ref": "#/definitions/sum"},
             "model_ms": {"$ref": "#/definitions/sum"},
+            "timing": {"$ref": "#/definitions/timing"},
             "elapsed_ms": {"$ref": "#/definitions/sum"}
           }
         },

@@ -123,9 +123,12 @@ try{
   invoke(['outcomes','selected','--json'],2);
   invoke(['usage','selected','--json'],2);
   invoke(['usage','selected','--limits','--json'],2);
+  invoke(['usage','selected','--timing','--json'],2);
+  invoke(['--workspace',workspace||process.cwd(),'usage','selected','--timing','--timing','--json'],2);
   invoke(['--workspace',workspace||process.cwd(),'usage','selected','--limits','--limits','--json'],2);
   invoke(['--workspace',workspace||process.cwd(),'usage','selected','--unknown','--json'],2);
   assert.equal(caps.features.usage_limits,undefined);
+  assert.equal(caps.features.usage_timing,undefined);
   invoke(['--workspace',workspace||process.cwd(),'usage','../bad','--json'],2);
   invoke(['review','missing','op','--json'],web.length?1:5);
   invoke(['review','missing','op','--json'],3,randomBytes(32).toString('hex'));
@@ -236,6 +239,7 @@ async function checkHeadlessRestart(folder){
       assert.ok(scoped.json_commands.includes('commands'));
       assert.ok(scoped.json_commands.includes('usage'));
       assert.equal(scoped.features.usage_limits,true);
+      assert.equal(scoped.features.usage_timing,true);
       const emptyUsage=cli('--workspace',root,'usage',session.id,'--json');
       assert.equal(emptyUsage.schema_version,1);
       assert.equal(emptyUsage.session_id,session.id);
@@ -246,6 +250,11 @@ async function checkHeadlessRestart(folder){
         validateUsage:report=>report.type==='session_usage'};
       assert.deepEqual(await readSessionUsage(usageConnection,session.id),emptyUsage);
       assert.deepEqual(await readSessionUsage({...usageConnection,limits:true},session.id),emptyUsage);
+      const emptyTimed=await readSessionUsage({...usageConnection,timing:true},session.id);
+      assert.deepEqual(emptyTimed.summary.timing,{paired_requests:0,to_first_token_ms:null,after_first_token_ms:null,longest_wait:null});
+      delete emptyTimed.summary.timing;
+      assert.deepEqual(emptyTimed,emptyUsage);
+      await assert.rejects(readSessionUsage({...usageConnection,timing:1},session.id),/scoped session/);
       await assert.rejects(readSessionUsage({...usageConnection,validateUsage:()=>false},session.id),/Invalid session/);
       await assert.rejects(readSessionUsage(usageConnection,'--help'),/scoped session/);
       const menu=cli('--workspace',root,'commands',session.id,'--json');
@@ -977,6 +986,12 @@ if(process.platform!=='win32'){
    if(scenario==='sessionUsageMismatch')rows[1].session_id='other';
    if(scenario==='sessionUsageDuplicate')rows.push(rows[0]);
    if(scenario==='sessionUsageNegative')rows[0].requests[0].input=-1;
+   if(scenario==='sessionUsageTiming'){
+    rows[0].requests[0].ttft=1400;
+    rows[0].requests[1].ttft=900;
+    rows.push({run_id:'cancelled',session_id,state:'cancelled',requests:[{kind:'attempt',status:'unconfirmed',ms:100}]});
+    rows.push({run_id:'partial',session_id,state:'running',requests:[{kind:'attempt',status:'running',ttft:900}]});
+   }
    if(scenario==='sessionUsageOverflow')rows[0].requests[0].input=Number.MAX_SAFE_INTEGER;
    return send({session_id,turns:rows,unused:token});
   }
@@ -1266,6 +1281,24 @@ if(process.platform!=='win32'){
   const withLimits=await readSessionUsage(budgetClient,session_id);
   assert.equal(withLimits.turns[0].requests[0].limits.first_output_ms,1000);
   assert.equal(withLimits.turns[0].requests[1].limits.first_output_ms,undefined);
+  assert.equal(withLimits.summary.timing,undefined);
+  const timed=await readSessionUsage({...budgetClient,timing:true},session_id);
+  assert.deepEqual(timed.summary.timing,{paired_requests:2,to_first_token_ms:500,after_first_token_ms:900,
+    longest_wait:{run_id,request:1,ttft_ms:500}});
+  assert.deepEqual(timed.turns[1].summary.timing,{paired_requests:1,to_first_token_ms:0,after_first_token_ms:100,
+    longest_wait:{run_id:'second',request:1,ttft_ms:0}});
+  const unknownTiming={paired_requests:0,to_first_token_ms:null,after_first_token_ms:null,longest_wait:null};
+  assert.deepEqual(timed.turns[2].summary.timing,unknownTiming);
+  delete timed.summary.timing;
+  for(const turn of timed.turns)delete turn.summary.timing;
+  assert.deepEqual(timed,withLimits);
+  scenario='sessionUsageTiming';calls=[];
+  const partialTime=await readSessionUsage({...budgetClient,limits:false,timing:true},session_id);
+  assert.deepEqual(partialTime.summary.timing,{paired_requests:2,to_first_token_ms:900,after_first_token_ms:600,
+    longest_wait:{run_id,request:2,ttft_ms:900}});
+  assert.deepEqual(partialTime.turns[3].summary.timing,unknownTiming);
+  assert.deepEqual(partialTime.turns[4].summary.timing,{...unknownTiming,longest_wait:{run_id:'partial',request:1,ttft_ms:900}});
+  assert.ok(calls.every(c=>c.startsWith('GET ')));
   for(const [name,status] of Object.entries({sessionUsageValid:0,sessionUsageLimits:0,sessionUsageBadLimits:0,sessionUsageIncomplete:0,sessionUsageMissing:1,sessionUsageDenied:3,
    sessionUsageMismatch:5,sessionUsageDuplicate:5,sessionUsageNegative:5,sessionUsageOverflow:5})){
    scenario=name;calls=[];
