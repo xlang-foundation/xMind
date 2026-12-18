@@ -2073,6 +2073,30 @@ test('denied file review drafts only the selected cancelled request and safe dia
    assert.equal(prompt.value.split('\n\nThe proposed edit was denied.')[0],expected);
    assert.equal(doc.getElementById('prompt-files').textContent,'');
   }
+  prompt.value='';
+  const older={type:'transcript',history:[{seq:101,id:'msg_101',role:'user',data:{content:'Wrong request'}}],turnMetrics:[turn],historyHasMore:true};
+  r.send(older);
+  const lookup=()=>{
+   const before=r.posted.length;revision().click();
+   const request=r.posted.at(-1);
+   assert.equal(r.posted.length,before+1);
+   assert.equal(request.type,'failed-prompt');assert.equal(request.revision,true);
+   assert.equal(request.run_id,run_id);assert.equal(request.first,7);
+   assert.equal(doc.querySelector('.draft-revision').disabled,true);
+   return request;
+  };
+  const answer=request=>r.send({...request,type:'failed-prompt-result',text:'Fix older 雪'+suffix,files});
+  const first=lookup();
+  prompt.value='My new draft';prompt.dispatchEvent(new win.Event('input'));answer(first);
+  assert.equal(prompt.value,'My new draft');prompt.value='';
+  const second=lookup();answer({...second,run_id:'wrong'});assert.equal(prompt.value,'');
+  const third=lookup();r.send({...older,history:[...older.history,{seq:102,id:'msg_102',role:'assistant',data:{content:'New response'}}]});
+  answer(third);assert.match(prompt.value,/^Fix older 雪\n\nThe proposed edit was denied\./);
+  assert.match(prompt.value,/Missing initializer/);assert.doesNotMatch(prompt.value,/Wrong request|PRIVATE|Attached workspace/);
+  assert.equal(doc.getElementById('prompt-files').textContent,'');
+  prompt.value='';const removed=lookup();r.send({type:'operations',operations:[]});answer(removed);
+  assert.equal(prompt.value,'');show();
+  assert.ok(!r.posted.some(m=>m.type==='send'));
   const stale=revision();prompt.value='';r.send({type:'operations',operations:[]});stale.click();assert.equal(prompt.value,'');
  }finally{win.close();}
 });

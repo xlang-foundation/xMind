@@ -1266,7 +1266,7 @@ class SessionHistoryPager {
          !Number.isSafeInteger(first)||first<1||!Array.isArray(this.turnMetrics))return;
       const matches=this.turnMetrics.filter(t=>t?.run_id===run);
       const turn=matches[0];
-      if(matches.length===1&&turn.session_id===session&&turn.state==='failed'&&turn.first===first&&
+      if(matches.length===1&&turn.session_id===session&&turn.state===(message.revision===true?'cancelled':'failed')&&turn.first===first&&
          Number.isSafeInteger(turn.last)&&turn.last>=first)return turn;
     };
     let text,files;

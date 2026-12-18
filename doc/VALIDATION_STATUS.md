@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Older denied edits — 2026-12-18
+
+[Edge draft recovery](evidence/20261218-older-denied-revision.md) restored
+the original Vue request 139 messages back, preserved draft edits and left
+the denied operation and file unchanged.
+
 ## Following fast external turns — 2026-12-18
 
 [Mac two-way selection check](evidence/20261218-external-turn-selection.md)

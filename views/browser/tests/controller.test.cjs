@@ -316,9 +316,9 @@ test('browser retrieves bounded saved process output pages only for an observed 
   const before=calls.length;await view.handle({type:'process-output',id:'foreign-op',channel:'stdout',after:0});assert.equal(calls.length,before);assert.equal(posted.at(-1).type,'process-output-error');
  }finally{view.dispose();}
 });
-test('browser fetches one older failed prompt without moving the transcript or dispatching work',async()=>{
- const turn={session_id:'session',run_id:'failed',first:2,last:2,state:'failed'};
- const request={...turn,type:'failed-prompt',ticket:'lookup'},posts=[],reads=[];
+for(const state of ['failed','cancelled'])test('browser fetches one older prompt without moving the transcript or dispatching work · '+state,async()=>{
+ const turn={session_id:'session',run_id:'failed',first:2,last:2,state};
+ const request={...turn,type:'failed-prompt',revision:state==='cancelled',ticket:'lookup'},posts=[],reads=[];
  let release;
  const client={historyPage:async(session,count,before)=>{
    reads.push([session,count,before]);
@@ -335,7 +335,8 @@ test('browser fetches one older failed prompt without moving the transcript or d
   assert.deepEqual(posts,[{type:'failed-prompt-result',session_id:'session',run_id:'failed',first:2,ticket:'lookup',text:'Saved prompt'}]);
   assert.deepEqual(view.historyPager.snapshot(),snapshot);
   await view.handle({...request,first:3});assert.equal(reads.length,2);assert.equal(posts.at(-1).text,undefined);
-  const late=view.handle(request);view.runId='later';release();await late;assert.equal(posts.length,2);
+  await view.handle({...request,revision:state!=='cancelled'});assert.equal(reads.length,2);assert.equal(posts.at(-1).text,undefined);
+  const late=view.handle(request);view.runId='later';release();await late;assert.equal(posts.length,3);
  }finally{view.dispose();}
 });
 test('browser older-history command publishes the expanded transcript for scroll-preserving prepend',async()=>{

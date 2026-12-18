@@ -342,15 +342,15 @@ test('right sidebar Settings manages public connection metadata through its open
   state=view.posted.findLast(m=>m.type==='connections-state').state;assert.equal(state.profiles.length,1);assert.equal(state.active_id,'local');assert.equal(h.connectionUpdates.length,2);assert.ok(!JSON.stringify(h.connectionUpdates).includes('credential'));
  }finally{view.close();}
 });
-test('editor fetches a failed prompt from the selected turn and excludes provider context',async()=>{
- const turn={run_id:'finished',session_id:'saved',first:2,last:6,state:'failed'};
- const h=harness({runs:[{id:'finished',state:'failed',session_id:'saved'}],historyPage:url=>url.searchParams.has('before')?
+for(const state of ['failed','cancelled'])test('editor fetches a prompt from the selected turn and excludes provider context · '+state,async()=>{
+ const turn={run_id:'finished',session_id:'saved',first:2,last:6,state};
+ const h=harness({runs:[{id:'finished',state,session_id:'saved'}],historyPage:url=>url.searchParams.has('before')?
   {messages:[{id:'msg_2',seq:2,role:'user',data:{content:'Earlier user text\n\nAttached workspace files:\n- example.mk',files:[{path:'example.mk',content:'PRIVATE',folder_id:'PRIVATE'}],provider_context:'PRIVATE'}}],has_more:false,next_before:null}:
   {messages:[{id:'msg_90',seq:90,role:'assistant',data:{content:'Newer'}}],has_more:true,next_before:'msg_90',turn_metrics:[turn]}});
  await h.commands.get('agentflow.open')();const view=h.views[0];
  try{
   view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='runs'&&m.selected==='finished'));
-  view.receive({...turn,type:'failed-prompt',ticket:'chosen'});
+  view.receive({...turn,type:'failed-prompt',revision:state==='cancelled',ticket:'chosen'});
   await until(()=>view.posted.some(m=>m.type==='failed-prompt-result'));
   const result=view.posted.findLast(m=>m.type==='failed-prompt-result');
   assert.equal(result.text,'Earlier user text\n\nAttached workspace files:\n- example.mk');assert.equal(result.ticket,'chosen');

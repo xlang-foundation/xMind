@@ -1489,8 +1489,8 @@ function indexFailedPrompts(history,turns){
     seen.add(id);
     if(!renderedSession||turn.session_id!==renderedSession||!['failed','cancelled'].includes(turn.state)||
        turn.first<1||turn.last<turn.first)continue;
-    if(turn.state==='failed'&&!messages.has(turn.first)&&turn.first<history[0]?.seq){
-      failedPrompts.set(id,{key:draftKey,first:turn.first,deadline:turnDeadline(turn)});continue;
+    if(!messages.has(turn.first)&&turn.first<history[0]?.seq){
+      (turn.state==='cancelled'?cancelledPrompts:failedPrompts).set(id,{key:draftKey,first:turn.first,deadline:turnDeadline(turn)});continue;
     }
     if(message?.role!=='user'||message.id!=='msg_'+turn.first)continue;
     const text=originalPromptText(message.data?.content,message.data?.files);
@@ -1505,7 +1505,7 @@ let pendingPrompt;
 function clearPromptLookup(){
   if(!pendingPrompt)return;
   clearTimeout(pendingPrompt.timer);
-  pendingPrompt.button.disabled=!!pendingSelection;pendingPrompt.button.textContent='Edit prompt';
+  pendingPrompt.button.disabled=!!pendingSelection;pendingPrompt.button.textContent=pendingPrompt.label;
   pendingPrompt=undefined;
 }
 function draftAvailable(){
@@ -1518,12 +1518,22 @@ function restoreFailedText(text){
   commandMenu.close();resizePrompt();refreshSendControl();prompt.focus();
   byId('status').textContent='Original text restored. Review previous actions and reattach any files before sending.';
 }
+function lookupPrompt(button,run,saved,revisionDraft){
+  const label=button.textContent;
+  const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
+  button.disabled=true;button.textContent='Loading prompt…';
+  pendingPrompt={ticket,button,label,revisionDraft,key:draftKey,run,revision:draftRevision,first:saved.first,
+    timer:setTimeout(()=>receiveFailedPrompt({ticket}),20000)};
+  try{api.postMessage({type:'failed-prompt',ticket,...(revisionDraft?{revision:true}:{}),session_id:renderedSession,run_id:run,first:saved.first});}
+  catch{receiveFailedPrompt({ticket});}
+}
 function receiveFailedPrompt(result){
   const saved=pendingPrompt;
   if(!saved||result.ticket!==saved.ticket)return;
   clearPromptLookup();
-  if(!saved.button.isConnected||saved.key!==draftKey||saved.run!==failedRun||
-     byId('runs').value!==saved.run||failedPrompts.get(saved.run)?.first!==saved.first)return;
+  const sources=saved.revisionDraft?cancelledPrompts:failedPrompts;
+  if(!saved.button.isConnected||saved.key!==draftKey||(!saved.revisionDraft&&saved.run!==failedRun)||
+     byId('runs').value!==saved.run||sources.get(saved.run)?.first!==saved.first)return;
   if(saved.revision!==draftRevision||!draftAvailable()){
     byId('status').textContent='Your draft changed. The original prompt was not inserted.';return;
   }
@@ -1531,7 +1541,10 @@ function receiveFailedPrompt(result){
      typeof result.text!=='string'||!result.text.trim()||result.text.length>262144){
     byId('status').textContent='Could not retrieve the original prompt. Load older messages and try again.';return;
   }
-  restoreFailedText(originalPromptText(result.text,result.files));
+  const text=originalPromptText(result.text,result.files);
+  if(!text.trim())return;
+  if(saved.revisionDraft)saved.revisionDraft(text);
+  else restoreFailedText(text);
 }
 function syncFailedPrompt(){
   const previous=byId('edit-failed-prompt'),source=failedPrompts.get(failedRun);
@@ -1543,7 +1556,8 @@ function syncFailedPrompt(){
     note.hidden=!note.textContent;
   }
   if(!source||source.key!==draftKey||byId('runs').value!==failedRun){
-    clearPromptLookup();previous?.remove();return;
+    if(!pendingPrompt?.revisionDraft)clearPromptLookup();
+    previous?.remove();return;
   }
   if(previous)return;
   const button=node('button','Edit prompt');
@@ -1558,12 +1572,7 @@ function syncFailedPrompt(){
       prompt.focus();return;
     }
     if(saved.text)return restoreFailedText(saved.text);
-    const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
-    button.disabled=true;button.textContent='Loading prompt…';
-    pendingPrompt={ticket,button,key:draftKey,run:failedRun,revision:draftRevision,first:saved.first,
-      timer:setTimeout(()=>receiveFailedPrompt({ticket}),20000)};
-    try{api.postMessage({type:'failed-prompt',ticket,session_id:renderedSession,run_id:failedRun,first:saved.first});}
-    catch{receiveFailedPrompt({ticket});}
+    lookupPrompt(button,failedRun,saved);
   };
   // Prompt metadata can arrive after Review is already clickable. Keep
   // the distance from those actions to the bottom of the chat stable.
@@ -2450,14 +2459,19 @@ function operations(items){
         if(!draftAvailable()||pendingPrompt){
           status.textContent='Your draft is kept. Finish or clear it before drafting a revision.';return;
         }
-        // Keep direct source selectors at the start so native single-file limits
-        // survive resubmission. Never turn quoted slash commands into commands.
-        const original=saved.text.trimStart().startsWith('/')?'Original request:\n'+saved.text:saved.text;
-        const text=original+'\n\nThe proposed edit was denied.'+
-          (diagnostic?' '+diagnostic:'')+' Recheck the current files and earlier actions before proposing a revised edit.\n\nReview feedback: ';
-        if(text.length>262144){status.textContent='The original request is too long for a revision draft.';return;}
-        restoreFailedText(text);
-        status.textContent='Add your feedback and review the request before sending. Reattach any files you need.';
+        const revise=request=>{
+          if(operationRows.get(item.id)?.section!==section)return;
+          // Keep direct source selectors at the start so native single-file limits
+          // survive resubmission. Never turn quoted slash commands into commands.
+          const original=request.trimStart().startsWith('/')?'Original request:\n'+request:request;
+          const text=original+'\n\nThe proposed edit was denied.'+
+            (diagnostic?' '+diagnostic:'')+' Recheck the current files and earlier actions before proposing a revised edit.\n\nReview feedback: ';
+          if(text.length>262144){status.textContent='The original request is too long for a revision draft.';return;}
+          restoreFailedText(text);
+          status.textContent='Add your feedback and review the request before sending. Reattach any files you need.';
+        };
+        if(saved.text)revise(saved.text);
+        else lookupPrompt(button,item.run_id,saved,revise);
       };
       fileReviewActions.append(button);
     }
