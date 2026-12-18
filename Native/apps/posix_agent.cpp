@@ -1115,7 +1115,7 @@ class PosixAgent final : public RunExecutor {
                         // The provider can stream old page content before the
                         // binding and fresh evidence checks. Publish only progress
                         // until conversation.assistant commits the checked answer.
-                        if((policy.requires_browser() || command_replay.awaiting_execution()) && event.kind=="model.text"){
+                        if((policy.requires_browser() || command_replay.hold_execution_claims()) && event.kind=="model.text"){
                             (void)store_.append_event(id,event.kind,R"({"text":"","pending":true})").get();
                             return;
                         }

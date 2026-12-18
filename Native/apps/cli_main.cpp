@@ -1484,7 +1484,7 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                     else if(reason=="browser_evidence_missing")
                         detail="No verified browser result was recorded in this turn. Check Activity before retrying.";
                     else if(reason=="command_evidence_missing")
-                        detail="The model claimed execution without a command attempt in this turn. Check Activity before retrying.";
+                        detail="The model reported a command or output that the recorded results could not verify. Check Activity before retrying.";
                     else if(reason=="provider_incomplete_action"){
                         detail=incomplete_description(data);
                         if(data.contains("action_error")&&data.at("action_error")=="empty")

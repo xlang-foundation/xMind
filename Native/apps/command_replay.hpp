@@ -96,6 +96,68 @@ class CommandReplay {
     std::string applied_files() const {
         return std::to_string(file_changes_) + (file_changes_==1?" file change":" file changes");
     }
+    // A test runner's exit cannot attest to a separate console example.
+    // Keep small literal local invocations within this turn only. Never
+    // execute or pass the model's claimed command back to the tool layer.
+    bool real_example_=false;
+    std::map<std::string,std::string> examples_;
+    void record_example(const std::string& executable,const Json& argv,const Json& result,int code){
+        if(!real_example_ || !executable.starts_with("./"))return;
+        const auto literal=[](const std::string& arg){
+            return !arg.empty() && arg.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./:+,=-")==arg.npos;
+        };
+        if(!literal(executable))return;
+        std::string line=executable;
+        for(const auto& value:argv){
+            const auto& arg=value.get_ref<const std::string&>();
+            if(!literal(arg)||line.size()+arg.size()>4096)return;
+            line+=" "+arg;
+        }
+        examples_.erase(line);
+        if(code!=0||examples_.size()>=32||!result.contains("stdout")||
+           !result.contains("truncated")||result.at("truncated")!=false)return;
+        const auto& out=result.at("stdout");
+        if(!text(out,"data")||!out.contains("byte_count")||!out.contains("encoding")||out.at("encoding")!="utf-8")return;
+        const auto& data=out.at("data").get_ref<const std::string&>();
+        if(data.size()>32768||out.at("byte_count")!=data.size())return;
+        examples_.emplace(std::move(line),data);
+    }
+    bool unsupported_example(std::string_view reply)const{
+        if(!real_example_)return false;
+        auto take=[](std::string_view& text){
+            const auto end=text.find('\n');
+            auto line=text.substr(0,end);
+            text.remove_prefix(end==text.npos?text.size():end+1);
+            if(line.ends_with('\r'))line.remove_suffix(1);
+            return line;
+        };
+        bool fenced=false;
+        while(!reply.empty()){
+            auto line=take(reply);
+            const auto start=line.find_first_not_of(" \t");
+            if(start==line.npos)continue;
+            if(line.substr(start).starts_with("```")){fenced=!fenced;continue;}
+            if(!line.substr(start).starts_with("$ ./"))continue;
+            auto command=line.substr(start+2);
+            const auto found=examples_.find(std::string(command));
+            if(found==examples_.end())return true;
+            auto output=std::string_view(found->second);
+            while(!output.empty()){
+                if(reply.empty()||take(reply)!=take(output))return true;
+            }
+            if(fenced){
+                auto remaining=reply;
+                while(!remaining.empty()){
+                    auto next=take(remaining);
+                    const auto at=next.find_first_not_of(" \t");
+                    if(at==next.npos)continue;
+                    if(!next.substr(at).starts_with("```")&&!next.substr(at).starts_with("$ ./"))return true;
+                    break;
+                }
+            }
+        }
+        return false;
+    }
     bool command_requested_=false, command_attempted_=false, edit_first_=false;
     bool explain_output_=false;
     static bool prohibits_retry(std::string_view task) {
@@ -275,6 +337,8 @@ public:
         command_requested_=edit_first_ || task.starts_with("run ") || task.starts_with("execute ") ||
             task.starts_with("build and run ") || task.starts_with("compile and run ");
         const auto question=task.substr(0,task.find("\n\nattached workspace files:"));
+        real_example_=question.find("real example")!=question.npos ||
+            question.find("run an example")!=question.npos || question.find("run a sample")!=question.npos;
         explain_output_=command_requested_ && question.find("explain why")!=question.npos;
     }
     void defer_execution(ModelRequest& request) const {
@@ -304,7 +368,9 @@ public:
             "Keep the user's restrictions. Do not claim an outcome or invent a command. "
             "If the request cannot be fulfilled, explain why without claiming execution.";
     }
+    bool hold_execution_claims() const {return real_example_||awaiting_execution();}
     bool unsupported_execution(std::string_view reply) const {
+        if(unsupported_example(reply))return true;
         if(!awaiting_execution())return false;
         const auto first=reply.find_first_not_of(" \t\r\n*");
         if(first==reply.npos)return false;
@@ -453,6 +519,9 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(real_example_)info+=" A real example requires a separate direct invocation of the local program if allowed. "
+            "A test script alone cannot verify an example. Use the recorded command and exact stdout. "
+            "If unavailable, state what is missing instead of showing a simulated transcript.";
         if(explain_output_&&finished_)
             info+=" A single output does not establish how the program works. Before explaining why it printed that value, "
                   "inspect the relevant implementation with a permitted read tool if available. "
@@ -640,6 +709,7 @@ public:
                     }
                     latest_tests_.clear();
                     build_driver_=false;
+                    examples_.clear();
                     ++file_changes_;
                     exit_after_write_.reset();
                 }
@@ -661,6 +731,7 @@ public:
             failed_without_arguments_=*code!=0&&argv.empty();
             const auto& executable=args.at("executable").get_ref<const std::string&>();
             const auto name=std::string_view(executable).substr(executable.rfind('/')+1);
+            record_example(executable,argv,result,*code);
             remember_build(name,argv,*code!=0);
             build_driver_=name=="make"||name=="gmake"||name=="ninja"||
                 (name=="cmake"&&!argv.empty()&&argv.front()=="--build");

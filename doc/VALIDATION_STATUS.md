@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Command examples — 2026-12-18
+
+[Peakgap assisted recovery](evidence/20261218-peakgap.md#assisted-recovery-and-false-example)
+exposed an incorrect console example after a passing test script. The
+updated Mac runtime verified a separate direct invocation. The original
+failure and false success remain in the record.
+
 ## C++ generation and invalid file proposals — 2026-12-18
 
 [Peakgap](evidence/20261218-peakgap.md) compiled and passed 125 independent

@@ -1211,7 +1211,7 @@ const turnStopLabels=new Map([
   ['browser_origin_changed','The page changed site. xMind released the tab without sharing the new page content.'],
   ['browser_dispatch_blocked','xMind could not confirm browser access and did not send the last action to the browser.'],
   ['browser_evidence_missing','The agent did not verify the requested browser result.'],
-  ['command_evidence_missing','The model claimed execution without a command attempt in this turn.'],
+  ['command_evidence_missing','The model reported a command or output that the recorded results could not verify.'],
   ['desktop_status_unavailable','The agent could not verify desktop access.'],
   // A saved turn describes its own environment. The current server,
   // browser permissions and port owner may have changed since then.

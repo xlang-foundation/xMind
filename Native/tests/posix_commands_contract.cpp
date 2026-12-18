@@ -224,6 +224,37 @@ void reported_tests_contract(){
         };
         Json done={{"operation_id","first"},{"termination","exited"},{"exit_code",0},{"process_tree_retired",true}};
         {
+            const ModelToolCall suite{"suite","run_command",R"({"executable":"bash","arguments":["test_peakgap.sh"]})"};
+            const ModelToolCall sample{"sample","run_command",R"({"executable":"./peakgap","arguments":["7","3","15","8","-2","4"]})"};
+            auto receipt=[&](std::string output){
+                auto result=done;
+                result["truncated"]=false;
+                result["stdout"]={{"data",output},{"byte_count",output.size()},{"encoding","utf-8"}};
+                return result;
+            };
+            CommandReplay example;
+            example.observe_request("Add automated tests, run them against the existing executable and show me a real example.");
+            auto report=[](std::string value){return "Example\n\x60\x60\x60sh\n$ ./peakgap 7 3 15 8 -2 4\n"+value+"\n\x60\x60\x60\n";};
+            example.invoke(suite,false,[&]{return receipt("All tests passed\n");},[](const auto&,bool){});
+            require(example.unsupported_execution(report("13")),"test suite used as evidence of invented example");
+            require(example.unsupported_execution(report("12")),"guessed example passed without execution");
+            require(!example.unsupported_execution("Tests passed. I have not run a separate example."),"honest limitation rejected");
+            example.invoke(sample,false,[&]{return receipt("12\n");},[](const auto&,bool){});
+            require(!example.unsupported_execution(report("12")),"verified example rejected");
+            require(example.unsupported_execution(report("13")),"mismatched stdout accepted");
+            require(example.unsupported_execution(report("12")+report("13")),"second false transcript accepted");
+            require(example.unsupported_execution("$ ./peakgap 7 3\n12\n"),"different argument list accepted");
+            require(example.hold_execution_claims(),"provisional transcript could escape before checking");
+            require(example.unsupported_execution(report("12\n13")),"extra output line accepted");
+            auto partial=receipt("12\n");
+            partial["truncated"]=true;
+            example.invoke(sample,false,[&]{return partial;},[](const auto&,bool){});
+            require(example.unsupported_execution(report("12")),"truncated result reused earlier stdout");
+            CommandReplay discussion;
+            discussion.observe_request("Explain this transcript without running anything.");
+            require(!discussion.unsupported_execution(report("13")),"discussion treated as a live example");
+        }
+        {
             const ModelToolCall test{"test","run_command",R"({"executable":"./suite","arguments":["--test"]})"};
             const auto receipt=[&](std::string line){
                 auto result=done;
