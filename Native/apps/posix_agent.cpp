@@ -185,7 +185,7 @@ class PosixAgent final : public RunExecutor {
         };
         const auto receipt=Json::parse(registry.invoke(operation,run,definitions.front().name,args.dump(),expiry,deadline,cancel,guard));
         const auto reply=Json::parse(receipt.at("response_json").get<std::string>());
-        auto result=Json::parse(reply.at("result").at("content").at(0).at("text").get<std::string>());
+        auto result=browser_check_result(args,reply);
         result["url"]=page.at("url");
         return result;
     }
@@ -1216,16 +1216,16 @@ class PosixAgent final : public RunExecutor {
                     (void)store_.transition(id,state,RunState::failed,R"({"reason":"browser_evidence_missing"})").get();
                     return;
                 }
-                if(browser && browser->requested && completion.tool_calls.empty() && completion.refusal.empty()){
-                    if(!browser->checked && !evidence_retry){
+                if(browser && browser->requested && completion.tool_calls.empty()){
+                    if(!browser->checked && !evidence_retry && completion.refusal.empty() && turn+1<max_calls){
                         discard_reply();
                         (void)store_.append_event(id,"agent.browser_evidence_required","{}").get();
                         evidence_retry=true;
                         continue;
                     }
-                    if(!browser->passed){
+                    if(const auto reason=browser->failure_reason();!reason.empty()){
                         discard_reply();
-                        (void)store_.complete_run(id,Json{{"content",browser->report()}}.dump()).get();
+                        (void)store_.transition(id,state,RunState::failed,Json{{"reason",reason}}.dump()).get();
                         return;
                     }
                 }

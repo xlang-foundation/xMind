@@ -483,6 +483,43 @@ int main(int argc,char** argv) {
             require(check.checked && !check.passed,"failed check was treated as success");
             check.record({{"passed",true},{"typed",true},{"matched",true}});
             require(check.passed && check.form && check.matched && !check.clicked,"browser result lost");
+            check.record({{"error",{{"code","server_not_ready"}}}});
+            require(!check.passed&&!check.form&&!check.matched,"stale browser success survived a failed check");
+            check.record({{"passed",true},{"clicked","yes"}});
+            require(!check.passed,"nonboolean click receipt accepted");
+            check.record({{"passed",true},{"error",{{"code","invalid"}}}});
+            require(!check.passed,"contradictory check accepted");
+            require(check.failure_reason()=="browser_check_failed","failed check marked complete");
+            check.record({{"status",200}});
+            require(check.failure_reason()=="browser_evidence_missing","missing browser receipt marked complete");
+            const nlohmann::json steps={{"placeholder","Search"},{"type","none"},{"click","Reset"},{"expect","All"}};
+            const nlohmann::json success={{"passed",true},{"typed",true},{"clicked",true},{"matched",true},{"status",200},{"errors",0}};
+            require(verified_browser_check(steps,success),"complete browser receipt rejected");
+            auto browser_reply=nlohmann::json::parse(R"({"result":{"content":[{"type":"text","text":"bad"}]}})");
+            require(browser_check_result(steps,browser_reply).at("passed")==false,"malformed JSON accepted");
+            browser_reply["result"]["content"][0]["text"]=success.dump();
+            require(browser_check_result(steps,browser_reply)==success,"valid MCP browser result lost");
+            browser_reply["result"]["isError"]=true;
+            require(browser_check_result(steps,browser_reply).at("passed")==false,"MCP error with success body accepted");
+            browser_reply["result"]["isError"]=false;
+            browser_reply["result"]["content"].push_back(nullptr);
+            require(browser_check_result(steps,browser_reply).at("passed")==false,"ambiguous browser result accepted");
+            check.record(success);
+            require(check.failure_reason().empty(),"fresh successful observation did not recover");
+            for(const auto key:{"typed","clicked","matched","status","errors","passed"}){
+                auto bad=success;bad.erase(key);
+                require(!verified_browser_check(steps,bad),"missing browser evidence accepted");
+                bad[key]=false;
+                require(!verified_browser_check(steps,bad),"failed browser step accepted");
+            }
+            for(const auto key:{"type","click","expect"}){
+                auto fewer=steps;fewer.erase(key);
+                require(!verified_browser_check(fewer,success),"unrequested browser effect accepted");
+            }
+            auto invalid=success;invalid["errors"]=1;
+            require(!verified_browser_check(steps,invalid),"page errors ignored");
+            invalid=success;invalid["status"]=404;
+            require(!verified_browser_check(steps,invalid),"failed navigation ignored");
             require(!BrowserEvidence("Explain the browser_check syntax").requested,"documentation question forced a check");
             require(!BrowserEvidence("Do not use browser_check").requested,"negative instruction forced a check");
             ModelRequest original;

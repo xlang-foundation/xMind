@@ -112,6 +112,17 @@ export async function verifyCliUsagePresentation(binary) {
     result=await invoke();assert.equal(result.code,1);assert.deepEqual(lines(result),['Input 5 tokens']);
     assert.match(result.stderr,/Run failed\./);assert.doesNotMatch(result.stderr,/Fixture provider stopped/,'Unknown backend text must stay private');
     const secret='private-provider-body\x1b[2J';
+    for(const [reason,message] of [
+      ['browser_check_failed',/browser check failed.*recorded browser result/],
+      ['browser_evidence_missing',/No verified browser result.*Activity/]
+    ]){
+      set([['run.failed',{reason,private:secret}]],'failed');
+      result=await invoke();
+      assert.equal(result.code,1);
+      assert.equal(result.stdout,'');
+      assert.match(result.stderr,message);
+      assert.doesNotMatch(result.stderr,/private-provider-body|\x1b/);
+    }
     for(const [action_error,content_state,message] of [
       ['empty','empty',/empty string/],['empty','null',/null content/],
       ['empty','missing',/omitted the content field/],['empty','whitespace',/only whitespace/],
