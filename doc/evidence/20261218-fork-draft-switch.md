@@ -25,3 +25,28 @@ tests passed. The installed VSIX predates this change.
 ```sh
 node --test Native/tests/application_session_usage.test.mjs extensions/vscode/tests/{client,extension-host,renderer}.test.js views/browser/tests/{classic-script,connection,controller,layout}.test.cjs
 ```
+
+## Installed VS Code follow-up
+
+Upgraded the isolated Apple Silicon profile from 0.1.140 to 0.1.141
+using the [external package procedure](20261218-installed-metric-filters.md)
+at revision 95729681. The previous VSIX remains available for rollback.
+The new archive SHA-256 was
+`64ae15e5eb8cefa972aff737a39d7f459ad27c317d4cd6493b8bcc6af6f8e172`.
+VS Code emitted DEP0169 during installation and listed 0.1.141 afterward.
+All 25 installed files verified. Installed media/chat.js matched the live
+Edge asset byte for byte. The combined command above passed all 913 tests
+with XMIND_TEST_RENDERER_ROOT pointing at the new installation.
+
+Open the installed sidebar against a private snapshot of the same journal
+with no inference configured. Verify the external bootstrap reports 0.1.141
+and CLI usage reports 1,158 turns and 113 requests for the preview session.
+Use the nested intervals.mk fork with two consecutive fork #1 suffixes.
+Type Draft322 into Message xMind and confirm the value before switching.
+The initial paste did not populate the field, so the check used typed text.
+Choose /server status 5173 through Conversation history. During Loading the
+composer was empty, the fork notice absent and Send disabled. Return to the
+nested fork. The notice and exact draft returned. Clear the field and verify
+it is empty before closing the test host. Both live sites still returned
+HTTP 200. This checks the actual editor transition and draft restoration.
+The previous Edge run covers sending. The normal editor profile was unchanged.
