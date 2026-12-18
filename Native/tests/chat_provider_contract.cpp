@@ -775,6 +775,22 @@ int main(int argc,char** argv) {
                         nlohmann::json{{"shape",shape},{"transport","stream"}},"Unbounded edit diagnostic");
                     cantorserve::ActionRetry retry;
                     require(retry.begin(error,{}),"Missing edit recovery");
+                    cantorserve::ActionRetry reverse;
+                    const cantorserve::IncompleteAction empty("Empty text action response");
+                    require(reverse.begin(empty,{}) && reverse.use_document(),"Missing JSON retry");
+                    std::stop_source cancelled;
+                    cancelled.request_stop();
+                    require(!reverse.begin(error,cancelled.get_token(),true,false,true) &&
+                            !reverse.begin(error,{},true,false,false) &&
+                            reverse.begin(error,{},true,false,true) && !reverse.use_document() &&
+                            reverse.retrying_edit() && !reverse.begin(empty,{},true,true,true) &&
+                            !reverse.begin(error,{},true,false,true),"Unbounded reverse edit recovery");
+                    auto correction=edit;
+                    correction.messages={{MessageRole::system,"base"}};
+                    reverse.guide_format(correction);
+                    require(correction.retry_invalid_edit && correction.messages.front().content==
+                        "base "+std::string(cantorserve::RejectedEdit::explanation(error.issue).second),
+                        "Missing correction after rejected document");
                     auto request=edit;
                     request.messages={{MessageRole::system,"base"}};
                     retry.guide_format(request);

@@ -1193,7 +1193,9 @@ class PosixAgent final : public RunExecutor {
                     draft.clear();
                     (void)store_.finish_model_call(id, id, attempt).get();
                     if (requesting_command || !repair.begin(error,cancel,cantorserve::document_retry_supported(provider,request),
-                            repair.correcting_proposal(request) && empty_content_state=="empty")) {
+                            repair.correcting_proposal(request) && empty_content_state=="empty",
+                            !request.answer_only && !request.recovery_read && request.unfinished_file.empty() &&
+                            offers("edit_file"))) {
                         if(first_token)rejected_timing={{"rejected_attempt",attempt},{"first_token_ms",*first_token}};
                         throw;
                     }

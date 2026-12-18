@@ -227,16 +227,27 @@ class ActionRetry {
     bool missing_tool=false;
     bool malformed_command=false;
     bool malformed_create=false;
-    bool transport_fallback=false;
+    bool transport_fallback=false, empty_first=false;
     bool create_allowed(const ModelRequest& request)const{
         return malformed_create && !request.answer_only && !request.recovery_read && request.unfinished_file.empty() &&
             std::ranges::any_of(request.tools,[](const auto& tool){return tool.name=="create_file";});
     }
 public:
     bool begin(const IncompleteAction& error,std::stop_token cancel,bool allow_document=true,
-               bool empty_correction_stream=false){
+               bool empty_correction_stream=false,bool allow_edit_correction=false){
         if(cancel.stop_requested())return false;
         if(used){
+            // A document requested after an empty stream may be the first
+            // actual proposal. Give a rejected edit one guided correction.
+            if(document && empty_first && allow_edit_correction && !transport_fallback){
+                if(const auto* edit=dynamic_cast<const RejectedEdit*>(&error)){
+                    edit_issue=edit->issue;
+                    malformed_edit=true;
+                    document=false;
+                    transport_fallback=true;
+                    return true;
+                }
+            }
             // A rejected RUN, EDIT or CREATE can be followed by an explicitly
             // empty correction. Switch transport once without replaying it.
             if((!malformed_command&&!malformed_create&&!edit_issue)||transport_fallback||document||!allow_document||!empty_correction_stream||
@@ -249,6 +260,7 @@ public:
         transport_fallback=false;
         // A failed JSON follow-up gets the usual single repair over SSE.
         const std::string_view code=incomplete_code(error);
+        empty_first=code=="empty";
         malformed_edit=code=="invalid_edit";
         edit_issue.reset();
         if(const auto* edit=dynamic_cast<const RejectedEdit*>(&error))edit_issue=edit->issue;
