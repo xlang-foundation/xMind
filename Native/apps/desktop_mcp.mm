@@ -12,6 +12,18 @@
 
 namespace agentflow::desktop {
 namespace {
+// Accessibility trust can outlive the interactive login. Never infer an
+// unlocked display from an active application or a focused AX element.
+bool interactive_session(){
+    NSDictionary* info=CFBridgingRelease(CGSessionCopyCurrentDictionary());
+    if(!info)return false;
+    id user=info[(__bridge NSString*)kCGSessionUserIDKey];
+    id locked=info[@"CGSSessionScreenIsLocked"];
+    return [user isEqual:@(geteuid())] &&
+        [info[(__bridge NSString*)kCGSessionOnConsoleKey] isEqual:@YES] &&
+        [info[(__bridge NSString*)kCGSessionLoginDoneKey] isEqual:@YES] &&
+        (!locked || [locked isEqual:@NO]);
+}
 id attribute(id item,CFStringRef name){
     CFTypeRef value=nullptr;
     if(!item||CFGetTypeID((__bridge CFTypeRef)item)!=AXUIElementGetTypeID())return nil;
@@ -73,7 +85,7 @@ struct Editor final: Target {
         size=attribute(window,kAXSizeAttribute);
     }
     bool current() const override {
-        if(!AXIsProcessTrusted()||!doc.valid()||app.terminated||!app.active||!textedit(app))return false;
+        if(!interactive_session()||!AXIsProcessTrusted()||!doc.valid()||app.terminated||!app.active||!textedit(app))return false;
         id location=attribute(window,kAXDocumentAttribute);
         if(![location isKindOfClass:NSString.class])return false;
         NSURL* url=[NSURL URLWithString:location];
@@ -89,7 +101,7 @@ struct Editor final: Target {
             same(attribute(root,kAXFrontmostAttribute),@YES);
     }
     bool empty() const override {
-        return doc.valid(true)&&same(attribute(area,kAXNumberOfCharactersAttribute),@0);
+        return interactive_session()&&doc.valid(true)&&same(attribute(area,kAXNumberOfCharactersAttribute),@0);
     }
     Insertion insert(std::string_view text,Clock::time_point deadline) override {
         NSString* value=[[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSUTF8StringEncoding];
@@ -104,7 +116,7 @@ struct Editor final: Target {
         // This single-flight peer treats any pending request, cancellation or
         // disconnected owner as a stop before crossing the input boundary.
         pollfd control{STDIN_FILENO,POLLIN,0};
-        if(poll(&control,1,0)!=0||Clock::now()>=deadline)return Insertion::stopped;
+        if(!interactive_session()||!AXIsProcessTrusted()||poll(&control,1,0)!=0||Clock::now()>=deadline)return Insertion::stopped;
         // Address the exact AX object. Never send system-wide keys or replace the full document.
         return AXUIElementSetAttributeValue((__bridge AXUIElementRef)area,kAXSelectedTextAttribute,
             (__bridge CFStringRef)value)==kAXErrorSuccess?Insertion::attempted:Insertion::uncertain;
@@ -112,6 +124,7 @@ struct Editor final: Target {
     bool matches(std::string_view text) const override {
         NSString* expected=[[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSUTF8StringEncoding];
         if(!same(attribute(area,kAXNumberOfCharactersAttribute),@(expected.length)))return false;
+        if(!current())return false;
         id value=attribute(area,kAXValueAttribute);
         return [value isKindOfClass:NSString.class]&&[value isEqualToString:expected]&&current();
     }
@@ -121,9 +134,10 @@ struct MacAdapter final: Adapter {
     explicit MacAdapter(const std::string& file){
         if(!file.empty())doc=std::make_unique<Document>([NSString stringWithUTF8String:file.c_str()]);
     }
+    bool session_active() const override {return interactive_session();}
     bool permitted() const override {return AXIsProcessTrusted();}
     std::unique_ptr<Target> focused() const override {
-        if(!doc||!doc->valid()||!permitted())return {};
+        if(!doc||!doc->valid()||!session_active()||!permitted())return {};
         auto app=NSWorkspace.sharedWorkspace.frontmostApplication;
         if(!textedit(app))return {};
         return std::make_unique<Editor>(*doc,app);

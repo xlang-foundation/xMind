@@ -1751,6 +1751,8 @@ test('desktop receipts require matching request, operation and configuration bef
   assert.doesNotMatch(show({},{...value,input_enabled:true}),/Typing disabled/);
   plan.arguments_json=JSON.stringify({action:'inspect',document:'Test.txt'});
   assert.match(show({},{available:false,reason:'accessibility_denied'}),/Accessibility not granted/);
+  assert.match(show({},{available:false,reason:'session_unavailable'}),/Desktop session locked or unavailable/);
+  assert.doesNotMatch(show({request_id:'other'},{available:false,reason:'session_unavailable'}),/Desktop session locked/);
   assert.match(show({},{application:'TextEdit',document:'Test.txt',empty:true}),/Focused document is empty/);
   assert.doesNotMatch(show({},{application:'TextEdit',document:'other.txt',empty:true}),/Focused document is empty/);
  }finally{r.dom.window.close();}

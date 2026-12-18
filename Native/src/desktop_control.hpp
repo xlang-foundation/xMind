@@ -20,6 +20,7 @@ struct Target {
 };
 struct Adapter {
     virtual ~Adapter()=default;
+    virtual bool session_active() const=0;
     virtual bool permitted() const=0;
     virtual std::unique_ptr<Target> focused() const=0;
     virtual std::string nonce() const=0;
@@ -72,7 +73,8 @@ public:
         if(!agent_arguments(args,document))return error("invalid_arguments");
         auto result=perform({{"action",args.at("action")}},now);
         // A read-only observation of unavailable access is a completed check.
-        if(result.contains("error")&&(result["error"]=="accessibility_denied"||result["error"]=="target_unavailable"))
+        if(result.contains("error")&&(result["error"]=="accessibility_denied"||result["error"]=="target_unavailable"||
+                                     result["error"]=="session_unavailable"))
             return {{"available",false},{"reason",result.at("error")}};
         return result;
     }
@@ -82,15 +84,21 @@ private:
         if(!args.is_object()||!args.contains("action")||!args["action"].is_string())return error("invalid_arguments");
         const auto& action=args.at("action");
         if(action=="release"&&args.size()==1){release();return {{"released",true}};}
-        if(action=="status"&&args.size()==1)
-            return {{"accessibility",adapter.permitted()},{"bound",!document.empty()},{"input_enabled",!document.empty()&&writable}};
+        if(action=="status"&&args.size()==1){
+            const bool permitted=adapter.permitted();
+            const bool enabled=!document.empty()&&writable&&permitted&&adapter.session_active();
+            if(!enabled){selection.reset();ticket.clear();}
+            return {{"accessibility",permitted},{"bound",!document.empty()},{"input_enabled",enabled}};
+        }
         if(document.empty())return error("no_document");
         if(action=="inspect"&&args.size()==1){
             selection.reset();ticket.clear();
+            if(!adapter.session_active())return error("session_unavailable");
             if(!adapter.permitted())return error("accessibility_denied");
             auto target=adapter.focused();
             if(!target||!target->current())return error("target_unavailable");
             const bool blank=target->empty();
+            if(!adapter.session_active())return error("session_unavailable");
             Json result={{"application","TextEdit"},{"document",document},{"empty",blank}};
             if(blank&&writable){
                 ticket=adapter.nonce();
@@ -108,6 +116,7 @@ private:
         const auto& text=args["text"].get_ref<const std::string&>();
         if(text.empty()||text.size()>4096||text.find('\0')!=text.npos)return error("invalid_arguments");
         if(!target||expected.empty()||args["ticket"]!=expected||now>=expires)return error("inspect_again");
+        if(!adapter.session_active()){release();return error("session_unavailable");}
         if(!adapter.permitted()||!target->current()||!target->empty()||!target->current()||Clock::now()>=expires){
             release();return error("target_changed");
         }
@@ -115,7 +124,7 @@ private:
         release();
         const auto outcome=target->insert(text,expires);
         if(outcome==Insertion::stopped)return error("stopped_before_input");
-        if(outcome!=Insertion::attempted||!adapter.permitted()||!target->current()||!target->matches(text))
+        if(outcome!=Insertion::attempted||!adapter.session_active()||!adapter.permitted()||!target->current()||!target->matches(text))
             return error("input_outcome_uncertain");
         return {{"editor_verified",true},{"save_verified",false}};
     }

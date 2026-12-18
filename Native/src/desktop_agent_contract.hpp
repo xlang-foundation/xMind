@@ -31,7 +31,8 @@ inline bool agent_result(const Json& args,const Json& value,std::string_view doc
     if(args["action"]=="status")
         return valid_status(value)&&value["bound"]==!document.empty();
     if(value.size()==2&&value.contains("available")&&value["available"]==false&&value.contains("reason"))
-        return value["reason"]=="accessibility_denied"||value["reason"]=="target_unavailable";
+        return value["reason"]=="accessibility_denied"||value["reason"]=="target_unavailable"||
+               value["reason"]=="session_unavailable";
     return value.size()==3&&value.contains("application")&&value["application"]=="TextEdit"&&
         value.contains("document")&&value["document"]==std::string(document)&&
         value.contains("empty")&&value["empty"].is_boolean();

@@ -1,6 +1,8 @@
 import {spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 const exe=process.argv[2];
+const expectation=process.argv[3];
+assert.ok([undefined,'--expect-active','--expect-inactive'].includes(expectation));
 const request=(id,method,params={})=>({jsonrpc:'2.0',id,method,params});
 const run=(args,input)=>spawnSync(exe,args,{input,encoding:'utf8',timeout:5000,maxBuffer:65536});
 const call=(id,action)=>request(id,'tools/call',{name:'desktop_use',arguments:{action}});
@@ -52,7 +54,11 @@ try{
  assert.deepEqual(checked[1].tools[0].inputSchema.properties.action.enum,['status','inspect']);
  assert.deepEqual(JSON.parse(checked[2].content[0].text),{accessibility:status.accessibility,bound:true,input_enabled:false});
  assert.equal(checked[3].isError,false);
- assert.deepEqual(JSON.parse(checked[3].content[0].text),{available:false,reason:status.accessibility?'target_unavailable':'accessibility_denied'});
+ const observation=JSON.parse(checked[3].content[0].text);
+ const inactive=observation.reason==='session_unavailable';
+ if(expectation)assert.equal(inactive,expectation==='--expect-inactive','Desktop session availability');
+ const reason=inactive?'session_unavailable':status.accessibility?'target_unavailable':'accessibility_denied';
+ assert.deepEqual(observation,{available:false,reason});
  for(const result of checked.slice(4))assert.equal(result.isError,true);
  assert.equal(run(['--agent-readonly',file,'--allow-insert'],'').status,2);
  const args=['--textedit',file];
@@ -63,7 +69,14 @@ try{
  const bound=JSON.parse(replies[2].result.content[0].text);
  assert.deepEqual(bound,{accessibility:status.accessibility,bound:true,input_enabled:false});
  const denied=JSON.parse(replies[3].result.content[0].text);
- assert.deepEqual(denied,{error:status.accessibility?'target_unavailable':'accessibility_denied'});
+ assert.deepEqual(denied,{error:reason});
+ if(inactive){
+   const probe=run([...args,'--allow-insert'],send(messages.slice(2,7)));
+   assert.equal(probe.status,0);
+   const results=probe.stdout.trim().split('\n').map(x=>JSON.parse(JSON.parse(x).result.content?.[0]?.text??'null'));
+   assert.deepEqual(results[2],{accessibility:status.accessibility,bound:true,input_enabled:false});
+   assert.deepEqual(results[3],{error:'session_unavailable'});
+ }
  assert.equal(replies[3].result.isError,true);
  assert.equal(fs.readFileSync(file,'utf8'),'');
  fs.symlinkSync(file,link);

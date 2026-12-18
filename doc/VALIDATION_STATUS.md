@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Desktop MCP session checks on macOS — 2026-12-18
+
+The [locked Mac test](evidence/20261218-desktop-lock.md) verified that the
+candidate peer withheld input tickets and reported an unavailable session.
+The unlocked control and live editor workflow remain open.
+
 ## Parent app usage and expired edit recovery on macOS — 2026-12-18
 
 [CLI, renderer and journal evidence](evidence/20261218-host-ledger-recovery.md)

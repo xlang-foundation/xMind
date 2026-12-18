@@ -890,6 +890,7 @@ function desktopResult(item,plan,args){
   }
   if(fields===2&&value.available===false){
     if(value.reason==='accessibility_denied')return 'Accessibility not granted';
+    if(value.reason==='session_unavailable')return 'Desktop session locked or unavailable';
     if(value.reason==='target_unavailable')return 'Focused document unavailable';
   }
   if(fields===3&&value.application==='TextEdit'&&value.document===args.document&&typeof value.empty==='boolean')

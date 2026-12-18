@@ -6,8 +6,8 @@ static void check(bool ok){if(!ok)throw std::runtime_error("desktop contract fai
 
 namespace {
 struct State {
-    bool permitted=true,focused=true,blank=true,confirmed=true,ack=true,stopped=false;
-    int focus_checks=0,lose_focus_at=0,inserts=0,inspections=0;
+    bool active=true,permitted=true,focused=true,blank=true,confirmed=true,ack=true,stopped=false;
+    int active_checks=0,inactive_at=0,focus_checks=0,lose_focus_at=0,inserts=0,inspections=0;
     std::string value;
 };
 struct Control final: Target {
@@ -24,6 +24,7 @@ struct Control final: Target {
 };
 struct Fake final: Adapter {
     mutable State s;
+    bool session_active() const override {return s.active&&++s.active_checks!=s.inactive_at;}
     bool permitted() const override {return s.permitted;}
     std::unique_ptr<Target> focused() const override {
         s.inspections++;
@@ -75,6 +76,38 @@ int main(){
         check(agent_result(query,bound.invoke(query),"Test.txt"));
         check(!agent_result(status,{{"accessibility",true},{"input_enabled",true},{"bound",true}},"Test.txt"));
         check(native.s.inserts==0);
+    }
+    {
+        Fake native;
+        native.s.active=false;
+        Session agent(native,"fixture.txt",false,true);
+        const Json query={{"action","inspect"},{"document","fixture.txt"}};
+        const auto result=agent.invoke(query);
+        check(agent_result(query,result,"fixture.txt")&&result.at("reason")=="session_unavailable");
+        check(native.s.inspections==0);
+    }
+    for(int mode=0;mode<5;++mode){
+        Fake native;
+        Session session(native,"fixture.txt",true);
+        auto& s=native.s;
+        if(mode==0){
+            s.inactive_at=2; // session changed during observation
+            check(session.invoke(inspect)==error("session_unavailable"));
+        }else{
+            check(session.invoke(inspect).contains("ticket"));
+            if(mode==1)s.active=false;
+            if(mode==2||mode==3){
+                if(mode==2)s.active=false;
+                else s.permitted=false;
+                check(session.invoke({{"action","status"}}).at("input_enabled")==false);
+                s.active=s.permitted=true;
+            }
+            if(mode==4)s.inactive_at=s.active_checks+2; // lost after dispatch
+        }
+        const auto result=session.invoke(write);
+        check(result==error(mode==4?"input_outcome_uncertain":mode==1?"session_unavailable":"inspect_again"));
+        s.active=true;
+        check(session.invoke(write).contains("error")&&s.inserts==(mode==4?1:0));
     }
     for(int mode=0;mode<14;mode++){
         Fake native;

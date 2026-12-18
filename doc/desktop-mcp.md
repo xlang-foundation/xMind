@@ -36,6 +36,16 @@ Inspecting a writable, empty target issues a random, single-use ticket with a 30
 
 A validated editor readback returns `editor_verified` and `save_verified: false`. TextEdit may autosave. Verify the file independently. If the peer reports `input_outcome_uncertain` or disconnects during input, inspect the editor and disk before taking any further action. Never automatically retry. A cancellation cannot undo delivered input. The tool returns no editor text. It cannot grant itself OS permission.
 
+## Locked or unavailable desktop
+
+The native Mac peer checks for a logged-in console session belonging to its
+user and checks the screen lock indicator when present. A bound inspection
+returns `session_unavailable` if the session is unavailable. Accessibility
+permission is separate. A status check that finds input disabled discards
+the current ticket. After unlocking or restoring permission, inspect the
+document again. If input was already attempted and verification was lost,
+check the document manually before proceeding. See the [locked Mac test](evidence/20261218-desktop-lock.md).
+
 ## Remaining work
 
 Live focus changes, scaling, safe takeover, saving and reopening have yet to pass with real Accessibility access. Target checks are point-in-time observations. They cannot detect every intervening focus change that returns to the same window. Full desktop integration needs continuous takeover detection, interactive target selection, policy-bound input dispatch and a visible stop control. Windows UI Automation and Linux AT-SPI adapters are still outstanding. See [the release gate](coding-agent-product-readiness.md#r10--computer-use).
