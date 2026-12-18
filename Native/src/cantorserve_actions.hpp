@@ -1679,6 +1679,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // actual task following browser observations, outside the untrusted payload.
     std::string browser_task,read_task,work_task;
     bool after_write=false,after_command=false,invalid_edit=false,repeated_executable=false;
+    bool check_expectations=false;
     const bool coverage_review=intent.find("untested")!=intent.npos || intent.find("coverage")!=intent.npos ||
         intent.find("test cover")!=intent.npos || intent.find("test prove")!=intent.npos ||
         intent.find("test check")!=intent.npos;
@@ -1851,6 +1852,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                             receipt.contains("termination") && receipt["termination"]=="exited" &&
                             receipt.contains("exit_code") && receipt["exit_code"].is_number_integer();
                         after_command=document_retry && exited;
+                        check_expectations=exited && receipt["exit_code"]!=0 && can_edit &&
+                            tests_requested && !source.answer_only;
                         if(exited && receipt["exit_code"]==0 && (!document_retry || tests_requested)){
                             project_command_ok=project_mode;
                             // Existing sources need no save. Require an adjacent, single
@@ -2271,6 +2274,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.back().content+="\nCurrent user task: "+work_task+
             "\nCheck the receipt above. Do not repeat a successful action. Continue any remaining work. "
             "An edit alone does not verify a build or test. Report only observed outcomes.";
+    if(check_expectations)
+        wire.messages.back().content+=
+            "\nIf a test failed, compare its expectation and the implementation with the user's requirements. "
+            "A newly generated assertion can be wrong. Do not change correct behavior to satisfy it. "
+            "Preserve existing coverage and respect the requested edit scope. If the requirement is unclear, ask.";
     if(repeated_executable)
         wire.messages.back().content+="\nThe first argument repeats the executable. Check whether that was intended. "
             "Each entry in arguments is passed literally after the program name. Respect the requested arguments.";

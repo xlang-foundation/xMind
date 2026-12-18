@@ -2602,6 +2602,22 @@ int main() {
         assert(cantorserve::text_actions(work,false,true).messages.back().content==
                cantorserve::text_actions(work).messages.back().content);
     }
+    for(bool retry:{false,true}){
+        auto task=history;
+        task.messages.back().content="Add tests for the string helper and run the tests.";
+        task.messages.push_back({MessageRole::assistant,"",{{"run","run_command",R"({"executable":"npm","arguments":["test"]})"}}});
+        task.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":1})",{},"run"});
+        const auto guided=[&](){
+            return cantorserve::text_actions(task,false,retry).messages.back().content.find(
+                "A newly generated assertion can be wrong")!=std::string::npos;
+        };
+        assert(guided());
+        task.messages.back().tool_call_id="unrelated";
+        assert(!guided());
+        task.messages.back().tool_call_id="run";
+        task.messages.back().content=R"({"termination":"exited","exit_code":0,"stdout":"exit_code 1"})";
+        assert(!guided());
+    }
     for(auto name:{"edit_file","create_file","run_command","run_validation","read_command_output"}){
         auto work=history;
         work.messages.back().content="Fix app.cpp and test it.";

@@ -112,3 +112,26 @@ Edit after a matching read of a named JS or TS source, including JSX,
 TSX, MJS and CJS. Mismatched paths keep the general tools. The same five
 focused contracts passed in 23.52s. This change was not in the live
 runtime for the next assisted request.
+
+## Assisted insertion and failing test
+
+> Fix packages/shared/__tests__/general.spec.ts by adding isNonEmptyString to the existing import and putting the new tests directly below that import, before the existing suite. Cover empty, whitespace, ordinary, boxed and non-string values. Keep the existing tests unchanged and run the shared suite.
+
+Run `8467be732f084f12a633ef6946dee189` rejected the first draft with
+`edit_multiple`. Approved proposal `564f04a316811ac9a900316b12985da2`
+added one test with eight assertions. It expected three spaces to fail.
+That contradicts the length rule. The independent command
+`node node_modules/vitest/vitest.mjs run packages/shared` and the
+agent's Edge-approved `npm test -- shared` (operation
+`fbc2e84a4914faf46a6ac24539237b14`) both exited 1 with 88 passing
+and a failure at general.spec.ts line 5.
+
+xMind then proposed trimming the input. Denied operation
+`6b32d870f6572ad33c37d2bf9e499289` in Edge because it contradicted
+the original length requirement. The turn became cancelled. The source
+SHA-256 remained `dbcb9fe1aa82f183aabfa148cf5a9604e5dc6fc38a4228350640e7273946f3fb`.
+
+The isolated adapter now asks the model to compare assertions and code
+against requirements after a failed command on a test task. Matching
+receipt, wrong call ID and zero exit checks passed on both formats.
+The five focused macOS contracts passed in 23.37s. Live efficacy is open.
