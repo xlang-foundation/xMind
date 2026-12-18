@@ -3023,7 +3023,14 @@ checkPrevious.onclick=()=>{
   if(!checkReceipt||receiptToCheck()||pendingSelection||pendingSend||pendingCreation)return;
   submitPrompt(checkReceipt.text,checkReceipt);
 };
-submissionNotice.after(checkPrevious,showActiveTurn);
+const commandWait=node('div','Commands can’t be queued. Send this command after the current turn finishes.','usage-caption');
+commandWait.id='command-wait';commandWait.hidden=true;commandWait.setAttribute('role','status');
+submissionNotice.after(commandWait,checkPrevious,showActiveTurn);
+// Local shortcuts and receipt lookups are handled before this admission
+// guard. A doubled slash is a literal prompt in decodeChatPrompt.
+function commandMustWait(text){
+  return (activeRun||sessionBusy)&&text.startsWith('/')&&!text.startsWith('//');
+}
 let backgroundRun;
 function refreshActiveTurn(target){
   if(backgroundRun!==target?.id)showActiveTurn.textContent='Show active turn →';
@@ -3234,7 +3241,8 @@ const refreshSendControl=()=>{
     checkPrevious.title='Previous submission unconfirmed. Check it without sending this draft.';
   }
   const button=byId('send'),target=panelTarget(byId('prompt').value);
-  const show=(label,title,disabled)=>{
+  const show=(label,title,disabled,waiting=false)=>{
+    commandWait.hidden=!waiting;
     // Edge can retain the previous accessible action even after both text
     // and aria-label change. Give a changed action a fresh accessibility node.
     const replace=globalThis.xMindView&&button.textContent!==label;
@@ -3265,6 +3273,7 @@ const refreshSendControl=()=>{
   if(pendingSend)return show('Sending…','Waiting for xMind to accept this prompt',true);
   if(receiptToCheck()?.checkQueue)return show('Check queue','Check the original queued prompt without sending another',false);
   if(receiptToCheck()?.checkRun)return show('Check run','Check the original submission without sending or queuing another prompt',false);
+  if(commandMustWait(byId('prompt').value))return show('Wait',commandWait.textContent,true,true);
   if(activeRun||sessionBusy)return show('Queue ↑','Queue this prompt after the active turn',!byId('sessions').value);
   show('Send ↑',!byId('workflow').value&&needsModelSelection()?'Choose a model in the sidebar footer':'Send · Enter',!canExecute());
 };
@@ -3443,6 +3452,7 @@ function send(){
   }
   if(pendingSend||!prompt.value.trim())return;
   const receipt=receiptToCheck();
+  if(!receipt&&commandMustWait(prompt.value))return;
   if(receipt||(activeRun||sessionBusy?!!byId('sessions').value:canExecute())){
     submitPrompt(prompt.value,receipt);
   }else if(!byId('workflow').value&&needsModelSelection()){byId('status').textContent='Choose a model in the sidebar footer before sending. Your prompt is kept.';byId(byId('model').disabled?'footer-provider':'model').focus();}}

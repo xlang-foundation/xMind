@@ -3024,6 +3024,38 @@ test('slash menu filters, inserts without sending and ignores a stale response o
  }finally{w.close();}
 });
 
+test('busy commands wait for a fresh Send while escaped prompts and receipt checks stay available',()=>{
+ const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),button=()=>d.getElementById('send');
+ const type=text=>{p.value=text;p.dispatchEvent(new w.Event('input'));};
+ const enter=()=>p.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',cancelable:true}));
+ const sends=()=>r.posted.filter(m=>m.type==='send');
+ try{
+  r.send({type:'sessions',selected:'current',sessions:[{id:'current',title:'Current'}]});
+  r.send({type:'capabilities',execution:true,models:[{id:'model'}],model:'model'});
+  r.send({type:'status',text:'running'});
+  for(const command of ['/server status 5173','/review/security src']){
+   type(command);assert.equal(button().disabled,true);
+   assert.match(button().title,/finish/i);
+   assert.equal(d.getElementById('command-wait').hidden,false);
+   button().click();enter();assert.equal(p.value,command);assert.equal(sends().length,0);
+  }
+  type('//review/security src');assert.equal(button().textContent,'Queue ↑');
+  assert.equal(d.getElementById('command-wait').hidden,true);
+  r.send({type:'status',text:'completed'});
+  r.send({type:'runs',selected:'old',busy:true,runs:[{id:'old',state:'completed'},{id:'other',state:'running'}]});
+  type('/server status 5173');enter();assert.ok(button().disabled);assert.equal(sends().length,0);
+  r.send({type:'runs',selected:'old',busy:false,runs:[{id:'old',state:'completed'}]});
+  assert.equal(button().textContent,'Send ↑');assert.equal(sends().length,0);
+  assert.equal(d.getElementById('command-wait').hidden,true);
+  enter();assert.equal(sends().length,1);
+  const checkRun='b'.repeat(32);
+  r.send({type:'submission-result',ticket:sends()[0].ticket,accepted:false,checkRun});
+  r.send({type:'status',text:'running'});
+  assert.equal(button().textContent,'Check run');enter();
+  assert.equal(sends().length,2);assert.equal(sends()[1].checkRun,checkRun);
+ }finally{w.close();}
+});
+
 test('browser panel shortcuts open locally, never submit or queue a model prompt',()=>{
  const r=renderer(),w=r.dom.window,d=w.document,p=d.getElementById('prompt'),send=d.getElementById('send');
  try{

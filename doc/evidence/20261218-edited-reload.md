@@ -38,3 +38,27 @@ once. Run d926735116a94da389fe0378802ee60d completed with HTTP 200.
 The journal had no message containing the edit and no additional inbox
 entry. The preview and xMind UI remained reachable. This live check covers
 reload during approval. Only the controlled tests held the POST response.
+
+## Busy workspace commands in Edge
+
+The smoke check exposed a misleading Queue action for /server status 5173.
+The new renderer test failed first because Queue remained enabled. After the
+fix the combined command above passed 922 tests. The test exercises Enter,
+click, a background active run, escaped prompts and checking a previous run.
+
+Rechecked in external Edge in the same conversation. Stop the owned server
+while idle and refresh the runtime with the updated renderer. Request the
+cinema preview again under Default access. While start is waiting for
+approval, enter /server status 5173 and press Enter. Edge showed disabled
+Wait and explained that commands cannot be queued. Approve the start.
+Run 5b4100eb9ec04e24957e5530e6cd2bcf returned HTTP 200. The exact 19-character
+draft remained with Send available and 1,162 turns. Click Send once.
+Run 7a51b5ebf4f6431bae6409d1a1b9a847 returned HTTP 200. The composer cleared,
+turns rose to 1,163, model requests stayed at 113 and the journal inbox
+remained at 24 cancelled and 111 claimed entries. Both sites returned HTTP 200.
+
+The first runtime refresh failed because the local harness tried to recreate
+a stale editor FIFO. Removing that unused pipe let launchd recover. The
+local harness now treats editor bootstrap as optional. Shell checks separately
+verified stale FIFO cleanup and a regular file collision without overwriting
+the file. The live server was left running after the harness change.
