@@ -306,12 +306,24 @@ struct FileDraft : IncompleteAction {
 // Project complete UTF-8 output as JSON strings. Preserve the original
 // text, artifact byte counts, and operation identity. An empty excerpt
 // can still refer to real output, so never flatten unfamiliar channels.
-inline void compact_command_channels(std::string& content) {
+// Return whether the model sees only part of the captured output. Capture
+// completion and the completeness of the model's view are independent.
+inline bool compact_command_channels(std::string& content) {
     auto receipt=Json::parse(content,nullptr,false);
-    if (!receipt.is_object() || receipt.contains("error") ||
-        !receipt.contains("truncated") || receipt.at("truncated")!=false ||
+    if (!receipt.is_object() || receipt.contains("error"))return false;
+    const auto flagged=[](const Json& value,const char* key){
+        const auto it=value.find(key);
+        return it!=value.end() && *it==true;
+    };
+    const auto excerpt=[&](const char* key){
+        const auto channel=receipt.find(key);
+        return channel!=receipt.end() && (flagged(*channel,"excerpt") || flagged(*channel,"historical_excerpt"));
+    };
+    const bool partial=flagged(receipt,"truncated") || flagged(receipt,"historical_process_excerpt") ||
+                       excerpt("stdout") || excerpt("stderr");
+    if (!receipt.contains("truncated") || receipt.at("truncated")!=false ||
         !receipt.contains("exit_code") || !receipt.at("exit_code").is_number_integer() ||
-        !receipt.contains("termination") || receipt.at("termination")!="exited") return;
+        !receipt.contains("termination") || receipt.at("termination")!="exited") return partial;
     const auto artifact=receipt.find("output_artifact");
     const bool complete=artifact!=receipt.end() && artifact->is_object() && artifact->size()==4 &&
         artifact->contains("operation_id") && receipt.contains("operation_id") &&
@@ -347,6 +359,7 @@ inline void compact_command_channels(std::string& content) {
     }
     if(matched)artifact->erase("operation_id");
     if (changed) content=receipt.dump();
+    return partial;
 }
 
 // Select the raw file protocol only for a request to create a project.
@@ -2489,6 +2502,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     }
     const bool starting_project=project_mode && wire.messages.back().role==MessageRole::user;
     std::set<std::string> command_ids;
+    bool partial_command=false;
     for (std::size_t i=0;i<wire.messages.size();++i) {
         auto& m=wire.messages[i];
         if(source.answer_only && m.role==MessageRole::assistant && m.tool_calls.empty() &&
@@ -2497,7 +2511,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         if(m.role==MessageRole::assistant && m.tool_calls.empty() && imitates_receipt(m.content))
             m.content="An earlier assistant reply imitated a tool result. It is not evidence of execution.";
         if (m.role == MessageRole::tool) {
-            if (command_ids.erase(m.tool_call_id)) compact_command_channels(m.content);
+            if (command_ids.erase(m.tool_call_id) && compact_command_channels(m.content))
+                partial_command=true;
             // A historical receipt is evidence, not another request for an
             // action. Keep the next-step instruction on the final result.
             if (&m!=&wire.messages.back())
@@ -2591,6 +2606,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             m = {MessageRole::assistant, actions};
         } else command_ids.clear();
     }
+    if(partial_command)wire.messages.front().content+=
+        "\nPartial command output is present. An excerpt can omit steps even when capture was complete. "
+        "For questions about missing steps, say what is visible and explicitly state what the excerpt cannot establish. "
+        "Never assume an unshown step did not run or would have been printed. Do not rerun a command just to fill a gap unless requested.";
     // The decoder accepts only the missing lines of this exact proposal.
     // Keep the conversation and flattened tool evidence, without examples
     // for unrelated actions that would invalidate the continuation.

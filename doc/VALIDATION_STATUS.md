@@ -5,8 +5,8 @@
 [Edge cancellation and CLI receipts](evidence/20261218-queue-hold-receipts.md)
 confirmed that a cancelled edit had no run and the remaining question ran once.
 The [C++ follow-up comparison](evidence/20261218-queue-hold-receipts.md#missing-compiler-evidence)
-recovered both compiler lines. The model still overstated what an excerpt
-can prove about omitted steps.
+recovered both compiler lines. In the [follow-up test](evidence/20261218-queue-hold-receipts.md#limits-of-partial-output),
+xMind correctly said the excerpt could not rule out cleanup.
 
 ## Long session metrics and local Send on macOS — 2026-12-18
 

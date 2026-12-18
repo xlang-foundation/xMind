@@ -163,3 +163,42 @@ requests, 14,970 input, 751 output, 0 cached and 15,721 total tokens.
 Model time was 307,614 ms of 315,490 ms elapsed, including 239,011 ms
 waiting for first tokens. One process operation, no retries. The original
 incomplete answer remains available in the parent conversation.
+
+## Limits of partial output
+
+The original follow-up inferred that cleanup would necessarily have been
+printed. A complete process capture can still produce a partial model
+observation. CantorServe text requests now distinguish these cases using
+the matched command or validation result flags. The fixed instruction
+contains no output text. It applies once per request, including retries
+and questions about earlier commands.
+
+The added regression failed before the change in 0.45 s. After the fix,
+`ctest -R '^native_(posix_commands|requested_source)_contract$'
+--output-on-failure` passed both tests in 20.97 s on macOS arm64.
+Checked completed results, truncated captures, stdout and stderr excerpts,
+historical excerpts, mismatched IDs, unrelated tools and stored text.
+
+Native SHA-256
+`aef868302b5566f91a0e9a44b763059662ddf7025c12b0cf81459d5fcf3d7a2b`.
+Restart preserved 2,197 runs, 9,102 messages, 126,473 events and 1,265
+operations. The snapshot passed quick_check and all four web assets
+matched. Restored the cinema preview with Default approval in Edge.
+
+In external Edge fork just before the question about the two compiler
+lines. Use the same CantorServe model and prompt. In session
+`6360e5c94a12297eff8d9ca0b7ce4b4d`, the contents of messages 9127–9133
+matched 9093–9099, including the tool result and question.
+Run `06046d62ec664a169cefc8e5c8f424cf` quoted both lines and said the
+output did not demonstrate a clean rebuild. It did not repeat the claim
+that a clean step would always appear. Edge showed 2,060 input, 154
+output and 0 cached tokens in 48.00 s.
+
+Ask “Can we rule out a cleanup step during this run based only on what
+you saw? Give me the reason in one sentence, without using tools.”
+Run `b2ee9911a4b4427caad9625efce9591f` explicitly said cleanup could
+not be ruled out from the visible log. Both follow-ups had zero operations.
+Edge Metrics and the CLI usage audit on a snapshot agreed on 2 turns,
+2 requests, 4,288 input, 201 output, 0 cached and 4,489 total tokens.
+Elapsed time was 86,079 ms with no retries. This is a single live
+comparison with one model. Guidance does not guarantee model behavior.

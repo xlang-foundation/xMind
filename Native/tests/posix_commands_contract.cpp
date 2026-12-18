@@ -749,6 +749,33 @@ void command_history_contract(){
     history.messages.push_back({MessageRole::assistant,"",{{"now","run_validation",R"({"profile_id":"build"})"}}});
     history.messages.push_back({MessageRole::tool,raw,{},"now"});
     const auto wire=cantorserve::text_actions(history);
+    const std::string warning="Partial command output";
+    require(wire.messages.front().content.find(warning)==std::string::npos,"complete command mislabeled as partial");
+    for(const auto& patch:{Json{{"truncated",true}},Json{{"historical_process_excerpt",true}},
+                          Json{{"stdout",{{"excerpt",true},{"first_line","compile demo"},{"omitted_bytes",1262},
+                                          {"offset",1331},{"tail","PRIVATE"}}}},
+                          Json{{"stderr",{{"excerpt",true},{"offset",9},{"tail","PRIVATE"}}}}}){
+        auto limited=receipt;limited.update(patch);
+        auto partial=history;
+        partial.messages[3].content=partial.messages.back().content=limited.dump();
+        for(bool followup:{false,true}){
+            if(followup){
+                partial.messages.push_back({MessageRole::assistant,"The build passed."});
+                partial.messages.push_back({MessageRole::user,"Did you see a clean step? No tools."});
+            }
+            for(bool retry:{false,true}){
+                const auto projected=cantorserve::text_actions(partial,false,retry);
+                const auto& rules=projected.messages.front().content;
+                require(rules.find(warning)!=rules.npos && rules.find(warning)==rules.rfind(warning) &&
+                        rules.find("PRIVATE")==rules.npos && partial.messages[3].content==limited.dump(),
+                        "missing or unsafe partial command guidance");
+            }
+        }
+        partial.messages[2].tool_calls.front().name="read_file";
+        partial.messages[history.messages.size()-2].tool_calls.front().id="other";
+        require(cantorserve::text_actions(partial).messages.front().content.find(warning)==std::string::npos,
+                "unrelated or unpaired tool changed command guidance");
+    }
     require(wire.messages.size()==history.messages.size(),"turn lost during channel compaction");
     for(std::size_t i=3;i<=11;i+=2){
         const auto& text=wire.messages[i].content;
