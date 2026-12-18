@@ -2564,6 +2564,16 @@ int main() {
                 assert(hint.find("RUN [")==std::string::npos && hint.find(receipt.dump())!=std::string::npos);
             }
             const auto original=task;
+            for(auto phrase:{"Add boundary and invalid-limit tests in ","Write negative tests in ",
+                             "Include integration tests in ","Add tests in "}){
+                task=std::string("Extend app.cpp. ")+phrase+"`tests/App.spec.cpp` and run the suite.";
+                assert(guide().find(R"(ACTION {"arguments":{"path":"tests/App.spec.cpp"},"tool":"read_file"})")!=std::string::npos);
+            }
+            for(auto phrase:{"Add no tests in ","Add a report about tests in ","Add code. Avoid tests in ",
+                             "Add code but not tests in ","Add tests in a.ts and tests in "}){
+                task=std::string("Edit app.cpp. ")+phrase+"tests/App.spec.cpp.";
+                assert(guide().find("separate test request")==std::string::npos);
+            }
             for(auto suffix:{" Do not read files."," No tools."," Add tests in other.cpp."," Only edit app.cpp."}){
                 task=original+suffix;
                 assert(guide().find("separate test request")==std::string::npos);

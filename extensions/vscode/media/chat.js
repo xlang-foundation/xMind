@@ -2328,12 +2328,18 @@ function syntaxReview(section,path,before,after){
   const parse=globalThis.XMindParseSyntax;
   if(typeof parse!=='function')return note('Syntax parser unavailable for this review.');
   const ts=ext.includes('t'),language=ts?'TypeScript':'JavaScript';
-  const inspect=source=>{
+  const inspect=(source,counts)=>{
     const plugins=[];
     if(ts)plugins.push(['typescript',{dts:/\.d\.[cm]?ts$/i.test(path)}]);
     if(!ts||ext==='.tsx')plugins.push('jsx');
     try{
-      parse(source,{sourceType:ext==='.cjs'||ext==='.cts'?'commonjs':'unambiguous',plugins,attachComment:false});
+      const ast=parse(source,{sourceType:ext==='.cjs'||ext==='.cts'?'commonjs':'unambiguous',plugins,attachComment:false});
+      // Only inspect parsed comments. A string literal can contain an
+      // example directive without changing how TypeScript checks the file.
+      if(counts)for(const comment of ast?.comments||[]){
+        const directive=/^[\s/*]*(@ts-ignore|@ts-nocheck)\b/i.exec(comment.value)?.[1];
+        if(directive)counts[directive.toLowerCase()]++;
+      }
       return null;
     }catch(error){
       const {line,column}=error?.loc||{};
@@ -2346,9 +2352,22 @@ function syntaxReview(section,path,before,after){
       return 'line '+line+', column '+(column+1)+'.'+hint;
     }
   };
-  const proposed=inspect(after);
+  const counts=()=>({'@ts-ignore':0,'@ts-nocheck':0});
+  const next=counts(),prior=counts();
+  const proposed=inspect(after,next);
   if(proposed===undefined)return note('Syntax check could not finish.');
-  if(proposed===null)return note('Syntax parsed with Babel. Types and runtime behavior are unchecked.');
+  if(proposed===null){
+    if(Object.values(next).some(Boolean)){
+      const baseline=before?inspect(before,prior):null;
+      const added=Object.keys(next).filter(key=>next[key]>prior[key])
+        .map(key=>(next[key]-prior[key])+' more '+key);
+      if(baseline===null && added.length)
+        return note('Review type checking · '+added.join(', ')+'. These comments can hide type errors. Syntax parsed with Babel.',true);
+      if(baseline!==null)
+        return note('Review type checking · The proposed file contains suppression comments. The original could not be compared.',true);
+    }
+    return note('Syntax parsed with Babel. Types and runtime behavior are unchecked.');
+  }
   const previous=before?inspect(before):null;
   const suffix=previous?' The original also failed at '+previous:
     previous===undefined?' The original could not be checked.':'';

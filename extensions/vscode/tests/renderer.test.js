@@ -2181,6 +2181,14 @@ test('bundled file review detects new JS and TypeScript syntax errors without ex
   assert.equal(win.didRun,undefined);
   assert.match(check('app.ts',bad,bad+';'),/original.*also/i);
   assert.match(check('app.ts',bad,good),/Syntax parsed/);
+  const suppressed='// @ts-ignore testing runtime behavior\n{ const n:number="n"; }\n';
+  assert.match(check('app.ts',good,suppressed.repeat(4)),/4 more @ts-ignore/);
+  assert.match(check('app.js','','// @ts-nocheck\nconst x=1;','create_file'),/1 more @ts-nocheck/);
+  assert.match(check('app.ts',suppressed,suppressed+good),/Syntax parsed/);
+  assert.match(check('app.ts',suppressed,good),/Syntax parsed/);
+  assert.match(check('app.ts','','const s = "// @ts-ignore";'),/Syntax parsed/);
+  assert.match(check('app.ts','','// @ts-expect-error negative test\nconst v:number = "v"'),/Syntax parsed/);
+  assert.match(check('app.ts','',suppressed+bad),/New TypeScript syntax error/);
   assert.equal(check('app.cpp','',bad),undefined);
   assert.match(check('app.ts','',bad.repeat(5000)),/too large/);
   assert.equal(r.posted.filter(x=>x.type==='decide').length,0);

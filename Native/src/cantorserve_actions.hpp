@@ -1051,14 +1051,42 @@ inline std::string unvisited_test_target(const ModelRequest& wire,std::vector<Mo
                    "only modify ","only touch ","only use ","read only ","edit only ","no tools","no reads",
                    "no further ","before ","first ","skip ","unless ","if ","except "})
         if(lower.find(veto)!=lower.npos)return {};
+    // Require one direct instruction. Keep the original path spelling and
+    // reject ambiguous clauses rather than guessing which file to inspect.
+    constexpr std::string_view marker=" tests in ";
+    const auto pos=lower.find(marker);
+    if(pos==lower.npos || lower.find(marker,pos+1)!=lower.npos)return {};
+    auto clause=lower.substr(0,pos);
+    if(const auto boundary=clause.rfind(". ");boundary!=clause.npos)clause.remove_prefix(boundary+2);
+    auto word=[&]{
+        const auto token=clause.substr(0,clause.find(' '));
+        clause.remove_prefix(token.size()+(token.size()<clause.size()));
+        return token;
+    };
+    const auto verb=word();
+    if(verb!="add" && verb!="write" && verb!="include")return {};
+    bool conjunction=false,first=true;
+    while(!clause.empty()){
+        const auto token=word();
+        if(token=="and"){
+            if(first || conjunction || clause.empty())return {};
+            conjunction=true;
+            continue;
+        }
+        if(token.find_first_not_of("abcdefghijklmnopqrstuvwxyz-")!=token.npos)return {};
+        const auto adjective=token.substr(0,token.find('-'));
+        if(adjective!="unit" && adjective!="regression" && adjective!="integration" &&
+           adjective!="boundary" && adjective!="invalid" && adjective!="valid" &&
+           adjective!="positive" && adjective!="negative" && adjective!="edge")return {};
+        first=conjunction=false;
+    }
     std::string_view target;
-    for(std::string_view lead:{". add tests in ",". add unit tests in ",". add regression tests in "}){
-        const auto pos=lower.find(lead);
-        if(pos==lower.npos)continue;
-        if(!target.empty() || lower.find(lead,pos+1)!=lower.npos)return {};
-        auto tail=task.substr(pos+lead.size());
+    {
+        auto tail=task.substr(pos+marker.size());
         target=tail.substr(0,tail.find_first_of(" \t\r\n,;"));
         if(target.ends_with('.'))target.remove_suffix(1);
+        if(target.size()>=2 && target.front()=='`' && target.back()=='`')
+            target=target.substr(1,target.size()-2);
         const auto dot=target.rfind('.');
         if(dot==target.npos || dot+1==target.size() || target.substr(dot).find('/')!=target.npos ||
            target.size()>512 || target.front()=='.' || target.front()=='/' ||

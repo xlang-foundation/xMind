@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Vue length limit and review warnings on macOS — 2026-12-18
+
+[Extended Vue run in Edge](evidence/20261218-vue-length.md) covers
+production exports, declarations, a rejected correction, empty replies
+and the new type suppression warning. After coaching, the generated
+test caught a fractional-limit defect. Both xMind and the independent
+run passed all 91 shared tests. Unassisted qualification remains open.
+
 ## Vue shared helper in Edge on macOS — 2026-12-18
 
 [Vue multi-file run and recovery](evidence/20261218-vue-digit-string.md)
