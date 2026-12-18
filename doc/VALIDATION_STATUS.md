@@ -1,5 +1,10 @@
 # xMind validation status
 
+## Indented edits — 2026-12-17
+
+[Failed xlang3 run and decoder replay](evidence/20261217-indented-edits.md)
+verified the two proposed changes in memory and five native contracts.
+
 ## Command history in Edge — 2026-12-17
 
 [Command history check](evidence/20261217-command-history.md) reduced

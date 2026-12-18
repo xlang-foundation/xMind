@@ -612,23 +612,30 @@ inline std::string source_excerpt(const Json& page,const Json& args,bool number,
           "Exclude the number and separator from quotations.\n"+numbered)+"\nEnd of untrusted file data.";
 }
 
+// Return the entire marker line, including indentation. Both sections must
+// use identical markers. A tab and a run of spaces are different bytes.
+inline std::string_view omission_line(std::string_view part){
+    while(!part.empty()){
+        const auto end=part.find('\n');
+        const auto line=part.substr(0,end);
+        if(line.ends_with("...")&&line.find_first_not_of(" \t")==line.size()-3)return line;
+        if(end==part.npos)break;
+        part.remove_prefix(end+1);
+    }
+    return {};
+}
+
 // An isolated ... in both sections means keep the intervening complete lines.
 // Convert to one exact replacement before policy, version and approval checks.
 // Never search other pages, infer whitespace, or treat a real ... line as a gap.
 inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest& source){
-    constexpr std::string_view gap="\n...\n";
     const auto encode=[&](std::string_view before,std::string_view after){
         return Json{{"path",std::string(edit.path)},{"old_text",std::string(before)},
                     {"new_text",std::string(after)}}.dump();
     };
-    const auto boundary_gap=[](std::string_view part){
-        return part=="..."||part.starts_with("...\n")||part.ends_with("\n...");
-    };
-    // A leading or trailing omission has no second anchor. Never trim it
-    // and risk inserting code that already exists beyond the observed page.
-    if(boundary_gap(edit.before)||boundary_gap(edit.after))throw RejectedEdit(EditIssue::gap);
-    if(edit.before.find(gap)==std::string_view::npos&&edit.after.find(gap)==std::string_view::npos)
-        return encode(edit.before,edit.after);
+    const auto marker=omission_line(edit.before);
+    const auto other=omission_line(edit.after);
+    if(marker.empty()&&other.empty())return encode(edit.before,edit.after);
     const RejectedEdit invalid(EditIssue::gap);
     const auto& history=source.messages;
     if(history.size()<3)throw invalid;
@@ -643,16 +650,24 @@ inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest&
        !page.contains("truncated_lines")||page.at("truncated_lines")!=Json::array()||
        (args.contains("offset")&&args.at("offset")!=page.at("offset")))throw invalid;
     const std::string_view text=page.at("content").get_ref<const std::string&>();
-    if(text.find(gap)!=text.npos||boundary_gap(text))throw invalid;
+    // Python stubs can contain a real indented ellipsis. Keep a literal
+    // match intact, but never infer a gap on a page containing a marker.
+    if(!omission_line(text).empty()){
+        if(marker.size()>3 && marker==other && text.find(edit.before)!=text.npos)
+            return encode(edit.before,edit.after);
+        throw invalid;
+    }
+    if(marker.empty()||marker!=other)throw invalid;
+    const auto gap="\n"+std::string(marker)+"\n";
     auto old=edit.before,next=edit.after;
     std::string replacement;
     std::size_t first=0,end=0;
     for(unsigned i=0;;++i){
         const auto a=old.find(gap),b=next.find(gap);
         const auto anchor=old.substr(0,a),change=next.substr(0,b);
-        if(i>=8||(a==old.npos)!=(b==next.npos)||boundary_gap(anchor)||boundary_gap(change)||
+        if(i>=8||(a==old.npos)!=(b==next.npos)||!omission_line(anchor).empty()||!omission_line(change).empty()||
            anchor.find_first_not_of(" \n\t")==anchor.npos||
-           change.find_first_not_of(" \n\t")==change.npos||anchor==change)throw invalid;
+           change.find_first_not_of(" \n\t")==change.npos)throw invalid;
         const auto pos=text.find(anchor);
         if(pos==text.npos||text.find(anchor,pos+1)!=text.npos||
            (pos&&text[pos-1]!='\n')||(pos+anchor.size()<text.size()&&text[pos+anchor.size()]!='\n'))throw invalid;
@@ -667,6 +682,7 @@ inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest&
         old.remove_prefix(a+gap.size());
         next.remove_prefix(b+gap.size());
     }
+    if(text.substr(first,end-first)==replacement)throw invalid;
     return encode(text.substr(first,end-first),replacement);
 }
 

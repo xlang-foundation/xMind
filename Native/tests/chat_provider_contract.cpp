@@ -589,6 +589,46 @@ int main(int argc,char** argv) {
                     catch(const cantorserve::IncompleteAction&){return bad.tool_calls.empty();}
                     return false;
                 };
+                {
+                    auto script=multi;
+                    script.messages[2].tool_calls.front().arguments_json=R"({"path":"test.py","offset":9,"limit":5})";
+                    auto receipt=page;
+                    receipt["path"]="test.py";
+                    const std::string head="    check(work)",fixed="    check(str(work))",tail="    check(env=env)";
+                    const auto proposal=[&](std::string gap,std::string next){
+                        return "EDIT test.py\nOLD\n"+head+"\n"+gap+"\n"+tail+
+                            "\nNEW\n"+fixed+"\n"+next+"\n"+tail+"\nEND_EDIT";
+                    };
+                    const std::string marker="    ...";
+                    const auto draft=proposal(marker,marker);
+                    for(const std::string middle:{"    keep('雪')\n\t# keep spacing","    ...\n    keep()"}){
+                        receipt["content"]=head+"\n"+middle+"\n"+tail+"\n";
+                        script.messages.back().content=receipt.dump();
+                        if(middle.starts_with(marker)){
+                            require(reject(script,draft),"Expanded across a real Python ellipsis");
+                            continue;
+                        }
+                        for(const std::string indent:{marker,std::string("\t...")}){
+                            ModelCompletion action{proposal(indent,indent),"","stop"};
+                            cantorserve::decode_action(action,script,"script");
+                            require(action.tool_calls.size()==1&&
+                                nlohmann::json::parse(action.tool_calls.front().arguments_json)==nlohmann::json{
+                                    {"path","test.py"},{"old_text",head+"\n"+middle+"\n"+tail},
+                                    {"new_text",fixed+"\n"+middle+"\n"+tail}},
+                                "Indented omission with unchanged context lost source bytes");
+                        }
+                        require(reject(script,proposal(marker,"\t..."))&&reject(script,proposal(marker,"..."))&&
+                            reject(script,proposal(marker,"    inserted()"))&&reject(script,proposal(marker+"\n...",marker+"\n...")),
+                            "Mismatched or adjacent indented markers accepted");
+                    }
+                    receipt["content"]=head+"\n"+marker+"\n"+tail+"\n";
+                    receipt["lines_read"]=3;
+                    script.messages.back().content=receipt.dump();
+                    ModelCompletion stub{draft,"","stop"};
+                    cantorserve::decode_action(stub,script,"stub");
+                    require(stub.tool_calls.size()==1&&nlohmann::json::parse(stub.tool_calls.front().arguments_json)["new_text"]==
+                        fixed+"\n"+marker+"\n"+tail,"Changed a literal Python stub");
+                }
                 const std::string first="EDIT widget.ts\nOLD\n  id: 123,\nNEW\n  id: 'sample',\nEND_EDIT";
                 const std::string second="EDIT widget.ts\nOLD\n  expect(id).toBe(123)\nNEW\n  expect(id).toBe('sample')\nEND_EDIT";
                 const auto pair=first+"\n"+second;

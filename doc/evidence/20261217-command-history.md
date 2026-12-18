@@ -58,3 +58,16 @@ and zero tool events, one request, 1,900 input, 222 output and zero
 cached tokens. The provider call took 63,035 ms including 39,287 ms
 to first token. This was a new history question with a different tool
 policy. Its timings cannot establish a speedup over an earlier coding turn.
+
+## Fifth turn with a fresh read
+
+Edge run `26b122e68cb5463791117c8377edf594` asked how
+`packages/shared/src/escapeHtml.ts` handles ordinary strings, the five
+special characters and an already escaped ampersand. It prohibited
+commands and edits. Read `5f3f8b60cb64f19a4325b90ddd98160f` returned
+all 69 lines, SHA-256
+`77968fa96dda60e9068079f5035f7199df112de99d43c4ab53c0bc0354402368`.
+There were no write or command operations. Edge displayed the fast return,
+all five entities and the conversion of `&amp;` to `&amp;amp;` correctly.
+One request used 3,381 input and 569 output tokens with zero cached.
+Provider time was 136,356 ms including 67,231 ms to first token.
