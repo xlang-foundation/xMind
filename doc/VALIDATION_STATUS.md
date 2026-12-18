@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Attachment-only answers — 2026-12-18
+
+[Mac Edge recovery and isolation](evidence/20261218-attachment-scope.md)
+verified that a missing attachment stops before inference. Restoring the
+prompt with a file worked, and the following answer used only a different
+attachment. An explicit tool restriction also stopped a local server command.
+
 ## Explicit no-tool requests — 2026-12-18
 
 [Three consecutive Edge turns](evidence/20261218-no-tool-calls.md)

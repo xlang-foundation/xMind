@@ -445,16 +445,30 @@ inline void restrict_to_answer(ModelRequest& request){
 
 // Only the submitted instruction can narrow the evidence for a review.
 // Neither attachment text nor a previous turn can select this scope.
-inline bool attachment_only_review(std::string_view prompt){
-    const auto first=restriction_clause(prompt.substr(0,prompt.find_first_of(".!?;\n")));
+inline bool attachment_only_review(std::string_view prompt,bool no_tools){
+    auto end=prompt.find_first_of(".!?;\n");
+    auto first=restriction_clause(prompt.substr(0,end));
+    if(no_tools && end!=prompt.npos && no_tools_clause(first)){
+        prompt.remove_prefix(end+1);
+        first=restriction_clause(prompt.substr(0,prompt.find_first_of(".!?;\n")));
+    }
     for(std::string_view start:{"read only ","use only ","answer only from ","answer using only ",
                                 "based only on ","using only "}){
         if(!first.starts_with(start))continue;
         auto object=std::string_view(first).substr(start.size());
         for(std::string_view article:{"the ","these ","this ","my "})
             if(object.starts_with(article)){object.remove_prefix(article.size());break;}
-        return object=="attachment" || object=="attachments" || object.starts_with("attached ") ||
-               object.starts_with("attachments,") || object.starts_with("attachment,");
+        // A file-only answer excludes tools even without a second explicit
+        // prohibition. Do not reinterpret a request to read and run a test.
+        if(!no_tools&&!start.starts_with("answer "))return false;
+        const auto target=object.substr(0,object.find_first_of(",:"));
+        if(target=="attachment"||target=="attachments"||target=="attached file"||target=="attached files")return true;
+        if(!target.starts_with("attached "))return false;
+        if(target.ends_with(" file")||target.ends_with(" files"))return true;
+        // Retain isolation for named snapshots ("attached main.cpp") and
+        // free-form file descriptions on explicitly tool-free turns.
+        return no_tools && !target.starts_with("attached browser") &&
+            !target.starts_with("attached tab") && !target.starts_with("attached screenshot");
     }
     return false;
 }
@@ -917,8 +931,9 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     TurnToolLimits limits;
     limits.proof_requested=asks_for_proof(prompt);
     limits.answer_only=explicit_no_tools(prompt);
-    if(limits.answer_only){
-        limits.attachment_review=attachment_only_review(prompt);
+    limits.attachment_review=attachment_only_review(prompt,limits.answer_only);
+    if(limits.answer_only||limits.attachment_review){
+        limits.answer_only=true;
         return limits;
     }
     limits.browser_only=explicit_browser_only(prompt);

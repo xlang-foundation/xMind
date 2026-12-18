@@ -666,8 +666,19 @@ int main() {
         for(auto text:{question.c_str(),"Please use only these attachments. No tools.",
                        "Answer only from the attached files, no tools or changes."})
             assert(turn_limits(text).attachment_review);
+        for(auto text:{"Answer only from the attached file. What is the title?",
+                       "Read only the attached main.cpp. No tools.",
+                       "Answer only from the attached test file. Which inputs fail?",
+                       "Answer using only the attachments, quote the last line.",
+                       "No tool calls. Answer only from the attached file."}){
+            auto limits=turn_limits(text);
+            assert(limits.answer_only && limits.attachment_review);
+        }
         for(auto text:{"Compare the earlier result with the attached file. No tools.",
                        "Read only the attached test file and run it.",
+                       "Answer only from the attached browser tab. No tool calls.",
+                       "Answer only from the attached screenshot.",
+                       "Answer only from the previous attachment.",
                        "Explain 'read only the attachment'. No tools."})
             assert(!turn_limits(text).attachment_review);
         ModelRequest original;

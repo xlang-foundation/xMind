@@ -2551,6 +2551,8 @@ test('turn stop explanations survive history refresh without blaming a completed
   }
   show('requested_source_unavailable','failed',[]);
   assert.match(doc.getElementById('inspector-metrics').textContent,/requested source file/);
+  show('attachment_required','failed',[]);
+  assert.match(doc.getElementById('inspector-metrics').textContent,/No file was attached/);
   for(const reason of ['PRIVATE','constructor',['repeated_read'],undefined]){
    show(reason);
    assert.doesNotMatch(doc.body.textContent,/PRIVATE|constructor|same unchanged page/);
@@ -3196,6 +3198,9 @@ test('unavailable requested source explains the stopped read without exposing fi
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'requested_source_unavailable',message:'private source'}}});
   const card=r.dom.window.document.getElementById('run-failure');
   assert.match(card.textContent,/could not read the requested source file/);
+  assert.doesNotMatch(card.textContent,/private source/);
+  r.send({type:'event',event:{kind:'run.failed',data:{reason:'attachment_required',message:'private source'}}});
+  assert.match(card.textContent,/No file was attached.*Attach.*No model request/);
   assert.doesNotMatch(card.textContent,/private source/);
  }finally{r.dom.window.close();}
 });

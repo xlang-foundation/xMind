@@ -182,6 +182,7 @@
             "mcp_transport_error",
             "mcp_protocol_error",
             "requested_source_unavailable",
+            "attachment_required",
             "repeated_command",
             "repeated_read",
             "repeated_edit_conflict",

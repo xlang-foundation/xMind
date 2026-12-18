@@ -8,6 +8,7 @@ namespace agentflow {
 struct PromptFileCapture {
     PosixEditVersions versions;
     bool unavailable=false;
+    bool supplied=false;
 };
 
 // Capture through the same descriptor-relative, no-follow reader as read_file.
@@ -56,7 +57,10 @@ inline PromptFileCapture capture_posix_prompt_files(nlohmann::json& input,
         // an endless admission loop. Do not persist partial file contents.
         for(auto& file:metadata)file["unavailable"]=true;
         input["files"]=std::move(metadata);
-    }else input["files"]=std::move(snapshots);
+    }else{
+        input["files"]=std::move(snapshots);
+        capture.supplied=true;
+    }
     input["content"]=std::move(summary);
     return capture;
 }

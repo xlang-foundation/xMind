@@ -514,6 +514,10 @@ class PosixAgent final : public RunExecutor {
                 (void)store_.transition(id,state,RunState::failed,R"({"reason":"requested_source_unavailable"})").get();
                 return;
             }
+            if(policy.attachment_review && !capture.supplied){
+                (void)store_.transition(id,state,RunState::failed,R"({"reason":"attachment_required"})").get();
+                return;
+            }
             const auto run_timeout=turn_timeout(provider_run,policy);
             const auto deadline = Clock::now() + run_timeout;
             if(!local.empty()){
@@ -713,7 +717,7 @@ class PosixAgent final : public RunExecutor {
                     request.messages.push_back(std::move(projected));
                 }
                 protect_server_history(request);
-                if(policy.attachment_review && !attachment_context.empty())isolate_attachment_review(request);
+                if(policy.attachment_review)isolate_attachment_review(request);
                 CommandReplay::isolate_repeated_requests(request);
                 if(answer_only)mark_earlier_claims(request);
                 if(!binding.empty()&&!browser_next.empty()){

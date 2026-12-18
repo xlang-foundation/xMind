@@ -1178,6 +1178,7 @@ const turnStopLabels=new Map([
   ['repeated_edit_conflict','The same edit failed to match three times.'],
   ['repeated_command','The model kept requesting the same command.'],
   ['requested_source_unavailable','The requested source file could not be read.'],
+  ['attachment_required','No file was attached to this turn.'],
   ['file_version_conflict','The file changed or was busy during the edit.'],
   ['provider_incomplete_action','The model returned an empty or incomplete reply.'],
   ['provider_timeout','The model request timed out.'],
@@ -2035,6 +2036,8 @@ function runFailure(data,runId){
     ?'The model read the same unchanged file page four times in a row. xMind stopped and skipped the remaining actions. Check the file and line range in Activity before continuing.'
     :data?.reason==='repeated_command'
     ?'The model kept requesting the same command. xMind skipped the repeats and stopped. Review the previous output in Activity. To run it again, send a new request.'
+    :data?.reason==='attachment_required'
+    ?'No file was attached to this turn. Attach the requested workspace file and send again. No model request was sent.'
     :data?.reason==='requested_source_unavailable'
     ?'xMind could not read the requested source file. Check the relative path, file size and workspace access. No model request was sent.'
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_output_token_limit'

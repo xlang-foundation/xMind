@@ -1368,7 +1368,9 @@ void search_contract(const std::string& root) {
         const PromptFileAttachment unicode{"名字.ts",files.identity(),"名字.ts"};
         Json input={{"content","Explain these files"}};
         auto captured=capture_posix_prompt_files(input,files,{first,unicode},false);
-        require(!captured.unavailable && captured.versions.observed("visible.ts") &&
+        Json absent={{"content","Attached workspace files:\n- visible.ts"}};
+        require(!capture_posix_prompt_files(absent,files,{},false).supplied,"prompt text substituted for a snapshot");
+        require(captured.supplied && !captured.unavailable && captured.versions.observed("visible.ts") &&
             input.at("content")=="Explain these files\n\nAttached workspace files:\n- visible.ts\n- 名字.ts" &&
             input["files"].at(1).at("content")==files.snapshot_file("名字.ts").content,"attachment identity and ordering");
         write("visible.ts","updated");

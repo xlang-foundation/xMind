@@ -1477,6 +1477,8 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                         detail="The command timed out. Its process group stopped, but changes may remain. Review output and workspace changes before acknowledging possible effects. Do not retry automatically.";
                     else if(reason=="process_effect_uncertain")
                         detail="The command outcome is unknown. Check running processes and workspace changes before retrying.";
+                    else if(reason=="attachment_required")
+                        detail="No file was attached to this turn. Attach the requested workspace file and send again. No model request was sent.";
                     else if(reason=="browser_check_failed")
                         detail="The browser check failed. Review the page and the recorded browser result before retrying.";
                     else if(reason=="browser_evidence_missing")

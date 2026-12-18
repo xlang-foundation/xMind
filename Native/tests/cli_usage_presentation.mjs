@@ -114,6 +114,7 @@ export async function verifyCliUsagePresentation(binary) {
     const secret='private-provider-body\x1b[2J';
     for(const [reason,message] of [
       ['browser_check_failed',/browser check failed.*recorded browser result/],
+      ['attachment_required',/No file was attached.*Attach.*No model request/],
       ['browser_evidence_missing',/No verified browser result.*Activity/]
     ]){
       set([['run.failed',{reason,private:secret}]],'failed');
