@@ -1397,6 +1397,9 @@ test('runner counts stay separate from the actual exit code and omit unknown fie
   try{
     assert.match(show({...counts,runner:'CTest'}),/exit 7.*CTest reported 3 tests · 2 passed · 0 failed · 1 skipped/);
     assert.match(show({...counts,runner:'Node'}),/exit 7.*Node reported 3 tests · 2 passed · 0 failed/);
+    assert.match(show({...counts,runner:'Node',skipped:0,cancelled:1}),/exit 7.*2 passed · 0 failed · 1 cancelled/);
+    for(const cancelled of [1,-1,'1',null])
+      assert.doesNotMatch(show({...counts,runner:'Node',cancelled}),/reported/);
     assert.match(show(counts),/exit 7.*Vitest reported 3 tests · 2 passed · 0 failed · 1 skipped/);
     assert.doesNotMatch(show(counts),/PRIVATE/);
     for(const bad of [{runner:'PRIVATE'},{total:4},{passed:2.1},{failed:-1},{total:'3'}])
@@ -4391,7 +4394,9 @@ test('timeout recovery distinguishes exit zero from failed or skipped tests and 
   const fail=data=>r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'provider_timeout',...data}}});
   fail({timeout_kind:'idle',idle_ms:60000,phase:'response_body',received_output:true,raw:'PRIVATE'});
   const show=operations=>r.send({type:'operations',operations});
-  show([cmd('one','exited',1,0),cmd('two','exited',0,1),cmd('three','timed_out',1,1)]);
+  const aborted=cmd('four','exited',0,0);
+  Object.assign(aborted.reported_tests,{runner:'Node',total:2,cancelled:1});
+  show([cmd('one','exited',1,0),cmd('two','exited',0,1),cmd('three','timed_out',1,1),aborted]);
   const panel=doc.getElementById('failure-actions');
   const copy=()=>{
    const before=r.posted.length;
@@ -4401,7 +4406,8 @@ test('timeout recovery distinguishes exit zero from failed or skipped tests and 
   };
   const report=copy();
   for(const text of [panel.querySelector('p').textContent,report]){
-   assert.match(text,/2 commands exited 0/);
+   assert.match(text,/3 commands exited 0/);
+   assert.match(text,/1 command with cancelled tests/);
    assert.match(text,/1 command with failing tests/);
    assert.match(text,/1 command with skipped or todo tests/);
    assert.match(text,/1 interrupted command/);

@@ -265,12 +265,13 @@ export async function readTurnOutcomes({program, port, token, workspace, checkpo
           throw Error('Invalid process receipt');
         result.process = {exit_code, elapsed_ms, termination};
         if (row.process.reported_tests !== undefined) {
-          const {runner,total,passed,failed,skipped,todo} = row.process.reported_tests ?? {};
+          const {runner,total,passed,failed,skipped,todo,cancelled=0} = row.process.reported_tests ?? {};
           if (termination !== 'exited' || !['Vitest','TAP','Node','CTest'].includes(runner) ||
-              ![total,passed,failed,skipped,todo].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999) ||
-              total !== passed+failed+skipped+todo)
+              ![total,passed,failed,skipped,todo,cancelled].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999) ||
+              total !== passed+failed+skipped+todo+cancelled)
             throw Error('Invalid reported test counts');
           result.process.reported_tests = {runner,total,passed,failed,skipped,todo};
+          if (cancelled) result.process.reported_tests.cancelled = cancelled;
         }
       }
     }

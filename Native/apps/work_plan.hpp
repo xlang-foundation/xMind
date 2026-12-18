@@ -124,6 +124,7 @@ public:
                    !receipt.contains("reported_tests"))return {};
                 const auto& tests=receipt["reported_tests"];
                 if(!tests.is_object())return {};
+                if(tests.contains("cancelled")&&(!tests["cancelled"].is_number_integer()||tests["cancelled"]!=0))return {};
                 for(auto key:{"total","passed","failed","skipped","todo"})
                     if(!tests.contains(key)||!tests[key].is_number_integer()||tests[key]<0||tests[key]>99999999)return {};
                 return tests["passed"]>0&&tests["passed"]==tests["total"]&&tests["failed"]==0&&

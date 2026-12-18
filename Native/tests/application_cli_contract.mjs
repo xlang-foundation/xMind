@@ -1003,6 +1003,8 @@ if(process.platform!=='win32'){
      '2/2 Test #2: hidden ...***Failed    0.01 sec\n50% tests passed, 1 tests failed out of 2\n'+
      'Total Test time (real) =   0.02 sec\nThe following tests FAILED:\n2 - hidden (Failed)\n':token+'\nTest Files  1 failed (1)\nTests  1 failed | 2 passed (3)\nStart at  11:00:00\nDuration  2s\n';
    const stdout={encoding:'utf-8',data:output,byte_count:Buffer.byteLength(output),retained_bytes:Buffer.byteLength(output)};
+   const aborted='ℹ tests 2\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 1\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 2.73\n'+
+     '\n✖ failing tests:\n\ntest at [eval]:1:75\n✖ abort (0.08ms)\n  AbortError: '+token+'\n';
    const process={operation_id:'cmd',profile_id:'build',exit_code:1,elapsed_ms:0,termination:'exited',process_tree_retired:true};
    const command=(id,overrides,state)=>entry(id,'run_process',{workspace_id,profile_id:'build',arguments:[token]},
     {...process,operation_id:id,stdout:token,...overrides},state);
@@ -1029,7 +1031,9 @@ if(process.platform!=='win32'){
     check('unconfirmed',ok,{acknowledged_by_peer:false}),check('rpcerror',ok,{},{error:{message:token}}),
     check('unmatched',{...ok,matched:false}),check('pageerrors',{...ok,errors:1}),
     check('badstatus',{...ok,status:404}),check('duplicate','{"passed":true,"passed":false}'),
-    entry('ordinary','mcp_tool',{peer_tool:'other'},{})]);
+    entry('ordinary','mcp_tool',{peer_tool:'other'},{}),
+    command('aborted',{truncated:false,stdout:{encoding:'utf-8',data:aborted,
+      byte_count:Buffer.byteLength(aborted),retained_bytes:Buffer.byteLength(aborted)}})]);
   }
   const inboxPath='/v1/sessions/'+session_id+'/inbox';
   if(req.url===inboxPath){
@@ -1311,7 +1315,8 @@ if(process.platform!=='win32'){
    assert.equal(result.run_id,run_id);assert.equal(result.session_id,session_id);
    assert.equal(result.state,'failed');assert.equal(result.workspace_id,workspace_id);
    const rows=result.operations;
-   assert.equal(rows.length,24);
+   assert.equal(rows.length,25);
+   assert.deepEqual(rows[24].process.reported_tests,{runner:'Node',total:2,passed:1,failed:0,cancelled:1,skipped:0,todo:0});
    assert.deepEqual(rows[0].change,{action:'update',path:'src/年 度.ts',folder_id:'folder',workspace_revision:1});
    assert.deepEqual(rows[1].change,{action:'move',source_path:'src/年 度.ts',path:'src/new.ts',folder_id:'folder',workspace_revision:1});
    assert.equal(rows[2].change,null);assert.equal(rows[3].change,null);
@@ -1650,6 +1655,8 @@ if(process.platform!=='win32'){
        assert.equal(outcomes.state,'completed');
        assert.equal(outcomes.operations[1].change.source_path,'src/年 度.ts');
        assert.equal(outcomes.operations[4].process.exit_code,1);
+       assert.equal(outcomes.operations[24].process.termination,'exited');
+       assert.deepEqual(outcomes.operations[24].process.reported_tests,{runner:'Node',total:2,passed:1,failed:0,cancelled:1,skipped:0,todo:0});
        assert.deepEqual(outcomes.operations[4].process.reported_tests,{runner:'CTest',total:2,passed:1,failed:1,skipped:0,todo:0});
        assert.equal(outcomes.operations[6].state,'uncertain');
        assert.equal(outcomes.operations[2].change,null);

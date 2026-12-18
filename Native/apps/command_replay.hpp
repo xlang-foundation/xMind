@@ -195,9 +195,13 @@ class CommandReplay {
         }
         const auto passed=counts.at("passed").get<int>(),failed=counts.at("failed").get<int>();
         const auto skipped=counts.at("skipped").get<int>(),todo=counts.at("todo").get<int>();
-        if(passed+failed+skipped+todo!=counts.at("total"))return {};
+        const auto cancelled=counts.find("cancelled");
+        if(cancelled!=counts.end()&&(!cancelled->is_number_integer()||*cancelled<0||*cancelled>99999999))return {};
+        const int aborted=counts.value("cancelled",0);
+        if(passed+failed+skipped+todo+aborted!=counts.at("total"))return {};
         return std::to_string(passed)+" passed, "+std::to_string(failed)+" failed, "+
-               std::to_string(skipped)+" skipped, "+std::to_string(todo)+" todo.";
+               std::to_string(skipped)+" skipped, "+std::to_string(todo)+" todo"+
+               (aborted?", "+std::to_string(aborted)+" cancelled.":".");
     }
 
     static bool text(const Json& result, const char* field) {

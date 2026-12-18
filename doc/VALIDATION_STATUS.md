@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Cancelled Node tests — 2026-12-17
+
+[Runner cancellation checks](evidence/20261217-cancelled-tests.md) cover both
+Node reporters, CLI outcomes, planning, Activity and recovery reports on
+macOS. Installed-client checks remain open.
+
 ## Cinema counts and queued tests — 2026-12-17
 
 [Six turns in Edge](evidence/20261217-cinema-counts.md) completed on this Mac.

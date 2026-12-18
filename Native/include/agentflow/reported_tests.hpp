@@ -24,10 +24,13 @@ inline int number(View text){
     return parsed.ec==std::errc{}&&parsed.ptr==end?value:-1;
 }
 struct Counts {
-    int total=-1,passed=0,failed=0,skipped=0,todo=0;
+    int total=-1,passed=0,failed=0,skipped=0,todo=0,cancelled=0;
     Json summary(const char* runner) const {
-        if(total<0||passed<0||failed<0||skipped<0||todo<0||passed+failed+skipped+todo!=total)return nullptr;
-        return {{"runner",runner},{"total",total},{"passed",passed},{"failed",failed},{"skipped",skipped},{"todo",todo}};
+        if(total<0||passed<0||failed<0||skipped<0||todo<0||cancelled<0||
+           passed+failed+skipped+todo+cancelled!=total)return nullptr;
+        Json result={{"runner",runner},{"total",total},{"passed",passed},{"failed",failed},{"skipped",skipped},{"todo",todo}};
+        if(cancelled)result["cancelled"]=cancelled;
+        return result;
     }
 };
 inline Json vitest(View text){
@@ -197,9 +200,10 @@ inline Json footer(View output){
     const auto dot=duration.find('.');
     if(duration.empty()||duration.find_first_not_of("0123456789.")!=View::npos||
        dot==0||dot==duration.size()-1||dot!=duration.rfind('.'))return nullptr;
-    if(diagnostic!=Diagnostics::none&&(diagnostic!=Diagnostics::body||number(tail[3])<=0))return nullptr;
-    if(number(tail[1])<0||number(tail[4])!=0)return nullptr;
-    return Counts{number(tail[0]),number(tail[2]),number(tail[3]),number(tail[5]),number(tail[6])}.summary(node?"Node":"TAP");
+    Counts counts{number(tail[0]),number(tail[2]),number(tail[3]),number(tail[5]),number(tail[6]),number(tail[4])};
+    if(diagnostic!=Diagnostics::none&&(diagnostic!=Diagnostics::body||(!counts.failed&&!counts.cancelled)))return nullptr;
+    if(number(tail[1])<0)return nullptr;
+    return counts.summary(node?"Node":"TAP");
 }
 inline Json from_result(const Json& receipt,const std::string& id){
     if(!receipt.is_object()||!receipt.contains("operation_id")||receipt["operation_id"]!=id||

@@ -232,7 +232,7 @@ function syncTurnResult(){
   const selected=byId('runs').value;
   let text='';
   if(activeRun&&selected&&selected===turnOwner){
-    let count=0,issues=0,nonzero=0,interrupted=0,failedTests=0,incomplete=0;
+    let count=0,issues=0,nonzero=0,interrupted=0,failedTests=0,incomplete=0,cancelledTests=0;
     for(const {runId,facts,action} of operationRows.values()){
       if(runId!==selected||(!Number.isSafeInteger(facts.exit)&&!facts.interrupted))continue;
       count++;
@@ -241,11 +241,13 @@ function syncTurnResult(){
       else if(facts.nonzeroExit)nonzero++;
       else if(facts.testFailure)failedTests++;
       if(facts.incompleteTests)incomplete++;
+      if(facts.cancelledTests)cancelledTests++;
       text=[action,facts.tests].filter(Boolean).join(' · ');
     }
     if(count>1)text=[count+' commands',issues&&issues+' failed command'+(issues===1?'':'s'),
       nonzero&&nonzero+' nonzero exit'+(nonzero===1?'':'s'),
       interrupted&&interrupted+' interrupted',failedTests&&failedTests+' with failing tests',
+      cancelledTests&&cancelledTests+' with cancelled tests',
       incomplete&&incomplete+' with skipped or todo tests','See Activity'].filter(Boolean).join(' · ');
   }
   if(turnResult.textContent!==text)turnResult.textContent=text;
@@ -862,11 +864,11 @@ function processArtifactPage(message){
 }
 function processArtifactError(message){const widget=processArtifactWidgets.get(message?.id+':'+message?.channel);if(!widget)return;widget.box.dataset.busy='false';widget.status.textContent='Could not load saved output: '+(typeof message.text==='string'?message.text:'backend request failed');}
 function reportedTestLabel(value){
-  const {runner,total,passed,failed,skipped,todo}=value??{};
-  if(!['Vitest','TAP','Node','CTest'].includes(runner)||![total,passed,failed,skipped,todo].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
-     total!==passed+failed+skipped+todo)return '';
+  const {runner,total,passed,failed,skipped,todo,cancelled=0}=value??{};
+  if(!['Vitest','TAP','Node','CTest'].includes(runner)||![total,passed,failed,skipped,todo,cancelled].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
+     total!==passed+failed+skipped+todo+cancelled)return '';
   return runner+' reported '+total+(total===1?' test':' tests')+' · '+passed+' passed · '+failed+' failed'+
-    (skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'');
+    (cancelled?' · '+cancelled+' cancelled':'')+(skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'');
 }
 function terminationSignal(result){
   const signal=result.termination_signal;
@@ -1602,6 +1604,7 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
     if(tests){
       facts.tests=tests;
       facts.testFailure=item.reported_tests.failed>0;
+      facts.cancelledTests=item.reported_tests.cancelled>0;
       facts.incompleteTests=item.reported_tests.skipped+item.reported_tests.todo>0;
     }
   }
@@ -1632,6 +1635,8 @@ function flagRecordedOutcomes(facts,flag){
     'command with failing tests','commands with failing tests','process-interrupted');
   flag(facts.filter(f=>f.incompleteTests).length,
     'command with skipped or todo tests','commands with skipped or todo tests');
+  flag(facts.filter(f=>f.cancelledTests).length,
+    'command with cancelled tests','commands with cancelled tests','process-interrupted');
 }
 function recoverySummary(actions){
   const facts=actions.map(([id])=>operationRows.get(id).facts);

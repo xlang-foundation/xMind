@@ -73,6 +73,15 @@ void reported_tests_contract(){
         footer(spec.substr(0,spec.find("3.582584"))+"3.5.1").is_null(),"ambiguous Node counts");
     const std::string red="ℹ tests 8\nℹ suites 0\nℹ pass 7\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 47.971708\n";
     const std::string detail="\n✖ failing tests:\n\ntest at src/example.test.mjs:38:1\n✖ missing match (0.35ms)\n  AssertionError: PRIVATE\n";
+    const std::string aborted="ℹ tests 2\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 1\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 2.734334\n";
+    require(footer(aborted+detail)==Json{{"runner","Node"},{"total",2},{"passed",1},{"failed",0},
+            {"cancelled",1},{"skipped",0},{"todo",0}},"Node cancellation lost the counts");
+    auto cancelledTap=tap;
+    cancelledTap.replace(cancelledTap.find("fail 1"),6,"fail 0");
+    require(footer(cancelledTap).is_null(),"inconsistent TAP total");
+    cancelledTap.replace(cancelledTap.find("cancelled 0"),11,"cancelled 1");
+    require(footer(cancelledTap)==Json{{"runner","TAP"},{"total",3},{"passed",1},{"failed",0},
+            {"cancelled",1},{"skipped",0},{"todo",1}},"cancelled TAP test lost");
     require(footer(red+detail)==Json{{"runner","Node"},{"total",8},{"passed",7},{"failed",1},{"skipped",0},{"todo",0}},
         "Node assertion diagnostics hid the failure counts");
     require(footer(spec+detail).is_null()&&footer(red+detail+tap).is_null()&&footer(red+detail+spec).is_null()&&
@@ -309,6 +318,10 @@ void reported_tests_contract(){
             replay.test_record("All tests passed.").find("only that invocation")!=std::string::npos&&
             replay.test_record("Six cases passed in this file.").empty()&&
             replay.guidance().find("6 passed")!=std::string::npos,"green run scope");
+    response["reported_tests"]=footer(aborted+detail);
+    run();
+    require(replay.test_record("All tests passed").find("1 cancelled")!=std::string::npos&&
+            replay.guidance().find("1 cancelled")!=std::string::npos,"cancelled tests hidden");
     response.erase("reported_tests");
     run();
     require(replay.test_record("All tests passed").empty(),"stale test evidence");
@@ -729,7 +742,7 @@ void work_plan_progress_contract(){
     Json command={{"operation_id","op"},{"termination","exited"},{"exit_code",0}};
     require(observe("run_command",command).is_null(),"zero exit promoted into test evidence");
     command["reported_tests"]={{"total",2},{"passed",2},{"failed",0},{"skipped",0},{"todo",0}};
-    for(auto key:{"skipped","failed","todo","passed","total"}){
+    for(auto key:{"skipped","failed","todo","passed","total","cancelled"}){
         auto invalid=command;invalid["reported_tests"][key]=1;
         require(observe("run_validation",invalid).is_null(),"partial tests advanced plan");
     }

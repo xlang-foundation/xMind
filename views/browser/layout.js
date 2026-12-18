@@ -402,11 +402,11 @@
   }
   const validExit=code=>Number.isSafeInteger(code)&&code>=-2147483648&&code<=4294967295;
   function reportedTestLabel(value){
-    const {runner,total,passed,failed,skipped,todo}=value??{};
-    if(!['Vitest','TAP','Node','CTest'].includes(runner)||![total,passed,failed,skipped,todo].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
-       total!==passed+failed+skipped+todo)return '';
+    const {runner,total,passed,failed,skipped,todo,cancelled=0}=value??{};
+    if(!['Vitest','TAP','Node','CTest'].includes(runner)||![total,passed,failed,skipped,todo,cancelled].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
+       total!==passed+failed+skipped+todo+cancelled)return '';
     return runner+' reported '+total+(total===1?' test':' tests')+' · '+passed+' passed · '+failed+' failed'+
-      (skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'');
+      (cancelled?' · '+cancelled+' cancelled':'')+(skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'');
   }
   function processReceipt(item){
     if(item.tool!=='run_process'||!['succeeded','failed'].includes(item.state))return;
@@ -422,7 +422,8 @@
       review?.acknowledges_possible_side_effects===true&&Number.isSafeInteger(review.reconciled_unix_ms)&&review.reconciled_unix_ms>0&&
       result.output_artifact?.operation_id===item.id&&result.output_artifact.state==='complete'&&
       typeof result.profile_id==='string'&&!!result.profile_id&&result.profile_id===expectedProfile;
-    return {termination:result.termination,reconciled,tests,testFailure:!!tests&&item.reported_tests.failed>0,exit:validExit(result.exit_code)?result.exit_code:undefined,
+    return {termination:result.termination,reconciled,tests,testFailure:!!tests&&item.reported_tests.failed>0,
+      cancelledTests:!!tests&&item.reported_tests.cancelled>0,exit:validExit(result.exit_code)?result.exit_code:undefined,
       elapsed:Number.isSafeInteger(result.elapsed_ms)&&result.elapsed_ms>=0?result.elapsed_ms:undefined};
   }
   const syncOperationRows=()=>{
@@ -513,6 +514,8 @@
       row.evidence.state=phase;
       row.evidence.assertion_failed=true;
     }
+    if(command&&!conflict&&receipt?.cancelledTests)row.evidence.tests_cancelled=true;
+    else delete row.evidence.tests_cancelled;
     if(check)row.evidence.browser_check=check==='passed'&&phase!=='completed'?'conflicting result':check;
     if(check||outcome||code!==undefined||processMs!==undefined){
       const detail=JSON.stringify(row.evidence,null,2);
@@ -606,11 +609,13 @@
     let finishedText='Finished · '+finishedList.children.length+(archive.length?' recent · '+archive.length+' earlier'+(earlierFailures?' ('+earlierFailures+' failed)':''):'');
     const history=[...activityRows.values()].filter(row=>row.state!=='running');
     const failedTests=history.filter(row=>row.evidence?.assertion_failed&&row.kind==='command').length;
+    const cancelledTests=history.filter(row=>row.evidence?.tests_cancelled).length;
     const failedChecks=history.filter(row=>row.evidence?.browser_check?.startsWith('failed')).length;
     const conflicts=history.filter(row=>row.state==='failed'&&row.name==='create_file'&&
       !row.isMcp&&row.evidence?.failure_code==='target_exists').length;
     if(conflicts)finishedText+=' · '+conflicts+(conflicts===1?' file creation blocked':' file creations blocked')+' (already exists)';
     if(failedTests)finishedText+=' · '+failedTests+(failedTests===1?' command':' commands')+' with failing tests';
+    if(cancelledTests)finishedText+=' · '+cancelledTests+(cancelledTests===1?' command':' commands')+' with cancelled tests';
     if(failedChecks)finishedText+=' · '+failedChecks+' failed browser check'+(failedChecks===1?'':'s');
     if(activityPhase==='failed'){
       const edits=new Set();

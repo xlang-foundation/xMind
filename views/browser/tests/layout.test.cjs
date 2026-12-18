@@ -818,6 +818,9 @@ test('command activity joins exact process receipts in either order and exposes 
   node.reported_tests={runner:'Node',total:6,passed:6,failed:0,skipped:0,todo:0};
   operations(node);tool('node','tool.started');tool('node','tool.completed',{exit_code:0});
   assert.match(rows()[5].textContent,/Node reported 6 tests · 6 passed · 0 failed/);
+  const aborted=receipt('aborted',1);
+  aborted.result_json=JSON.stringify({...JSON.parse(aborted.result_json),truncated:false});
+  aborted.reported_tests={runner:'Node',total:2,passed:1,failed:0,cancelled:1,skipped:0,todo:0};
   const cpp=receipt('cpp',8);
   cpp.result_json=JSON.stringify({...JSON.parse(cpp.result_json),truncated:false});
   cpp.reported_tests={runner:'CTest',total:4,passed:1,failed:1,skipped:2,todo:0};
@@ -847,6 +850,9 @@ test('command activity joins exact process receipts in either order and exposes 
   operations({...receipt('broken',1),state:'failed'});
   tool('broken','tool.started');tool('broken','tool.failed',{exit_code:1});
   assert.match(rows()[10].textContent,/Exit 1.*Failed/);
+  operations(aborted);tool('aborted','tool.started');tool('aborted','tool.failed',{exit_code:1});
+  assert.match(rows()[11].getAttribute('aria-label'),/Exit 1.*Node reported 2 tests · 1 passed · 0 failed · 1 cancelled/);
+  assert.match(doc.querySelector('#activity-finished > summary').textContent,/1 command with cancelled tests/);
   assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/PRIVATE/);
  }finally{win.close();}
 });
