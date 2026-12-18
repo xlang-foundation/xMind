@@ -4910,3 +4910,42 @@ test('token coverage links only missing or partial counters to their exact reque
   show([complete]);assert.equal(gaps(),null);
  }finally{r.dom.window.close();}
 });
+
+test('metrics filter pages failed, cancelled and retried turns without changing session totals or dispatching',()=>{
+ const r=renderer(),doc=r.dom.window.document,panel=doc.getElementById('inspector-metrics');
+ const turns=Array.from({length:130},(_,i)=>({first:i+1,last:i+1,session_id:'one',
+   state:i<53?'failed':i===63?'cancelled':'completed',
+   failure_reason:i===0?'server_restart':undefined,
+   requests:i===0?[]:[{input:10,output:1,cache:0,ms:500,ttft:i===89?499:1,
+     kind:i===20||i===85?'retry':'reply'}]}));
+ const show=turnMetrics=>r.send({type:'history',history:[],turnMetrics});
+ const filter=()=>panel.querySelector('select[aria-label="Filter turns"]');
+ const choose=value=>{filter().value=value;filter().dispatchEvent(new r.dom.window.Event('change'));};
+ const numbers=()=>Array.from(panel.querySelectorAll('.turn-usage'),row=>Number(row.dataset.number));
+ try{
+  show(turns);
+  const posted=r.posted.length;
+  assert.ok(filter());
+  const totals=panel.querySelector('.session-stat-grid').textContent;
+  choose('failed');
+  assert.equal(numbers().length,50);assert.equal(numbers()[0],53);
+  assert.match(panel.querySelector('.older-turns').textContent,/3 remaining/);
+  panel.querySelector('.older-turns').click();
+  assert.equal(numbers().at(-1),1);assert.equal(numbers().length,53);
+  assert.match(panel.querySelector('[data-number="1"]').textContent,/runtime restarted/);
+  filter().focus();show(turns);assert.equal(filter().value,'failed');assert.equal(numbers().length,53);
+  assert.equal(doc.activeElement,filter());
+  choose('cancelled');assert.deepEqual(numbers(),[64]);
+  choose('retry');assert.deepEqual(numbers(),[86,21]);
+  assert.equal(panel.querySelector('.session-stat-grid').textContent,totals);
+  panel.querySelector('.request-timing button').click();
+  assert.equal(filter().value,'all');
+  assert.equal(doc.activeElement.closest('details').dataset.number,'90');
+  const old=filter();choose('failed');
+  show(turns.map(t=>({...t,session_id:'two'})));
+  old.dispatchEvent(new r.dom.window.Event('change'));
+  assert.equal(filter().value,'all');assert.equal(numbers().length,50);
+  assert.equal(r.posted.length,posted);
+  show([turns.at(-1)]);assert.equal(filter(),null);
+ }finally{r.dom.window.close();}
+});

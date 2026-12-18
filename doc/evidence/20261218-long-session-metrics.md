@@ -93,3 +93,49 @@ Token counts were present on 110 of 113 requests. The longest wait was
 139,595 ms on request 2 of run `efcede877c20430b8537690ffc531b0c`.
 Only 31 historical requests supplied dispatch limits. The missing
 historical fields remain unavailable.
+
+## Finding failures and retries across pages
+
+In external Edge on macOS arm64, select the existing /server status 5173
+session `4359707cf1123cf6be73a58f3239e8af` in vue-benchmark. The journal
+contained 1,151 runs before stopping and restoring the owned preview through
+xMind. No open runs or queued submissions were present at restart.
+SQLite quick_check passed and the 2,201 runs, 9,138 messages, 126,682
+events and 1,266 operations across sessions survived restart. The native
+host served all five checked scripts and styles byte-for-byte. The preview
+again displayed 1,593 records in Edge.
+
+| Component | SHA-256 |
+| --- | --- |
+| Native host | aef868302b5566f91a0e9a44b763059662ddf7025c12b0cf81459d5fcf3d7a2b |
+| chat.js | c5a8e3808ab9363df2e532d5b52ff799e7967f67cdb34d9f0f8be3c6fc7f80d0 |
+| chat.css | f7e83a3032c5fad89143bc999b17740adbcbc0e6eb860e8a51f952642fa5182d |
+
+Open Metrics and use Filter turns under Turns. The recorded session now
+has 1,153 turns and 113 model requests. Session totals stayed at ≥508,084
+tokens through each selection. Compare the displayed turn numbers with
+the one-based positions in CLI usage JSON, newest first.
+
+| Filter | Predicate | Turn numbers |
+| --- | --- | --- |
+| Failed | state equals failed | 1022, 942, 736, 704, 699, 662, 655, 654, 651, 648, 643, 642, 559, 558, 131, 128, 119, 98, 94, 68, 66, 59, 58, 35 |
+| Cancelled | state equals cancelled | 125, 82, 67, 54, 51, 47, 43, 41, 39, 38, 37 |
+| With retries | any request has kind retry | 662, 655, 654, 651, 648, 644, 643, 131, 128, 101, 98, 94, 77, 72, 67, 59, 58 |
+
+All three lists matched exactly. There were 18 retries in 17 turns.
+Expanding turn 942 showed a port conflict with no model requests.
+From With retries, use Longest recorded wait. Edge switched to All turns,
+opened turn 1,027 and focused request 2 at 139.6 s. The filter changes
+only the list. No prompt, action or run selection is sent.
+
+The new 130-turn renderer regression failed before implementation.
+The [shared suites](20261218-recovery-order.md) passed 912 checks after
+the change, including paging, stale controls, focus and session switches.
+
+The same snapshot audit command above reached the 40-second wrapper
+timeout after usage validation. The 240-second wrapper completed with
+exit 0. Host and CLI agreed on all 1,153 turns and 510 distinct operations.
+110 of 113 requests had totals and 31 had recorded dispatch limits.
+No HTTP diagnostics were present in this session. This run verifies the
+live Mac browser and shared renderer. It does not qualify a packaged
+editor or other operating systems.

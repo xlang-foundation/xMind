@@ -14,6 +14,9 @@ xMind correctly said the excerpt could not rule out cleanup.
 measured p95 acknowledgement at 485 ms before and 399 ms after paging
 the Metrics list. All 60 results persisted in order. Host and CLI
 matched across 1,143 turns. The shared suites passed 908 checks.
+[Metrics filters in Edge](evidence/20261218-long-session-metrics.md#finding-failures-and-retries-across-pages)
+matched CLI results for 24 failed turns, 11 cancelled turns and 17 turns
+with retries. The expanded audit covered 1,153 turns and 510 operations.
 
 ## Stop after command execution on macOS — 2026-12-18
 

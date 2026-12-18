@@ -1403,6 +1403,8 @@ function renderSessionMetrics(turns){
   const panel=byId('inspector-metrics');if(!panel)return;
   const session=turns[0]?.session_id||renderedSession;
   const same=turns.length>0&&session===metricSession;
+  const previousFilter=same&&panel.querySelector('.turn-filter');
+  const refocus=previousFilter&&previousFilter===document.activeElement;
   metricSession=session;
   metricDepth=Math.min(turns.length,Math.max(metricPageSize,same?metricDepth:0));
   const gapsOpen=same&&panel.querySelector('.usage-gaps')?.open===true;
@@ -1440,9 +1442,25 @@ function renderSessionMetrics(turns){
   // Totals and diagnostics cover the entire ledger. Build only the visible
   // part of the list, plus individual older turns reached by a direct link.
   const rows=new Map(),more=node('button',undefined,'older-turns');
+  const filter=node('select',undefined,'turn-filter');
+  filter.setAttribute('aria-label','Filter turns');
+  const groups=new Map();
+  for(const [value,label,subset] of [
+    ['all','All turns',turns],
+    ['failed','Failed',turns.filter(t=>t.state==='failed')],
+    ['cancelled','Cancelled',turns.filter(t=>t.state==='cancelled')],
+    ['retry','With retries',turns.filter(t=>t.requests.some(r=>r.kind==='retry'))]
+  ]){
+    if(!subset.length)continue;
+    groups.set(value,subset);
+    const option=node('option',label+' ('+count(subset.length)+')');
+    option.value=value;filter.append(option);
+  }
+  filter.value=groups.has(previousFilter?.value)?previousFilter.value:'all';
+  let visible=groups.get(filter.value);
   more.type='button';
   const refresh=()=>{
-    const remaining=turns.length-rows.size;
+    const remaining=visible.length-rows.size;
     if(!remaining){more.remove();return;}
     more.textContent='Show older turns ('+count(remaining)+' remaining)';
   };
@@ -1460,16 +1478,41 @@ function renderSessionMetrics(turns){
     refresh();
     return detail;
   };
-  renderRequestTiming(panel,turns,requests.length,reveal);
-  renderUsageGaps(panel,turns,gapsOpen,reveal);
-  panel.append(node('h4','Turns · newest first'),more);
-  for(let i=turns.length-1;i>=0;i--)
-    if(i>=turns.length-metricDepth||expanded.has(String(turns[i].first)))reveal(turns[i]);
+  const renderList=()=>{
+    visible=groups.get(filter.value);
+    for(const [turn,detail] of rows){
+      if(detail.open)expanded.add(String(turn.first));
+      else expanded.delete(String(turn.first));
+      detail.remove();
+    }
+    rows.clear();
+    panel.append(more);
+    for(let i=visible.length-1;i>=0;i--)
+      if(i>=visible.length-metricDepth||expanded.has(String(visible[i].first)))reveal(visible[i]);
+  };
+  filter.onchange=()=>{
+    if(!filter.isConnected||!groups.has(filter.value))return;
+    metricDepth=metricPageSize;
+    renderList();
+  };
+  const jumpToTurn=turn=>{
+    if(visible!==turns&&!visible.includes(turn)){
+      filter.value='all';
+      filter.onchange();
+    }
+    return reveal(turn);
+  };
+  renderRequestTiming(panel,turns,requests.length,jumpToTurn);
+  renderUsageGaps(panel,turns,gapsOpen,jumpToTurn);
+  panel.append(node('h4','Turns · newest first'));
+  if(groups.size>1)panel.append(filter);
+  renderList();
+  if(refocus&&filter.isConnected)filter.focus({preventScroll:true});
   more.onclick=()=>{
     if(!more.isConnected)return;
     let first,added=0;
-    while(metricDepth<turns.length&&added<metricPageSize){
-      const turn=turns[turns.length-1-metricDepth++];
+    while(metricDepth<visible.length&&added<metricPageSize){
+      const turn=visible[visible.length-1-metricDepth++];
       if(rows.has(turn))continue;
       const detail=reveal(turn);
       if(!first)first=detail;
