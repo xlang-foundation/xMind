@@ -1948,8 +1948,9 @@ test('common provider metrics retain input semantics unless native usage marks u
   }finally{r.dom.window.close();}
 });
 
-test('review isolates changed lines and refuses incomplete file snapshots',()=>{
+test('review isolates changed lines and refuses incomplete file snapshots',t=>{
  const r=renderer(),doc=r.dom.window.document;
+ t.after(()=>r.dom.window.close());
  const show=(tool,plan)=>{
    const item={id:'inspect-'+tool,tool,state:'awaiting_approval',workspace_id:'fixture-root',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify(plan),agent_permission_request:{grantable:true,action:tool,resource:'recipe.mk'}};
    r.send({type:'operations',operations:[item]});
@@ -1994,6 +1995,18 @@ test('review isolates changed lines and refuses incomplete file snapshots',()=>{
  assert.ok(overlap('first\nsecond\n','one\ntwo\n').includes('- first\n- second\n+ one\n+ two'));
  assert.match(overlap('a\nb\n','a\nadd\nb\n'),/0 lines → 1 line/);
  assert.doesNotMatch(overlap('original\n'.repeat(13),'changed\n'.repeat(13)),/^- original/m);
+ const large=show('replace_file',{path:'parser.cpp',before_content:'prefix\n'+'before\n'.repeat(4)+'suffix\n',
+   after_content:'prefix\n'+'after\n'.repeat(22)+'<img>\u202e\nsuffix\n'});
+ const comparison=large.querySelector('.file-delta > details');
+ assert.equal(comparison.querySelector('summary').textContent,'Compare changed range');
+ assert.equal(comparison.querySelector('pre'),null);
+ comparison.open=true;
+ for(let i=0;i<2;i++)comparison.dispatchEvent(new r.dom.window.Event('toggle'));
+ assert.equal(comparison.querySelectorAll('pre').length,2);
+ assert.equal(comparison.querySelector('pre').textContent,'- before\n'.repeat(4)+'+ after\n'.repeat(22)+'+ <img>\u202e');
+ assert.equal(comparison.querySelector('img'),null);
+ assert.ok(comparison.querySelector(':scope > details pre').textContent.includes('+ 24 "<img>\\u202e\\n"'));
+ assert.match(overlap('old\n','new\n'.repeat(512)),/complete Before and After/);
  assert.doesNotMatch(overlap('old\n'+gap+'tail','new\n'+gap+'extra\ntail2'),/Line 16\n/);
  assert.doesNotMatch(overlap('old\n'+gap+'tail','x'.repeat(4096)+'\n'+gap+'tail2'),/xxxxx/);
  assert.match(show('replace_file',{path:'x',before_content:'x\n',after_content:'x'}).querySelector('.file-delta').textContent,/No newline/);
@@ -2003,7 +2016,6 @@ test('review isolates changed lines and refuses incomplete file snapshots',()=>{
    assert.equal(buttons.find(b=>b.textContent==='Deny').disabled,false);
    assert.ok(buttons.filter(b=>/^(Allow|Always allow)/.test(b.textContent)).every(b=>b.disabled));
  }
- r.dom.window.close();
 });
 
 test('cancelled command explains a matched final denial outside collapsed activity',()=>{

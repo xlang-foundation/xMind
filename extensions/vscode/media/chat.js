@@ -2175,28 +2175,40 @@ function fileDelta(section,before,after,applied){
       rows.push('Line '+(i+1));
       appendLine('- ',a[i],i);appendLine('+ ',b[i],i);
     }
-  }else if(left+right-2*start<=24){
+  }else if(left+right-2*start<=512){
     for(const [source,end,sign] of [[a,left,'- '],[b,right,'+ ']])
       for(let i=start;i<end;i++)appendLine(sign,source[i],i);
   }
   const text=rows.join('\n');
-  if(text&&text.length<=4096){
-    delta.append(node('pre',text));
-    // Keep the compact diff readable. A second, reversible view distinguishes
-    // a literal backslash from CR, a recipe tab from spaces and LF from EOF.
-    const escaped=exact.map(({sign,index,line})=>sign+(index+1)+' '+JSON.stringify(line)
-      .replace(/[\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}\p{Zs}]/gu,c=>c===' '?c:
-        c.split('').map(unit=>'\\u'+unit.charCodeAt(0).toString(16).padStart(4,'0')).join(''))).join('\n');
-    const detail=node('details');
-    detail.append(node('summary','Show escaped characters and line numbers'),node('pre',escaped));
-    delta.append(detail);
+  const compact=exact.length<=24&&text.length<=4096;
+  if(text&&(compact||(exact.length>24&&text.length<=32768))){
+    const comparison=compact?delta:node('details');
+    if(!compact){
+      comparison.append(node('summary','Compare changed range'));
+      delta.append(comparison);
+    }
+    const renderComparison=()=>{
+      comparison.append(node('pre',text));
+      // Keep the compact diff readable. A second, reversible view distinguishes
+      // a literal backslash from CR, a recipe tab from spaces and LF from EOF.
+      const escaped=exact.map(({sign,index,line})=>sign+(index+1)+' '+JSON.stringify(line)
+        .replace(/[\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}\p{Zs}]/gu,c=>c===' '?c:
+          c.split('').map(unit=>'\\u'+unit.charCodeAt(0).toString(16).padStart(4,'0')).join(''))).join('\n');
+      const detail=node('details');
+      detail.append(node('summary','Show escaped characters and line numbers'),node('pre',escaped));
+      comparison.append(detail);
+    };
+    if(compact)renderComparison();
+    else comparison.addEventListener('toggle',()=>{
+      if(comparison.open&&comparison.childElementCount===1)renderComparison();
+    });
     // Only offer a contiguous range. Joining separated replacements could
     // silently omit intervening source. Never reconstruct text from the DOM.
-    if(applied&&!separate&&right>start){
+    if(compact&&applied&&!separate&&right>start){
       const label=right===start+1?'line '+right:'lines '+(start+1)+'–'+right;
       copyRecordedText(delta,'Copy '+label,b.slice(start,right).join(''));
     }
-  }
+  }else delta.append(node('p','Large change. Review the complete Before and After snapshots below.'));
   section.append(delta);
 }
 
