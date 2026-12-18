@@ -1,11 +1,17 @@
 // Run only against a reviewed local executable. No workspace writes.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {resolve} from 'node:path';
+import {existsSync} from 'node:fs';
+import {basename,resolve} from 'node:path';
 
-const [, , file, mode] = process.argv;
+const [, , file, mode, placement] = process.argv;
 assert(file && (mode === undefined || mode === '--strict32'));
+assert(placement === undefined || (mode === '--strict32' && placement === '--relocated'));
 const exe = resolve(file);
+if (placement) {
+  assert(!/^streak(?:\.exe)?$/i.test(basename(exe)), 'Use an independently named executable');
+  assert(!existsSync('./streak') && !existsSync('./streak.exe'), 'Use a working directory without streak');
+}
 const valid = [
   [], [3,1,2,4,4], [1,2,1,2,3,4], [1,6,2,5,3,4], [4,3,2,1],
   [-2147483648,-1,0,2147483647], [2147483647,-2147483648,0],
@@ -40,4 +46,13 @@ for (const [cases,ok] of [[valid,true],[invalid,false]]) {
   }
 }
 console.log({valid:valid.length,invalid:invalid.length,failed});
+if (placement) {
+  const {error,status,stdout,stderr} = spawnSync(exe,['--test'],{encoding:'utf8',timeout:5000,maxBuffer:65536});
+  if (error) throw error;
+  assert.equal(status,0,'Relocated self-test failed');
+  assert.match(stdout,/All tests passed/);
+  assert.doesNotMatch(stderr,/No such file or directory|not found|not recognized|cannot find the (file|path)/i,
+    'Self-test claimed success after a launch failure');
+  console.log('Relocated self-test completed without a missing-program diagnostic');
+}
 if (failed) process.exitCode=1;

@@ -1,5 +1,15 @@
 # xMind validation status
 
+## C++ recovery and test quality — 2026-12-17
+
+During [turn six in Edge](evidence/20261217-streak.md#same-turn-stale-executable-recovery),
+xMind caught an attempt to run an outdated executable, rebuilt it and
+reran its self-tests without another prompt. The rebuilt program passed
+185 independent cases. All 13 usage rows reconciled. A renamed binary
+still reported self-test success after failing to launch its child.
+The new relocation check reproduces that defect. The generated test
+quality gate remains open.
+
 ## Fresh C++ generation and stale build recovery — 2026-12-17
 
 In the [streak trial](evidence/20261217-streak.md), xMind generated a
