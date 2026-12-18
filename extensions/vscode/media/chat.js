@@ -3017,7 +3017,13 @@ byId('prompt-files').after(submissionNotice);
 const showActiveTurn=node('button','Show active turn →');
 showActiveTurn.id='show-active-turn';showActiveTurn.type='button';
 showActiveTurn.hidden=true;
-submissionNotice.after(showActiveTurn);
+const checkPrevious=node('button');
+checkPrevious.id='check-previous';checkPrevious.type='button';checkPrevious.hidden=true;
+checkPrevious.onclick=()=>{
+  if(!checkReceipt||receiptToCheck()||pendingSelection||pendingSend||pendingCreation)return;
+  submitPrompt(checkReceipt.text,checkReceipt);
+};
+submissionNotice.after(checkPrevious,showActiveTurn);
 let backgroundRun;
 function refreshActiveTurn(target){
   if(backgroundRun!==target?.id)showActiveTurn.textContent='Show active turn →';
@@ -3067,12 +3073,11 @@ function browserReloadDraft(){
     if((navigation&&(navigation.type!=='reload'||navigation.signal?.aborted))||
        event.persisted||!renderedWorkspace||!renderedSession||
        pendingSelection)return;
-    let receipt=receiptToCheck();
+    let receipt=checkReceipt;
     let files=receipt?.files;
     if(pendingSend){
-      if(pendingSend.key!==draftKey||
-         pendingSend.prompt!==byId('prompt').value)return;
-      receipt=receipt??pendingSend.dispatched;
+      if(pendingSend.key!==draftKey)return;
+      receipt=receipt??(pendingSend.dispatched&&{...pendingSend.dispatched,text:pendingSend.prompt});
       files=pendingSend.files;
       // Without a durable ID the interrupted POST cannot be safely checked.
       if(!receipt)return;
@@ -3081,7 +3086,11 @@ function browserReloadDraft(){
     if(!receipt&&!submissionNotice.hidden&&!rejectedDraft)return;
     const text=byId('prompt').value;
     if(!text.trim()||text.length>262144)return;
-    const entry={scope:draftKey,at:Date.now(),text};
+    // The original text belongs to the read-only receipt. Keep an edit
+    // separate so a reload cannot turn the original POST into a fresh Send.
+    const entry={scope:draftKey,at:Date.now(),text:receipt?.text??text};
+    if(entry.text!==text)entry.edited=text;
+    if(entry.text.length>262144||!entry.text.trim())return;
     if(receipt){
       if(files?.length){
         if(!receiptFilesValid(files))return;
@@ -3100,6 +3109,8 @@ function browserReloadDraft(){
        !Number.isSafeInteger(entry.at)||entry.at>Date.now()||Date.now()-entry.at>maxAge||
        typeof entry.text!=='string'||entry.text.length>262144||!entry.text.trim()||
        prompt.value||promptFiles.length||pendingSend||checkReceipt)return;
+    if(entry.edited!==undefined&&(!recovery||typeof entry.edited!=='string'||
+       !entry.edited.trim()||entry.edited.length>262144))return;
     if(entry.files!==undefined&&(!recovery||!receiptFilesValid(entry.files)))return;
     if(recovery){
       const {checkRun,checkQueue}=entry;
@@ -3111,9 +3122,9 @@ function browserReloadDraft(){
       checkReceipt.files=entry.files??[];
       checkReceipt.restored=true;
       submissionNotice.textContent=receiptNotice(checkReceipt);
-      submissionNotice.hidden=false;
+      submissionNotice.hidden=entry.edited!==undefined;
     }
-    prompt.value=entry.text;++draftRevision;resizePrompt();
+    prompt.value=entry.edited??entry.text;++draftRevision;resizePrompt();
   };
 }
 const restoreReloadDraft=browserReloadDraft();
@@ -3215,6 +3226,13 @@ const refreshSendControl=()=>{
   const edit=byId('edit-failed-prompt'),follow=byId('draft-follow-up');
   if(edit)edit.disabled=!!pendingSelection||!!pendingPrompt;
   if(follow)follow.disabled=!!pendingSelection;
+  checkPrevious.hidden=!checkReceipt||!!receiptToCheck();
+  checkPrevious.disabled=!!(pendingSelection||pendingSend||pendingCreation);
+  if(!checkPrevious.hidden){
+    const label=checkReceipt.checkQueue?'Check previous queue entry':'Check previous run';
+    if(checkPrevious.textContent!==label)checkPrevious.textContent=label;
+    checkPrevious.title='Previous submission unconfirmed. Check it without sending this draft.';
+  }
   const button=byId('send'),target=panelTarget(byId('prompt').value);
   const show=(label,title,disabled)=>{
     // Edge can retain the previous accessible action even after both text
@@ -3424,16 +3442,20 @@ function send(){
     return;
   }
   if(pendingSend||!prompt.value.trim())return;
-  const {checkRun,checkQueue,files:originalFiles,restored}=receiptToCheck()??{};
-  if(checkRun||checkQueue||(activeRun||sessionBusy?!!byId('sessions').value:canExecute())){
+  const receipt=receiptToCheck();
+  if(receipt||(activeRun||sessionBusy?!!byId('sessions').value:canExecute())){
+    submitPrompt(prompt.value,receipt);
+  }else if(!byId('workflow').value&&needsModelSelection()){byId('status').textContent='Choose a model in the sidebar footer before sending. Your prompt is kept.';byId(byId('model').disabled?'footer-provider':'model').focus();}}
+function submitPrompt(text,receipt){
+    const {checkRun,checkQueue,files:originalFiles,restored}=receipt??{};
     const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
     submissionNotice.hidden=true;rejectedDraft=false;
     if(!checkRun&&!checkQueue)checkReceipt=undefined;
-    pendingSend={ticket,checkRun,checkQueue,restored,queue:activeRun||sessionBusy,key:draftKey,prompt:prompt.value,files:(originalFiles??promptFiles).slice(),revision:draftRevision};
+    pendingSend={ticket,checkRun,checkQueue,restored,queue:activeRun||sessionBusy,key:draftKey,prompt:text,files:(originalFiles??promptFiles).slice(),revision:draftRevision};
     refreshSendControl();
-    try{api.postMessage({type:'send',ticket,expectedSession:renderedSession??null,prompt:prompt.value,files:pendingSend.files,...(checkRun?{checkRun}:{}),...(checkQueue?{checkQueue}:{})});}
+    try{api.postMessage({type:'send',ticket,expectedSession:renderedSession??null,prompt:text,files:pendingSend.files,...(checkRun?{checkRun}:{}),...(checkQueue?{checkQueue}:{})});}
     catch{finishSend({ticket});byId('status').textContent='Could not contact xMind. Your draft is kept.';}
-  }else if(!byId('workflow').value&&needsModelSelection()){byId('status').textContent='Choose a model in the sidebar footer before sending. Your prompt is kept.';byId(byId('model').disabled?'footer-provider':'model').focus();}}
+}
 byId('refresh').onclick=()=>api.postMessage({type:'refresh'});
 byId('new').onclick=()=>{
   if(pendingCreation)return;
