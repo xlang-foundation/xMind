@@ -2768,6 +2768,29 @@ int main() {
     }
     for(bool retry:{false,true}){
         auto task=history;
+        task.messages.back().content="Extend the tests, rebuild and run them.";
+        task.messages.push_back({MessageRole::assistant,"",{{"run","run_command","{}"}}});
+        task.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":2})",{},"run"});
+        auto hint=[&](const std::string& exe,const std::string& script){
+            task.messages[3].tool_calls.front().arguments_json=
+                nlohmann::json{{"executable",exe},{"arguments",{script}}}.dump();
+            const auto text=cantorserve::text_actions(task,false,retry).messages.back().content;
+            return text.find("set -e")!=text.npos && text.find("|| true")!=text.npos &&
+                text.find("A newly generated assertion")!=text.npos;
+        };
+        assert(hint("bash","test_calc.sh") && hint("/bin/sh","./tests/unit_test.sh"));
+        assert(!hint("bash","deploy.sh") && !hint("echo","test_calc.sh") && !hint("bash","-c"));
+        task.messages.back().tool_call_id="other";
+        assert(!hint("bash","test_calc.sh"));
+        task.messages.back().tool_call_id="run";
+        task.messages.back().content=R"({"termination":"exited","exit_code":0,"stdout":"bash test_calc.sh failed"})";
+        assert(!hint("bash","test_calc.sh"));
+        task.messages.back().content=R"({"termination":"exited","exit_code":1})";
+        task.tools.erase(task.tools.begin()+1);
+        assert(!hint("bash","test_calc.sh"));
+    }
+    for(bool retry:{false,true}){
+        auto task=history;
         task.messages.back().content="Add tests for the string helper and run the tests.";
         task.messages.push_back({MessageRole::assistant,"",{{"run","run_command",R"({"executable":"npm","arguments":["test"]})"}}});
         task.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":1})",{},"run"});

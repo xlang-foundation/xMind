@@ -448,6 +448,19 @@ inline bool confirmed_write(const std::string& arguments,const std::string& cont
         !receipt["operation_id"].get_ref<const std::string&>().empty();
 }
 
+inline bool shell_test_script(const Json& args){
+    if(!args.contains("executable") || !args.contains("arguments"))return false;
+    const auto& exe=args["executable"];
+    if(exe!="bash" && exe!="sh" && exe!="/bin/bash" && exe!="/bin/sh")return false;
+    const auto& argv=args["arguments"];
+    if(!argv.is_array() || argv.size()!=1 || !argv.front().is_string())return false;
+    std::string_view path=argv.front().get_ref<const std::string&>();
+    if(path.starts_with('-') || !path.ends_with(".sh"))return false;
+    const auto name=path.substr(path.rfind('/')+1);
+    return name=="test.sh" || name=="tests.sh" || name.starts_with("test_") ||
+        name.starts_with("test-") || name.ends_with("_test.sh") || name.ends_with(".test.sh");
+}
+
 inline bool package_test(const Json& args){
     if(!args.contains("executable") || (args["executable"]!="npm" && args["executable"]!="pnpm" &&
        args["executable"]!="yarn") || !args.contains("arguments") || !args["arguments"].is_array())return false;
@@ -1837,7 +1850,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // actual task following browser observations, outside the untrusted payload.
     std::string browser_task,read_task,work_task;
     bool after_write=false,after_command=false,invalid_edit=false,repeated_executable=false;
-    bool check_expectations=false,inspect_failed_test=false,single_ctest_pass=false;
+    bool check_expectations=false,inspect_failed_test=false,single_ctest_pass=false,failed_shell_test=false;
     const bool coverage_review=intent.find("untested")!=intent.npos || intent.find("coverage")!=intent.npos ||
         intent.find("test cover")!=intent.npos || intent.find("test prove")!=intent.npos ||
         intent.find("test check")!=intent.npos;
@@ -2091,6 +2104,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                             // A literal package-manager invocation may be the only
                             // mention of tests. Never infer it from command output.
                             if(can_edit && !source.answer_only && package_test(args))check_expectations=true;
+                            if(can_edit && !source.answer_only && it+1==wire.messages.end()-1 &&
+                               it->tool_calls.size()==1 && shell_test_script(args)){
+                                failed_shell_test=true;
+                                check_expectations=true;
+                            }
                             repeated_executable=args.contains("executable") && args["executable"].is_string() &&
                                 args.contains("arguments") && args["arguments"].is_array() && !args["arguments"].empty() &&
                                 args["arguments"].front()==args["executable"];
@@ -2518,6 +2536,12 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "\nIf a test failed, compare its expectation and the implementation with the user's requirements. "
             "A newly generated assertion can be wrong. Do not change correct behavior to satisfy it. "
             "Preserve existing coverage and respect the requested edit scope. If the requirement is unclear, ask.";
+    if(failed_shell_test)
+        wire.messages.back().content+=
+            "\nDistinguish the script exit status from the program's. For an expected nonzero exit, "
+            "check whether set -e stops the script early or || true masks the status. Capture output "
+            "and status from the same invocation, for example with an assignment in an if condition "
+            "and $? immediately in the else branch. Keep exact assertions and rerun if permitted.";
     if(repeated_executable)
         wire.messages.back().content+="\nThe first argument repeats the executable. Check whether that was intended. "
             "Each entry in arguments is passed literally after the program name. Respect the requested arguments.";
