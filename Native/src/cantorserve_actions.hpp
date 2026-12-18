@@ -1917,29 +1917,37 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // verified read of the named target, offer the literal edit format
     // without competing creation and command templates. Re-evaluate after
     // every receipt so the subsequent build still has its normal tools.
-    const bool named_repair=[&]{
+    const auto named_edit=[&]() -> std::string_view {
         if(!can_run || literal_page.empty() || latest==wire.messages.rend() ||
            wire.messages.end()-latest.base()!=2 || read_task.empty() || entry_conflict ||
            source.retry_invalid_command || std::ranges::any_of(source.tools,[](const auto& t){
                return t.name=="update_plan" || t.name=="revise_plan";
-           }))return false;
+           }))return {};
         auto task=std::string_view(read_task);
         constexpr std::string_view prefix="Previous conversation is background only. Current request:\n";
         if(task.starts_with(prefix))task.remove_prefix(prefix.size());
         if(task.starts_with("Please ")||task.starts_with("please "))task.remove_prefix(7);
-        if(!task.starts_with("Fix ")&&!task.starts_with("fix "))return false;
-        task.remove_prefix(4);
+        const auto space=task.find(' ');
+        if(space==task.npos)return {};
+        const auto verb=task.substr(0,space);
+        if(verb!="Fix"&&verb!="fix"&&verb!="Update"&&verb!="update"&&
+           verb!="Change"&&verb!="change"&&verb!="Edit"&&verb!="edit")return {};
+        task.remove_prefix(space+1);
         const auto page=Json::parse(wire.messages.back().content,nullptr,false);
-        if(!page.contains("path")||!page["path"].is_string())return false;
+        if(!page.contains("path")||!page["path"].is_string())return {};
         const auto& path=page["path"].get_ref<const std::string&>();
-        return !path.empty() && task.starts_with(path+" ");
+        if(path.empty()||!task.starts_with(path+" "))return {};
+        // Keep makefile and other specialized edit projections intact.
+        if(verb!="Fix"&&verb!="fix"&&!compiler_source_name(path))return {};
+        return verb;
     }();
+    const bool named_repair=named_edit=="Fix"||named_edit=="fix";
     // For an edit-only turn with verified source, keep ONE representation
     // for the write across both stream and document attempts. The read
     // schemas still let the model request missing pages or disambiguate.
     const bool focused_edit=can_read && can_edit && !readback && !counted_edit && !literal_page.empty() &&
         !project_mode && !source.answer_only && !source.recovery_read && source.unfinished_file.empty() &&
-        (named_repair || std::ranges::all_of(source.tools,[](const auto& t){
+        (!named_edit.empty() || std::ranges::all_of(source.tools,[](const auto& t){
             return t.name=="read_file" || t.name=="list_files" || t.name=="search_files" || t.name=="edit_file";
         }));
     // The same malformed RUN can recur when history and the final prompt

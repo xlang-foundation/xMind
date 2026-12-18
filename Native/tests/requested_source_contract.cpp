@@ -39,7 +39,23 @@ int main() {
             assert(text.find("No ellipses")!=std::string::npos);
             assert(text.find("if(argc>1){}")!=std::string::npos);
             assert(text.find(request.messages[1].content)!=std::string::npos);
-            for(const auto other:{"Fix args.cpp.old and rebuild.","Read args.cpp then compile it."}){
+            for(const auto other:{"Update args.cpp to validate inputs. Rebuild and run tests.",
+                                  "Please change args.cpp so flags work. Compile it.",
+                                  "Edit args.cpp and run its tests."}){
+                auto copy=request;
+                copy.messages[1].content=other;
+                const auto update=cantorserve::text_actions(copy,false,retry);
+                const auto& task=update.messages.back().content;
+                assert(update.messages.front().content.find("run_command")==std::string::npos);
+                assert(task.find(other)!=std::string::npos&&task.find("EDIT <relative path>")!=std::string::npos);
+                assert(task.find("... alone on a line in both OLD and NEW")!=std::string::npos);
+                assert(task.find("RUN [")==std::string::npos&&task.find("END_CREATE")==std::string::npos);
+                copy.messages.push_back({MessageRole::assistant,"",{{"e","edit_file",R"({"path":"args.cpp"})"}}});
+                copy.messages.push_back({MessageRole::tool,R"({"path":"args.cpp","operation_id":"saved"})",{},"e"});
+                assert(cantorserve::text_actions(copy,false,retry).messages.front().content.find("run_command")!=std::string::npos);
+            }
+            for(const auto other:{"Fix args.cpp.old and rebuild.","Read args.cpp then compile it.",
+                                  "Update other.cpp and compile it.","Change args.cpp.old and run it."}){
                 auto copy=request;
                 copy.messages[1].content=other;
                 assert(cantorserve::text_actions(copy,false,retry).messages.front().content.find("run_command")!=std::string::npos);
