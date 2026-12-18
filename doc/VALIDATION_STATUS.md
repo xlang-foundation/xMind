@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Installed editor test results — 2026-12-17
+
+[VS Code on Apple Silicon](evidence/20261217-ctest-recovery.md#installed-vs-code-replay)
+distinguished a failed test, a passed test followed by a failed turn,
+two passes and an empty selection. The interactive test runner returned
+1 on manual close. The extension host logged exit 0.
+
 ## CLI session replay — 2026-12-17
 
 [Authenticated Mac replay](evidence/20261217-ctest-recovery.md#authenticated-cli-replay)

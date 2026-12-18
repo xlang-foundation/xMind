@@ -191,3 +191,51 @@ remaining time made a formerly invalid deadline valid. Explicitly setting
 the negative case to 10,001 ms with only 10,000 ms left restored that
 check. The full application CLI contract then passed, including watch,
 usage and offline recovery with long turn budgets.
+
+## Installed VS Code replay
+
+On Apple Silicon at ec0a335e, the isolated profile upgraded from 0.1.132
+to external client 0.1.133. The VSIX SHA-256 was
+`456c59bd209c88043a06719a54b59a1759b21971e79bd5b9ab120da7d3178123`.
+The installed client.js, extension.js, webview.js, media/chat.js and
+media/chat.css matched the checkout. The served chat.js matched too.
+
+```sh
+d="$PWD/.agentflow/macos-web-capability"
+vsix="$d/xmind-0.1.133-darwin-arm64.vsix"
+node extensions/vscode/scripts/package-external.mjs darwin-arm64 "$vsix" 0.1.133
+"$d/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+  --user-data-dir "$d/editor-profile" --extensions-dir "$d/editor-extensions" \
+  --install-extension "$vsix"
+XMIND_TEST_RENDERER_ROOT="$d/editor-extensions/agentflow-local.agentflow-0.1.133" \
+  node --test extensions/vscode/tests/renderer.test.js
+```
+
+All 286 fixture checks passed. For the separate interactive check, follow
+the [isolated host setup](20261215-installed-external-vsix.md) with
+Tools/open-vscode-ui.cjs, the installed path above, an inert driver,
+in-memory test storage and a fresh private pipe. Workspace trust was
+disabled only for this benchmark host. The bootstrap verified the
+installed client, external default and vue-benchmark root. Edge and
+VS Code shared the runtime with SHA-256
+`59b744dfb8df4937261a41e4579c1097b5e68e2dd2c049fac7863ffacf8ea3fc`.
+
+The native macOS accessibility tree exposed the following UI results
+in session 45e7f02e under Default permissions.
+
+| Action | Observed result |
+| --- | --- |
+| Expand Session metrics | Input 46,624, output 2,731, total 49,355, model time 16m 59.1s and turn time 18m 19.3s matched Edge and the CLI. |
+| Review action 1 on da3d9d50, then Refresh history | Focus moved to operation 467a8b00 showing the exact absent selector. Chat and Activity retained “No tests ran” after refresh. |
+| Inspect 8a681c6b | Two exit-8 commands each reported one failed test. The intervening edit was visible. |
+| Inspect 693a3d0b and choose Review failure | One test passed with exit 0. The final reply was empty and the turn failed. |
+| Inspect ad0e6f55, then return to da3d9d50 | Two tests passed on the third turn. The fourth turn still showed zero tests. |
+
+After inspection a read-only journal check counted 6, 4, 2 and 2 model
+starts and 3, 2, 1 and 1 operations respectively. No prompt was
+resubmitted. The preview reopened in Edge with 1,593 entries.
+Closing the interactive window ended the outer test command with status
+1. The VS Code log recorded extension host exit 0. The interactive
+bootstrap waits indefinitely without an afterOpen callback, so this
+run provides no clean test-runner shutdown evidence. This verifies
+saved results on macOS only.
