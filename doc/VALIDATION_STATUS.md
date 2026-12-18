@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Repeated edit review on macOS — 2026-12-18
+
+[Edge recovery turns 43–46](evidence/20261218-interval-recovery.md)
+covered a recovered Send, one queued prompt, two denials and one
+approved revision. Draft revision kept earlier feedback without
+repeating the denial instructions. The assisted C++ run passed 1,006
+checks and 43 independent input cases. Usage covered 79 of 86 session
+requests. All 896 browser and editor checks passed.
+
 ## Empty response diagnostics on macOS — 2026-12-18
 
 [Edge and CLI replay](evidence/20261218-empty-response-formats.md)

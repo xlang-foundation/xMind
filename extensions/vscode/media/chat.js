@@ -2511,8 +2511,15 @@ function operations(items){
           // Keep direct source selectors at the start so native single-file limits
           // survive resubmission. Never turn quoted slash commands into commands.
           const original=request.trimStart().startsWith('/')?'Original request:\n'+request:request;
-          const text=original+'\n\nThe proposed edit was denied.'+
+          const notice='\n\nThe proposed edit was denied.'+
             (diagnostic?' '+diagnostic:'')+' Recheck the current files and earlier actions before proposing a revised edit.\n\nReview feedback: ';
+          // Never rewrite an earlier request or its feedback. Only shorten
+          // the new suffix when that exact diagnostic is already present.
+          const more='\n\nAdditional review feedback: ';
+          const suffix=original.includes(notice)?more:notice;
+          let text=original;
+          if(original.endsWith(notice.trimEnd())||original.endsWith(suffix.trimEnd()))text+=' ';
+          else if(!original.endsWith(notice)&&!original.endsWith(suffix))text+=suffix;
           if(text.length>262144){status.textContent='The original request is too long for a revision draft.';return;}
           restoreFailedText(text);
           status.textContent='Add your feedback and review the request before sending. Reattach any files you need.';

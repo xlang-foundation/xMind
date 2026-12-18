@@ -2076,6 +2076,22 @@ test('denied file review drafts only the selected cancelled request and safe dia
   assert.match(prompt.value,/^Fix the cleanup 雪\n\nThe proposed edit was denied\./);assert.match(prompt.value,/Missing initializer/);
   assert.match(prompt.value,/Review feedback: $/);
   assert.doesNotMatch(prompt.value,/PRIVATE/);assert.equal(r.posted.length,n);
+  const firstDraft=prompt.value;
+  const another=firstDraft+'Keep both input cases. 雪';
+  for(const [content,expected] of [
+   [firstDraft.trimEnd(),firstDraft],
+   [another,another+'\n\nAdditional review feedback: '],
+   [another+'\n\nAdditional review feedback: ',another+'\n\nAdditional review feedback: '],
+   [firstDraft.replace('Missing initializer','Other diagnostic')+'Earlier feedback',null],
+  ]){
+   prompt.value='';
+   r.send({type:'history',history:[{seq:7,id:'msg_7',role:'user',data:{content}}],turnMetrics:[turn]});
+   const before=r.posted.length;
+   revision().click();
+   if(expected)assert.equal(prompt.value,expected);
+   else assert.ok(prompt.value.startsWith(content+'\n\nThe proposed edit was denied.')&&prompt.value.includes('Missing initializer'));
+   assert.equal(r.posted.length,before);
+  }
   for(const text of ['Read lines 213-232 of src/a.ts. Only edit this file. Make one edit and stop.','  /server start 8888 / node app.js']){
    prompt.value='';
    r.send({type:'history',history:[{seq:7,id:'msg_7',role:'user',data:{content:text}}],turnMetrics:[turn]});
