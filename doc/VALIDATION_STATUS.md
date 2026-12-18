@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Generated test reliability — 2026-12-18
+
+The turn ten Bash script missed nine of eighteen injected faults.
+[Edge review and revision](evidence/20261218-peakgap.md#turn-eleven-assisted-assertion-repair)
+preserved a denied edit across the Mac upgrade and showed the new
+warning on the earlier change to shell error handling. The first
+turn twelve revision failed its unmodified control on test four.
+The executable still passed 198 independent checks. This assisted
+session does not qualify as an unassisted project pass.
+
 ## Assisted parser repair and queue handoff — 2026-12-18
 
 [Peakgap turn eight](evidence/20261218-peakgap.md#turn-eight-assisted-early-return-repair)
