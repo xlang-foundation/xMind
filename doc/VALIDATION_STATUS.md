@@ -4,7 +4,8 @@
 
 [Edge draft recovery](evidence/20261218-older-denied-revision.md) restored
 the original Vue request 139 messages back, preserved draft edits and left
-the denied operation and file unchanged.
+the denied operation and file unchanged. The installed Mac sidebar also passed
+revision recovery and draft isolation across conversations.
 
 ## Following fast external turns — 2026-12-18
 

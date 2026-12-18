@@ -1734,6 +1734,32 @@ test('Check queue fails closed in an idle editor after receipt removal',async()=
  }finally{view.close();}
 });
 
+for(const returnToSource of [false,true])test('late denied revision stays out of a changed editor session · return '+returnToSource,async()=>{
+ const turn={run_id:'finished',session_id:'saved',first:2,last:6,state:'cancelled'};
+ let release;
+ const h=harness({sessions:[{id:'forked',title:'Other'},{id:'saved',title:'Saved'}],
+  runs:[{id:'finished',state:'cancelled',session_id:'saved'}],
+  historyPage:url=>url.searchParams.has('before')?new Promise(resolve=>{
+   release=()=>resolve({messages:[{id:'msg_2',seq:2,role:'user',data:{content:'Old revision text'}}],has_more:false,next_before:null});
+  }):{messages:[{id:'msg_90',seq:90,role:'assistant',data:{content:'Newer'}}],has_more:true,next_before:'msg_90',turn_metrics:[turn]}});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ const select=async id=>{
+  view.receive({type:'select',id,selectionTicket:'select-'+id});
+  await until(()=>view.posted.some(m=>m.selectionTicket==='select-'+id&&m.ready===true));
+ };
+ try{
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='runs'&&m.selected==='finished'));
+  view.receive({...turn,type:'failed-prompt',revision:true,ticket:'revision'});
+  await until(()=>!!release);
+  await select('forked');
+  if(returnToSource)await select('saved');
+  release();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(view.posted.some(m=>m.type==='failed-prompt-result'),false);
+  assert.equal(view.posted.some(m=>JSON.stringify(m).includes('Old revision text')),false);
+  assert.ok(!h.requests.includes('/v1/runs'));assert.equal(h.decisions.length,0);
+ }finally{release?.();view.close();}
+});
+
 test('editor clears the previous run, queue and history before a delayed session switch',async()=>{
  const h=harness({sessions:[{id:'other',title:'Other'},{id:'saved',title:'Saved'}]});
  await h.commands.get('agentflow.open')();const view=h.views[0];

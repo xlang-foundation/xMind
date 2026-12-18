@@ -36,3 +36,38 @@ run, terminal state, original sequence, draft revision and active review
 must still agree. Attachments require manual reselection. If the source is
 unavailable on that page the user can still load older messages. Installed
 VS Code 0.1.138 predates this change. Editor coverage here is automated.
+
+## Installed sidebar and session isolation
+
+Upgraded the isolated Apple Silicon VS Code profile from 0.1.138 to
+0.1.139 built from d3458e88. The verifier matched all 25 files against
+VSIX SHA-256 `7c81d4ca6a976b12bc448f8f1dda542bb156d4cadef8608b3239960f2c94d8b9`.
+The installed client and chat scripts were byte-identical to the Edge
+assets above. The editor used its external backend mode and the same
+running Mac service. The normal editor profile was untouched.
+
+1. Select the same Vue conversation and cancelled run as above in the
+   sidebar. Expand Activity and Tools and changes. Check the operation ID
+   and click Draft revision without loading older messages.
+2. The resulting draft matched the Edge request, denial notice and feedback
+   field. Clicking again reported that the existing draft was kept.
+3. Switch to cinema session `3a5b1ac124a80c28d8524d0836cab598` and
+   confirm the composer is empty. Return to Vue. The original draft was
+   present despite the run picker returning to the latest failure.
+4. Clear the generated text and restore cinema. The composer was empty
+   and run `80e1fe6ffdf748598569da35cf09c056` remained completed.
+
+Before and after, the journal contained 2,039 runs, 1,182 operations,
+1,831 model starts and 233 messages in the Vue session. The operation
+stayed denied and the TypeScript file retained the hash above.
+
+The live switch tested a restored draft. For an in-flight lookup, the
+host fixtures held the page response until after switching sessions,
+including a return to the original session and run. No old result reached
+the composer. The browser controller fixture also checked that the new
+transcript retained only its current page. All 894 checks passed using
+the earlier command with the installed renderer selected first.
+
+```sh
+export XMIND_TEST_RENDERER_ROOT="$PWD/.agentflow/macos-web-capability/editor-extensions/agentflow-local.agentflow-0.1.139"
+```
