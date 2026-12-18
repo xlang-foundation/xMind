@@ -128,7 +128,7 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
         // only selects a read through the normal workspace tool and policy.
         if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
         bool edit=false;
-        for(auto verb:{"Fix "sv,"fix "sv,"Edit "sv,"edit "sv,"Update "sv,"update "sv,
+        for(auto verb:{"Fix "sv,"fix "sv,"Edit "sv,"edit "sv,"Update "sv,"update "sv,"Change "sv,"change "sv,
                        "Refactor "sv,"refactor "sv,"Optimize "sv,"optimize "sv,"Rewrite "sv,"rewrite "sv}){
             if(!prompt.starts_with(verb))continue;
             prompt.remove_prefix(verb.size());
@@ -157,7 +157,7 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
             else return {};
             if(action.starts_with("please "))action.remove_prefix(7);
             bool imperative=false;
-            for(auto verb:{"add "sv,"insert "sv,"fix "sv,"update "sv,"refactor "sv,"replace "sv}){
+            for(auto verb:{"add "sv,"insert "sv,"fix "sv,"update "sv,"refactor "sv,"replace "sv,"print "sv,"change "sv}){
                 if(action.starts_with(verb)&&action.size()>verb.size()){imperative=true;break;}
             }
             if(!imperative)return {};

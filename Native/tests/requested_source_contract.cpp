@@ -254,6 +254,13 @@ int main() {
     assert(requested_source("Read `My file.ts` and test")=="My file.ts");
     assert(requested_source("Read \"src/app.js.test.ts\"")=="src/app.js.test.ts");
     assert(requested_source("Fix intervals.cpp so invalid inputs fail.")=="intervals.cpp");
+    assert(requested_source("Change bytefreq.cpp so --test prints a success message. Rebuild and run the self-tests.")=="bytefreq.cpp");
+    assert(requested_source("In bytefreq.cpp, print OK on stdout when all self-tests pass.")=="bytefreq.cpp");
+    assert(requested_source("Please change `src/My Parser.cpp` to report errors.")=="src/My Parser.cpp");
+    for(auto prompt:{"Change ../main.cpp so tests pass.","Change a.cpp. Do not read files.",
+                     "In bytefreq.cpp, print OK. No tools.","Change https://example.org/a.cpp",
+                     "Change the description of file.cpp","In a.cpp and b.cpp print OK."})
+        assert(!requested_source(prompt));
     assert(requested_source("In main.cpp add a self-test for binary data. Rebuild and run the tests.")=="main.cpp");
     assert(requested_source("Please in `src/My 名字.ts`, please update the tests.")=="src/My 名字.ts");
     assert(requested_source("In src/Parser.rs, fix a bug in the parser.")=="src/Parser.rs");
