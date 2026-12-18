@@ -95,6 +95,30 @@ class CommandReplay {
         return std::to_string(file_changes_) + (file_changes_==1?" file change":" file changes");
     }
     bool command_requested_=false, command_attempted_=false, edit_first_=false;
+    static bool prohibits_retry(std::string_view task) {
+        task=task.substr(0,task.find("\n\nattached workspace files:"));
+        // Match a direct prohibition or two verbs under one negation.
+        // Never carry negation across a sentence into an explicit retry.
+        for(const std::string_view prefix:{"do not ","don't ","don’t "}){
+            for(auto at=task.find(prefix);at!=task.npos;at=task.find(prefix,at+prefix.size())){
+                if(at&&std::string_view(" \r\n\t,.;:!").find(task[at-1])==task.npos)continue;
+                auto clause=task.substr(at+prefix.size());
+                auto consume=[&](std::string_view phrase){
+                    if(!clause.starts_with(phrase))return false;
+                    clause.remove_prefix(phrase.size());
+                    return true;
+                };
+                if(consume("change ")||consume("modify ")||consume("edit ")){
+                    consume("any ");
+                    if(!consume("files or "))continue;
+                }
+                if(!consume("retry")&&!consume("rerun"))continue;
+                consume(" it");
+                if(clause.empty()||clause.starts_with(" or ")||clause.find_first_of(".,;!\r\n")==0)return true;
+            }
+        }
+        return false;
+    }
     static bool ordered_edit(std::string_view task) {
         if(task.starts_with("please "))task.remove_prefix(7);
         if(!task.starts_with("edit ")&&!task.starts_with("modify ")&&!task.starts_with("update ")&&
@@ -237,14 +261,7 @@ public:
         std::string instruction(prompt.substr(first));
         for(auto& ch:instruction)if(ch>='A'&&ch<='Z')ch+='a'-'A';
         edit_first_=ordered_edit(instruction);
-        for(const std::string_view phrase:{"do not retry","don't retry","do not rerun","don't rerun"}){
-            const auto at=instruction.find(phrase);
-            if(at==instruction.npos)continue;
-            const auto rest=std::string_view(instruction).substr(at+phrase.size());
-            if((at==0 || std::string_view(" \n\t,.;:").find(instruction[at-1])!=instruction.npos) &&
-               (rest.empty() || rest.starts_with(" or ") || rest.find_first_of(".,;!\r\n")==0))
-                no_retry_=true;
-        }
+        no_retry_=no_retry_||prohibits_retry(instruction);
         std::string prefix(prompt.substr(first,32));
         for(auto& ch:prefix)if(ch>='A'&&ch<='Z')ch+='a'-'A';
         std::string_view task(prefix);

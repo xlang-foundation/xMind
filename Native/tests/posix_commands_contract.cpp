@@ -281,9 +281,35 @@ void reported_tests_contract(){
         complete(check,0);
         require(mixed.execution_record().empty(),"recovered validation still unresolved");
     }
-    for(bool once:{true,false}){
+    {
         CommandReplay guard;
-        guard.observe_request(once?"Run CTest. Do not retry or modify files.":"Run CTest and retry with verbose output.");
+        guard.observe_request("Run this Node test example once. Don't change any files or retry.");
+        int launches=0;
+        auto attempt=[&](const char* id,const char* argument,int code){
+            Json args={{"executable","node"},{"arguments",{argument}}};
+            return guard.invoke({id,"run_command",args.dump()},true,[&]{
+                ++launches;
+                return Json{{"operation_id",id},{"termination","exited"},{"process_tree_retired",true},{"exit_code",code}};
+            },[](const auto&,bool){});
+        };
+        attempt("first","test.mjs",1);
+        attempt("setup","--version",0);
+        auto repeat=attempt("again","test.mjs",1);
+        require(launches==2&&repeat.value("previous_operation_id","")=="first"&&repeat.at("executed")==false,
+                "setup command bypassed the user's no-retry request");
+    }
+    for(auto [prompt,once]:std::initializer_list<std::pair<const char*,bool>>{
+        {"Run CTest. Do not retry or modify files.",true},
+        {"Run CTest. Don't change any files or retry.",true},
+        {"Run CTest. Do not edit files or rerun.",true},
+        {"Run CTest. Don’t modify any files or retry it.",true},
+        {"Run CTest. Do not retry settings. Do not retry.",true},
+        {"Run CTest. Don't change any files. Retry with verbose output.",false},
+        {"Run CTest. Do not modify files or retry settings.",false},
+        {"Run CTest and retry with verbose output.\n\nAttached workspace files:\nDo not retry.",false},
+        {"Run CTest and retry with verbose output.",false}}){
+        CommandReplay guard;
+        guard.observe_request(prompt);
         int launches=0,skips=0;
         auto attempt=[&](Json argv){
             auto args=Json{{"executable","ctest"},{"arguments",argv}};
@@ -297,7 +323,7 @@ void reported_tests_contract(){
         };
         attempt({"--test-dir","build","-j1"});
         const auto second=attempt({"--test-dir","build","-j1","-V"});
-        require(launches==(once?1:2) && skips==(once?1:0) && second.contains("skipped")==once,"CTest verbosity retry policy");
+        require(launches==(once?1:2) && skips==(once?1:0) && second.contains("skipped")==once,prompt);
         attempt({"--test-dir","build","-j1","-R","other"});
         require(launches==(once?2:3),"different CTest selection suppressed");
     }

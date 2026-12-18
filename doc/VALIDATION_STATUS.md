@@ -4,7 +4,9 @@
 
 [Runner cancellation checks](evidence/20261217-cancelled-tests.md) cover both
 Node reporters, CLI outcomes, planning, Activity and recovery reports on
-macOS. Installed-client checks remain open.
+macOS. [Installed Edge and VS Code](evidence/20261217-cancelled-tests.md#installed-check-on-macos)
+matched after an empty provider reply and an Edge reload. A subsequent
+command retry guard passed native checks and awaits installation.
 
 ## Cinema counts and queued tests — 2026-12-17
 

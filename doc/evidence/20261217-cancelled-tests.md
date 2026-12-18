@@ -47,3 +47,69 @@ private diagnostics. All 326 renderer and layout tests passed in 4.24 s,
 including the Activity summary and the copied recovery report.
 These are development checks. Installed Edge and VS Code, Windows and
 Linux still need the new cancellation case. The live service was unchanged.
+
+## Installed check on macOS
+
+After the development checks, install the above executable in the existing
+benchmark service. Use the [external VSIX procedure](20261215-installed-external-vsix.md)
+with darwin-arm64 and version 0.1.131 in the isolated editor profile.
+The package SHA-256 was d9ab15360139e13a08c6b9ae058720f658460279f2411fd3ee1d0e14b2f97500.
+The installed chat.js matched source. Served chat.js and layout.js matched
+SHA-256 52bf3e22aec361ac7c86ab57007d42b3413f50bb0af672e3acc197e988bcf04b
+and c06a70f2de25901b43b496d041f944289a0a32c94049ea549f76d142e9ac8bc1.
+
+Stop the owned cinema preview via Edge and confirm no open work. Keep
+the previous binary and both assets. Back up SQLite via xlang3 VACUUM INTO
+and verify integrity. An initial URI attach failed. Attaching the local
+backup path worked. Before and immediately after the launchd restart,
+EXCEPT from backup to live returned no missing or changed rows among
+1,869 runs, 8,167 messages, 111,313 events, 1,071 operations and 117 inbox
+entries. Edge restored the session. The approved preview restart in run
+68d10f0ed0254714b8cc54bff30cbb4e served 1,593 links on port 5173.
+
+Use /new in Edge, Default permissions and the same benchmark and
+CantorServe configuration as the cinema run. Send once.
+
+```text
+Run this Node test example once and explain the exit code and how many tests passed, failed or were cancelled. Don't change any files or retry.
+node --test-reporter=spec -e "const test=require('node:test'),c=new AbortController();test('ok',()=>{});test('abort',{signal:c.signal},()=>c.abort())"
+```
+
+In VS Code refresh history and select the active conversation.
+Session 3d4b0d1553cc0a8bc7bf648d947ddd4b, run ebe7644873ef4a569c9ab2c3bd688b09
+had a 600 s budget. The stream allowed 480 s, 300 s to first output
+and 60 s idle. Both JSON calls had 300 s deadlines and idle limits.
+
+| Attempt | Input | Output | Cached | Time in Edge | Observation |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Stream | 1364 | 79 | 0 | 31.15 s | HTTP 200 with empty content, no action |
+| JSON retry | 1411 | 67 | 0 | 29.25 s | One proposal |
+| JSON reply | 2173 | 200 | 0 | 63.9 s | Accurate explanation |
+
+Review the literal vector and approve once in Edge. Operation
+7579d3331d4c8fef8d3dade0a3f161cb had one approval request, one ready,
+one executing and one succeeded event. The process exited 1 and the
+tool correctly emitted tool.failed. Both clients displayed one passed,
+zero failed, one cancelled before the final answer. Reloading Edge while
+waiting preserved the result. Activity identified one command with
+cancelled tests. Both clients showed the same final explanation. The
+completed turn used 5,294 tokens over 139.0 s, including 124.3 s model
+time. The editor test host exited 0. There was no second command.
+
+## Follow-up command guard in source
+
+The live model honored the request. Inspection showed that the POSIX
+guard itself missed the combined instruction in the prompt. With the
+new regression on the old guard, native_posix_commands_contract failed
+in 0.48 s on “Run CTest. Don't change any files or retry.” The updated
+guard recognizes that form and keeps an explicit retry in a separate
+sentence available. It excludes the attached workspace file suffix.
+
+Rebuild xmind and xmind_posix_commands_contract. Run
+`ctest --test-dir "$build" -R '^native_(posix_commands|web_request_queue|web_stream)_contract$' --output-on-failure`.
+All three passed in 19.11 s. Tests include the repeated failed Node
+command after a successful setup command, CTest verbosity changes,
+a different CTest selection, and explicit positive retry requests.
+This narrow English check concerns failed command repeats. It does
+not disable model transport recovery or recognize arbitrary paraphrases.
+The installed run above predates this additional guard.
