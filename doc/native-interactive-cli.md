@@ -1478,9 +1478,13 @@ attempt and its `tool` and `state`, even if a later attempt succeeded.
   `total`, `passed`, `failed`, `skipped` and `todo`. Node and TAP summaries
   also include `cancelled` when positive. Add this count to the other outcomes
   to reconcile the total. A cancelled test can appear in a normally exited
-  process. The CLI reads a single
-  recognizable summary from complete UTF-8 stdout after process exit.
+  process. The CLI reads a single recognizable summary from complete
+  UTF-8 stdout after process exit.
   For CTest, disabled cases count as skipped and appear in the total.
+  When CTest prints only its project header on stdout and the exact
+  no-tests diagnostic on stderr, the CLI reports `total: 0`. This means
+  no tests ran, even when the process exited zero. Both streams must be
+  complete. Require a positive test count before declaring a pass.
   Missing counts mean unknown. The runner can print arbitrary output.
   Keep its counts separate from the observed process exit code and from
   any independent verification. No test names or raw output are copied

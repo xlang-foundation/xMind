@@ -118,4 +118,45 @@ the matched finish minus start timestamp by attempt when missing gave
 including both rejected proposals totalled 585,333 ms, shown as 9m 45.3s.
 These are assisted multi-turn results. The fresh attempts did not
 complete the requested workflow on their own. No platform outside macOS
-was tested here. The empty-selector control still needs an Edge trial.
+was tested here.
+
+## Empty selection in Edge
+
+> Run CTest in xlang3/build once with the exact selector ^__xmind_absent_test_225__$ and --output-on-failure. Report the exit code, how many tests ran and whether this verified anything. No edits or additional commands.
+
+Run `da3d9d50baac421e853b9130cb77cb19` continued the same conversation
+with a 600s run budget. Edge showed the exact selector, build directory
+and diagnostic flag. Approved command `467a8b00c0ee1b07fca6eaea60e7c0b4`
+executed once and exited zero in 267ms. The receipt held 100 stdout
+bytes and 23 stderr bytes, both complete. CTest found no tests. The live
+count was zero, and the final reply correctly said that no test behavior
+was verified. Two calls used 5,843 input, 166 output and zero cached
+tokens in a 120.8s turn. There were no edits.
+
+Updated the shared chat renderer and browser Activity summary. After
+restart the served chat.js and layout.js matched the working files byte
+for byte. The run, message, event and operation counts remained 1,967,
+8,459, 117,278 and 1,145. Reopening the conversation in Edge displayed
+“CTest reported 0 tests · No tests ran” and “1 command with no tests run”
+with the original process exit and usage still visible. The cinema
+preview reopened with 1,593 entries.
+
+### Automated checks
+
+Run from the repository root with the installed extension dependencies,
+the Mac runtime above and the configured XLang3 bin directory.
+
+```sh
+node --test extensions/vscode/tests/renderer.test.js views/browser/tests/layout.test.cjs
+node Native/tests/application_cli_contract.mjs "$XMIND" "$BIN/modules" "$BIN/lib/python3.14"
+```
+
+An initial UI assertion incorrectly expected an invalid snapshot to
+erase a valid terminal receipt. The corrected tests verify retention
+and reject malformed counts on a separate command. All 328 UI tests
+passed. The CLI and embedding host passed against the contract server,
+including complete zero counts, missing counts on a truncated capture
+and output redaction. The running service uses a private startup token.
+The direct CLI query lacked that token and returned no JSON. The CLI
+checks therefore used controlled receipts. Installed VS Code and
+other operating systems remain unverified for this change.

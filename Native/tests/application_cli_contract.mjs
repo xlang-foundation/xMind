@@ -1023,6 +1023,9 @@ if(process.platform!=='win32'){
    const process={operation_id:'cmd',profile_id:'build',exit_code:1,elapsed_ms:0,termination:'exited',process_tree_retired:true};
    const command=(id,overrides,state)=>entry(id,'run_process',{workspace_id,profile_id:'build',arguments:[token]},
     {...process,operation_id:id,stdout:token,...overrides},state);
+   const channel=data=>({encoding:'utf-8',data,byte_count:Buffer.byteLength(data),retained_bytes:Buffer.byteLength(data)});
+   const empty={exit_code:0,truncated:false,stdout:channel('Test project /private/'+token+'\n'),
+     stderr:channel('No tests were found!!!\n')};
    const patch={patch_id:'patch',patch_index:0,action:'move'};
    const to='src/new.ts';
    const check=(id,observation,overrides={},rpc={})=>{
@@ -1048,7 +1051,8 @@ if(process.platform!=='win32'){
     check('badstatus',{...ok,status:404}),check('duplicate','{"passed":true,"passed":false}'),
     entry('ordinary','mcp_tool',{peer_tool:'other'},{}),
     command('aborted',{truncated:false,stdout:{encoding:'utf-8',data:aborted,
-      byte_count:Buffer.byteLength(aborted),retained_bytes:Buffer.byteLength(aborted)}})]);
+      byte_count:Buffer.byteLength(aborted),retained_bytes:Buffer.byteLength(aborted)}}),
+    command('no-match',empty),command('partial',{...empty,truncated:true})]);
   }
   const inboxPath='/v1/sessions/'+session_id+'/inbox';
   if(req.url===inboxPath){
@@ -1348,7 +1352,10 @@ if(process.platform!=='win32'){
    assert.equal(result.run_id,run_id);assert.equal(result.session_id,session_id);
    assert.equal(result.state,'failed');assert.equal(result.workspace_id,workspace_id);
    const rows=result.operations;
-   assert.equal(rows.length,25);
+   assert.equal(rows.length,27);
+   assert.deepEqual(rows[25].process,{exit_code:0,elapsed_ms:0,termination:'exited',
+    reported_tests:{runner:'CTest',total:0,passed:0,failed:0,skipped:0,todo:0}});
+   assert.equal(rows[26].process.reported_tests,undefined);
    assert.deepEqual(rows[24].process.reported_tests,{runner:'Node',total:2,passed:1,failed:0,cancelled:1,skipped:0,todo:0});
    assert.deepEqual(rows[0].change,{action:'update',path:'src/年 度.ts',folder_id:'folder',workspace_revision:1});
    assert.deepEqual(rows[1].change,{action:'move',source_path:'src/年 度.ts',path:'src/new.ts',folder_id:'folder',workspace_revision:1});
@@ -1691,6 +1698,9 @@ if(process.platform!=='win32'){
        assert.equal(outcomes.operations[24].process.termination,'exited');
        assert.deepEqual(outcomes.operations[24].process.reported_tests,{runner:'Node',total:2,passed:1,failed:0,cancelled:1,skipped:0,todo:0});
        assert.deepEqual(outcomes.operations[4].process.reported_tests,{runner:'CTest',total:2,passed:1,failed:1,skipped:0,todo:0});
+       assert.equal(outcomes.operations[25].process.exit_code,0);
+       assert.deepEqual(outcomes.operations[25].process.reported_tests,{runner:'CTest',total:0,passed:0,failed:0,skipped:0,todo:0});
+       assert.equal(outcomes.operations[26].process.reported_tests,undefined);
        assert.equal(outcomes.operations[6].state,'uncertain');
        assert.equal(outcomes.operations[2].change,null);
        assert.deepEqual(outcomes.operations[10].browser_check,{passed:true});

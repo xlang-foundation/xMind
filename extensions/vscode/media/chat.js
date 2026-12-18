@@ -236,7 +236,7 @@ function syncTurnResult(){
   const selected=byId('runs').value;
   let text='';
   if(activeRun&&selected&&selected===turnOwner){
-    let count=0,issues=0,nonzero=0,interrupted=0,failedTests=0,incomplete=0,cancelledTests=0;
+    let count=0,issues=0,nonzero=0,interrupted=0,failedTests=0,incomplete=0,cancelledTests=0,emptyTests=0;
     const reports=[];
     for(const {runId,facts,action} of operationRows.values()){
       if(runId!==selected||(!Number.isSafeInteger(facts.exit)&&!facts.interrupted))continue;
@@ -246,6 +246,7 @@ function syncTurnResult(){
       else if(facts.nonzeroExit)nonzero++;
       else if(facts.testFailure)failedTests++;
       if(facts.incompleteTests)incomplete++;
+      if(facts.emptyTests)emptyTests++;
       if(facts.cancelledTests)cancelledTests++;
       if(facts.testRatio)reports.push(facts.testRatio);
       text=[action,facts.tests].filter(Boolean).join(' · ');
@@ -256,6 +257,7 @@ function syncTurnResult(){
       nonzero&&nonzero+' nonzero exit'+(nonzero===1?'':'s'),
       interrupted&&interrupted+' interrupted',failedTests&&failedTests+' with failing tests',
       cancelledTests&&cancelledTests+' with cancelled tests',
+      reports.length>3&&emptyTests&&emptyTests+' with no tests run',
       incomplete&&incomplete+' with skipped or todo tests','See Activity'].filter(Boolean).join(' · ');
   }
   if(turnResult.textContent!==text)turnResult.textContent=text;
@@ -875,6 +877,7 @@ function reportedTestLabel(value){
   const {runner,total,passed,failed,skipped,todo,cancelled=0}=value??{};
   if(!['Vitest','TAP','Node','CTest'].includes(runner)||![total,passed,failed,skipped,todo,cancelled].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
      total!==passed+failed+skipped+todo+cancelled)return '';
+  if(total===0)return runner+' reported 0 tests · No tests ran';
   return runner+' reported '+total+(total===1?' test':' tests')+' · '+passed+' passed · '+failed+' failed'+
     (cancelled?' · '+cancelled+' cancelled':'')+(skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'');
 }
@@ -1660,6 +1663,7 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
       facts.testRatio=item.reported_tests.total
         ?item.reported_tests.passed+'/'+item.reported_tests.total+' tests passed':'0 tests reported';
       facts.testFailure=item.reported_tests.failed>0;
+      facts.emptyTests=item.reported_tests.total===0;
       facts.cancelledTests=item.reported_tests.cancelled>0;
       facts.incompleteTests=item.reported_tests.skipped+item.reported_tests.todo>0;
     }
@@ -1685,6 +1689,7 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
   return facts;
 }
 function flagRecordedOutcomes(facts,flag){
+  flag(facts.filter(f=>f.emptyTests).length,'command with no tests run','commands with no tests run');
   flag(facts.filter(f=>f.checkFailed).length,'failed browser check','failed browser checks','process-interrupted');
   flag(facts.filter(f=>f.interrupted).length,'interrupted command','interrupted commands','process-interrupted');
   flag(facts.filter(f=>f.testFailure&&!f.commandFailed).length,

@@ -853,6 +853,20 @@ test('command activity joins exact process receipts in either order and exposes 
   operations(aborted);tool('aborted','tool.started');tool('aborted','tool.failed',{exit_code:1});
   assert.match(rows()[11].getAttribute('aria-label'),/Exit 1.*Node reported 2 tests · 1 passed · 0 failed · 1 cancelled/);
   assert.match(doc.querySelector('#activity-finished > summary').textContent,/1 command with cancelled tests/);
+  const empty={...zero,id:'empty',result_json:JSON.stringify({...JSON.parse(zero.result_json),operation_id:'empty'}),
+    reported_tests:{runner:'CTest',total:0,passed:0,failed:0,skipped:0,todo:0}};
+  operations(empty);tool('empty','tool.started');tool('empty','tool.completed',{exit_code:0});
+  assert.match(rows()[12].getAttribute('aria-label'),/Exit 0.*CTest reported 0 tests · No tests ran/);
+  assert.doesNotMatch(rows()[12].textContent,/passed|failed/i);
+  assert.match(doc.querySelector('#activity-finished > summary').textContent,/1 command with no tests run/);
+  // An invalid later snapshot must not erase the verified terminal result.
+  const malformed={...empty,reported_tests:{...empty.reported_tests,passed:1}};
+  operations(malformed);
+  assert.match(rows()[12].textContent,/No tests ran/);
+  operations({...malformed,id:'invalid',result_json:JSON.stringify({...JSON.parse(empty.result_json),operation_id:'invalid'})});
+  tool('invalid','tool.started');tool('invalid','tool.completed',{exit_code:0});
+  assert.doesNotMatch(rows()[13].textContent,/No tests ran|CTest/);
+  assert.match(doc.querySelector('#activity-finished > summary').textContent,/1 command with no tests run/);
   assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/PRIVATE/);
  }finally{win.close();}
 });

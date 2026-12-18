@@ -893,6 +893,11 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   actions([passed('empty',0),skipped]);
   assert.match(liveResult().textContent,/0 tests reported/);
   assert.match(liveResult().textContent,/1 with skipped or todo tests/);
+  actions([passed('empty',0)]);
+  assert.match(liveResult().textContent,/exit 0 · Vitest reported 0 tests · No tests ran/);
+  assert.doesNotMatch(liveResult().textContent,/passed|failed/);
+  actions([0,1,2,3].map(n=>passed('batch'+n,n)));
+  assert.match(liveResult().textContent,/4 test reports · 1 with no tests run/);
   actions([1,2,3,4].map(n=>passed('pass'+n,n)));
   assert.equal(liveResult().textContent,'4 commands exited 0 · 4 test reports · See Activity');
   actions([cmd,{...cmd,id:'second',result_json:JSON.stringify({...result,operation_id:'second',exit_code:1})}]);

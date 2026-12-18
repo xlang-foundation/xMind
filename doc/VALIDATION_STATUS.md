@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Empty test selections — 2026-12-17
+
+[Edge and CLI checks](evidence/20261217-ctest-recovery.md#empty-selection-in-edge)
+distinguished a zero-test command from passing tests and from missing
+counts. The refreshed Activity history retained the zero-test warning.
+
 ## CTest failure diagnosis — 2026-12-17
 
 [Fresh Edge trials](evidence/20261217-ctest-recovery.md) retained the
