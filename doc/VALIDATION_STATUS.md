@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Vue shared edit recovery on macOS — 2026-12-18
+
+[Edge and independent verification](evidence/20261218-vue-alpha.md)
+record four failed turns before assisted completion of the source and test edits.
+Both test runs passed 94 tests. Single-request qualification remains open.
+
 ## Installed Metrics filters on macOS — 2026-12-18
 
 [VS Code upgrade and comparison with Edge and CLI](evidence/20261218-installed-metric-filters.md)
