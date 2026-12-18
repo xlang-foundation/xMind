@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Live command results and first-token waits — 2026-12-17
+
+[Third Vue turn in Edge](evidence/20261217-live-command-results.md)
+retained both test results and the request clock through reload. The
+two requested commands ran once each. 566 selected UI tests passed.
+
 ## Command recovery and session continuity — 2026-12-17
 
 [Command replay checks](evidence/20261217-command-recovery.md) verified
