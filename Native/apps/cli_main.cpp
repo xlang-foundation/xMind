@@ -1134,7 +1134,10 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
             else {
                 const auto& kind=event["kind"].get_ref<const std::string&>();const auto& data=event["data"];
                 const auto owner=event.at("run_id").get<std::string>();
-                if(kind=="agent.work_plan"&&owner==run){
+                if(kind=="agent.invalid_proposal" && owner==run && data.is_object() &&
+                   data.contains("shape") && data.at("shape")=="rebuild_required"){
+                    std::cerr<<"\nSkipped the executable because its source changed. Rebuild before testing.\n";
+                }else if(kind=="agent.work_plan"&&owner==run){
                     const auto line=agentflow::WorkPlan::summary(data,work_revision);
                     if(!line.empty())std::cerr<<'\n'<<line<<'\n';
                 }else if(kind=="budget.model_call.started"||kind=="agent.provider_traffic"||

@@ -1241,6 +1241,10 @@ class PosixAgent final : public RunExecutor {
                                 });
                         });
                     follow_tab(successor);
+                    if(call.name=="run_command" && observation.contains("executed") && observation.at("executed")==false &&
+                       observation.contains("error") && observation.at("error").is_object() &&
+                       observation.at("error").value("code","")=="rebuild_required")
+                        (void)store_.append_event(id,"agent.invalid_proposal",R"({"shape":"rebuild_required"})").get();
                     reads.observe(call.name,observation);
                     conflicts.observe(call.name,call.arguments_json,observation);
                     if(work_plan.active())observed.add(call,observation);

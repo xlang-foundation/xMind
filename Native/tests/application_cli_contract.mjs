@@ -929,7 +929,8 @@ if(process.platform!=='win32'){
      {seq:16,run_id,kind:'agent.work_plan',data:{revision:2,steps:['inspect','test'],current:2,raw:token}},
      {seq:17,run_id,kind:'agent.work_plan',data:{revision:3,steps:['inspect',token],current:1}},
      {seq:18,run_id,kind:'agent.work_plan',data:{revision:1,steps:['inspect','edit'],current:1}},
-     {seq:19,run_id,kind:'run.completed',data:{}}].filter(row=>row.seq>after));
+     {seq:19,run_id,kind:'agent.invalid_proposal',data:{shape:'rebuild_required',text:token}},
+     {seq:20,run_id,kind:'run.completed',data:{}}].filter(row=>row.seq>after));
    }
   }
   if(scenario?.startsWith('menu')){
@@ -1230,6 +1231,7 @@ if(process.platform!=='win32'){
    assert.deepEqual(err.match(/Provider (?:data|stream comment) received .*$/gm),['Provider stream comment received · 10s into request']);
    assert.match(err,/Incomplete reply skipped/);
    assert.match(err,/Command · signal 6 · status 134 · tool time 11 ms/);
+   assert.match(err,/Skipped the executable because its source changed. Rebuild before testing/);
    assert.doesNotMatch(err,/signal 9/);
    assert.match(err,/Validation · exit 0 · tool time 11 ms/);
    assert.match(err,/Observed command exits · 1 zero · 1 nonzero · 2 unavailable/);

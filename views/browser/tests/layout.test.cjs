@@ -449,6 +449,8 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   send({type:'event',event:{seq:25,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape:'command_arguments',text:'PRIVATE'}}});
   send({type:'event',event:{seq:26,run_id:'app_one',kind:'agent.incomplete_action_retry',data:{action_error:'invalid_block'}}});
   assert.match(note.textContent,/argument strings.*No command.*correction was requested/);
+  send({type:'event',event:{seq:27,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape:'rebuild_required',text:'PRIVATE'}}});
+  assert.match(note.textContent,/skipped.*executable.*source changed.*Rebuild/i);
   assert.doesNotMatch(note.textContent,/PRIVATE/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
   send({type:'runs',selected:'app_two',runs:[{id:'app_two',state:'failed'}]});
