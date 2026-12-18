@@ -2766,7 +2766,10 @@ int main() {
         copy=work;copy.tools.erase(copy.tools.begin());assert(!hint(copy));
         copy=work;restrict_to_answer(copy);assert(!hint(copy));
         copy=work;copy.messages[2].content="Run tests.";assert(!hint(copy));
-        copy=work;copy.messages.back().content=R"({"termination":"exited","exit_code":1})";assert(!hint(copy));
+        copy=work;copy.messages.back().content=R"({"termination":"exited","exit_code":1})";assert(hint(copy));
+        assert(cantorserve::text_actions(copy).messages.back().content.find("If a test failed")!=std::string::npos);
+        copy.messages.back().content=R"({"termination":"timeout","exit_code":1})";assert(!hint(copy));
+        copy.messages.back().content=R"({"error":"denied","termination":"exited","exit_code":0})";assert(!hint(copy));
         copy=work;copy.messages[5].tool_calls.front().arguments_json=R"({"executable":"node","arguments":["test"]})";assert(!hint(copy));
     }
     for(auto name:{"edit_file","create_file","run_command","run_validation","read_command_output"}){
