@@ -415,7 +415,9 @@ public:
         auto info=command_guidance();
         if(std::ranges::any_of(builds_,[](const auto& pair){return pair.second.failed;}))
             info+=" A compiler command failed. Its output path might still contain an older executable. "
-                  "Inspect the compiler diagnostics and obtain a successful rebuild before testing that output.";
+                  "Inspect the compiler diagnostics and obtain a successful rebuild before testing that output. "
+                  "When adding a missing header, retain the existing include lines in the replacement. "
+                  "Check that every declaration used by the unchanged code remains available.";
         if(!launch_warnings_.empty())info+=" A successful parent command printed a possible child launch error. "
             "Check the recorded stderr and distinguish the parent exit from verification of the child. "
             "Do not claim all tests passed from the parent status alone.";

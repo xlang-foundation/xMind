@@ -956,11 +956,13 @@ void command_replay_contract(){
         require(step(run,outcome("previous-turn",0)).contains("error")&&launched==2,
             "Failed first build let a previous turn's executable reach approval");
         require(guard.guidance().find("failed")!=std::string::npos,"Missing failed compiler guidance");
+        require(guard.guidance().find("retain the existing include lines")!=std::string::npos,"Missing header repair guidance");
         const ModelToolCall otherRun{"other-run","run_command",R"({"executable":"./other","arguments":[]})"};
         require(step(otherRun,outcome("unrelated",0))==outcome("unrelated",0),"Failed build blocked unrelated executable");
         require(step(run,outcome("stale",0)).contains("error")&&launched==3,"Unrelated exit cleared failed build");
         step(fixed,outcome("repair",0));
         require(step(run,outcome("current",0))==outcome("current",0)&&launched==5,"Successful repair remained blocked");
+        require(guard.guidance().find("retain the existing include lines")==std::string::npos,"Stale header repair guidance");
     }
     CommandReplay cycle;
     auto execute=[&](const ModelToolCall& step,Json reply){

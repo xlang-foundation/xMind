@@ -2369,8 +2369,12 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.back().content+=
             "\nIf the next step is a foreground command, print one plain text line in your final answer "
             "for the local runner. Use RUN followed by a JSON array containing the requested executable "
-            "and each argument as a separate string. No markdown, function call, shell or extra text. "
-            "Example syntax for a different task: RUN [\"./example\",\"two words\"]\n"
+            "and each argument as a separate string. No markdown, function call, shell or extra text. ";
+        wire.messages.back().content+=saved_build_source.empty()
+            ? "Example syntax for a different task: RUN [\"./example\",\"two words\"]\n"
+            : "For a build use one flat array of strings. Do not nest arguments or append a test command. "
+              "Example syntax for a different task: RUN [\"compiler\",\"source\",\"-o\",\"output\"]\n";
+        wire.messages.back().content+=
             "Never write a tool result yourself or reuse a previous run as evidence. Wait for the command result before reporting success.";
     }else if(readback){
         wire.messages.back().content+=

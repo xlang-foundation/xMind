@@ -2186,8 +2186,12 @@ int main() {
             revised.messages[revised.messages.size()-3].content="Change app.cpp so --test prints a success message. Rebuild and run the self-tests.";
             const auto guide=[&]{return cantorserve::text_actions(revised,false,retry).messages.back().content;};
             assert(guide().find("build the named source")!=std::string::npos);
+            assert((guide().find("one flat array of strings")!=std::string::npos)==!retry);
+            assert((guide().find(R"(RUN ["compiler","source","-o","output"])")!=std::string::npos)==!retry);
+            assert(guide().find("./example")==std::string::npos);
             revised.messages.back().tool_call_id="wrong";
             assert(guide().find("build the named source")==std::string::npos);
+            assert(guide().find("one flat array of strings")==std::string::npos);
             auto direct=history;
             direct.messages.back().content="Rebuild App from App.cpp and run its self-tests. Report the exit status.";
             const auto prompt=[&]{return cantorserve::text_actions(direct,false,retry).messages.back().content;};
