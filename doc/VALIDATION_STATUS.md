@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Follow-up after a denied edit — 2026-12-18
+
+[Mac Edge retest](evidence/20261218-denied-edit-recovery.md) verified
+that a correction naming the same file triggered a fresh read. The
+denied sample stayed out of the build. The corrected sample passed
+alongside 1,006 interval checks. All four request rows matched after
+reload. The original failed turn with two empty replies remains recorded.
+
 ## CLI queue handoff — 2026-12-17
 
 [Edge and CLI on macOS](evidence/20261217-cli-queue-handoff.md)

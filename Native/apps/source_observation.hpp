@@ -1317,6 +1317,51 @@ inline std::optional<std::string> previous_test_target(const ModelRequest& reque
     return saved?path:std::nullopt;
 }
 
+// A correction after Deny can start with an explanation. Only seed a new
+// read when both user turns name the same file and the intervening denial
+// belongs to that edit. Never reuse proposed bytes or authorize a write.
+inline std::optional<std::string> denied_edit_target(const ModelRequest& request){
+    using Json=nlohmann::json;
+    const auto& history=request.messages;
+    const auto n=history.size();
+    if(n<4 || request.answer_only || request.recovery_read || !request.unfinished_file.empty() ||
+       history[n-4].role!=MessageRole::user || history[n-3].role!=MessageRole::assistant ||
+       history[n-3].tool_calls.size()!=1 || history[n-2].role!=MessageRole::tool ||
+       history.back().role!=MessageRole::user)return {};
+    const auto& call=history[n-3].tool_calls.front();
+    if(call.name!="edit_file" || call.id.empty() || history[n-2].tool_call_id!=call.id)return {};
+    const auto& prompt=history.back().content;
+    if(prompt.size()>2048 || prompt.find_first_of("?\r\n")!=prompt.npos)return {};
+    auto lower=prompt;
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+    if(!lower.starts_with("i declined ")&&!lower.starts_with("i denied ")&&!lower.starts_with("i rejected "))return {};
+    const auto end=lower.find(". ");
+    if(end>256 || lower.substr(0,end).find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789 ,-")!=lower.npos ||
+       source_read_vetoed(lower) || source_inspection_only(prompt))return {};
+    for(auto veto:{"do not ","don't ","never ","without ","instead ","only read ","ask first","before ","unless ","until ","no files"})
+        if(lower.find(veto)!=lower.npos)return {};
+    const auto directive=std::string_view(lower).substr(end+2);
+    const auto conditional=directive.find(" if ");
+    if(conditional!=directive.npos && (!directive.substr(0,conditional).ends_with("tell me") ||
+       directive.find(" if ",conditional+1)!=directive.npos))return {};
+    auto correction=prompt.substr(end+2);
+    // Treat a short inline example as one noun, never as a source path.
+    if(const auto start=correction.find('`');start!=correction.npos){
+        const auto stop=correction.find('`',start+1);
+        if(start && correction[start-1]==' ' && stop!=correction.npos && stop>start+1 && stop-start<=65 &&
+           stop+1<correction.size() && correction[stop+1]==' ' &&
+           correction.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 +_-",start+1)==stop)
+            correction.replace(start,stop-start+1,"sample");
+    }
+    const auto target=requested_source(correction);
+    if(!target || requested_source(history[n-4].content)!=target)return {};
+    const auto args=Json::parse(call.arguments_json,nullptr,false);
+    const auto result=Json::parse(history[n-2].content,nullptr,false);
+    if(!args.contains("path") || args.at("path")!=*target || !result.contains("error") ||
+       !result.at("error").contains("code") || result.at("error").at("code")!="permission_denied")return {};
+    return target;
+}
+
 // Implicit follow-ups require the same target as the preceding user turn.
 inline std::optional<std::string> requested_turn_source(const ModelRequest& request){
     using namespace std::literals;
@@ -1331,6 +1376,7 @@ inline std::optional<std::string> requested_turn_source(const ModelRequest& requ
     }
     if(auto direct=requested_source(prompt))return direct;
     if(auto target=scoped_file_target(prompt,workspace_restrictions(prompt).this_file_only))return target;
+    if(auto target=denied_edit_target(request))return target;
     if(auto saved=previous_test_target(request))return saved;
     if(!source_inspection_only(prompt))return {};
     std::string lower(prompt);

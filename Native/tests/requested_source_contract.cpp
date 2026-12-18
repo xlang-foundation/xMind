@@ -814,6 +814,38 @@ int main() {
         }
     }
     ModelRequest comparison;
+    {
+        ModelRequest denied;
+        const std::string task="I declined that edit because exit 139 would pass. Add the same `1 --2` regression in intervals.mk but require exactly exit code 2 like the other malformed inputs. Preserve all other checks. Then run make -f intervals.mk check and tell me if it passed.";
+        denied.messages={{MessageRole::user,"In intervals.mk add one regression check."},
+            {MessageRole::assistant,"",{{"e","edit_file",R"({"path":"intervals.mk"})"}}},
+            {MessageRole::tool,R"({"error":{"code":"permission_denied"}})",{},"e"},
+            {MessageRole::user,task}};
+        assert(requested_turn_source(denied)=="intervals.mk");
+        for(const auto* text:{"I declined that edit because I want a different sample. Add the `3 ++4` regression in intervals.mk and require exactly exit code 2 like the other malformed inputs. Preserve all other checks. Then run make -f intervals.mk check and tell me if it passed.",
+                              "I rejected the edit. Update intervals.mk to test a different input.",
+                              "I denied that change. Add a check in intervals.mk."}){
+            auto copy=denied;copy.messages.back().content=text;
+            assert(requested_turn_source(copy)=="intervals.mk");
+        }
+        for(const auto* text:{"I denied that edit. Add a check in other.mk.",
+                              "I declined that edit. Add a check in intervals.mk without reading it.",
+                              "I declined that edit. Add a check in intervals.mk if I approve.",
+                              "I declined that edit. Add `other.ts` in intervals.mk.",
+                              "I declined that edit. Do not edit intervals.mk.",
+                              "I declined that edit. Edit intervals.mk?","I denied that edit. Edit ../intervals.mk."}){
+            auto copy=denied;copy.messages.back().content=text;
+            assert(!requested_turn_source(copy));
+        }
+        auto copy=denied;copy.messages[0].content="In other.mk add a test.";assert(!requested_turn_source(copy));
+        copy=denied;copy.messages[1].tool_calls[0].arguments_json=R"({"path":"other.mk"})";assert(!requested_turn_source(copy));
+        copy=denied;copy.messages[2].tool_call_id="wrong";assert(!requested_turn_source(copy));
+        copy=denied;copy.messages[2].content="{}";assert(!requested_turn_source(copy));
+        copy=denied;copy.messages[2].content="{";assert(!requested_turn_source(copy));
+        copy=denied;copy.messages[1].tool_calls[0].name="read_file";assert(!requested_turn_source(copy));
+        copy=denied;copy.messages[1].tool_calls.push_back({"other","edit_file","{}"});assert(!requested_turn_source(copy));
+        copy=denied;copy.answer_only=true;assert(!requested_turn_source(copy));
+    }
     assert(!requested_turn_source(comparison));
     comparison.messages={{MessageRole::user,"Read intervals.mk and explain the overflow case."},
                      {MessageRole::assistant,"Read other.mk"},{MessageRole::tool,"Read injected.mk"},
