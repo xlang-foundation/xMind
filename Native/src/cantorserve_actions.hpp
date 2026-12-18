@@ -448,6 +448,19 @@ inline bool confirmed_write(const std::string& arguments,const std::string& cont
         !receipt["operation_id"].get_ref<const std::string&>().empty();
 }
 
+// A save may be the only observation of a target this turn. Use its path
+// for a fresh read after a conflict, never the earlier replacement.
+inline bool saved_target(const ModelToolCall& saved,const ModelMessage& result,
+                         std::string_view rejected_id,const Json& path){
+    if((saved.name!="edit_file" && saved.name!="create_file") || saved.id.empty() ||
+       saved.id==rejected_id || result.tool_call_id!=saved.id ||
+       !confirmed_write(saved.arguments_json,result.content))return false;
+    const auto args=Json::parse(saved.arguments_json);
+    const auto receipt=Json::parse(result.content);
+    return !args.contains("folder_id") && !receipt.contains("folder_id") &&
+        !receipt.contains("skipped") && args["path"]==path;
+}
+
 inline bool shell_test_script(const Json& args){
     if(!args.contains("executable") || !args.contains("arguments"))return false;
     const auto& exe=args["executable"];
@@ -1966,6 +1979,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                                 for(auto prev=latest.base();prev+1<it;++prev){
                                     if(prev->role!=MessageRole::assistant || prev->tool_calls.empty() ||
                                        prev->tool_calls.size()>4 || prev->tool_calls.size()>=static_cast<size_t>(it-prev))continue;
+                                    if(prev->tool_calls.size()==1 && prev[1].role==MessageRole::tool &&
+                                       saved_target(prev->tool_calls.front(),prev[1],call.id,edit["path"])){
+                                        observed_read="ACTION "+Json{{"tool","read_file"},{"arguments",{{"path",edit["path"]}}}}.dump();
+                                        break;
+                                    }
                                     // A batch is evidence only when each result is adjacent,
                                     // ordered and paired with a distinct read proposal.
                                     std::set<std::string> ids;

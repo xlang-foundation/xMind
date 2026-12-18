@@ -1972,6 +1972,32 @@ int main() {
         work.messages.back().content="Fix the failing test without changing its assertions.";
         work.messages.push_back({MessageRole::assistant,"",{{"edit1","edit_file",draft}}});
         work.messages.push_back({MessageRole::tool,R"({"error":{"code":"content_conflict"}})",{},"edit1"});
+        for(bool retry:{false,true}){
+            auto saved=work;
+            auto receipt=cantorserve::Json{{"path","src/名字 file.ts"},{"operation_id","saved"},{"content_sha256",std::string(64,'a')}};
+            saved.messages.insert(saved.messages.begin()+3,{
+                {MessageRole::assistant,"",{{"prev","edit_file",R"({"path":"src/名字 file.ts","old_text":"before","new_text":"after"})"}}},
+                {MessageRole::tool,receipt.dump(),{},"prev"}});
+            const auto concrete=[&](const ModelRequest& input){
+                const auto text=cantorserve::text_actions(input,false,retry).messages.back().content;
+                assert(text.find("REJECTED_SOURCE")==text.npos);
+                return text.find(R"("path":"src/名字 file.ts")")!=text.npos;
+            };
+            assert(concrete(saved));
+            auto created=saved;
+            created.messages[3].tool_calls.front()={"prev","create_file",R"({"path":"src/名字 file.ts","content":"old"})"};
+            assert(concrete(created));
+            auto bad=saved;
+            bad.messages[4].tool_call_id="unrelated";assert(!concrete(bad));
+            bad=saved;bad.messages[3].tool_calls.front().arguments_json=R"({"path":"other.ts"})";assert(!concrete(bad));
+            bad=saved;bad.messages[3].tool_calls.front().arguments_json=R"({"path":"src/名字 file.ts","folder_id":"other"})";assert(!concrete(bad));
+            for(auto field:{"error","skipped","folder_id","path","content_sha256"}){
+                auto changed=receipt;changed[field]="other";
+                bad=saved;bad.messages[4].content=changed.dump();assert(!concrete(bad));
+            }
+            bad=saved;bad.messages.insert(bad.messages.begin()+5,{MessageRole::user,"Try again."});
+            assert(!concrete(bad));
+        }
         {
             auto batch=work;
             batch.messages.insert(batch.messages.begin()+3,{
