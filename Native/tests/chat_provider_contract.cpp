@@ -1098,6 +1098,28 @@ int main(int argc,char** argv) {
         {
             using cantorserve::detail::Exchange;
             auto fixture=config;
+            fixture.endpoint=base+"/saved-retry";
+            auto input=request;
+            input.tools={{"read_file","read","{}"},{"edit_file","edit","{}"},{"run_command","run","{}"}};
+            input.messages={{MessageRole::system,"Preserve user work"},
+                {MessageRole::user,"Update lib.spec.ts and run the shared suite."},
+                {MessageRole::assistant,"",{{"read","read_file",R"({"path":"lib.spec.ts"})"}}},
+                {MessageRole::tool,R"({"path":"lib.spec.ts","folder_id":"root","workspace_id":"root","workspace_revision":1,"content":"obsolete-page-data\nold line","has_more":false})",{},"read"},
+                {MessageRole::assistant,"",{{"edit","edit_file",R"({"path":"lib.spec.ts","old_text":"old line","new_text":"new line"})"}}},
+                {MessageRole::tool,R"({"operation_id":"saved-op","path":"lib.spec.ts","content_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})",{},"edit"}};
+            bool empty=false;
+            try{cantorserve::detail::exchange(fixture,input,&secret,[](const auto&){},{},Exchange::text_stream);}
+            catch(const cantorserve::IncompleteAction&){empty=true;}
+            require(empty,"Empty stream was accepted after a save");
+            const auto next=cantorserve::detail::exchange(fixture,input,&secret,[](const auto&){},{},Exchange::text_document);
+            require(next.tool_calls.size()==1 && next.tool_calls[0].name=="run_command" &&
+                    nlohmann::json::parse(next.tool_calls[0].arguments_json).at("executable")=="npm",
+                    "Expected a command proposal after the save");
+            require(input.messages[3].content.find("obsolete-page-data")!=std::string::npos,"Original read lost");
+        }
+        {
+            using cantorserve::detail::Exchange;
+            auto fixture=config;
             fixture.endpoint=base+"/compiled-suite";
             auto input=request;
             input.tools={{"read_file","read","{}"},{"run_command","run","{}"}};

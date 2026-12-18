@@ -1719,6 +1719,39 @@ inline void separate_user_turns(ModelRequest& wire){
     }
 }
 
+// A retry after read -> edit should reason from the saved diff and receipt,
+// not treat the now stale pre-edit page as the current file. Work only on
+// the provider copy. Leave all other turns and workspace scopes intact.
+inline bool compact_saved_read(ModelRequest& wire){
+    auto& messages=wire.messages;
+    if(messages.size()<5)return false;
+    const auto end=messages.end();
+    const auto& read=end[-4];
+    auto& page=end[-3];
+    const auto& edit=end[-2];
+    const auto& saved=end[-1];
+    if(read.role!=MessageRole::assistant || read.tool_calls.size()!=1 || page.role!=MessageRole::tool ||
+       edit.role!=MessageRole::assistant || edit.tool_calls.size()!=1 || saved.role!=MessageRole::tool)return false;
+    const auto& lookup=read.tool_calls.front();
+    const auto& change=edit.tool_calls.front();
+    if(lookup.name!="read_file" || lookup.id.empty() || page.tool_call_id!=lookup.id ||
+       change.name!="edit_file")return false;
+    const auto args=Json::parse(lookup.arguments_json,nullptr,false);
+    auto data=Json::parse(page.content,nullptr,false);
+    if(args.contains("folder_id") || !args.contains("path") || !args["path"].is_string() ||
+       args["path"]=="" || !data.contains("path") || data["path"]!=args["path"] ||
+       !data.contains("content") || !data["content"].is_string() || data.contains("error") ||
+       data.contains("skipped") || !saved_target(change,saved,lookup.id,args["path"]))return false;
+    if(data.contains("workspace_id") || data.contains("folder_id") || data.contains("workspace_revision")){
+        if(!data.contains("workspace_id") || !data["workspace_id"].is_string() || data["workspace_id"]=="" ||
+           !data.contains("folder_id") || data["folder_id"]!=data["workspace_id"] ||
+           !data.contains("workspace_revision") || data["workspace_revision"]!=1)return false;
+    }
+    data.erase("content");
+    page.content=data.dump()+"\nPre-edit contents omitted after save. Read again if current contents are needed.";
+    return true;
+}
+
 inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revision=false,bool document_retry=false) {
     if(source.answer_only && (!source.tools.empty() || source.recovery_read || !source.unfinished_file.empty()))
         throw ModelProtocolError("Answer-only request cannot carry actions");
@@ -2447,6 +2480,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // Compute this boundary before tool results are rendered as user messages.
     // Earlier proposals are evidence, not examples of the current edit format.
     std::size_t edit_turn=0;
+    const bool saved_pair=document_retry && after_write && !project_mode && !source.answer_only &&
+        compact_saved_read(wire);
     if(focused_edit){
         for(std::size_t i=wire.messages.size();i-->0;){
             if(wire.messages[i].role==MessageRole::user){edit_turn=i;break;}
@@ -2536,7 +2571,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                         }
                     }
                 }
-                if(i<edit_turn){
+                if(i<edit_turn || (saved_pair && i>=wire.messages.size()-4)){
                     // Keep arguments available for questions about prior work.
                     // A proposal alone never proves execution. Preserve the
                     // paired receipt separately and keep denial handling above.

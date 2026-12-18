@@ -2611,6 +2611,34 @@ int main() {
                 assert(prompt().find("build the named source")==std::string::npos);
             }
         }
+        if(std::string_view(name)=="edit_file"){
+            auto paired=work;
+            paired.messages.insert(paired.messages.end()-2,{
+                {MessageRole::assistant,"",{{"read","read_file",R"({"path":"app.cpp"})"}}},
+                {MessageRole::tool,R"({"path":"app.cpp","content":"old source","has_more":true})",{},"read"}});
+            const auto projected=cantorserve::text_actions(paired,false,true);
+            assert(projected.messages[projected.messages.size()-3].content.find("Pre-edit contents omitted")!=std::string::npos);
+            const auto original=cantorserve::text_actions(paired);
+            assert(original.messages[original.messages.size()-3].content.find("old source")!=std::string::npos);
+            for(int i=0;i<9;++i){
+                auto other=paired;
+                auto& m=other.messages;
+                auto& page=m[m.size()-3];
+                auto& read=m[m.size()-4].tool_calls.front();
+                auto& saved=m.back();
+                if(i==0)page.tool_call_id="wrong";
+                if(i==1)saved.tool_call_id="wrong";
+                if(i==2)read.arguments_json=R"({"path":"other.cpp"})";
+                if(i==3)page.content=R"({"path":"app.cpp","content":"old source","workspace_id":"different","folder_id":"root","workspace_revision":1})";
+                if(i==4)read.arguments_json=R"({"path":"app.cpp","folder_id":"other"})";
+                if(i==5)saved.content=R"({"error":{"code":"permission_denied"}})";
+                if(i==6)page.tool_call_id=read.id="write";
+                if(i==7)m[m.size()-2].tool_calls.front().arguments_json=R"({"path":"app.cpp","folder_id":"other"})";
+                if(i==8)page.content=R"({"path":"app.cpp","content":"old source","error":{}})";
+                assert(!cantorserve::compact_saved_read(other));
+                assert(page.content.find("old source")!=std::string::npos);
+            }
+        }
         auto with_history=work;
         with_history.messages.insert(with_history.messages.end()-3,{
             {MessageRole::assistant,"",{{"prev","run_command",R"({"executable":"make","arguments":["clean-check"]})"}}},

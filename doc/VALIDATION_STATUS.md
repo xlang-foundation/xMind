@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Vue consumer and approval reload on macOS — 2026-12-18
+
+[Edge consumer and controlled retry](evidence/20261218-vue-consumer.md)
+records a single-prompt consumer turn with 92 passing shared tests and
+one command execution across an approval reload. A controlled empty
+stream exercised the new retry projection. Live post-save recovery
+and the full unassisted Vue track remain open.
+
 ## Vue length limit and review warnings on macOS — 2026-12-18
 
 [Extended Vue run in Edge](evidence/20261218-vue-length.md) covers
