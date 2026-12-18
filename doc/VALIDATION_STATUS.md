@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Command recovery and session continuity — 2026-12-17
+
+[Command replay checks](evidence/20261217-command-recovery.md) verified
+duplicate suppression with a real child and simulated recovery. A separate
+Edge follow-up ran two distinct checks once each. Request and session
+totals matched backend receipts after reload.
+
 ## Vue package scripts in Edge — 2026-12-17
 
 [Script discovery and verification](evidence/20261217-package-check.md)
