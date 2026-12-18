@@ -1,5 +1,11 @@
 # xMind validation status
 
+## C++ generation and invalid file proposals — 2026-12-18
+
+[Peakgap](evidence/20261218-peakgap.md) compiled and passed 125 independent
+valid cases but failed to deliver tests in the initial turn. A provider
+fixture checks a rejected file batch followed by an empty correction.
+
 ## Older denied edits — 2026-12-18
 
 [Edge draft recovery](evidence/20261218-older-denied-revision.md) restored

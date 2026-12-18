@@ -1128,19 +1128,24 @@ int main(int argc,char** argv) {
             require(literal.tool_calls.size()==1&&nlohmann::json::parse(literal.tool_calls[0].arguments_json).at("arguments")==
                 nlohmann::json::array({"3","abc","4","once"}),"Lost a quoted literal argument");
         }
-        {
+        for(bool create:{false,true}){
             auto fixture=config;
-            fixture.endpoint=base+"/command-correction";
+            fixture.endpoint=base+(create?"/create-correction":"/command-correction");
             using cantorserve::detail::Exchange;
             auto input=request;
             input.tools={{"run_command","run","{}"}};
             input.messages={{MessageRole::system,"Require approval."},{MessageRole::user,"Build parser.cpp."}};
             cantorserve::ActionRetry retry;
+            if(create){
+                input.tools={{"create_file","create","{}"}};
+                input.messages.back().content="Create fresh.txt with the line verified.";
+            }
+            const auto original=input;
             int usage=0,invalid=0,empty=0,done=0;
             auto sink=[&](const ModelEvent& event){
                 require(event.json.find("rejected-private")==std::string::npos,"Leaked invalid arguments");
                 if(event.kind=="model.usage")++usage;
-                if(event.kind=="agent.invalid_proposal"&&nlohmann::json::parse(event.json).at("shape")=="command_arguments")++invalid;
+                if(event.kind=="agent.invalid_proposal"&&nlohmann::json::parse(event.json).at("shape")==(create?"create_end":"command_arguments"))++invalid;
                 if(event.kind=="agent.empty_stream"&&nlohmann::json::parse(event.json).at("content_state")=="empty")++empty;
                 if(event.kind=="model.done")++done;
             };
@@ -1150,12 +1155,26 @@ int main(int argc,char** argv) {
                     cantorserve::detail::exchange(fixture,input,&secret,sink,{},Exchange::text_stream);
                     throw std::runtime_error("Accepted malformed or empty correction");
                 }catch(const cantorserve::IncompleteAction& error){
-                    require(retry.begin(error,{},true,input.retry_invalid_command&&empty==1)&&
+                    if(i==1){
+                        auto restricted=input;
+                        restricted.tools.clear();
+                        if(create)require(!retry.correcting_proposal(restricted),"Lost create permission");
+                        require(!retry.begin(error,{},false,true)&&!retry.begin(error,{},true,false),"Unconfirmed empty correction");
+                    }
+                    require(retry.begin(error,{},true,retry.correcting_proposal(input)&&empty==1)&&
                         retry.use_document()==(i==1),"Incorrect command recovery transport");
                 }
             }
+            input=original;
             retry.guide_format(input);
+            require(!retry.begin(cantorserve::IncompleteAction("Empty text action response"),{},true,true),"Repeated fallback");
             const auto reply=cantorserve::detail::exchange(fixture,input,&secret,sink,{},Exchange::text_document);
+            if(create){
+                require(usage==3&&invalid==1&&empty==1&&done==1&&reply.tool_calls.size()==1&&
+                    reply.tool_calls.front().name=="create_file"&&nlohmann::json::parse(reply.tool_calls.front().arguments_json)==
+                    nlohmann::json{{"path","fresh.txt"},{"content","verified\n"}},"Fresh creation only");
+                continue;
+            }
             require(usage==3&&invalid==1&&empty==1&&done==1&&reply.tool_calls.size()==1&&
                 reply.tool_calls.front().name=="run_command"&&nlohmann::json::parse(reply.tool_calls.front().arguments_json)==
                 nlohmann::json{{"executable","c++"},{"arguments",{"parser.cpp","-o","parser"}}},

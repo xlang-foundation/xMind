@@ -104,7 +104,7 @@ turnRecovery.setAttribute('role','status');
 if(!globalThis.xMindView)turnClock.after(turnRecovery);
 function blockRetryLabel(previous){
   for(const [shape,label] of rejectedProposalLabels)
-    if(shape.startsWith('command_')&&label===previous)return label+' A correction was requested.';
+    if((shape.startsWith('command_')||shape.startsWith('create_'))&&label===previous)return label+' A correction was requested.';
   return 'xMind skipped a malformed action block and requested a correction.';
 }
 function editRetryLabel(previous){
@@ -119,6 +119,8 @@ const draftProgressLabels=new Map([
 const rejectedProposalLabels=new Map([
   ['rebuild_required','xMind skipped the executable because its source changed. Rebuild before testing.'],
   ['build_failed','xMind skipped the executable because its build failed. Rebuild before testing.'],
+  ['create_end','A new file lacked a complete block ending with END_CREATE. xMind skipped the entire proposal.'],
+  ['create_sequence','The new file list contained an invalid path, a duplicate, extra text or too many files. xMind skipped the entire proposal.'],
   ['command_arguments','The command lacked a valid list of program and argument strings. No command in this proposal ran.'],
   ['command_sequence','The command sequence was too long or included extra text. No command in this proposal ran.'],
   ['trailing_content','The model added extra content after an action. xMind skipped the proposal.'],

@@ -3746,7 +3746,13 @@ test('malformed action recovery explains the rejected format without exposing th
     r.send({type:'event',event:{seq,run_id:run,kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     assert.match(notice.textContent,pattern);assert.doesNotMatch(notice.textContent,/PRIVATE/);
   }
-  r.send({type:'event',event:{kind:'run.failed',seq:16,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
+  for(const [seq,shape,pattern] of [[16,'create_end',/END_CREATE/],[18,'create_sequence',/duplicate/]]){
+    r.send({type:'event',event:{seq,run_id:run,kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
+    r.send({type:'event',event:{seq:seq+1,run_id:run,kind:'agent.incomplete_action_retry',data:{action_error:'invalid_block'}}});
+    assert.match(notice.textContent,pattern);assert.match(notice.textContent,/correction was requested/);
+    assert.doesNotMatch(notice.textContent,/PRIVATE/);
+  }
+  r.send({type:'event',event:{kind:'run.failed',seq:20,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
   const card=doc.getElementById('run-failure');
   assert.match(card.textContent,/Invalid action\. .*malformed proposal after a retry.*skipped it/);assert.doesNotMatch(card.textContent,/PRIVATE/);
  }finally{r.dom.window.close();}

@@ -185,9 +185,10 @@ struct RejectedEdit final : IncompleteAction {
 };
 // Never include the rejected proposal, provider fields or parser exceptions in the journal.
 struct InvalidProposal final : IncompleteAction {
-    enum class Shape { receipt, syntax, trailing, non_object, missing_tool, command_arguments, command_sequence };
+    enum class Shape { receipt, syntax, trailing, non_object, missing_tool, command_arguments, command_sequence, create_end, create_sequence };
     Shape shape;
     InvalidProposal(Shape reason,bool tagged):IncompleteAction(
+        reason==Shape::create_end||reason==Shape::create_sequence?"Invalid file block":
         reason==Shape::command_arguments?"Invalid literal command":
         reason==Shape::command_sequence?"Invalid command sequence":
         tagged?"Invalid action line":"Malformed text action"),shape(reason){}
@@ -201,6 +202,8 @@ struct InvalidProposal final : IncompleteAction {
         case Shape::missing_tool: label="missing_tool";break;
         case Shape::command_arguments: label="command_arguments";break;
         case Shape::command_sequence: label="command_sequence";break;
+        case Shape::create_end: label="create_end";break;
+        case Shape::create_sequence: label="create_sequence";break;
         }
         return {"agent.invalid_proposal",Json{{"shape",label},{"transport",document?"document":"stream"}}.dump()};
     }
@@ -223,29 +226,35 @@ class ActionRetry {
     bool used=false, document=false, malformed_edit=false;
     bool missing_tool=false;
     bool malformed_command=false;
-    bool malformed_command_fallback=false;
+    bool malformed_create=false;
+    bool transport_fallback=false;
+    bool create_allowed(const ModelRequest& request)const{
+        return malformed_create && !request.answer_only && !request.recovery_read && request.unfinished_file.empty() &&
+            std::ranges::any_of(request.tools,[](const auto& tool){return tool.name=="create_file";});
+    }
 public:
     bool begin(const IncompleteAction& error,std::stop_token cancel,bool allow_document=true,
-               bool empty_command_stream=false){
+               bool empty_correction_stream=false){
         if(cancel.stop_requested())return false;
         if(used){
-            // An invalid RUN can be followed by a correction with an
-            // explicitly empty content channel. Switch transport once,
-            // retaining the ACTION schema and no rejected arguments.
-            if(!malformed_command||malformed_command_fallback||document||!allow_document||!empty_command_stream||
+            // A rejected RUN or CREATE can be followed by an explicitly
+            // empty correction. Switch transport once without replaying it.
+            if((!malformed_command&&!malformed_create)||transport_fallback||document||!allow_document||!empty_correction_stream||
                std::string_view(incomplete_code(error))!="empty")return false;
             document=true;
-            malformed_command_fallback=true;
+            transport_fallback=true;
             return true;
         }
         used=true;
-        malformed_command_fallback=false;
+        transport_fallback=false;
         // A failed JSON follow-up gets the usual single repair over SSE.
         const std::string_view code=incomplete_code(error);
         malformed_edit=code=="invalid_edit";
         edit_issue.reset();
         if(const auto* edit=dynamic_cast<const RejectedEdit*>(&error))edit_issue=edit->issue;
         const auto* proposal=dynamic_cast<const InvalidProposal*>(&error);
+        malformed_create=proposal && (proposal->shape==InvalidProposal::Shape::create_end||
+            proposal->shape==InvalidProposal::Shape::create_sequence);
         missing_tool=proposal && proposal->shape==InvalidProposal::Shape::missing_tool;
         malformed_command=proposal && (proposal->shape==InvalidProposal::Shape::command_arguments||
             proposal->shape==InvalidProposal::Shape::command_sequence);
@@ -261,6 +270,9 @@ public:
     bool following_tool()const{return !used && document;}
     bool repairing()const{return used;}
     bool retrying_edit()const{return used && malformed_edit;}
+    bool correcting_proposal(const ModelRequest& request)const{
+        return used && (request.retry_invalid_command || create_allowed(request));
+    }
     void guide_format(ModelRequest& request)const{
         if(!used || request.answer_only || request.tools.empty() ||
            request.messages.empty() || request.messages.front().role!=MessageRole::system)return;
@@ -271,6 +283,10 @@ public:
         if(malformed_command && !request.recovery_read && request.unfinished_file.empty() &&
            std::ranges::any_of(request.tools,[](const auto& t){return t.name=="run_command";}))
             request.retry_invalid_command=true;
+        if(create_allowed(request))request.messages.front().content+=
+            " The last CREATE proposal was rejected in full. No file in that proposal was saved. "
+            "If creation is still requested, propose one complete new file only. Use CREATE followed by a space and its relative path, "
+            "then raw contents on the next lines. Finish with END_CREATE alone on a line. Stop there. No commands or markdown.";
         if(!missing_tool)return;
         request.messages.front().content+=
             " The rejected ACTION omitted its required top-level \"tool\" field. Nothing ran. "
@@ -3064,23 +3080,24 @@ inline void decode_action(ModelCompletion& result, const ModelRequest& source, c
                     throw IncompleteAction("Unexpected action after file block");
                 break;
             }
-            if (!text.starts_with("CREATE ") || calls.size()>=8) throw IncompleteAction("Invalid file sequence");
+            if (!text.starts_with("CREATE ") || calls.size()>=8) throw InvalidProposal(InvalidProposal::Shape::create_sequence,true);
             text.remove_prefix(7);
             const auto newline=text.find('\n');
-            if(newline==std::string_view::npos || !newline) throw IncompleteAction("Missing file content");
+            if(newline==std::string_view::npos || !newline) throw InvalidProposal(InvalidProposal::Shape::create_end,true);
             auto path=text.substr(0,newline);
             if(path.ends_with('\r'))path.remove_suffix(1);
             text.remove_prefix(newline+1);
             constexpr std::string_view marker="\nEND_CREATE";
             const auto end=text.find(marker);
-            if(path.empty() || path=="relative_filename" || end==std::string_view::npos ||
-               !paths.insert(path).second) throw IncompleteAction("Invalid file block");
+            if(end==std::string_view::npos)throw InvalidProposal(InvalidProposal::Shape::create_end,true);
+            if(path.empty() || path=="relative_filename" || !paths.insert(path).second)
+                throw InvalidProposal(InvalidProposal::Shape::create_sequence,true);
             auto args=Json{{"path",std::string(path)},{"content",std::string(text.substr(0,end+1))}}.dump();
             if(args.size()>65536) throw IncompleteAction("File block too large");
             calls.push_back({calls.empty()?id:id+"_"+std::to_string(calls.size()),"create_file",std::move(args)});
             text.remove_prefix(end+marker.size());
             if (text.empty()) break;
-            if (!text.starts_with('\n') && !text.starts_with("\r\n")) throw IncompleteAction("Invalid file terminator");
+            if (!text.starts_with('\n') && !text.starts_with("\r\n")) throw InvalidProposal(InvalidProposal::Shape::create_end,true);
             const auto next=text.find_first_not_of(" \t\r\n");
             if(next==std::string_view::npos)break;
             text.remove_prefix(next);
