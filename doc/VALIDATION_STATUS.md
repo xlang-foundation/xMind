@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Edit recovery and invalid input — 2026-12-18
+
+[Peakgap turn four](evidence/20261218-peakgap.md#turn-four-input-validation)
+exposed 29 invalid-input failures and a test that masked an exit code.
+The Mac candidate now asks for a fresh read after an invalid edit in both
+streaming and document modes. The editor labels rejected arguments without
+displaying the payload. Six focused native contracts and 894 browser and
+editor checks passed. Live recovery and C++ qualification remain open.
+
 ## Command examples — 2026-12-18
 
 [Peakgap assisted recovery](evidence/20261218-peakgap.md#assisted-recovery-and-false-example)

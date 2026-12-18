@@ -1947,12 +1947,24 @@ int main() {
         assert(compound.messages.back().content.find("one complete ACTION")!=std::string::npos);
         work.messages.push_back({MessageRole::assistant,"",{{"bad","edit_file",R"({"path":"test.cpp","content":"text"})"}}});
         work.messages.push_back({MessageRole::tool,R"({"error":{"code":"invalid_arguments"}})",{},"bad"});
-        const auto repaired=cantorserve::text_actions(work,false,true);
-        const auto& next=repaired.messages.back().content;
-        assert(next.find("read_file")!=std::string::npos && next.find("old_text")!=std::string::npos);
-        assert(next.find("RUN [")==std::string::npos && next.find("new_text")!=std::string::npos);
-        work.messages.back().content=R"({"error":{"code":"permission_denied"}})";
-        assert(cantorserve::text_actions(work,false,true).messages.back().content.find("old_text")==std::string::npos);
+        for(bool retry:{false,true}){
+            for(auto args:{R"({"path":"test.cpp","content":"REJECTED_SOURCE"})",
+                           R"({"path":"tests.sh","new_text":"REJECTED_SOURCE"})"}){
+                auto failure=work;
+                failure.messages[3].tool_calls.front().arguments_json=args;
+                const auto repaired=cantorserve::text_actions(failure,false,retry);
+                const auto& next=repaired.messages.back().content;
+                assert(next.find("read_file")!=std::string::npos && next.find("old_text")!=std::string::npos);
+                assert(next.find("RUN [")==std::string::npos && next.find("new_text")!=std::string::npos);
+                assert(next.find("REJECTED_SOURCE")==std::string::npos);
+                assert((next.find("previous reply was empty")!=std::string::npos)==retry);
+                failure.messages.back().tool_call_id="other";
+                assert(cantorserve::text_actions(failure,false,retry).messages.back().content.find("propose only a fresh read")==std::string::npos);
+            }
+            auto denied=work;
+            denied.messages.back().content=R"({"error":{"code":"permission_denied"}})";
+            assert(cantorserve::text_actions(denied,false,retry).messages.back().content.find("old_text")==std::string::npos);
+        }
     }
     {
         auto work=history;

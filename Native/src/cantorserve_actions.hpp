@@ -1944,7 +1944,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                         const auto reply=Json::parse(wire.messages.back().content,nullptr,false);
                         invalid_edit=reply.contains("error") && reply["error"].contains("code") &&
                             (reply["error"]["code"]=="content_conflict" || reply["error"]["code"]=="duplicate_binding" ||
-                             (document_retry && reply["error"]["code"]=="invalid_arguments"));
+                             reply["error"]["code"]=="invalid_arguments");
                         if(invalid_edit && reply["error"]["code"]=="content_conflict"){
                             // Only illustrate a concrete read for the same target already
                             // observed this turn. Never replay a proposed write or tool data.

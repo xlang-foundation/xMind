@@ -152,6 +152,7 @@ const recoveryLabels=new Map([
   ['agent.command_repeat_skipped','Skipped a duplicate command. Review the earlier result in Activity.']
 ]);
 const editConflictLabels=new Map([
+  ['invalid_arguments','The proposed edit had invalid arguments. This edit was not applied.'],
   ['too_few_matches','The replacement matched fewer places than requested. This edit was not applied.'],
   ['too_many_matches','The replacement matched more places than requested. This edit was not applied.'],
   ['file_version_conflict','The file changed after it was read. This edit was not applied.']

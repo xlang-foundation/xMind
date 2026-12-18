@@ -3825,6 +3825,7 @@ test('editor explains recovery on the selected CLI turn and ignores stale and fo
   assert.match(notice.textContent,/fewer places/);
   conflict(23,'too_many_matches');assert.match(notice.textContent,/more places/);
   conflict(24,'file_version_conflict');assert.match(notice.textContent,/changed after it was read/);
+  conflict(25,'invalid_arguments');assert.match(notice.textContent,/invalid arguments.*not applied/);
   assert.doesNotMatch(notice.textContent,/PRIVATE/);
   select(other);assert.equal(notice.hidden,true);assert.equal(notice.textContent,'');
   emit('agent.incomplete_action_retry',9);assert.equal(notice.hidden,true);
