@@ -248,7 +248,7 @@ int main(int argc,char** argv) {
             auto initial=regression;
             optional.offer(initial);
             const auto draft=cantorserve::focus_repair_pages(initial,cantorserve::RepairIntent::test_first);
-            require(draft&&draft->append_path=="src/test.mjs"&&draft->remaining.empty()&&initial.tools.size()==1&&
+            require(draft&&draft->insertion_path=="src/test.mjs"&&draft->remaining.empty()&&initial.tools.size()==1&&
                 initial.tools.front().name=="edit_file"&&initial.messages.front().content.starts_with("Preserve user work")&&
                 initial.messages.back().content.starts_with(regression.messages[1].content)&&
                 initial.messages.back().content.find("名字 filter")==std::string::npos,"Initial test request not focused");
@@ -263,7 +263,7 @@ int main(int argc,char** argv) {
             try{cantorserve::repair_page_proposal(hidden,*draft,"hidden");throw std::runtime_error("Unlisted read accepted");}
             catch(const ModelProtocolError&){}
             const auto append=cantorserve::focus_repair_pages(regression);
-            require(append&&append->append_path=="src/test.mjs"&&regression.messages.back().content.find("BEGIN_TEST")!=std::string::npos,"Missing append-only test");
+            require(append&&append->insertion_path=="src/test.mjs"&&regression.messages.back().content.find("BEGIN_TEST")!=std::string::npos,"Missing append-only test");
             ModelCompletion addition{"BEGIN_TEST\ntest('two');\nEND_TEST\n","","stop"};
             cantorserve::repair_page_proposal(addition,*append,"append");
             cantorserve::decode_action(addition,regression,"append");
@@ -1094,6 +1094,29 @@ int main(int argc,char** argv) {
                 require(input.messages.at(3).role==MessageRole::tool && !input.messages.at(2).tool_calls.empty(),
                     "Wire projection mutated canonical history");
             }
+        }
+        {
+            using cantorserve::detail::Exchange;
+            auto fixture=config;
+            fixture.endpoint=base+"/export-retry";
+            auto input=request;
+            input.tools={{"read_file","read","{}"},{"edit_file","edit","{}"},{"run_command","run","{}"}};
+            input.messages={{MessageRole::system,"Preserve user work"},
+                {MessageRole::user,"Earlier failed request"},
+                {MessageRole::user,"Previous conversation is background only. Current request:\nAdd a public accepts(x: unknown): boolean helper in src/api.ts."},
+                {MessageRole::assistant,"",{{"read","read_file",R"({"path":"src/api.ts"})"}}},
+                {MessageRole::tool,R"({"path":"src/api.ts","content":"import { x } from './x'\n\nexport const existing = 1\n","lines_read":3,"offset":1,"has_more":true,"next_offset":4,"truncated_lines":[]})",{},"read"}};
+            bool empty=false;
+            try{cantorserve::detail::exchange(fixture,input,&secret,[](const auto&){},{},Exchange::text_stream);}
+            catch(const cantorserve::IncompleteAction&){empty=true;}
+            require(empty,"Empty stream was accepted before an export");
+            const auto edit=cantorserve::detail::exchange(fixture,input,&secret,[](const auto&){},{},Exchange::text_document);
+            require(edit.tool_calls.size()==1 && edit.tool_calls.front().name=="edit_file","Expected one export proposal");
+            const auto args=nlohmann::json::parse(edit.tool_calls.front().arguments_json);
+            require(args.at("path")=="src/api.ts" && args.at("old_text")=="export const existing = 1" &&
+                args.at("new_text")=="export const accepts = (x: unknown): boolean => x === null\n\nexport const existing = 1",
+                "Export retry changed the insertion anchor");
+            require(input.messages.back().role==MessageRole::tool && input.tools.size()==3,"Export retry changed canonical history");
         }
         {
             using cantorserve::detail::Exchange;

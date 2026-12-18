@@ -240,7 +240,7 @@ int main() {
         source.project(input);
         files.project(input);
         auto draft=cantorserve::focus_repair_pages(input,cantorserve::RepairIntent::test_first);
-        assert(draft&&draft->append_path=="parser/語.test.ts"&&draft->suffix=="existing();");
+        assert(draft&&draft->insertion_path=="parser/語.test.ts"&&draft->anchor=="existing();");
         for(const std::string ext:{"c","cpp","cc","cxx"}){
             const auto file="test_parse."+ext,path="parser/"+file;
             ModelRequest current;
@@ -258,7 +258,7 @@ int main() {
             for(auto intent:{cantorserve::RepairIntent::test_first,cantorserve::RepairIntent::recover}){
                 auto copy=current;
                 auto pages=cantorserve::focus_repair_pages(copy,intent);
-                assert(pages&&pages->append_path.empty()&&pages->observed.size()==1&&pages->observed.contains(path));
+                assert(pages&&pages->insertion_path.empty()&&pages->observed.size()==1&&pages->observed.contains(path));
                 assert(copy.messages.back().content.find("BEGIN_TEST")==std::string::npos);
                 assert(copy.messages.back().content.find("END_EDIT")!=std::string::npos);
                 ModelCompletion wrong{"EDIT parser/parse."+ext+"\nOLD\nint check(){ return 1; }\nNEW\nint check(){ return 0; }\nEND_EDIT","","stop"};
@@ -342,6 +342,66 @@ int main() {
         assert(effects==1);
         assert(agentflow::WriteBatch{}.invoke("read_file",execute).contains("operation_id"));
         assert(effects==2);
+    }
+    {
+        using namespace agentflow;
+        using namespace agentflow::cantorserve;
+        ModelRequest req;
+        req.tools={{"read_file","","{}"},{"edit_file","","{}"},{"run_command","","{}"}};
+        const std::string task="Add a public accepts(x: unknown): boolean helper to App src in src/api.ts. Add tests in tests/api.test.ts.";
+        const std::string anchor="export const first = 1";
+        const std::string source="import { other } from './other'\n\n"+anchor+"\nexport const next = 2\n";
+        Json page={{"path","src/api.ts"},{"offset",1},{"lines_read",4},{"content",source},
+                   {"has_more",true},{"next_offset",5},{"truncated_lines",Json::array()},
+                   {"workspace_id","root"},{"folder_id","root"},{"workspace_revision",1}};
+        req.messages={{MessageRole::system,"Keep policy."},{MessageRole::user,task},
+            {MessageRole::assistant,"",{{"read","read_file",R"({"path":"src/api.ts"})"}}},
+            {MessageRole::tool,page.dump(),{},"read"}};
+        auto wire=req;
+        assert(!focus_repair_pages(wire,RepairIntent::test_first));
+        auto pages=focus_repair_pages(wire);
+        assert(pages && wire.tools.size()==1 && wire.tools[0].name=="edit_file");
+        assert(wire.messages.front().content.starts_with("Keep policy."));
+        assert(wire.messages.back().content.find(task)!=std::string::npos);
+        assert(wire.messages.back().content.find("BEGIN_EXPORT")!=std::string::npos);
+        auto resumed=req;
+        resumed.messages[1].content="Previous conversation is background only. Current request:\n"+task;
+        resumed.messages.insert(resumed.messages.begin()+1,ModelMessage{MessageRole::user,"Earlier unanswered request"});
+        assert(focus_repair_pages(resumed));
+        assert(resumed.messages.size()==4 && resumed.messages[2].role==MessageRole::assistant);
+        assert(resumed.messages.back().content.find(task)!=std::string::npos);
+        for(std::string added:{"export const accepts = (x: unknown): boolean => x === null",
+                               "export function accepts(x: unknown): boolean {\n  return x === null\n}"}){
+            ModelCompletion edit{"BEGIN_EXPORT\n"+added+"\nEND_EXPORT","","stop"};
+            repair_page_proposal(edit,*pages,"proposal");
+            decode_action(edit,wire,"proposal");
+            assert(edit.tool_calls.size()==1 && edit.tool_calls.front().name=="edit_file");
+            auto args=Json::parse(edit.tool_calls.front().arguments_json);
+            assert(args["path"]=="src/api.ts"&&args["old_text"]==anchor&&args["new_text"]==added+"\n\n"+anchor);
+        }
+        for(auto bad:{"BEGIN_EXPORT\nexport const acceptsOther = 1\nEND_EXPORT","BEGIN_EXPORT\nexport const accepts = 1",
+                      "BEGIN_EXPORT\nexport const accepts = 1\nEND_EXPORT\nRUN []","BEGIN_EXPORT\nexport const accepts = 1\nexport const z=2\nEND_EXPORT",
+                      "BEGIN_EXPORT\nexport const accepts = 1\nEND_EXPORT\nEND_EXPORT","RUN []","[1]"}){
+            ModelCompletion edit{bad,"","stop"};
+            bool rejected=false;
+            try{repair_page_proposal(edit,*pages,"x");}catch(const IncompleteAction&){rejected=true;}
+            assert(rejected && edit.tool_calls.empty());
+        }
+        const auto skip=[](ModelRequest other){assert(!focus_repair_pages(other));};
+        auto other=req;other.messages.back().tool_call_id="old";skip(other);
+        other=req;other.messages[1].content="Add a public accepts(x: unknown): boolean in other.ts.";skip(other);
+        other=req;other.messages[1].content="Add a public accepts(x: unknown): boolean in src/b.ts. Inspect code in src/api.ts.";skip(other);
+        other=req;other.messages[1].content="Explain a public accepts(x: unknown): boolean in src/api.ts.";skip(other);
+        other=req;other.messages[2].tool_calls[0].arguments_json=R"({"path":"src/api.ts","folder_id":"root"})";skip(other);
+        other=req;other.answer_only=true;skip(other);
+        other=req;other.tools.erase(other.tools.begin()+1);skip(other);
+        other=req;other.tools.push_back({"revise_plan","","{}"});skip(other);
+        for(auto change:{Json{{"folder_id","other"}},Json{{"offset",2}},Json{{"truncated_lines",{1}}},
+                         Json{{"content","/*\n"+anchor+"\n*/\n\n"}},Json{{"content",anchor+"\n"+anchor+"\n\n\n"}},
+                         Json{{"content",anchor+"\nexport const accepts = 1\n\n\n"}}}){
+            auto invalid=page;invalid.update(change);
+            other=req;other.messages.back().content=invalid.dump();skip(other);
+        }
     }
     {
         using agentflow::new_duplicate_binding;

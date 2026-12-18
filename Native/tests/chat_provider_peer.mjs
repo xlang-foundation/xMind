@@ -106,6 +106,24 @@ const server=createServer((request,response)=>{
         }
         return;
       }
+      if(request.url==='/export-retry'){
+        assert.equal(body.tools,undefined);
+        assert.ok(body.messages.every(m=>m.role!=='tool'&&!m.tool_calls&&!m.tool_call_id));
+        assert.match(body.messages[0].content,/Preserve user work/);
+        assert.match(source,/accepts/);
+        if(body.stream){
+          assert.doesNotMatch(source,/BEGIN_EXPORT/);
+          response.writeHead(200,{'Content-Type':'text/event-stream'});
+          response.end('data: '+JSON.stringify({choices:[{index:0,delta:{role:'assistant',content:''},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
+        }else{
+          assert.match(body.messages.at(-1).content,/BEGIN_EXPORT/);
+          assert.match(body.messages.at(-1).content,/export const existing = 1/);
+          const content='BEGIN_EXPORT\nexport const accepts = (x: unknown): boolean => x === null\nEND_EXPORT';
+          response.writeHead(200,{'Content-Type':'application/json'});
+          response.end(JSON.stringify({choices:[{index:0,message:{role:'assistant',content},finish_reason:'stop'}]}));
+        }
+        return;
+      }
       if(request.url==='/saved-retry'){
         assert.match(body.messages[0].content,/Preserve user work/);
         assert.match(body.messages.at(-1).content,/saved-op/);
@@ -284,6 +302,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/plan-ok','/plan-ok','/plan-prose','/plan-prose','/repair-selection','/repair-selection','/repair-draft','/named-test','/named-test','/saved-retry','/saved-retry','/compiled-suite','/once-argument','/once-argument','/once-argument','/command-correction','/command-correction','/command-correction','/create-correction','/create-correction','/create-correction','/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/cancel-heartbeat','/silent-headers','/comments-only','/slow-output','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
+  assert.deepEqual(routes,['/plan-ok','/plan-ok','/plan-prose','/plan-prose','/repair-selection','/repair-selection','/repair-draft','/named-test','/named-test','/export-retry','/export-retry','/saved-retry','/saved-retry','/compiled-suite','/once-argument','/once-argument','/once-argument','/command-correction','/command-correction','/command-correction','/create-correction','/create-correction','/create-correction','/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/cancel-heartbeat','/silent-headers','/comments-only','/slow-output','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
