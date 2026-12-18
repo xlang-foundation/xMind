@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Stop after command execution on macOS — 2026-12-18
+
+[Live Edge cancellation and recovery](evidence/20261218-stop-after-command.md)
+verified one execution after an empty stream, inline review after Stop
+and reload, and a changed question answered with zero additional tools.
+The shared renderer and client suites passed 907 tests.
+
 ## Recovery report ordering on macOS — 2026-12-18
 
 [Edge and renderer checks](evidence/20261218-recovery-order.md) cover

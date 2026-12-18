@@ -4535,6 +4535,36 @@ test('new conversation blocks duplicate creation and stale Send until its own ac
  }finally{win.close();}
 });
 
+for(const first of ['history','operations'])test('Stop after a command keeps its review next to cancelled usage, first '+first,()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='stopped',session_id='session',workspace_id='fixture-root';
+ const turn={session_id,run_id,state:'cancelled',first:1,last:3,requests:[{status:'completed'},{status:'unconfirmed'}]};
+ const result=processOutcomeFixture(),id=result.operation_id;
+ const command={...processProposalFixture(),id,run_id,state:'succeeded',result_json:JSON.stringify({...result,exit_code:0})};
+ const actions=()=>r.send({type:'operations',operations:[command,{...command,id:'other',run_id:'foreign'}]});
+ const history=[
+  {id:'msg_1',seq:1,role:'user',data:{content:'Count the lines once'}},
+  {id:'msg_2',seq:2,role:'assistant',data:{tool_calls:[{id:'count',name:'run_command',arguments:'{}'}]}},
+  {id:'msg_3',seq:3,role:'tool',data:{tool_call_id:'count',content:'{"exit_code":99,"note":"PRIVATE"}'}}];
+ const transcript=(turnMetrics=[turn],items=history)=>r.send({type:'transcript',turnMetrics,history:items});
+ const panel=()=>doc.querySelector('#history .completed-actions');
+ try{
+  r.send({type:'sessions',selected:session_id,workspace_id,sessions:[{id:session_id,title:'Test'}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'cancelled'}]});
+  if(first==='history'){transcript();actions();}else{actions();transcript();}
+  assert.ok(panel());assert.ok(panel().nextElementSibling.classList.contains('turn-usage'));
+  assert.match(panel().textContent,/Command · exit 0/);
+  assert.doesNotMatch(panel().textContent,/PRIVATE|exit 99|fixtureAttack/);
+  const review=panel().querySelector('button'),sent=r.posted.length;
+  review.click();assert.equal(doc.activeElement.dataset.operationId,id);assert.equal(r.posted.length,sent);
+  transcript([turn],history.slice(1));assert.equal(panel(),null);
+  transcript([{...turn,session_id:'foreign'}]);assert.equal(panel(),null);
+  transcript([turn,turn]);assert.equal(panel(),null);
+  transcript();assert.ok(panel());
+  r.send({type:'runs',selected:'another',runs:[{id:'another',state:'completed'}]});
+  assert.equal(panel(),null);review.click();assert.equal(r.posted.length,sent);
+ }finally{r.dom.window.close();}
+});
+
 for(const first of ['history','operations'])test('a final denial retains earlier saved edits for review, first '+first,()=>{
  const r=renderer(),doc=r.dom.window.document,run_id='partial',session_id='session',workspace_id='fixture-root';
  const plan={workspace_id,folder_id:'folder',workspace_revision:2,target_workspace_id:'folder',path:'cinema/index.html',

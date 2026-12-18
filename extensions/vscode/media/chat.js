@@ -1478,6 +1478,13 @@ function renderTranscript(history,records){
       }
     }
     const detail=requestBreakdown(turn);detail.open=opened.has(detail.dataset.turn);
+    // Stop can interrupt the answer after a tool committed. Use the saved
+    // turn boundary as an anchor only. Outcome labels come from operations.
+    if(turn.state==='cancelled'&&turn.run_id&&renderedSession&&turn.session_id===renderedSession&&
+       turn.first>0&&key==='msg_'+turn.first&&item.id==='msg_'+turn.last&&
+       !ambiguous.has('run:'+turn.run_id)&&!ambiguous.has('last:'+turn.last)&&
+       !completedCards.has(turn.run_id))
+      completedCards.set(turn.run_id,detail);
     if(card?.classList.contains('assistant')){
       const footer=card.querySelector('.message-footer'),info=footer?.querySelector('.response-metrics');
       if(info){
@@ -1958,7 +1965,7 @@ function appendRecordedActions(target,runId,actions){
 }
 
 // Operation pages belong to the selected run. Anchor them only to an
-// unambiguous saved assistant reply or verified final denial.
+// unambiguous saved reply, final denial or cancelled turn boundary.
 const completedCards=new Map();
 let completedPanel,completedSignature;
 function clearCompletedActions(){
@@ -1993,6 +2000,7 @@ function syncCompletedActions(){
   completedPanel.append(heading);
   appendRecordedActions(completedPanel,runId,actions);
   if(card.classList.contains('turn-denial'))card.after(completedPanel);
+  else if(card.classList.contains('turn-usage'))card.before(completedPanel);
   else card.prepend(completedPanel);
 }
 function incompleteReplyMessage(code,state){
