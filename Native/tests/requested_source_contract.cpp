@@ -2645,6 +2645,43 @@ int main() {
         task.messages.back().content=R"({"termination":"exited","exit_code":0,"stdout":"exit_code 1"})";
         assert(!guided());
     }
+    {
+        using Json=nlohmann::json;
+        auto request=history;
+        request.messages.back().content="Update suite.spec.ts with a separate regression test for tabs. Run npm test.";
+        request.messages.push_back({MessageRole::assistant,"",{{"read","read_file",R"({"path":"suite.spec.ts"})"}}});
+        const std::string original="test('one', () => {\n})\ntest('two', () => {\n})\n";
+        Json page={{"path","suite.spec.ts"},{"content",original},{"offset",1},{"has_more",false},
+            {"lines_read",4},{"truncated_lines",Json::array()}};
+        request.messages.push_back({MessageRole::tool,page.dump(),{},"read"});
+        for(auto intent:{cantorserve::RepairIntent::test_first,cantorserve::RepairIntent::recover}){
+            auto wire=request;
+            auto proposal=cantorserve::focus_repair_pages(wire,intent);
+            assert(proposal && wire.tools.size()==1 && wire.tools.front().name=="edit_file");
+            assert(wire.messages.back().content.find("BEGIN_TEST")!=std::string::npos);
+            const std::string added="test('three', () => { expect(check('\\t')).toBe(true) })";
+            ModelCompletion edit{"BEGIN_TEST\n"+added+"\nEND_TEST","","stop"};
+            cantorserve::repair_page_proposal(edit,*proposal,"add");
+            cantorserve::decode_action(edit,wire,"add");
+            assert(edit.tool_calls.size()==1 && edit.tool_calls.front().name=="edit_file");
+            const auto args=Json::parse(edit.tool_calls.front().arguments_json);
+            assert(args.at("path")=="suite.spec.ts" && args.at("old_text")==original &&
+                   args.at("new_text")==original+"\n"+added+"\n");
+        }
+        const auto excluded=[](ModelRequest copy){assert(!cantorserve::focus_repair_pages(copy));};
+        auto other=request;
+        other.messages.back().tool_call_id="other";excluded(other);
+        other=request;other.messages[2].content="Do not update suite.spec.ts with a separate test here.";excluded(other);
+        other=request;other.messages[2].content="Update other.spec.ts with a separate test for tabs.";excluded(other);
+        other=request;other.tools.clear();excluded(other);
+        other=request;other.answer_only=true;excluded(other);
+        other=request;other.tools.push_back({"update_plan","","{}"});excluded(other);
+        for(auto delta:{Json{{"offset",2}},Json{{"has_more",true}},Json{{"truncated_lines",{2}}},
+                        Json{{"lines_read",5}},Json{{"folder_id","foreign"}},Json{{"next_offset",5}}}){
+            auto modified=page;modified.update(delta);
+            other=request;other.messages.back().content=modified.dump();excluded(other);
+        }
+    }
     for(auto name:{"edit_file","create_file","run_command","run_validation","read_command_output"}){
         auto work=history;
         work.messages.back().content="Fix app.cpp and test it.";
