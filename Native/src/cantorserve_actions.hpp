@@ -262,8 +262,10 @@ public:
     void guide_format(ModelRequest& request)const{
         if(!used || request.answer_only || request.tools.empty() ||
            request.messages.empty() || request.messages.front().role!=MessageRole::system)return;
-        if(edit_issue && std::ranges::any_of(request.tools,[](const auto& t){return t.name=="edit_file";}))
+        if(edit_issue && std::ranges::any_of(request.tools,[](const auto& t){return t.name=="edit_file";})){
+            request.retry_invalid_edit=true;
             request.messages.front().content+=" "+std::string(RejectedEdit::explanation(*edit_issue).second);
+        }
         if(malformed_command && !request.recovery_read && request.unfinished_file.empty() &&
            std::ranges::any_of(request.tools,[](const auto& t){return t.name=="run_command";}))
             request.retry_invalid_command=true;
@@ -2391,7 +2393,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "\nFor a requested edit, write exactly one raw text block for approval. Replace the placeholders below. "
             "Use the actual relative path and copy a unique substring of the current source exactly, including indentation. "
             "Preserve tabs and backslashes. No JSON escaping or Markdown. ";
-        wire.messages.back().content+=named_repair
+        wire.messages.back().content+=(named_repair||source.retry_invalid_edit)
             ? "Use the smallest contiguous replacement. No ellipses. Never guess lines beyond this page.\n"
             : "For separate changes on this page only, put ... alone on a line in both OLD and NEW to keep unchanged lines between unique complete lines. Never start or end either section with it.\n";
         wire.messages.back().content+=

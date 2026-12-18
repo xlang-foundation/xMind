@@ -50,6 +50,14 @@ int main() {
                 assert(task.find(other)!=std::string::npos&&task.find("EDIT <relative path>")!=std::string::npos);
                 assert(task.find("... alone on a line in both OLD and NEW")!=std::string::npos);
                 assert(task.find("replace obsolete assertions")!=std::string::npos);
+                auto correction=copy;
+                cantorserve::ActionRetry repair;
+                assert(repair.begin(cantorserve::RejectedEdit(cantorserve::EditIssue::anchors),{}));
+                repair.guide_format(correction);
+                const auto retryText=cantorserve::text_actions(correction,false,retry).messages.back().content;
+                assert(retryText.find("No ellipses")!=std::string::npos);
+                assert(retryText.find("... alone on a line")==std::string::npos);
+                assert(!copy.retry_invalid_edit);
                 assert(task.find("RUN [")==std::string::npos&&task.find("END_CREATE")==std::string::npos);
                 copy.messages.push_back({MessageRole::assistant,"",{{"e","edit_file",R"({"path":"args.cpp"})"}}});
                 copy.messages.push_back({MessageRole::tool,R"({"path":"args.cpp","operation_id":"saved"})",{},"e"});
