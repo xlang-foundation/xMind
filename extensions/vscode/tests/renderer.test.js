@@ -722,6 +722,30 @@ test('model protocol failure shows only recognized diagnostics and preserves con
   }
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'agent_error',protocol_error_code:'responses_arguments_mismatch'}}});assert.equal(card.querySelector('details'),null);r.send({type:'reset-run'});assert.equal(card.hidden,true);r.dom.window.close();
 });
+test('expired approval explains the unsaved edit and restores a draft without replay',()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='expired-edit',session_id='review';
+ const turn={run_id,session_id,state:'failed',first:7,last:7,requests:[]};
+ const text='Correct the helper comment only.';
+ try{
+  r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:session_id}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  r.send({type:'history',turnMetrics:[turn],history:[{seq:7,id:'msg_7',role:'user',data:{content:text}}]});
+  const item={id:'edit1',run_id,state:'expired',tool:'replace_file',expires_unix_ms:1,
+    arguments_json:JSON.stringify({path:'src/helper.ts',before_content:'// old',after_content:'// revised'})};
+  r.send({type:'operations',operations:[item]});
+  r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'permission_expired'}}});
+  const card=doc.getElementById('run-failure');
+  assert.match(card.textContent,/new proposal/i);
+  assert.match(card.textContent,/File change · expired before execution/);
+  assert.doesNotMatch(card.textContent,/revised/);
+  const before=r.posted.length;
+  doc.getElementById('edit-failed-prompt').click();
+  assert.equal(doc.getElementById('prompt').value,text);
+  assert.equal(r.posted.length,before);
+  assert.ok(![...doc.querySelectorAll('#operations button')].some(b=>/^Allow|^Deny/.test(b.textContent)));
+ }finally{r.dom.window.close();}
+});
+
 test('older failed prompt fetch preserves new edits and ignores late or mismatched replies',()=>{
  const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
  const run_id='old',session_id='saved',first=7;

@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Parent app usage and expired edit recovery on macOS — 2026-12-18
+
+[CLI, renderer and journal evidence](evidence/20261218-host-ledger-recovery.md)
+covers the expired Vue comment request, unchanged files and usage reconciliation.
+The updated expiry notice still needs a live Edge check.
+
 ## Vue shared edit recovery on macOS — 2026-12-18
 
 [Edge and independent verification](evidence/20261218-vue-alpha.md)

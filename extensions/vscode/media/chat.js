@@ -1221,7 +1221,7 @@ const turnStopLabels=new Map([
   ['process_timeout_uncertain','The command timed out. Its process group stopped, but changes may remain.'],
   ['workspace_effect_uncertain','An earlier operation has an unknown outcome. Check the workspace before continuing.'],
   ['file_effect_uncertain','The file operation has an unknown outcome. Inspect the file before retrying.'],
-  ['permission_expired','Permission expired. Review the proposed action before granting access again.'],
+  ['permission_expired','The approval window closed. Review earlier actions, then request a new proposal for any unfinished work.'],
   ['mcp_access_revoked','Server access changed. Check MCP settings before starting a new request.'],
   ['mcp_catalogue_changed','The server or its tools changed. Review MCP settings before trying again.'],
   ['mcp_not_dispatched','The MCP action was not sent. Check the server and its permissions.'],
@@ -1813,7 +1813,8 @@ function recordedAction(item,outcome,verifiedFile,check){
   const file=['create_file','replace_file','patch_file'].includes(item.tool);
   const command=item.tool==='run_process';
   const label=file?'File change':command?'Command':item.tool==='mcp_tool'?'MCP tool':'Operation';
-  if(item.state==='ready'||item.state==='expired')return label+' · '+item.state;
+  if(item.state==='expired')return label+' · expired before execution';
+  if(item.state==='ready')return label+' · ready';
   if(item.state==='uncertain')return label+' · outcome uncertain';
   if(item.state==='executing')return label+' · still executing';
   if(item.state==='awaiting_approval')return label+' · awaiting approval';
