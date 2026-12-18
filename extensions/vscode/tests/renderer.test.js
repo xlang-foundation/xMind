@@ -876,6 +876,13 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   }
   const liveResult=()=>doc.getElementById('turn-result');
   const running=()=>select(run_id,'running');
+  running();actions([edit,cmd]);
+  assert.match(liveResult().textContent,/Edited intervals\.mk.*Command · exit 7/);
+  assert.doesNotMatch(liveResult().textContent,/PRIVATE|SECRET/);
+  actions([edit,{...edit,id:'second'}]);
+  assert.equal(liveResult().textContent,'2 file changes · See Activity');
+  actions([{...edit,result_json:'{}'}]);assert.equal(liveResult().hidden,true);
+  select();
   actions([]);
   if(order==='operations-first'){actions([checked]);running();}else{running();actions([checked]);}
   assert.equal(liveResult()?.hidden,false);
@@ -4263,7 +4270,25 @@ test('browser check summaries distinguish MCP delivery from verified assertion r
    }
   };
   render({passed:false,reason:'expect'});
+  const live=doc.getElementById('turn-result');
+  const select=id=>r.send({type:'runs',selected:id,runs:[{id,state:'running'}]});
+  select(run);
+  assert.equal(live.textContent,'Browser check · failed · expected text not visible');
+  select('other');assert.equal(live.textContent,'');
+  select(run);assert.equal(live.hidden,false);
+  const items=[{passed:true,matched:true,typed:false,clicked:false,status:200,errors:0,text:'PRIVATE'},
+    {passed:false,reason:'expect'},{passed:true,error:'PRIVATE'}].map((result,index)=>{
+    const id='check-'+index;
+    const response_json=JSON.stringify({jsonrpc:'2.0',id,result:{content:[{type:'text',text:JSON.stringify(result)}]}});
+    return {...op,id,result_json:JSON.stringify({acknowledged_by_peer:true,operation_id:id,request_id:id,
+      server_config_id:plan.server_config_id,config_revision:1,response_json})};
+  });
+  r.send({type:'operations',operations:items});
+  assert.equal(live.textContent,'3 browser checks · 1 passed · 1 failed · 1 unverified');
+  render({passed:false,reason:'expect'});
   r.send({type:'event',event:{kind:'run.failed',run_id:run,data:{reason:'browser_check_failed',port:5173}}});
+  r.send({type:'runs',selected:run,runs:[{id:run,state:'failed'}]});
+  assert.equal(live.hidden,true);
   check('failed · expected text not visible');
   render({passed:false,reason:'PRIVATE'});check('failed');
   const ok={passed:true,matched:true,typed:false,clicked:false,status:200,errors:0,text:'PRIVATE'};
@@ -4271,7 +4296,7 @@ test('browser check summaries distinguish MCP delivery from verified assertion r
   for(const change of [{operation_id:'wrong'},{request_id:'wrong'},{config_revision:2},{server_config_id:'other'},{acknowledged_by_peer:false},{response_json:'{'}]){
    render(ok,change);check('outcome unavailable');
   }
-  for(const change of [{errors:1},{status:404},{matched:false},{clicked:true},{typed:true},{passed:'true'}]){
+  for(const change of [{error:'PRIVATE'},{errors:1},{status:404},{matched:false},{clicked:true},{typed:true},{passed:'true'}]){
    render({...ok,...change});check('outcome unavailable');
   }
   render(ok,{},{error:{message:'PRIVATE'}});check('outcome unavailable');

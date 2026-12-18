@@ -238,8 +238,16 @@ function syncTurnResult(){
   if(activeRun&&selected&&selected===turnOwner){
     let count=0,issues=0,nonzero=0,interrupted=0,failedTests=0,incomplete=0,cancelledTests=0,emptyTests=0;
     const reports=[];
-    for(const {runId,facts,action} of operationRows.values()){
-      if(runId!==selected||(!Number.isSafeInteger(facts.exit)&&!facts.interrupted))continue;
+    let files=0,fileAction,checks=0,checkAction,failedChecks=0,unknownChecks=0;
+    for(const {runId,facts,action,check} of operationRows.values()){
+      if(runId!==selected)continue;
+      if(facts.changed){files++;fileAction=action;}
+      if(check){
+        checks++;checkAction=action;
+        if(facts.checkFailed)failedChecks++;
+        else if(facts.unresolved)unknownChecks++;
+      }
+      if(!Number.isSafeInteger(facts.exit)&&!facts.interrupted)continue;
       count++;
       if(facts.interrupted)interrupted++;
       else if(facts.commandFailed)issues++;
@@ -259,6 +267,10 @@ function syncTurnResult(){
       cancelledTests&&cancelledTests+' with cancelled tests',
       reports.length>3&&emptyTests&&emptyTests+' with no tests run',
       incomplete&&incomplete+' with skipped or todo tests','See Activity'].filter(Boolean).join(' · ');
+    if(files>1)fileAction=files+' file changes · See Activity';
+    if(checks>1)checkAction=[checks+' browser checks',checks-failedChecks-unknownChecks+' passed',
+      failedChecks&&failedChecks+' failed',unknownChecks&&unknownChecks+' unverified'].filter(Boolean).join(' · ');
+    text=[fileAction,text,checkAction].filter(Boolean).join(' · ');
   }
   if(turnResult.textContent!==text)turnResult.textContent=text;
   turnResult.hidden=!text;
@@ -1636,7 +1648,7 @@ function browserCheckOutcome(item){
     const result=JSON.parse(reply.result.content[0].text);
     if(result.passed===false)return result.reason==='expect'?'failed · expected text not visible':'failed';
     const args=JSON.parse(plan.arguments_json);
-    if(result.passed!==true||result.errors!==0||!Number.isInteger(result.status)||result.status<200||result.status>=300||
+    if(result.passed!==true||Object.hasOwn(result,'error')||result.errors!==0||!Number.isInteger(result.status)||result.status<200||result.status>=300||
        typeof args.url!=='string'||!args.url||!!args.placeholder!==!!args.type||
        Object.entries(args).some(([key,value])=>!['url','placeholder','type','click','expect'].includes(key)||
          typeof value!=='string'||!value)||
@@ -2452,7 +2464,7 @@ function operations(items){
     if(lostServer)facts.lostServer=true;
     if(check==='outcome unavailable')facts.unresolved=true;
     if(check?.startsWith('failed'))facts.checkFailed=true;
-    operationRows.set(item.id,{signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile,check),facts});sections.push(section);
+    operationRows.set(item.id,{signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile,check),facts,check});sections.push(section);
   }
   for(const [index,section] of sections.entries())if(container.children[index]!==section)container.insertBefore(section,container.children[index]||null);
   syncFailedActions();syncCompletedActions();

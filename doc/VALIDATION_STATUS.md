@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Live file and browser results — 2026-12-18
+
+[Two concurrent Edge turns](evidence/20261218-live-browser-file.md)
+showed a saved filename and a browser assertion result while CantorServe
+was still preparing its reply. The shared renderer and layout tests passed
+on macOS. Installed editor verification remains open.
+
 ## Cinema reset and browser verification — 2026-12-18
 
 [Edge workflow, failed attempts and independent checks](evidence/20261218-cinema-reset.md)
