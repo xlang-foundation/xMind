@@ -177,8 +177,7 @@ backend applies the usual prompt and tool policy when constructing model input.
 
 ## Trusted xlang3 Python tools
 
-The native AgentRunner can register trusted xlang3 callables from an explicit
-startup YAML file:
+The Windows AgentRunner can register trusted xlang3 callables from a startup YAML file.
 
 ```yaml
 code_root: "D:/work/my-agent-code"
@@ -209,10 +208,34 @@ continue to narrow which ones a conversation may use.
 The default `execution: in_process` runs with the xMind server's privileges.
 Trusted code is not a sandbox and can perform effects outside xMind's workspace
 approval APIs. Set `execution: worker` to run the registered function in a
-short-lived child xMind process over xlang3 shared-memory IPC. The backend
-retains the model loop and approvals; cancellation terminates that child. This
-process boundary does not restrict filesystem or network access, and it is not
-an OS sandbox. Worker pooling and full effect mediation remain open work.
+reusable child xMind process over xlang3 shared-memory IPC. The backend
+retains the model loop and approvals. Cancelling an active invocation
+terminates that child. Worker processes have normal filesystem and network
+access. Use only trusted modules and dependencies.
+
+### Selecting a worker on the POSIX web server
+
+On macOS and Linux, supply the catalogue at every launch of the unified
+`xmind serve` web host. Add `--workspace-edits approved --web-commands approved`
+and `--python-tools-config /absolute/path/tools.yaml` to the web launch.
+Keep the configuration, runtime libraries and code root outside the editable
+workspace. The web agent ignores stored registrations when this option is
+absent. The Mac server has been exercised with CantorServe. Linux verification
+remains open.
+
+Use the example above with an absolute POSIX code root and the name
+`uppercase`. This path requires `execution: worker`. Names accept up to 58
+ASCII letters, digits, hyphens or underscores. Start the message with
+`@xlang:uppercase Convert the word orchid to uppercase.` Only the selected
+alias `xlang_uppercase` is offered. Each turn allows one worker proposal.
+An ordinary message or a reference inside an attachment cannot select it.
+
+Review the function, code root, source digest and arguments before allowing
+the operation. The server rechecks the entry file after approval. If the file
+changed, review it and restart the server before requesting another call.
+This check covers the entry file only. Keep its dependencies under trusted
+control too. An interrupted call may already have affected other files or
+services. Check those effects before trying again.
 
 ## Trusted xlang3 programming mode
 

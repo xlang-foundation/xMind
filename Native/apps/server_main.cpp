@@ -5,6 +5,7 @@
 #include "posix_provider_setup.hpp"
 #include "posix_agent.hpp"
 #include "posix_mcp_servers.hpp"
+#include "posix_xlang_tools.hpp"
 #define XMIND_POSIX_WEB 1
 #endif
 #if defined(_WIN32)
@@ -319,8 +320,12 @@ int run_server(int argc,char** argv) {
                 agentflow::XlangPythonCallable(options.at("--modules"),options.at("--stdlib"),code_root_utf8,tool.module,tool.function),
                 tool.execution=="worker"?agentflow::XlangPythonExecution::worker:agentflow::XlangPythonExecution::in_process});
         }
+#elif defined(XMIND_POSIX_WEB)
+        if(options.contains("--python-tools-config")&&
+           (!options.contains("--web-assets")||!options.contains("--workspace-edits")||!options.contains("--web-commands")))
+            throw std::invalid_argument("Trusted workers require the approved command and edit web profile");
 #else
-        if(options.contains("--python-tools-config"))throw std::invalid_argument("Trusted xlang3 tool registrations require the native Windows agent runtime");
+        if(options.contains("--python-tools-config"))throw std::invalid_argument("Trusted xlang3 tools require the unified xmind executable");
 #endif
         agentflow::AgentInstructionStore instruction_configurations(persistence);agentflow::AgentInstructionPolicy instruction_policy;
         if(options.contains("--instructions-config")) {
@@ -546,7 +551,7 @@ int run_server(int argc,char** argv) {
                 mcp_metadata.push_back({id,revision,enabled,"stdio",true});
             });
             executor=agentflow::open_posix_agent(persistence,*posix_provider_setup,options.at("--workspace"),
-                executor->execution_workspace(),options.contains("--workspace-edits"),std::move(servers),
+                executor->execution_workspace(),options.contains("--workspace-edits"),std::move(servers),agentflow::PosixXlangTools(options),
                 options.contains("--web-validation-config")?options.at("--web-validation-config"):std::string{},options.contains("--web-commands"),
                 options.at("--stdlib"));
         }

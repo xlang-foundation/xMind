@@ -5030,3 +5030,26 @@ test('metrics filter pages failed, cancelled and retried turns without changing 
   show([turns.at(-1)]);assert.equal(filter(),null);
  }finally{r.dom.window.close();}
 });
+
+test('xlang3 worker review shows exact code and arguments and withholds malformed approval',()=>{
+  const r=renderer(),doc=r.dom.window.document;
+  try{
+    const plan={alias:'xlang_transform',module:'fixture',function:'transform',execution:'worker',
+      source_sha256:'b'.repeat(64),code_root:'/opt/tools',arguments:{text:'<fixture>',count:41}};
+    const show=data=>{
+      r.send({type:'operations',operations:[{id:'trusted',tool:'xlang3_tool',state:'awaiting_approval',
+        workspace_id:'root',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify(data)}]});
+      return doc.querySelector('#operations');
+    };
+    const card=show(plan);
+    for(const part of ['fixture.transform','/opt/tools','<fixture>','41','outside the workspace'])
+      assert.ok(card.textContent.includes(part));
+    assert.equal(card.querySelector('fixture'),null);
+    const button=text=>[...card.querySelectorAll('button')].find(b=>b.textContent===text);
+    assert.equal(button('Allow tool').disabled,false);
+    show({...plan,source_sha256:'bad'});
+    assert.equal(button('Allow tool').disabled,true);
+    button('Deny').click();
+    assert.equal(r.posted.at(-1).decision,'deny');
+  }finally{r.dom.window.close();}
+});

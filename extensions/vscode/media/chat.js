@@ -821,6 +821,30 @@ function processProposal(section,item){
   const badges=node('div',undefined,'metrics');badges.append(node('span','Timeout '+(plan.timeout_ms/1000).toLocaleString()+'s'),node('span','Output limit '+count(plan.output_limit)+' bytes'));view.append(badges);
   section.append(view);return true;
 }
+function xlangProposal(section,item){
+  try{
+    const plan=JSON.parse(item.arguments_json);
+    const validName=value=>typeof value==='string'&&/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(value);
+    if(typeof plan.alias!=='string'||!/^[a-zA-Z0-9_.-]{1,128}$/.test(plan.alias)||
+       !plan.arguments||typeof plan.arguments!=='object'||Array.isArray(plan.arguments))throw Error();
+    // Older Windows journals include only the trusted alias and arguments.
+    const legacy=Object.keys(plan).length===2;
+    if(!legacy){
+      if(plan.execution!=='worker'||typeof plan.module!=='string'||!plan.module.split('.').every(validName)||
+         !validName(plan.function)||typeof plan.code_root!=='string'||!plan.code_root.startsWith('/')||
+         typeof plan.source_sha256!=='string'||!(/^[0-9a-f]{64}$/).test(plan.source_sha256))throw Error();
+      section.append(node('strong',plan.module+'.'+plan.function),node('pre',guidanceLiteral(plan.code_root)),
+        node('p','Source SHA-256 '+plan.source_sha256));
+    }
+    section.append(node('p','Tool '+plan.alias),node('pre',JSON.stringify(plan.arguments,null,2).replace(hiddenControls,escapeUnit)));
+    if(item.state==='awaiting_approval')section.append(node('p','This code runs with your account permissions and can change files outside the workspace.'));
+    if(item.state==='uncertain')section.append(node('p','The tool may have run. Check its effects before taking further action.'));
+    return true;
+  }catch{
+    section.append(node('p','Cannot verify the xlang3 tool details. Allow is unavailable.'));
+    return false;
+  }
+}
 function mcpProposal(section,item){
   const pending=item.state==='awaiting_approval';
   const identifier=value=>typeof value==='string'&&value.trim()&&!/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/.test(value);
@@ -2505,12 +2529,13 @@ function operations(items){
       }
     }
     const check=browserCheckOutcome(item);
-    const title=check?'Browser check':item.tool==='run_process'?'Command':item.tool;
+    const title=check?'Browser check':item.tool==='xlang3_tool'?'xlang3 tool':item.tool==='run_process'?'Command':item.tool;
     const section=node('section',undefined,'operation');section.dataset.operationId=item.id;section.append(node('h4',(item.node_id?'Node '+item.node_id+' · ':'')+title+' · '+(check||displayState)+(item.run_id?' · run '+item.run_id:'')));
     const fileReviewActions=['replace_file','create_file','patch_file'].includes(item.tool)?node('div',undefined,'operation-actions'):null;
     const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+(item.decision_actor||'Awaiting decision')),node('pre',item.arguments_json));section.append(meta);
     let reviewable=true,diagnostic;
     if(item.tool==='run_process')reviewable=processProposal(section,item);
+    if(item.tool==='xlang3_tool')reviewable=xlangProposal(section,item);
     if(item.tool==='mcp_tool')reviewable=mcpProposal(section,item);
     if(['replace_file','create_file'].includes(item.tool)){
       try{
@@ -2557,7 +2582,7 @@ function operations(items){
         if(patch.create_directories?.length){section.append(node('p','This approval also creates these missing parent folders:'));const folders=node('ul');for(const folder of patch.create_directories)folders.append(node('li',folder));section.append(folders);}
       }catch{reviewable=false;section.append(node('p','Patch review snapshots are malformed. Allow is unavailable; inspect the recorded operation.','inspection-note'));}
     }
-    if(['replace_file','create_file','patch_file','run_process','mcp_tool'].includes(item.tool)){
+    if(['replace_file','create_file','patch_file','run_process','mcp_tool','xlang3_tool'].includes(item.tool)){
       try{
         const proposal=JSON.parse(item.arguments_json),guidance=item.tool==='mcp_tool'?proposal.instructions:proposal.repository_guidance;
         if(guidance!==undefined){

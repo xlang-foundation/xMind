@@ -1,11 +1,18 @@
 # xMind validation status
 
+## Trusted worker through the Mac web server — 2026-12-18
+
+The [CantorServe integration test](evidence/20261218-xlang-web-owner.md)
+verified approval, denial and refusal after a source change through the
+local server API. The candidate passed 58 native and 299 renderer tests.
+External Edge testing and Linux and Windows qualification remain open.
+
 ## Trusted callable worker on macOS — 2026-12-18
 
 The [private worker tests](evidence/20261218-posix-xlang-worker.md) passed
 three consecutive runs with crash recovery, cancellation and owner loss.
 The full Mac candidate passed 58 of 58 including existing local persistence
-changes. POSIX server registration and Web UI invocation remain open.
+changes. This earlier test exercised the worker directly.
 
 ## Native build on macOS — 2026-12-18
 
