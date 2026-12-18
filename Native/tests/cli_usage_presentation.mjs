@@ -2,7 +2,8 @@
 // These assertions do not claim provider inference or rendered editor coverage.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {promisify} from 'node:util';
 
 export async function verifyCliUsagePresentation(binary) {
@@ -12,7 +13,10 @@ export async function verifyCliUsagePresentation(binary) {
     assert.equal(request.method,'GET');assert.equal(request.headers.authorization,'Bearer '+token);
     const url=new URL(request.url,'http://127.0.0.1');let result;
     if(url.pathname==='/v1/runs/root')result={id:'root',session_id:'session',parent_id:'',state:fixture.state,graph_root:!!fixture.children};
-    else if(url.pathname==='/v1/health')result={owned_child_observation:false};
+    else if(url.pathname==='/v1/health')result={owned_child_observation:false,agent_execution:true};
+    else if(url.pathname==='/v1/sessions/session/history')result=[];
+    else if(url.pathname==='/v1/runs/root/operations')result=[{id:'op',run_id:'root',tool:'run_process',
+      state:'awaiting_approval',arguments_json:JSON.stringify(fixture.plan)}];
     else if(url.pathname==='/v1/graph-runs/root'||url.pathname==='/v1/graph-runs/invocation'){
       const nested=url.pathname.endsWith('/invocation'),leaves={nodes:fixture.children.map(id=>({id,type:'agent',prompt:'Synthetic usage owner'}))},spec=fixture.nested&&!nested?{nodes:[{id:'call',type:'graph',prompt:'Synthetic nested usage',graph_id:'fixture.inner',graph_revision:7,graph_spec:leaves}]}:leaves;
       result={run:{id:nested?'invocation':'root',session_id:'session',parent_id:nested?(fixture.corrupt==='parent'?'foreign':'root'):'',node_id:nested?'call':'',state:fixture.state,graph_root:true},graph_id:nested?'fixture.inner':'fixture.root',graph_revision:nested?(fixture.corrupt==='revision'?8:7):1,checkpoint_revision:1,spec,checkpoint:{nodes:spec.nodes.map(node=>({id:node.id,state:'completed',output:{}}))}};
@@ -31,6 +35,44 @@ export async function verifyCliUsagePresentation(binary) {
   const set=(records,state='completed',children)=>{fixture={events:records.map(([kind,data={},run_id='root'],index)=>({seq:index+1,run_id,kind,data})),state,children};};
   const lines=result=>result.stderr.split(/\r?\n/).filter(line=>line.endsWith(' tokens'));
   try {
+    const preview=async(args,invalid=false)=>{
+      set([],'running');
+      fixture.plan={profile_id:'build',workdir:'src\u202eX',executable:'C:\\Tools\\CTest.exe',arguments:args};
+      const child=spawn(binary,[String(server.address().port),'chat'],{windowsHide:true,
+        env:{...process.env,XMIND_AUTH_TOKEN:token,XMIND_CLI_OUTPUT:'human'},timeout:5000});
+      let log='',sent=false,closed=false;
+      child.stdout.resume();
+      child.stderr.setEncoding('utf8').on('data',chunk=>{
+        log+=chunk;
+        if(!sent&&log.includes('/exit to detach.')){
+          sent=true;
+          if(invalid)child.stdin.write('/allow op\n');
+          else child.stdin.end('/exit\n');
+        }
+        if(invalid&&!closed&&log.includes('No decision sent.')){
+          closed=true;child.stdin.end('/exit\n');
+        }
+      });
+      child.stdin.write('/watch root\n');
+      const [code]=await once(child,'close');
+      assert.equal(code,0,log);assert.ok(sent,log);
+      assert.ok(!log.includes(token));
+      if(invalid){
+        assert.ok(closed,log);assert.match(log,/Approval disabled/);assert.doesNotMatch(log,/Enter \/allow/);
+      }else{
+        assert.match(log,/Enter \/allow op/);assert.match(log,/src\\u202eX/);assert.doesNotMatch(log,/[\u202e\u007f]/);
+      }
+      return log;
+    };
+    const broad=await preview(['-R','one|two','\u007f\u202e']);
+    assert.match(broad,/may include extra tests/);assert.match(broad,/\\u007f\\u202e/);
+    assert.doesNotMatch(await preview(['--tests-regex','^(one|two)$']),/may include extra tests/);
+    assert.match(await preview(['-R','^one|two$']),/may include extra tests/);
+    assert.match(await preview(['--tests-regex=one']),/may include extra tests/);
+    assert.doesNotMatch(await preview(['-R=^one$']),/may include extra tests/);
+    assert.match(await preview(['--rerun-failed','-R','one']),/saved failure list/);
+    await preview(['-R',null],true);
+    await preview(['abc\0def'],true);
     const final={input_tokens:80,output_tokens:9,total_tokens:100,output_tokens_details:{reasoning_tokens:11},input_tokens_details:{cached_tokens:20}};
     set([
       ['model.text',{text:'Answer begins '}],['model.usage',{input_tokens:70,output_tokens:1}],

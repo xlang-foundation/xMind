@@ -575,17 +575,71 @@ void print_operation_preview(const nlohmann::json& operation)noexcept{
         print_unified_preview(plan["path"].get<std::string>(),before,after,before_exists,after_exists);
     }catch(...){std::cerr<<"\nFile change preview unavailable; inspect the exact operation record before deciding.\n";}
 }
-void print_process_preview(const nlohmann::json& operation)noexcept{
+// Keep the human preview reversible even for terminal and direction controls.
+// The structured operation record and the submitted arguments stay untouched.
+std::string review_literal(const std::string& text){
+    const auto encoded=nlohmann::json(text).dump(-1,' ',true);
+    std::string result;
+    for(char c:encoded)if(c=='\x7f')result+="\\u007f";else result+=c;
+    return result;
+}
+bool simple_test_selector(std::string_view value){
+    if(!value.starts_with('^')||!value.ends_with('$'))return false;
+    value.remove_prefix(1);value.remove_suffix(1);
+    const bool group=value.starts_with('(')&&value.ends_with(')');
+    if(group){value.remove_prefix(1);value.remove_suffix(1);}
+    bool name=false;
+    for(char c:value){
+        if(group&&c=='|'&&name){name=false;continue;}
+        if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-'))return false;
+        name=true;
+    }
+    return name;
+}
+void print_ctest_scope(std::string executable,const nlohmann::json& args){
+    executable.erase(0,executable.find_last_of("/\\")+1);
+    for(auto& c:executable)if(c>='A'&&c<='Z')c+='a'-'A';
+    if(executable!="ctest"&&executable!="ctest.exe")return;
+    if(std::find(args.begin(),args.end(),"--rerun-failed")!=args.end()){
+        std::cerr<<"  CTest will use its saved failure list and ignore other test selection options.\n";
+        return;
+    }
+    for(std::size_t i=0;i<args.size();++i){
+        const std::string_view option=args[i].get_ref<const std::string&>();
+        std::string_view selector;
+        if(option=="-R"||option=="--tests-regex"){
+            if(i+1<args.size())selector=args[i+1].get_ref<const std::string&>();
+        }else if(option.starts_with("-R=")||option.starts_with("--tests-regex=")){
+            selector=option.substr(option.find('=')+1);
+        }else continue;
+        if(!simple_test_selector(selector)){
+            std::cerr<<"  CTest uses a regular expression. This selector may include extra tests. Check the intended names and scope.\n";
+            return;
+        }
+    }
+}
+bool print_process_preview(const nlohmann::json& operation)noexcept{
     using Json=nlohmann::json;
     try{
-        if(!operation.is_object()||operation.value("tool",std::string{})!="run_process"||!operation.contains("arguments_json")||!operation["arguments_json"].is_string())return;
-        const auto plan=Json::parse(operation["arguments_json"].get<std::string>());if(!plan.is_object())return;
-        const auto executable=plan.value("executable",std::string{});const auto arguments=plan.value("arguments",Json::array());
-        if(executable.empty()||!arguments.is_array())return;
-        std::cerr<<"\nProcess approval preview · profile "<<Json(plan.value("profile_id",std::string{})).dump()<<"\n  Working directory: "<<Json(plan.value("workdir",std::string{})).dump()<<"\n  Command:";
-        const auto quote=[](const std::string& value){return Json(value).dump();};std::cerr<<" "<<quote(executable);for(const auto& argument:arguments){if(!argument.is_string())return;std::cerr<<" "<<quote(argument.get<std::string>());}if(plan.contains("timeout_ms")&&plan["timeout_ms"].is_number_integer())std::cerr<<"\n  Timeout: "<<plan["timeout_ms"]<<" ms";std::cerr<<"\n";
-        if(plan.contains("environment")&&plan["environment"].is_array()&&!plan["environment"].empty()){std::cerr<<"  Environment variables:";for(const auto& item:plan["environment"])if(item.is_object()&&item.contains("name")&&item["name"].is_string())std::cerr<<" "<<Json(item["name"].get<std::string>()).dump();std::cerr<<"\n";}
-    }catch(...){std::cerr<<"\nProcess approval preview unavailable; review the recorded operation before deciding.\n";}
+        if(operation.at("tool")!="run_process")return true;
+        const auto plan=Json::parse(operation.at("arguments_json").get<std::string>());
+        const auto executable=plan.at("executable").get<std::string>();
+        const auto& arguments=plan.at("arguments");
+        const auto directory=plan.at("workdir").get<std::string>();
+        const auto profile=plan.at("profile_id").get<std::string>();
+        const auto invalid=[](const std::string& value){return value.empty()||value.find('\0')!=value.npos;};
+        if(invalid(executable)||invalid(directory)||invalid(profile)||!arguments.is_array())return false;
+        for(const auto& arg:arguments)
+            if(!arg.is_string()||arg.get_ref<const std::string&>().find('\0')!=std::string::npos)return false;
+        std::cerr<<"\nProcess approval preview · profile "<<review_literal(profile)
+                 <<"\n  Working directory: "<<review_literal(directory)<<"\n  Command: "<<review_literal(executable);
+        for(const auto& arg:arguments)std::cerr<<" "<<review_literal(arg.get_ref<const std::string&>());
+        if(plan.contains("timeout_ms")&&plan["timeout_ms"].is_number_integer())std::cerr<<"\n  Timeout: "<<plan["timeout_ms"]<<" ms";
+        std::cerr<<"\n";
+        print_ctest_scope(executable,arguments);
+        if(plan.contains("environment")&&plan["environment"].is_array()&&!plan["environment"].empty()){std::cerr<<"  Environment variables:";for(const auto& item:plan["environment"])if(item.is_object()&&item.contains("name")&&item["name"].is_string())std::cerr<<" "<<review_literal(item["name"].get<std::string>());std::cerr<<"\n";}
+        return std::cerr.good();
+    }catch(...){return false;}
 }
 // Decode only after checking the original line for interactive controls.
 // The backend recognizes /server independently, even with commands disabled.
@@ -1314,14 +1368,17 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                 // renders bounded previews. The backend still revalidates the
                 // recorded operation before applying the decision.
                 if(!human){std::cout<<Json{{"type","operation_review"},{"operation",operation}}.dump()<<'\n'<<std::flush;if(!std::cout)throw std::runtime_error("Approval review output is unavailable");}
-                print_operation_preview(operation);print_process_preview(operation);
-                std::cerr<<(human?"Review the operation above. ":"Review the exact operation and any preview above. ")<<"Enter /allow "<<operationId<<", /deny "<<operationId<<", /cancel or /exit to detach.\n";
+                print_operation_preview(operation);
+                const bool reviewable=print_process_preview(operation);
+                if(reviewable)std::cerr<<(human?"Review the operation above. ":"Review the exact operation and any preview above. ")<<"Enter /allow "<<operationId<<", ";
+                else std::cerr<<"Command details unavailable. Approval disabled. Enter ";
+                std::cerr<<"/deny "<<operationId<<", /cancel or /exit to detach.\n";
                 std::string decision;
                 if(!input||!input->read_line(decision))throw std::runtime_error("CLI detached before a decision; backend execution remains owned by the server");
                 if(decision=="/exit"){std::cerr<<"Detached from run "<<run<<"; backend execution continues.\n";return run_detached;}
                 std::string route;Json body;
                 if(decision=="/cancel"){route=path+"/cancel";body=Json::object();}
-                else if(decision=="/allow "+operationId || decision=="/deny "+operationId){route="/v1/operations/"+operationId+"/decision";body={{"decision",decision.starts_with("/allow ")?"allow":"deny"}};}
+                else if((reviewable&&decision=="/allow "+operationId) || decision=="/deny "+operationId){route="/v1/operations/"+operationId+"/decision";body={{"decision",decision.starts_with("/allow ")?"allow":"deny"}};}
                 else {std::cerr<<"No decision sent. Use an exact displayed operation ID.\n";break;}
                 const auto response=client.Post(route,headers,body.dump(),"application/json");
                 if(!response){

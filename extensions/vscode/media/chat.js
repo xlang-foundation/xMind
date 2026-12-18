@@ -711,7 +711,12 @@ function profileBadge(value){
   const wire=providerWireLabel(value.wire);if(!wire)return;
   const badge=node('span',providerLabel(value.provider,value.profile_id)+' · '+wire,'provider-context');badge.title='Provider profile: '+value.profile_id+'\nProfile version: '+value.profile_revision+'\nRoute: '+value.route_id+'\nModel: '+value.model_id;return badge;
 }
-const guidanceLiteral=value=>value.replace(/[\u0000-\u001f\u007f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+const escapeUnit=c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0');
+const hiddenControls=/[\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+const guidanceLiteral=value=>value.replace(/[\u0000-\u001f]/g,escapeUnit).replace(hiddenControls,escapeUnit);
+// Escape after serialization so literal backslashes remain distinguishable
+// and copying the JSON back into a parser recovers the original strings.
+const reviewJson=value=>JSON.stringify(value,null,2).replace(hiddenControls,escapeUnit);
 function renderRunContext(run){
   const area=byId('run-context');area.replaceChildren();area.hidden=true;
   const badge=profileBadge(run?.provider_context);if(!badge)return;
@@ -744,13 +749,34 @@ function repeatsProgram(plan){
   const name=plan.executable.split(/[\\/]/).pop(),first=plan.arguments[0];
   return !!name&&(first===plan.executable||first===name||first==='./'+name||first==='.\\'+name);
 }
+function ctestNotice(plan){
+  if(!/^ctest(?:\.exe)?$/i.test(plan.executable.split(/[\\/]/).pop()))return;
+  const argv=plan.arguments;
+  if(argv.includes('--rerun-failed'))return 'CTest will use its saved failure list and ignore other test selection options.';
+  for(let i=0;i<argv.length;i++){
+    const flag=argv[i];
+    let selector;
+    if(flag==='-R'||flag==='--tests-regex')selector=argv[i+1];
+    else if(flag.startsWith('-R=')||flag.startsWith('--tests-regex='))selector=flag.slice(flag.indexOf('=')+1);
+    else continue;
+    // Recognize only simple anchored names. Never evaluate the supplied pattern.
+    if(!/^\^(?:[a-zA-Z0-9_-]+|\([a-zA-Z0-9_-]+(?:\|[a-zA-Z0-9_-]+)*\))\$$/.test(selector||''))
+      return 'CTest uses a regular expression. This selector may include extra tests. Check the intended names and scope.';
+  }
+}
 function processProposal(section,item){
   let plan;try{plan=JSON.parse(item.arguments_json);}catch{}
   if(!plan||typeof plan.profile_id!=='string'||!Number.isSafeInteger(plan.profile_revision)||plan.profile_revision<1||typeof plan.executable!=='string'||typeof plan.executable_id!=='string'||!plan.executable_id||plan.executable_id.length>512||plan.executable_id.includes('\0')||!Array.isArray(plan.arguments)||plan.arguments.length>64||plan.arguments.some(arg=>typeof arg!=='string')||typeof plan.workdir!=='string'||typeof plan.directory_id!=='string'||!plan.directory_id||!Number.isSafeInteger(plan.timeout_ms)||plan.timeout_ms<1||plan.timeout_ms>(plan.background===true&&plan.persistent===true&&plan.profile_id==="development-server"?28800000:600000)||!Number.isSafeInteger(plan.output_limit)||plan.output_limit<1||plan.output_limit>4194304){
     section.append(node('p','Command details are unavailable. Refresh from the backend before allowing this operation.','inspection-note'));return false;
   }
+  if(!plan.profile_id||!plan.workdir||!plan.executable||
+     [plan.profile_id,plan.workdir,plan.executable,...plan.arguments].some(arg=>arg.includes('\0'))){
+    section.append(node('p','Invalid command details. Refresh from the backend before allowing this operation.','inspection-note'));return false;
+  }
   const view=node('div',undefined,'process-proposal');
-  view.append(node('strong','Profile '+plan.profile_id+' · revision '+plan.profile_revision),node('p','Directory: '+plan.workdir),node('div','Executable and literal argument vector'),node('pre',JSON.stringify([plan.executable,...plan.arguments],null,2),'process-argv'));
+  view.append(node('strong','Profile '+guidanceLiteral(plan.profile_id)+' · revision '+plan.profile_revision),node('p','Directory: '+guidanceLiteral(plan.workdir)),node('div','Executable and literal argument vector'),node('pre',reviewJson([plan.executable,...plan.arguments]),'process-argv'));
+  const scope=ctestNotice(plan);
+  if(scope)view.append(node('p',scope,'warning'));
   if(plan.profile_id==='workspace-command'&&Array.isArray(plan.environment)){
     const library=plan.environment.find(item=>item?.name==='XLANG3_PYTHON_LIB');
     if(typeof library?.value==='string')

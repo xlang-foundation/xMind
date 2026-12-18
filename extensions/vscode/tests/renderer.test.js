@@ -1274,6 +1274,46 @@ test('the sidebar bounds command stream cards and leaves excess output in record
   r.send({type:'reset-run'});assert.equal(doc.getElementById('process-stream-limit'),null);
 });
 
+test('command review highlights broad CTest filters and preserves exact argv across platforms',()=>{
+ const r=renderer(),doc=r.dom.window.document,item=processProposalFixture();
+ try{
+  for(const [exe,args,notice] of [
+    ['/bin/ctest',['-R','one|two'],'extra tests'],
+    ['ctest',['-R','^one|two$'],'extra tests'],
+    ['ctest',['--tests-regex=one'],'extra tests'],
+    ['ctest',['-R=^one$'],''],
+    ['C:\\Tools\\CTest.exe',['--tests-regex','^one.*$'],'extra tests'],
+    ['ctest',['--tests-regex','^(one_1|two-2)$'],''],
+    ['ctest',['-R','^one$'],''],
+    ['ctest',['-R','^one$','--rerun-failed'],'saved failure list'],
+    ['ctest',['-R','^one$','-R','<script>'],'extra tests'],
+    ['ctest',['-R'],'extra tests'],
+    ['ctest',['-R','^one$','\u202e\u007f\u2066\u200b','\\u202e','测试'],''],
+    ['myctest',['-R','one|two'],'']
+  ]){
+   const plan={...JSON.parse(item.arguments_json),executable:exe,arguments:args,workdir:'src\u202eX'};
+   r.send({type:'operations',operations:[{...item,arguments_json:JSON.stringify(plan)}]});
+   const section=doc.querySelector('.process-proposal'),warning=section.querySelector('.warning');
+   if(notice)assert.ok(warning?.textContent.includes(notice),args.join(' '));else assert.equal(warning,null);
+   assert.deepEqual(JSON.parse(section.querySelector('.process-argv').textContent),[exe,...args]);
+   assert.doesNotMatch(section.textContent,/[\u202e\u007f\u2066\u200b]/);
+   assert.match(section.textContent,/src\\u202eX/);
+   assert.equal(section.querySelector('script'),null);
+  }
+ }finally{r.dom.window.close();}
+});
+test('invalid command details disable approval but retain denial',()=>{
+ const r=renderer(),doc=r.dom.window.document,item=processProposalFixture();
+ try{
+  for(const patch of [{workdir:''},{profile_id:''},{executable:''},{arguments:['one\0two']},{arguments:[null]}]){
+   const plan={...JSON.parse(item.arguments_json),...patch};
+   r.send({type:'operations',operations:[{...item,arguments_json:JSON.stringify(plan)}]});
+   const button=text=>[...doc.querySelectorAll('button')].find(b=>b.textContent===text);
+   assert.equal(button('Allow command').disabled,true);
+   assert.equal(button('Deny').disabled,false);
+  }
+ }finally{r.dom.window.close();}
+});
 test('command approval flags a repeated program without changing literal arguments',()=>{
  const r=renderer(),doc=r.dom.window.document,item=processProposalFixture();
  try{

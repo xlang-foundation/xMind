@@ -1,5 +1,11 @@
 # xMind validation status
 
+## CTest command review — 2026-12-17
+
+[Mac command review](evidence/20261217-ctest-recovery.md#command-scope-review)
+flagged broad selectors in Edge, installed VS Code and native console
+fixtures. Malformed command previews disabled approval in the fixtures.
+
 ## Multi-turn CTest selection — 2026-12-17
 
 [Two fresh CantorServe turns in Edge](evidence/20261217-ctest-recovery.md#multiple-named-ctest-checks)

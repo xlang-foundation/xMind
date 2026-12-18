@@ -346,3 +346,55 @@ trial exercised the two-name request and the separate single-pass
 follow-up. It did not repeat the repair or reproduce an empty reply.
 The selectors were unanchored, so their exact scope depends on this
 checkout. The new guidance does not enforce command scope.
+
+## Command scope review
+
+The two selections above worked on this checkout. In a larger build,
+an unanchored expression can match more names. The browser, editor and
+interactive CLI now flag CTest name filters outside a narrow set of
+anchored literal names and grouped alternatives. They also flag
+`--rerun-failed`, which uses the saved failure list. This is a review
+hint. It never evaluates the supplied expression, changes argv, runs
+discovery or grants permission. Complex exact expressions can still
+receive a warning. The absence of a warning cannot establish scope.
+
+The review displays control escapes in argv. The console quotes non-ASCII
+characters using JSON escapes. The browser and editor retain visible
+Unicode and escape controls including direction overrides. The tests
+check literal backslashes, malformed argument lists and disabled approval
+while preserving denial. The interactive CLI fixture uses a GET-only
+peer and tries to allow a malformed proposal. No decision is posted.
+
+Run against the configured Mac build and the isolated extension installation
+above, changing the package version to 0.1.135.
+
+```sh
+cmake --build "$build" --target xmind_cli xmind
+ctest --test-dir "$build" -R '^native_(http_cli|cli_output|posix_commands)_contract$' --output-on-failure
+node --test extensions/vscode/tests/renderer.test.js views/browser/tests/layout.test.cjs
+XMIND_TEST_RENDERER_ROOT="$d/editor-extensions/agentflow-local.agentflow-0.1.135" \
+  node --test extensions/vscode/tests/renderer.test.js
+```
+
+All three native contracts passed in 21.72 seconds. All 331 combined
+UI checks and 289 installed renderer checks passed. Local CTest 4.4.4
+accepted both `-R=^xlang3_cli_compat$` and
+`--tests-regex=^xlang3_cli_compat$` with `-N --test-dir xlang3/build`
+and listed one test each. It rejected the concatenated form without
+the equals sign. Initial coverage only handled separate arguments.
+
+| Local artifact | SHA-256 |
+| --- | --- |
+| Native xmind | 65fc43e004f9b6385af2ee2ab9a9c3cf4e358c870186d725f5b0bfc9f6ebab47 |
+| darwin-arm64 client VSIX 0.1.135 | 46abe945cd3080caecc4f4a575cde3868c2a610a2f92ebc47ba4b56ac05fdbf3 |
+
+The backup passed quick_check. Runtime replacement preserved 1,979 runs,
+8,487 messages, 117,623 events and 1,152 operations. The restored cinema
+preview showed 1,593 entries. In Edge and the installed Mac sidebar,
+reviewing operation 3b7fd3eb displayed the extra-tests warning alongside
+the single pass. Selecting 5e54bd08 in VS Code showed the warning with
+the two passes. In Edge, the anchored absent selector on da3d9d50
+showed zero tests without the broad-match warning. Returning to dfcba313
+restored the warning. Each run of session d0098d42 retained two requests
+and one operation. The observer exited 0. These live checks used saved
+operations. Pending approval behavior was exercised with fixtures.
