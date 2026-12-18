@@ -1286,7 +1286,7 @@ test('cancellation checks the actual claim, including after loss of the DELETE r
   await assert.rejects(cancel(),/not confirmed/);
  hold='invalid';await assert.rejects(cancel(),/Invalid inbox hold reason/);
  state='cancelled';hold='earlier_prompt';await assert.rejects(cancel(),/Invalid inbox hold reason/);
- hold=undefined;await cancel();
+ hold=undefined;assert.deepEqual(await cancel(),{...item,state:'cancelled'});
  assert.deepEqual(calls,Array(10).fill(['DELETE','GET']).flat());
 });
 
@@ -1364,4 +1364,10 @@ test('external selection follows only newly admitted roots when idle',()=>{
  assert.equal(target([old]),undefined);
  assert.equal(target([old,failed,{...last,session_id:'other'}]),undefined);
  assert.equal(target([old,failed,{...last,parent_id:'old'}]),undefined);
+});
+
+test('a legacy DELETE response cannot stand in for a verified cancellation receipt',async()=>{
+ const item={id:'entry',session_id:'saved',workspace_id:'posix-local-file-v1:1:2',workspace_revision:1,created_ms:3};
+ const client=new BackendClient('http://localhost:8765',()=>token,async()=>Response.json({...item,state:'cancelled'}));
+ assert.equal(await client.cancelSessionInput('saved','entry',item),undefined);
 });

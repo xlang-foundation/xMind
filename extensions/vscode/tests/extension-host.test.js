@@ -47,6 +47,7 @@ function harness(options={}) {
     const inboxRoute=target.pathname.match(/^\/v1\/sessions\/([A-Za-z0-9_-]+)\/inbox(?:\/([A-Za-z0-9_-]+))?$/);
     if(inboxRoute){
       const session=inboxRoute[1],id=inboxRoute[2];
+      if(requestOptions.method==="GET"&&id&&options.cancelReceipt){options.inboxReadError=Error("offline");return {ok:true,json:async()=>options.cancelReceipt};}
       if(requestOptions.method==='GET'&&options.archivedClaim){
         const {content,...receipt}=options.archivedClaim;
         if(id===receipt.id)return {ok:true,json:async()=>receipt};
@@ -1911,5 +1912,23 @@ test('literal slash in the idle editor bypasses the workspace catalogue',async()
   await until(()=>admissions.length===1);
   assert.equal(admissions[0].prompt,'/review/security "file name.cpp"');
   assert.deepEqual(host.commandRequests,[]);
+ }finally{view.close();}
+});
+
+test('confirmed cancellation survives a disconnected editor queue refresh',async()=>{
+ const run={id:'active',session_id:'saved',state:'running',graph_root:false,parent_id:'',node_id:''};
+ const options={health:{agent_execution:true,session_inbox_dispatch:true,inbox_receipts:true},running:true,runs:[run],inboxItems:[]};
+ const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  const receipt={id:'q1',session_id:'saved',state:'cancelled',workspace_id:h.backendOwners[0].metadata.workspace_id,workspace_revision:1,created_ms:10};
+  const item={...receipt,content:'edit this',state:'queued',hold_reason:'previous_turn_failed'};
+  options.inboxItems.push(item,{...item,id:'q2',content:'keep this'});
+  options.cancelReceipt=receipt;
+  view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='inbox'));
+  view.receive({type:'cancel-inbox',expectedSession:'saved',id:item.id,ticket:'remove'});
+  await until(()=>view.posted.some(m=>m.type==='inbox-cancel-settled'));
+  assert.ok(options.inboxReadError);
+  assert.deepEqual(view.posted.filter(m=>m.type==='queued-input-cancelled').map(m=>m.heldText),[item.content]);
+  assert.deepEqual(view.posted.findLast(m=>m.type==='inbox').items.map(i=>i.id),['q2']);
  }finally{view.close();}
 });

@@ -182,7 +182,7 @@ async function activate(context) {
   const clearGraph=()=>{pendingTreeEvents=false;planReadConflicts=0;pendingPlanRead=false;planSnapshot=undefined;post({type:'plan-clear'});graphSnapshot=undefined;graphOwners.clear();graphChildren.clear();childHistory.clear();graphPaths.clear();post({type:'graph-clear'});post({type:'owned-clear'});};
   let inboxDispatching=false;
   const inboxSelection=new QueuedRunSelection();
-  let inboxRead,inboxSignature,inboxCancellation;
+  let inboxRead,inboxSignature,inboxCancellation,inboxRows;
   async function refreshInbox(target=client,session=sessionId,version=generation,background=false){
     if(!target||!session)return [];
     const read=inboxRead={},beforeCancel=inboxCancellation;
@@ -192,7 +192,7 @@ async function activate(context) {
     if(background&&(read!==inboxRead||!busySession()))return [];
     const signature=JSON.stringify([session,version,observed.items]);
     if(background&&inboxSignature===signature)return observed.items;
-    inboxSignature=signature;
+    inboxSignature=signature;inboxRows=observed.items;
     inboxSelection.observe(observed.items,session,version,runId,sessionRuns,inspectedRun);
     post({type:'inbox',items:observed.items});scheduleInboxObservation(target,session,version,observed.items);return observed.items;
   }
@@ -242,7 +242,8 @@ async function activate(context) {
     const item=items.find(value=>value.id===id);
     if(item?.state==='claimed')return item.run_id;
     if(item?.state!=='queued')throw new Error('This prompt is no longer queued.');
-    try{await target.cancelSessionInput(session,id,item);}
+    let receipt;
+    try{receipt=await target.cancelSessionInput(session,id,item);}
     catch(error){
       if(current())await refreshInbox(target,session,version).catch(()=>{});
       if(error.claimedRunId)return error.claimedRunId;
@@ -251,13 +252,23 @@ async function activate(context) {
     }
     if(!current())return;
     inboxCancellation={};
+    const confirmed=()=>post({type:'queued-input-cancelled',id,session,ticket,
+      heldText:item.hold_reason==='previous_turn_failed'?item.content:undefined});
+    // A verified point receipt is final even if the next list read disconnects.
+    if(receipt?.state==='cancelled'&&receipt.session_id===session&&receipt.id===id){
+      inboxRows=inboxRows.filter(row=>row.id!==id);
+      inboxSignature=undefined;
+      post({type:'inbox',items:inboxRows});
+      confirmed();
+      await refreshInbox(target,session,version).catch(()=>{}); // Reconcile other rows on the next observation.
+      return;
+    }
     const latest=await refreshInbox(target,session,version);
     if(!current())return;
-    const remaining=latest.find(item=>item.id===id);
+    const remaining=latest.find(value=>value.id===id);
     if(remaining?.state==='claimed')return remaining.run_id;
     if(remaining)throw Error('Cancellation was not confirmed. Check the queue and active run.');
-    post({type:'queued-input-cancelled',id,session,ticket,
-      heldText:item.hold_reason==='previous_turn_failed'?item.content:undefined});
+    confirmed();
   }
   async function drainInbox(){
     if(health?.session_inbox_dispatch===true||inboxDispatching||!panel||!client||!sessionId||busySession()||health?.agent_execution!==true)return;

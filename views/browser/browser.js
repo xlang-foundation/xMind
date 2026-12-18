@@ -396,7 +396,8 @@ class BrowserController {
     const current=()=>this.current(version)&&this.session===session&&this.client===client;
     if(item.state==='claimed')return item.run_id;
     if(item.state!=='queued')throw Error('This prompt is no longer queued.');
-    try{await client.cancelSessionInput(session,id,item);}
+    let receipt;
+    try{receipt=await client.cancelSessionInput(session,id,item);}
     catch(error){
       if(current())await this.refreshInbox().catch(()=>{});
       if(error.claimedRunId)return error.claimedRunId;
@@ -405,13 +406,22 @@ class BrowserController {
     }
     if(!current())return;
     this.inboxCancellation={};
-    const items=await this.refreshInbox();
+    const confirmed=()=>this.post({type:'queued-input-cancelled',id,session,ticket,
+      heldText:item.hold_reason==='previous_turn_failed'?item.content:undefined});
+    // A verified point receipt is final even if the next list read disconnects.
+    if(receipt?.state==='cancelled'&&receipt.session_id===session&&receipt.id===id){
+      this.inbox=this.inbox.filter(row=>row.id!==id);
+      this.post({type:'inbox',items:this.inbox});
+      confirmed();
+      await this.refreshInbox().catch(()=>{}); // Reconcile other rows on the next observation.
+      return;
+    }
+    const latest=await this.refreshInbox();
     if(!current())return;
-    const remaining=items.find(i=>i.id===id);
+    const remaining=latest.find(value=>value.id===id);
     if(remaining?.state==='claimed')return remaining.run_id;
     if(remaining)throw Error('Cancellation was not confirmed. Check the queue and active run.');
-    this.post({type:'queued-input-cancelled',id,session,ticket,
-      heldText:item.hold_reason==='previous_turn_failed'?item.content:undefined});
+    confirmed();
   }
   async drainInbox(version=this.generation){if(this.health?.session_inbox_dispatch===true||this.inboxDispatching||!this.current(version)||!this.session||this.busy()||!this.health?.agent_execution)return;this.inboxDispatching=true;const session=this.session;try{const items=await this.refreshInbox();if(!this.current(version)||session!==this.session||this.busy())return;const item=items.find(value=>value.state==='queued');if(!item||item.hold_reason)return;let binding;if(this.health?.provider_profile_admission===true){this.profileController??=new ProfileController(this.client,message=>{if(message.type!=='status'||!this.runId)this.post(message);});await this.profileController.refresh();if(!this.current(version)||session!==this.session)return;binding=await this.profileController.admission();}const run=await this.client.run(session,item.content,this.model,binding,item.id,item.files||[],item.workspace_revision);if(!this.current(version)||session!==this.session)return;this.runId=run.id;this.cursor=0;this.children.clear();this.graphPaths.clear();this.graph=undefined;this.operations.clear();this.runOperations.clear();this.post({type:'graph-clear'});this.post({type:'operations',operations:[]});this.runs=[...this.runs.filter(value=>value.id!==run.id),run];this.present();this.remember();this.post({type:'queued-started',item,run});await this.refreshInbox();if(this.current(version)&&session===this.session)this.watch();}catch(error){if(error.status===409){await this.refreshInbox();return;}if(this.current(version))this.post({type:'error',text:`Queued prompt is still saved. ${error.message}`});}finally{this.inboxDispatching=false;}}
   async poll(){

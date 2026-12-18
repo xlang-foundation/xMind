@@ -966,9 +966,9 @@ class BackendClient {
     if(!current()||(item&&(item.id!==input_id||item.session_id!==session_id)))
       throw Error('The queue selection changed. Refresh before cancelling.');
     const confirm=this.#inboxReceipts&&item?.workspace_id;
-    let result,dispatched=false;
+    let confirmed,dispatched=false;
     try{
-      result=await this.#inboxControl(session_id,undefined,input_id,()=>{
+      await this.#inboxControl(session_id,undefined,input_id,()=>{
         if(!current())throw Error('Workspace changed before cancellation.');
         dispatched=true;
       });
@@ -981,12 +981,13 @@ class BackendClient {
       if(receipt.state==='claimed')throw Object.assign(Error('This prompt already started. Check the active run before stopping it.'),
         {claimedRunId:receipt.run_id});
       if(receipt.state!=='cancelled')throw Error('Cancellation was not confirmed. Check the queue before retrying.');
+      confirmed=receipt;
     }
     if(bound&&item&&current()){
       const key=await this.#queueKey(bound,session_id,item.content);
       if(await bound.store.get(key)===input_id)await bound.store.update(key,undefined);
     }
-    return result;
+    return confirmed;
   }
   async terminals(session) {
     executionIdentity(session);

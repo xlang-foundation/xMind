@@ -40,3 +40,29 @@ The shared UI and editor suites passed 908 checks. Fixtures covered held
 and malformed receipts and lost responses. The real Edge run exercised
 normal queue recovery and cancellation. Linux, Windows and a live VS Code
 host remain outside this check.
+
+## Disconnect after confirmed cancellation
+
+In the browser controller and VS Code host tests, queue two held prompts.
+Confirm cancellation of the first by ID, then disconnect the queue list
+read. Both tests failed before the fix. The browser retained the cancelled
+row and the editor omitted the text recovery action. Both now remove only
+the confirmed row and deliver the original text once before refreshing.
+A legacy DELETE body cannot provide this confirmation. Without verified
+receipts the client still requires a list refresh.
+
+Run from the repository root with Node 26 and the existing web assets.
+
+```sh
+XMIND_BROWSER_TEST_ASSETS=.agentflow/macos-web-capability/ui node --test \
+  Native/tests/application_session_usage.test.mjs \
+  extensions/vscode/tests/{client,extension-host,renderer}.test.js \
+  views/browser/tests/{classic-script,connection,controller,layout}.test.cjs
+```
+
+911 passed. A fresh embedded xlang3 ASGI fixture served client.js and
+browser.js byte-for-byte from the updated assets. The initial fixture
+invocation omitted the owner field and exited before serving. The rerun
+used an ephemeral fixture token. The existing UI process retained the
+previous assets in memory. This disconnect was simulated in the tests,
+not performed against the live Edge or editor sessions.

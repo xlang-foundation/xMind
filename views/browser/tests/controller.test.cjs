@@ -1542,3 +1542,19 @@ test('browser recovery binds the reviewed tool and run and verifies the audit wi
    }
  }
 });
+
+test('confirmed cancellation survives a disconnected browser queue refresh',async()=>{
+ const item={id:'q1',session_id:'saved',content:'edit this',state:'queued',hold_reason:'previous_turn_failed'};
+ const other={...item,id:'q2',content:'keep this'},posted=[];
+ const client={cancelSessionInput:async()=>({state:'cancelled',id:item.id,session_id:'saved'}),
+   sessionInbox:async()=>{throw Error('offline');}};
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='saved';view.inbox=[item,other];
+ try{
+  await view.handle({type:'cancel-inbox',expectedSession:'saved',id:item.id,ticket:'remove'});
+  assert.deepEqual(view.inbox,[other]);
+  assert.deepEqual(posted.findLast(m=>m.type==='inbox').items,[other]);
+  assert.deepEqual(posted.filter(m=>m.type==='queued-input-cancelled').map(m=>m.heldText),[item.content]);
+  assert.ok(!posted.some(m=>m.type==='error'));
+ }finally{view.dispose();}
+});
