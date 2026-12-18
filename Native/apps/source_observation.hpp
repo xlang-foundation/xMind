@@ -272,7 +272,13 @@ inline std::string workspace_action_guidance(const ModelRequest& request){
     if(offered("run_command"))text+=" You can run approved commands. When asked to use a formatter, run the project's formatter on the requested files and verify its result. Never simulate its output with manual edits.";
     if(offered("dev_server"))text+=" For website requests inspect project scripts and use dev_server. Never invent a URL.";
 #if defined(__APPLE__)
-    if(offered("run_command"))text+=" This host is macOS with Apple Clang and Bash 3.2. Use portable scripts, no associative arrays.";
+    if(offered("run_command")||offered("edit_file")||offered("create_file"))
+        text+=" Target macOS, Apple Clang and Bash 3.2. Use portable shell syntax and BSD utilities. "
+              "Avoid associative arrays and GNU-only flags such as stat -c. For byte-empty output, "
+              "test the captured file with -s before cleanup. Command substitution strips trailing newlines.";
+#elif defined(__linux__)
+    if(offered("run_command")||offered("edit_file")||offered("create_file"))
+        text+=" This host runs Linux. Prefer portable shell syntax and check available tools before relying on platform-specific flags.";
 #endif
     return text;
 }

@@ -1965,6 +1965,12 @@ test('review isolates changed lines and refuses incomplete file snapshots',t=>{
  assert.equal(shellWarning('set +e\n','set +e\ncheck\n'),undefined);
  assert.equal(shellWarning('','set +e\n','test.cpp'),undefined);
  assert.equal(shellWarning('','# set +e\necho set +e\nset +example\n'),undefined);
+ const nonportable='  local size=$(stat -c%s "$file")\n';
+ assert.match(shellWarning('',nonportable),/macOS stat/);
+ assert.match(shellWarning('','stat --format=%s file\n'),/GNU stat/);
+ assert.equal(shellWarning(nonportable,nonportable+'echo ok\n'),undefined);
+ assert.equal(shellWarning('','# '+nonportable+'stat -f %z file\n'),undefined);
+ assert.equal(shellWarning('',nonportable,'notes.txt'),undefined);
  assert.match(overlap('  assert(valid);\nassert(parsed == expected);\n','  assert(valid);\n// assert removed\n'),/Assertion lines decreased from 2 to 1/);
  assert.match(overlap('  EXPECT_EQ(a, b);\n',''),/Assertion lines decreased from 1 to 0/);
  assert.doesNotMatch(overlap('assert(a);\n','assert(b);\n'),/Assertion lines/);

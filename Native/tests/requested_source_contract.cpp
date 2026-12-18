@@ -1491,6 +1491,11 @@ int main() {
     assert(workspace_action_guidance(single).find("dev_server")!=std::string::npos);
     limit_to_single_save(single,SingleSave::edit);
     const auto edit_help=workspace_action_guidance(single);
+#if defined(__APPLE__)
+    assert(edit_help.find("BSD utilities")!=std::string::npos && hints.find("stat -c")!=std::string::npos);
+#elif defined(__linux__)
+    assert(edit_help.find("Linux")!=std::string::npos && hints.find("macOS")==std::string::npos);
+#endif
     assert(edit_help.find("existing files")!=std::string::npos &&
            edit_help.find("dev_server")==std::string::npos && edit_help.find("commands")==std::string::npos &&
            edit_help.find("create_file")==std::string::npos);

@@ -2143,6 +2143,9 @@ function fileDelta(section,before,after,applied,path){
     const disables=lines=>lines.filter(line=>/^set[ \t]+(?:\+e|\+o[ \t]+errexit)(?:[ \t]+(?:#.*)?)?\r?\n?$/.test(line)).length;
     if(disables(b)>disables(a))delta.append(node('p',
       'A new line can disable exit on error. Check that the script still detects unexpected failures.','warning'));
+    const gnuStat=lines=>lines.filter(line=>/^(?:[ \t]*stat|[^#\n]*?\$\(stat)[ \t]+(?:-c(?:%|[ \t])|--format[= \t])/.test(line)).length;
+    if(gnuStat(b)>gnuStat(a))delta.append(node('p',
+      'A new line uses GNU stat formatting. The macOS stat utility rejects these flags. For an empty file check, use the shell’s -s test.','warning'));
   }
   const count=n=>n+(n===1?' line':' lines');
   // Two nearby replacements can surround unchanged code. Count aligned
