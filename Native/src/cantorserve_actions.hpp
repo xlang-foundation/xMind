@@ -1893,6 +1893,16 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                                 failed_input=failed_compile_input(call,receipt,intent);
                             project_command_failed=project_mode && can_edit && !source.answer_only;
                             const auto args=Json::parse(call.arguments_json,nullptr,false);
+                            // A literal package-manager invocation may be the only
+                            // mention of tests. Never infer it from command output.
+                            if(can_edit && !source.answer_only && args.contains("executable") &&
+                               (args["executable"]=="npm" || args["executable"]=="pnpm" || args["executable"]=="yarn") &&
+                               args.contains("arguments") && args["arguments"].is_array()){
+                                const auto& argv=args["arguments"];
+                                if((!argv.empty() && argv.front()=="test") ||
+                                   (argv.size()>=2 && argv.front()=="run" && argv[1]=="test"))
+                                    check_expectations=true;
+                            }
                             repeated_executable=args.contains("executable") && args["executable"].is_string() &&
                                 args.contains("arguments") && args["arguments"].is_array() && !args["arguments"].empty() &&
                                 args["arguments"].front()==args["executable"];

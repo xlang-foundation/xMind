@@ -2628,6 +2628,17 @@ int main() {
                 "A newly generated assertion can be wrong")!=std::string::npos;
         };
         assert(guided());
+        task.messages[2].content="Add regression coverage. Run npm test -- shared.";
+        auto& command=task.messages[3].tool_calls.front().arguments_json;
+        for(auto exe:{"npm","pnpm","yarn"}){
+            for(auto argv:{nlohmann::json::array({"test","--","shared"}),nlohmann::json::array({"run","test"})}){
+                command=nlohmann::json{{"executable",exe},{"arguments",argv}}.dump();
+                assert(guided());
+            }
+        }
+        command=R"({"executable":"npm","arguments":["run","build","test"]})";
+        assert(!guided());
+        command=R"({"executable":"npm","arguments":["test","--","shared"]})";
         task.messages.back().tool_call_id="unrelated";
         assert(!guided());
         task.messages.back().tool_call_id="run";
