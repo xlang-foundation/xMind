@@ -1746,6 +1746,10 @@ int main(int argc,char** argv){
             close(peer);
         }
     }
+    if(argc==2 && std::string_view(argv[1])=="build-lines"){
+        std::cout<<"clang++ demo.cpp -o demo\n"<<std::string(1300,'x')<<"\nclang++ tests.cpp -o tests\nPASS 1006 checks\n";
+        return 0;
+    }
     if(argc==2 && std::string(argv[1])=="verbose"){
         std::cout<<std::string(2047,'x')<<"€"<<std::string(35000,'x')<<"last stdout line"<<std::flush;
         std::cerr<<"src/main.cpp:42: expected identifier";
@@ -2470,6 +2474,21 @@ int main(int argc,char** argv){
         const auto diag=Json::parse(runner.observation(store,"first",verbose.dump()));
         require(diag.at("stdout").at("tail").get<std::string>().ends_with("last stdout line"),"missing final stdout");
         require(diag.at("stderr").value("tail",diag.at("stderr").value("data",""))=="src/main.cpp:42: expected identifier","missing compiler error");
+        const auto build_lines=checked_command(exe,"build-lines",false);
+        const auto excerpt=Json::parse(runner.observation(store,"first",build_lines.dump())).at("stdout");
+        require(excerpt.value("first_line","")=="clang++ demo.cpp -o demo\n" &&
+                excerpt.at("tail").get<std::string>().ends_with("clang++ tests.cpp -o tests\nPASS 1006 checks\n") &&
+                excerpt.at("omitted_bytes").get<std::size_t>()+excerpt.at("first_line").get<std::string>().size()==excerpt.at("offset") &&
+                excerpt.at("tail").get<std::string>().size()==768 && excerpt.at("excerpt")==true,
+                "successful build lost the opening command or hid the output gap");
+        for(const auto& key:{"truncated","exit_code","output_artifact"}){
+            auto changed=build_lines;
+            if(std::string_view(key)=="truncated")changed[key]=true;
+            else if(std::string_view(key)=="exit_code")changed[key]=1;
+            else changed[key]["operation_id"]="other";
+            require(!Json::parse(runner.observation(store,"first",changed.dump())).at("stdout").contains("first_line"),
+                    "unverified capture expanded");
+        }
         auto errors=checked_command(exe,"compiler-output",false);
         const auto projected=Json::parse(runner.observation(store,"first",errors.dump()));
         require(projected.at("reported_error_locations")==Json::array({"src/main.cpp:20:31","src/foo.cpp:8"}) &&

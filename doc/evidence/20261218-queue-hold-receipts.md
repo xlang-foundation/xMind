@@ -66,3 +66,100 @@ invocation omitted the owner field and exited before serving. The rerun
 used an ephemeral fixture token. The existing UI process retained the
 previous assets in memory. This disconnect was simulated in the tests,
 not performed against the live Edge or editor sessions.
+
+## Live deployment and C++ queue test
+
+On macOS arm64, stopped the owned cinema preview in Edge and confirmed no
+active runs, pending operations or queued inputs. The embedded xlang3
+snapshot passed SQLite quick_check. Across restart, counts stayed at
+2,187 runs, 9,056 messages, 125,191 events and 1,261 operations.
+The live service on port 52337 served chat.js, layout.js, client.js and
+browser.js matching 60bc1571. Restored the same preview through /server
+with Default approval. Edge displayed 1,593 records on port 5173.
+
+In the same C++ conversation with CantorServe, request one run of
+`make -f intervals.mk check` without source edits. Queue a comment edit
+and then a question about whether the command proves a clean rebuild.
+Cancel the first row while waiting for the model. Edge displayed
+“Queued prompt cancelled.” After reload only the second row remained.
+The cancelled input `inbox_240055202fae47f6a92b8e9dd7e5fdf5` had no run.
+
+Approved only /usr/bin/make with the requested arguments under Default.
+Run `3b170c76c962437c9d0ac5ded5969274`, operation
+`083a95fb20c7a82b8fd9fa7cb33c9987`, events 125222–125233.
+Exit 0 in 1,402 ms, 2,099 stdout bytes ending in PASS 1006 interval checks,
+210 stderr bytes from 15 expected input rejections. Both clang++ commands
+ran. The recipe does not explicitly clean the workspace. The source,
+test source and makefile hashes matched before and after the command.
+
+Independent checks on the resulting binaries in the existing vue-benchmark
+workspace at Vue revision 50aaa3c75d4caed0a73b85e870ed907a76f9ec44
+passed. Reproduce from that workspace after the build.
+
+```sh
+node <<'JS'
+const {spawnSync}=require('node:child_process'),assert=require('node:assert/strict');
+function run(input,status,stdout,stderr=''){
+const r=spawnSync('./intervals_demo',[],{input,encoding:'utf8',timeout:3000});
+assert.deepEqual([r.status,r.stdout,r.stderr],[status,stdout,stderr],input)}
+const t=spawnSync('./intervals_test',[],{encoding:'utf8',timeout:5000});console.log(t.status,t.stdout,t.stderr);assert.equal(t.status,0);assert.match(t.stdout,/PASS \d+ interval checks/);
+for(const x of ['+-2','-+2','2147483648','-2147483649','+','-','0x10','0B10','1e3','2.5','5\0x'])run('1 '+x+'\n',2,'','invalid input\n');
+run('-2147483648 +2147483647\n',0,'4294967295\n');
+let seed=314;const rng=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)%81)-40;
+for(let n=0;n<64;n++){let input='',used=new Set;for(let k=0;k<n%14;k++){const a=rng(),b=rng();input+=a+' '+b+'\n';for(let i=a;i<b;i++)used.add(i)}run(input,0,used.size+'\n')}
+console.log('76 independent CLI checks passed')
+JS
+```
+
+Edge and the CLI agreed on 9,420 input, 435 output and 0 cached tokens
+across two requests. The expanded rows showed 4,383/51/0 and 5,037/384/0.
+Turn time was 198.5 s, including 189.6 s of model time. The longest wait
+link opened request 2 with first token at 77.8 s. The next question
+`inbox_cb799ef5e332432fa41e26afec686818` ran once as
+`939f2e4aa5fb199b2efc8ccd73e7d415` with no tools and 3,533 tokens.
+It correctly declined to infer a clean build but overlooked compilation.
+
+## Missing compiler evidence
+
+Ask “From the recorded make output, quote the compiler lines and identify
+which binaries they rebuilt. Did you see a clean step? Use only the existing
+output, no tools. If the log is unavailable, say so.” Run
+`bc5b753c1dae4ccf9620ec02e29263ec` reported only intervals_test.
+The full stdout starts with the intervals_demo compiler command.
+Journal message 9061 supplied just the last 768 bytes from offset 1,331.
+
+The POSIX command contract reproduced the missing line at 9.68 s and
+passed in 20.76 s after including a bounded first line and exact omitted
+byte count for complete successful UTF-8 workspace commands. The 768-byte
+tail remains intact. Run `ctest -R '^native_posix_commands_contract$'
+--output-on-failure` in the native build. The negative cases reject
+expanded output for truncated, failed or mismatched captures.
+
+After stopping the preview, the database snapshot passed quick_check.
+Restarting with native SHA-256
+`ab1a3eb6bef9dbcb331430ec90700c0587211b464339a6fec238321905ff40d6`
+preserved 2,192 runs, 9,068 messages, 125,785 events and 1,263 operations.
+Restored the preview through the same Edge session and forked immediately
+before the build request into `b4e7614bbfe0740cd9722053a1237007`.
+
+In the fork, run `79d0fc73cd474522b2cc72b29bb361d4` called make once.
+Operation `9d5a8e35110ffd97ef23bd7b551611d7` exited 0 in 1,275 ms.
+The full stdout and stderr matched the original command byte-for-byte.
+Message 9095 now showed the first 69 bytes (the intervals_demo build),
+1,262 omitted bytes, and the 768-byte tail starting at offset 1,331.
+Both independent checks passed again. This tests POSIX output projection
+on macOS. Windows has a separate command path. Linux execution and a
+live disconnect during the cancellation refresh still need verification.
+
+Both follow-ups ran in order without tools. Run
+`726d1b50144393690659522b5d35af78` declined to infer a clean rebuild.
+Run `4bc82f4b5249d808e1dd1dd92950975f` quoted both exact compiler commands
+and identified both binaries. It overstated that a clean step would
+necessarily have appeared. The full makefile confirms no explicit clean
+step here, but an excerpt cannot rule out omitted or silent steps.
+
+Edge Metrics and the snapshot CLI usage check agreed on 3 turns, 4
+requests, 14,970 input, 751 output, 0 cached and 15,721 total tokens.
+Model time was 307,614 ms of 315,490 ms elapsed, including 239,011 ms
+waiting for first tokens. One process operation, no retries. The original
+incomplete answer remains available in the parent conversation.

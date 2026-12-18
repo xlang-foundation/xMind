@@ -653,8 +653,30 @@ std::string PosixValidation::observation(PersistenceService& store,const std::st
             auto locations=compiler_locations(result,id);
             if(!locations.empty())result["reported_error_locations"]=std::move(locations);
         }
-        part={{"encoding",page.at("encoding")},{"tail",page.at("data")},{"byte_count",total},
-              {"offset",page.at("offset")},{"excerpt",true}};
+        Json excerpt={{"encoding",page.at("encoding")},{"tail",page.at("data")},{"byte_count",total},
+                      {"offset",page.at("offset")},{"excerpt",true}};
+        // Build logs often open with the compile step and end with tests.
+        // Preserve one whole line without displacing the diagnostic tail.
+        if(std::string_view(name)=="stdout" && offset && !result.contains("error") &&
+           result.value("profile_id","")=="workspace-command" && result.value("termination","")=="exited" &&
+           result.value("exit_code",-1)==0 && !result.value("truncated",true) &&
+           result.value("process_tree_retired",false) && page.value("state","")=="complete" &&
+           page.at("encoding")=="utf-8" && page.at("byte_count")==total &&
+           part.at("retained_bytes")==total && part.value("encoding","")=="utf-8" &&
+           result.contains("output_artifact") && result.at("output_artifact").value("operation_id","")==id &&
+           result.at("output_artifact").value("state","")=="complete" &&
+           result.at("output_artifact").at("stdout_bytes")==total){
+            const auto& data=part.at("data").get_ref<const std::string&>();
+            const auto end=data.find('\n');
+            if(data.size()==total && end>0 && end<256 && end+1<offset){
+                const auto first=data.substr(0,end+1);
+                if(Json(first).dump().size()<=258){
+                    excerpt["first_line"]=first;
+                    excerpt["omitted_bytes"]=page.at("offset").get<std::uint64_t>()-first.size();
+                }
+            }
+        }
+        part=std::move(excerpt);
     }
     return result.dump();
 }
