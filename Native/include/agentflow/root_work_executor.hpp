@@ -45,7 +45,7 @@ public:
                 std::lock_guard lock(state_->mutex);
                 if(job_->phase==Job::Phase::staged||(!drain_&&job_->phase==Job::Phase::ready)){
                     state_->queue.remove(job_);job_->phase=Job::Phase::retired;
-                    withdrawn=std::move(job_->action);
+                    withdrawn.swap(job_->action);
                     job_->promise.set_exception(std::make_exception_ptr(std::runtime_error("Root admission withdrawn before dispatch")));
                 }else dispatched=job_->phase!=Job::Phase::retired;
             }
@@ -109,7 +109,7 @@ public:
             for(auto item=state_->queue.begin();item!=state_->queue.end();){
                 if((*item)->phase==Job::Phase::staged){
                     auto job=*item;item=state_->queue.erase(item);job->phase=Job::Phase::retired;
-                    withdrawn.push_back(std::move(job->action));
+                    withdrawn.emplace_back().swap(job->action);
                     job->promise.set_exception(std::make_exception_ptr(std::runtime_error("Root dispatch closed before admission committed")));
                 }else ++item;
             }
@@ -131,7 +131,9 @@ private:
                 if(state->queue.empty())return;
                 auto item=state->queue.begin();job=*item;job->phase=Job::Phase::running;
                 state->running.splice(state->running.end(),state->queue,item);
-                action=std::move(job->action);
+                // A moved-from std::function may retain its captures on libc++.
+                // Swap with an empty function so the ticket cannot keep them alive.
+                action.swap(job->action);
             }
             std::exception_ptr failure;
             try{action(job->stop.get_token());}catch(...){failure=std::current_exception();}

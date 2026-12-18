@@ -272,6 +272,7 @@ X::Value PythonToolsApi::Open(std::string capability){
 #endif
 }
 
+#if defined(_WIN32)
 int run_agent_worker(int argc,char** argv) {
     if(argc!=13)throw std::invalid_argument("Invalid private agent worker invocation");
     const auto port=port_arg(required_arg(argc,argv,"--agent-port"));
@@ -293,6 +294,7 @@ int run_agent_worker(int argc,char** argv) {
     for(;;)std::this_thread::sleep_for(std::chrono::seconds(1));
     return 0;
 }
+#endif
 
 std::string XlangPythonCallable::invoke_json_worker(const std::string& arguments_json,std::stop_token cancel) const {
     return invoke_xlang_python_worker(modules_root_,stdlib_root_,code_root_,module_,function_,arguments_json,cancel,worker_executable_);

@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Native build on macOS — 2026-12-18
+
+The [Mac build and executor tests](evidence/20261218-mac-native-build.md)
+passed 57 of 57 on the local candidate including the existing uncommitted
+persistence changes. The private xlang3 worker remains Windows-only.
+
 ## Desktop MCP session checks on macOS — 2026-12-18
 
 The [locked Mac test](evidence/20261218-desktop-lock.md) verified that the
