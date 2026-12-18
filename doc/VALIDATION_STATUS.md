@@ -1,5 +1,10 @@
 # xMind validation status
 
+## Vue public helper in Edge — 2026-12-17
+
+[First edit](evidence/20261217-vue-signature.md) passed 17 runtime checks
+but exposed an unsafe TypeScript predicate. Qualification remains open.
+
 ## CLI request timing — 2026-12-17
 
 [Three session checks](evidence/20261217-cli-timing.md) matched Edge and
