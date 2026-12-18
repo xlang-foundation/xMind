@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Cinema reset and browser verification — 2026-12-18
+
+[Edge workflow, failed attempts and independent checks](evidence/20261218-cinema-reset.md)
+cover a recovered single-file change on macOS. The absent-label check
+failed the run. The isolated browser then typed a search, clicked Reset
+filters and verified the restored counts. The external Edge page and
+independent tests agreed. The feature required several attempts and
+reviewer intervention. Cross-platform qualification remains open.
+
 ## Application failure details — 2026-12-18
 
 [Application replay and offline checks](evidence/20261218-application-action-failures.md)

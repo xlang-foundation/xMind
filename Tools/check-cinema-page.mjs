@@ -1,5 +1,5 @@
 // For reviewed benchmark files only. Node VM and JSDOM are test tools, not a sandbox.
-// node --experimental-vm-modules Tools/check-cinema-page.mjs WORKSPACE JSDOM HTML_SHA256 MODULE_SHA256
+// node --experimental-vm-modules Tools/check-cinema-page.mjs WORKSPACE JSDOM HTML_SHA256 MODULE_SHA256 [--reset]
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -8,7 +8,8 @@ import {createRequire} from 'node:module';
 import {SourceTextModule,SyntheticModule} from 'node:vm';
 import {setImmediate} from 'node:timers/promises';
 
-const [workspace,jsdom,htmlHash,moduleHash]=process.argv.slice(2);
+const [workspace,jsdom,htmlHash,moduleHash,mode,...extra]=process.argv.slice(2);
+assert.ok(!extra.length&&(mode===undefined||mode==='--reset'));
 const {JSDOM}=createRequire(import.meta.url)(jsdom);
 const read=name=>readFileSync(resolve(workspace,'cinema',name));
 function reviewed(name,hash){
@@ -20,6 +21,8 @@ const html=reviewed('index.html',htmlHash);
 const source=reviewed('名字 filter.mjs',moduleHash);
 const data=JSON.parse(read('stars.json'));
 assert.equal(data.length,1593);
+assert.equal(new Set(data.map(r=>r.pageid)).size,data.length);
+assert.ok(data.every(r=>Number.isSafeInteger(r.pageid)&&r.pageid>0&&r.source==='https://en.wikipedia.org/?curid='+r.pageid));
 const dom=new JSDOM(html,{url:'http://127.0.0.1:5173/',runScripts:'outside-only'});
 try{
  const {document}=dom.window,context=dom.getInternalVMContext();
@@ -52,6 +55,29 @@ try{
  assert.equal(requests,1);
  const search=document.querySelector('input'),filter=document.querySelector('#filter');
  assert.ok(search&&filter);
+ function verify(expected){
+   const male=expected.filter(r=>r.gender==='male').length;
+   const female=expected.filter(r=>r.gender==='female').length;
+   const counts='Total: '+expected.length+(mode==='--reset'?', Male: '+male+', Female: '+female:'');
+   assert.equal(document.querySelector('#count').textContent,counts);
+   const actual=[...document.querySelectorAll('#list li a')].map(a=>[a.textContent,a.getAttribute('href')]);
+   assert.deepEqual(actual,expected.map(r=>[r.name,r.source]));
+   if(mode!=='--reset')return;
+   const visible=el=>{
+     for(;el;el=el.parentElement){
+       const css=dom.window.getComputedStyle(el);
+       if(el.hidden||css.display==='none'||css.visibility==='hidden')return false;
+     }
+     return true;
+   };
+   const buttons=[...document.querySelectorAll('button')].filter(b=>b.textContent.trim()==='Reset filters'&&visible(b));
+   const message=[...document.querySelectorAll('body *:not(script)')].some(el=>
+     [...el.childNodes].some(n=>n.nodeType===3&&n.textContent.includes('No matching actors'))&&visible(el));
+   assert.equal(message,expected.length===0,'Empty-state message visibility');
+   assert.equal(buttons.length,expected.length===0?1:0,'Reset button visibility');
+   return buttons[0];
+ }
+ if(mode==='--reset')verify(data);
  const cases=[['  ChAn  ','all'],['  ChAn  ','female'],['  ChAn  ','male'],['zzzzqqq','all'],['    ','female'],['','all']];
  for(const [term,gender] of cases){
    filter.value=gender;
@@ -61,9 +87,29 @@ try{
    search.dispatchEvent(new dom.window.Event('input'));
    assert.ok(queries.length>0&&queries.every(x=>x===term),'Search must pass the original input to the imported function');
    const expected=data.filter(r=>(gender==='all'||r.gender===gender)&&r.name.toLowerCase().includes(term.trim().toLowerCase()));
-   assert.equal(document.querySelector('#count').textContent,'Total: '+expected.length);
-   const actual=[...document.querySelectorAll('#list li a')].map(a=>[a.textContent,a.getAttribute('href')]);
-   assert.deepEqual(actual,expected.map(r=>[r.name,r.source]));
+   verify(expected);
    console.log(JSON.stringify({term,gender,results:expected.length,calls:queries.length}));
+ }
+ if(mode==='--reset'){
+   for(const action of ['escape','reset','reset']){
+     filter.value='female';
+     filter.dispatchEvent(new dom.window.Event('change'));
+     search.value='ZzzNonexistent';
+     search.dispatchEvent(new dom.window.Event('input'));
+     const button=verify([]);
+     if(action==='escape'){
+       search.focus();
+       search.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+     }else{
+       button.focus();
+       button.click();
+     }
+     assert.equal(search.value,'');
+     assert.equal(filter.value,action==='escape'?'female':'all');
+     assert.equal(document.activeElement,search);
+     verify(action==='escape'?data.filter(r=>r.gender==='female'):data);
+   }
+   assert.equal(requests,1);
+   console.log('Escape, repeated reset, focus, counts and source links passed');
  }
 }finally{dom.window.close();}
