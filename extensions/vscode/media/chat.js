@@ -165,6 +165,12 @@ function selectRecoveryRun(id){
 function observeRecovery(event){
   if(!turnRecovery.isConnected||!recoveryOwner||event.run_id!==recoveryOwner||
      !Number.isSafeInteger(event.seq)||event.seq<=recoverySequence)return;
+  if(event.kind==='tool.started'||event.kind==='operation.awaiting_approval'||event.kind==='run.completed'){
+    recoverySequence=event.seq;
+    if(!turnRecovery.hidden&&!turnRecovery.textContent.startsWith('Earlier attempt · '))
+      turnRecovery.textContent='Earlier attempt · '+turnRecovery.textContent;
+    return;
+  }
   if(event.kind==='agent.invalid_proposal'){
     recoverySequence=event.seq;
     turnRecovery.textContent=rejectedProposalLabels.get(event.data?.shape)||recoveryLabels.get(event.kind);

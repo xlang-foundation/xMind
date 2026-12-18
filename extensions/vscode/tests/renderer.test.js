@@ -3752,7 +3752,9 @@ test('malformed action recovery explains the rejected format without exposing th
     assert.match(notice.textContent,pattern);assert.match(notice.textContent,/correction was requested/);
     assert.doesNotMatch(notice.textContent,/PRIVATE/);
   }
-  r.send({type:'event',event:{kind:'run.failed',seq:20,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
+  r.send({type:'event',event:{kind:'operation.awaiting_approval',seq:20,run_id:run,data:{}}});
+  assert.match(notice.textContent,/^Earlier attempt · The new file list/);
+  r.send({type:'event',event:{kind:'run.failed',seq:21,run_id:run,data:{...data,reason:'provider_incomplete_action'}}});
   const card=doc.getElementById('run-failure');
   assert.match(card.textContent,/Invalid action\. .*malformed proposal after a retry.*skipped it/);assert.doesNotMatch(card.textContent,/PRIVATE/);
  }finally{r.dom.window.close();}

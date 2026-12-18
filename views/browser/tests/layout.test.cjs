@@ -456,6 +456,17 @@ test('recovery notice explains a skipped action and stays scoped to the selected
     send({type:'event',event:{seq,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     assert.match(note.textContent,pattern);assert.doesNotMatch(note.textContent,/PRIVATE/);
   }
+  for(const [seq,shape,pattern] of [[31,'create_end',/END_CREATE/],[33,'create_sequence',/duplicate/]]){
+    send({type:'event',event:{seq,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
+    send({type:'event',event:{seq:seq+1,run_id:'app_one',kind:'agent.incomplete_action_retry',data:{action_error:'invalid_block'}}});
+    assert.match(note.textContent,pattern);assert.match(note.textContent,/correction was requested/);
+    assert.doesNotMatch(note.textContent,/PRIVATE/);
+  }
+  emit(36,'operation.awaiting_approval','app_one');
+  emit(35,'agent.file_continuation','app_one');
+  assert.match(note.textContent,/^Earlier attempt · The new file list/);
+  emit(37,'agent.file_continuation','app_one');
+  assert.doesNotMatch(note.textContent,/Earlier attempt/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
   send({type:'runs',selected:'app_two',runs:[{id:'app_two',state:'failed'}]});
   send({type:'event',event:{seq:19,run_id:'app_two',kind:'agent.file_continuation',data:{timeout_kind:'deadline'}}});

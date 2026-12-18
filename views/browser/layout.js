@@ -296,7 +296,7 @@
   recoveryNote.hidden=true;now.after(recoveryNote);
   function blockRetryLabel(previous){
     for(const [shape,label] of rejectedProposalLabels)
-      if(shape.startsWith('command_')&&label===previous)return label+' A correction was requested.';
+      if((shape.startsWith('command_')||shape.startsWith('create_'))&&label===previous)return label+' A correction was requested.';
     return 'xMind skipped a malformed action block and requested a correction.';
   }
   function editRetryLabel(previous){
@@ -309,6 +309,8 @@
     ['build_failed','xMind skipped the executable because its build failed. Rebuild before testing.'],
     ['command_arguments','The command lacked a valid list of program and argument strings. No command in this proposal ran.'],
     ['command_sequence','The command sequence was too long or included extra text. No command in this proposal ran.'],
+    ['create_end','A new file lacked a complete block ending with END_CREATE. xMind skipped the entire proposal.'],
+    ['create_sequence','The new file list contained an invalid path, a duplicate, extra text or too many files. xMind skipped the entire proposal.'],
     ['trailing_content','The model added extra content after an action. xMind skipped the proposal.'],
     ['syntax','The model returned malformed JSON. xMind skipped the proposal.'],
     ['edit_old','The edit lacks a valid OLD marker. xMind skipped this edit.'],
@@ -336,7 +338,8 @@
     ['agent.command_report_corrected','The reply mentioned a skipped command that xMind could not confirm. Check the recorded results in Activity.'],
     ['agent.command_repeat_skipped','Skipped a duplicate command. Review the earlier result in Activity.']
   ]);
-  const clearRecovery=()=>{recoveryNote.hidden=true;recoveryNote.textContent='';};
+  let recoverySequence=0;
+  const clearRecovery=()=>{recoverySequence=0;recoveryNote.hidden=true;recoveryNote.textContent='';};
   const activityRows=new Map(),seenEvents=new Set();let activityRun,activityPhase='Ready',activityStage='',activityCounter=0,activityApprovals=0,outputFrame;
   // Keep ticking metadata outside the live region so screen readers announce phase changes only.
   const clockLine=make('div',undefined,'activity-time');
@@ -847,6 +850,12 @@
     if(kind==='agent.provider_traffic')return;
     const late=settledRuns.has(scope);
     const replay=late&&scope===terminalSnapshot;
+    if(!child&&(!late||replay)&&Number.isSafeInteger(event.seq)&&event.seq>recoverySequence&&
+       (kind==='tool.started'||kind==='operation.awaiting_approval'||kind==='run.completed')){
+      recoverySequence=event.seq;
+      if(!recoveryNote.hidden&&!recoveryNote.textContent.startsWith('Earlier attempt · '))
+        recoveryNote.textContent='Earlier attempt · '+recoveryNote.textContent;
+    }
     if(replay&&kind.startsWith('run.')&&terminalPhase(kind.slice(4)))terminalSnapshot=undefined;
     if(late&&!kind.startsWith('operation.')&&kind!=='tool.completed'&&kind!=='tool.failed'&&
        !(replay&&(kind==='tool.started'||(!child&&recoveryReasons.has(kind)))))return;
@@ -919,6 +928,10 @@
       requestNumber++;fragments=0;activityStage=documentCall?'Waiting for complete reply…':'Waiting for model…';syncActivity();return;
     }
     if(!child&&recoveryReasons.has(kind)&&(!activityRun||!event.run_id||event.run_id===activityRun)){
+      if(Number.isSafeInteger(event.seq)){
+        if(event.seq<=recoverySequence)return;
+        recoverySequence=event.seq;
+      }
       if(kind==='agent.incomplete_action_retry')nextDocument=data.retry_format==='json';
       if(kind==='agent.invalid_proposal'){
         recoveryNote.textContent=rejectedProposalLabels.get(data.shape)||recoveryReasons.get(kind);
