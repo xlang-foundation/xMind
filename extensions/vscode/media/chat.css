@@ -171,6 +171,9 @@ html,body{overflow-x:hidden}
 .turn-counts span{white-space:nowrap}
 .usage-body{padding:8px 0;border-top:1px solid var(--vscode-panel-border,#ffffff20)}
 .usage-caption{font-size:11px;line-height:1.5;opacity:.82;overflow-wrap:anywhere}
+.request-timing .timing-jump{display:block;max-width:100%;height:auto;padding:4px 0;background:transparent;color:var(--vscode-textLink-foreground,#91bafa);font:inherit;line-height:1.5;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+.timing-jump:hover{text-decoration:underline}
+.request-meta:focus,.timing-jump:focus-visible{outline:1px solid var(--vscode-focusBorder,currentColor);outline-offset:-1px}
 .usage-table-wrap{overflow-x:auto;margin:7px 0}
 .usage-table-wrap table{width:100%;border-collapse:collapse;font:inherit;color:inherit}
 .usage-table-wrap :is(td,th){text-align:right;white-space:nowrap;padding:5px 6px;font-weight:400}

@@ -2514,6 +2514,44 @@ test('plan retries retain their transport and reason on reload',()=>{
  }finally{r.dom.window.close();}
 });
 
+test('session timing pairs recorded durations and jumps to the slowest request across turns',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const message={type:'history',history:[{role:'user',seq:7,data:{content:'Check'}},{role:'user',seq:9,data:{content:'Again'}}],
+    turnMetrics:[{first:7,last:7,state:'completed',requests:[
+      {status:'retried',kind:'retry',ms:1000,ttft:0},
+      {status:'completed',kind:'reply',ms:216904,ttft:214002}]},
+      {first:9,last:9,state:'cancelled',requests:[{status:'unconfirmed',ms:21350}]}]};
+  r.send(message);
+  const panel=doc.getElementById('inspector-metrics');
+  const split=panel.querySelector('.request-timing');
+  assert.deepEqual([...split.querySelectorAll('dd')].map(el=>el.textContent),['3m 34.0s','3.90s']);
+  assert.match(split.textContent,/2 of 3 requests/);
+  const jump=split.querySelector('.timing-jump');
+  assert.match(jump.textContent,/3m 34.0s · Turn 1 \/ #2/);
+  jump.click();
+  const turns=panel.querySelectorAll('details.turn-usage');
+  assert.equal(turns[0].open,false);
+  assert.equal(turns[1].open,true);
+  assert.equal(doc.activeElement,turns[1].querySelectorAll('.request-meta')[1]);
+  assert.equal(doc.querySelector('#history tfoot td:nth-last-child(2)').textContent,'3m 34.0s');
+  assert.ok(!r.posted.some(item=>item.type==='select-run'));
+ }finally{r.dom.window.close();}
+});
+
+test('missing or impossible first-token times do not invent latency or negative generation time',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
+    turnMetrics:[{first:7,last:7,state:'failed',requests:[{ms:123,ttft:124},{ms:77},{ttft:-1}]}]});
+  const split=doc.querySelector('#inspector-metrics .request-timing');
+  assert.match(split.textContent,/0 of 3 requests/);
+  assert.equal(split.querySelector('button,dd'),null);
+  assert.equal(doc.querySelector('#history tbody tr td:nth-last-child(2)').textContent,'—');
+  assert.equal(doc.querySelector('#history tfoot td:nth-last-child(2)').textContent,'—');
+ }finally{r.dom.window.close();}
+});
+
 test('rejected streams keep measured latency distinct from unknown on reload',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
@@ -2524,6 +2562,7 @@ test('rejected streams keep measured latency distinct from unknown on reload',()
       {status:'completed',kind:'reply',ttft:0,ms:800}]}]});
   const rows=doc.getElementById('history').querySelectorAll('tbody tr');
   const meta=doc.getElementById('inspector-metrics').querySelectorAll('.request-meta');
+  assert.equal(doc.querySelector('#history tfoot td:nth-last-child(2)').textContent,'≥1.25s');
   for(const [i,expected] of ['1.25s','—','0.00s'].entries()){
    assert.equal(rows[i].querySelectorAll('td')[4].textContent,expected);
    assert.ok(meta[i].textContent.includes('TTFT '+expected));

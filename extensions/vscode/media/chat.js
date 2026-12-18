@@ -1031,6 +1031,7 @@ function normalizeTurns(records){
     // A malformed entry is an unknown request, never proof of a local turn.
     const requests=t.requests.map(r=>r&&typeof r==='object'&&!Array.isArray(r)?r:{}).map(r=>({
       ...r,cache:validCount(r.cache)&&(!validCount(r.input)||r.cache<=r.input)?r.cache:null,
+      ttft:validCount(r.ttft)&&(!validCount(r.ms)||r.ttft<=r.ms)?r.ttft:null,
       total:validCount(r.total)?r.total:validCount(r.input)&&validCount(r.output)?r.input+r.output:null,
       total_partial:!validCount(r.total)&&r.input_partial===true
     }));
@@ -1231,7 +1232,7 @@ function requestBreakdown(turn,sidebar=false){
     });
     const foot=node('tr');foot.append(node('th','All'));
     for(const key of sidebar?['input','output','cache']:['input','output','cache','total'])foot.append(node('td',measuredText(totals[key])));
-    if(!sidebar)foot.append(node('td','—'));
+    if(!sidebar)foot.append(node('td',measuredText(measuredSum(requests,'ttft'),duration)));
     foot.append(node('td',measuredText(totals.ms,duration)));table.createTFoot().append(foot);
     wrap.tabIndex=0;
     wrap.append(table);body.append(wrap);
@@ -1243,6 +1244,50 @@ function requestBreakdown(turn,sidebar=false){
     body.append(node('div','— unavailable · ≥ partial total','usage-caption'));
   details.append(summary,body);
   return details;
+}
+// Keep both parts on the same denominator. In particular a cancelled
+// request with elapsed time but no first token belongs to neither part.
+function renderRequestTiming(panel,turns,total){
+  if(!total)return;
+  let before=0,after=0,paired=0,longest;
+  for(const turn of turns)turn.requests.forEach((request,index)=>{
+    const {ttft,ms}=request;
+    if(!validCount(ttft))return;
+    if(!longest||ttft>longest.ttft)longest={turn,index,ttft};
+    if(!validCount(ms)||ttft>ms)return;
+    before+=ttft;
+    after+=ms-ttft;
+    paired++;
+  });
+  const group=node('section',undefined,'request-timing');
+  group.append(node('h4','Model time breakdown'));
+  if(paired&&validCount(before+after)){
+    const times=node('dl',undefined,'session-stat-grid');
+    for(const [label,value] of [['To first token',before],['After first token',after]]){
+      const cell=node('div');
+      cell.append(node('dt',label),node('dd',duration(value)));
+      times.append(cell);
+    }
+    group.append(times);
+  }
+  group.append(node('p','Timing split available for '+count(paired)+' of '+count(total)+
+    (total===1?' request.':' requests.'),'usage-caption'));
+  if(longest){
+    const {turn,index,ttft}=longest;
+    const jump=node('button','Longest recorded wait · '+duration(ttft)+' · Turn '+turn.number+' / #'+(index+1),'timing-jump');
+    jump.type='button';
+    jump.addEventListener('click',()=>{
+      const details=[...panel.querySelectorAll('details.turn-usage')].find(item=>item.dataset.turn===String(turn.first));
+      const target=details?.querySelectorAll('.request-meta')[index];
+      if(!target)return;
+      details.open=true;
+      target.tabIndex=-1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView?.({block:'nearest'});
+    });
+    group.append(jump);
+  }
+  panel.append(group);
 }
 function renderSessionMetrics(turns){
   const panel=byId('inspector-metrics');if(!panel)return;
@@ -1274,6 +1319,7 @@ function renderSessionMetrics(turns){
     count(empty.filter(r=>r.status==='failed').length)+' failed · '+
     measuredText(measuredSum(empty,'output'))+' output tokens included in totals','usage-caption'));
   if(wall.partial||Object.values(stats).some(s=>s.partial))panel.append(node('p','— unavailable · ≥ partial total','usage-caption'));
+  renderRequestTiming(panel,turns,requests.length);
   panel.append(node('h4','Turns · newest first'));
   for(const turn of [...turns].reverse()){
     const detail=requestBreakdown(turn,true);detail.open=expanded.has(detail.dataset.turn);panel.append(detail);

@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Model timing in Metrics — 2026-12-17
+
+[Two saved CantorServe conversations](evidence/20261217-model-time-breakdown.md)
+matched the request timings in Edge. The longest recorded wait opened the
+correct request in both sessions. Installed Mac renderer tests passed.
+
 ## First-output deadline and cancellation — 2026-12-17
 
 [Transport and live Edge checks](evidence/20261217-first-output-transport.md)
