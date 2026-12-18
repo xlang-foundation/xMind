@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Recovery report ordering on macOS — 2026-12-18
+
+[Edge and renderer checks](evidence/20261218-recovery-order.md) cover
+test order in copied reports and follow-up drafts, including refresh
+after empty or cancelled tests. The shared suites passed 905 checks.
+
 ## C++ denial and revision on macOS — 2026-12-18
 
 [Edge revision and independent binary checks](evidence/20261218-edge-cpp-revision.md)

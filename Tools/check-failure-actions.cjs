@@ -58,11 +58,18 @@ try{
   assert.equal(copy,undefined);
   d.getElementById('copy-recovery-report').click();
   const lines=copy.split('\n');
-  assert.equal(lines.length,labels.length+2);
+  const order=[...list.querySelectorAll('p')].find(p=>/^(All test reports predate|Test reports before)/.test(p.textContent));
+  const steps=2+Number(!!d.getElementById('turn-deadline-note')?.textContent)+Number(!!order);
+  assert.equal(lines.length,labels.length+steps);
+  if(order)assert.equal(lines[steps-1],order.textContent);
+  if(id==='8a681c6b329f45419d2e765c0a04cb39'){
+   assert.equal(order?.textContent,'Test reports before the latest edit · 1 of 2');
+   assert.equal(lines.filter(line=>line.includes('CTest reported 1 test')).length,2);
+  }
   for(const [i,op] of operations.entries()){
    const row=saved.find(it=>it.id===op.id);
    assert.ok(row);
-   assert.ok(lines[i+2].startsWith((i+1)+'. '+labels[i]));
+   assert.ok(lines[i+steps].startsWith((i+1)+'. '+labels[i]));
    if(row.state==='succeeded'&&['create_file','replace_file'].includes(row.tool)){
     assert.equal(labels[i],(row.tool==='create_file'?'Created ':'Edited ')+JSON.parse(row.result).path);
     verified++;
@@ -70,7 +77,7 @@ try{
     const result=JSON.parse(row.result);
     const exit=result.termination==='exited'?'exit '+result.exit_code:result.termination.replace('_',' ');
     assert.ok(labels[i].startsWith('Command · '+exit));
-    assert.ok(lines[i+2].endsWith(' · '+result.elapsed_ms+' ms'));
+    assert.ok(lines[i+steps].endsWith(' · '+result.elapsed_ms+' ms'));
     verified++;
    }
   }

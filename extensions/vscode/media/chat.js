@@ -1846,12 +1846,13 @@ const recoveryLead='Continue the unfinished work from the interrupted turn. Chec
 const recoveryDivider='\n\nOriginal request\n';
 function recoveryTask(text){
   // Replace only complete generated summaries. Preserve any added instructions.
-  const count=/^[1-9]\d* (?:file changes? recorded|failed browser checks?|interrupted commands?|commands? with failing tests|commands? with skipped or todo tests|commands? exited (?:0|nonzero))$/;
+  const count=/^[1-9]\d* (?:file changes? recorded|failed browser checks?|interrupted commands?|commands? with (?:failing tests|no tests run|cancelled tests|skipped or todo tests)|commands? exited (?:0|nonzero))$/;
   const end='. Review saved results before repeating any action.';
   while(text.startsWith(recoveryLead)){
     const split=text.indexOf(recoveryDivider,recoveryLead.length);
     if(split<0)break;
-    const summary=text.slice(recoveryLead.length,split);
+    const summary=text.slice(recoveryLead.length,split).replace(
+      /\n(?:All test reports predate the latest edit|Test reports before the latest edit · [1-9]\d* of [1-9]\d*)$/,'');
     if(!summary.endsWith(end)||!summary.slice(0,-end.length).split(' · ').every(part=>count.test(part)))break;
     const task=text.slice(split+recoveryDivider.length);
     if(!task.trim()||task.trimStart().startsWith('/'))break;
@@ -1869,7 +1870,8 @@ function followUpText(){
     const f=operationRows.get(id).facts;
     return !f.unresolved&&(f.changed||Number.isSafeInteger(f.exit));
   }))return;
-  const text=recoveryLead+recoverySummary(actions)+recoveryDivider+recoveryTask(source.text);
+  const timing=testOrderNotice(actions.map(([id])=>operationRows.get(id).facts));
+  const text=recoveryLead+recoverySummary(actions)+(timing?'\n'+timing:'')+recoveryDivider+recoveryTask(source.text);
   if(text.length<=262144)return text;
 }
 function syncFollowUp(){
@@ -1920,7 +1922,7 @@ function syncFailedActions(){
   copy.onclick=()=>{
     if(!copy.isConnected||failedRun!==run||byId('runs').value!==run||failedActionKey!==signature)return;
     const lines=actions.map(([id,label],i)=>[String(i+1)+'. '+label,operationRows.get(id).facts.detail].filter(Boolean).join(' · '));
-    const text=[failedActionList.dataset.reason,byId('turn-deadline-note')?.textContent,summary,...lines].filter(Boolean).join('\n');
+    const text=[failedActionList.dataset.reason,byId('turn-deadline-note')?.textContent,summary,timing,...lines].filter(Boolean).join('\n');
     if(text.length<=1048576)requestCopy(copy,text);
     else byId('status').textContent='Report too large to copy. Review the individual actions.';
   };

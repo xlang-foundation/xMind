@@ -1002,6 +1002,44 @@ test('timeout follow-up uses confirmed outcomes only and never sends or overwrit
   switched.click();assert.equal(prompt.value,'');
  }finally{r.dom.window.close();}
 });
+test('timeout recovery keeps test chronology and refreshes cancelled and empty test summaries',()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='failure',session_id='saved',text='Fix the build and test it.';
+ const prompt=doc.getElementById('prompt');
+ const turn={run_id,session_id,first:5,last:5,state:'failed',requests:[]};
+ const history=content=>r.send({type:'transcript',turnMetrics:[turn],history:[{id:'msg_5',seq:5,role:'user',data:{content}}]});
+ const plan={workspace_id:'fixture-root',folder_id:'folder',workspace_revision:2,target_workspace_id:'folder',path:'intervals.mk',
+  file_id:'file',before_content:'PRIVATE',after_content:'SECRET',before_sha256:'a'.repeat(64),after_sha256:'b'.repeat(64)};
+ const edit={id:'edit',run_id,workspace_id:plan.workspace_id,tool:'replace_file',state:'succeeded',expires_unix_ms:0,
+  arguments_json:JSON.stringify(plan),result_json:JSON.stringify({path:plan.path,file_id:plan.file_id,after_sha256:plan.after_sha256})};
+ const result=processOutcomeFixture();
+ result.stdout.byte_count=result.stdout.retained_bytes;result.truncated=false;
+ const report=(id,passed,cancelled)=>({...processProposalFixture(),id,run_id,state:'succeeded',
+  result_json:JSON.stringify({...result,operation_id:id,exit_code:0}),
+  reported_tests:{runner:'Node',total:passed+cancelled,passed,failed:0,skipped:0,todo:0,cancelled,raw:'PRIVATE'}});
+ const passed=report('pass',2,0),empty=report('empty',0,0),cancelled=report('cancelled',0,2);
+ try{
+  r.send({type:'sessions',selected:session_id,workspace_id:'fixture-root',sessions:[{id:session_id,title:'Saved'}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'provider_timeout'}}});
+  let previous=text;
+  for(const [operations,notice] of [[[passed,edit],'All test reports predate the latest edit'],
+    [[empty,edit,cancelled],'Test reports before the latest edit · 1 of 2'],[[edit,passed],'']]){
+   prompt.value='';history(previous);r.send({type:'operations',operations});
+   doc.getElementById('copy-recovery-report').click();
+   const copy=r.posted.at(-1).text;
+   const n=r.posted.length;doc.getElementById('draft-follow-up').click();
+   assert.equal(r.posted.length,n);
+   for(const value of [copy,prompt.value]){
+    if(notice)assert.ok(value.includes(notice),value);
+    else assert.doesNotMatch(value,/predate|before the latest edit|cancelled tests|no tests run/);
+   }
+   if(operations.includes(empty))assert.match(prompt.value,/no tests run.*cancelled tests/);
+   assert.equal(prompt.value.split('Original request').length,2);
+   assert.ok(prompt.value.endsWith(text));assert.doesNotMatch(prompt.value,/PRIVATE|SECRET|intervals.mk/);
+   previous=prompt.value;
+  }
+ }finally{r.dom.window.close();}
+});
 test('local recovery report binds process receipts, keeps drafts and never resends',()=>{
  const r=renderer(),doc=r.dom.window.document,run_id='failed-run';
  try{
