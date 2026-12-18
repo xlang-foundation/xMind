@@ -376,6 +376,17 @@ int main() {
     assert(requested_source("Read `My file.ts` and test")=="My file.ts");
     assert(requested_source("Read \"src/app.js.test.ts\"")=="src/app.js.test.ts");
     assert(requested_source("Fix intervals.cpp so invalid inputs fail.")=="intervals.cpp");
+    for(const auto suffix:{".sh",".bash",".zsh",".ps1",".bat",".cmd"}){
+        const auto path=std::string("scripts/test_cli")+suffix;
+        assert(requested_source("Fix "+path+" so invalid inputs fail.")==path);
+        assert(agentflow::requested_read_list("Read "+path+" and repair the tests.")==std::vector<std::string>{path});
+        assert(agentflow::requested_read_list("Read ../"+path+" first.").empty());
+        assert(agentflow::requested_read_list("Read "+path+".bak first.").empty());
+        assert(agentflow::requested_read_list("Read "+path+". No tools.").empty());
+        assert(agentflow::turn_limits("Fix only "+path+". Preserve all checks.").edit_target==path);
+    }
+    assert(agentflow::requested_read_list("Read test_peakgap.sh and repair the Bash tests without changing peakgap.cpp.")==
+           std::vector<std::string>{"test_peakgap.sh"});
     assert(requested_source("Change bytefreq.cpp so --test prints a success message. Rebuild and run the self-tests.")=="bytefreq.cpp");
     assert(requested_source("In bytefreq.cpp, print OK on stdout when all self-tests pass.")=="bytefreq.cpp");
     assert(requested_source("Please change `src/My Parser.cpp` to report errors.")=="src/My Parser.cpp");

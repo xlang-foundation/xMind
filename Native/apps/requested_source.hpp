@@ -318,6 +318,7 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
         if (c!='.') continue;
         for (auto suffix : {".cpp"sv,".hpp"sv,".cc"sv,".c"sv,".h"sv,".js"sv,".mjs"sv,".cjs"sv,
                             ".ts"sv,".tsx"sv,".jsx"sv,".vue"sv,".html"sv,".css"sv,".py"sv,
+                            ".sh"sv,".bash"sv,".zsh"sv,".ps1"sv,".bat"sv,".cmd"sv,
                             ".go"sv,".rs"sv,".java"sv,".cs"sv,".swift"sv,".kt"sv,".x"sv,".mk"sv,".cmake"sv}) {
             if (!candidate.substr(i).starts_with(suffix)) continue;
             const auto n=i+suffix.size();
