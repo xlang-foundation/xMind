@@ -949,6 +949,18 @@ void command_replay_contract(){
         auto unrelated=written;unrelated["path"]="other.cpp";
         step(other,unrelated);
         require(step(run,outcome("other",0))==outcome("other",0),"unrelated edit invalidated program");
+        guard=CommandReplay{};
+        launched=0;
+        step(save,written);
+        step(build,outcome("first-build-failed",1));
+        require(step(run,outcome("previous-turn",0)).contains("error")&&launched==2,
+            "Failed first build let a previous turn's executable reach approval");
+        require(guard.guidance().find("failed")!=std::string::npos,"Missing failed compiler guidance");
+        const ModelToolCall otherRun{"other-run","run_command",R"({"executable":"./other","arguments":[]})"};
+        require(step(otherRun,outcome("unrelated",0))==outcome("unrelated",0),"Failed build blocked unrelated executable");
+        require(step(run,outcome("stale",0)).contains("error")&&launched==3,"Unrelated exit cleared failed build");
+        step(fixed,outcome("repair",0));
+        require(step(run,outcome("current",0))==outcome("current",0)&&launched==5,"Successful repair remained blocked");
     }
     CommandReplay cycle;
     auto execute=[&](const ModelToolCall& step,Json reply){

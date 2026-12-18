@@ -452,7 +452,7 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   send({type:'event',event:{seq:27,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape:'rebuild_required',text:'PRIVATE'}}});
   assert.match(note.textContent,/skipped.*executable.*source changed.*Rebuild/i);
   assert.doesNotMatch(note.textContent,/PRIVATE/);
-  for(const [seq,shape,pattern] of [[28,'edit_anchors',/verify all changes/],[29,'edit_block_limit',/four edit blocks/]]){
+  for(const [seq,shape,pattern] of [[28,'edit_anchors',/verify all changes/],[29,'edit_block_limit',/four edit blocks/],[30,'build_failed',/build failed.*Rebuild/]]){
     send({type:'event',event:{seq,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     assert.match(note.textContent,pattern);assert.doesNotMatch(note.textContent,/PRIVATE/);
   }

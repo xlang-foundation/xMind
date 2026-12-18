@@ -58,6 +58,7 @@ class CommandReplay {
     struct Build {
         std::set<std::string> inputs;
         bool stale=false;
+        bool failed=false;
     };
     std::map<std::string,Build> builds_;
     static std::string relative(std::string_view path){
@@ -67,10 +68,11 @@ class CommandReplay {
            path.find("//")!=path.npos)return {};
         return std::string(path);
     }
-    void remember_build(std::string_view name,const Json& argv){
+    void remember_build(std::string_view name,const Json& argv,bool failed){
         if(name!="g++" && name!="clang++" && name!="c++" && name!="cc" &&
            name!="gcc" && name!="clang" && name!="rustc")return;
         Build build;
+        build.failed=failed;
         std::string output;
         for(std::size_t i=0;i<argv.size();++i){
             const auto& arg=argv[i].get_ref<const std::string&>();
@@ -411,10 +413,13 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(std::ranges::any_of(builds_,[](const auto& pair){return pair.second.failed;}))
+            info+=" A compiler command failed. Its output path might still contain an older executable. "
+                  "Inspect the compiler diagnostics and obtain a successful rebuild before testing that output.";
         if(!launch_warnings_.empty())info+=" A successful parent command printed a possible child launch error. "
             "Check the recorded stderr and distinguish the parent exit from verification of the child. "
             "Do not claim all tests passed from the parent status alone.";
-        if(std::ranges::any_of(builds_,[](const auto& pair){return pair.second.stale;}))
+        if(std::ranges::any_of(builds_,[](const auto& pair){return pair.second.stale&&!pair.second.failed;}))
             info+=" A source used by a successful compiler command changed. Rebuild the affected program "
                   "using the earlier compiler arguments before running it again. Wait for a successful "
                   "compiler exit before proposing the test. Respect user limits and approvals.";
@@ -514,6 +519,9 @@ public:
         if(!id.empty() && call.name=="run_command" && !builds_.empty()){
             const auto exe=Json::parse(call.arguments_json).at("executable").get<std::string>();
             const auto found=builds_.find(relative(exe));
+            if(exe.starts_with("./") && found!=builds_.end() && found->second.failed)
+                return {{"executed",false},{"error",{{"code","build_failed"},
+                    {"message","The compiler failed for this output. Rebuild successfully before testing. No command was launched."}}}};
             if(exe.starts_with("./") && found!=builds_.end() && found->second.stale)
                 return {{"executed",false},{"error",{{"code","rebuild_required"},
                     {"message","This executable predates a source edit. Rebuild it before testing. No command was launched."}}}};
@@ -597,7 +605,7 @@ public:
             failed_without_arguments_=*code!=0&&argv.empty();
             const auto& executable=args.at("executable").get_ref<const std::string&>();
             const auto name=std::string_view(executable).substr(executable.rfind('/')+1);
-            if(*code==0)remember_build(name,argv);
+            remember_build(name,argv,*code!=0);
             build_driver_=name=="make"||name=="gmake"||name=="ninja"||
                 (name=="cmake"&&!argv.empty()&&argv.front()=="--build");
             if(build_driver_)build_excerpt_=*code==0?build_excerpt(result):BuildExcerpt{};

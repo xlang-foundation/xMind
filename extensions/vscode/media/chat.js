@@ -118,6 +118,7 @@ const draftProgressLabels=new Map([
 ]);
 const rejectedProposalLabels=new Map([
   ['rebuild_required','xMind skipped the executable because its source changed. Rebuild before testing.'],
+  ['build_failed','xMind skipped the executable because its build failed. Rebuild before testing.'],
   ['command_arguments','The command lacked a valid list of program and argument strings. No command in this proposal ran.'],
   ['command_sequence','The command sequence was too long or included extra text. No command in this proposal ran.'],
   ['trailing_content','The model added extra content after an action. xMind skipped the proposal.'],
