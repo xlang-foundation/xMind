@@ -67,3 +67,31 @@ restart. The managed preview returned HTTP 200 and Edge rendered 1,593
 entries on reload. Repeated the follow-up in run
 `4c143f644e6e4ef9903e84e6d772004e`. This request spells out the return
 type in prose, so it does not test the explicit signature reminder.
+
+The repeated prose follow-up failed without writes after two empty
+responses (7,002 input, 314 output, 0 cached, 2m 17.9s). The stream
+and document empty events both require a normal stop in the adapter.
+The reason for the missing output is unknown.
+
+## Explicit signature repair
+
+> Fix packages/shared/src/general.ts to match the requested isNonEmptyString(value: unknown): boolean signature. Preserve the runtime behavior. Then finish the missing tests in packages/shared/__tests__/general.spec.ts and run the shared suite.
+
+In run `dcd8ce4b0d204d2585420a906154f0a1`, the first stream was empty.
+The document retry proposed a one-line change. Edge approval
+`0fab05c32cdd4702ee8d77a8840fce17` changed the return annotation to
+boolean. This was an assisted repair. The prompt and history changed,
+so the result does not isolate the effect of the adapter change.
+
+Independent checks after the repair, before new tests, passed 17 production
+assertions, 88 shared tests and the incremental no-emit type check. Rebuilt
+the CommonJS package with `node scripts/build.js shared --formats cjs,esm-bundler`,
+emitted declarations with `node node_modules/typescript/bin/tsc -p tsconfig.build.json --noCheck`
+and bundled them with `TARGETS=shared node node_modules/rollup/dist/bin/rollup -c rollup.dts.config.js`.
+Verified the CommonJS output and declaration only. The negative consumer now
+gets TS2339. The unrelated tracked diff still hashed to
+`982e919886c03a468fd01e3f73c22fd84121eb99756f6377541211c9fd1f3536`.
+
+The turn then failed with two empty replies. Edge preserved the edit
+and identified it in the failure panel. The 88 tests above were run by
+the independent reviewer. The agent had not added or executed any tests.
