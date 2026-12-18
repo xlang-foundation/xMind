@@ -102,6 +102,19 @@ int main() {
             const auto typedText=cantorserve::text_actions(typed,false,retry).messages.back().content;
             assert(typedText.find(guidance)!=std::string::npos);
             assert(typedText.find("plain boolean")<typedText.find("Current user task:"));
+            auto addition=typed;
+            addition.messages[1].content="Add a public accepts(x: unknown): boolean helper to App src in src/api.ts. Add tests in test.ts and run them.";
+            addition.messages[2].tool_calls[0].arguments_json=R"({"path":"src/api.ts"})";
+            addition.messages.back().content=R"({"path":"src/api.ts","content":"export const other = () => {\n  return true\n}\nexport const next = 1\n","offset":1,"has_more":true})";
+            const auto proposal=cantorserve::text_actions(addition,false,retry);
+            assert(proposal.messages.back().content.find("outside the existing function")!=std::string::npos);
+            assert(proposal.messages.back().content.find("No ellipses")!=std::string::npos);
+            assert(proposal.messages.back().content.find("EDIT <relative path>")!=std::string::npos);
+            assert(proposal.messages.front().content.find("run_command")==std::string::npos);
+            for(auto other:{"Add a public foo(): boolean in other.ts.","Explain how to add a public foo(): boolean in src/api.ts."}){
+                addition.messages[1].content=other;
+                assert(cantorserve::text_actions(addition,false,retry).messages.back().content.find("outside the existing function")==std::string::npos);
+            }
             typed.messages[1].content="Fix api.ts and run tests.";
             assert(cantorserve::text_actions(typed,false,retry).messages.back().content.find(guidance)==std::string::npos);
             for(auto path:{"lib/api.spec.ts","widget.test.tsx","test.js","test.jsx","suite.mjs","test.cjs"}){
@@ -439,6 +452,21 @@ int main() {
     assert(requested_source("Add the missing regression test in intervals.mk for a standalone plus sign.")=="intervals.mk");
     assert(requested_source("Please add a guard to src/Parser.ts. Run tests.")=="src/Parser.ts");
     assert(requested_source("Add a public isNonEmptyString(value: unknown): boolean helper to @vue/shared in packages/shared/src/general.ts. Add unit tests in packages/shared/__tests__/general.spec.ts.")=="packages/shared/src/general.ts");
+    {
+        const auto pages=agentflow::direct_read_ranges(
+            "Add a public isAsciiHexString(value: unknown): boolean helper to Vue shared in packages/shared/src/general.ts. "
+            "Accept only nonempty strings of ASCII hexadecimal digits, in either case. "
+            "Add regression tests in packages/shared/__tests__/general.spec.ts using the public export and run npm test -- packages/shared. Keep existing changes intact.",false);
+        assert(pages.size()==1 && pages.front().path=="packages/shared/src/general.ts");
+        assert(requested_source("Add parse() to Acme Core in lib/Core/Parser.cpp.")=="lib/Core/Parser.cpp");
+        assert(requested_source("Add x() to foo.ts in lib/foo/main.ts")=="foo.ts");
+        for(auto prompt:{"Add x() to Acme Core in lib/Other/Parser.cpp","Add x() to Acme Core in lib/CoreExtra/Parser.cpp",
+                         "Add x() to Acme Core in ../Core/Parser.cpp","Add x() to Acme Core in lib/Core/.secret.ts",
+                         "Add x() to Acme Core in lib/Core/main.ts. No tools.","Add x() to Acme Core in lib/Core/main.ts. Do not read files.",
+                         "Add x() to Acme Core or Tools in lib/Tools/main.ts",
+                         "Add x() to Acme Core in lib/Other/main.ts. Test lib/Core/main.ts","Add x() to Acme Core in https://site/Core/main.ts"})
+            assert(!requested_source(prompt));
+    }
     assert(requested_source("Add merge(left: T, right: T): T to Src/Merge.ts.")=="Src/Merge.ts");
     assert(requested_source("Please add reset() in Engine.cpp.")=="Engine.cpp");
     for(auto prompt:{"Add x() to @org/lib in ../bad.ts","Add x() to @org/../lib in other.ts",

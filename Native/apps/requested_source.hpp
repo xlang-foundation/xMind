@@ -154,6 +154,7 @@ inline std::size_t signature_length(std::string_view phrase){
 // history, tool output, arbitrary mentions, URLs or filesystem candidates.
 inline std::optional<std::string> requested_source(std::string_view prompt) {
     using namespace std::literals;
+    std::string_view required_module;
     const bool read=prompt.starts_with("Read ") || prompt.starts_with("read ");
     if(read) prompt.remove_prefix(5);
     else {
@@ -291,6 +292,26 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
                            package.find('/',slash+1)!=package.npos||
                            package.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-/")!=package.npos)return {};
                         phrase.remove_prefix(space+4);
+                    }else if(signature&&word=="to"){
+                        // A project and module can precede an explicit path.
+                        // Require the module as a complete directory of that
+                        // same path. Never search other sentences for a match.
+                        const auto original=prompt.substr(prompt.size()-phrase.size());
+                        const auto split=original.find(" in ");
+                        if(split<=97){
+                            const auto pair=original.substr(0,split);
+                            const auto space=pair.find(' ');
+                            const auto identifier=[](std::string_view name){
+                                return !name.empty()&&name.size()<=48&&
+                                    name.find_first_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")==0&&
+                                    name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==name.npos;
+                            };
+                            if(space!=pair.npos&&identifier(pair.substr(0,space))&&
+                               pair.front()>='A'&&pair.front()<='Z'&&identifier(pair.substr(space+1))){
+                                required_module=pair.substr(space+1);
+                                phrase.remove_prefix(split+4);
+                            }
+                        }
                     }
                     prompt=prompt.substr(prompt.size()-phrase.size());
                     break;
@@ -330,6 +351,15 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
             // Bare names containing spaces need a directory prefix. Quote
             // root filenames with spaces to distinguish them from prose.
             if (!quoted && (path.find(' ')<path.find('/') || (!read && path.find(' ')!=path.npos))) return {};
+            if(!required_module.empty()){
+                auto rest=path;
+                for(;;){
+                    const auto slash=rest.find('/');
+                    if(slash==rest.npos)return {};
+                    if(rest.substr(0,slash)==required_module)break;
+                    rest.remove_prefix(slash+1);
+                }
+            }
             return std::string(path);
         }
     }

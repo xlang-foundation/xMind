@@ -2324,6 +2324,17 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         if(task.starts_with("Please ")||task.starts_with("please "))task.remove_prefix(7);
         const bool leading_only=task.starts_with("Only ")||task.starts_with("only ");
         if(leading_only)task.remove_prefix(5);
+        // A public addition often names the signature before the module.
+        // Keep both response formats on the same literal edit projection.
+        if(!leading_only && (task.starts_with("Add a public ")||task.starts_with("add a public ")) &&
+           task.find("):")!=task.npos){
+            const auto page=Json::parse(wire.messages.back().content,nullptr,false);
+            if(page.contains("path") && page["path"].is_string()){
+                const auto& path=page["path"].get_ref<const std::string&>();
+                if((path.ends_with(".ts")||path.ends_with(".tsx")) && task_names_path(task,path))
+                    return "public_addition";
+            }
+        }
         const auto space=task.find(' ');
         if(space==task.npos)return {};
         const auto verb=task.substr(0,space);
@@ -2875,6 +2886,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "for approval. Never guess or increase the count to bypass a conflict. If the scope is unclear, ask first.";
     }else if(focused_edit){
         if(document_retry)wire.messages.back().content+="\nThe previous reply was empty. No action ran from it.";
+        if(named_edit=="public_addition")wire.messages.back().content+=
+            "\nPlace a new module export outside the existing function. Insert before a unique top-level "
+            "export declaration, copying that anchor unchanged after the addition. Never insert after "
+            "a return statement inside a function. If you cannot see a safe boundary, read more source.";
         if(!named_edit.empty())wire.messages.back().content+=
             "\nPreserve regression coverage. When behavior changes, replace obsolete assertions with tests of "
             "the new behavior and retain checks of valid inputs. Never delete tests just to make a build pass.";
@@ -2884,7 +2899,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "For insertions, anchor on a unique statement, not a closing delimiter. "
             "When changing an import and adding a test, consider placing the test next to that import if appropriate. "
             "Preserve tabs and backslashes. No JSON escaping or Markdown. ";
-        wire.messages.back().content+=(named_repair||source.retry_invalid_edit)
+        wire.messages.back().content+=(named_repair||named_edit=="public_addition"||source.retry_invalid_edit)
             ? "Use the smallest contiguous replacement. No ellipses. Never guess lines beyond this page.\n"
             : "For separate changes on this page only, put ... alone on a line in both OLD and NEW to keep unchanged lines between unique complete lines. Never start or end either section with it.\n";
         wire.messages.back().content+=
