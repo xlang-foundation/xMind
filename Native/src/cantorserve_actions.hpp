@@ -708,22 +708,27 @@ inline std::string match_context_hint(const ModelRequest& source){
        !change.contains("old_text") || !change["old_text"].is_string())return {};
     const std::string_view text=page["content"].get_ref<const std::string&>();
     const std::string_view anchor=change["old_text"].get_ref<const std::string&>();
-    if(anchor.empty() || anchor.find_first_of("\r\n")!=anchor.npos)return {};
+    if(anchor.empty() || anchor.size()>text.size() || anchor.find_first_not_of(" \t\n")==anchor.npos ||
+       anchor.find('\r')!=anchor.npos)return {};
     std::vector<std::size_t> starts{0};
     for(std::size_t i=0;i<text.size();++i)if(text[i]=='\n' && i+1<text.size())starts.push_back(i+1);
     starts.push_back(text.size());
     unsigned matches=0;
     std::string hint;
-    for(std::size_t i=0;i+1<starts.size();++i){
-        const auto line=text.substr(starts[i],starts[i+1]-starts[i]);
-        const auto found=line.find(anchor);
-        if(found==line.npos)continue;
-        if(++matches>6 || line.find(anchor,found+1)!=line.npos)return {};
+    // A closing block can span several lines. Only suggest ranges that
+    // contain the entire rejected literal and exactly one of its matches.
+    std::size_t previous_end=0;
+    for(auto found=text.find(anchor);found!=text.npos;found=text.find(anchor,found+1)){
+        if(++matches>6 || found<previous_end)return {};
+        previous_end=found+anchor.size();
+        const auto i=static_cast<std::size_t>(std::upper_bound(starts.begin(),starts.end(),found)-starts.begin()-1);
         bool unique=false;
         for(std::size_t width=1;width<=5 && !unique;++width){
             for(std::size_t first=i+1>width?i+1-width:0;first<=i && first+width<starts.size();++first){
                 auto block=text.substr(starts[first],starts[first+width]-starts[first]);
                 if(block.ends_with('\n'))block.remove_suffix(1);
+                if(starts[first]+block.size()<previous_end || block.find(anchor)!=found-starts[first] ||
+                   block.find(anchor,found-starts[first]+1)!=block.npos)continue;
                 if(text.find(block)!=starts[first] || text.find(block,starts[first]+1)!=text.npos)continue;
                 hint+=" Match on line "+std::to_string(i+1)+", unique range "+
                     std::to_string(first+1)+"-"+std::to_string(first+width)+".";

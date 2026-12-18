@@ -1912,6 +1912,22 @@ int main() {
             page["content"]="same same\nfirst\nsame\nsecond\n";
             reread.messages.back().content=page.dump();
             assert(cantorserve::match_context_hint(reread).empty());
+            auto ranges=[&](const char* anchor,const char* contents,int lines){
+                auto args=cantorserve::Json::parse(reread.messages[3].tool_calls.front().arguments_json);
+                args["old_text"]=anchor;
+                reread.messages[3].tool_calls.front().arguments_json=args.dump();
+                page["content"]=contents;
+                page["lines_read"]=lines;
+                reread.messages.back().content=page.dump();
+                return cantorserve::match_context_hint(reread);
+            };
+            const auto blocks=ranges("  )\n})","alpha\n  )\n})\nbeta\n  )\n})\n",6);
+            assert(blocks.find("Match on line 2, unique range 1-3.")!=std::string::npos);
+            assert(blocks.find("Match on line 5, unique range 4-6.")!=std::string::npos);
+            assert(blocks.find("alpha")==std::string::npos);
+            assert(ranges("aa","aaa\n",1).empty());
+            assert(ranges("})\n","alpha\n})\nbeta\n})\n",4).empty());
+            assert(ranges("\n","x\ny\n",2).empty());
         }
         observed.messages.insert(observed.messages.end()-2,{
             {MessageRole::assistant,"",{{"r","read_file",R"({"path":"src/名字 file.ts"})"}}},
