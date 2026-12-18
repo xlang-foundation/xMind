@@ -3191,6 +3191,19 @@ int main() {
             return found;
         };
         assert(hint(work) && hint(work,true));
+        auto counted=work;
+        counted.messages.back().content=R"({"termination":"exited","exit_code":0,"reported_tests":{"runner":"Vitest","passed":94,"total":94}})";
+        for(bool retry:{false,true}){
+            auto scoped=[&](const ModelRequest& input){
+                const auto projected=cantorserve::text_actions(input,false,retry);
+                return projected.messages.back().content.find("confirmed edits in this turn")!=std::string::npos;
+            };
+            assert(scoped(counted));
+            assert(!scoped(work));
+            auto stale=counted;
+            stale.messages.back().tool_call_id="other";
+            assert(!scoped(stale));
+        }
         auto verification=work;
         verification.messages.erase(verification.messages.begin()+3,verification.messages.begin()+5);
         verification.messages[2].content="Please run npm test -- shared, then type-check the project. Tell me which checks passed. Leave the source files unchanged.";

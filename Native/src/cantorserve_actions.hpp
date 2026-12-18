@@ -2108,6 +2108,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         intent.find("test check")!=intent.npos;
     std::string literal_page,edit_hint,observed_read,make_invocation,failed_input;
     bool counted_edit=false;
+    bool test_receipt=false;
     bool project_command_ok=false,project_command_failed=false,readback=false,compiled_for_tests=false;
     bool package_test_before_check=false;
     // A command-line self-test can be specified by literal invocation
@@ -2289,6 +2290,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                             receipt.contains("termination") && receipt["termination"]=="exited" &&
                             receipt.contains("exit_code") && receipt["exit_code"].is_number_integer();
                         after_command=document_retry && exited;
+                        test_receipt=exited && receipt.contains("reported_tests") &&
+                            receipt["reported_tests"].is_object() && it==wire.messages.end()-2 &&
+                            it->tool_calls.size()==1;
                         // A green, filtered run may cover only part of a multi-test
                         // request. Bind the hint to the immediately preceding command
                         // and structured runner counts, never to a line of stdout.
@@ -2823,6 +2827,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.back().content+="\nCurrent user task: "+work_task+
             "\nCheck the receipt above. Do not repeat a successful action. Continue any remaining work. "
             "An edit alone does not verify a build or test. Report only observed outcomes.";
+    if(test_receipt)
+        wire.messages.back().content+=
+            "\nRunner totals describe the executed suite. They do not establish which tests changed. "
+            "Attribute additions only to confirmed edits in this turn. Distinguish existing coverage "
+            "from new assertions. If uncertain, report the counts without claiming new coverage.";
     if(package_test_before_check)
         wire.messages.back().content+=
             "\nTest results alone do not prove a type check. If a requested type check is still "

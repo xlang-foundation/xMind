@@ -18,7 +18,7 @@ assert(symbol, 'Missing public declaration')
 const signatures = checker.getTypeOfSymbolAtLocation(symbol, file).getCallSignatures()
 assert.equal(signatures.length, 1)
 const [sig] = signatures
-assert.equal(sig.parameters.length, 1)
+assert.equal(sig.parameters.length, process.argv.includes('--allow-empty') && alpha ? 2 : 1)
 assert.equal(checker.typeToString(checker.getTypeOfSymbolAtLocation(sig.parameters[0], file)), 'unknown')
 assert.equal(checker.typeToString(sig.getReturnType()), 'boolean')
 assert.equal(checker.getTypePredicateOfSignature(sig), undefined)

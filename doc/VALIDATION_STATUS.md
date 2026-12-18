@@ -4,7 +4,10 @@
 
 [Edge and independent verification](evidence/20261218-vue-alpha.md)
 record four failed turns before assisted completion of the source and test edits.
-Both test runs passed 94 tests. Single-request qualification remains open.
+Both test runs passed 94 tests. The [optional parameter follow-up](evidence/20261218-vue-alpha-consumer.md)
+completed both edits and verification in one turn. The built package passed
+262,216 consumer cases in Edge. The initial single-request gate and accuracy
+of the change summary remain open.
 
 ## Installed Metrics filters on macOS — 2026-12-18
 
