@@ -80,3 +80,42 @@ passed compatibility and failed pickle interop. The xMind rerun
 Two subsequent ACTION proposals lacked a tool name. Both were rejected
 without dispatch. Six requests used 17,400 input, 845 output, zero cached.
 The original failure, intermediate edit and second failure remain recorded.
+
+## Same-session follow-up
+
+> Fix xlang3/tests/cli/run_pickle_interop.py using the most recent failure. Your first change did not fix it. Replace that change with the minimal correct fix. Preserve every check and leave all other files alone. Run both xlang3_cli_pickle_interop and xlang3_cli_compat with CTest in xlang3/build and report the actual results.
+
+Run 693a3d0bf3d9463092ee55e32a84e698 reread the modified file. At 125s
+Edge separated the pending first token from a provider signal two seconds
+earlier. First token arrived after 186,224 ms. The response took 223,614 ms.
+Approved edit bf200bcf564630ae1396bd3026a0635e converted cwd to str.
+It left the unnecessary argument conversion in place. All assertions
+remained intact. Final harness SHA-256 at this point was
+d9e3056cee0da17475981c200f5f777111821c24dd2e4c8ec1105bf9ce8414a0.
+The other two tracked changes still matched the original diff hash.
+The combined independent CTest selection passed 2/2 in 2.30s.
+Edge operation b136de4d883c3546a8fddf073b7a491e passed test 58 in 0.18s.
+The remaining two replies were empty, so the turn failed before verifying
+compatibility. Its four calls used 14,271 input, 1,531 output and zero cached.
+
+## Combined verification
+
+> Run xlang3_cli_compat and xlang3_cli_pickle_interop together in one CTest invocation in xlang3/build. Report the actual names, counts and exit code. No edits.
+
+Run ad0e6f5526c9466f80cd1b816b27e510 had a 600s run budget.
+Approved operation b4efc43ea9649b93fd89770ca23d77cf ran
+`ctest -R 'xlang3_cli_compat|xlang3_cli_pickle_interop' --test-dir xlang3/build --output-on-failure`
+once. Full 377-byte stdout and empty stderr confirmed exit zero,
+test 57 passed in 0.49s and test 58 passed in 0.18s. The answer matched.
+Two requests consumed 9,110 input and 189 output with zero cached.
+
+After reload the Edge Metrics tab matched the three runs in this session.
+Two failed turns and one completed turn included 12 calls, three retries
+and three empty replies. Summing model.usage across attempts gave 40,781
+input, 2,565 output, zero cached, 43,346 total. Summing elapsed_ms or
+the matched finish minus start timestamp by attempt when missing gave
+912,193 ms, displayed as 15m 12.2s. The measured first-token durations
+including both rejected proposals totalled 585,333 ms, shown as 9m 45.3s.
+These are assisted multi-turn results. The fresh attempts did not
+complete the requested workflow on their own. No platform outside macOS
+was tested here. The empty-selector control still needs an Edge trial.

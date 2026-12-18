@@ -4,7 +4,8 @@
 
 [Fresh Edge trials](evidence/20261217-ctest-recovery.md) retained the
 failed attempts and verified source inspection after a failing command.
-The initial repair still failed its test.
+The initial repair failed. A follow-up fixed it, and a separate Edge
+turn passed both tests. The reloaded metrics matched all 12 requests.
 
 ## Indented edits — 2026-12-17
 
