@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Assisted parser repair and queue handoff — 2026-12-18
+
+[Peakgap turn eight](evidence/20261218-peakgap.md#turn-eight-assisted-early-return-repair)
+passed all 198 independent checks on both the Mac build produced by
+xMind and a separate strict C++17 build. The unassisted attempt remains
+failed. The Bash suite still requires repair. Edge opened a 27-line
+comparison with escaped line numbers and handed one queued prompt to
+the next run after the verification commands. This covers one live
+handoff under Default permissions.
+
 ## Edit recovery and invalid input — 2026-12-18
 
 [Peakgap turn four](evidence/20261218-peakgap.md#turn-four-input-validation)
