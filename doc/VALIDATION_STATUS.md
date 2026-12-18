@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Source evidence after a command — 2026-12-17
+
+[Repeated Edge test](evidence/20261217-command-source.md) passed on macOS
+with the same two queued prompts. The follow-up read the implementation
+and explained the result correctly. It took 186.1 seconds.
+
 ## Command arguments and evidence in follow-ups — 2026-12-17
 
 [Three Edge sessions](evidence/20261217-command-once.md) reproduced an

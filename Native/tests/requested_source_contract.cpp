@@ -9,6 +9,37 @@
 int main() {
     using agentflow::requested_source;
     {
+        using namespace agentflow;
+        assert(explanation_program("Now run ./Demo 1 and explain why it prints that value. No edits.")=="./Demo");
+        for(auto task:{"run ./Demo","run ./../Demo and explain why it worked",
+                       "run ./Demo and explain why it worked without reading anything",
+                       "run ./Demo and explain why it worked. Don't list files.",
+                       "run ./Demo && echo hi and explain why it worked"})
+            assert(explanation_program(task).empty());
+        WorkspaceListing root;
+        root.entries.resize(70);
+        root.entries.push_back({"Demo","file"});
+        root.entries.push_back({"Demo.cpp","file"});
+        assert(program_source(root,"./Demo")=="Demo.cpp");
+        root.truncated=true;
+        assert(program_source(root,"./Demo").empty());
+        root.truncated=false;
+        root.entries.push_back({"Demo.rs","file"});
+        assert(program_source(root,"./Demo").empty());
+        ModelRequest request;
+        request.messages={{MessageRole::user,"run ./Demo and explain why it worked"},
+            {MessageRole::assistant,"",{{"a","run_command",R"({"executable":"./Demo"})"}}},
+            {MessageRole::tool,R"({"exit_code":0,"termination":"exited"})"}};
+        request.messages.back().tool_call_id="a";
+        assert(executed_program(request,"./Demo"));
+        assert(!executed_program(request,"./Other"));
+        request.messages.back().tool_call_id="b";
+        assert(!executed_program(request,"./Demo"));
+        request.messages.back().tool_call_id="a";
+        request.messages.back().content=R"({"exit_code":1,"termination":"exited"})";
+        assert(!executed_program(request,"./Demo"));
+    }
+    {
         using agentflow::source_page_limit;
         const std::string tail=std::string(132,'\n')+"return 0;";
         assert(source_page_limit({},tail,1)==133);

@@ -1,6 +1,8 @@
 #pragma once
 #include "agentflow/model_provider.hpp"
 #include "requested_source.hpp"
+#include "agentflow/command_prompt.hpp"
+#include "agentflow/workspace_tools.hpp"
 #include "agentflow/test_first.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
@@ -11,6 +13,56 @@
 #include <vector>
 
 namespace agentflow {
+// Only infer a sibling for a directly requested, successfully executed program.
+// Neither tool output nor text from an earlier turn may name the file.
+inline std::string explanation_program(std::string_view prompt){
+    const auto task=command_instruction(prompt);
+    std::string lower(task);
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+    const size_t start=lower.starts_with("run ./")?6:lower.starts_with("execute ./")?10:0;
+    if(!start||source_read_vetoed(lower))return {};
+    const auto end=lower.find(' ',start);
+    if(end<=start||end>start+128||lower.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-",start)!=end)return {};
+    auto tail=lower.substr(end);
+    if(tail.find(" and explain why ")==tail.npos&&tail.find(". explain why ")==tail.npos)return {};
+    if(tail.ends_with(" no edits."))tail.resize(tail.size()-10);
+    for(auto veto:{" only"," just"," no "," not ","n't ","n’t "," never"," without"," avoid"," skip",
+                   " except"," restrict"," ask "," before "," file"," source"," list"," read"," inspect",
+                   " open","/","\\","\n","\r",";","|","&","`","\"","'"})
+        if(tail.find(veto)!=tail.npos)return {};
+    return std::string(task.substr(start-2,end-start+2));
+}
+
+inline bool executed_program(const ModelRequest& request,std::string_view program){
+    const auto& m=request.messages;
+    if(m.size()<3||m[m.size()-3].role!=MessageRole::user||m.back().role!=MessageRole::tool)return false;
+    const auto& proposal=m[m.size()-2];
+    if(proposal.role!=MessageRole::assistant||proposal.tool_calls.size()!=1)return false;
+    const auto& call=proposal.tool_calls.front();
+    if(call.name!="run_command"||call.id.empty()||call.id!=m.back().tool_call_id)return false;
+    const auto args=nlohmann::json::parse(call.arguments_json,nullptr,false);
+    const auto receipt=nlohmann::json::parse(m.back().content,nullptr,false);
+    return args.contains("executable")&&args["executable"]==program&&
+        !receipt.contains("error")&&receipt.contains("termination")&&receipt["termination"]=="exited"&&
+        receipt.contains("exit_code")&&receipt["exit_code"]==0;
+}
+
+inline std::string program_source(const WorkspaceListing& listing,std::string_view program){
+    if(listing.truncated||!program.starts_with("./"))return {};
+    const auto stem=program.substr(2);
+    bool found=false;
+    std::string path;
+    for(const auto& entry:listing.entries){
+        if(entry.kind!="file")continue;
+        if(entry.name==stem)found=true;
+        if(!entry.name.starts_with(stem))continue;
+        auto suffix=std::string_view(entry.name).substr(stem.size());
+        if(suffix!=".cpp"&&suffix!=".cc"&&suffix!=".cxx"&&suffix!=".c"&&suffix!=".rs"&&suffix!=".go")continue;
+        if(!path.empty())return {};
+        path=entry.name;
+    }
+    return found?path:std::string{};
+}
 inline constexpr std::size_t source_page_bytes=4608;
 // Avoid splitting a small file in the middle of its last function when
 // the complete file fits both page budgets. Keep explicit ranges intact.

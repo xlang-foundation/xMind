@@ -192,7 +192,8 @@ class PosixAgent final : public RunExecutor {
 
     Json dispatch_tool(PosixEditVersions& versions, const std::string& operation, const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
               std::stop_token cancel, const InstructionPrecondition& guidance, const std::string& binding,
-              std::string_view suite, std::string* successor,PosixMcpServers::Connection* external) {
+              std::string_view suite, std::string* successor,PosixMcpServers::Connection* external,
+              std::string_view program) {
         try {
             // A longer coding turn must not lengthen an individual approval.
             const auto now=Clock::now();
@@ -283,6 +284,9 @@ class PosixAgent final : public RunExecutor {
             }
             if (call.name == "list_files") {
                 const auto listing = files_.browse_files(path, cancel);
+                // Resolve locally before the 64-entry display limit. Do not send
+                // unrelated directory entries to the provider.
+                if(!program.empty())return {{"candidate",program_source(listing,program)}};
                 auto entries = Json::array();
                 const auto count = std::min<std::size_t>(listing.entries.size(), 64);
                 for (std::size_t i = 0; i < count; ++i)
@@ -376,7 +380,8 @@ class PosixAgent final : public RunExecutor {
     // Do not mirror source, prompt text, browser input or command arguments here.
     Json tool(PosixEditVersions& versions, const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
               std::stop_token cancel, const InstructionPrecondition& guidance = {}, const std::string& binding={},
-              std::string_view suite={}, std::string* successor=nullptr,PosixMcpServers::Connection* external=nullptr) {
+              std::string_view suite={}, std::string* successor=nullptr,PosixMcpServers::Connection* external=nullptr,
+              std::string_view program={}) {
         const auto operation = operation_id();
         Json event{{"activity_id",operation},{"operation_id",operation},{"name",call.name}};
         auto args = Json::parse(call.arguments_json,nullptr,false);
@@ -413,7 +418,7 @@ class PosixAgent final : public RunExecutor {
             if (file) acquire(shared,deadline,cancel);
             else acquire(exclusive,deadline,cancel);
             if(guidance.verify)guidance.verify(cancel);
-            return dispatch_tool(versions,operation,call,run,deadline,cancel,guidance,binding,suite,successor,external);
+            return dispatch_tool(versions,operation,call,run,deadline,cancel,guidance,binding,suite,successor,external,program);
         }();
         const bool command = call.name=="run_command" || call.name=="run_validation";
         const bool server_failed = (call.name=="dev_server" || call.name=="browser_check") &&
@@ -580,6 +585,8 @@ class PosixAgent final : public RunExecutor {
             std::optional<BrowserEvidence> browser;
             std::optional<SourceObservation> requested_page;
             std::vector<SourceObservation> source_pages;
+            std::string explain_program,explain_after;
+            std::optional<SourceObservation> explanation;
             std::optional<SourceObservation> conflict_refresh;
             std::string refresh_after;
             std::vector<RequestedRange> pending_pages;
@@ -833,6 +840,23 @@ class PosixAgent final : public RunExecutor {
                 else if(policy.automated_only)restrict_manual_edits(request);
                 if(!inspection_only)policy.restrict_edits(request);
                 limit_to_single_save(request,save_limit);
+                const auto offers=[&](std::string_view name){
+                    return std::ranges::any_of(request.tools,[&](const auto& t){return t.name==name;});
+                };
+                if(initial_request && !policy.plan_first && attachment_context.empty() && source_pages.empty() &&
+                   !requested_page && !(browser&&browser->requested) && offers("run_command"))
+                    explain_program=explanation_program(latest.content);
+                if(!explain_program.empty() && explain_after.empty() && !external && !answer_only &&
+                   offers("list_files") && offers("read_file") && executed_program(request,explain_program)){
+                    explain_after=latest.tool_call_id;
+                    const ModelToolCall list{operation_id(),"list_files",R"({"path":"."})"};
+                    const auto match=tool(versions,list,id,deadline,cancel,guidance,{},{},nullptr,nullptr,explain_program);
+                    if(auto path=match.value("candidate","");!path.empty()){
+                        const ModelToolCall read{operation_id(),"read_file",Json{{"path",path}}.dump()};
+                        const auto page=tool(versions,read,id,deadline,cancel,guidance);
+                        if(!page.contains("error"))explanation=SourceObservation{read,page.dump()};
+                    }
+                }
                 if(!conflict_refresh && source_pages.size()==1 && !policy.plan_first &&
                    requested_conflict_refresh(request,source_pages.front())){
                     if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
@@ -962,6 +986,15 @@ class PosixAgent final : public RunExecutor {
                     page_read.project(request,captured.provider.tools==Capability::supported &&
                         captured.provider.wire==ProviderWire::chat_completions &&
                         captured.provider.chat_dialect==ChatDialect::openai);
+                }
+                if(explanation && request.messages.back().role==MessageRole::tool &&
+                   request.messages.back().tool_call_id==explain_after){
+                    request.messages.push_back({MessageRole::assistant,"",{explanation->read}});
+                    ModelMessage receipt{MessageRole::tool,explanation->result};
+                    receipt.tool_call_id=explanation->read.id;
+                    request.messages.push_back(std::move(receipt));
+                    request.messages.front().content+=" Use the supplied sibling source to trace the input and explain the output. "
+                        "Cite the file. Its name alone does not prove which source built the executable. Do not rerun it.";
                 }
                 if(!attachment_context.empty()){
                     auto user=std::find_if(request.messages.rbegin(),request.messages.rend(),
