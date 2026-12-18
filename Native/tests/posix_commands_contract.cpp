@@ -320,6 +320,38 @@ void reported_tests_contract(){
         require(launches==2&&repeat.value("previous_operation_id","")=="first"&&repeat.at("executed")==false,
                 "setup command bypassed the user's no-retry request");
     }
+    for(const auto& action:{ModelToolCall{"test","run_command",R"({"executable":"npm","arguments":["test","--","shared"]})"},
+                            ModelToolCall{"validate","run_validation",R"({"profile_id":"shared"})"}}){
+        for(bool prohibit:{true,false}){
+            CommandReplay guard;
+            guard.observe_request(prohibit?"Run the checks. Do not rerun.":"Run the checks again after setup.");
+            int launches=0,skips=0;
+            auto attempt=[&](const ModelToolCall& call,bool single){
+                return guard.invoke(call,single,[&]{
+                    ++launches;
+                    return Json{{"operation_id",call.id},{"termination","exited"},{"process_tree_retired",true},
+                                {"exit_code",0},{"stdout","PRIVATE"}};
+                },[&](const auto& prior,bool repeated){
+                    require(prior==action.id && repeated==(skips!=0),"incorrect successful replay origin");
+                    ++skips;
+                });
+            };
+            attempt(action,true);
+            attempt({"read","read_file",R"({"path":"package.json"})"},true);
+            attempt({"setup","run_command",R"({"executable":"npm","arguments":["run","check"]})"},true);
+            auto retry=action;
+            retry.id="new-id";
+            const auto observed=attempt(retry,false);
+            require(launches==(prohibit?3:4) && skips==(prohibit?1:0),"successful command replay after setup");
+            if(prohibit){
+                require(observed.at("executed")==false && observed.at("previous_exit_code")==0 &&
+                    !observed.contains("exit_code") && observed.dump().find("PRIVATE")==std::string::npos,
+                    "skipped command forged a result or leaked prior output");
+                attempt(retry,true);
+                require(skips==2 && launches==3,"retry escaped the repeat limit");
+            }
+        }
+    }
     for(auto [prompt,once]:std::initializer_list<std::pair<const char*,bool>>{
         {"Run CTest. Do not retry or modify files.",true},
         {"Run CTest. Don't change any files or retry.",true},
@@ -942,6 +974,25 @@ void command_replay_contract(){
     call.name="edit_file";invoke();call.name="run_command";invoke();
     require(runs==4,"intervening edit did not reset guard");
     invoke(false);invoke();require(runs==6,"batch treated as a standalone retry");
+    for(bool recover:{false,true}){
+        for(bool before_read:{false,true}){
+            guard=CommandReplay{};skips=0;runs=0;
+            const auto saved=call;
+            invoke(false);
+            if(recover && before_read)guard.recovering_reply();
+            for(auto name:{"read_file","search_files","list_files","read_command_output"}){
+                call.name=name;
+                invoke();
+            }
+            if(recover && !before_read)guard.recovering_reply();
+            call=saved;
+            const auto next=invoke(false);
+            require(runs==(recover?5:6) && skips==(recover?1:0) && next.contains("skipped")==recover,
+                    "model recovery lost the previous successful command or blocked an ordinary batch");
+            call.name="edit_file";invoke();call=saved;
+            require(invoke()==result && runs==(recover?7:8),"recovery blocked a command after a workspace change");
+        }
+    }
     for(const auto& bad:{Json{{"error","denied"}},Json{{"exit_code",-1}},Json{{"exit_code",256}},Json{{"termination","timed_out"}},
                         Json{{"process_tree_retired",false}},Json{{"operation_id",""}}}){
         guard=CommandReplay{};
@@ -1970,11 +2021,33 @@ int main(int argc,char** argv){
         std::filesystem::create_hard_link(exe,probe);
         {
             struct RemoveProbe {std::string path; ~RemoveProbe(){::unlink(path.c_str());}} cleanup{probe};
-            const auto result=review("library-probe",[&]{
-                return runner.command(store,"first","library-probe",probe,{"library-probe"},expiry,{});
-            },OperationDecision::allow,probe);
+            CommandReplay recovery;
+            ModelToolCall check{"original","run_command",Json{{"executable",probe},{"arguments",{"library-probe"}}}.dump()};
+            bool skipped=false;
+            auto notice=[&](const std::string& previous,bool repeated){
+                require(previous=="library-probe" && !repeated,"wrong recovery receipt");
+                skipped=true;
+            };
+            const auto result=recovery.invoke(check,true,[&]{
+                const auto exit=review("library-probe",[&]{
+                    return runner.command(store,"first","library-probe",probe,{"library-probe"},expiry,{});
+                },OperationDecision::allow,probe);
+                return Json::parse(runner.observation(store,"first",exit.dump()));
+            },notice);
             require(result.at("exit_code")==0 && result.at("stdout").at("data")==std::filesystem::canonical(argv[3]).string(),
                     "reviewed standard library missing from child");
+            recovery.recovering_reply();
+            const auto page=Json{{"operation_id","library-probe"},{"channel","stdout"},{"offset",0}}.dump();
+            const auto output=recovery.invoke({"page","read_command_output",page},true,[&]{
+                return Json::parse(runner.output(store,"first",page));
+            },notice);
+            require(output.at("data")==result.at("stdout").at("data") && !skipped,"recovery lost stored output");
+            check.id="recovered";
+            const auto duplicate=recovery.invoke(check,true,[]()->Json{
+                throw std::runtime_error("recovery reached a second command approval");
+            },notice);
+            require(skipped && duplicate.at("executed")==false && duplicate.at("previous_exit_code")==0 &&
+                    !duplicate.contains("stdout"),"recovered command lacked a skip receipt");
         }
         const auto local="./"+std::filesystem::path(exe).filename().string();
         CommandReplay replay;

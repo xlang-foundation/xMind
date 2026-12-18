@@ -1149,6 +1149,7 @@ class PosixAgent final : public RunExecutor {
                         if(first_token)rejected_timing={{"rejected_attempt",attempt},{"first_token_ms",*first_token}};
                         throw;
                     }
+                    command_replay.recovering_reply();
                     Json retry={{"rejected_attempt",attempt},{"retry_format",repair.use_document()?"json":"stream"},
                                 {"action_error",cantorserve::incomplete_code(error)}};
                     if(first_token)retry["first_token_ms"]=*first_token;

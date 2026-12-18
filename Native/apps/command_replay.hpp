@@ -10,8 +10,8 @@
 
 namespace agentflow {
 // One run only. Match literal argv or profile, ignoring model call IDs.
-// Only failed commands survive intervening proposals. Their number is bounded
-// by the run budget because a failure ends dispatch for that response.
+// An explicit no-retry request retains confirmed exits for the entire run.
+// Model recovery can reuse the last success across read-only observations.
 class CommandReplay {
     using Json = nlohmann::json;
     struct Receipt {
@@ -25,7 +25,7 @@ class CommandReplay {
     // Separate from normal retry eligibility. A read, edit or setup command
     // does not revoke an explicit no-retry instruction in this user turn.
     bool no_retry_=false;
-    std::map<std::string, Receipt> once_failed_;
+    std::map<std::string, Receipt> no_retry_receipts_;
     // Edits reset retry limits, but only a matching exit can resolve a prior result.
     std::set<std::string> unresolved_;
     std::set<std::string> launch_warnings_;
@@ -50,6 +50,7 @@ class CommandReplay {
         return false;
     }
     std::optional<std::pair<std::string, Receipt>> success_;
+    bool immediate_success_=false, recovering_success_=false;
     bool warned_ = false;
     int exit_ = 0;
     std::size_t finished_ = 0, skipped_ = 0;
@@ -255,6 +256,10 @@ class CommandReplay {
         return code.get<int>();
     }
 public:
+    // An empty provider reply does not invalidate a confirmed exit. Limit
+    // this guard to the last command before the next possible workspace effect.
+    void recovering_reply() { recovering_success_=success_.has_value(); }
+
     // A new run starts without evidence, regardless of the conversation history.
     // Report receipt state independently of what the model says about execution.
     void observe_request(std::string_view prompt) {
@@ -463,7 +468,7 @@ public:
             info+=" A source used by a successful compiler command changed. Rebuild the affected program "
                   "using the earlier compiler arguments before running it again. Wait for a successful "
                   "compiler exit before proposing the test. Respect user limits and approvals.";
-        if(no_retry_ && !once_failed_.empty())
+        if(no_retry_ && !no_retry_receipts_.empty())
             info+=" The user prohibited retries. Use the recorded exit and output. For missing lines use read_command_output with the previous operation ID and byte offset. Do not rerun with different display options.";
         if(failed_without_arguments_ && (!file_changes_ || exit_after_write_))
             info+=" The last program ran with no arguments. No option was passed. A usage message alone cannot "
@@ -569,8 +574,9 @@ public:
         const auto prior = failed_.find(id);
         Receipt* skip = nullptr;
         if (prior != failed_.end() && !prior->second.retry_available) skip = &prior->second;
-        else if (single && success_ && success_->first == id) skip = &success_->second;
-        if(auto once=once_failed_.find(id);once!=once_failed_.end()){
+        else if (success_ && success_->first == id &&
+                 (recovering_success_ || (single && immediate_success_))) skip = &success_->second;
+        if(auto once=no_retry_receipts_.find(id);once!=no_retry_receipts_.end()){
             auto& receipt=once->second;
             exit_=receipt.code;
             notice(receipt.operation,receipt.warned);
@@ -592,7 +598,12 @@ public:
                         "The identical command returned a nonzero exit. Compare the earlier result with the expected behavior. Diagnose a mismatch or report the observed result."}};
         }
 
-        success_.reset();
+        immediate_success_=false;
+        if(call.name!="read_file" && call.name!="list_files" && call.name!="search_files" &&
+           call.name!="read_command_output"){
+            success_.reset();
+            recovering_success_=false;
+        }
         warned_ = false;
         exit_ = 0;
         if (prior != failed_.end()) {
@@ -654,23 +665,23 @@ public:
         if(file_changes_)exit_after_write_=*code;
         ++finished_;
         Receipt receipt{result.at("operation_id").get<std::string>(),*code};
-        if (*code!=0) {
-            if(no_retry_){
-                once_failed_.emplace(id,receipt);
-                // Only an appended display flag on an observed CTest run.
-                // Never drop arbitrary argv elements, filters or option values.
-                if(call.name=="run_command" && !latest_tests_.empty() && result["reported_tests"].value("runner","")=="CTest"){
-                    auto args=Json::parse(call.arguments_json);
-                    const auto& exe=args["executable"].get_ref<const std::string&>();
-                    if(exe=="ctest" || exe.ends_with("/ctest")){
-                        for(auto flag:{"-V","-VV","--verbose","--extra-verbose","--output-on-failure"}){
-                            args["arguments"].push_back(flag);
-                            once_failed_.emplace(call.name+args.dump(),receipt);
-                            args["arguments"].erase(args["arguments"].end()-1);
-                        }
+        if(no_retry_){
+            no_retry_receipts_.emplace(id,receipt);
+            // Only an appended display flag on an observed CTest run.
+            // Never drop arbitrary argv elements, filters or option values.
+            if(call.name=="run_command" && !latest_tests_.empty() && result["reported_tests"].value("runner","")=="CTest"){
+                auto args=Json::parse(call.arguments_json);
+                const auto& exe=args["executable"].get_ref<const std::string&>();
+                if(exe=="ctest" || exe.ends_with("/ctest")){
+                    for(auto flag:{"-V","-VV","--verbose","--extra-verbose","--output-on-failure"}){
+                        args["arguments"].push_back(flag);
+                        no_retry_receipts_.emplace(call.name+args.dump(),receipt);
+                        args["arguments"].erase(args["arguments"].end()-1);
                     }
                 }
             }
+        }
+        if (*code!=0) {
             unresolved_.insert(id);
             saw_failure_ = true;
             receipt.retried = prior != failed_.end();
@@ -683,8 +694,9 @@ public:
             if (call.name=="run_command") {
                 for (auto& [name, failure] : failed_)
                     if (!failure.retried) failure.retry_available = true;
-                if (single) success_.emplace(id,std::move(receipt));
+                immediate_success_=single;
             }
+            success_.emplace(id,std::move(receipt));
         }
         return result;
     }
