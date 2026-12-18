@@ -287,23 +287,49 @@ struct FileDraft : IncompleteAction {
     explicit FileDraft(std::string p):IncompleteAction("Incomplete file draft"),prefix(std::move(p)){}
 };
 
-// Only collapse an explicitly empty UTF-8 channel. A zero-length excerpt
-// can still refer to real output, so preserve incomplete or unfamiliar data.
+// Project complete UTF-8 output as JSON strings. Preserve the original
+// text, artifact byte counts, and operation identity. An empty excerpt
+// can still refer to real output, so never flatten unfamiliar channels.
 inline void compact_command_channels(std::string& content) {
     auto receipt=Json::parse(content,nullptr,false);
     if (!receipt.is_object() || receipt.contains("error") ||
         !receipt.contains("truncated") || receipt.at("truncated")!=false ||
         !receipt.contains("exit_code") || !receipt.at("exit_code").is_number_integer() ||
         !receipt.contains("termination") || receipt.at("termination")!="exited") return;
-    static const Json empty={{"byte_count",0},{"retained_bytes",0},{"encoding","utf-8"},{"data",""}};
+    const auto artifact=receipt.find("output_artifact");
+    const bool complete=artifact!=receipt.end() && artifact->is_object() && artifact->size()==4 &&
+        artifact->contains("operation_id") && receipt.contains("operation_id") &&
+        receipt["operation_id"].is_string() && !receipt["operation_id"].get_ref<const std::string&>().empty() &&
+        artifact->at("operation_id")==receipt["operation_id"] &&
+        artifact->contains("state") && artifact->at("state")=="complete" &&
+        receipt.contains("process_tree_retired") && receipt["process_tree_retired"]==true;
     bool changed=false;
+    bool matched=complete;
     for (const char* channel : {"stdout","stderr"}) {
         const auto it=receipt.find(channel);
-        if (it!=receipt.end() && *it==empty) {
-            *it="";
-            changed=true;
+        if(it==receipt.end() || !it->is_object() || it->size()!=4 ||
+           !it->contains("data") || !it->at("data").is_string() ||
+           !it->contains("encoding") || it->at("encoding")!="utf-8"){
+            matched=false;
+            continue;
         }
+        const auto& data=it->at("data").get_ref<const std::string&>();
+        const auto exact=[&](const Json& obj,const std::string& key){
+            const auto n=obj.find(key);
+            return n!=obj.end() && n->is_number_unsigned() && *n==data.size();
+        };
+        if(!exact(*it,"byte_count") || !exact(*it,"retained_bytes")){
+            matched=false;
+            continue;
+        }
+        if(!complete || !exact(*artifact,std::string(channel)+"_bytes")){
+            matched=false;
+            if(!data.empty())continue;
+        }
+        *it=Json(data);
+        changed=true;
     }
+    if(matched)artifact->erase("operation_id");
     if (changed) content=receipt.dump();
 }
 

@@ -612,6 +612,48 @@ void command_history_contract(){
         auto compact=Json::parse(value);
         require(compact.at("stderr")==mixed.at("stderr") && compact.at("stdout")=="","lost channel data");
     }
+    {
+        const std::string output="✓ 名称\r\n\"quoted\"\\test\n";
+        const std::string diagnostic("a\0b",3);
+        const auto channel=[](const std::string& data){
+            return Json{{"byte_count",data.size()},{"retained_bytes",data.size()},{"encoding","utf-8"},{"data",data}};
+        };
+        auto full=receipt;
+        full["stdout"]=channel(output);
+        full["stderr"]=channel(diagnostic);
+        full["process_tree_retired"]=true;
+        full["output_artifact"]={{"operation_id","op"},{"state","complete"},
+                                 {"stdout_bytes",output.size()},{"stderr_bytes",diagnostic.size()}};
+        auto expected=full;
+        expected["stdout"]=output;
+        expected["stderr"]=diagnostic;
+        expected["output_artifact"].erase("operation_id");
+        auto copy=history;
+        copy.messages[3].content=copy.messages.back().content=full.dump();
+        for(bool retry:{false,true}){
+            const auto projected=cantorserve::text_actions(copy,false,retry);
+            for(auto i:{std::size_t{3},copy.messages.size()-1}){
+                require(projected.messages.at(i).content.find(expected.dump())!=std::string::npos &&
+                        copy.messages.at(i).content==full.dump(),"projection changed output or stored evidence");
+            }
+        }
+        for(const auto& patch:{Json{{"state","partial"}},Json{{"operation_id","other"}},
+                               Json{{"stdout_bytes",1}},Json{{"unknown",true}}}){
+            auto altered=full;altered["output_artifact"].update(patch);
+            auto value=altered.dump();
+            cantorserve::compact_command_channels(value);
+            const auto parsed=Json::parse(value);
+            require(parsed.at("stdout")==altered.at("stdout") &&
+                    parsed.at("output_artifact")==altered.at("output_artifact"),"unverified artifact compacted");
+        }
+        for(const auto& patch:{Json{{"excerpt",true}},Json{{"byte_count",output.size()-1}},
+                               Json{{"retained_bytes",0}},Json{{"encoding","hex"}},Json{{"data",nullptr}}}){
+            auto altered=full;altered["stdout"].update(patch);
+            auto value=altered.dump();
+            cantorserve::compact_command_channels(value);
+            require(Json::parse(value).at("stdout")==altered.at("stdout"),"unsafe channel flattened");
+        }
+    }
     history.messages.back().tool_call_id="other";
     require(cantorserve::text_actions(history).messages.back().content.find(raw)!=std::string::npos,
             "unmatched receipt changed");
