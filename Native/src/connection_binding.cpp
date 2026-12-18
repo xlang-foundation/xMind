@@ -69,7 +69,7 @@ BoundConnectionInbox CapturedLocalConnection::claimed_input(const std::string& s
 }
 BoundConnectionInboxItem CapturedLocalConnection::inbox_receipt(const std::string& session,const std::string& id)const{
     auto life=context_->enter();
-    return {identity_,session,context_->store.session_inbox(session,id).get().at(0)};
+    return {identity_,session,context_->inbox->receipt(session,id)};
 }
 BoundConnectionInboxItem CapturedLocalConnection::enqueue_inbox(const std::string& session,SessionInboxRequest request)const{auto life=context_->enter();auto profile=context_->profiles.admit_local(identity_.profile_revision);return {identity_,session,context_->inbox->enqueue(session,std::move(request))};}
 BoundConnectionInboxCancel CapturedLocalConnection::cancel_inbox(const std::string& session,const std::string& id)const{auto life=context_->enter();context_->inbox->cancel(session,id);return {identity_,session,id};}

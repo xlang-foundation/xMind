@@ -1271,19 +1271,23 @@ for(const captured of [false,true])test('lost enqueue reconciles another client 
 
 test('cancellation checks the actual claim, including after loss of the DELETE reply',async()=>{
  const calls=[],item={id:'entry',session_id:'saved',workspace_id:'posix-local-file-v1:1:2',workspace_revision:1,created_ms:3};
- let state='claimed',drop=false;
+ let state='claimed',drop=false,hold;
  const client=new BackendClient('http://localhost:8765',()=>token,async(url,options)=>{
   if(url.endsWith('/health'))return Response.json({inbox_receipts:true});
   calls.push(options.method);
   if(options.method==='DELETE'){if(drop)throw new TypeError('reply lost');return new Response(null,{status:204});}
-  return Response.json({...item,state,...(state==='claimed'?{run_id:'live'}:{})});
+  return Response.json({...item,state,...(state==='claimed'?{run_id:'live'}:{}),...(hold?{hold_reason:hold}:{})});
  });
  await client.health();
  const cancel=()=>client.cancelSessionInput('saved','entry',item);
  await assert.rejects(cancel(),{message:/already started/,claimedRunId:'live'});
  drop=true;state='queued';await assert.rejects(cancel(),/not confirmed/);
- state='cancelled';await cancel();
- assert.deepEqual(calls,['DELETE','GET','DELETE','GET','DELETE','GET']);
+ for(hold of ['workspace_changed','workspace_unverified','previous_turn_failed','earlier_prompt','provider_key_unavailable'])
+  await assert.rejects(cancel(),/not confirmed/);
+ hold='invalid';await assert.rejects(cancel(),/Invalid inbox hold reason/);
+ state='cancelled';hold='earlier_prompt';await assert.rejects(cancel(),/Invalid inbox hold reason/);
+ hold=undefined;await cancel();
+ assert.deepEqual(calls,Array(10).fill(['DELETE','GET']).flat());
 });
 
 test('refresh bridges disjoint history pages by message ID and keeps the latest metrics',async()=>{

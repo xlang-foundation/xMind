@@ -3151,21 +3151,29 @@ SessionInboxItem Repository::claimed_input(const std::string& session_id,const s
     const auto& row=rows.front();
     return {input_id,session_id,text(row[0]),"claimed",text(row[2]),integer(row[1]),text(row[3]),text(row[4]),integer(row[5])};
 }
-std::vector<SessionInboxItem> Repository::session_inbox(const std::string& session_id,const std::string& input_id) {
-    bounded_identity(session_id,128);session(session_id);std::vector<SessionInboxItem> items;
-    if(!input_id.empty()){
-        identifier(input_id);
-        // Point lookups also cover cancelled and older claimed submissions.
-        const auto rows=impl_->database.execute(
-            "SELECT state,created_ms,run_id,workspace_id,workspace_revision,prior_failure FROM session_inbox WHERE session_id=? AND id=?",
-            {session_id,input_id}).rows;
-        if(rows.empty())throw NotFound("Queued session input not found");
-        const auto& row=rows.front();
-        SessionInboxItem item{input_id,session_id,{},text(row[0]),{},integer(row[1]),"[]",text(row[3]),integer(row[4])};
-        if(!std::holds_alternative<std::nullptr_t>(row[2]))item.run_id=text(row[2]);
-        if(item.state=="queued"&&integer(row[5]))item.hold_reason="previous_turn_failed";
-        return {std::move(item)};
+// Read the target and the bounded queue in one snapshot. Neither earlier
+// prompts nor their attachments belong in a point receipt.
+std::vector<SessionInboxItem> Repository::inbox_receipt_context(const std::string& session_id,const std::string& input_id) {
+    bounded_identity(session_id,128);identifier(input_id);session(session_id);
+    std::vector<SessionInboxItem> items;
+    for(const auto& row:impl_->database.execute(
+        "SELECT id,state,created_ms,run_id,workspace_id,workspace_revision,prior_failure FROM session_inbox "
+        "WHERE (session_id=? AND state='queued') OR (id=? AND session_id=?) ORDER BY rowid",
+        {session_id,input_id,session_id}).rows){
+        SessionInboxItem item{text(row[0]),session_id,{},text(row[1]),{},integer(row[2]),"[]",text(row[4]),integer(row[5])};
+        if(!std::holds_alternative<std::nullptr_t>(row[3]))item.run_id=text(row[3]);
+        if(item.state=="queued"&&integer(row[6]))item.hold_reason="previous_turn_failed";
+        items.push_back(std::move(item));
+        if(items.back().id==input_id)return items;
     }
+    throw NotFound("Queued session input not found");
+}
+std::vector<SessionInboxItem> Repository::session_inbox(const std::string& session_id,const std::string& input_id) {
+    if(!input_id.empty()){
+        auto context=inbox_receipt_context(session_id,input_id);
+        return {std::move(context.back())};
+    }
+    bounded_identity(session_id,128);session(session_id);std::vector<SessionInboxItem> items;
     // Reserve room for every pending item (at most 32). A long conversation
     // otherwise hides its queue forever behind the first 128 claimed rows.
     for(const auto& row:impl_->database.execute(

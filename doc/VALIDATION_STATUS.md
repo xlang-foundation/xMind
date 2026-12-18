@@ -1,5 +1,10 @@
 # xMind validation status
 
+## Queue recovery on macOS — 2026-12-18
+
+[Edge cancellation and CLI receipts](evidence/20261218-queue-hold-receipts.md)
+confirmed that a cancelled edit had no run and the remaining question ran once.
+
 ## Long session metrics and local Send on macOS — 2026-12-18
 
 [Two 30-send samples in Edge](evidence/20261218-long-session-metrics.md)

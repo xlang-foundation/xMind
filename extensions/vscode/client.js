@@ -842,8 +842,9 @@ class BackendClient {
         throw Error('Queue receipt belongs to another connection.');
     }
     const item=capture?response.item:response;
+    validateInboxHold(item);
     exactFields(item,['id','session_id','created_ms','workspace_id','workspace_revision','state',...(item?.state==='claimed'?['run_id']:[]),
-      ...(item?.state==='queued'&&item.hold_reason==='previous_turn_failed'?['hold_reason']:[])]);
+      ...(item?.hold_reason!==undefined?['hold_reason']:[])]);
     if(item.id!==id||item.session_id!==session||!workspace||workspace!==item.workspace_id||
        !Number.isSafeInteger(item.created_ms)||item.created_ms<1||
        !Number.isSafeInteger(item.workspace_revision)||item.workspace_revision<1||
@@ -1528,8 +1529,11 @@ async function observeOwnedRun(client,run,session,after){
 // transitions. These validators never manufacture grants or metric totals.
 function planFields(value,required,optional=[]){if(!value||typeof value!=='object'||Array.isArray(value)||required.some(field=>!Object.hasOwn(value,field))||Object.keys(value).some(field=>!required.includes(field)&&!optional.includes(field)))throw new Error('Invalid public planning metadata');}
 function skillIds(ids){if(!Array.isArray(ids)||ids.length>8||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!id||new TextEncoder().encode(id).length>256||id==='.'||id==='..'||/[\/\\:\x00]/.test(id)))throw new Error('Choose at most eight distinct catalogue skills.');return ids;}
-function validateInboxItem(value,session){
+function validateInboxHold(value){
   if(value?.hold_reason!==undefined&&(value.state!=='queued'||!['workspace_unverified','workspace_changed','earlier_prompt','previous_turn_failed','provider_key_unavailable'].includes(value.hold_reason)))throw new Error('Invalid inbox hold reason.');
+}
+function validateInboxItem(value,session){
+  validateInboxHold(value);
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!['id','session_id','content','state','created_ms','files','workspace_id','workspace_revision','run_id','hold_reason'].includes(key)))throw new Error('Invalid backend inbox item.');executionIdentity(value.id);if(value.session_id!==session||typeof value.content!=='string'||!value.content||new TextEncoder().encode(value.content).length>1048576||!['queued','claimed'].includes(value.state)||!Number.isSafeInteger(value.created_ms)||value.created_ms<0)throw new Error('Invalid backend inbox scope or state.');
   if(value.run_id!==undefined)executionIdentity(value.run_id);if((value.state==='claimed')!==(value.run_id!==undefined))throw new Error('Invalid inbox claim receipt.');
   if(value.files!==undefined){if(!Array.isArray(value.files)||value.files.length>32)throw new Error('Invalid queued attachments.');for(const file of value.files){exactFields(file,['path','folder_id','name']);for(const [key,max]of [['path',4096],['folder_id',256],['name',512]])if(typeof file[key]!=='string'||new TextEncoder().encode(file[key]).length>max||file[key].includes('\0'))throw new Error('Invalid queued attachment metadata.');if(!file.path)throw new Error('Queued attachment path is empty.');}}

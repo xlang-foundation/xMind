@@ -1047,8 +1047,13 @@ void queue_chat_input(agentflow::ConsoleTransport& client,const httplib::Headers
                 revision!=request.at("expected_workspace_revision"))))
                 throw std::runtime_error("Invalid queued workspace");
         }
-        if(item.contains("hold_reason")&&(state!="queued"||item.at("hold_reason")!="previous_turn_failed"))
-            throw std::runtime_error("Invalid queue hold");
+        if(item.contains("hold_reason")){
+            const auto& reason=item.at("hold_reason");
+            if(state!="queued"||(reason!="previous_turn_failed"&&(!lookup||
+               (reason!="earlier_prompt"&&reason!="workspace_changed"&&reason!="workspace_unverified"&&
+                reason!="provider_key_unavailable"))))
+                throw std::runtime_error("Invalid queue hold");
+        }
         if(lookup)item["content"]=prompt;
         return item;
     };

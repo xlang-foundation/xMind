@@ -1409,8 +1409,7 @@ struct HttpServer::Impl {
         }));
         server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/inbox/([A-Za-z0-9_-]+))",guard_errors([this](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos||!request.params.empty()||!request.body.empty())throw std::invalid_argument("Inbox lookup does not accept parameters or a body");
-            const auto items=persistence.session_inbox(identifier(request.matches[1]),identifier(request.matches[2])).get();
-            auto receipt=encode(items.at(0));
+            auto receipt=encode(inbox_service->receipt(identifier(request.matches[1]),identifier(request.matches[2])));
             receipt.erase("content");
             reply(response,receipt);
         }));

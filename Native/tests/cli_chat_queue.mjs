@@ -67,13 +67,15 @@ export async function verifyChatQueue(binary,workspace){
       if(scenario==='cancelled')receipt.state='cancelled';
       if(scenario==='claimed')Object.assign(receipt,{state:'claimed',run_id:'successor'});
       if(scenario==='invalidClaim')receipt.state='claimed';
+      if(scenario==='lostHeld')receipt.hold_reason='provider_key_unavailable';
+      if(scenario==='invalidHold')receipt.hold_reason='PRIVATE';
       if(scenario==='extra')receipt.other='PRIVATE';
       send(receipt);
     }catch(error){peerError=error;res.destroy();}
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   try{
-    for(scenario of ['fastClaim','changedClaim','accepted','lost','gateway','badAck','claimed','cancelled','reject','missing','wrongId','foreign','extra','invalidClaim','waiting','held','lateHold',
+    for(scenario of ['fastClaim','changedClaim','accepted','lost','lostHeld','invalidHold','gateway','badAck','claimed','cancelled','reject','missing','wrongId','foreign','extra','invalidClaim','waiting','held','lateHold',
                      ...(root?['wrongWorkspace','wrongRevision','noMembership']:[])]){
       posts=lookups=snapshots=0;saved=undefined;
       const held=['held','lateHold'].includes(scenario),waiting=held||scenario==='waiting';
@@ -118,7 +120,7 @@ export async function verifyChatQueue(binary,workspace){
         assert.equal(record.type,'prompt_held');assert.equal(record.inbox_id,pending.id);
         assert.equal(record.hold_reason,scenario==='held'?'previous_turn_failed':'workspace_changed');
         assert.match(err,/on hold/);
-      }else if(['missing','foreign','wrongId','extra','invalidClaim','reject','wrongWorkspace','wrongRevision'].includes(scenario)){
+      }else if(['invalidHold','missing','foreign','wrongId','extra','invalidClaim','reject','wrongWorkspace','wrongRevision'].includes(scenario)){
         assert.equal(record.type,scenario==='reject'?'prompt_queue_rejected':'prompt_queue_unconfirmed');
         assert.equal(record.content,prompt);assert.equal(record.inbox_id,saved.id);
         if(scenario!=='reject'){assert.notEqual(code,0);assert.match(err,/No retry was sent/);continue;}
@@ -127,6 +129,7 @@ export async function verifyChatQueue(binary,workspace){
         assert.equal(record.item.id,saved.id);assert.equal(record.item.content,prompt);
         assert.equal(record.recovered,['accepted','fastClaim','changedClaim'].includes(scenario)?undefined:true);
         if(scenario==='claimed')assert.equal(record.item.run_id,'successor');
+        if(scenario==='lostHeld')assert.equal(record.item.hold_reason,'provider_key_unavailable');
       }
       assert.equal(code,0,err);
     }

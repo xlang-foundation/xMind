@@ -44,6 +44,26 @@ struct SessionInboxService::Impl {
 #endif
         return true;
     }
+    void describe_holds(const std::string& session,std::vector<SessionInboxItem>& items){
+        if(std::ranges::none_of(items,[](const auto& item){return item.state=="queued";}))return;
+        std::optional<WorkspaceAdmission> target;
+        std::string locked_input;
+        {
+            std::lock_guard lock(queued_sessions_mutex);
+            const auto found=queued_sessions.find(session);
+            if(found!=queued_sessions.end())locked_input=found->second.locked_input;
+        }
+        bool verified=false,held=false;
+        try{target=current_workspace();verified=true;}catch(const std::exception&){}
+        for(auto& item:items){
+            if(item.state!="queued")continue;
+            if(!verified || (!item.workspace_revision && target))item.hold_reason="workspace_unverified";
+            else if(!Impl::matches(item,target))item.hold_reason="workspace_changed";
+            else if(held)item.hold_reason="earlier_prompt";
+            else if(item.hold_reason.empty() && item.id==locked_input)item.hold_reason="provider_key_unavailable";
+            held=held || !item.hold_reason.empty();
+        }
+    }
     void enqueue_session_for_dispatch(const std::string& session,std::chrono::milliseconds delay=std::chrono::milliseconds::zero()){
         {std::lock_guard lock(queued_sessions_mutex);auto& entry=queued_sessions[session];if(!entry.locked_input.empty())return;++entry.generation;entry.retry_at=std::chrono::steady_clock::now()+delay;}
         queued_sessions_changed.notify_one();
@@ -164,25 +184,14 @@ void SessionInboxService::close(){impl_->close();}
 std::vector<SessionInboxItem> SessionInboxService::list(const std::string& session)const{
     auto life=impl_->enter();
     auto items=impl_->persistence.session_inbox(session).get();
-    if(std::ranges::none_of(items,[](const auto& item){return item.state=="queued";}))return items;
-    std::optional<WorkspaceAdmission> target;
-    std::string locked_input;
-    {
-        std::lock_guard lock(impl_->queued_sessions_mutex);
-        const auto found=impl_->queued_sessions.find(session);
-        if(found!=impl_->queued_sessions.end())locked_input=found->second.locked_input;
-    }
-    bool verified=false,held=false;
-    try{target=impl_->current_workspace();verified=true;}catch(const std::exception&){}
-    for(auto& item:items){
-        if(item.state!="queued")continue;
-        if(!verified || (!item.workspace_revision && target))item.hold_reason="workspace_unverified";
-        else if(!Impl::matches(item,target))item.hold_reason="workspace_changed";
-        else if(held)item.hold_reason="earlier_prompt";
-        else if(item.hold_reason.empty() && item.id==locked_input)item.hold_reason="provider_key_unavailable";
-        held=held || !item.hold_reason.empty();
-    }
+    impl_->describe_holds(session,items);
     return items;
+}
+SessionInboxItem SessionInboxService::receipt(const std::string& session,const std::string& id)const{
+    auto life=impl_->enter();
+    auto items=impl_->persistence.inbox_receipt_context(session,id).get();
+    if(items.back().state=="queued")impl_->describe_holds(session,items);
+    return std::move(items.back());
 }
 SessionInboxItem SessionInboxService::enqueue(const std::string& session,SessionInboxRequest request){
     auto life=impl_->enter();auto admission=impl_->admit();auto files_json=Json::array();auto validation=Json::array();for(const auto& file:request.files)validation.push_back({{"path",file.path},{"folder_id",file.folder_id},{"name",file.name},{"description",file.description},{"mention",file.mention}});request.files=prompt_input::prompt_file_attachments(Json{{"files",validation}});

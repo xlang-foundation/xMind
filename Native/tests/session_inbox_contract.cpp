@@ -92,12 +92,23 @@ int main(int argc,char** argv){
             const auto held=inbox.list("failed");
             check(held.size()==3&&held[0].hold_reason=="previous_turn_failed"&&held[1].hold_reason=="earlier_prompt"&&
                   held[2].hold_reason=="earlier_prompt","Failure batch lost after restart");
+            for(const auto& row:held){
+                const auto receipt=inbox.receipt("failed",row.id);
+                check(receipt.id==row.id&&receipt.state=="queued"&&receipt.hold_reason==row.hold_reason&&
+                    receipt.content.empty()&&receipt.files_json=="[]"&&receipt.run_id.empty(),"Incorrect metadata-only hold");
+            }
+            bool absent=false;
+            try{(void)inbox.receipt("failed","saved");}catch(const NotFound&){absent=true;}
+            check(absent,"Unrelated queue entry used for a missing receipt");
             check(store.session_inbox("failed","dependent").get().front().hold_reason=="previous_turn_failed","Missing point receipt");
             conflict([&]{store.start_prompt_run("bypass","failed",R"({"content":"Run the compiled utility"})",budget(original),{},"dependent",4).get();});
             check(store.history("failed").get().size()==1,"Failed dependency appeared in history");
             inbox.cancel("failed","dependent");
             check(inbox.list("failed").front().hold_reason=="previous_turn_failed","Tail of failed batch released");
+            check(inbox.receipt("failed","dependent").state=="cancelled"&&
+                inbox.receipt("failed","following").hold_reason=="previous_turn_failed","Stale cancelled receipt");
             inbox.cancel("failed","following");
+            check(inbox.receipt("failed","fresh").hold_reason.empty(),"Cleared hold persisted on receipt");
             check(inbox.list("failed").front().hold_reason.empty(),"New input inherited an old failure");
             store.start_prompt_run("diagnose","failed",R"({"content":"Diagnose the failure"})",budget(original),{},"fresh",4).get();
             store.transition("diagnose",RunState::queued,RunState::cancelled).get();
@@ -113,6 +124,7 @@ int main(int argc,char** argv){
             SessionInboxService inspect(store,&owner);
             const auto items=inspect.list("one");
             check(items.size()==1&&items.front().hold_reason=="workspace_changed","Missing visible hold reason");
+            check(inspect.receipt("one","saved").hold_reason=="workspace_changed","Point receipt missed workspace change");
             conflict([&]{inspect.enqueue("one",{"saved","Edit the project"});});
             conflict([&]{store.start_prompt_run("manual","one",R"({"content":"Edit the project"})",budget(owner.root),{},"saved",owner.revision).get();});
             check(store.runs("one").get().size()==1 && store.history("one").get().size()==1,"Rejected claim changed history");
@@ -135,10 +147,15 @@ int main(int argc,char** argv){
             pending.enqueue("locked",{"tail","Follow up"});
             const auto held=pending.list("locked");
             check(held.size()==2&&held.back().hold_reason=="earlier_prompt","Credential hold reordered later input");
+            check(pending.receipt("locked","head").hold_reason=="provider_key_unavailable"&&
+                pending.receipt("locked","tail").hold_reason=="earlier_prompt","Point receipt missed key hold");
             std::this_thread::sleep_for(1200ms);
             check(retry.submissions==1&&store.runs("locked").get().empty(),"Blocked prompt retried too soon");
             retry.locked=false;
             until([&]{return !store.runs("locked").get().empty();});
+            const auto claimed=pending.receipt("locked","head");
+            check(claimed.state=="claimed"&&!claimed.run_id.empty()&&claimed.hold_reason.empty()&&
+                claimed.content.empty(),"Stale key hold on claim");
             pending.cancel("locked","tail");
             pending.close();
             check(retry.submissions==2&&store.runs("locked").get().size()==1,"Recovered prompt did not run exactly once");
@@ -151,6 +168,8 @@ int main(int argc,char** argv){
             check(items.size()==2 && items[0].hold_reason=="workspace_unverified" && items[1].hold_reason=="earlier_prompt","Old input was silently rebound or reordered");
             conflict([&]{store.start_prompt_run("bad","legacy",R"({"content":"Old draft"})",budget(original),{},"unbound",4).get();});
             conflict([&]{store.start_prompt_run("skip","legacy",R"({"content":"Next draft"})",budget(original),{},"next",4).get();});
+            check(inspect.receipt("legacy","unbound").hold_reason=="workspace_unverified"&&
+                inspect.receipt("legacy","next").hold_reason=="earlier_prompt","Point receipt silently rebound legacy input");
             inspect.cancel("legacy","unbound");
             check(inspect.list("legacy").front().hold_reason.empty(),"Cancelled prompt still blocks the next item");
             inspect.cancel("legacy","next");

@@ -13,6 +13,7 @@ public:
     SessionInboxService(const SessionInboxService&)=delete;
     SessionInboxService& operator=(const SessionInboxService&)=delete;
     std::vector<SessionInboxItem> list(const std::string& session)const;
+    SessionInboxItem receipt(const std::string& session,const std::string& id)const;
     SessionInboxItem enqueue(const std::string& session,SessionInboxRequest request);
     void cancel(const std::string& session,const std::string& id);
     void start();

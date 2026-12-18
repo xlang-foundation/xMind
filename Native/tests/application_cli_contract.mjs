@@ -1094,7 +1094,8 @@ if(process.platform!=='win32'){
    assert.equal(req.method,'GET');
    if(scenario==='queueCancelled')return send({id:request_id,session_id,workspace_id,workspace_revision:1,state:'cancelled'});
    if(scenario==='queueOld')return send({id:request_id,session_id,workspace_id,workspace_revision:2,state:'claimed',run_id});
-   if(scenario==='queueHeld')return send({id:request_id,session_id,workspace_id,workspace_revision:1,state:'queued',hold_reason:'previous_turn_failed'});
+   if(scenario==='queueHeld'||scenario.startsWith('queueHold-'))return send({id:request_id,session_id,workspace_id,workspace_revision:1,state:'queued',
+     hold_reason:scenario==='queueHeld'?'previous_turn_failed':scenario.slice('queueHold-'.length)});
    return send({id:request_id,session_id:scenario==='queueForeign'?'other':session_id,
     workspace_id,workspace_revision:1,state:'claimed',run_id});
   }
@@ -1574,8 +1575,13 @@ if(process.platform!=='win32'){
        calls=[];writes=0;
        await assert.rejects(recover({...saved,prompt}),/saved queue identity/);
        assert.deepEqual(calls,[]);
-       scenario='queueHeld';
-       assert.deepEqual(await recover(),{item:{...saved,state:'queued',hold_reason:'previous_turn_failed'}});
+       for(const hold_reason of ['previous_turn_failed','earlier_prompt','workspace_unverified','workspace_changed','provider_key_unavailable']){
+        scenario='queueHold-'+hold_reason;
+        assert.deepEqual(await recover(),{item:{...saved,state:'queued',hold_reason}});
+       }
+       scenario='queueHold-private';
+       await assert.rejects(recover(),/Queue receipt unavailable/);
+       assert.equal(writes,0);
        scenario='queueCancelled';
        assert.deepEqual(await recover(),{item:{...saved,state:'cancelled'}});
        scenario='queueOld';

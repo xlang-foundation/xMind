@@ -775,7 +775,13 @@ records separately, and use the matching pre-upgrade snapshot with the older
 runtime. Never reset the database version by hand.
 
 The list includes all pending prompts and recent claims up to 128 items.
-Use point lookup for older claims, cancelled items and lost replies. Receipts
+Use point lookup for older claims, cancelled items and lost replies.
+For a pending input, the lookup evaluates the same holds as the list,
+including workspace changes, unavailable provider access and earlier
+held inputs. These can change between observations. A hold never confirms
+cancellation and a missing hold never confirms dispatch. Only a claimed
+receipt supplies a run ID. A lookup reads queue metadata without loading
+the prompt or its attachments. Receipts
 omit prompt content. Exit 1 indicates a conflict or missing item, 2 invalid
 input, 3 denied access or stale scope, 5 an unavailable observation, 7 an
 unconfirmed mutation and 8 confirmed queue capacity rejection. On exit 7,
