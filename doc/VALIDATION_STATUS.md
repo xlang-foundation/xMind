@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Historical failure explanations — 2026-12-17
+
+[Edge and installed VS Code 0.1.134](evidence/20261217-ctest-recovery.md#failed-turn-disclosures)
+showed the reason and tool result count on each failed turn. With the
+observer completion signal, both host and test runner exited 0.
+
 ## Installed editor test results — 2026-12-17
 
 [VS Code on Apple Silicon](evidence/20261217-ctest-recovery.md#installed-vs-code-replay)

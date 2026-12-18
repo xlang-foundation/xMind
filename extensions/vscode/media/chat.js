@@ -1192,6 +1192,16 @@ const turnStopLabels=new Map([
   ['deadline','The turn reached its time limit.'],
   ['model_call_limit','The turn reached its model request limit.']
 ]);
+function stopExplanation(turn){
+  if(turn.state!=='failed')return;
+  const last=turn.requests.at(-1);
+  if(turn.failure_reason==='provider_incomplete_action'&&last?.status==='failed'&&last.failure===turn.failure_reason){
+    if(last.action_error==='empty')return 'The model returned an empty final reply.';
+    if(last.action_error==='invalid_action')return 'The final proposal was malformed. xMind skipped it.';
+    if(last.action_error==='output_limit')return 'The model reached its output limit. xMind skipped the incomplete action.';
+  }
+  return turnDeadline(turn)?.text||turnStopLabels.get(turn.failure_reason);
+}
 function requestBreakdown(turn,sidebar=false){
   const details=node('details',undefined,'turn-usage'),summary=node('summary');
   details.dataset.turn=String(turn.first);
@@ -1207,7 +1217,7 @@ function requestBreakdown(turn,sidebar=false){
   const outcome=turn.state==='cancelled'?'Cancelled · ':turn.state==='failed'?'Failed · ':'';
   const prefix=(sidebar?'Turn '+turn.number+' · ':'')+outcome;
   const body=node('div',undefined,'usage-body');
-  const stop=turn.state==='failed'&&(turnDeadline(turn)?.text||turnStopLabels.get(turn.failure_reason));
+  const stop=stopExplanation(turn);
   if(stop)body.append(node('div',stop,'usage-caption'));
   if(!requests.length&&['completed','failed','cancelled'].includes(turn.state)){
     const label=turn.state==='completed'?'0 model requests':n;
@@ -1358,6 +1368,16 @@ function renderTranscript(history,records){
          item.data.source==='graph_join'||ambiguous.has('last:'+turn.last))return;
     }
     if(!ambiguous.has('last:'+turn.last)&&!ambiguous.has('run:'+turn.run_id)){
+      // Keep the failure with its own disclosure even when a later run is
+      // selected. A tool result records an attempt, never proof of success.
+      const reason=stopExplanation(turn);
+      if(reason&&turn.run_id&&renderedSession&&turn.session_id===renderedSession&&
+         turn.first>0&&item.id==='msg_'+turn.last&&key==='msg_'+turn.first){
+        if(activity){
+          const n=body.querySelectorAll(':scope > article.message.tool').length;
+          activity.firstElementChild.textContent='Activity · '+(n?n+' tool result'+(n===1?'':'s')+' · ':'')+reason;
+        }else container.append(node('p',reason,'usage-caption turn-stop'));
+      }
       const notice=denialNotice(previous,item,turn);
       if(notice){
         container.append(notice);

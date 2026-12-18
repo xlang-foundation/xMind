@@ -2439,6 +2439,34 @@ test('split cache counters keep lower bounds out of the hit rate and preserve in
  }finally{r.dom.window.close();}
 });
 
+test('saved failures stay visible on their own activity without replaying or trusting tool text',()=>{
+ const r=renderer(),doc=r.dom.window.document,session_id='saved';
+ try{
+  r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:'Saved'}]});
+  const history=['user','tool','tool','user','tool','user'].map((role,i)=>({
+    id:'msg_'+(i+1),seq:i+1,role,data:{content:role==='tool'?'PRIVATE TOOL DATA':'Check'}}));
+  const failure='provider_incomplete_action';
+  const fail=action_error=>({status:'failed',failure,action_error});
+  const turns=[[1,3,'invalid_action'],[4,5,'empty'],[6,6,'PRIVATE CODE']].map(([first,last,error])=>({
+    first,last,session_id,run_id:'run'+first,state:'failed',failure_reason:failure,
+    requests:[{status:'retried',action_error:'empty'},fail(error)]}));
+  const show=turnMetrics=>r.send({type:'transcript',history,turnMetrics});
+  const labels=()=>[...doc.querySelectorAll('#history .turn-activity > summary')].map(el=>el.textContent);
+  show(turns);
+  assert.deepEqual(labels(),['Activity · 2 tool results · The final proposal was malformed. xMind skipped it.',
+    'Activity · 1 tool result · The model returned an empty final reply.']);
+  assert.equal(doc.querySelector('.turn-stop').textContent,'The model returned an empty or incomplete reply.');
+  const before=r.posted.length;
+  doc.querySelector('.turn-activity > summary').click();
+  show([...turns.slice(0,1),{...turns[1],requests:[fail('empty'),{status:'completed'}]},turns[2]]);
+  assert.equal(doc.querySelector('.turn-activity').open,true);
+  assert.match(labels()[1],/empty or incomplete reply/);
+  show([{...turns[0],session_id:'elsewhere'},turns[1],turns[1],{...turns[2],state:'completed'}]);
+  assert.deepEqual(labels(),['Activity','Activity']);
+  assert.equal(doc.querySelector('.turn-stop'),null);
+  assert.equal(r.posted.length,before);
+ }finally{r.dom.window.close();}
+});
 test('every public stop code has a fixed explanation even without a model request',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

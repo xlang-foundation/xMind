@@ -239,3 +239,53 @@ Closing the interactive window ended the outer test command with status
 bootstrap waits indefinitely without an afterOpen callback, so this
 run provides no clean test-runner shutdown evidence. This verifies
 saved results on macOS only.
+
+## Failed turn disclosures
+
+The earlier inspection required selecting runs by ID to distinguish
+the two failures. The shared renderer now labels the Activity disclosure
+for each failed turn with a fixed explanation and the number of tool
+results in that disclosure. This counts results, including errors.
+Only a matching failed final request can refine an incomplete reply.
+
+Repeat the installed replay above with version 0.1.134. The local
+darwin-arm64 archive SHA-256 was
+`6f2217d4c665425111a9789516a742ffb3ffb74107de37c0363b2a45fee1f92c`.
+The renderer and layout suites passed 329 checks. The installed renderer
+passed 287. Before the service restart, HTTP still returned the old
+script after replacing the file on disk. After restarting the idle
+service, the served and installed chat.js matched the checkout
+(`cb62584c05f71a95e8be7c1a93308e489a5ffe3aefce5a0c1817061197024785`).
+
+Use a fresh ready path and this extension test entry point with the
+absolute path to Tools/open-vscode-ui.cjs substituted for BOOTSTRAP.
+After the checks below, create the empty file named by appending
+`.done` to the ready path. Let the test finish before closing the window.
+
+```js
+const fs = require('node:fs');
+const bootstrap = require('BOOTSTRAP');
+exports.run = () => bootstrap.run({afterOpen: async () => {
+  const path = process.env.XMIND_UI_READY_FILE + '.done';
+  const end = Date.now() + 300000;
+  while (!fs.existsSync(path)) {
+    if (Date.now() > end) throw Error('Observation deadline');
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+}});
+```
+
+1. With da3d9d50 selected in session 45e7f02e, inspect the two earlier
+   failures. Edge and the native VS Code accessibility tree both showed
+   three tool results and a skipped malformed proposal on turn one,
+   then two tool results and an empty final reply on turn two.
+2. Expand the first disclosure in Edge. It exposed three Tool result
+   entries. Expand the second in VS Code. It exposed one Tool result
+   and one Command result. The selected run stayed da3d9d50.
+3. Edge Metrics retained four turns and 14 requests. The journal
+   retained 6, 4, 2 and 2 model starts and 3, 2, 1 and 1 operations.
+   The preview rendered 1,593 entries after restart.
+
+The completion signal let the interactive bootstrap return normally.
+Both the extension host and the outer command exited 0. This follow-up
+verified saved history without submitting a new model request.
