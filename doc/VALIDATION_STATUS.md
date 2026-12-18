@@ -1,11 +1,20 @@
 # xMind validation status
 
+## Installed VS Code and Edge — 2026-12-18
+
+[The installed Mac client and Edge](evidence/20261218-installed-live-results.md)
+followed one real edit from VS Code submission through Edge approval.
+Both showed the saved filename during the next model call and agreed
+on the final run and session totals. The isolated extension host used
+in-memory credentials. Normal profile startup and other platforms
+require separate validation.
+
 ## Live file and browser results — 2026-12-18
 
 [Two concurrent Edge turns](evidence/20261218-live-browser-file.md)
 showed a saved filename and a browser assertion result while CantorServe
 was still preparing its reply. The shared renderer and layout tests passed
-on macOS. Installed editor verification remains open.
+on macOS. The later installed test above covers the filename display.
 
 ## Cinema reset and browser verification — 2026-12-18
 

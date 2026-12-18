@@ -1,5 +1,5 @@
 // For reviewed benchmark files only. Node VM and JSDOM are test tools, not a sandbox.
-// node --experimental-vm-modules Tools/check-cinema-page.mjs WORKSPACE JSDOM HTML_SHA256 MODULE_SHA256 [--reset]
+// node --experimental-vm-modules Tools/check-cinema-page.mjs WORKSPACE JSDOM HTML_SHA256 MODULE_SHA256 [--reset [--live-count]]
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -8,8 +8,9 @@ import {createRequire} from 'node:module';
 import {SourceTextModule,SyntheticModule} from 'node:vm';
 import {setImmediate} from 'node:timers/promises';
 
-const [workspace,jsdom,htmlHash,moduleHash,mode,...extra]=process.argv.slice(2);
+const [workspace,jsdom,htmlHash,moduleHash,mode,liveCount,...extra]=process.argv.slice(2);
 assert.ok(!extra.length&&(mode===undefined||mode==='--reset'));
+assert.ok(liveCount===undefined||(mode==='--reset'&&liveCount==='--live-count'));
 const {JSDOM}=createRequire(import.meta.url)(jsdom);
 const read=name=>readFileSync(resolve(workspace,'cinema',name));
 function reviewed(name,hash){
@@ -26,6 +27,7 @@ assert.ok(data.every(r=>Number.isSafeInteger(r.pageid)&&r.pageid>0&&r.source==='
 const dom=new JSDOM(html,{url:'http://127.0.0.1:5173/',runScripts:'outside-only'});
 try{
  const {document}=dom.window,context=dom.getInternalVMContext();
+ const countRegion=document.querySelector('#count');
  const [script]=document.scripts;
  assert.equal(document.scripts.length,1);
  assert.ok(script.type==='module'&&!script.src,'Expected the inline module');
@@ -59,7 +61,13 @@ try{
    const male=expected.filter(r=>r.gender==='male').length;
    const female=expected.filter(r=>r.gender==='female').length;
    const counts='Total: '+expected.length+(mode==='--reset'?', Male: '+male+', Female: '+female:'');
-   assert.equal(document.querySelector('#count').textContent,counts);
+   const count=document.querySelector('#count');
+   assert.equal(count.textContent,counts);
+   if(liveCount){
+     assert.equal(count,countRegion,'Keep the original live region mounted while updating its text');
+     assert.equal(count.getAttribute('aria-live'),'polite');
+     assert.equal(count.getAttribute('aria-atomic'),'true');
+   }
    const actual=[...document.querySelectorAll('#list li a')].map(a=>[a.textContent,a.getAttribute('href')]);
    assert.deepEqual(actual,expected.map(r=>[r.name,r.source]));
    if(mode!=='--reset')return;
