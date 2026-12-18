@@ -2975,6 +2975,7 @@ function settleCreation(ticket){
   refreshSendControl();
 }
 function loadConversation(id){
+  updateForkContext(id);
   syncStopControl();
   const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
   pendingSelection={id,ticket,failed:false};
@@ -2999,8 +3000,9 @@ const forkContext=node('div','Fork · This conversation can include earlier mess
 forkContext.id='fork-context';
 forkContext.hidden=true;
 byId('prompt-files').before(forkContext);
-function updateForkContext(session){
-  forkContext.hidden=!(session?.parent_id && session.fork?.session_id===session.parent_id);
+const forkIds=new Set();
+function updateForkContext(id){
+  forkContext.hidden=!forkIds.has(id);
   updateForkMetrics();
 }
 function updateForkMetrics(){
@@ -4008,7 +4010,7 @@ window.addEventListener('message',event=>{
   if(m.type==='submission-disconnected'||m.type==='workspace-clear')settleCreation(pendingCreation);
   if(m.type==='selection-result'){selectionResult(m);return;}
   if(m.type==='submission-disconnected'&&pendingSelection)pendingSelection.failed=true;
-  if(m.type==='workspace-clear'){updateForkContext();syncStopControl();clearInboxClaims();clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();cancelledPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
+  if(m.type==='workspace-clear'){forkIds.clear();updateForkContext();syncStopControl();clearInboxClaims();clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();cancelledPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
   else if(m.type==='workspace-clear'){stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){updatePromptFiles(m.files,m.revision);}}
@@ -4036,8 +4038,16 @@ window.addEventListener('message',event=>{
   }
   else if(m.type==='access-error'){accessPending=false;refreshAccess();byId('status').textContent=m.text||'Could not change permissions.';}
   else if(m.type==='sessions'){
-    if(pendingSelection&&m.selected!==pendingSelection.id)pendingSelection=undefined;
-    updateForkContext(m.sessions.find(item=>item.id===m.selected));
+    // A catalogue refresh from the previous selection can race the load
+    // acknowledgement. Keep the new draft and Send lock until it settles.
+    if(pendingSelection&&m.selected!==pendingSelection.id){
+      if(!pendingSelection.failed&&m.workspace_id===renderedWorkspace&&
+         m.sessions.some(item=>item.id===pendingSelection.id))return;
+      pendingSelection=undefined;
+    }
+    forkIds.clear();
+    for(const item of m.sessions)if(item.parent_id&&item.fork?.session_id===item.parent_id)forkIds.add(item.id);
+    updateForkContext(m.selected);
     switchDraft(m.selected,m.workspace_id);const priorSession=byId('sessions').selectedOptions[0]?.dataset.sessionId;byId('sessions').replaceChildren();if(!m.sessions.length)byId('sessions').append(node('option','No sessions yet'));
     const titles=new Map(),prefixes=new Map();
     if(byId('editor-metrics'))for(const session of m.sessions){

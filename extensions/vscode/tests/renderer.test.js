@@ -4290,6 +4290,29 @@ test('duplicate editor titles use visible IDs and preserve selection and origina
  }finally{r.dom.window.close();}
 });
 
+test('switching out of a fork keeps the new draft and scope through delayed session updates',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document,picker=doc.getElementById('sessions');
+ const prompt=doc.getElementById('prompt'),button=doc.getElementById('send'),note=doc.getElementById('fork-context');
+ const sessions=[{id:'root',title:'Original'},{id:'child',title:'Fork',parent_id:'root',fork:{session_id:'root'}}];
+ const publish=selected=>r.send({type:'sessions',sessions,selected,workspace_id:'project'});
+ const choose=id=>{picker.value=id;picker.dispatchEvent(new win.Event('change'));return r.posted.at(-1);};
+ try{
+  publish('child');
+  r.send({type:'capabilities',execution:true,models:[{id:'model'}],model:'model'});
+  const request=choose('root');
+  prompt.value='Test original';prompt.dispatchEvent(new win.Event('input'));
+  r.send({type:'history',history:[],turnMetrics:[]});
+  assert.equal(note.hidden,true);
+  assert.doesNotMatch(doc.getElementById('inspector-metrics').textContent,/this fork/);
+  publish('child');
+  assert.equal(picker.value,'root');assert.equal(prompt.value,'Test original');assert.ok(button.disabled);
+  publish('root');assert.ok(button.disabled);
+  r.send({type:'selection-result',id:'root',selectionTicket:request.selectionTicket,ready:true});
+  button.click();assert.equal(r.posted.at(-1).expectedSession,'root');
+  choose('child');assert.equal(note.hidden,false);
+ }finally{win.close();}
+});
+
 test('conversation loading blocks Enter, ignores stale replies and retries selection without sending the draft',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document,picker=doc.getElementById('sessions'),prompt=doc.getElementById('prompt');
  const button=()=>doc.getElementById('send');
