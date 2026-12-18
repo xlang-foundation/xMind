@@ -1208,8 +1208,73 @@ inline std::optional<std::string> inspection_target(std::string_view prompt,std:
     return candidate;
 }
 
+// A reference to the test just added can reuse the last user's explicit
+// target. Only a paired, committed edit can corroborate it. Neither the
+// model nor command output can introduce a path. Always reread on disk.
+inline std::optional<std::string> previous_test_target(const ModelRequest& request){
+    using Json=nlohmann::json;
+    const auto& history=request.messages;
+    if(history.size()<5 || history.back().role!=MessageRole::user || request.answer_only ||
+       request.recovery_read || !request.unfinished_file.empty())return {};
+    const auto& prompt=history.back().content;
+    if(prompt.size()>1024 || prompt.find_first_of("/\\\r\n:?`")!=prompt.npos)return {};
+    auto lower=prompt;
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+    if(source_read_vetoed(lower) || source_inspection_only(prompt))return {};
+    for(auto veto:{"do not","don't","never ","without ","no more ","no further ","only read ",
+                   "instead ","before ","ask ","plan ","re-read","reread","another ","other file"})
+        if(lower.find(veto)!=lower.npos)return {};
+    for(auto i=lower.find('.');i!=lower.npos;i=lower.find('.',i+1))
+        if(i+1<lower.size() && lower[i+1]!=' ')return {};
+    std::string_view task=lower;
+    if(task.starts_with("please "))task.remove_prefix(7);
+    const auto end=task.find('.');
+    task=task.substr(0,end);
+    bool refers=false;
+    for(std::string_view noun:{"the test you just added","the regression test you just added","the unit test you just added"}){
+        const auto at=task.find(noun);
+        if(at==task.npos || at>128)continue;
+        const auto action=task.substr(0,at);
+        const auto rest=task.substr(at+noun.size());
+        if((action=="update " || action=="fix " || action=="edit ") && rest.starts_with(" to "))refers=true;
+        if(action.starts_with("remove ") && action.ends_with(" from ") && rest.empty())refers=true;
+    }
+    if(!refers)return {};
+    auto current=history.end()-1;
+    // An identical resubmission can follow a turn that returned no message.
+    while(current!=history.begin() && (current-1)->role==MessageRole::user && (current-1)->content==prompt)--current;
+    auto previous=current;
+    while(previous!=history.begin() && (previous-1)->role!=MessageRole::user)--previous;
+    if(previous==history.begin() || previous==current || (current-1)->role!=MessageRole::assistant ||
+       !(current-1)->tool_calls.empty() || (current-1)->content.empty())return {};
+    const auto path=requested_source((previous-1)->content);
+    if(!path)return {};
+    const auto dot=path->rfind('.');
+    if(dot==path->npos)return {};
+    const auto stem=std::string_view(*path).substr(0,dot);
+    if(!stem.ends_with(".test") && !stem.ends_with(".spec"))return {};
+    bool saved=false;
+    for(auto it=previous;it!=current;++it){
+        if(it->role!=MessageRole::assistant)continue;
+        for(const auto& call:it->tool_calls){
+            if(call.name=="read_file" || call.name=="run_command" || call.name=="run_validation")continue;
+            if(saved || call.name!="edit_file" || call.id.empty() || it->tool_calls.size()!=1 ||
+               it+1==current || (it+1)->role!=MessageRole::tool || (it+1)->tool_call_id!=call.id)return {};
+            const auto args=Json::parse(call.arguments_json,nullptr,false);
+            const auto result=Json::parse((it+1)->content,nullptr,false);
+            if(!args.contains("path") || args["path"]!=*path || args.contains("folder_id") ||
+               !result.contains("path") || result["path"]!=*path || result.contains("error") ||
+               !result.contains("operation_id") || !result["operation_id"].is_string() ||
+               result["operation_id"]=="" || !result.contains("content_sha256") ||
+               !result["content_sha256"].is_string() ||
+               result["content_sha256"].get_ref<const std::string&>().size()!=64)return {};
+            saved=true;
+        }
+    }
+    return saved?path:std::nullopt;
+}
+
 // Implicit follow-ups require the same target as the preceding user turn.
-// Never consult assistant or tool text.
 inline std::optional<std::string> requested_turn_source(const ModelRequest& request){
     using namespace std::literals;
     const auto& messages=request.messages;
@@ -1223,6 +1288,7 @@ inline std::optional<std::string> requested_turn_source(const ModelRequest& requ
     }
     if(auto direct=requested_source(prompt))return direct;
     if(auto target=scoped_file_target(prompt,workspace_restrictions(prompt).this_file_only))return target;
+    if(auto saved=previous_test_target(request))return saved;
     if(!source_inspection_only(prompt))return {};
     std::string lower(prompt);
     for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';

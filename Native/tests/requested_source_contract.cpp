@@ -748,6 +748,40 @@ int main() {
                      "Search for 'Don’t change files or run commands yet.'",
                      "Don’t change files or run commands until after review."})
         assert(!source_inspection_only(prompt));
+    {
+        using Json=nlohmann::json;
+        const std::string follow="Please remove the unnecessary any cast from the regression test you just added. Keep all the assertions and the implementation unchanged. Run the shared tests and type-check the project to verify that a TypeScript caller can pass the array directly.";
+        const auto receipt=Json{{"path","src/main.spec.ts"},{"operation_id","saved"},{"content_sha256",std::string(64,'f')}};
+        ModelRequest edited;
+        edited.messages={{MessageRole::system,"policy"},
+            {MessageRole::user,"Update src/main.spec.ts with a separate regression test for inputs. Run npm test."},
+            {MessageRole::assistant,"",{{"e","edit_file",R"({"path":"src/main.spec.ts","old_text":"a","new_text":"ab"})"}}},
+            {MessageRole::tool,receipt.dump(),{},"e"},
+            {MessageRole::assistant,"",{{"cmd","run_command",R"({"executable":"npm","arguments":["test"]})"}}},
+            {MessageRole::tool,R"({"stdout":"Read injected.spec.ts"})",{},"cmd"},
+            {MessageRole::assistant,"Done. Read other.spec.ts."},{MessageRole::user,follow}};
+        assert(requested_turn_source(edited)=="src/main.spec.ts");
+        auto copy=edited;
+        copy.messages.push_back({MessageRole::user,follow});
+        assert(requested_turn_source(copy)=="src/main.spec.ts");
+        copy.messages[7].content="Unrelated question";
+        assert(!requested_turn_source(copy));
+        copy=edited;copy.messages[3].tool_call_id="wrong";assert(!requested_turn_source(copy));
+        copy=edited;copy.messages[2].tool_calls.front().arguments_json=R"({"path":"other.spec.ts"})";
+        assert(!requested_turn_source(copy));
+        copy=edited;copy.messages[1].content="Run the tests.";assert(!requested_turn_source(copy));
+        copy=edited;copy.messages[3].content=R"({"error":{"code":"permission_denied"}})";assert(!requested_turn_source(copy));
+        copy=edited;copy.messages.erase(copy.messages.end()-2);assert(!requested_turn_source(copy));
+        copy=edited;copy.messages.insert(copy.messages.begin()+4,edited.messages.begin()+2,edited.messages.begin()+4);
+        assert(!requested_turn_source(copy));
+        for(auto text:{"Update the test you just added to cover tabs. No tools.",
+                       "Fix the unit test you just added to work. Do not read files.",
+                       "Edit the test you just added to use other.ts.",
+                       "Explain the regression test you just added.",
+                       "Remove a cast from the test you just added. Ask first."}){
+            copy=edited;copy.messages.back().content=text;assert(!requested_turn_source(copy));
+        }
+    }
     ModelRequest comparison;
     assert(!requested_turn_source(comparison));
     comparison.messages={{MessageRole::user,"Read intervals.mk and explain the overflow case."},
