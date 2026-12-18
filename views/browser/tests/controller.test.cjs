@@ -1277,6 +1277,19 @@ test('a Send pressed during selection cannot execute after the read completes',a
  }finally{release([]);view.dispose();}
 });
 
+test('inspecting a run marks the reset and history as loading and releases a failed load',async()=>{
+ const posted=[],view=new BrowserController({runs:async()=>[]},message=>posted.push(message));
+ try{
+  view.health={provider_profile_admission:false};
+  view.refreshSessionPermissions=async()=>{};
+  view.historyPager.select=async()=>({messages:[]});
+  view.showSelectedModel=()=>{throw Error('metadata unavailable');};
+  await assert.rejects(view.select('saved','old',{inspect:true}),/metadata unavailable/);
+  assert.deepEqual(posted.filter(message=>message.loadingRun).map(message=>message.type),['reset-run','history']);
+  assert.equal(posted.at(-1).type,'run-load-failed');
+ }finally{view.dispose();}
+});
+
 for(const state of ['running','queued','paused','completed'])test('reload follows the newest '+state+' turn unless the user inspected history',async()=>{
  const old={id:'old',session_id:'saved',state:'completed'},next={...old,id:'next',state};
  const sessions=[{id:'saved'}],client={sessions:async()=>sessions,runs:async()=>[old,next]};

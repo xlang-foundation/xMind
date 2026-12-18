@@ -125,6 +125,28 @@ test('inspector separates Changes, opens file previews with Back, and remembers 
  }finally{win.close();}
 });
 
+test('Activity stays in loading state across history until the inspected run is known',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const now=doc.getElementById('activity-now');
+  for(const type of ['reset-run','history']){
+   send({type,loadingRun:true});
+   assert.equal(now.textContent,'Loading run…');
+   assert.equal(doc.querySelector('.live-activity .inspector-empty').hidden,true);
+  }
+  send({type:'run-load-failed'});
+  assert.equal(now.textContent,'Could not load run');
+  send({type:'reset-run',loadingRun:true});
+  send({type:'runs',selected:'current',runs:[{id:'current',state:'running'}]});
+  send({type:'run-load-failed'});
+  assert.equal(now.textContent,'Working…');
+  send({type:'history'});
+  assert.equal(now.textContent,'Ready');
+ }finally{win.close();}
+});
+
 test('live Activity follows native tool receipts without changing tabs, reexecuting, or expanding verbose details',()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
  try{

@@ -160,37 +160,44 @@ class BrowserController {
     if(!this.session){this.post({type:'status',text:this.health.agent_execution?'Ready':'Backend connected · open Settings to configure a model'});await this.readSkills();}
     if(this.health?.provider_profile_admission!==false)this.discoverSavedModels();
   }
-  async select(id,preferred,{sessions,onReady,profilesObserved=false,inspect=false}={}){this.stop();const version=this.generation;this.session=id;this.sessionModel=undefined;this.runId=undefined;this.children.clear();this.graphPaths.clear();this.graphOwners.clear();this.graph=undefined;this.operations.clear();this.runOperations.clear();this.sessionPermissionRequests.clear();this.sessionPermissionsLoaded=false;this.post({type:'graph-clear'});this.post({type:'operations',operations:[]});this.post({type:'reset-run'});
-    // Observe independent metadata together, retaining failures until their
-    // generation is checked. History can still render before metadata arrives.
-    const observe=read=>Promise.resolve().then(read).then(value=>({value}),error=>({error})),previousProfile=this.profileController?.state,modelEnabled=this.health?.session_model_selection===true&&typeof this.client.sessionModel==='function';
-    const profileRead=observe(()=>!profilesObserved&&(this.health?.provider_profile_admission!==false||this.health?.graph_provider_profile_admission===true)?this.profileController?.refresh():undefined),modelRead=observe(()=>modelEnabled?this.client.sessionModel(id):undefined),permissionRead=observe(()=>this.refreshSessionPermissions(version));
-    const [history,runs]=await Promise.all([this.historyPager.select(id),this.client.runs(id)]);if(!this.current(version))return;this.post({type:'history',...history});
-    const profile=await profileRead;if(!this.current(version))return;if(Object.hasOwn(profile,'error'))throw profile.error;
-    if(previousProfile&&(previousProfile.revision!==this.profileController.state?.revision||previousProfile.active!==this.profileController.state?.active))await this.refreshCapabilities();
-    if(!this.current(version))return;let active=this.profileController?.state?.profiles?.find(profile=>profile.id===this.profileController.state.active);if(active?.model)this.model=active.model;const retainedCatalogue=this.showSelectedModel();
-    if(this.health?.session_model_selection===true&&typeof this.client.sessionModel==='function'){try{const observed=modelEnabled?await modelRead:await observe(()=>this.client.sessionModel(id));if(!this.current(version))return;if(Object.hasOwn(observed,'error'))throw observed.error;const state=observed.value;this.sessionModel=state;
-      if(this.profileController){
-        const profiles=this.profileController.state?.profiles||[];let savedProfile=state.selected?profiles.find(profile=>profile.id===state.selected.provider_profile_id&&profile.route_id===state.selected.provider_route_id):undefined;
-        if(!state.selected&&!active?.model){
-          for(const message of [...(history.messages||[])].reverse()){let data=message.data;try{data??=JSON.parse(message.json);}catch{}const context=data?.provider_context;savedProfile=profiles.find(profile=>profile.model&&profile.id===context?.profile_id&&profile.route_id===context?.route_id);if(savedProfile)break;}
-          savedProfile??=profiles.find(profile=>profile.model&&profile.id===this.lastModelProfile);
-          const configured=profiles.filter(profile=>profile.model);if(!savedProfile&&configured.length===1)savedProfile=configured[0];
+  async select(id,preferred,{sessions,onReady,profilesObserved=false,inspect=false}={}){this.stop();const version=this.generation;this.session=id;this.sessionModel=undefined;this.runId=undefined;this.children.clear();this.graphPaths.clear();this.graphOwners.clear();this.graph=undefined;this.operations.clear();this.runOperations.clear();this.sessionPermissionRequests.clear();this.sessionPermissionsLoaded=false;this.post({type:'graph-clear'});this.post({type:'operations',operations:[]});this.post({type:'reset-run',...(inspect?{loadingRun:true}:{})});
+    let presented=false;
+    try{
+      // Observe independent metadata together, retaining failures until their
+      // generation is checked. History can still render before metadata arrives.
+      const observe=read=>Promise.resolve().then(read).then(value=>({value}),error=>({error})),previousProfile=this.profileController?.state,modelEnabled=this.health?.session_model_selection===true&&typeof this.client.sessionModel==='function';
+      const profileRead=observe(()=>!profilesObserved&&(this.health?.provider_profile_admission!==false||this.health?.graph_provider_profile_admission===true)?this.profileController?.refresh():undefined),modelRead=observe(()=>modelEnabled?this.client.sessionModel(id):undefined),permissionRead=observe(()=>this.refreshSessionPermissions(version));
+      const [history,runs]=await Promise.all([this.historyPager.select(id),this.client.runs(id)]);if(!this.current(version))return;this.post({type:'history',...history,...(inspect?{loadingRun:true}:{})});
+      const profile=await profileRead;if(!this.current(version))return;if(Object.hasOwn(profile,'error'))throw profile.error;
+      if(previousProfile&&(previousProfile.revision!==this.profileController.state?.revision||previousProfile.active!==this.profileController.state?.active))await this.refreshCapabilities();
+      if(!this.current(version))return;let active=this.profileController?.state?.profiles?.find(profile=>profile.id===this.profileController.state.active);if(active?.model)this.model=active.model;const retainedCatalogue=this.showSelectedModel();
+      if(this.health?.session_model_selection===true&&typeof this.client.sessionModel==='function'){try{const observed=modelEnabled?await modelRead:await observe(()=>this.client.sessionModel(id));if(!this.current(version))return;if(Object.hasOwn(observed,'error'))throw observed.error;const state=observed.value;this.sessionModel=state;
+        if(this.profileController){
+          const profiles=this.profileController.state?.profiles||[];let savedProfile=state.selected?profiles.find(profile=>profile.id===state.selected.provider_profile_id&&profile.route_id===state.selected.provider_route_id):undefined;
+          if(!state.selected&&!active?.model){
+            for(const message of [...(history.messages||[])].reverse()){let data=message.data;try{data??=JSON.parse(message.json);}catch{}const context=data?.provider_context;savedProfile=profiles.find(profile=>profile.model&&profile.id===context?.profile_id&&profile.route_id===context?.route_id);if(savedProfile)break;}
+            savedProfile??=profiles.find(profile=>profile.model&&profile.id===this.lastModelProfile);
+            const configured=profiles.filter(profile=>profile.model);if(!savedProfile&&configured.length===1)savedProfile=configured[0];
+          }
+          if(savedProfile&&savedProfile.id!==active?.id){await this.profileController.select(savedProfile.id);if(!this.current(version))return;await this.refreshCapabilities();if(!this.current(version))return;active=this.profileController.state.profiles.find(profile=>profile.id===this.profileController.state.active);}
         }
-        if(savedProfile&&savedProfile.id!==active?.id){await this.profileController.select(savedProfile.id);if(!this.current(version))return;await this.refreshCapabilities();if(!this.current(version))return;active=this.profileController.state.profiles.find(profile=>profile.id===this.profileController.state.active);}
-      }
-      if(state.selected&&active&&state.selected.provider_profile_id===active.id&&state.selected.provider_route_id===active.route_id)this.model=state.selected.model_id;else if(active?.model)this.model=active.model;this.showSelectedModel();}catch(error){if(error.status!==404)throw error;}}
-    this.runs=runs;
-    const preferredRun=runs.find(run=>run.id===preferred);
-    const selected=preferredRun||runs.find(run=>['queued','running','paused'].includes(run.state))||runs.at(-1);
-    this.inspectedRun=inspect&&preferredRun?preferredRun.id:undefined;
-    this.runId=selected?.id;this.cursor=0;this.present();this.remember();if(sessions)this.publishSessions(sessions);else await this.refreshSessions();const permissions=await permissionRead;if(!this.current(version))return;if(Object.hasOwn(permissions,'error'))throw permissions.error;this.schedulePermissionRefresh(version);this.loadingSession=undefined;onReady?.();
-    // A selection acknowledgement or discovery can be retired by the immediate
-    // conversation intent guard after Native has already changed profiles.
-    // Recover with the freshly observed saved profile; never replay the CAS or
-    // carry an unsaved key across the conversation change.
-    if(this.current(version)&&previousProfile&&!retainedCatalogue&&this.profileController?.state?.active)this.discoverSavedModels();
-    if(!this.current(version))return;if(this.runId){await this.poll();if(!this.current(version))return;this.watch();}else this.post({type:'status',text:'Ready'});await this.readSkills();if(!this.current(version))return;await this.readAgentSelection();if(!this.current(version))return;await this.refreshInbox();if(!this.busy())await this.drainInbox(version);}
+        if(state.selected&&active&&state.selected.provider_profile_id===active.id&&state.selected.provider_route_id===active.route_id)this.model=state.selected.model_id;else if(active?.model)this.model=active.model;this.showSelectedModel();}catch(error){if(error.status!==404)throw error;}}
+      this.runs=runs;
+      const preferredRun=runs.find(run=>run.id===preferred);
+      const selected=preferredRun||runs.find(run=>['queued','running','paused'].includes(run.state))||runs.at(-1);
+      this.inspectedRun=inspect&&preferredRun?preferredRun.id:undefined;
+      this.runId=selected?.id;this.cursor=0;this.present();presented=true;this.remember();if(sessions)this.publishSessions(sessions);else await this.refreshSessions();const permissions=await permissionRead;if(!this.current(version))return;if(Object.hasOwn(permissions,'error'))throw permissions.error;this.schedulePermissionRefresh(version);this.loadingSession=undefined;onReady?.();
+      // A selection acknowledgement or discovery can be retired by the immediate
+      // conversation intent guard after Native has already changed profiles.
+      // Recover with the freshly observed saved profile; never replay the CAS or
+      // carry an unsaved key across the conversation change.
+      if(this.current(version)&&previousProfile&&!retainedCatalogue&&this.profileController?.state?.active)this.discoverSavedModels();
+      if(!this.current(version))return;if(this.runId){await this.poll();if(!this.current(version))return;this.watch();}else this.post({type:'status',text:'Ready'});await this.readSkills();if(!this.current(version))return;await this.readAgentSelection();if(!this.current(version))return;await this.refreshInbox();if(!this.busy())await this.drainInbox(version);
+    }catch(error){
+      if(inspect&&!presented&&this.current(version))this.post({type:'run-load-failed'});
+      throw error;
+    }
+  }
   showSelectedModel(){
     const profiles=this.profileController?.state,active=profiles?.profiles.find(profile=>profile.id===profiles.active),selected=this.sessionModel?.selected;
     if(this.sessionModel){if(selected&&active&&selected.provider_profile_id===active.id&&selected.provider_route_id===active.route_id)this.model=selected.model_id;else if(!selected&&active?.model)this.model=active.model;}
