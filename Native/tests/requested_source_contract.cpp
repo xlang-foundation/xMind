@@ -1,5 +1,6 @@
 #include "../apps/requested_source.hpp"
 #include "../apps/source_observation.hpp"
+#include "../apps/work_plan.hpp"
 #include "../src/cantorserve_actions.hpp"
 #ifdef NDEBUG
 #undef NDEBUG
@@ -2675,7 +2676,14 @@ int main() {
         other=request;other.messages[2].content="Update other.spec.ts with a separate test for tabs.";excluded(other);
         other=request;other.tools.clear();excluded(other);
         other=request;other.answer_only=true;excluded(other);
-        other=request;other.tools.push_back({"update_plan","","{}"});excluded(other);
+        other=request;WorkPlan{}.offer(other,true);excluded(other);
+        other=request;other.tools.push_back({"revise_plan","","{}"});excluded(other);
+        other=request;WorkPlan{}.offer(other,false);
+        assert(other.tools.back().name=="update_plan");
+        assert(cantorserve::focus_repair_pages(other,cantorserve::RepairIntent::test_first));
+        other=request;WorkPlan{}.offer(other,false);
+        other.messages[2].content="Update suite.spec.ts to cover tabs and run tests.";
+        assert(cantorserve::text_actions(other).messages.back().content.find("EDIT <relative path>")!=std::string::npos);
         for(auto delta:{Json{{"offset",2}},Json{{"has_more",true}},Json{{"truncated_lines",{2}}},
                         Json{{"lines_read",5}},Json{{"folder_id","foreign"}},Json{{"next_offset",5}}}){
             auto modified=page;modified.update(delta);

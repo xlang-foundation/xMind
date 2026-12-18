@@ -1378,10 +1378,12 @@ struct RepairPages {
 };
 enum class RepairIntent { recover, test_first };
 inline std::optional<RepairPages> focus_named_test(ModelRequest& request){
+    // Required planning offers only update_plan. An optional progress
+    // note alongside read_file and edit_file must not hide the proposal.
     if(request.retry_invalid_edit || request.retry_invalid_command ||
        !std::ranges::any_of(request.tools,[](const auto& t){return t.name=="edit_file";}) ||
        !std::ranges::any_of(request.tools,[](const auto& t){return t.name=="read_file";}) ||
-       std::ranges::any_of(request.tools,[](const auto& t){return t.name=="update_plan" || t.name=="revise_plan";}))return {};
+       std::ranges::any_of(request.tools,[](const auto& t){return t.name=="revise_plan";}))return {};
     const auto page=append_test_page(request);
     if(!page)return {};
     auto& history=request.messages;
@@ -2042,7 +2044,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         if(!can_run || literal_page.empty() || latest==wire.messages.rend() ||
            wire.messages.end()-latest.base()!=2 || read_task.empty() || entry_conflict ||
            source.retry_invalid_command || std::ranges::any_of(source.tools,[](const auto& t){
-               return t.name=="update_plan" || t.name=="revise_plan";
+               return t.name=="revise_plan";
            }))return {};
         auto task=std::string_view(read_task);
         constexpr std::string_view prefix="Previous conversation is background only. Current request:\n";
