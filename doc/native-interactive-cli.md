@@ -1201,6 +1201,19 @@ also carry its own observed limits directly on the request row.
 
 See [the installed Mac check](evidence/20261216-cli-session-usage.md) and [the test oracle](../Tools/check-session-usage.mjs).
 
+For an idle session, run the following with the local runtime token
+provided through `XMIND_AUTH_TOKEN` and the editor test dependencies installed.
+
+```sh
+node Tools/check-session-usage.mjs "$XMIND" "$PORT" "$WORKSPACE" "$SESSION" --outcomes
+```
+
+The optional flag compares the CLI with the reference application client
+for usage and every turn's recorded operations. It prints counts and
+exit codes without replaying commands. Both usage and watch allow up to
+1,800,000 ms for the turn and its remaining time. Request deadlines,
+idle waits and first output waits are capped at 600,000 ms each.
+
 ### Node application example
 
 For multiple windows, give each caller its own stable scope and each new turn a

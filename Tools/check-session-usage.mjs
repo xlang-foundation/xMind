@@ -3,10 +3,13 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
+import {isDeepStrictEqual} from 'node:util';
+import {readSessionUsage,readTurnOutcomes} from './application-client-v1.mjs';
 const require=createRequire(import.meta.url);
 const Ajv=require('../extensions/vscode/node_modules/ajv');
 const validate=new Ajv({strict:false}).compile(require('../doc/session-usage-v1.schema.json'));
-const [program,port,workspace,session]=process.argv.slice(2);
+const [program,port,workspace,session,mode,...extra]=process.argv.slice(2);
+assert.ok((mode===undefined||mode==='--outcomes')&&!extra.length,'Unexpected verification option');
 assert.ok(program&&workspace&&process.env.XMIND_AUTH_TOKEN&&/^\d+$/.test(port)&&/^[\w-]{1,128}$/.test(session||''));
 function lookup(...args){
   const result=spawnSync(program,['--port',port,'--workspace',workspace,...args,'--json'],{
@@ -87,3 +90,27 @@ for(const turn of turns)verify(turn.summary,turn.requests);
 verify(summary,turns.flatMap(t=>t.requests));
 checkSum(summary.elapsed_ms,turns.map(t=>({ms:t.summary.elapsed_ms.value})),'ms');
 console.log('Verified',summary.turns,'turns and',summary.requests,'requests with',summary.total.reported,'reported totals.');
+if(mode==='--outcomes'){
+  assert.ok(caps.json_commands.includes('outcomes') && turns.length>0);
+  const connection={program,port:Number(port),workspace,token:process.env.XMIND_AUTH_TOKEN};
+  const hosted=await readSessionUsage({...connection,validateUsage:validate},session);
+  assert.ok(isDeepStrictEqual(hosted,report),'Host and CLI usage differ');
+  const seen=new Set();
+  const commands=[];
+  for(const {run_id,state} of turns){
+    assert.ok(['completed','failed','cancelled'].includes(state),'Expected an idle session');
+    const result=lookup('outcomes',run_id);
+    const host=await readTurnOutcomes({...connection,checkpoint:{session_id:session,run_id},terminal:'run.'+state});
+    assert.ok(isDeepStrictEqual(host,result),'Host and CLI outcomes differ');
+    for(const row of result.operations){
+      assert.ok(!seen.has(row.operation_id),'Operation repeated across turns');
+      seen.add(row.operation_id);
+      if(!row.process)continue;
+      const {exit_code,reported_tests:tests}=row.process;
+      commands.push({exit_code,total:tests?.total??null,passed:tests?.passed??null,failed:tests?.failed??null});
+    }
+  }
+  assert.ok(isDeepStrictEqual(lookup('usage',session),report),'Session changed during verification');
+  console.log(JSON.stringify({operations:seen.size,commands,failedTurns:summary.failed,retries:summary.retries,
+    modelMs:summary.model_ms.value,turnMs:summary.elapsed_ms.value,input:summary.input.value,output:summary.output.value,cache:summary.cache.value,total:summary.total.value}));
+}

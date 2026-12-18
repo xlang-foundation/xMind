@@ -205,7 +205,8 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
               payload.deadline_ms <= payload.remaining_ms && payload.remaining_ms <= payload.run_ms) {
             const {deadline_ms, idle_ms, remaining_ms, run_ms} = payload;
             const {first_output_ms} = payload;
-            if ([deadline_ms, idle_ms, remaining_ms, run_ms].every(ms => Number.isSafeInteger(ms) && ms > 0 && ms <= 600000) &&
+            if ([deadline_ms, idle_ms].every(ms => Number.isSafeInteger(ms) && ms > 0 && ms <= 600000) &&
+                [remaining_ms, run_ms].every(ms => Number.isSafeInteger(ms) && ms > 0 && ms <= 1800000) &&
                 (first_output_ms === undefined || (Number.isSafeInteger(first_output_ms) && first_output_ms > 0 && first_output_ms <= deadline_ms))) {
               current.limits = {deadline_ms, idle_ms, remaining_ms, run_ms};
               if (first_output_ms !== undefined) current.limits.first_output_ms = first_output_ms;

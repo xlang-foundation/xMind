@@ -1,5 +1,11 @@
 # xMind validation status
 
+## CLI session replay — 2026-12-17
+
+[Authenticated Mac replay](evidence/20261217-ctest-recovery.md#authenticated-cli-replay)
+matched Edge across four turns and 14 requests. The usage and watch
+schemas and application store now accept 30-minute turn budgets.
+
 ## Empty test selections — 2026-12-17
 
 [Edge and CLI checks](evidence/20261217-ctest-recovery.md#empty-selection-in-edge)

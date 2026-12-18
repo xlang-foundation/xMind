@@ -160,3 +160,34 @@ and output redaction. The running service uses a private startup token.
 The direct CLI query lacked that token and returned no JSON. The CLI
 checks therefore used controlled receipts. Installed VS Code and
 other operating systems remain unverified for this change.
+
+## Authenticated CLI replay
+
+After stopping the managed preview in Edge and confirming the runtime
+was idle, I restarted the same local service and used its one-use
+connection pipe. The first authenticated check rejected a real 1,800,000 ms
+turn budget in the usage schema. The schema applied the per-request
+maximum to the whole turn. The watch schema and application store shared
+the error. The fix keeps the request maximum unchanged.
+
+I ran the [read-only verification](../native-interactive-cli.md) with
+`--outcomes` against session `45e7f02ed54e235088f62754fc2e4798`.
+All 14 requests had limits. The CLI and reference client agreed on
+seven operations. In order, the five CTest commands reported one failure
+twice (exit 8), one pass, two passes and zero tests (all exit 0).
+Edge retained the empty-selection warning after reload.
+
+Edge Metrics before and after restart matched the CLI's four turns,
+two failed turns, three retries, 46,624 input, 2,731 output, zero
+cached and 49,355 total tokens. Model time was 1,019,072 ms, also
+checked by summing 14 paired start and finish events. Total turn time
+was 1,099,298 ms. Edge displayed 16m 59.1s and 18m 19.3s respectively.
+Counts stayed at 1,969 runs, 8,463 messages, 117,294 events and
+1,146 operations through restart and verification. I then restored
+the managed preview and verified that Edge displayed 1,593 entries.
+
+The CLI contract above initially failed because increasing the fixture's
+remaining time made a formerly invalid deadline valid. Explicitly setting
+the negative case to 10,001 ms with only 10,000 ms left restored that
+check. The full application CLI contract then passed, including watch,
+usage and offline recovery with long turn budgets.

@@ -262,6 +262,7 @@
       }
     },
     "limitMs": {"type":"integer","minimum":1,"maximum":600000},
+    "turnLimitMs": {"type":"integer","minimum":1,"maximum":1800000},
     "request": {
       "type": "object",
       "additionalProperties": false,
@@ -338,8 +339,8 @@
           "properties": {
             "deadline_ms": {"$ref": "#/definitions/limitMs"},
             "idle_ms": {"$ref": "#/definitions/limitMs"},
-            "run_ms": {"$ref": "#/definitions/limitMs"},
-            "remaining_ms": {"$ref": "#/definitions/limitMs"},
+            "run_ms": {"$ref": "#/definitions/turnLimitMs"},
+            "remaining_ms": {"$ref": "#/definitions/turnLimitMs"},
             "first_output_ms": {"$ref": "#/definitions/limitMs"}
           }
         },

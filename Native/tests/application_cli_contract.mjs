@@ -598,8 +598,8 @@ const observer=createServer((req,res)=>{
   page.events=page.events.filter(e=>e.seq>after);
  }
  if(mode==='limits'||mode==='limitsBasic'){
-  const limits={attempt_id:'a'.repeat(32),deadline_ms:10000,first_output_ms:8000,idle_ms:90000,remaining_ms:10000,run_ms:600000,raw:token};
-  page.events=[{}, {deadline_ms:10001},{remaining_ms:600001},{idle_ms:0},{run_ms:1.2},{attempt_id:token},{first_output_ms:0},{first_output_ms:10001},{first_output_ms:token}]
+  const limits={attempt_id:'a'.repeat(32),deadline_ms:10000,first_output_ms:8000,idle_ms:90000,remaining_ms:1700000,run_ms:1800000,raw:token};
+  page.events=[{}, {deadline_ms:10001,remaining_ms:10000},{remaining_ms:1800001},{idle_ms:0},{run_ms:1.2},{attempt_id:token},{first_output_ms:0},{first_output_ms:10001},{first_output_ms:token}]
    .map((override,i)=>row(i+1,'agent.model_call_limits',{...limits,...override}));
   page.events.push(row(19,'run.completed'));
  }
@@ -675,7 +675,7 @@ try{
  assert.deepEqual((await observe('trafficBasic',0,0)).records.slice(0,-1).map(e=>e.kind),Array(9).fill('progress'));
  const limits=await observe('limits',0,0,['--diagnostics']);
  assert.deepEqual(limits.records.map(e=>e.kind),['agent.model_call_limits',...Array(8).fill('progress'),'run.completed']);
- assert.deepEqual(limits.records[0].payload,{attempt_id:'a'.repeat(32),deadline_ms:10000,first_output_ms:8000,idle_ms:90000,remaining_ms:10000,run_ms:600000});
+ assert.deepEqual(limits.records[0].payload,{attempt_id:'a'.repeat(32),deadline_ms:10000,first_output_ms:8000,idle_ms:90000,remaining_ms:1700000,run_ms:1800000});
  assert.equal((await observe('limitsBasic',0,0)).records[0].kind,'progress');
  const times=await observe('attemptTimes',0,0,['--diagnostics']);
  assert.deepEqual(times.records.slice(0,7).map(e=>e.payload.at_ms),[1000,...Array(6).fill(undefined)]);
@@ -980,7 +980,7 @@ if(process.platform!=='win32'){
    rows[0].requests[0].limits=limits;
    rows[0].requests[1].limits={...limits,remaining_ms:1000};
    rows[1].requests[0].limits={...limits,first_output_ms:2001};
-   if(scenario==='sessionUsageLimits')rows[0].requests[1].limits={deadline_ms:900,idle_ms:500,remaining_ms:900,run_ms:4000};
+   if(scenario==='sessionUsageLimits')rows[0].requests[1].limits={deadline_ms:900,idle_ms:500,remaining_ms:1800000,run_ms:1800000};
    rows[0].failure_reason='repeated_read';
    rows[1].failure_reason=scenario==='sessionUsageIncomplete'?token:'provider_timeout';
    if(scenario==='sessionUsageMismatch')rows[1].session_id='other';
@@ -1155,7 +1155,7 @@ if(process.platform!=='win32'){
    const usage={prompt_tokens:12,completion_tokens:4,prompt_tokens_details:{cached_tokens:6}};
    add('budget.model_call.started',{...first,at_ms:1000});
    add('model.usage',{...usage,completion_tokens:1});
-   add('agent.model_call_limits',{...first,deadline_ms:300000,first_output_ms:200000,idle_ms:60000,remaining_ms:500000,run_ms:600000});
+   add('agent.model_call_limits',{...first,deadline_ms:300000,first_output_ms:200000,idle_ms:60000,remaining_ms:1500000,run_ms:1800000});
    add('agent.provider_traffic',{...first,at_ms:3000,raw:token,sse_comment:true});
    add('agent.provider_traffic',{...first,at_ms:2000});
    add('agent.provider_traffic',{...second,at_ms:4000});
@@ -1326,7 +1326,7 @@ if(process.platform!=='win32'){
    assert.deepEqual(result.turns[0].requests[0].limits,limits?
      {deadline_ms:2000,idle_ms:500,remaining_ms:3000,run_ms:4000,first_output_ms:1000}:undefined);
    assert.deepEqual(result.turns[0].requests[1].limits,name==='sessionUsageLimits'?
-     {deadline_ms:900,idle_ms:500,remaining_ms:900,run_ms:4000}:undefined);
+     {deadline_ms:900,idle_ms:500,remaining_ms:1800000,run_ms:1800000}:undefined);
    assert.equal(result.turns[0].failure_reason,undefined);
    assert.equal(result.turns[1].failure_reason,name==='sessionUsageIncomplete'?undefined:'provider_timeout');
    assert.equal(result.turns[0].requests[0].ttft,500);
@@ -1667,7 +1667,7 @@ if(process.platform!=='win32'){
        for(const result of [observed[1],observed[2],saved]){
         assert.equal(result.requests[0].last_provider_data_ms,3000);
         assert.equal(result.requests[0].last_provider_comment_ms,3000);
-        assert.deepEqual(result.requests[0].limits,{deadline_ms:300000,first_output_ms:200000,idle_ms:60000,remaining_ms:500000,run_ms:600000});
+        assert.deepEqual(result.requests[0].limits,{deadline_ms:300000,first_output_ms:200000,idle_ms:60000,remaining_ms:1500000,run_ms:1800000});
         assert.equal(result.requests[1]?.last_provider_data_ms,undefined);
         assert.equal(result.requests[1]?.limits,undefined);
        }
