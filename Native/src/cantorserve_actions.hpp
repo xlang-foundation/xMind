@@ -617,6 +617,46 @@ inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest&
     return encode(text.substr(first,end-first),replacement);
 }
 
+// Some replies repeat the entire envelope for each change. Only combine
+// complete blocks through the same observed-page checks as paired gaps.
+inline std::string decode_literal_arguments(std::string_view text,const ModelRequest& source){
+    EditIssue issue;
+    if(const auto edit=literal_edit(text,issue))return literal_arguments(*edit,source);
+    if(issue!=EditIssue::multiple)throw RejectedEdit(issue);
+    const RejectedEdit invalid(EditIssue::multiple);
+    constexpr std::string_view end="\nEND_EDIT";
+    std::string_view path;
+    std::string before,after;
+    for(unsigned count=0;;++count){
+        const auto stop=text.find(end);
+        if(count>=4||stop==text.npos)throw invalid;
+        const auto part=literal_edit(text.substr(0,stop+end.size()),issue);
+        if(!part)throw invalid;
+        for(auto section:{part->before,part->after})
+            if(section=="..."||section.starts_with("...\n")||section.ends_with("\n...")||
+               section.find("\n...\n")!=section.npos)throw invalid;
+        if(!count)path=part->path;
+        else{
+            if(path!=part->path)throw invalid;
+            before+="\n...\n";
+            after+="\n...\n";
+        }
+        before+=part->before;
+        after+=part->after;
+        text.remove_prefix(stop+end.size());
+        if(text.empty()||text=="\n"){
+            if(!count)throw invalid;
+            // A failed synthesis must retain the original multiple-block
+            // diagnostic. The model never submitted a gap marker.
+            try{return literal_arguments({path,before,after},source);}
+            catch(const RejectedEdit&){throw invalid;}
+        }
+        if(text.starts_with("\n\nEDIT "))text.remove_prefix(2);
+        else if(text.starts_with("\nEDIT "))text.remove_prefix(1);
+        else throw invalid;
+    }
+}
+
 // A fresh read following an ambiguous edit can explain which complete
 // lines distinguish the matches. Return coordinates only. The model still
 // chooses the target and supplies the literal bytes for normal validation.
@@ -2638,10 +2678,7 @@ inline void decode_action(ModelCompletion& result, const ModelRequest& source, c
            source.recovery_read||!source.unfinished_file.empty()||
            !std::ranges::any_of(source.tools,[](const auto& t){return t.name=="edit_file";}))
             throw IncompleteAction("Edit unavailable");
-        EditIssue issue;
-        const auto parsed=literal_edit(std::string_view(result.content).substr(start),issue);
-        if(!parsed)throw RejectedEdit(issue);
-        const auto args=literal_arguments(*parsed,source);
+        const auto args=decode_literal_arguments(std::string_view(result.content).substr(start),source);
         if(args.size()>65536)throw IncompleteAction("Edit block too large");
         result.tool_calls.push_back({id,"edit_file",args});
         result.content.clear();result.finish_reason="tool_calls";return;

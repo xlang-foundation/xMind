@@ -549,9 +549,42 @@ int main(int argc,char** argv) {
                     catch(const cantorserve::IncompleteAction&){return bad.tool_calls.empty();}
                     return false;
                 };
+                const std::string first="EDIT widget.ts\nOLD\n  id: 123,\nNEW\n  id: 'sample',\nEND_EDIT";
+                const std::string second="EDIT widget.ts\nOLD\n  expect(id).toBe(123)\nNEW\n  expect(id).toBe('sample')\nEND_EDIT";
+                const auto pair=first+"\n"+second;
+                for(auto separator:{"\n","\n\n"}){
+                    ModelCompletion combined{first+separator+second,"","stop"};
+                    cantorserve::decode_action(combined,multi,"combined");
+                    require(combined.tool_calls.size()==1&&combined.tool_calls.front().name=="edit_file"&&
+                        combined.tool_calls.front().arguments_json==result.tool_calls.front().arguments_json,
+                        "Complete same-page edits must produce one identical review");
+                }
+                for(const auto& bad:{first+"\n"+first,second+"\n"+first,pair+"\nRUN []",pair+"\nCREATE x",
+                    pair.substr(0,pair.size()-1),first+"\nEDIT other.ts"+second.substr(second.find('\n')),
+                    first+"\n"+block,first+"\n\n\n"+second,pair+"\nEDIT widget.ts\nOLD"}){
+                    require(reject(multi,bad),"Unsafe multi-edit proposal accepted");
+                }
                 auto stale=multi;
                 stale.messages.push_back({MessageRole::user,"A later request"});
                 require(reject(stale,block)&&reject(edit,block),"Reused unrelated read");
+                require(reject(stale,pair)&&reject(edit,pair),"Combined edits reused unrelated read");
+                auto series=multi;
+                auto seriesPage=page;
+                seriesPage["lines_read"]=9;
+                seriesPage["content"]="a\nkeep\nb\nkeep\nc\nkeep\nd\nkeep\ne\n";
+                series.messages[2].tool_calls.front().arguments_json=R"({"path":"widget.ts","offset":9,"limit":9})";
+                series.messages.back().content=seriesPage.dump();
+                std::string blocks;
+                for(char ch='a';ch<='e';++ch){
+                    blocks+=std::string("EDIT widget.ts\nOLD\n")+ch+"\nNEW\n_"+ch+"\nEND_EDIT\n";
+                    if(ch=='d'){
+                        ModelCompletion four{blocks,"","stop"};
+                        cantorserve::decode_action(four,series,"four");
+                        require(four.tool_calls.size()==1&&nlohmann::json::parse(four.tool_calls[0].arguments_json).at("new_text")==
+                            "_a\nkeep\n_b\nkeep\n_c\nkeep\n_d","Four edits lost intervening bytes");
+                    }
+                }
+                require(reject(series,blocks),"Exceeded complete block limit");
                 auto other=multi;
                 other.messages.back().tool_call_id="wrong";
                 require(reject(other,block),"Mismatched read receipt");
@@ -564,11 +597,13 @@ int main(int argc,char** argv) {
                     other=multi;
                     other.messages.back().content=copy.dump();
                     require(reject(other,block),"Ambiguous, missing, literal or unordered gap accepted");
+                    require(reject(other,pair),"Unsafe combined anchors accepted");
                 }
                 auto partial=page;
                 partial["truncated_lines"]={10};
                 other.messages.back().content=partial.dump();
                 require(reject(other,block),"Truncated gap accepted");
+                require(reject(other,pair),"Combined edits accepted truncated page");
                 auto unmatched=block;
                 unmatched.erase(unmatched.rfind("..."),4);
                 require(reject(multi,unmatched),"Unpaired omission accepted");
