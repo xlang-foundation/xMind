@@ -2652,6 +2652,15 @@ int main() {
         request.messages.back().content="Update suite.spec.ts with a separate regression test for tabs. Run npm test.";
         request.messages.push_back({MessageRole::assistant,"",{{"read","read_file",R"({"path":"suite.spec.ts"})"}}});
         const std::string original="test('one', () => {\n})\ntest('two', () => {\n})\n";
+        using cantorserve::test_append_anchor;
+        const std::string suffix="test('two', () => {\n})\n";
+        assert(test_append_anchor(original)==suffix);
+        assert(test_append_anchor("same\nsame\n")=="same\nsame\n");
+        assert(test_append_anchor("end\nlast\n \n")=="last\n \n");
+        assert(test_append_anchor("abc\nbc")=="abc\nbc");
+        assert(test_append_anchor(" \n\t\n").empty());
+        assert(test_append_anchor(std::string(4097,'x')).empty());
+        assert(test_append_anchor(std::string(4097,'x')+"\nshort")=="short");
         Json page={{"path","suite.spec.ts"},{"content",original},{"offset",1},{"has_more",false},
             {"lines_read",4},{"truncated_lines",Json::array()},
             {"folder_id","root"},{"workspace_id","root"},{"workspace_revision",1}};
@@ -2668,8 +2677,10 @@ int main() {
             cantorserve::decode_action(edit,wire,"add");
             assert(edit.tool_calls.size()==1 && edit.tool_calls.front().name=="edit_file");
             const auto args=Json::parse(edit.tool_calls.front().arguments_json);
-            assert(args.at("path")=="suite.spec.ts" && args.at("old_text")==original &&
-                   args.at("new_text")==original+"\n"+added+"\n");
+            assert(args.at("path")=="suite.spec.ts" && args.at("old_text")==suffix &&
+                   args.at("new_text")==suffix+"\n"+added+"\n");
+            assert(original.substr(0,original.size()-suffix.size())+args.at("new_text").get<std::string>()
+                   ==original+"\n"+added+"\n");
         }
         const auto excluded=[](ModelRequest copy){assert(!cantorserve::focus_repair_pages(copy));};
         auto other=request;
