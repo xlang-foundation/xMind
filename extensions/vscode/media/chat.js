@@ -49,7 +49,7 @@ function clearCallClock(){
 function providerSampleLabel(now){
   if(!currentCall||cancellingRun||currentCall.trafficAt<=turnUpdate||!currentCall.trafficAt)return '';
   const age=Math.max(0,now-currentCall.trafficAt);
-  const label=currentCall.comment?'Stream comment received ':'Provider data received ';
+  const label=currentCall.comment?'Provider signal received ':'Provider data received ';
   return label+Math.floor(age/1000)+'s ago';
 }
 function activeCallLimit(call){
@@ -210,8 +210,12 @@ function tickTurn(){
   const now=Date.now(),seconds=stamp=>Math.max(0,Math.floor((now-stamp)/1000))+'s';
   tickCallClock(now);
   const quiet=now-turnUpdate;
+  // Use the attempt start for first-token latency. Network signals and
+  // replayed UI updates must not restart this clock or imply model output.
+  const pending=currentCall&&!currentCall.output&&!documentCall&&turnStage==='Waiting for first token…';
   const waiting=recentProviderSample(now)
-    ?'No reply update for '+seconds(turnUpdate)+' · '+providerSampleLabel(now)
+    ?(pending?'First token pending for '+seconds(currentCall.start):'No reply update for '+seconds(turnUpdate))+
+      ' · '+providerSampleLabel(now)
     :'No update for '+seconds(turnUpdate);
   turnClock.textContent=(hasStart?'Elapsed ':'Observed ')+seconds(turnStart)+' · '+(turnRequests>1?'Request '+turnRequests+' · ':'')+
     (currentCall?.retry?currentCall.retry+' · ':'')+
@@ -233,6 +237,7 @@ function syncTurnResult(){
   let text='';
   if(activeRun&&selected&&selected===turnOwner){
     let count=0,issues=0,nonzero=0,interrupted=0,failedTests=0,incomplete=0,cancelledTests=0;
+    const reports=[];
     for(const {runId,facts,action} of operationRows.values()){
       if(runId!==selected||(!Number.isSafeInteger(facts.exit)&&!facts.interrupted))continue;
       count++;
@@ -242,9 +247,12 @@ function syncTurnResult(){
       else if(facts.testFailure)failedTests++;
       if(facts.incompleteTests)incomplete++;
       if(facts.cancelledTests)cancelledTests++;
+      if(facts.testRatio)reports.push(facts.testRatio);
       text=[action,facts.tests].filter(Boolean).join(' · ');
     }
-    if(count>1)text=[count+' commands',issues&&issues+' failed command'+(issues===1?'':'s'),
+    if(count>1)text=[count+' commands'+(!issues&&!nonzero&&!interrupted?' exited 0':''),
+      reports.length>3?reports.length+' test reports':reports.join(' · '),
+      issues&&issues+' failed command'+(issues===1?'':'s'),
       nonzero&&nonzero+' nonzero exit'+(nonzero===1?'':'s'),
       interrupted&&interrupted+' interrupted',failedTests&&failedTests+' with failing tests',
       cancelledTests&&cancelledTests+' with cancelled tests',
@@ -1649,6 +1657,8 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
     const tests=!outcome.truncated&&reportedTestLabel(item.reported_tests);
     if(tests){
       facts.tests=tests;
+      facts.testRatio=item.reported_tests.total
+        ?item.reported_tests.passed+'/'+item.reported_tests.total+' tests passed':'0 tests reported';
       facts.testFailure=item.reported_tests.failed>0;
       facts.cancelledTests=item.reported_tests.cancelled>0;
       facts.incompleteTests=item.reported_tests.skipped+item.reported_tests.todo>0;
