@@ -3223,7 +3223,8 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                          AND a.state='finished' THEN a.attempt_id
                     WHEN e.kind='budget.model_call.finished' AND json_extract(e.payload,'$.was_started')=1
                          THEN json_extract(e.payload,'$.attempt_id') END,
-               CASE WHEN e.kind IN ('run.failed','agent.model_call_limits','agent.incomplete_action_retry',
+               CASE WHEN e.kind IN ('agent.empty_stream','agent.empty_document') THEN json_extract(e.payload,'$.content_state')
+                    WHEN e.kind IN ('run.failed','agent.model_call_limits','agent.incomplete_action_retry',
                    'agent.provider_context_retry','agent.file_continuation','budget.model_call.finished') THEN e.payload END,
                CASE WHEN e.kind IN ('run.failed','agent.command_evidence_required','agent.incomplete_action_retry',
                    'agent.provider_context_retry','agent.browser_evidence_required','agent.file_continuation') THEN
@@ -3233,7 +3234,8 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         JOIN run_status_clock c ON c.run_id=t.run_id
         JOIN events e ON e.run_id=t.run_id AND e.kind IN
             ('run.queued','run.running','run.failed','budget.model_call.started','budget.model_call.finished',
-             'model.usage','agent.model_call_limits','agent.incomplete_action_retry','agent.provider_context_retry',
+             'model.usage','agent.model_call_limits','agent.empty_stream','agent.empty_document',
+             'agent.incomplete_action_retry','agent.provider_context_retry',
              'agent.browser_evidence_required','agent.command_evidence_required','agent.file_continuation')
         LEFT JOIN agent_model_call_reservations a ON e.kind='budget.model_call.started'
              AND a.root_run_id=t.run_id AND a.attempt_id=json_extract(e.payload,'$.attempt_id')
@@ -3242,7 +3244,8 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
     )SQL",{session_id,session_id}).rows;
     Json turns=Json::array();
     std::int64_t first=0,started=0,finished_seq=0;
-    std::string direct_attempt,current_attempt;
+    std::string direct_attempt,current_attempt,expected_format,empty_state;
+    bool saw_empty=false;
     bool active=false;
     for(const auto& row:rows){
         if(first!=integer(row[0])){
@@ -3258,6 +3261,9 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
             turn["elapsed_ms"]=integer(row[3])-*stamp;
         if(kind=="budget.model_call.started"){
             started=stamp?*stamp:0; active=true;
+            expected_format.clear();
+            empty_state.clear();
+            saw_empty=false;
             finished_seq=0;
             const auto attempt=std::get_if<std::string>(&row[13]);
             direct_attempt=attempt?*attempt:"";
@@ -3298,8 +3304,23 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
             if(!raw.is_object())continue;
             auto safe=watch_protocol::project(kind,raw,true).at("payload");
             if(safe.value("attempt_id","")!=current_attempt)continue;
+            for(auto format:{"stream","json"})
+                if(raw.contains("response_format")&&raw.at("response_format")==format)expected_format=format;
             safe.erase("attempt_id");
             call["limits"]=std::move(safe);
+            continue;
+        }
+        // Historical markers have no attempt ID. Require a single marker
+        // between matched direct-call limits and finish, then an adjacent
+        // rejection. Never infer the original format from the retry format.
+        if(kind=="agent.empty_stream" || kind=="agent.empty_document"){
+            const auto state=std::get_if<std::string>(&row[14]);
+            if(active && !direct_attempt.empty() && !saw_empty && state &&
+               expected_format==(kind=="agent.empty_stream"?"stream":"json") &&
+               (*state=="empty" || *state=="missing" || *state=="null" || *state=="whitespace"))
+                empty_state=*state;
+            else empty_state.clear();
+            saw_empty=true;
             continue;
         }
         if(kind=="budget.model_call.finished" && active){
@@ -3395,6 +3416,11 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                 }
             }
             call["kind"]="retry";call["status"]="retried";
+        }
+        if(!empty_state.empty() && call.value("action_error","")=="empty" &&
+           (call["status"]=="retried" || call["status"]=="failed")){
+            call["content_state"]=empty_state;
+            call["response_format"]=expected_format;
         }
         if(kind=="agent.file_continuation" && finished_seq && call["status"]=="unconfirmed" &&
            std::get_if<std::int64_t>(&row[15]) && integer(row[15])==finished_seq){

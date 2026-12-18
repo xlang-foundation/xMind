@@ -1200,6 +1200,13 @@ same unchanged page four times. The last model request can still have
 succeeded. Check `requests[].failure` separately for provider failures.
 Older backends and unknown reasons leave the turn field absent.
 
+For a failed or retried request with `action_error` equal to `empty`,
+`response_format` identifies the original empty response (`stream` or
+`json`). The optional `retry_format` describes the next attempt. These
+can differ. Missing fields mean the corresponding format is unknown.
+An empty reply can still include reported output tokens. Use the reported
+usage once per request and keep the rejected attempt in the total.
+
 When scoped capabilities advertise `features.usage_limits`, use
 `xmind --port "$PORT" --workspace "$PROJECT" usage "$SESSION" --limits --json`
 to include the recorded budgets in each `turns[].requests[].limits`.

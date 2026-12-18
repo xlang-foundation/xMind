@@ -1170,6 +1170,19 @@ function requestRetryDetails(r){
     r.retry_format==='stream'?' · Streaming retry':'';
   return ' · '+retryErrors.get(r.action_error)+format;
 }
+function emptyAttempt(r){
+  return r.action_error==='empty'&&(
+    (r.status==='retried'&&r.kind==='retry'&&r.retry_reason==='incomplete_action')||
+    (r.status==='failed'&&r.failure==='provider_incomplete_action'));
+}
+const emptyContentLabels=new Map([
+  ['empty','empty string'],['missing','no content field'],['null','null content'],['whitespace','whitespace only']
+]);
+function emptyResponseDetails(r){
+  if(!emptyAttempt(r)||!emptyContentLabels.has(r.content_state))return '';
+  const source=r.response_format==='stream'?'Stream':r.response_format==='json'?'JSON response':'';
+  return source?' · '+source+' returned '+emptyContentLabels.get(r.content_state):'';
+}
 function requestMetadata(r,i,sidebar){
   const model=value=>typeof value==='string'&&/^(?!sk-)[a-zA-Z0-9_.:/-]{1,256}$/.test(value);
   const label=model(r.model)?r.model:model(r.requested_model)?'Requested '+r.requested_model:'Model —';
@@ -1180,7 +1193,7 @@ function requestMetadata(r,i,sidebar){
   const text='#'+(i+1)+' · '+status+requestRetryDetails(r)+(failure?' · '+failure:'')+' · '+label+(sidebar?' · TTFT '+duration(r.ttft):'');
   const split=validCount(r.uncached)||validCount(r.cache_write)
     ?' · Uncached '+count(r.uncached)+' · Cache write '+count(r.cache_write)+' · Cache read '+count(r.cache):'';
-  return node('div',text+split+requestLimits(r.limits)+requestFailureDetails(r),'request-meta usage-caption');
+  return node('div',text+split+emptyResponseDetails(r)+requestLimits(r.limits)+requestFailureDetails(r),'request-meta usage-caption');
 }
 const turnStopLabels=new Map([
   ['repeated_read','The model read the same unchanged page four times.'],
@@ -1372,9 +1385,7 @@ function renderSessionMetrics(turns){
   tile('Retries',count(requests.filter(r=>r.kind==='retry').length));
   // Count only explicitly classified attempts. Missing token counts or a
   // tool-only response with no chat text do not establish an empty reply.
-  const empty=requests.filter(r=>r.action_error==='empty'&&(
-    (r.status==='retried'&&r.kind==='retry'&&r.retry_reason==='incomplete_action')||
-    (r.status==='failed'&&r.failure==='provider_incomplete_action')));
+  const empty=requests.filter(emptyAttempt);
   if(empty.length)tile('Empty replies',count(empty.length));
   tile('Input',measuredText(stats.input));tile('Output',measuredText(stats.output));
   tile('Total tokens',measuredText(stats.total));tile('Cached input',measuredText(stats.cache));
@@ -1387,6 +1398,11 @@ function renderSessionMetrics(turns){
     count(empty.filter(r=>r.status==='retried').length)+' retried · '+
     count(empty.filter(r=>r.status==='failed').length)+' failed · '+
     measuredText(measuredSum(empty,'output'))+' output tokens included in totals','usage-caption'));
+  const streams=empty.filter(r=>r.response_format==='stream').length;
+  const documents=empty.filter(r=>r.response_format==='json').length;
+  const unknown=empty.length-streams-documents;
+  if(streams+documents)panel.append(node('p','Empty reply format · Streaming '+count(streams)+
+    ' · JSON '+count(documents)+(unknown?' · Unknown '+count(unknown):''),'usage-caption'));
   if(wall.partial||Object.values(stats).some(s=>s.partial))panel.append(node('p','— unavailable · ≥ partial total','usage-caption'));
   renderRequestTiming(panel,turns,requests.length);
   panel.append(node('h4','Turns · newest first'));

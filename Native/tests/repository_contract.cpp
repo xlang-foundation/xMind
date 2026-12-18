@@ -297,6 +297,31 @@ int main(int argc,char** argv) {
             store.transition("metrics-run",RunState::running,RunState::failed,R"({"reason":"provider_timeout"})");
             require(calls()==recorded,"A failed turn must not overwrite a completed response");
             require(recorded[0].value("retry_reason","")=="command_evidence","Missing command retry reason");
+            for(const std::string variant:{"missing","empty","null","whitespace","duplicate","wrong-format","PRIVATE"}){
+                const auto id="empty-"+variant;
+                const std::string attempt(32,'a');
+                store.create_session(id,"Empty diagnostics");
+                store.start_prompt_run(id,id,R"({"content":"Check failure"})",budget);
+                store.transition(id,RunState::queued,RunState::running);
+                store.reserve_model_call(id,id,attempt,ModelCallRole::parent);
+                store.start_model_call(id,id,attempt);
+                store.append_event(id,"agent.model_call_limits",nlohmann::json{
+                    {"attempt_id",attempt},{"response_format","stream"},{"deadline_ms",5000},{"idle_ms",5000},
+                    {"remaining_ms",30000},{"run_ms",60000}}.dump());
+                const bool negative=variant=="duplicate"||variant=="wrong-format";
+                for(int i=0;i<(variant=="duplicate"?2:1);++i)
+                    store.append_event(id,variant=="wrong-format"?"agent.empty_document":"agent.empty_stream",
+                        nlohmann::json{{"content_state",negative?"empty":variant},{"content","PRIVATE"}}.dump());
+                store.finish_model_call(id,id,attempt);
+                store.transition(id,RunState::running,RunState::failed,
+                    R"({"reason":"provider_incomplete_action","action_error":"empty"})");
+                const auto row=nlohmann::json::parse(store.history_page(id,{},10).turn_metrics_json)[0]["requests"][0];
+                require(row.at("status")=="failed" && row.dump().find("PRIVATE")==std::string::npos,
+                        "Raw empty content reached metrics");
+                if(negative||variant=="PRIVATE")require(!row.contains("content_state")&&!row.contains("response_format"),
+                    "Conflicting or unknown marker accepted");
+                else require(row.at("content_state")==variant && row.at("response_format")=="stream","Lost empty response state");
+            }
             store.create_session("retry-history","Persist retry details");
             store.start_prompt_run("retry-history","retry-history",R"({"content":"Check retries"})",budget);
             store.transition("retry-history",RunState::queued,RunState::running);
@@ -304,6 +329,12 @@ int main(int argc,char** argv) {
                 const std::string attempt(32,id);
                 store.reserve_model_call("retry-history","retry-history",attempt,ModelCallRole::parent);
                 store.start_model_call("retry-history","retry-history",attempt);
+                const auto channel=id=='8'?"json":"stream";
+                store.append_event("retry-history","agent.model_call_limits",nlohmann::json{
+                    {"attempt_id",attempt},{"response_format",channel},{"deadline_ms",5000},{"idle_ms",5000},
+                    {"remaining_ms",30000},{"run_ms",60000}}.dump());
+                store.append_event("retry-history",id=='8'?"agent.empty_document":"agent.empty_stream",
+                    R"({"content_state":"empty","body":"PRIVATE"})");
                 store.append_event("retry-history","model.usage",R"({"prompt_tokens":12,"completion_tokens":4,"prompt_tokens_details":{"cached_tokens":6}})");
                 store.finish_model_call("retry-history","retry-history",attempt);
                 if(gap)store.append_event("retry-history","tool.started",R"({"name":"read_file"})");
@@ -324,6 +355,11 @@ int main(int argc,char** argv) {
             retry('8','8',"empty","stream");
             store.transition("retry-history",RunState::running,RunState::failed);
             const auto retries=nlohmann::json::parse(store.history_page("retry-history",{},10).turn_metrics_json)[0]["requests"];
+            require(retries[0].value("response_format","")=="stream" && retries[7].value("response_format","")=="json" &&
+                    retries[0].value("content_state","")=="empty" && retries[7].value("content_state","")=="empty",
+                    "Distinguish the empty response from the retry transport");
+            for(int i=1;i<7;i++)require(!retries[i].contains("content_state")&&!retries[i].contains("response_format"),
+                    "Misattributed empty response");
             require(retries.at(1).value("ttft",-1)==0,"Lost measured first-token timing on rejected stream");
             for(int i:{0,2,3,4,5,6})require(!retries.at(i).contains("ttft"),
                 "Inferred, out-of-range or misattributed retry latency");

@@ -977,7 +977,7 @@ if(process.platform!=='win32'){
    if(scenario==='sessionUsageDenied')return send({detail:token},403);
    if(scenario==='sessionUsageMissing')return send({detail:token},404);
    const rows=[{run_id,session_id,state:'completed',elapsed_ms:5000,content:token,requests:[
-    {kind:'retry',status:'retried',retry_reason:'incomplete_action',action_error:'empty',input:12,output:4,cache:0,ms:1300,ttft:500,model:'model-1',secret:token},
+    {kind:'retry',status:'retried',retry_reason:'incomplete_action',action_error:'empty',response_format:'stream',retry_format:'json',content_state:token,input:12,output:4,cache:0,ms:1300,ttft:500,model:'model-1',secret:token},
     {kind:'reply',status:'completed',input:15,input_partial:true,output:5,cache:6,ms:1400}]},
     {run_id:'second',session_id,state:'failed',requests:[{kind:'attempt',status:'failed',failure:'provider_timeout',ms:100,phase:'response_body',received_output:true,ttft:0,timeout_kind:'deadline',response_format:token}]},
     {run_id:'local',session_id,state:'completed',elapsed_ms:30,requests:[]}];
@@ -1343,6 +1343,8 @@ if(process.platform!=='win32'){
    if(name==='sessionUsageIncomplete')assert.deepEqual(result.turns[1].requests[0],{kind:'attempt',status:'failed',failure:'provider_incomplete_action',action_error:'invalid_action',ms:100});
    else assert.deepEqual(result.turns[1].requests[0],{kind:'attempt',status:'failed',failure:'provider_timeout',ms:100,ttft:0,phase:'response_body',received_output:true,timeout_kind:'deadline'});
    assert.equal(result.turns[0].requests[0].action_error,'empty');
+   assert.equal(result.turns[0].requests[0].response_format,'stream');
+   assert.equal(result.turns[0].requests[0].retry_format,'json');
    assert.equal(result.turns[0].summary.output.value,9);
    assert.equal(result.turns[0].summary.input.partial,true);
    assert.equal(result.turns[2].summary.total.value,null);

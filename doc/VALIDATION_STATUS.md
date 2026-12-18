@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Empty response diagnostics on macOS — 2026-12-18
+
+[Edge and CLI replay](evidence/20261218-empty-response-formats.md)
+matched all 71 requests. Empty replies included 14 streams and six
+JSON documents. All 20 contained empty strings, with 2,529 reported
+output tokens. The stored data does not identify why the provider
+returned empty content. The diagnostics do not change retry policy.
+
 ## Named function recovery on macOS — 2026-12-18
 
 [Peakgap turn eighteen](evidence/20261218-peakgap.md#turn-eighteen-named-function-and-file)

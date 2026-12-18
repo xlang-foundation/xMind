@@ -4083,6 +4083,18 @@ test('session empty replies count explicit failures and retries without double c
   show([...other,failed,retry]);
   assert.equal(totals()['Empty replies'],'2');assert.equal(totals().Output,'≥55');
   assert.match(panel.textContent,/1 retried · 1 failed · ≥45/);
+  assert.doesNotMatch(panel.textContent,/Empty reply format/);
+  show([{...retry,response_format:'stream',content_state:'empty',retry_format:'json'},
+    {...failed,response_format:'json',content_state:'null'},retry,
+    {...failed,response_format:'PRIVATE',content_state:'PRIVATE'},
+    {...failed,status:'completed',response_format:'stream',content_state:'missing'}]);
+  assert.match(panel.textContent,/Empty reply format · Streaming 1 · JSON 1 · Unknown 2/);
+  for(const root of [panel,doc.getElementById('history')]){
+   const rows=root.querySelectorAll('.request-meta');
+   assert.match(rows[0].textContent,/JSON retry.*Stream returned empty string/);
+   assert.match(rows[1].textContent,/JSON response returned null content/);
+   for(const row of [...rows].slice(2))assert.doesNotMatch(row.textContent,/returned|PRIVATE/);
+  }
   show(other);assert.equal(totals()['Empty replies'],undefined);
  }finally{r.dom.window.close();}
 });
