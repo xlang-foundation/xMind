@@ -137,7 +137,29 @@ void reported_tests_contract(){
             guard.observe_request(prompt);
             require(offered(guard)==5,"unrelated request lost command access");
         }
+        for(const auto* prompt:{"Now run ./streak 3 1 2 4 4 and explain why it prints that value.",
+                "Next, please run ./example","Then execute ./sample",
+                "Previous conversation is background only. Current request:\nNow run ./example"}){
+            CommandReplay followup;
+            followup.observe_request(prompt);
+            require(followup.awaiting_execution()&&!followup.execution_record().empty(),"follow-up lost execution requirement");
+            for(auto reply:{"Exit code: 0\nStdout: 4\nStderr: ","**Exit code:** 1","Exit code: **127**."})
+                require(followup.unsupported_execution(reply),"accepted invented exit code");
+            for(auto reply:{"Exit code: unknown","Exit code: 0?","Exit code: 1 in the previous example.",
+                            "Exit code: 0 means success.","I need the executable path."})
+                require(!followup.unsupported_execution(reply),"rejected explanation or question");
+        }
         CommandReplay tracked;
+        {
+            CommandReplay explanation;
+            explanation.observe_request("Now run ./sample 3 1 2 4 4 and explain why it prints that value.");
+            require(explanation.guidance().empty(),"premature explanation guidance");
+            explanation.invoke({"sample","run_command",R"({"executable":"./sample","arguments":["3","1","2","4","4"]})"},
+                true,[]{return Json{{"operation_id","sample"},{"termination","exited"},{"process_tree_retired",true},{"exit_code",0}};},
+                [](const auto&,bool){});
+            require(explanation.guidance().find("inspect the relevant implementation")!=std::string::npos&&
+                    explanation.guidance().find("./sample")==std::string::npos,"unsupported output explanation");
+        }
         require(tracked.execution_record().empty(),"ordinary chat was labelled as execution");
         tracked.observe_request("Explain how to run tests");
         require(!tracked.unsupported_execution("The command has been executed."),"discussion rejected");

@@ -1000,6 +1000,35 @@ int main(int argc,char** argv) {
         }
         {
             auto fixture=config;
+            fixture.endpoint=base+"/once-argument";
+            using cantorserve::detail::Exchange;
+            auto input=request;
+            input.tools={{"run_command","run","{}"}};
+            input.messages={{MessageRole::system,"Require approval."},
+                {MessageRole::user,"Run ./sample 3 abc 4 once. Report stderr. Don't change any files or retry."}};
+            auto propose=[&]{
+                return cantorserve::detail::exchange(fixture,input,&secret,[](const ModelEvent&){},{},Exchange::text_stream);
+            };
+            cantorserve::ActionRetry retry;
+            try{
+                propose();
+                throw std::runtime_error("Accepted an execution limit as a fourth argument");
+            }catch(const cantorserve::InvalidProposal& error){
+                require(error.shape==cantorserve::InvalidProposal::Shape::command_arguments&&
+                    retry.begin(error,{},true),"Expected a bounded proposal correction");
+            }
+            retry.guide_format(input);
+            auto corrected=propose();
+            require(corrected.tool_calls.size()==1&&nlohmann::json::parse(corrected.tool_calls[0].arguments_json).at("arguments")==
+                nlohmann::json::array({"3","abc","4"}),"Lost corrected command");
+            input.retry_invalid_command=false;
+            input.messages.back().content="Run ./sample 3 abc 4 \"once\".";
+            auto literal=propose();
+            require(literal.tool_calls.size()==1&&nlohmann::json::parse(literal.tool_calls[0].arguments_json).at("arguments")==
+                nlohmann::json::array({"3","abc","4","once"}),"Lost a quoted literal argument");
+        }
+        {
+            auto fixture=config;
             fixture.endpoint=base+"/command-correction";
             using cantorserve::detail::Exchange;
             auto input=request;

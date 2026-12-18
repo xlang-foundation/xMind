@@ -1,5 +1,6 @@
 #pragma once
 #include "agentflow/model_provider.hpp"
+#include "agentflow/command_prompt.hpp"
 #include "agentflow/draft_progress.hpp"
 #include "agentflow/test_first.hpp"
 #include "agentflow/public_usage.hpp"
@@ -1095,6 +1096,41 @@ inline std::string guarded_main(std::string_view text){
     if(!text.starts_with("int main(")||!text.ends_with('}')||text.find("\n#")!=text.npos)return {};
     return std::string(name);
 }
+// For a direct, unquoted invocation, a final "once" can be a limit on
+// execution. Reject the ambiguous proposal for correction, never edit argv.
+inline void check_execution_limit(const ModelRequest& request,const ModelCompletion& result){
+    if(request.messages.empty()||request.messages.back().role!=MessageRole::user)return;
+    auto task=command_instruction(request.messages.back().content);
+    if(!task.starts_with("Run ")&&!task.starts_with("run "))return;
+    task.remove_prefix(4);
+    task=task.substr(0,task.find_first_of("\r\n"));
+    const auto end=task.find(". ");
+    if(end!=task.npos)task=task.substr(0,end);
+    else if(task.ends_with('.'))task.remove_suffix(1);
+    if(!task.ends_with(" once")||task.find_first_of("\"'`\\")!=task.npos)return;
+    for(const auto& call:result.tool_calls){
+        if(call.name!="run_command")continue;
+        const auto data=Json::parse(call.arguments_json,nullptr,false);
+        if(!data.contains("executable")||!data["executable"].is_string()||
+           !data.contains("arguments")||!data["arguments"].is_array())continue;
+        const auto& args=data["arguments"];
+        if(args.empty()||args.back()!="once")continue;
+        auto rest=task;
+        auto consume=[&](const Json& value){
+            if(!value.is_string())return false;
+            const auto& word=value.get_ref<const std::string&>();
+            auto split=rest.find_first_of(" \t");
+            if(word.empty()||word!=rest.substr(0,split))return false;
+            rest.remove_prefix(word.size());
+            while(rest.starts_with(' ')||rest.starts_with('\t'))rest.remove_prefix(1);
+            return true;
+        };
+        if(!consume(data["executable"]))continue;
+        bool matched=true;
+        for(const auto& arg:args)if(!consume(arg)){matched=false;break;}
+        if(matched&&rest.empty())throw InvalidProposal(InvalidProposal::Shape::command_arguments,true);
+    }
+}
 inline void check_entry_edits(const ModelRequest& request,const ModelCompletion& result){
     for(const auto& call:result.tool_calls){
         if(call.name!="edit_file")continue;
@@ -1535,23 +1571,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     const bool compound=intent.find(". ")!=intent.npos || intent.find('\n')!=intent.npos;
     // Follow-up phrasing should not switch the command wire format. Classify
     // only the opening instruction and preserve the original prompt and argv.
-    const auto command_task=[](std::string_view task) -> std::string_view {
-        constexpr std::string_view space=" \t\r\n";
-        constexpr std::string_view prefix="previous conversation is background only. current request:\n";
-        if(task.starts_with(prefix))task.remove_prefix(prefix.size());
-        for(;;){
-            const auto first=task.find_first_not_of(space);
-            if(first==task.npos)return {};
-            task.remove_prefix(first);
-            const auto split=task.find_first_of(space);
-            if(split==task.npos)return task;
-            auto word=task.substr(0,split);
-            if(word.ends_with(','))word.remove_suffix(1);
-            if(word!="now"&&word!="then"&&word!="next"&&word!="please")break;
-            task.remove_prefix(split);
-        }
-        return task;
-    }(intent);
+    const auto command_task=command_instruction(intent);
     const bool ctest_request=[](std::string_view text){
         constexpr std::string_view separators=" \t\r\n/:,.;()\x60\"'";
         for(auto pos=text.find("ctest");pos!=text.npos;pos=text.find("ctest",pos+5)){
@@ -2071,6 +2091,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "Keep the implementation reusable. If using conditional compilation, write the complete guard "
             "including #endif in the same file proposal. A compiler flag alone does not create tests. "
             "Build and run the actual assertions before reporting a pass.";
+    if(command_prompt&&!source.answer_only&&command_task.find(" once")!=command_task.npos)
+        wire.messages.front().content+="\nA trailing unquoted 'once' in a request to run a command limits execution to one time. "
+            "Keep it out of the argument array. Preserve quoted literal arguments. Ask if unclear.";
     if(command_prompt && ctest_request && !source.answer_only)
         wire.messages.front().content+=
             "\nCTest runs from the workspace root. Preserve the requested build directory with --test-dir PATH. "

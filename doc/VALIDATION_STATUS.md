@@ -1,12 +1,19 @@
 # xMind validation status
 
+## Command arguments and evidence in follow-ups — 2026-12-17
+
+[Three Edge sessions](evidence/20261217-command-once.md) reproduced an
+extra argument and an invented exit. The updated Mac runtime ran both
+commands exactly once. The explanation required a separate source read
+after a wrong inference and a failed turn. Automated explanation guidance
+awaits live qualification.
+
 ## Cancelled Node tests — 2026-12-17
 
 [Runner cancellation checks](evidence/20261217-cancelled-tests.md) cover both
 Node reporters, CLI outcomes, planning, Activity and recovery reports on
 macOS. [Installed Edge and VS Code](evidence/20261217-cancelled-tests.md#installed-check-on-macos)
-matched after an empty provider reply and an Edge reload. A subsequent
-command retry guard passed native checks and awaits installation.
+matched after an empty provider reply and an Edge reload. The [command retry guard](evidence/20261217-command-once.md) was installed on macOS.
 
 ## Cinema counts and queued tests — 2026-12-17
 

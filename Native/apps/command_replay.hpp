@@ -1,5 +1,6 @@
 #pragma once
 #include "agentflow/model_provider.hpp"
+#include "agentflow/command_prompt.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <map>
@@ -95,6 +96,7 @@ class CommandReplay {
         return std::to_string(file_changes_) + (file_changes_==1?" file change":" file changes");
     }
     bool command_requested_=false, command_attempted_=false, edit_first_=false;
+    bool explain_output_=false;
     static bool prohibits_retry(std::string_view task) {
         task=task.substr(0,task.find("\n\nattached workspace files:"));
         // Match a direct prohibition or two verbs under one negation.
@@ -262,12 +264,11 @@ public:
         for(auto& ch:instruction)if(ch>='A'&&ch<='Z')ch+='a'-'A';
         edit_first_=ordered_edit(instruction);
         no_retry_=no_retry_||prohibits_retry(instruction);
-        std::string prefix(prompt.substr(first,32));
-        for(auto& ch:prefix)if(ch>='A'&&ch<='Z')ch+='a'-'A';
-        std::string_view task(prefix);
-        if(task.starts_with("please "))task.remove_prefix(7);
+        const auto task=command_instruction(instruction);
         command_requested_=edit_first_ || task.starts_with("run ") || task.starts_with("execute ") ||
             task.starts_with("build and run ") || task.starts_with("compile and run ");
+        const auto question=task.substr(0,task.find("\n\nattached workspace files:"));
+        explain_output_=command_requested_ && question.find("explain why")!=question.npos;
     }
     void defer_execution(ModelRequest& request) const {
         if(!edit_first_||file_changes_||request.messages.empty())return;
@@ -302,6 +303,17 @@ public:
         if(first==reply.npos)return false;
         std::string opening(reply.substr(first,96));
         for(auto& ch:opening)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+        // Only a standalone numeric outcome. A definition, question or
+        // reference to an earlier exit is not evidence of a new command.
+        if(opening.starts_with("exit code:")){
+            auto start=opening.find_first_not_of(" \t*`",10);
+            if(start==opening.npos)return false;
+            if(opening[start]=='-')++start;
+            auto end=opening.find_first_not_of("0123456789",start);
+            if(start>=opening.size()||end==start)return false;
+            auto next=opening.find_first_not_of(" \t*`.",end);
+            return next==opening.npos||opening[next]=='\r'||opening[next]=='\n';
+        }
         for(std::string_view claim:{"the command has been executed","the command was executed",
             "the command ran successfully","command executed successfully","i ran the command",
             "i executed the command","all tests passed","the tests passed"}){
@@ -434,6 +446,11 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(explain_output_&&finished_)
+            info+=" A single output does not establish how the program works. Before explaining why it printed that value, "
+                  "inspect the relevant implementation with a permitted read tool if available. "
+                  "If you cannot verify the algorithm, report only observed behavior and state the uncertainty. "
+                  "Do not rerun the program to guess.";
         if(std::ranges::any_of(builds_,[](const auto& pair){return pair.second.failed;}))
             info+=" A compiler command failed. Its output path might still contain an older executable. "
                   "Inspect the compiler diagnostics and obtain a successful rebuild before testing that output. "
