@@ -5,13 +5,11 @@
 
 namespace agentflow {
 
-#if defined(_WIN32)
 // Internal entry point for the out-of-process xlang3 tool worker hosted by
 // the same xmind executable.
 int run_agent_worker(int argc, char** argv);
-#endif
 
-// Executes one trusted xlang3 callable in a short-lived xmind worker process.
+// Executes one trusted xlang3 callable in a reusable xmind worker process.
 std::string invoke_xlang_python_worker(const std::string& modules_root,
     const std::string& stdlib_root, const std::string& code_root,
     const std::string& module, const std::string& function,

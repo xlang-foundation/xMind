@@ -28,3 +28,11 @@ def slow(arguments):
     import time
     time.sleep(5)
     return {"done": True}
+
+
+def isolation(arguments):
+    import os
+    if arguments.get("delay", False):
+        import time
+        time.sleep(10)
+    return {"pid": os.getpid(), "inherited": os.getenv("XMIND_WORKER_TEST_SENTINEL", "absent")}

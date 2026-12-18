@@ -69,6 +69,7 @@ void help(){
         "  xmind [connection options] git-branches [FOLDER_ID]\n"
         "  xmind [connection options] git-base [FOLDER_ID]\n"
         "  xmind [connection options] git-diff MODE [BASE [CONTEXT]] [--folder-id ID]\n"
+        "  xmind worker         (private xlang3 agent tool worker)\n"
         "  xmind schema-worker   (private bounded schema protocol)\n"
 #if defined(_WIN32)
         "  xmind view --ready-file FILE [local profile options]\n"
@@ -76,7 +77,6 @@ void help(){
         "  xmind pip [pip arguments]   (embedded xlang3 package installer)\n"
         "  xmind admin [native administration arguments]\n"
         "  xmind client-auth get|put|seed|delete DIRECTORY ORIGIN   (private host credential bridge; token via stdin)\n"
-        "  xmind worker         (private xlang3 agent tool worker)\n\n"
         "Without --port, the console discovers or starts its persistent local workspace profile.\n"
         "workspace init uses --workspace (or the current directory) as the first folder. Add folders later with workspace add-folder; workspace info lists IDs accepted by Git commands.\n"
         "--config selects provider YAML; --python-tools-config selects trusted embedded xlang3 tools; --language-server-config selects trusted LSP servers; --process-config selects trusted process profiles; --mcp-config selects trusted MCP servers. --agent-execution selects thread, process-read or process-code for the managed backend.\n"
@@ -147,6 +147,7 @@ int dispatch(int argc,char** argv){
 #endif
         int (*entry)(int,char**)=nullptr;
         if(mode=="serve")entry=run_server;
+        else if(mode=="worker")entry=agentflow::run_agent_worker;
         else if(mode=="schema-worker")entry=run_schema_worker;
 #if defined(_WIN32)
         else if(mode=="admin")entry=run_admin;
@@ -154,7 +155,6 @@ int dispatch(int argc,char** argv){
         else if(mode=="view")entry=run_local_view;
         else if(mode=="web")entry=run_web;
         else if(mode=="pip")entry=embedded_pip;
-        else if(mode=="worker")entry=agentflow::run_agent_worker;
         else if(mode=="agent-channel-worker")entry=agentflow::run_agent_channel_worker;
 #endif
         if(entry){std::vector<char*> forwarded{argv[0]};for(int i=2;i<argc;++i)forwarded.push_back(argv[i]);forwarded.push_back(nullptr);return entry(static_cast<int>(forwarded.size()-1),forwarded.data());}

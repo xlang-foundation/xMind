@@ -6,10 +6,77 @@
 #include <thread>
 #include <chrono>
 #include <future>
+#ifndef _WIN32
+#include <unistd.h>
+#include <cstdlib>
+#include <cerrno>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+extern char** environ;
+
+static void verify_owner_loss(char** argv){
+    int report[2];
+    if(pipe(report))throw std::runtime_error("Cannot open owner test pipe");
+    posix_spawn_file_actions_t actions;
+    if(posix_spawn_file_actions_init(&actions)||
+       posix_spawn_file_actions_adddup2(&actions,report[1],STDOUT_FILENO)||
+       posix_spawn_file_actions_addclose(&actions,report[0]))
+        throw std::runtime_error("Cannot configure owner test");
+    char mode[]="--exit-with-worker";
+    char* args[]={argv[0],argv[1],argv[2],argv[3],argv[4],mode,nullptr};
+    pid_t owner;
+    int error=posix_spawn(&owner,argv[0],&actions,nullptr,args,environ);
+    posix_spawn_file_actions_destroy(&actions);
+    close(report[1]);
+    if(error)throw std::runtime_error("Cannot start owner test");
+    pid_t worker=-1;
+    auto bytes=read(report[0],&worker,sizeof(worker));
+    close(report[0]);
+    int status=0;
+    if(waitpid(owner,&status,0)!=owner||!WIFEXITED(status)||WEXITSTATUS(status)!=0||
+       bytes!=sizeof(worker)||worker<=0||worker==owner)
+        throw std::runtime_error("Worker owner failed before forced exit");
+    for(int i=0;i<150;++i){
+        if(kill(worker,0)<0&&errno==ESRCH)return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    throw std::runtime_error("Private worker survived loss of its owner");
+}
+#endif
 
 int main(int argc,char** argv){
-    if(argc!=5)return 2;
     try{
+#ifndef _WIN32
+        if(argc==6&&std::string_view(argv[5])=="--exit-with-worker"){
+            agentflow::XlangPythonCallable probe(argv[2],argv[3],argv[4],"agent_worker_fixture","isolation",argv[1]);
+            const auto pid=nlohmann::json::parse(probe.invoke_json_worker("{}")).at("pid").get<pid_t>();
+            // Bypass destructors to simulate loss of the controlling process.
+            _exit(write(STDOUT_FILENO,&pid,sizeof(pid))==sizeof(pid)?0:1);
+        }
+#endif
+        if(argc!=5)return 2;
+#ifndef _WIN32
+        verify_owner_loss(argv);
+        if(setenv("XMIND_WORKER_TEST_SENTINEL","parent",1))throw std::runtime_error("Cannot set isolation sentinel");
+        agentflow::XlangPythonCallable isolated(argv[2],argv[3],argv[4],"agent_worker_fixture","isolation",argv[1]);
+        const auto identity=nlohmann::json::parse(isolated.invoke_json_worker("{}"));
+        if(identity.at("pid").get<int>()<=0||identity["pid"]==getpid()||identity["inherited"]!="absent")
+            throw std::runtime_error("Worker shared its parent process or inherited its environment");
+        const auto pid=identity.at("pid").get<pid_t>();
+        const auto crash_start=std::chrono::steady_clock::now();
+        auto interrupted=std::async(std::launch::async,[&]{
+            try{(void)isolated.invoke_json_worker(R"({"delay":true})");}
+            catch(const std::runtime_error&){return true;}
+            return false;
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        if(kill(pid,SIGKILL)||!interrupted.get()||
+           std::chrono::steady_clock::now()-crash_start>std::chrono::seconds(3))
+            throw std::runtime_error("Lost worker was replayed or did not fail promptly");
+        const auto replacement=nlohmann::json::parse(isolated.invoke_json_worker("{}"));
+        if(replacement.at("pid")==pid)throw std::runtime_error("Lost worker was not replaced");
+#endif
         agentflow::XlangPythonCallable callable(argv[2],argv[3],argv[4],"agent_worker_fixture","transform",argv[1]);
         const auto value=nlohmann::json::parse(callable.invoke_json_worker(R"({"text":"xMind","count":4})"));
         if(value!=nlohmann::json{{"result","worker:xMind"},{"count",5}})throw std::runtime_error("xlang3 worker returned the wrong result");
@@ -24,6 +91,19 @@ int main(int argc,char** argv){
         auto concurrent_b=std::async(std::launch::async,[&]{return nlohmann::json::parse(reused.invoke_json_worker(R"({"value":"parallel-b","delay_ms":150})"));});
         const auto parallel_a=concurrent_a.get(),parallel_b=concurrent_b.get();
         if(parallel_a["calls"]==parallel_b["calls"]||parallel_a["max_active"]!=1||parallel_b["max_active"]!=1)throw std::runtime_error("xlang3 tool worker did not serialize concurrent invocations");
+        auto running=std::async(std::launch::async,[&]{
+            return nlohmann::json::parse(reused.invoke_json_worker(R"({"value":"running","delay_ms":1000})"));
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        std::stop_source queued;
+        std::jthread stop_queued([&]{std::this_thread::sleep_for(std::chrono::milliseconds(100));queued.request_stop();});
+        bool withdrawn=false;
+        try{(void)reused.invoke_json_worker("{}",queued.get_token());}
+        catch(const agentflow::XlangPythonCancelled&){withdrawn=true;}
+        if(!withdrawn||running.wait_for(std::chrono::milliseconds(0))!=std::future_status::timeout)
+            throw std::runtime_error("Queued cancellation waited for or interrupted the active call");
+        if(running.get()["calls"]!=5||nlohmann::json::parse(reused.invoke_json_worker("{}"))["calls"]!=6)
+            throw std::runtime_error("Cancelled queued call ran or replaced its active worker");
         agentflow::XlangPythonCallable slow(argv[2],argv[3],argv[4],"agent_worker_fixture","slow",argv[1]);
         std::stop_source cancellation;std::jthread timer([&]{std::this_thread::sleep_for(std::chrono::milliseconds(500));cancellation.request_stop();});
         const auto start=std::chrono::steady_clock::now();bool cancelled=false;

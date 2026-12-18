@@ -1,10 +1,17 @@
 # xMind validation status
 
+## Trusted callable worker on macOS — 2026-12-18
+
+The [private worker tests](evidence/20261218-posix-xlang-worker.md) passed
+three consecutive runs with crash recovery, cancellation and owner loss.
+The full Mac candidate passed 58 of 58 including existing local persistence
+changes. POSIX server registration and Web UI invocation remain open.
+
 ## Native build on macOS — 2026-12-18
 
 The [Mac build and executor tests](evidence/20261218-mac-native-build.md)
 passed 57 of 57 on the local candidate including the existing uncommitted
-persistence changes. The private xlang3 worker remains Windows-only.
+persistence changes. That earlier build excluded the private worker on macOS.
 
 ## Desktop MCP session checks on macOS — 2026-12-18
 
