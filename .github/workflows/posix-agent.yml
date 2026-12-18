@@ -28,5 +28,8 @@ jobs:
           set -euo pipefail
           flags=(-std=c++20 -I Native/include -I Native/third_party -I Native/third_party/cpp-httplib -I Native/third_party/yaml-cpp/include)
           c++ "${flags[@]}" -DXMIND_UNIFIED_EXECUTABLE -c Native/apps/posix_agent.cpp -o "$RUNNER_TEMP/posix_agent.o"
+          c++ "${flags[@]}" -c Native/apps/posix_validation.cpp -o "$RUNNER_TEMP/posix_validation.o"
+          c++ "${flags[@]}" Native/tests/foreground_guard_contract.cpp -o "$RUNNER_TEMP/foreground_guard_contract"
+          "$RUNNER_TEMP/foreground_guard_contract"
           c++ "${flags[@]}" Native/tests/requested_source_contract.cpp -o "$RUNNER_TEMP/requested_source_contract"
           "$RUNNER_TEMP/requested_source_contract"

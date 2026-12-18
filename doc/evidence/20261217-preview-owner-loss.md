@@ -85,3 +85,54 @@ XMIND_BROWSER_TEST_ASSETS=.agentflow/macos-web-capability/ui node --test extensi
 The served chat.js SHA-256 was
 `0da53cf77f422d904bb276a278a96c54623c5ce86119907f9d822577cd53beee`.
 The installed editor package predates this renderer change.
+
+## Installed editor handoff and port reuse
+
+The isolated Apple Silicon profile upgraded to 0.1.130 using the
+[installed external client procedure](20261215-installed-external-vsix.md).
+VSIX SHA-256
+`3a9be42c7ec21555b1a5d6a393cebe648ffa2b88b1fc1459f400379ac0d6fd96`.
+All 25 payload files and the VSIX manifest matched the installed copy
+after excluding installer metadata. The installed and HTTP-served
+media/chat.js contents were identical.
+
+Leave the replacement preview from the previous section running with
+no pending runs. Repeat removal of the isolated launchd job. Time from
+before launchctl remove with a monotonic clock. Every 5 ms attempt an
+IPv4 TCP bind and listen on 127.0.0.1:5173 with SO_REUSEADDR, closing the
+test socket immediately on success. On this repetition the port was
+reusable by 23.9 ms. This is one observation. The process table showed
+no remaining members of group 15438. Restore the service.
+
+Open the installed extension with the test bootstrap, an inert driver,
+in-memory secret storage and a private one-use pipe. In VS Code select
+the /server status 5173 conversation. In Edge inspect the same completed
+turn `7a26eadf2bc946f5a8769120c6205243`. Both showed the restart
+warning and uncertain command beside the old HTTP 200. With Default
+permissions, submit the same /server start command once from the editor.
+Edge kept the earlier inspection selected. Choose Show active turn and
+review the executable and arguments. Allow the command once in Edge.
+
+Both clients selected completed run `630768303f314c4ab997bc6d071fa482`
+with HTTP 200, 26.43s turn time and zero model requests. The warning
+cleared. The journal contained one approval request, one ready event,
+one dispatch and one executing operation
+`37d1ae45299844ae539a1173de425c3b`. The served index matched cinema/index.html.
+The isolated editor launcher exited 0 after the observation.
+
+## SDK-independent POSIX check
+
+The [POSIX workflow](../../.github/workflows/posix-agent.yml) now compiles
+posix_validation.cpp and runs the [guard contract](../../Native/tests/foreground_guard_contract.cpp)
+on its macOS and Ubuntu matrix. The test exercises the real guard entry
+point with a local socket pair. It checks a normal release separately
+from loss of the control socket with a worker in the group. Both
+children belong to the test parent so it can collect their exit statuses.
+
+Run the workflow's Bash step with RUNNER_TEMP set to the existing build
+area. On this Mac the source builds and both contracts passed. The guard
+contract also passed 25 consecutive repetitions. The compiler emitted
+warnings, including deprecation of posix_spawn_file_actions_addfchdir_np.
+The standalone test does not exercise the full SDK or persistence.
+The Ubuntu workflow has not been run here. No Linux or Windows guest
+was configured on this Mac.

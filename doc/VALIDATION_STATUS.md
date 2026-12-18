@@ -5,7 +5,10 @@
 [Native crash tests and an Edge restart](evidence/20261217-preview-owner-loss.md)
 verified that a managed preview released its loopback port on this Mac.
 The interrupted command retained its uncertain status. A new approved
-start served the same cinema index on port 5173.
+start served the same cinema index on port 5173. The [installed editor
+handoff](evidence/20261217-preview-owner-loss.md#installed-editor-handoff-and-port-reuse)
+confirmed the restart warning in VS Code 0.1.130 and Edge. One new
+request in VS Code received approval in Edge and started one server.
 
 ## Undo and lost acknowledgements in Edge — 2026-12-17
 
