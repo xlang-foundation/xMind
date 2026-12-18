@@ -42,7 +42,14 @@ using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 struct BrowserOriginChanged {};
-constexpr auto run_timeout = 600s;
+// A streamed call may consume eight minutes. Leave room for a correction,
+// review, build and verification within one fixed (never renewed) deadline.
+auto turn_timeout(const std::optional<PosixProviderRun>& run,const TurnToolLimits& policy){
+    const bool coding=run&&run->profile.provider=="cantorserve"&&!policy.answer_only&&
+        !policy.inspect&&!policy.requires_browser()&&!policy.desktop_status_only&&
+        !policy.no_edits&&!policy.no_commands;
+    return coding?1800s:600s;
+}
 constexpr int max_calls = 16;
 
 std::string operation_id() {
@@ -187,8 +194,10 @@ class PosixAgent final : public RunExecutor {
               std::stop_token cancel, const InstructionPrecondition& guidance, const std::string& binding,
               std::string_view suite, std::string* successor,PosixMcpServers::Connection* external) {
         try {
+            // A longer coding turn must not lengthen an individual approval.
+            const auto now=Clock::now();
             const auto expiry = std::chrono::duration_cast<std::chrono::milliseconds>(
-                (std::chrono::system_clock::now() + (deadline - Clock::now())).time_since_epoch()).count();
+                (std::chrono::system_clock::now() + (std::min(deadline,now+600s)-now)).time_since_epoch()).count();
             if(external){
                 const auto receipt=Json::parse(external->invoke(operation,run,call,expiry,deadline,cancel,guidance));
                 const auto peer=Json::parse(receipt.at("response_json").get<std::string>());
@@ -500,6 +509,7 @@ class PosixAgent final : public RunExecutor {
                 (void)store_.transition(id,state,RunState::failed,R"({"reason":"requested_source_unavailable"})").get();
                 return;
             }
+            const auto run_timeout=turn_timeout(provider_run,policy);
             const auto deadline = Clock::now() + run_timeout;
             if(!local.empty()){
                 if(!commands_){
@@ -1425,7 +1435,7 @@ class PosixAgent final : public RunExecutor {
             }
             input["provider_context"]=Json::parse(context);
             budget.emplace(RootBudgetSpec{"native.direct-agent",1,workspace_.workspace_id,context,0,0,max_calls,
-                std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()});
+                std::chrono::duration_cast<std::chrono::milliseconds>(turn_timeout(captured,policy)).count()});
         }
         auto run = store_.start_prompt_run(id,std::move(session),input.dump(),std::move(budget),
             {},std::move(inbox),workspace_membership_snapshot().revision).get();

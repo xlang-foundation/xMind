@@ -2435,7 +2435,10 @@ test('request limits stay on the correct attempt through retries in both metrics
       {status:'failed',failure:'provider_timeout',timeout_kind:'idle',idle_ms:90000,deadline_ms:10000,
        limits:{...limits,remaining_ms:10000,deadline_ms:10000}},
       {status:'continued',failure:'provider_timeout',phase:'response_body',received_output:true,ttft:0},
-      {status:'continued'}]}]});
+      {status:'continued'},
+      {status:'completed',limits:{...limits,run_ms:1800000,remaining_ms:1710000}},
+      {status:'completed',limits:{...limits,run_ms:1800001}},
+      {status:'completed',limits:{...limits,run_ms:1800000,remaining_ms:1710000,deadline_ms:600001}}]}]});
   for(const root of [doc.getElementById('history'),doc.getElementById('inspector-metrics')]){
    const rows=root.querySelectorAll('.request-meta');
    assert.ok(rows[0].textContent.includes('First output limit 3m 0.0s · Idle limit 1m 30.0s · Call limit 5m 0.0s · Run limit 10m 0.0s · Remaining at dispatch 8m 30.0s'));
@@ -2443,6 +2446,8 @@ test('request limits stay on the correct attempt through retries in both metrics
    assert.equal(rows[4].textContent.split('Call limit').length,2);
    assert.match(rows[5].textContent,/Continued · Provider timeout.*Reading response · Partial output/);
    assert.doesNotMatch(rows[6].textContent,/timeout|Partial output/);
+   assert.match(rows[7].textContent,/Run limit 30m 0.0s · Remaining at dispatch 28m 30.0s/);
+   for(const i of [8,9])assert.doesNotMatch(rows[i].textContent,/limit|dispatch/);
    assert.ok(rows[4].textContent.includes('Call limit 10.00s · Run limit 10m 0.0s · Remaining at dispatch 10.00s'));
   }
  }finally{r.dom.window.close();}

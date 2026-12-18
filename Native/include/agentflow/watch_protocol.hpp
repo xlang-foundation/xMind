@@ -69,7 +69,8 @@ inline Json public_call_limits(const Json& data){
             return Json::object();
         }
         const auto& value=data.at(key);
-        if(!value.is_number_integer()||value<1||value>600000)return Json::object();
+        const bool turn=std::string_view(key)=="run_ms"||std::string_view(key)=="remaining_ms";
+        if(!value.is_number_integer()||value<1||value>(turn?1800000:600000))return Json::object();
         limits[key]=value;
     }
     if(limits.at("deadline_ms")>limits.at("remaining_ms")||limits.at("remaining_ms")>limits.at("run_ms")||

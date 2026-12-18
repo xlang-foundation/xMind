@@ -1022,7 +1022,8 @@ const requestFailures=new Map([['provider_incomplete_action','Incomplete reply']
 function validRequestLimits(limits){
   if(!limits)return false;
   const {idle_ms,deadline_ms,remaining_ms,run_ms}=limits;
-  return [idle_ms,deadline_ms,remaining_ms,run_ms].every(ms=>validCount(ms)&&ms>0&&ms<=600000)&&
+  return [idle_ms,deadline_ms].every(ms=>validCount(ms)&&ms>0&&ms<=600000)&&
+    [remaining_ms,run_ms].every(ms=>validCount(ms)&&ms>0&&ms<=1800000)&&
     deadline_ms<=remaining_ms&&remaining_ms<=run_ms&&
     (limits.first_output_ms===undefined||(validCount(limits.first_output_ms)&&limits.first_output_ms>0&&limits.first_output_ms<=deadline_ms));
 }
