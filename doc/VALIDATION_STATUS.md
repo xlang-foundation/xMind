@@ -7,7 +7,11 @@ verified queue persistence, denial without writes and a revised edit.
 After two unrelated build proposals were denied, the next build turn
 recovered from a compiler error and ran the self-tests. Both binaries
 passed 87 independent checks plus exact success output. All 17 request
-rows reconciled. Combined edit-to-test completion remains open.
+rows reconciled. A [fresh single-request run](evidence/20261217-bytefreq-combined.md)
+then added a regression test, built the correct target and ran the
+self-tests. One automatic edit correction was needed. The new test
+caught an injected counting defect the original suite missed. All five
+model calls reconciled with the expanded Edge rows.
 
 ## Process output loss and MCP discovery — 2026-12-17
 
