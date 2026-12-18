@@ -1189,9 +1189,10 @@ int main(int argc,char** argv) {
             require(literal.tool_calls.size()==1&&nlohmann::json::parse(literal.tool_calls[0].arguments_json).at("arguments")==
                 nlohmann::json::array({"3","abc","4","once"}),"Lost a quoted literal argument");
         }
-        for(bool create:{false,true}){
+        for(std::string route:{"/command-correction","/create-correction","/edit-correction"}){
+            const bool create=route=="/create-correction",edit=route=="/edit-correction";
             auto fixture=config;
-            fixture.endpoint=base+(create?"/create-correction":"/command-correction");
+            fixture.endpoint=base+route;
             using cantorserve::detail::Exchange;
             auto input=request;
             input.tools={{"run_command","run","{}"}};
@@ -1201,12 +1202,16 @@ int main(int argc,char** argv) {
                 input.tools={{"create_file","create","{}"}};
                 input.messages.back().content="Create fresh.txt with the line verified.";
             }
+            if(edit){
+                input.tools={{"edit_file","edit","{}"}};
+                input.messages.back().content="Edit lib.ts to return true.";
+            }
             const auto original=input;
             int usage=0,invalid=0,empty=0,done=0;
             auto sink=[&](const ModelEvent& event){
                 require(event.json.find("rejected-private")==std::string::npos,"Leaked invalid arguments");
                 if(event.kind=="model.usage")++usage;
-                if(event.kind=="agent.invalid_proposal"&&nlohmann::json::parse(event.json).at("shape")==(create?"create_end":"command_arguments"))++invalid;
+                if(event.kind=="agent.invalid_proposal"&&nlohmann::json::parse(event.json).at("shape")==(edit?"edit_multiple":create?"create_end":"command_arguments"))++invalid;
                 if(event.kind=="agent.empty_stream"&&nlohmann::json::parse(event.json).at("content_state")=="empty")++empty;
                 if(event.kind=="model.done")++done;
             };
@@ -1219,17 +1224,31 @@ int main(int argc,char** argv) {
                     if(i==1){
                         auto restricted=input;
                         restricted.tools.clear();
-                        if(create)require(!retry.correcting_proposal(restricted),"Lost create permission");
+                        if(create||edit)require(!retry.correcting_proposal(restricted),"Lost write permission");
+                        if(edit){
+                            restricted=input;
+                            restricted.answer_only=true;
+                            require(!retry.correcting_proposal(restricted),"Answer-only edit correction");
+                            restricted=input;
+                            restricted.recovery_read.emplace();
+                            require(!retry.correcting_proposal(restricted),"Read-only edit correction");
+                        }
                         require(!retry.begin(error,{},false,true)&&!retry.begin(error,{},true,false),"Unconfirmed empty correction");
                     }
                     require(retry.begin(error,{},true,retry.correcting_proposal(input)&&empty==1)&&
-                        retry.use_document()==(i==1),"Incorrect command recovery transport");
+                        retry.use_document()==(i==1),"Incorrect proposal recovery transport");
                 }
             }
             input=original;
             retry.guide_format(input);
             require(!retry.begin(cantorserve::IncompleteAction("Empty text action response"),{},true,true),"Repeated fallback");
             const auto reply=cantorserve::detail::exchange(fixture,input,&secret,sink,{},Exchange::text_document);
+            if(edit){
+                require(usage==3&&invalid==1&&empty==1&&done==1&&reply.tool_calls.size()==1&&
+                    reply.tool_calls.front().name=="edit_file"&&nlohmann::json::parse(reply.tool_calls.front().arguments_json)==
+                    nlohmann::json{{"path","lib.ts"},{"old_text","return false"},{"new_text","return true"}},"Fresh edit only");
+                continue;
+            }
             if(create){
                 require(usage==3&&invalid==1&&empty==1&&done==1&&reply.tool_calls.size()==1&&
                     reply.tool_calls.front().name=="create_file"&&nlohmann::json::parse(reply.tool_calls.front().arguments_json)==

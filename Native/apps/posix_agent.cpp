@@ -593,6 +593,7 @@ class PosixAgent final : public RunExecutor {
             std::optional<SourceObservation> explanation;
             std::optional<SourceObservation> test_source;
             std::string test_source_after;
+            bool companion_read=false;
             std::optional<SourceObservation> conflict_refresh;
             std::string refresh_after;
             std::vector<RequestedRange> pending_pages;
@@ -869,9 +870,19 @@ class PosixAgent final : public RunExecutor {
                 if(!external && !answer_only && !inspection_only && !policy.requires_browser() &&
                    !policy.plan_first && !policy.automated_only && !policy.attachment_review &&
                    !policy.unresolved_target && !(browser&&browser->requested) && attachment_context.empty() &&
-                   source_pages.empty() && !requested_page && test_source_after.empty() &&
+                   !requested_page && test_source_after.empty() &&
                    offers("read_file") && offers("edit_file") && offers("run_command")){
-                    if(const auto path=failed_test_source(request);!path.empty()){
+                    std::string path;
+                    if(source_pages.empty())path=failed_test_source(request);
+                    else if(source_pages.size()==1 && captured.profile.provider=="cantorserve" &&
+                            !conflict_refresh && !ordered_reads.missing()){
+                        const auto target=cantorserve::companion_test(request,source_pages.front().read);
+                        if(!target.empty() && requested_source("Edit "+target)==target){
+                            path=target;
+                            companion_read=true;
+                        }
+                    }
+                    if(!path.empty()){
                         if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
                         if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
                         test_source_after=latest.tool_call_id;
@@ -1016,7 +1027,10 @@ class PosixAgent final : public RunExecutor {
                     ModelMessage receipt{MessageRole::tool,test_source->result};
                     receipt.tool_call_id=test_source->read.id;
                     request.messages.push_back(std::move(receipt));
-                    request.messages.front().content+=" Compare the observed failure with the requested repair target. "
+                    if(companion_read)
+                        request.messages.front().content+=" The requested test file was read after the source edit. "
+                            "Add the requested coverage, preserve existing tests and verify with the requested command.";
+                    else request.messages.front().content+=" Compare the observed failure with the requested repair target. "
                         "Preserve assertions and respect user limits. Verify the repair with the requested tests.";
                 }
                 if(explanation && request.messages.back().role==MessageRole::tool &&

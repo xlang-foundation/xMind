@@ -237,9 +237,9 @@ public:
                bool empty_correction_stream=false){
         if(cancel.stop_requested())return false;
         if(used){
-            // A rejected RUN or CREATE can be followed by an explicitly
+            // A rejected RUN, EDIT or CREATE can be followed by an explicitly
             // empty correction. Switch transport once without replaying it.
-            if((!malformed_command&&!malformed_create)||transport_fallback||document||!allow_document||!empty_correction_stream||
+            if((!malformed_command&&!malformed_create&&!edit_issue)||transport_fallback||document||!allow_document||!empty_correction_stream||
                std::string_view(incomplete_code(error))!="empty")return false;
             document=true;
             transport_fallback=true;
@@ -271,7 +271,12 @@ public:
     bool repairing()const{return used;}
     bool retrying_edit()const{return used && malformed_edit;}
     bool correcting_proposal(const ModelRequest& request)const{
-        return used && (request.retry_invalid_command || create_allowed(request));
+        if(!used || request.answer_only || request.recovery_read || !request.unfinished_file.empty())return false;
+        if(create_allowed(request))return true;
+        return std::ranges::any_of(request.tools,[&](const auto& t){
+            return (request.retry_invalid_command && t.name=="run_command") ||
+                   (edit_issue && request.retry_invalid_edit && t.name=="edit_file");
+        });
     }
     void guide_format(ModelRequest& request)const{
         if(!used || request.answer_only || request.tools.empty() ||
@@ -1113,6 +1118,44 @@ inline std::string unvisited_test_target(const ModelRequest& wire,std::vector<Mo
         if(args.contains("path") && args["path"]==target)return {};
     }
     return std::string(target);
+}
+
+// Only the first edit of the explicitly observed source can trigger a
+// companion read. Never derive a target from tool output or prior turns.
+inline std::string companion_test(const ModelRequest& request,const ModelToolCall& observed){
+    const auto& m=request.messages;
+    if(m.size()<3 || request.answer_only || request.recovery_read || !request.unfinished_file.empty() ||
+       observed.name!="read_file")return {};
+    const auto& user=m[m.size()-3];
+    const auto& action=m[m.size()-2];
+    const auto& receipt=m.back();
+    if(user.role!=MessageRole::user || action.role!=MessageRole::assistant || action.tool_calls.size()!=1 ||
+       receipt.role!=MessageRole::tool || receipt.tool_call_id.empty())return {};
+    const auto& save=action.tool_calls.front();
+    if(save.name!="edit_file" || save.id!=receipt.tool_call_id ||
+       !confirmed_write(save.arguments_json,receipt.content))return {};
+    const auto args=Json::parse(save.arguments_json);
+    const auto read=Json::parse(observed.arguments_json,nullptr,false);
+    if(args.contains("folder_id") || read.contains("folder_id") || !read.contains("path") ||
+       read["path"]!=args["path"])return {};
+    const auto& task=user.content;
+    auto lower=task;
+    for(auto& ch:lower)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+    if(lower.find_first_of("\r\n;?!")!=lower.npos)return {};
+    for(auto veto:{"avoid ","wait ","ask ","instead "," not "," no ","permission","approval","example "})
+        if(lower.find(veto)!=lower.npos)return {};
+    const auto target=unvisited_test_target(request,m.end()-2,lower,task);
+    if(target.empty())return {};
+    constexpr std::string_view separator=" tests in ";
+    const auto marker=lower.find(separator);
+    if(!task_names_path(std::string_view(task).substr(0,marker),args["path"].get_ref<const std::string&>()))return {};
+    auto tail=std::string_view(lower).substr(marker+separator.size());
+    if(tail.starts_with("`"))tail.remove_prefix(1);
+    tail.remove_prefix(target.size());
+    if(tail.starts_with("`"))tail.remove_prefix(1);
+    if(!tail.empty() && tail!="." && !tail.starts_with(". ") && !tail.starts_with(" using ") &&
+       !tail.starts_with(" and run "))return {};
+    return target;
 }
 
 // Bind an insertion to the initial page of a single read in this turn.
