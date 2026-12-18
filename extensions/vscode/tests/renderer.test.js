@@ -892,6 +892,14 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   assert.match(liveResult().textContent,/2 commands.*1 failed command.*1 with failing tests/);
   const passed=(id,n)=>({...zero,id,result_json:JSON.stringify({...result,operation_id:id,exit_code:0}),
     reported_tests:{...zero.reported_tests,passed:n,total:n,failed:0}});
+  actions([edit,passed('general',5)]);
+  assert.doesNotMatch(liveResult().textContent,/latest edit/);
+  actions([passed('general',5),edit]);
+  assert.match(liveResult().textContent,/All test reports predate the latest edit.*5 passed/);
+  actions([passed('general',5),edit,passed('after',6)]);
+  assert.match(liveResult().textContent,/Test reports before the latest edit · 1 of 2/);
+  actions([passed('general',5),{...edit,result_json:'{}'}]);
+  assert.doesNotMatch(liveResult().textContent,/latest edit/);
   actions([passed('general',5),passed('frame',7)]);
   assert.match(liveResult().textContent,/2 commands exited 0/);
   assert.match(liveResult().textContent,/5\/5 tests passed/);
@@ -921,7 +929,12 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   select('elsewhere','running');assert.equal(liveResult().textContent,'');
   running();assert.equal(liveResult().hidden,false);
   select();assert.equal(liveResult().textContent,'');
-  show();assert.ok(record());session(session_id,'other-workspace');assert.equal(record(),null);
+  show();assert.ok(record());
+  actions([passed('earlier',90),edit]);
+  assert.match(record().textContent,/All test reports predate the latest edit/);
+  actions([edit,passed('earlier',90)]);
+  assert.doesNotMatch(record().textContent,/latest edit/);
+  session(session_id,'other-workspace');assert.equal(record(),null);
  }finally{r.dom.window.close();}
 });
 test('failed turn controls wait for the matching conversation selection',()=>{

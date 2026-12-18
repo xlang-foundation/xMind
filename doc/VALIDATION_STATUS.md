@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Vue shared helper in Edge on macOS — 2026-12-18
+
+[Vue multi-file run and recovery](evidence/20261218-vue-digit-string.md)
+records an incomplete edit, an HTTP 400 and an assisted retry. xMind
+ran the shared suite after saving its test. All 91 passed in Edge and
+independently. TypeScript passed. The unassisted workflow remains open.
+
 ## CLI session diagnostics on macOS — 2026-12-18
 
 [Diagnostic replay and Edge restart](evidence/20261218-cli-http-history.md)

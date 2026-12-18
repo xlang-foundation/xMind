@@ -248,8 +248,8 @@ function syncTurnResult(){
     let count=0,issues=0,nonzero=0,interrupted=0,failedTests=0,incomplete=0,cancelledTests=0,emptyTests=0;
     const reports=[];
     let files=0,fileAction,checks=0,checkAction,failedChecks=0,unknownChecks=0;
-    for(const {runId,facts,action,check} of operationRows.values()){
-      if(runId!==selected)continue;
+    const rows=orderedOperations(selected);
+    for(const {facts,action,check} of rows){
       if(facts.changed){files++;fileAction=action;}
       if(check){
         checks++;checkAction=action;
@@ -279,7 +279,8 @@ function syncTurnResult(){
     if(files>1)fileAction=files+' file changes · See Activity';
     if(checks>1)checkAction=[checks+' browser checks',checks-failedChecks-unknownChecks+' passed',
       failedChecks&&failedChecks+' failed',unknownChecks&&unknownChecks+' unverified'].filter(Boolean).join(' · ');
-    text=[fileAction,text,checkAction].filter(Boolean).join(' · ');
+    const timing=testOrderNotice(rows.map(row=>row.facts));
+    text=[fileAction,timing,text,checkAction].filter(Boolean).join(' · ');
   }
   if(turnResult.textContent!==text)turnResult.textContent=text;
   turnResult.hidden=!text;
@@ -1747,11 +1748,21 @@ function recordedAction(item,outcome,verifiedFile,check){
     return 'File change · applied';
   return verb+' '+path;
 }
+// Use the backend snapshot order even when an earlier receipt arrived late.
+function orderedOperations(runId){
+  return currentOperations.map(item=>operationRows.get(item.id)).filter(row=>row&&row.runId===runId);
+}
 function recordedActions(runId){
-  const actions=[];
-  for(const [id,row] of operationRows)
-    if(row.runId===runId&&row.action)actions.push([id,row.action]);
-  return actions;
+  return orderedOperations(runId).filter(row=>row.action).map(row=>[row.id,row.action]);
+}
+function testOrderNotice(facts){
+  let earlier=0,total=0;
+  for(const fact of facts){
+    if(fact.changed)earlier=total;
+    if(fact.testRatio)total++;
+  }
+  if(!earlier)return '';
+  return earlier===total?'All test reports predate the latest edit':'Test reports before the latest edit · '+earlier+' of '+total;
 }
 // Only project recorded results. Exclude raw argv, process output and provider text.
 function recoveryFacts(item,outcome,verifiedFile,plan){
@@ -1899,6 +1910,8 @@ function syncFailedActions(){
   failedActionList.append(node('strong','Recorded actions in this run'));
   const summary=recoverySummary(actions);
   failedActionList.append(node('p',summary));
+  const timing=testOrderNotice(actions.map(([id])=>operationRows.get(id).facts));
+  if(timing)failedActionList.append(node('p',timing));
   appendRecordedActions(failedActionList,failedRun,actions);
   const copy=node('button','Copy recovery report'),run=failedRun;
   copy.type='button';copy.id='copy-recovery-report';
@@ -1970,6 +1983,8 @@ function syncCompletedActions(){
   flag(facts.filter(f=>f.commandFailed).length,'failed command','failed commands','process-interrupted');
   flag(facts.filter(f=>f.nonzeroExit).length,'nonzero exit','nonzero exits','process-interrupted');
   flagRecordedOutcomes(facts,flag);
+  const timing=testOrderNotice(facts);
+  if(timing)heading.append(node('span',' · '+timing));
   if(facts.some(f=>f.lostServer))
     heading.append(node('span',' · Server status unknown after restart. Check the port before relying on an earlier HTTP result.','process-interrupted'));
   completedPanel.append(heading);
@@ -2562,7 +2577,7 @@ function operations(items){
     if(lostServer)facts.lostServer=true;
     if(check==='outcome unavailable')facts.unresolved=true;
     if(check?.startsWith('failed'))facts.checkFailed=true;
-    operationRows.set(item.id,{signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile,check),facts,check});sections.push(section);
+    operationRows.set(item.id,{id:item.id,signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile,check),facts,check});sections.push(section);
   }
   for(const [index,section] of sections.entries())if(container.children[index]!==section)container.insertBefore(section,container.children[index]||null);
   syncFailedActions();syncCompletedActions();

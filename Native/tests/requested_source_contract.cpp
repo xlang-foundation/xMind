@@ -2538,6 +2538,46 @@ int main() {
         const auto text=last();
         assert(text.find("RUN [")!=std::string::npos && text.find("as ACTION")==std::string::npos);
         assert(text.find("Current user task: Fix app.cpp and run the tests.")!=std::string::npos);
+        {
+            auto pair=work;
+            auto& task=pair.messages[pair.messages.size()-3].content;
+            task="Add a public isAsciiDigitString(value: unknown): boolean helper to @vue/shared in packages/shared/src/general.ts. "
+                 "It should accept only nonempty primitive strings made entirely of ASCII digits, including leading zeros. "
+                 "Add unit tests in packages/shared/__tests__/general.spec.ts and run the shared tests. Preserve the existing changes.";
+            auto vue=pair;
+            const std::string path="packages/shared/src/general.ts";
+            vue.messages[vue.messages.size()-2].tool_calls[0].arguments_json=cantorserve::Json{{"path",path}}.dump();
+            auto saved=receipt;
+            saved["path"]=path;
+            vue.messages.back().content=saved.dump();
+            for(bool retry:{false,true}){
+                const auto prompt=cantorserve::text_actions(vue,false,retry).messages.back().content;
+                assert(prompt.find(R"(ACTION {"arguments":{"path":"packages/shared/__tests__/general.spec.ts"},"tool":"read_file"})")!=std::string::npos);
+            }
+            task="Add a public helper in app.cpp. It should accept only ASCII digits. Add unit tests in tests/App.spec.cpp and run the suite.";
+            const auto guide=[&](bool retry=false){
+                return cantorserve::text_actions(pair,false,retry).messages.back().content;
+            };
+            for(bool retry:{false,true}){
+                const auto hint=guide(retry);
+                assert(hint.find(R"(ACTION {"arguments":{"path":"tests/App.spec.cpp"},"tool":"read_file"})")!=std::string::npos);
+                assert(hint.find("RUN [")==std::string::npos && hint.find(receipt.dump())!=std::string::npos);
+            }
+            const auto original=task;
+            for(auto suffix:{" Do not read files."," No tools."," Add tests in other.cpp."," Only edit app.cpp."}){
+                task=original+suffix;
+                assert(guide().find("separate test request")==std::string::npos);
+            }
+            for(auto target:{"app.cpp","../other.cpp","tests/.secret.py","tests/a.cpp?file","/tmp/a.cpp","lib.ts/foo"}){
+                task=std::string("Edit app.cpp. Add tests in ")+target+".";
+                assert(guide().find("separate test request")==std::string::npos);
+            }
+            task=original;
+            pair.messages.insert(pair.messages.end()-2,{
+                {MessageRole::assistant,"",{{"observed","read_file",R"({"path":"tests/App.spec.cpp"})"}}},
+                {MessageRole::tool,R"({"path":"tests/App.spec.cpp"})",{},"observed"}});
+            assert(guide().find("separate test request")==std::string::npos);
+        }
         for(bool retry:{false,true}){
             auto revised=work;
             revised.messages[revised.messages.size()-3].content="Change app.cpp so --test prints a success message. Rebuild and run the self-tests.";

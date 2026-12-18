@@ -1078,6 +1078,22 @@ int main(int argc,char** argv) {
             const auto next=cantorserve::detail::exchange(fixture,input,&secret,capture,{},Exchange::text_stream);
             require(next.tool_calls.size()==1&&next.tool_calls.front().name=="edit_file"&&
                 nlohmann::json::parse(next.tool_calls.front().arguments_json)["new_text"]=="old();\n\ncheck();\n","Test draft not appended");
+            fixture.endpoint=base+"/named-test";
+            input.messages={{MessageRole::system,"Preserve user work"},
+                {MessageRole::user,"Add a public helper."},
+                {MessageRole::assistant,"",{{"old","edit_file",R"({"path":"private-prior-path"})"}}},
+                {MessageRole::tool,R"({"error":{"code":"permission_denied"}})",{},"old"},
+                {MessageRole::user,"Update helper.spec.js with a separate test for digits. Run the suite."},
+                {MessageRole::assistant,"",{{"read","read_file",R"({"path":"helper.spec.js"})"}}},
+                {MessageRole::tool,R"({"path":"helper.spec.js","offset":1,"lines_read":1,"truncated_lines":[],"has_more":false,"content":"old();"})",{},"read"}};
+            for(auto mode:{Exchange::text_stream,Exchange::text_document}){
+                const auto draft=cantorserve::detail::exchange(fixture,input,&secret,capture,{},mode);
+                require(draft.tool_calls.size()==1 && draft.tool_calls.front().name=="edit_file" &&
+                    nlohmann::json::parse(draft.tool_calls.front().arguments_json)["new_text"]=="old();\n\ncheck();\n",
+                    "Named test follow-up lost the current source");
+                require(input.messages.at(3).role==MessageRole::tool && !input.messages.at(2).tool_calls.empty(),
+                    "Wire projection mutated canonical history");
+            }
         }
         {
             using cantorserve::detail::Exchange;
