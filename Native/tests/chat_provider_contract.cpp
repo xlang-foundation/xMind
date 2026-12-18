@@ -1332,6 +1332,8 @@ int main(int argc,char** argv) {
             try {complete_chat(config,request,&secret,observe);}
             catch(const ProviderHttpError& error) {
                 failed=true;
+                if(route=="/delay")require(error.code=="concurrency_limit_exceeded","Lost HTTP 429 concurrency classification");
+                if(route=="/date")require(error.code.empty(),"Wrong HTTP status classified as concurrency");
                 if(route=="/delay")require(error.status==429&&error.retry_at_ms&&
                     *error.retry_at_ms>=start+60000&&*error.retry_at_ms<=now()+60000,"Lost Retry-After delay");
                 else if(route=="/date")require(error.status==503&&error.retry_at_ms==784111777000LL,

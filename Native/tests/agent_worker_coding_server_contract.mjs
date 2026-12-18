@@ -562,6 +562,7 @@ const validationRepairCase={wire:[],results:[]};
 let validationProviderRequests=0;
 
 const capabilityCases=new Map([
+ ['Report a provider concurrency limit.',{status:429,code:'concurrency_limit_exceeded',classified:true,retry:true}],
  ['Report a temporary provider limit.',{status:429,code:'rate_limit_exceeded',classified:true,retry:true}],
  ['Report model unavailability.',{status:503,code:'model_unavailable',classified:true,retry:true}],
  ['Reject a required capability before assigning a request ID.',{status:501,code:'unsupported_capability',classified:true}],

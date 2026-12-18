@@ -147,7 +147,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         catch(const AgentWorkerAuthorityExpired&){code=AgentWorkerModelFailure::deadline;}
         catch(const ProviderHttpError& error){
             if(error.status==429||error.status==503){
-                const bool known=error.status==429?(error.code=="rate_limit_exceeded"||error.code=="insufficient_quota")
+                const bool known=error.status==429?(error.code=="rate_limit_exceeded"||error.code=="concurrency_limit_exceeded"||error.code=="insufficient_quota")
                     :error.code=="model_unavailable";
                 availability=ProviderAvailability{error.status,known?error.code:std::string{},error.retry_at_ms};
             }

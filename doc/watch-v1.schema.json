@@ -831,6 +831,7 @@
       "enum": [
         "insufficient_quota",
         "rate_limit_exceeded",
+        "concurrency_limit_exceeded",
         "model_unavailable",
         "unsupported_capability",
         "context_length_exceeded",

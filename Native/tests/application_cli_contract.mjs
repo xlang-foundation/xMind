@@ -509,6 +509,8 @@ const observer=createServer((req,res)=>{
    mode==='diagnosticTimeoutInvalid'?{...stalled,phase:token,response_format:[token],first_token_ms:8}:
    mode==='diagnosticTimeoutBody'?{...stalled,phase:'response_body',response_format:'stream',received_output:true,first_token_ms:0}:
    mode==='diagnosticUnknown'?{reason:token,status:503,retry_at_ms:5}:
+   mode==='diagnosticConcurrency'?{...limited,provider_error_code:'concurrency_limit_exceeded'}:
+   mode==='diagnosticWrongStatus'?{...limited,status:503,provider_error_code:'concurrency_limit_exceeded'}:
    mode==='diagnosticMalformed'?{...limited,provider_error_code:token,retry_at_ms:'60'}:limited;
   page.events=[
    row(12,'worker.model.provider_error',{...binding,status:503,code:'model_unavailable',retry_at_ms:1000,body:token}),
@@ -863,6 +865,8 @@ try{
     .map(reason=>['Server_'+reason,{reason}]),
   ...['chat_quota_exhausted','chat_concurrency_limit','chat_authentication','chat_model_unavailable','chat_context_limit']
     .map(protocol_error_code=>['Chat_'+protocol_error_code,{reason:'provider_protocol_error',protocol_error_code}]),
+  ['Concurrency',{...limited,provider_error_code:'concurrency_limit_exceeded'}],
+  ['WrongStatus',{reason:'provider_http_error',status:503,retry_at_ms:limited.retry_at_ms}],
   ['Private',{reason:'model_protocol_error'}],['Limit',limited],['Timeout',{...stalled,phase:'response_headers',response_format:'json'}],
   ['TimeoutBody',{...stalled,phase:'response_body',response_format:'stream',received_output:true,first_token_ms:0}],['TimeoutInvalid',stalled],['Uncertain',{reason:'mcp_effect_uncertain'}],['Unknown',{}],['Malformed',{reason:'provider_http_error',status:429}]]){
   const replay=await observe('diagnostic'+name,14,1,['--stop-on-input','--diagnostics']);

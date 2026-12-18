@@ -1133,6 +1133,7 @@ function requestFailureDetails(r){
   if(r.status!=='failed'&&!(r.status==='continued'&&r.failure==='provider_timeout'))return '';
   if(r.failure==='provider_http_error'&&Number.isInteger(r.http_status)&&r.http_status>=400&&r.http_status<=599){
     const code=r.http_status===429&&r.provider_error_code==='insufficient_quota'?' · Quota exhausted':
+      r.http_status===429&&r.provider_error_code==='concurrency_limit_exceeded'?' · Concurrency limit':
       r.http_status===429&&r.provider_error_code==='rate_limit_exceeded'?' · Rate limited':
       r.http_status===503&&r.provider_error_code==='model_unavailable'?' · Model unavailable':
       r.http_status===400&&r.provider_error_code==='context_length_exceeded'?' · Context limit':
@@ -2041,6 +2042,8 @@ function runFailure(data,runId){
     ?'The selected model is unavailable (HTTP 503). Check provider readiness or select a different model.'
     :data?.reason==='provider_http_error'&&status===501&&data.provider_error_code==='unsupported_capability'
     ?'This model lacks a requested capability (HTTP 501). Check support for streaming and tool calls.'
+    :data?.reason==='provider_http_error'&&status===429&&data.provider_error_code==='concurrency_limit_exceeded'
+    ?'The provider reached its concurrency limit (HTTP 429). Wait for another request to finish and review earlier tool outcomes before retrying.'
     :data?.reason==='provider_http_error'&&status===429&&data.provider_error_code==='insufficient_quota'
     ?'The model provider refused this request because its quota is exhausted (HTTP 429). Check the provider account quota or budget before starting another run. Recorded tool outcomes are preserved.'
     :data?.reason==='provider_http_error'&&status===401
@@ -2137,7 +2140,7 @@ function runFailure(data,runId){
     }
     const fields=[
       ['Type','provider_error_type',['invalid_request_error','authentication_error','permission_error','rate_limit_error','server_error','insufficient_quota']],
-      ['Code','provider_error_code',['unsupported_parameter','unsupported_value','invalid_value','missing_required_parameter','model_not_found','model_unavailable','unsupported_capability','invalid_api_key','insufficient_quota','context_length_exceeded','rate_limit_exceeded','NOT_FOUND','PERMISSION_DENIED','INVALID_ARGUMENT','UNAUTHENTICATED','RESOURCE_EXHAUSTED','FAILED_PRECONDITION','UNAVAILABLE','DEADLINE_EXCEEDED']],
+      ['Code','provider_error_code',['unsupported_parameter','unsupported_value','invalid_value','missing_required_parameter','model_not_found','model_unavailable','unsupported_capability','invalid_api_key','insufficient_quota','context_length_exceeded','rate_limit_exceeded',...(status===429?['concurrency_limit_exceeded']:[]),'NOT_FOUND','PERMISSION_DENIED','INVALID_ARGUMENT','UNAUTHENTICATED','RESOURCE_EXHAUSTED','FAILED_PRECONDITION','UNAVAILABLE','DEADLINE_EXCEEDED']],
       ['Parameter','provider_error_param',['model','messages','tools','tool_choice','n','stream','stream_options','stream_options.include_usage','max_completion_tokens','max_tokens','temperature','top_p','reasoning_effort','response_format','input','instructions','max_output_tokens']]
     ],lines=[];
     for(const [label,key,allowed] of fields)if(allowed.includes(data[key]))lines.push(label+': '+data[key]);

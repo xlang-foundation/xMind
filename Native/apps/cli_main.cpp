@@ -165,6 +165,7 @@ std::string human_provider_failure(const nlohmann::json& safe){
     const auto code=safe.value("provider_error_code",std::string{});
     auto detail="Provider HTTP "+std::to_string(status)+". ";
     if(code=="insufficient_quota")detail+="Quota exhausted. Check the project quota or budget.";
+    else if(status==429&&code=="concurrency_limit_exceeded")detail+="Concurrency limit reached. Wait for another request to finish.";
     else if(code=="rate_limit_exceeded")detail+="Rate limit reached. Wait before trying again.";
     else if(status==429)detail+="Check request limits and project quota.";
     else if(status==503)detail+=code=="model_unavailable"?"Model unavailable. Check the selected model.":"Service unavailable. Check provider status.";

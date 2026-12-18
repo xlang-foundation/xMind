@@ -157,6 +157,8 @@ export async function verifyCliUsagePresentation(binary) {
     assert.match(result.stderr,/Output tokens can still count/);assert.match(result.stderr,/Output 41/);
     for(const [status,provider_error_code,message,retry_at_ms,expected] of [
       [429,'insufficient_quota',/Quota exhausted/,0,'1970-01-01 00:00:00.000 UTC'],
+      [429,'concurrency_limit_exceeded',/Concurrency limit reached/,60000,'1970-01-01 00:01:00.000 UTC'],
+      [503,'concurrency_limit_exceeded',/Service unavailable/],
       [429,'rate_limit_exceeded',/Rate limit reached/,Date.UTC(2028,1,29,3,4,5,6),'2028-02-29 03:04:05.006 UTC'],
       [503,'model_unavailable',/Model unavailable/,253402300799999,'9999-12-31 23:59:59.999 UTC'],
       [503,secret,/Service unavailable/,253402300800000],

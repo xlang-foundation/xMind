@@ -286,7 +286,7 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
             const int status=data.at("status").get<int>();
             payload["status"]=status;
             const auto key=worker?"code":"provider_error_code";
-            if((status==429&&matches(key,{"insufficient_quota","rate_limit_exceeded"}))||
+            if((status==429&&matches(key,{"insufficient_quota","rate_limit_exceeded","concurrency_limit_exceeded"}))||
                (status==503&&matches(key,{"model_unavailable"}))||
                (status==501&&matches(key,{"unsupported_capability"}))||
                (status==400&&matches(key,{"context_length_exceeded"}))||

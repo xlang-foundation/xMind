@@ -206,8 +206,9 @@ const server=createServer((request,response)=>{
       };
       if (Object.hasOwn(hints, request.url)) {
         const [status,value]=hints[request.url];
-        response.writeHead(status, {'Retry-After':value});
-        response.end();
+        response.writeHead(status, {'Retry-After':value,'Content-Type':'application/json'});
+        response.end(['/delay','/date'].includes(request.url)
+          ? JSON.stringify({error:{code:'concurrency_limit_exceeded',message:'private-provider-body'}}) : '');
         return;
       }
       if(request.url==='/http-error'){response.writeHead(429,{'Content-Type':'application/json','X-Request-Id':'0123456789abcdef0123456789abcdef'});response.end('{}');return;}

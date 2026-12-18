@@ -1456,8 +1456,11 @@ include approval. A failed tool is marked separately, even with exit 0.
 Missing or invalid exit codes are unavailable.
 
 For a failed provider request, human output shows the HTTP status and guidance
-from recognized status and error code pairs. A 429 with no recognized code
-leaves both quota and rate limits possible. For a 429 or 503 with a valid
+from recognized status and error code pairs. HTTP 429 with
+`concurrency_limit_exceeded` means another request must finish before
+capacity becomes available. The CLI distinguishes this from
+`insufficient_quota` and `rate_limit_exceeded`. An unclassified 429
+leaves the cause open. For a 429 or 503 with a valid
 recorded retry time, the console shows the original UTC instant including
 milliseconds. Reopening the run preserves that time. The console schedules no
 retry. Check earlier tool results before submitting another turn. Unknown

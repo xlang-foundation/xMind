@@ -1184,6 +1184,10 @@ test('provider retry guidance distinguishes causes and preserves absolute time a
   assert.ok(card.textContent.includes(new Date(time).toLocaleString()));
   const original=card.textContent;
   assert.equal(show(429,'rate_limit_exceeded',time),original);
+  const concurrent=show(429,'concurrency_limit_exceeded',time);
+  assert.match(concurrent,/concurrency limit.*Wait for another request.*Retry after.*No automatic retry.*Code: concurrency_limit_exceeded/);
+  assert.doesNotMatch(concurrent,/quota|rate limit/);
+  assert.doesNotMatch(show(503,'concurrency_limit_exceeded',time),/concurrency/);
   assert.match(show(503,undefined,time),/service unavailable/i);
   assert.ok(card.textContent.includes('Retry after'));
   assert.match(show(429,undefined),/Check provider limits/);
@@ -1199,6 +1203,9 @@ test('provider retry guidance distinguishes causes and preserves absolute time a
   send('worker.model.provider_error',{...binding,status:429,code:'rate_limit_exceeded',retry_at_ms:time});
   send('run.failed',{reason:'provider_failure'});
   assert.equal(card.textContent,original);
+  send('worker.model.provider_error',{...binding,status:429,code:'concurrency_limit_exceeded',retry_at_ms:time});
+  send('run.failed',{reason:'provider_failure'});
+  assert.equal(card.textContent,concurrent);
   send('worker.model.dispatching',{...binding,attempt_id:'d'.repeat(32)});
   send('run.failed',{reason:'provider_failure'});
   assert.doesNotMatch(card.textContent,/Retry after|rate limit/);
@@ -2749,6 +2756,7 @@ test('request details distinguish timeout evidence and partial cache coverage ac
    assert.match(root.textContent,/≥2/);
   }
   for(const [status,code,label] of [[429,'insufficient_quota','Quota exhausted'],[429,'rate_limit_exceeded','Rate limited'],
+    [429,'concurrency_limit_exceeded','Concurrency limit'],
     [503,'model_unavailable','Model unavailable'],[400,'context_length_exceeded','Context limit'],
     [401,'invalid_api_key','Invalid API key'],[404,'model_not_found','Model not found'],[501,'unsupported_capability','Unsupported capability']]){
    show({failure:'provider_http_error',http_status:status,provider_error_code:code});

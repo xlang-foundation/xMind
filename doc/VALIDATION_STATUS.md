@@ -1,5 +1,12 @@
 # xMind validation status
 
+## HTTP concurrency diagnostics on macOS — 2026-12-18
+
+[Controlled HTTP errors and Edge recovery](evidence/20261218-http-concurrency.md)
+verified the 429 concurrency code, retry time and unrelated 503 case.
+Seven native checks and 897 browser and editor tests passed. Edge
+restored the interval session and cinema preview after upgrade.
+
 ## Missing token counts on macOS — 2026-12-18
 
 [Session metrics in Edge](evidence/20261218-interval-recovery.md#locating-incomplete-token-counts)

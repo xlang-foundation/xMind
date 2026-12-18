@@ -244,6 +244,7 @@ struct Response {
         error.code = allowed("code", {"context_length_exceeded", "unsupported_capability", "model_not_found",
             "invalid_api_key", "unsupported_parameter", "unsupported_value", "rate_limit_exceeded",
             "invalid_value", "missing_required_parameter", "insufficient_quota", "model_unavailable"});
+        if (status == 429 && error.code.empty()) error.code = allowed("code", {"concurrency_limit_exceeded"});
         error.param = allowed("param", {"model", "messages", "tools", "tool_choice", "n", "stream",
             "stream_options", "stream_options.include_usage", "max_completion_tokens", "max_tokens",
             "temperature", "top_p", "reasoning_effort", "response_format", "input", "instructions", "max_output_tokens"});

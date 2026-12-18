@@ -363,6 +363,7 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
                     if(status==400&&input.protocol==ProviderHttpProtocol::generic&&failure.code=="context_length_exceeded")
                         if(const auto message=error.find("message");message!=error.end()&&message->is_string())
                             failure.input_limit=input_limit_details(message->get_ref<const std::string&>());
+                    if(status==429&&failure.code.empty())failure.code=allowed("code",{"concurrency_limit_exceeded"});
                     if(status==503&&failure.code.empty())failure.code=allowed("code",{"model_unavailable"});
                     if(status==501&&failure.code.empty())failure.code=allowed("code",{"unsupported_capability"});
                     if(failure.code.empty())failure.code=allowed("status",{"NOT_FOUND","PERMISSION_DENIED","INVALID_ARGUMENT","UNAUTHENTICATED","RESOURCE_EXHAUSTED","FAILED_PRECONDITION","UNAVAILABLE","DEADLINE_EXCEEDED"});
