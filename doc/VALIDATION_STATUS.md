@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Undo and lost acknowledgements in Edge — 2026-12-17
+
+[Two live CantorServe turns](evidence/20261217-undo-receipts.md#live-edge-follow-up-with-response-loss)
+recovered after the browser test transport discarded Send and Queue
+responses. Undo restored both lookup controls. The stock UI recovered
+the queued prompt after reload. Exactly two runs completed with 3,750
+tokens and no duplicate admissions. Installed editor coverage remains open.
+
 ## C++ recovery and test quality — 2026-12-17
 
 During [turn six in Edge](evidence/20261217-streak.md#same-turn-stale-executable-recovery),
