@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Vue follow-up in Edge — 2026-12-17
+
+[Same-session revision](evidence/20261217-vue-follow-up.md) removed one
+cast and preserved every assertion. After an empty initial attempt, the
+retry passed the shared suite and recovered from a missing npm script
+by invoking TypeScript directly. Independent checks passed on macOS.
+
 ## Vue regression test in Edge — 2026-12-17
 
 [One-prompt test addition](evidence/20261217-vue-insertion.md) passed all
