@@ -244,6 +244,23 @@ void reported_tests_contract(){
             script.invoke(suite,false,[&]{return failed_script;},[](const auto&,bool){});
             require(script.execution_record().find("exit code 2")!=std::string::npos &&
                 script.guidance().find("actual assertions")==std::string::npos,"failed script treated as successful");
+            require(script.guidance().find("Keep stdout and stderr separate")!=std::string::npos &&
+                script.guidance().find("Preserve the requested assertions")!=std::string::npos,
+                "missing shell failure diagnosis");
+            const auto skipped=script.invoke(suite,false,[&]{return receipt("ok\n");},[](const auto&,bool){});
+            require(skipped.value("executed",true)==false &&
+                script.guidance().find("Diagnose the failed shell test")!=std::string::npos,
+                "skipped duplicate discarded failure evidence");
+            script.invoke({"fix","edit_file","{}"},false,[]{
+                return Json{{"operation_id","fix"},{"file_id","f"},{"content_sha256",std::string(64,'a')}};
+            },[](const auto&,bool){});
+            require(script.guidance().find("Diagnose the failed shell test")==std::string::npos &&
+                script.execution_record().find("after the latest file change")!=std::string::npos,
+                "script edit did not invalidate the prior result");
+            script.invoke(suite,false,[&]{return receipt("ok\n");},[](const auto&,bool){});
+            require(script.guidance().find("Diagnose the failed shell test")==std::string::npos &&
+                script.guidance().find("actual assertions")!=std::string::npos,
+                "failed shell guidance remained after a successful rerun");
             require(example.unsupported_execution(report("13")),"test suite used as evidence of invented example");
             require(example.unsupported_execution(report("12")),"guessed example passed without execution");
             require(!example.unsupported_execution("Tests passed. I have not run a separate example."),"honest limitation rejected");

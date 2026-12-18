@@ -522,6 +522,12 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(shell_test_ && latest_exit_ && *latest_exit_!=0)
+            info+=" Diagnose the failed shell test before changing any expectation. Check how the harness "
+                  "captures each invocation. Whitespace splitting loses empty fields and command substitution "
+                  "strips trailing newlines. Keep stdout and stderr separate, save the exit status immediately, "
+                  "and clean up temporary files on every exit. Preserve the requested assertions. "
+                  "If repair is in scope, fix the cause and rerun the suite within the allowed limits.";
         if(shell_test_ && latest_exit_==0)
             info+=" A successful script exit alone cannot establish test coverage. Compare each requested check "
                   "with actual assertions in the latest script. Read it if needed and allowed. Output printed "
