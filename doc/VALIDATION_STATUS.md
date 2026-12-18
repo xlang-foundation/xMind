@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Preview cleanup after backend loss — 2026-12-17
+
+[Native crash tests and an Edge restart](evidence/20261217-preview-owner-loss.md)
+verified that a managed preview released its loopback port on this Mac.
+The interrupted command retained its uncertain status. A new approved
+start served the same cinema index on port 5173.
+
 ## Undo and lost acknowledgements in Edge — 2026-12-17
 
 [Two live CantorServe turns](evidence/20261217-undo-receipts.md#live-edge-follow-up-with-response-loss)
