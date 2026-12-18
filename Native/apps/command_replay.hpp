@@ -32,6 +32,41 @@ class CommandReplay {
     int exit_ = 0;
     std::size_t finished_ = 0, skipped_ = 0;
     std::size_t file_changes_ = 0;
+    // Track direct builds in this run only. Neither command output nor a
+    // filename mentioned in a prompt can establish a build dependency.
+    struct Build {
+        std::set<std::string> inputs;
+        bool stale=false;
+    };
+    std::map<std::string,Build> builds_;
+    static std::string relative(std::string_view path){
+        while(path.starts_with("./"))path.remove_prefix(2);
+        if(path.empty() || path.starts_with('/') || path.starts_with('-') ||
+           path.find("../")!=path.npos || path.find("/./")!=path.npos ||
+           path.find("//")!=path.npos)return {};
+        return std::string(path);
+    }
+    void remember_build(std::string_view name,const Json& argv){
+        if(name!="g++" && name!="clang++" && name!="c++" && name!="cc" &&
+           name!="gcc" && name!="clang" && name!="rustc")return;
+        Build build;
+        std::string output;
+        for(std::size_t i=0;i<argv.size();++i){
+            const auto& arg=argv[i].get_ref<const std::string&>();
+            if(arg=="-c" || arg=="-S" || arg=="-E" || arg=="-fsyntax-only" ||
+               arg=="-M" || arg=="-MM" || arg=="-shared" || arg=="--")return;
+            if(arg=="-o"){
+                if(!output.empty() || ++i==argv.size())return;
+                output=relative(argv[i].get_ref<const std::string&>());
+                if(output.empty())return;
+            }else if(arg.ends_with(".cpp") || arg.ends_with(".cc") || arg.ends_with(".cxx") ||
+                     arg.ends_with(".c") || arg.ends_with(".rs")){
+                auto input=relative(arg);
+                if(!input.empty())build.inputs.insert(std::move(input));
+            }
+        }
+        if(!output.empty() && !build.inputs.empty())builds_[output]=std::move(build);
+    }
     std::optional<int> exit_after_write_;
     std::string applied_files() const {
         return std::to_string(file_changes_) + (file_changes_==1?" file change":" file changes");
@@ -354,6 +389,10 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(std::ranges::any_of(builds_,[](const auto& pair){return pair.second.stale;}))
+            info+=" A source used by a successful compiler command changed. Rebuild the affected program "
+                  "using the earlier compiler arguments before running it again. Wait for a successful "
+                  "compiler exit before proposing the test. Respect user limits and approvals.";
         if(no_retry_ && !once_failed_.empty())
             info+=" The user prohibited retries. Use the recorded exit and output. For missing lines use read_command_output with the previous operation ID and byte offset. Do not rerun with different display options.";
         if(failed_without_arguments_ && (!file_changes_ || exit_after_write_))
@@ -447,6 +486,13 @@ public:
     template<class Dispatch,class Notice>
     Json invoke(const ModelToolCall& call, bool single, Dispatch dispatch, Notice notice) {
         const auto id = key(call);
+        if(!id.empty() && call.name=="run_command" && !builds_.empty()){
+            const auto exe=Json::parse(call.arguments_json).at("executable").get<std::string>();
+            const auto found=builds_.find(relative(exe));
+            if(exe.starts_with("./") && found!=builds_.end() && found->second.stale)
+                return {{"executed",false},{"error",{{"code","rebuild_required"},
+                    {"message","This executable predates a source edit. Rebuild it before testing. No command was launched."}}}};
+        }
         const auto prior = failed_.find(id);
         Receipt* skip = nullptr;
         if (prior != failed_.end() && !prior->second.retry_available) skip = &prior->second;
@@ -495,6 +541,14 @@ public:
                 failed_.clear();
                 const auto& hash=result.at("content_sha256").get_ref<const std::string&>();
                 if(hash.size()==64 && hash.find_first_not_of("0123456789abcdef")==std::string::npos){
+                    if(text(result,"path")){
+                        const auto args=Json::parse(call.arguments_json,nullptr,false);
+                        if(text(args,"path") && args.at("path")==result.at("path")){
+                            const auto path=relative(args.at("path").get_ref<const std::string&>());
+                            for(auto& [output,build]:builds_)
+                                if(build.inputs.contains(path))build.stale=true;
+                        }
+                    }
                     latest_tests_.clear();
                     build_driver_=false;
                     ++file_changes_;
@@ -514,6 +568,7 @@ public:
             failed_without_arguments_=*code!=0&&argv.empty();
             const auto& executable=args.at("executable").get_ref<const std::string&>();
             const auto name=std::string_view(executable).substr(executable.rfind('/')+1);
+            if(*code==0)remember_build(name,argv);
             build_driver_=name=="make"||name=="gmake"||name=="ninja"||
                 (name=="cmake"&&!argv.empty()&&argv.front()=="--build");
             if(build_driver_)build_excerpt_=*code==0?build_excerpt(result):BuildExcerpt{};

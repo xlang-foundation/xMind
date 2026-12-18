@@ -886,6 +886,34 @@ void command_replay_contract(){
     const auto outcome=[](std::string op,int code) {
         return Json{{"operation_id",op},{"process_tree_retired",true},{"termination","exited"},{"exit_code",code}};
     };
+    {
+        CommandReplay guard;
+        const ModelToolCall build{"compile","run_command",R"({"executable":"/usr/bin/g++","arguments":["-std=c++17","-o","example","./main.cpp","helper.cpp"]})"};
+        const ModelToolCall run{"test","run_command",R"({"executable":"./example","arguments":["--test"]})"};
+        const ModelToolCall save{"save","edit_file",R"({"path":"main.cpp"})"};
+        const Json written={{"operation_id","edit"},{"file_id","file"},{"content_sha256",std::string(64,'a')},{"path","main.cpp"}};
+        int launched=0;
+        auto step=[&](const ModelToolCall& cmd,Json result){
+            return guard.invoke(cmd,true,[&]{++launched;return result;},
+                [](auto,bool){throw std::runtime_error("unexpected duplicate");});
+        };
+        step(build,outcome("compile",0));
+        step(run,outcome("test",134));
+        step(save,written);
+        require(guard.guidance().find("Rebuild")!=std::string::npos,"repair did not request rebuild");
+        const auto stale=step(run,outcome("stale",0));
+        require(launched==3 && stale.at("error").at("code")=="rebuild_required" && !stale.at("executed").get<bool>(),
+            "stale test reached approval");
+        step(build,outcome("failed",1));
+        require(step(run,outcome("stale",0)).contains("error") && launched==4,"failed rebuild cleared stale binary");
+        const ModelToolCall fixed{"compile","run_command",R"({"executable":"clang++","arguments":["main.cpp","helper.cpp","-o","./example"]})"};
+        step(fixed,outcome("rebuild",0));
+        require(step(run,outcome("fresh",0))==outcome("fresh",0) && launched==6,"rebuilt program blocked");
+        const ModelToolCall other{"edit","edit_file",R"({"path":"other.cpp"})"};
+        auto unrelated=written;unrelated["path"]="other.cpp";
+        step(other,unrelated);
+        require(step(run,outcome("other",0))==outcome("other",0),"unrelated edit invalidated program");
+    }
     CommandReplay cycle;
     auto execute=[&](const ModelToolCall& step,Json reply){
         return cycle.invoke(step,true,[&]{return reply;},[](auto,bool){throw std::runtime_error("unexpected skip");});
