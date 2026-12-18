@@ -84,7 +84,7 @@ inline bool one_of(const Json& value,std::initializer_list<std::string_view> opt
     return std::find(options.begin(),options.end(),text)!=options.end();
 }
 // Never forward arbitrary server fields, text, provider payloads or tool output.
-inline Json request_row(const Json& raw,bool include_limits=false){
+inline Json request_row(const Json& raw,bool include_limits=false,bool diagnostics=false){
     require(one_of(raw.at("kind"),{"tool","reply","retry","attempt"}));
     require(one_of(raw.at("status"),{"retried","completed","running","continued","unconfirmed","interrupted","failed"}));
     Json row={{"kind",raw.at("kind")},{"status",raw.at("status")}};
@@ -115,6 +115,15 @@ inline Json request_row(const Json& raw,bool include_limits=false){
         if(raw.contains("received_output")&&raw.at("received_output").is_boolean())
             row["received_output"]=raw.at("received_output");
     }
+    if(diagnostics && row.at("status")=="failed" && row.value("failure","")=="provider_http_error" &&
+       raw.contains("http_status")){
+        // Share the watch allowlist and status/code pairing even for a remote backend.
+        Json event={{"reason","provider_http_error"},{"status",raw.at("http_status")}};
+        for(auto key:{"provider_error_code","retry_at_ms"})if(raw.contains(key))event[key]=raw.at(key);
+        const auto safe=watch_protocol::project("run.failed",event,true).at("payload");
+        if(safe.contains("status"))row["http_status"]=safe.at("status");
+        for(auto key:{"provider_error_code","retry_at_ms"})if(safe.contains(key))row[key]=safe.at(key);
+    }
     if(include_limits&&raw.contains("limits")){
         auto limits=watch_protocol::public_call_limits(raw.at("limits"));
         if(!limits.empty())row["limits"]=std::move(limits);
@@ -128,7 +137,7 @@ inline Json request_row(const Json& raw,bool include_limits=false){
     }
     return row;
 }
-inline Json project(const Json& source,const std::string& session,const std::string& workspace,bool include_limits=false,bool timing=false){
+inline Json project(const Json& source,const std::string& session,const std::string& workspace,bool include_limits=false,bool timing=false,bool diagnostics=false){
     require(source.at("session_id")==session&&source.at("turns").is_array());
     std::set<std::string> seen;
     Summary all;
@@ -146,8 +155,11 @@ inline Json project(const Json& source,const std::string& session,const std::str
         all.elapsed.add(t,"elapsed_ms");
         turn.elapsed.add(t,"elapsed_ms");
         Json rows=Json::array();
-        for(const auto& call:t.at("requests")){
-            auto row=request_row(call,include_limits);
+        const auto& calls=t.at("requests");
+        const bool http_failure=diagnostics && t.at("state")=="failed" &&
+            t.contains("failure_reason") && t.at("failure_reason")=="provider_http_error";
+        for(const auto& call:calls){
+            auto row=request_row(call,include_limits,http_failure && rows.size()+1==calls.size());
             turn.add(row);
             all.add(row);
             if(timing){
@@ -171,14 +183,14 @@ inline Json project(const Json& source,const std::string& session,const std::str
     return {{"schema_version",1},{"type","session_usage"},{"workspace_id",workspace},{"session_id",session},
             {"summary",std::move(summary)},{"turns",std::move(turns)}};
 }
-inline int read(ConsoleTransport& client,const httplib::Headers& headers,const std::string& session,bool human=false,bool include_limits=false,bool timing=false){
+inline int read(ConsoleTransport& client,const httplib::Headers& headers,const std::string& session,bool human=false,bool include_limits=false,bool timing=false,bool diagnostics=false){
     try{
         const auto response=client.Get("/v1/sessions/"+session+"/usage",headers);
         if(!response)throw std::runtime_error("Disconnected");
         if(response->status==401||response->status==403)throw ConsoleScopeDenied("Denied");
         if(response->status==404){std::cerr<<"Session usage not found\n";return 1;}
         require(response->status==200&&response->body.size()<=64*1024*1024);
-        const auto report=project(application_outcomes::parse(response->body),session,client.workspace_id(),include_limits,timing);
+        const auto report=project(application_outcomes::parse(response->body),session,client.workspace_id(),include_limits,timing,diagnostics);
         if(!human)std::cout<<report.dump(-1,' ',true)<<'\n';
         else{
             const auto& totals=report.at("summary");

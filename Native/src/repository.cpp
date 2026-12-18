@@ -3387,6 +3387,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                 }else if(reason=="provider_http_error" && safe.contains("status")){
                     call["http_status"]=safe.at("status");
                     if(safe.contains("provider_error_code"))call["provider_error_code"]=safe.at("provider_error_code");
+                    if(safe.contains("retry_at_ms"))call["retry_at_ms"]=safe.at("retry_at_ms");
                 }
             }
         }

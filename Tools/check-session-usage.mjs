@@ -27,6 +27,26 @@ assert.ok(validate(report),'Usage snapshot failed schema validation');
 assert.equal(report.session_id,session);
 assert.equal(report.workspace_id,caps.workspace.workspace_id);
 const {turns,summary}=report;
+const fields=['http_status','provider_error_code','retry_at_ms'];
+assert.ok(turns.every(t=>t.requests.every(r=>fields.every(key=>!Object.hasOwn(r,key)))));
+if(caps.features?.usage_diagnostics===true){
+  const extended=lookup('usage',session,'--diagnostics');
+  assert.ok(validate(extended),'Diagnostic snapshot failed schema validation');
+  const hosted=await readSessionUsage({program,port:Number(port),workspace,token:process.env.XMIND_AUTH_TOKEN,
+    validateUsage:validate,diagnostics:true},session);
+  assert.deepEqual(hosted,extended,'Host and CLI diagnostics differ');
+  let count=0;
+  for(const turn of extended.turns)for(const row of turn.requests){
+    if(!Object.hasOwn(row,'http_status'))continue;
+    assert.equal(turn.state,'failed');
+    assert.equal(turn.failure_reason,'provider_http_error');
+    assert.equal(row,turn.requests.at(-1));
+    count++;
+    for(const key of fields)delete row[key];
+  }
+  assert.deepEqual(extended,report,'Diagnostics changed the original idle snapshot');
+  console.log('Verified HTTP diagnostics on',count,'requests.');
+}
 if(caps.features?.usage_timing===true){
   const timed=lookup('usage',session,'--timing');
   assert.ok(validate(timed),'Timing snapshot failed schema validation');

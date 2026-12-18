@@ -130,6 +130,8 @@ try{
   invoke(['--workspace',workspace||process.cwd(),'usage','selected','--unknown','--json'],2);
   assert.equal(caps.features.usage_limits,undefined);
   assert.equal(caps.features.usage_timing,undefined);
+  assert.equal(caps.features.usage_diagnostics,undefined);
+  invoke(['--workspace',workspace||process.cwd(),'usage','selected','--diagnostics','--diagnostics','--json'],2);
   invoke(['--workspace',workspace||process.cwd(),'usage','../bad','--json'],2);
   invoke(['review','missing','op','--json'],web.length?1:5);
   invoke(['review','missing','op','--json'],3,randomBytes(32).toString('hex'));
@@ -241,6 +243,7 @@ async function checkHeadlessRestart(folder){
       assert.ok(scoped.json_commands.includes('usage'));
       assert.equal(scoped.features.usage_limits,true);
       assert.equal(scoped.features.usage_timing,true);
+      assert.equal(scoped.features.usage_diagnostics,true);
       const emptyUsage=cli('--workspace',root,'usage',session.id,'--json');
       assert.equal(emptyUsage.schema_version,1);
       assert.equal(emptyUsage.session_id,session.id);
@@ -993,6 +996,15 @@ if(process.platform!=='win32'){
    if(scenario==='sessionUsageLimits')rows[0].requests[1].limits={deadline_ms:900,idle_ms:500,remaining_ms:1800000,run_ms:1800000};
    rows[0].failure_reason='repeated_read';
    rows[1].failure_reason=scenario==='sessionUsageIncomplete'?token:'provider_timeout';
+   if(scenario.startsWith('sessionUsageHttp')){
+    const request={kind:'attempt',status:'failed',failure:'provider_http_error',http_status:429,
+     provider_error_code:'concurrency_limit_exceeded',retry_at_ms:1900000000000,body:token,headers:token};
+    rows[1].failure_reason='provider_http_error';
+    rows[1].requests=[{...request},request];
+    if(scenario==='sessionUsageHttpBad')Object.assign(request,{http_status:400,retry_at_ms:60000});
+    if(scenario==='sessionUsageHttpPrivate')Object.assign(request,{provider_error_code:token,retry_at_ms:253402300800000});
+    if(scenario==='sessionUsageHttpStale')rows[1].failure_reason='server_restart';
+   }
    if(scenario==='sessionUsageMismatch')rows[1].session_id='other';
    if(scenario==='sessionUsageDuplicate')rows.push(rows[0]);
    if(scenario==='sessionUsageNegative')rows[0].requests[0].input=-1;
@@ -1292,6 +1304,24 @@ if(process.platform!=='win32'){
   }
   const budgetClient={program:resolve(program),workspace:root,port:backend.address().port,token,
    limits:true,validateUsage:validateUsage??(report=>report.type==='session_usage')};
+  const diagnosticClient={...budgetClient,diagnostics:true,limits:false,timing:true};
+  await assert.rejects(readSessionUsage({...diagnosticClient,diagnostics:1},session_id),/scoped session/);
+  for(const [suffix,expected] of [['',{http_status:429,provider_error_code:'concurrency_limit_exceeded',retry_at_ms:1900000000000}],
+    ['Bad',{http_status:400}],['Private',{http_status:429}],['Stale',{}]]){
+   scenario='sessionUsageHttp'+suffix;calls=[];
+   const report=await readSessionUsage(diagnosticClient,session_id);
+   const base={kind:'attempt',status:'failed',failure:'provider_http_error'};
+   assert.deepEqual(report.turns[1].requests,[base,{...base,...expected}]);
+   assert.ok(!JSON.stringify(report).includes(token));
+   assert.deepEqual((await readSessionUsage({...diagnosticClient,diagnostics:false},session_id)).turns[1].requests,[base,base]);
+   assert.ok(calls.every(call=>call.startsWith('GET ')));
+   if(validateUsage&&suffix===''){
+    const request=report.turns[1].requests[1];
+    request.http_status=503;assert.equal(validateUsage(report),false);
+    request.http_status=429;request.status='completed';assert.equal(validateUsage(report),false);
+   }
+  }
+  console.log('Scoped usage HTTP diagnostics passed');
   scenario='sessionUsageValid';calls=[];
   await assert.rejects(readSessionUsage(budgetClient,session_id),/Scoped usage limits unavailable/);
   assert.ok(!calls.some(call=>call.endsWith('/usage')));

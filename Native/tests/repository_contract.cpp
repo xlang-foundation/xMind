@@ -454,7 +454,7 @@ int main(int argc,char** argv) {
                 auto failure=nlohmann::json{{"reason",reason},{"message","PRIVATE"},{"phase","response_headers"},
                         {"action_error",id=="unsafe-category"?"PRIVATE":"invalid_action"},
                         {"response_format","json"},{"timeout_kind","idle"},{"idle_ms",60000},{"deadline_ms",300000},
-                        {"received_output",false},{"status",429},{"provider_error_code","insufficient_quota"},
+                        {"received_output",false},{"status",429},{"provider_error_code","insufficient_quota"},{"retry_at_ms",1900000000000LL},
                         {"first_token_ms",0},{"rejected_attempt",id=="stale-timing"?id+"-first":id+"-last"},
                         {"headers","PRIVATE"}};
                 if(id=="legacy-category")failure.erase("rejected_attempt");
@@ -489,8 +489,8 @@ int main(int argc,char** argv) {
                         "Timeout evidence must follow the exact final attempt");
                 }else require(!last.contains("phase") && !last.contains("idle_ms"),"Unrelated timeout");
                 if(reason=="provider_http_error")
-                    require(last.at("http_status")==429 && last.at("provider_error_code")=="insufficient_quota","Missing quota receipt");
-                else require(!last.contains("http_status"),"Unrelated HTTP status");
+                    require(last.at("http_status")==429 && last.at("provider_error_code")=="insufficient_quota" && last.at("retry_at_ms")==1900000000000LL,"Missing quota receipt");
+                else require(!last.contains("http_status") && !last.contains("retry_at_ms"),"Unrelated HTTP status");
             }
             require(failed("unknown","PRIVATE").at("status")=="unconfirmed","Never expose unknown failure reasons");
             require(failed("loop","repeated_read",true).at("status")=="unconfirmed","Loop stop is not a provider error");

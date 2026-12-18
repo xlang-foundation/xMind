@@ -266,6 +266,24 @@
     "turnLimitMs": {"type":"integer","minimum":1,"maximum":1800000},
     "request": {
       "type": "object",
+      "dependencies": {
+        "http_status": {
+          "required": ["failure"],
+          "properties": {"failure":{"const":"provider_http_error"}, "status":{"const":"failed"}}
+        },
+        "retry_at_ms": {"required":["http_status"], "properties":{"http_status":{"enum":[429,503]}}},
+        "provider_error_code": {
+          "required": ["http_status"],
+          "oneOf": [
+            {"properties":{"http_status":{"const":429},"provider_error_code":{"enum":["insufficient_quota","rate_limit_exceeded","concurrency_limit_exceeded"]}}},
+            {"properties":{"http_status":{"const":503},"provider_error_code":{"const":"model_unavailable"}}},
+            {"properties":{"http_status":{"const":501},"provider_error_code":{"const":"unsupported_capability"}}},
+            {"properties":{"http_status":{"const":400},"provider_error_code":{"const":"context_length_exceeded"}}},
+            {"properties":{"http_status":{"const":401},"provider_error_code":{"const":"invalid_api_key"}}},
+            {"properties":{"http_status":{"const":404},"provider_error_code":{"const":"model_not_found"}}}
+          ]
+        }
+      },
       "additionalProperties": false,
       "required": [
         "kind",
@@ -351,6 +369,9 @@
         "deadline_ms": {"$ref": "#/definitions/count"},
         "idle_ms": {"$ref": "#/definitions/count"},
         "received_output": {"type": "boolean"},
+        "http_status": {"type":"integer","minimum":400,"maximum":599},
+        "provider_error_code": {"type":"string"},
+        "retry_at_ms": {"type":"integer","minimum":0,"maximum":253402300799999},
         "failure": {
           "enum": [
             "provider_timeout",

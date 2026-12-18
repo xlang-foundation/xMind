@@ -1062,6 +1062,24 @@ For per-request dispatch limits, pass `limits: true` alongside
 `features.usage_limits` first and rejects an unsupported request.
 Omitting the option keeps the original JSON shape.
 
+For HTTP failure details after a reconnect, check
+`features.usage_diagnostics` and use
+`xmind --workspace DIR usage SESSION --diagnostics --json` or pass
+`diagnostics: true` to `readSessionUsage`. This works with `--limits`
+and `--timing`. The default snapshot omits these fields.
+
+- `http_status` is the recorded HTTP error status of the final failed
+  request on a turn that ended with `provider_http_error`.
+- `provider_error_code` is optional. The CLI accepts the same status and
+  code pairs as diagnostic watch. A bare 429 leaves the cause open.
+- `retry_at_ms` is an optional absolute Unix time in milliseconds for
+  429 or 503. Reopening the session does not reset it or schedule a retry.
+  Check earlier effects before submitting work again.
+
+The feature indicates that the CLI can project recorded fields. Older
+backends or histories may lack some or all of them. Absence cannot
+establish that a request succeeded or is safe to repeat.
+
 When scoped capabilities include `features.usage_timing`, pass
 `timing: true` to `readSessionUsage` or run
 `xmind --workspace DIR usage SESSION --timing --json`. Combine with

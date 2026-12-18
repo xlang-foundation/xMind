@@ -186,11 +186,11 @@ function scopedLookup({program, port, token, workspace, signal}) {
 
 // Read the complete backend ledger, including turns the host never watched.
 // Supply a validator compiled from doc/session-usage-v1.schema.json.
-export async function readSessionUsage({program, port, token, workspace, signal, validateUsage, limits=false, timing=false},
+export async function readSessionUsage({program, port, token, workspace, signal, validateUsage, limits=false, timing=false, diagnostics=false},
                                        session_id) {
   if (typeof program !== 'string' || !isAbsolute(program) || typeof workspace !== 'string' ||
       !isAbsolute(workspace) || !Number.isInteger(port) || port < 1 || port > 65535 ||
-      typeof limits !== 'boolean' || typeof timing !== 'boolean' || !token || !id(session_id) || session_id.startsWith('-') || typeof validateUsage !== 'function')
+      typeof limits !== 'boolean' || typeof timing !== 'boolean' || typeof diagnostics !== 'boolean' || !token || !id(session_id) || session_id.startsWith('-') || typeof validateUsage !== 'function')
     throw Error('Expected a scoped session usage request');
   const lookup = scopedLookup({program, port, token, workspace, signal});
   const caps = await lookup('capabilities');
@@ -200,7 +200,9 @@ export async function readSessionUsage({program, port, token, workspace, signal,
     throw Error('Scoped CLI usage unavailable');
   if (limits && caps.features?.usage_limits !== true) throw Error('Scoped usage limits unavailable');
   if (timing && caps.features?.usage_timing !== true) throw Error('Scoped usage timing unavailable');
-  const report = await lookup('usage', session_id, ...(limits ? ['--limits'] : []), ...(timing ? ['--timing'] : []));
+  if (diagnostics && caps.features?.usage_diagnostics !== true) throw Error('Scoped usage diagnostics unavailable');
+  const report = await lookup('usage', session_id, ...(limits ? ['--limits'] : []),
+    ...(timing ? ['--timing'] : []), ...(diagnostics ? ['--diagnostics'] : []));
   if (validateUsage(report) !== true || report.workspace_id !== workspace_id ||
       report.session_id !== session_id || report.type !== 'session_usage' ||
       (timing && (!report.summary.timing || report.turns.some(t=>!t.summary.timing))) ||

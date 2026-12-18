@@ -1,5 +1,12 @@
 # xMind validation status
 
+## CLI session diagnostics on macOS — 2026-12-18
+
+[Diagnostic replay and Edge restart](evidence/20261218-cli-http-history.md)
+matched 28 provider HTTP failures across 12 accessible sessions and
+kept a deleted session inaccessible. Default usage output was unchanged.
+Four native checks and seven offline usage tests passed.
+
 ## HTTP concurrency diagnostics on macOS — 2026-12-18
 
 [Controlled HTTP errors and Edge recovery](evidence/20261218-http-concurrency.md)

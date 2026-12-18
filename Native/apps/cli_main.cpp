@@ -2559,7 +2559,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             if(watch_cursor>agentflow::watch_protocol::max_cursor){std::cerr<<"Invalid event cursor\n";return 2;}
         }
         const bool json_flag=argc>=4 && std::string_view(argv[argc-1])=="--json";
-        bool usage_limits=false,usage_timing=false;
+        bool usage_limits=false,usage_timing=false,usage_diagnostics=false;
         if(command=="cancel" && json_flag && (argc!=5 || std::string_view(argv[3]).starts_with("-"))){
             std::cerr<<"Usage: cancel RUN --json\n";return 2;
         }
@@ -2609,10 +2609,11 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 const std::string_view flag=argv[i];
                 if(flag=="--limits"&&!usage_limits)usage_limits=true;
                 else if(flag=="--timing"&&!usage_timing)usage_timing=true;
+                else if(flag=="--diagnostics"&&!usage_diagnostics)usage_diagnostics=true;
                 else {std::cerr<<"Invalid or duplicate usage option\n";return 2;}
             }
             if(workspace.empty()||argc<5||!json_flag||!agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'){
-                std::cerr<<"Usage: --workspace DIR usage SESSION [--limits] [--timing] --json\n";return 2;
+                std::cerr<<"Usage: --workspace DIR usage SESSION [--limits] [--timing] [--diagnostics] --json\n";return 2;
             }
         }
         else if(command=="outcomes"){
@@ -2835,7 +2836,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         agentflow::ConsoleTransport client(port,selected);
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
-        if(command=="usage")return agentflow::application_usage::read(client,headers,argv[3],false,usage_limits,usage_timing);
+        if(command=="usage")return agentflow::application_usage::read(client,headers,argv[3],false,usage_limits,usage_timing,usage_diagnostics);
         if(command=="outcomes")return agentflow::application_outcomes::read(client,headers,argv[3]);
         if(queue)return application_inbox(client,headers,command,queue_session,queue_id,body);
         if(review||decision)return application_decision(client,headers,argv[3],argv[4],body);
@@ -2944,6 +2945,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             if(!workspace.empty()&&health.value("session_usage",false)){
                 commands.push_back("usage");
                 features["usage_timing"]=true;
+                features["usage_diagnostics"]=true;
                 if(health.value("watch_call_limits",false))features["usage_limits"]=true;
             }
             if(health.value("mcp_server_catalog",false))commands.push_back("mcp-servers");
