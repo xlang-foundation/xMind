@@ -359,6 +359,15 @@ int main() {
     assert(requested_source("Read src/test.cmake")=="src/test.cmake");
     assert(requested_source("Add the missing regression test in intervals.mk for a standalone plus sign.")=="intervals.mk");
     assert(requested_source("Please add a guard to src/Parser.ts. Run tests.")=="src/Parser.ts");
+    assert(requested_source("Add a public isNonEmptyString(value: unknown): boolean helper to @vue/shared in packages/shared/src/general.ts. Add unit tests in packages/shared/__tests__/general.spec.ts.")=="packages/shared/src/general.ts");
+    assert(requested_source("Add merge(left: T, right: T): T to Src/Merge.ts.")=="Src/Merge.ts");
+    assert(requested_source("Please add reset() in Engine.cpp.")=="Engine.cpp");
+    for(auto prompt:{"Add x() to @org/lib in ../bad.ts","Add x() to @org/../lib in other.ts",
+                     "Add x() to @org/lib without reading in other.ts","Add x() in a.ts. No tools.",
+                     "Add x() to @org/lib in src/.hidden.ts","Add x(a in unrelated.ts) in b.ts",
+                     "Add x(foo: string = 'z') to src/b.ts","Add x() to @org/lib/foo.ts in b.ts",
+                     "Add x() to @org/lib in a.ts. Don't read files."})
+        assert(!requested_source(prompt));
     assert(requested_source("Insert a check into `src/My file.cc` and verify.")=="src/My file.cc");
     assert(requested_source("Strengthen the first example in intervals.mk so make check fails if the demo prints anything other than the expected union length. Change only that recipe, then rerun make -f intervals.mk check and report what you verified.")=="intervals.mk");
     assert(requested_source("Please improve error handling in `src/My Parser.cpp`.")=="src/My Parser.cpp");

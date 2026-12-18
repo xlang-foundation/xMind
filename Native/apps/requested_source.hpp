@@ -117,6 +117,39 @@ inline std::optional<std::string> requested_project_listing(std::string_view pro
     return std::string(name);
 }
 
+// Consume a simple function signature as a single noun in an add request.
+// Bound the grammar so an example, path or nested instruction cannot supply
+// a second target. Leave complex declarations to normal tool selection.
+inline std::size_t signature_length(std::string_view phrase){
+    constexpr std::string_view letters="abcdefghijklmnopqrstuvwxyz_$";
+    constexpr std::string_view name="abcdefghijklmnopqrstuvwxyz_$0123456789";
+    const auto identifier=[&](std::string_view part){
+        return !part.empty()&&letters.find(part.front())!=letters.npos&&part.find_first_not_of(name)==part.npos;
+    };
+    const auto open=phrase.find('(');
+    if(open>96||!identifier(phrase.substr(0,open)))return 0;
+    const auto close=phrase.find(')',open+1);
+    if(close>256)return 0;
+    auto args=phrase.substr(open+1,close-open-1);
+    while(!args.empty()){
+        const auto comma=args.find(", ");
+        const auto arg=args.substr(0,comma);
+        const auto colon=arg.find(": ");
+        if(!identifier(arg.substr(0,colon))||
+           (colon!=arg.npos&&!identifier(arg.substr(colon+2))))return 0;
+        if(comma==args.npos)break;
+        args.remove_prefix(comma+2);
+        if(args.empty())return 0;
+    }
+    auto end=close+1;
+    if(phrase.substr(end).starts_with(": ")){
+        const auto space=phrase.find(' ',end+2);
+        if(space==phrase.npos||!identifier(phrase.substr(end+2,space-end-2)))return 0;
+        end=space;
+    }
+    return end<phrase.size()&&phrase[end]==' '?end:0;
+}
+
 // Recognize only an initial, explicit source read or edit. Never scan conversation
 // history, tool output, arbitrary mentions, URLs or filesystem candidates.
 inline std::optional<std::string> requested_source(std::string_view prompt) {
@@ -230,13 +263,34 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
             else if(phrase.starts_with("improve "))phrase.remove_prefix(8);
             else return {};
             unsigned words=0;
+            bool signature=false;
             for(;;){
+                if(!signature && words<5){
+                    if(const auto length=signature_length(phrase)){
+                        phrase.remove_prefix(length+1);
+                        signature=true;
+                        ++words;
+                        continue;
+                    }
+                }
                 const auto space=phrase.find(' ');
                 if(!space || space==phrase.npos || space>48)return {};
                 const auto word=phrase.substr(0,space);
                 phrase.remove_prefix(space+1);
                 if(word=="in" || word=="to" || word=="into"){
                     if(!words)return {};
+                    // "to @scope/package in path" names a package first.
+                    // Only the subsequent explicit source is a read target.
+                    if(signature&&word=="to"&&phrase.starts_with("@")){
+                        const auto space=phrase.find(' ');
+                        if(space>214||!phrase.substr(space).starts_with(" in "))return {};
+                        const auto package=phrase.substr(1,space-1);
+                        const auto slash=package.find('/');
+                        if(!slash||slash==package.npos||slash+1==package.size()||
+                           package.find('/',slash+1)!=package.npos||
+                           package.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-/")!=package.npos)return {};
+                        phrase.remove_prefix(space+4);
+                    }
                     prompt=prompt.substr(prompt.size()-phrase.size());
                     break;
                 }
