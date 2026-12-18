@@ -512,6 +512,22 @@ int main(int argc,char** argv) {
                     require(normal.messages[2].content.starts_with("RUN "),"Missing baseline command after edit");
                     repair.guide_format(request);
                     const auto wire=cantorserve::text_actions(request);
+                    const cantorserve::IncompleteAction empty("Empty text action response");
+                    std::stop_source cancelled;cancelled.request_stop();
+                    require(!repair.begin(empty,{})&&!repair.begin(empty,{},false,true)&&
+                            !repair.begin(empty,cancelled.get_token(),true,true)&&!repair.begin(error,{},true,true),
+                            "Unexpected retry of invalid, unsupported, cancelled or unconfirmed command");
+                    auto fallback=repair;
+                    require(fallback.begin(empty,{},true,true)&&fallback.use_document()&&fallback.repairing()&&
+                            !fallback.begin(empty,{},true,true),"Command document fallback must be bounded");
+                    auto fresh=request;
+                    fresh.retry_invalid_command=false;
+                    fallback.guide_format(fresh);
+                    const auto alternate=cantorserve::text_actions(fresh,false,true);
+                    require(fresh.retry_invalid_command&&alternate.messages.back().content.find(R"(ACTION {"tool":"run_command")")!=std::string::npos,
+                            "Lost command schema on empty-stream fallback");
+                    fallback.continue_file();
+                    require(!fallback.begin(empty,{},true,true),"File continuation renewed the fallback");
                     for(const auto& message:wire.messages)
                         require(message.content.find("RUN ")==std::string::npos &&
                                 message.content.find("PRIVATE")==std::string::npos,"Repeated rejected format or leaked argument");

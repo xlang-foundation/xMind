@@ -49,6 +49,7 @@ int main() {
                 assert(update.messages.front().content.find("run_command")==std::string::npos);
                 assert(task.find(other)!=std::string::npos&&task.find("EDIT <relative path>")!=std::string::npos);
                 assert(task.find("... alone on a line in both OLD and NEW")!=std::string::npos);
+                assert(task.find("replace obsolete assertions")!=std::string::npos);
                 assert(task.find("RUN [")==std::string::npos&&task.find("END_CREATE")==std::string::npos);
                 copy.messages.push_back({MessageRole::assistant,"",{{"e","edit_file",R"({"path":"args.cpp"})"}}});
                 copy.messages.push_back({MessageRole::tool,R"({"path":"args.cpp","operation_id":"saved"})",{},"e"});

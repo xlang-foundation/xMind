@@ -1999,6 +1999,12 @@ function fileDelta(section,before,after,applied){
   const separate=changed.length>0&&changed.length<=12&&changed.length<left-start;
   delta.append(node('strong',separate?changed.length+' changed lines':
     'Line '+(start+1)+' · Changed range · '+count(left-start)+' → '+count(right-start)));
+  // Report a textual change only. An assertion count cannot prove coverage.
+  const assertionLines=lines=>lines.reduce((total,line)=>total+
+    Number(/^\s*(?:assert(?:\s|[.(!])|(?:expect|REQUIRE|CHECK|(?:EXPECT|ASSERT)_[A-Z_]+)\s*\()/.test(line)),0);
+  const oldCount=assertionLines(a),newCount=assertionLines(b);
+  if(newCount<oldCount)delta.append(node('p','Assertion lines decreased from '+oldCount+' to '+newCount+
+    '. Check whether the new tests still cover the changed behavior.','warning'));
   // Check both edges of the new block against unchanged neighboring lines.
   // Repetition can be intentional, so warn without altering the proposal.
   boundaries: for(const at of [start,right]){

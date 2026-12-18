@@ -1877,6 +1877,10 @@ test('review isolates changed lines and refuses incomplete file snapshots',()=>{
  };
  const block='int hours;\nint minutes;\nint seconds;\n';
  const overlap=(before_content,after_content)=>show('replace_file',{path:'time.cpp',before_content,after_content}).querySelector('.file-delta').textContent;
+ assert.match(overlap('  assert(valid);\nassert(parsed == expected);\n','  assert(valid);\n// assert removed\n'),/Assertion lines decreased from 2 to 1/);
+ assert.match(overlap('  EXPECT_EQ(a, b);\n',''),/Assertion lines decreased from 1 to 0/);
+ assert.doesNotMatch(overlap('assert(a);\n','assert(b);\n'),/Assertion lines/);
+ assert.doesNotMatch(overlap('// assert(previous);\nassertion();\n',''),/Assertion lines/);
  assert.match(overlap('old\n'+block,'new\n'+block+block),/Lines 2–4 repeat at line 5/);
  assert.match(overlap(block+'old\n',block+block+'new\n'),/Lines 1–3 repeat at line 4/);
  assert.doesNotMatch(overlap('old\n'+block,'new\n'+block),/repeat/);

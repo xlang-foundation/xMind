@@ -221,10 +221,23 @@ class ActionRetry {
     bool used=false, document=false, malformed_edit=false;
     bool missing_tool=false;
     bool malformed_command=false;
+    bool malformed_command_fallback=false;
 public:
-    bool begin(const IncompleteAction& error,std::stop_token cancel,bool allow_document=true){
-        if(used||cancel.stop_requested())return false;
+    bool begin(const IncompleteAction& error,std::stop_token cancel,bool allow_document=true,
+               bool empty_command_stream=false){
+        if(cancel.stop_requested())return false;
+        if(used){
+            // An invalid RUN can be followed by a correction with an
+            // explicitly empty content channel. Switch transport once,
+            // retaining the ACTION schema and no rejected arguments.
+            if(!malformed_command||malformed_command_fallback||document||!allow_document||!empty_command_stream||
+               std::string_view(incomplete_code(error))!="empty")return false;
+            document=true;
+            malformed_command_fallback=true;
+            return true;
+        }
         used=true;
+        malformed_command_fallback=false;
         // A failed JSON follow-up gets the usual single repair over SSE.
         const std::string_view code=incomplete_code(error);
         malformed_edit=code=="invalid_edit";
@@ -2371,6 +2384,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "for approval. Never guess or increase the count to bypass a conflict. If the scope is unclear, ask first.";
     }else if(focused_edit){
         if(document_retry)wire.messages.back().content+="\nThe previous reply was empty. No action ran from it.";
+        if(!named_edit.empty())wire.messages.back().content+=
+            "\nPreserve regression coverage. When behavior changes, replace obsolete assertions with tests of "
+            "the new behavior and retain checks of valid inputs. Never delete tests just to make a build pass.";
         wire.messages.back().content+=
             "\nFor a requested edit, write exactly one raw text block for approval. Replace the placeholders below. "
             "Use the actual relative path and copy a unique substring of the current source exactly, including indentation. "
