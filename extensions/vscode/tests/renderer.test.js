@@ -3317,6 +3317,30 @@ test('an accepted editor prompt binds the turn clock before initial status polli
  }finally{win.close();}
 });
 
+for(const queued of [false,true])test('undo after a lost '+(queued?'Queue':'Send')+' acknowledgement checks the original ID without replacing a newer draft',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
+ const edit=text=>{prompt.value=text;prompt.dispatchEvent(new win.Event('input'));};
+ const notice=doc.getElementById('submission-notice'),key=queued?'checkQueue':'checkRun',id='b'.repeat(32);
+ try{
+  r.send({type:'sessions',sessions:[{id:'s',title:'Session'}],selected:'s'});
+  r.send({type:'capabilities',execution:true,models:[{id:'fixture'}],model:'fixture'});
+  if(queued)r.send({type:'runs',selected:'a',runs:[{id:'a',state:'running'}],busy:true});
+  edit('Inspect source');button.click();
+  const sent=r.posted.at(-1);assert.equal(sent.type,'send');
+  edit('Updated prompt');
+  r.send({type:'submission-result',ticket:sent.ticket,accepted:false,[key]:id});
+  assert.equal(prompt.value,'Updated prompt');assert.ok(notice.hidden);
+  assert.doesNotMatch(button.textContent,/Check/);
+  edit('Inspect source');
+  assert.equal(button.textContent,queued?'Check queue':'Check run');assert.ok(!notice.hidden);
+  button.click();const check=r.posted.at(-1);assert.equal(check[key],id);
+  edit('Keep my changes');
+  r.send({type:'submission-result',ticket:check.ticket,accepted:true});
+  assert.equal(prompt.value,'Keep my changes');assert.ok(notice.hidden);
+  edit('Inspect source');assert.doesNotMatch(button.textContent,/Check/);
+ }finally{win.close();}
+});
+
 test('an unconfirmed Send checks its original ID even after the session becomes busy',()=>{
  const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
  try{

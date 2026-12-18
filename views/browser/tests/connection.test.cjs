@@ -553,6 +553,11 @@ test('session expiry during '+(queued?'Queue':'Send')+(rejected?' rejection perm
   }else{
    const label=queued?'Check queue':'Check run';
    assert.equal(send().textContent,label);
+   const prompt=f.element('prompt');
+   prompt.value=text+' edited';prompt.dispatchEvent(new w.Event('input'));
+   assert.notEqual(send().textContent,label);
+   prompt.value=text;prompt.dispatchEvent(new w.Event('input'));
+   assert.equal(send().textContent,label);
    send().click();
    await until(()=>reads>1&&send().textContent===label&&!send().disabled);
    w.dispatchEvent(new w.Event('pagehide'));
@@ -618,6 +623,12 @@ for(const literal of [false,true])for(const attached of [false,true])for(const q
   first.element('send').click();
   await until(()=>release);
   const w=first.window;
+  // Editing then undoing during the POST must preserve the original ID.
+  if(!literal){
+   const prompt=first.element('prompt');
+   prompt.value=text+' edited';prompt.dispatchEvent(new w.Event('input'));
+   prompt.value=text;prompt.dispatchEvent(new w.Event('input'));
+  }
   w.dispatchEvent(new w.Event('pagehide'));
   assert.equal(w.sessionStorage.getItem('xmind.view.reloadDraft.v1'),null);
   storage={...w.sessionStorage};

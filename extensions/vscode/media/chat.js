@@ -1391,7 +1391,7 @@ function clearPromptLookup(){
   pendingPrompt=undefined;
 }
 function draftAvailable(){
-  return !pendingSelection&&!pendingSend&&!checkReceipt&&!byId('prompt').value&&!promptFiles.length;
+  return !pendingSelection&&!pendingSend&&!receiptToCheck()&&!byId('prompt').value&&!promptFiles.length;
 }
 function restoreFailedText(text){
   const prompt=byId('prompt');
@@ -2711,7 +2711,7 @@ function browserReloadDraft(){
     let receipt=receiptToCheck();
     let files=receipt?.files;
     if(pendingSend){
-      if(pendingSend.key!==draftKey||pendingSend.revision!==draftRevision||
+      if(pendingSend.key!==draftKey||
          pendingSend.prompt!==byId('prompt').value)return;
       receipt=receipt??pendingSend.dispatched;
       files=pendingSend.files;
@@ -2719,7 +2719,7 @@ function browserReloadDraft(){
       if(!receipt)return;
     }
     if(promptFiles.length&&(!receipt||JSON.stringify(promptFiles)!==JSON.stringify(files)))return;
-    if(!receipt&&(checkReceipt||(!submissionNotice.hidden&&!rejectedDraft)))return;
+    if(!receipt&&!submissionNotice.hidden&&!rejectedDraft)return;
     const text=byId('prompt').value;
     if(!text.trim()||text.length>262144)return;
     const entry={scope:draftKey,at:Date.now(),text};
@@ -2820,7 +2820,9 @@ function finishSend(message){
         if(active){promptFiles=draft.files;syncDraftFiles();}
       }
       if(!active&&!draft.text&&!draft.files.length)drafts.delete(submitted.key);
-    }else if(unchanged){
+    }else{
+      // Undo can restore the exact submitted text after its revision changes.
+      // Keep the ID scoped to the original text even while another draft is visible.
       const id=submitted.checkRun??message.checkRun;
       const queued=submitted.checkQueue??message.checkQueue;
       if(message.queueCancelled){
@@ -2833,6 +2835,7 @@ function finishSend(message){
         draft.checkReceipt={text:submitted.prompt,checkRun:id,files:submitted.files,restored:submitted.restored};
         if(active)checkReceipt=draft.checkReceipt;
       }
+      if(draft.text!==submitted.prompt){refreshSendControl();return;}
       draft.rejectedDraft=!draft.checkReceipt&&['queue_full','busy','rejected'].includes(message.rejection);
       if(active)rejectedDraft=draft.rejectedDraft;
       draft.notice=message.queueCancelled?'Queued prompt cancelled. Your draft is kept. Sending again starts a new request.'
@@ -3054,6 +3057,7 @@ function send(){
   if(checkRun||checkQueue||(activeRun||sessionBusy?!!byId('sessions').value:canExecute())){
     const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
     submissionNotice.hidden=true;rejectedDraft=false;
+    if(!checkRun&&!checkQueue)checkReceipt=undefined;
     pendingSend={ticket,checkRun,checkQueue,restored,queue:activeRun||sessionBusy,key:draftKey,prompt:prompt.value,files:(originalFiles??promptFiles).slice(),revision:draftRevision};
     refreshSendControl();
     try{api.postMessage({type:'send',ticket,expectedSession:renderedSession??null,prompt:prompt.value,files:pendingSend.files,...(checkRun?{checkRun}:{}),...(checkQueue?{checkQueue}:{})});}
@@ -3363,7 +3367,12 @@ const commandMenu=(()=>{
   prompt.addEventListener('compositionend',()=>{composing=false;render();});
   prompt.addEventListener('blur',close);
   window.addEventListener('resize',place);
-  prompt.oninput=()=>{submissionNotice.hidden=true;checkReceipt=undefined;++draftRevision;resizePrompt();refreshSendControl();render();};
+  prompt.oninput=()=>{
+    const receipt=receiptToCheck();
+    submissionNotice.hidden=!receipt;
+    if(receipt)submissionNotice.textContent=receiptNotice(receipt);
+    ++draftRevision;resizePrompt();refreshSendControl();render();
+  };
   prompt.onkeydown=event=>{
     if(event.isComposing||composing||event.keyCode===229)return;
     if(!menu.hidden){
