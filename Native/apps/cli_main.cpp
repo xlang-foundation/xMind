@@ -1135,8 +1135,13 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                 const auto& kind=event["kind"].get_ref<const std::string&>();const auto& data=event["data"];
                 const auto owner=event.at("run_id").get<std::string>();
                 if(kind=="agent.invalid_proposal" && owner==run && data.is_object() &&
-                   data.contains("shape") && data.at("shape")=="rebuild_required"){
-                    std::cerr<<"\nSkipped the executable because its source changed. Rebuild before testing.\n";
+                   data.contains("shape")){
+                    if(data.at("shape")=="rebuild_required")
+                        std::cerr<<"\nSkipped the executable because its source changed. Rebuild before testing.\n";
+                    else if(data.at("shape")=="edit_anchors")
+                        std::cerr<<"\nCould not verify all changes against the same file read. Skipped the entire edit.\n";
+                    else if(data.at("shape")=="edit_block_limit")
+                        std::cerr<<"\nProposal exceeded four edit blocks. Skipped the entire edit.\n";
                 }else if(kind=="agent.work_plan"&&owner==run){
                     const auto line=agentflow::WorkPlan::summary(data,work_revision);
                     if(!line.empty())std::cerr<<'\n'<<line<<'\n';

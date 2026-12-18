@@ -315,6 +315,8 @@
     ['edit_end','The edit lacks a valid END_EDIT marker. xMind skipped this edit.'],
     ['edit_trailing','Extra text followed the edit. xMind skipped this edit.'],
     ['edit_multiple','The edit included repeated markers or another action. xMind skipped this edit.'],
+    ['edit_anchors','xMind could not verify all changes against the same file read. It skipped the entire edit.'],
+    ['edit_block_limit','The proposal exceeded four edit blocks. xMind skipped the entire edit.'],
     ['edit_unchanged','The proposed replacement was identical to the original. xMind skipped this edit.'],
     ['edit_gap','The omitted lines could not be verified. xMind skipped this edit.'],
     ['edit_unobserved','The edit named a file outside the current observation. xMind skipped this edit.'],

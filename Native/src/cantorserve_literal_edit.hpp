@@ -6,7 +6,7 @@ namespace agentflow::cantorserve {
 // Decode only the complete, single replacement grammar. Leave bytes inside
 // each section unchanged so normal exact-match and approval checks still apply.
 struct LiteralEdit {std::string_view path,before,after;};
-enum class EditIssue { syntax, missing_old, missing_new, missing_end, trailing, multiple, unchanged, gap, unobserved, entry_removed };
+enum class EditIssue { syntax, missing_old, missing_new, missing_end, trailing, multiple, unchanged, gap, unobserved, entry_removed, anchors, block_limit };
 inline std::optional<LiteralEdit> literal_edit(std::string_view text,EditIssue& issue) {
     using namespace std::literals;
     issue=EditIssue::syntax;

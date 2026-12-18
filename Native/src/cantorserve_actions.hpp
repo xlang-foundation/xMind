@@ -167,6 +167,8 @@ struct RejectedEdit final : IncompleteAction {
         case EditIssue::missing_end:return {"edit_end","End the replacement with END_EDIT alone on a new line."};
         case EditIssue::trailing:return {"edit_trailing","Stop immediately after END_EDIT. Omit all following text."};
         case EditIssue::multiple:return {"edit_multiple","Repeated markers or another action were found. Use one OLD and one NEW for a single contiguous replacement. Defer unrelated changes."};
+        case EditIssue::anchors:return {"edit_anchors","The separate replacements could not be verified against one current read. Use one contiguous OLD section copied exactly from the current source. Include intervening lines in OLD and NEW."};
+        case EditIssue::block_limit:return {"edit_block_limit","Too many edit blocks. Send one contiguous replacement now and wait for the result before editing again."};
         case EditIssue::unchanged:return {"edit_unchanged","OLD and NEW were identical. Include the actual change in NEW or answer directly if no change is needed."};
         case EditIssue::gap:return {"edit_gap","The omitted lines could not be verified. Copy a short contiguous excerpt without omissions."};
         case EditIssue::unobserved:return {"edit_unobserved","Use the exact path from the current file observation."};
@@ -626,12 +628,14 @@ inline std::string decode_literal_arguments(std::string_view text,const ModelReq
     const RejectedEdit invalid(EditIssue::multiple);
     constexpr std::string_view end="\nEND_EDIT";
     std::string_view path;
+    std::set<std::string_view> originals;
     std::string before,after;
     for(unsigned count=0;;++count){
         const auto stop=text.find(end);
-        if(count>=4||stop==text.npos)throw invalid;
+        if(count>=4)throw RejectedEdit(EditIssue::block_limit);
+        if(stop==text.npos)throw invalid;
         const auto part=literal_edit(text.substr(0,stop+end.size()),issue);
-        if(!part)throw invalid;
+        if(!part||!originals.insert(part->before).second)throw invalid;
         for(auto section:{part->before,part->after})
             if(section=="..."||section.starts_with("...\n")||section.ends_with("\n...")||
                section.find("\n...\n")!=section.npos)throw invalid;
@@ -646,10 +650,10 @@ inline std::string decode_literal_arguments(std::string_view text,const ModelReq
         text.remove_prefix(stop+end.size());
         if(text.empty()||text=="\n"){
             if(!count)throw invalid;
-            // A failed synthesis must retain the original multiple-block
-            // diagnostic. The model never submitted a gap marker.
+            // The model never submitted a gap marker. Tell it which
+            // source verification failed without recording any source.
             try{return literal_arguments({path,before,after},source);}
-            catch(const RejectedEdit&){throw invalid;}
+            catch(const RejectedEdit&){throw RejectedEdit(EditIssue::anchors);}
         }
         if(text.starts_with("\n\nEDIT "))text.remove_prefix(2);
         else if(text.starts_with("\nEDIT "))text.remove_prefix(1);

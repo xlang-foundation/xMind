@@ -585,6 +585,20 @@ int main(int argc,char** argv) {
                     }
                 }
                 require(reject(series,blocks),"Exceeded complete block limit");
+                const auto check_reason=[&](const ModelRequest& src,const std::string& text,const char* shape){
+                    ModelCompletion bad{text,"","stop"};
+                    try{cantorserve::decode_action(bad,src,"bad");}
+                    catch(const cantorserve::RejectedEdit& error){
+                        require(bad.tool_calls.empty()&&nlohmann::json::parse(error.diagnostic(false).json)==
+                            nlohmann::json{{"shape",shape},{"transport","stream"}},"Wrong or unbounded group diagnostic");
+                        return;
+                    }
+                    require(false,"Expected group rejection");
+                };
+                check_reason(series,blocks,"edit_block_limit");
+                check_reason(stale,pair,"edit_anchors");
+                check_reason(multi,second+"\n"+first,"edit_anchors");
+                check_reason(multi,first+"\n"+first,"edit_multiple");
                 auto other=multi;
                 other.messages.back().tool_call_id="wrong";
                 require(reject(other,block),"Mismatched read receipt");
