@@ -573,7 +573,9 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME native_posix_owner_loss_contract COMMAND xmind_posix_commands_contract
       "${CMAKE_CURRENT_BINARY_DIR}" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" --owner-loss)
-    set_tests_properties(native_posix_owner_loss_contract PROPERTIES TIMEOUT 30)
+    add_test(NAME native_posix_server_owner_loss_contract COMMAND xmind_posix_commands_contract
+      "${CMAKE_CURRENT_BINARY_DIR}" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" --server-owner-loss)
+    set_tests_properties(native_posix_owner_loss_contract native_posix_server_owner_loss_contract PROPERTIES TIMEOUT 30)
   endif()
   if(TARGET agentflow_chat_provider)
     add_executable(agentflow_chat_provider_contract tests/chat_provider_contract.cpp)

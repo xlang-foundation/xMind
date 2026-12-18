@@ -112,7 +112,7 @@ std::string directory_identity(int fd) {
 }
 
 // Start the group leader before dispatch so there is no interval in which a
-// foreground command can outlive a crashed owner without a watcher. The
+// managed process can outlive a crashed owner without a watcher. The
 // command itself remains a direct child, preserving its PID and wait status.
 class ForegroundGuard {
     pid_t pid_=-1;
@@ -178,21 +178,21 @@ public:
         pollfd ready{control_->get(),POLLIN,0};
         char ack{};
         if(::poll(&ready,1,3000)!=1||::read(ready.fd,&ack,1)!=1||ack!='R'||::getpgid(pid_)!=pid_)
-            throw ProcessBeforeDispatchError("Foreground guard did not start");
+            throw ProcessBeforeDispatchError("Process guard did not start");
         return pid_;
     }
     void release(bool terminated){
         if(pid_<=0)return;
         const bool sent=::send(control_->get(),"D",1,MSG_NOSIGNAL)==1;
         control_->close();
-        if((!collect()||!sent)&&!terminated)throw ProcessEffectUncertain("Lost foreground command guard");
+        if((!collect()||!sent)&&!terminated)throw ProcessEffectUncertain("Lost process guard");
     }
     void verify() const {
         if(pid_<=0)return;
         pollfd channel{control_->get(),POLLIN,0};
         const auto result=::poll(&channel,1,0);
         if(result>0||(result<0&&errno!=EINTR))
-            throw ProcessEffectUncertain("Foreground command guard disconnected");
+            throw ProcessEffectUncertain("Process guard disconnected");
     }
     ~ForegroundGuard(){
         if(pid_>0){
@@ -311,7 +311,9 @@ PosixResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMeta
     const std::string& operation,std::stop_token cancel,bool service,std::string_view& stage){
     const auto start=Clock::now();
     ForegroundGuard guard;
-    const auto group=service?0:guard.start();
+    // A development server outlives its starting turn, but its process
+    // group must still retire if the backend loses the control socket.
+    const auto group=guard.start();
     const Fd directory(::open(workspace.root.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));
     if(directory_identity(directory.get())!=workspace.workspace_id||bind_executable(profile.executable)!=profile.binding)
         throw ProcessBeforeDispatchError("Approved validation directory or executable changed");
@@ -353,7 +355,7 @@ PosixResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMeta
     if(cancel.stop_requested()||Clock::now()>=start+budget)throw ProcessCancelledBeforeDispatch("Validation cancelled before dispatch");
     pid_t pid=0;
     checked(posix_spawn(&pid,profile.executable.c_str(),&actions.value,&attributes.value,argv.data(),env.data()));
-    ValidationChild child(pid,group?group:pid);
+    ValidationChild child(pid,group);
     output.write.close();
     errors.write.close();
     try{

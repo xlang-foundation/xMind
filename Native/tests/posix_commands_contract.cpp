@@ -1278,8 +1278,15 @@ int main(int argc,char** argv){
         if(child>0)std::cout<<child<<' '<<getpgrp()<<std::endl;
         for(;;)pause();
     }
-    if(argc==3 && std::string(argv[1])=="serve"){
+    if(argc==3 && (std::string_view(argv[1])=="serve"||std::string_view(argv[1])=="serve-tree")){
         const int fd=listener(std::stoi(argv[2]));
+        if(std::string_view(argv[1])=="serve-tree"){
+            const auto child=fork();
+            if(child<0)return 1;
+            alarm(12); // Bound the fixture even if supervision regresses.
+            if(child==0)for(;;)pause();
+            std::cout<<getpid()<<' '<<child<<' '<<getpgrp()<<std::endl;
+        }
         for(;;){
             int peer=accept(fd,nullptr,nullptr);
             if(peer<0)return 1;
@@ -1479,7 +1486,16 @@ int main(int argc,char** argv){
         command_replay_contract();
         if(argc==4)search_contract(root);
         const auto exe=std::filesystem::canonical(argv[0]).string();
-        const bool crash=argc==5&&std::string_view(argv[4])=="--owner-loss";
+        const bool server_crash=argc==5&&std::string_view(argv[4])=="--server-owner-loss";
+        const bool crash=server_crash||(argc==5&&std::string_view(argv[4])=="--owner-loss");
+        int server_port=0;
+        if(server_crash){
+            const int fd=listener(0);
+            sockaddr_in addr{};socklen_t size=sizeof(addr);
+            require(getsockname(fd,reinterpret_cast<sockaddr*>(&addr),&size)==0,"allocate fixture port");
+            server_port=ntohs(addr.sin_port);
+            close(fd);
+        }
         const auto db=root+"/command-contract-"+std::to_string(getpid())+".sqlite";
         struct Cleanup{
             std::string db;
@@ -1546,10 +1562,16 @@ int main(int argc,char** argv){
                 require(ids[0]>1&&ids[1]>1&&ids[2]>1,"invalid process identities");
                 for(const auto id:{ids[0],ids[1],-ids[2]}){
                     for(int i=0;i<150&&kill(id,0)==0;++i)poll(nullptr,0,20);
-                    require(kill(id,0)<0&&errno==ESRCH,"foreground process survived owner loss");
+                    require(kill(id,0)<0&&errno==ESRCH,"managed process survived owner loss");
                 }
                 PersistenceService recovered(db,{argv[2],argv[3]});
                 require(recovered.operation("owner-loss").get().state==OperationState::uncertain,"crash lost effect uncertainty");
+                if(server_crash){
+                    close(listener(server_port));
+                    require(recovered.run("first").get().state==RunState::completed,"lost completed server turn");
+                    std::cout<<"Server owner loss retired the process tree, released the port and preserved uncertainty\n";
+                    return 0;
+                }
                 require(recovered.run("first").get().state==RunState::failed,"crash did not fail the interrupted run");
                 std::cout<<"Foreground owner loss retired the command, descendant and group and preserved uncertainty\n";
                 return 0;
@@ -1569,15 +1591,26 @@ int main(int argc,char** argv){
         const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
             (std::chrono::system_clock::now()+60s).time_since_epoch()).count();
         if(crash){
-            auto job=std::async(std::launch::async,[&]{return runner.command(store,"first","owner-loss",exe,{"owner-loss-tree"},expiry,{});});
+            auto job=std::async(std::launch::async,[&]{
+                if(!server_crash)return runner.command(store,"first","owner-loss",exe,{"owner-loss-tree"},expiry,{});
+                Json launch{{"action","start"},{"port",server_port},{"executable",exe},
+                            {"arguments",Json::array({"serve-tree",std::to_string(server_port)})}};
+                return runner.server(store,"first","owner-loss",launch.dump(),expiry,{});
+            });
             bool approved=false;
-            while(job.wait_for(10ms)!=std::future_status::ready){
+            for(;;){
+                if(job.valid()&&job.wait_for(10ms)==std::future_status::ready){
+                    const auto outcome=job.get();
+                    require(server_crash&&Json::parse(outcome).at("state")=="ready","unexpected command completion");
+                    (void)store.complete_run("first",R"({"content":"ready"})").get();
+                }
                 try{
                     if(!approved){
                         if(store.operation("owner-loss").get().state!=OperationState::awaiting_approval)continue;
-                        store.decide_operation("owner-loss",OperationDecision::allow,"local-owner").get();
+                        (void)store.decide_operation("owner-loss",OperationDecision::allow,"local-owner").get();
                         approved=true;
                     }
+                    if(server_crash&&job.valid())continue;
                     const auto bytes=store.read_process_output("owner-loss","stdout",0,128).get().bytes;
                     if(!bytes.ends_with('\n'))continue;
                     std::array<pid_t,3> ids{};
@@ -1587,8 +1620,6 @@ int main(int argc,char** argv){
                     for(;;)pause();
                 }catch(const NotFound&){}
             }
-            (void)job.get();
-            return 1;
         }
         Cleanup cleanup_file{root+"/"+filename};
         auto create=[&](std::string op,OperationDecision decision,InstructionPrecondition guidance={}){
