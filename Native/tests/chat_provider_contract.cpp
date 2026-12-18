@@ -2,6 +2,8 @@
 #include "../apps/provider_timing.hpp"
 #include "../apps/work_plan.hpp"
 #include "../src/provider_response_observer.hpp"
+#include "../src/provider_wait.hpp"
+#include <thread>
 #include "../src/browser_check.hpp"
 #include "agentflow/model_provider.hpp"
 #include <chrono>
@@ -41,6 +43,28 @@ struct Observation {
 int main(int argc,char** argv) {
     if(argc!=2) return 2;
     try {
+        {
+            using Clock=std::chrono::steady_clock;
+            std::mutex mutex;
+            std::condition_variable_any changed;
+            std::unique_lock lock(mutex);
+            std::stop_source stop;
+            const auto start=Clock::now();
+            const auto expired=[&]{
+                require(!lock.owns_lock(),"Model callback ran under the native transport lock");
+                return Clock::now()>=start+50ms;
+            };
+            require(!wait_for_provider_event(changed,lock,stop.get_token(),start+2s,expired,[]{return false;}) &&
+                lock.owns_lock()&&Clock::now()>=start+50ms&&Clock::now()<start+1s,
+                "A silent pending read bypassed the first-output deadline");
+            require(!wait_for_provider_event(changed,lock,{},start+2s,expired,[]{return true;}),
+                "Late data revived an expired request");
+            require(wait_for_provider_event(changed,lock,{},start+2s,[]{return false;},[]{return true;}),
+                "On-time data was lost");
+            std::jthread interrupt([&]{std::this_thread::sleep_for(25ms);stop.request_stop();});
+            require(!wait_for_provider_event(changed,lock,stop.get_token(),start+2s,[]{return false;},[]{return false;})
+                &&stop.stop_requested()&&Clock::now()<start+1s,"Cancellation waited for the outer deadline");
+        }
         {
             const auto start=std::chrono::steady_clock::now();
             ProviderActivity activity{start};
@@ -1220,10 +1244,32 @@ int main(int argc,char** argv) {
             }
             require(failed&&!observed.done,"HTTP retry hints must not initiate another request");
         }
-#if !defined(_WIN32)
-        for(bool productive:{false,true}){
+        {
+            auto interrupted=config;
+            interrupted.endpoint=base+"/cancel-heartbeat";
+            interrupted.deadline=3s;
+            interrupted.idle_timeout=1s;
+            std::stop_source stop;
+            std::jthread interrupt;
+            bool cancelled=false;
+            using Clock=std::chrono::steady_clock;
+            auto first_body=Clock::time_point{};
+            interrupted.first_output_expired=[&]{return stop.stop_requested();};
+            try{
+                complete_chat(interrupted,request,&secret,[&](const ModelEvent& event){
+                    if(event.kind=="model.http_first_body"){
+                        first_body=Clock::now();
+                        interrupt=std::jthread([&]{std::this_thread::sleep_for(75ms);stop.request_stop();});
+                    }else require(event.kind=="model.http_response","Keepalive produced model output");
+                },stop.get_token());
+            }catch(const TransportCancelled&){cancelled=true;}
+            require(cancelled&&stop.stop_requested()&&first_body!=Clock::time_point{}&&
+                Clock::now()-first_body<1s,"Cancellation lost to timeout or waited for the idle budget");
+        }
+        for(const std::string route:{"/silent-headers","/comments-only","/slow-output"}){
+            const bool productive=route=="/slow-output";
             auto limited=config;
-            limited.endpoint=base+(productive?"/slow-output":"/comments-only");
+            limited.endpoint=base+route;
             limited.deadline=3s;limited.idle_timeout=1s;
             bool output=false,expired=false;
             const auto cutoff=std::chrono::steady_clock::now()+300ms;
@@ -1236,12 +1282,13 @@ int main(int argc,char** argv) {
                     "Active output lost its completion window");
             }catch(const TransportTimeout& timeout){
                 expired=true;
+                const auto expected=route=="/silent-headers"?TransportTimeoutPhase::response_headers:TransportTimeoutPhase::response_body;
                 require(!productive&&timeout.details.source==TransportTimeoutSource::deadline&&
-                    timeout.details.phase==TransportTimeoutPhase::response_body,"Incorrect first output timeout");
+                    timeout.details.phase==expected&&std::chrono::steady_clock::now()>=cutoff&&
+                    std::chrono::steady_clock::now()<cutoff+650ms,"Incorrect first output timeout");
             }
             require(expired!=productive&&output==productive,"Keepalives counted as model output");
         }
-#endif
         config.deadline=3s;
         config.idle_timeout=300ms;
         for(const std::string route:{"/header-stall","/partial-body-stall"}) {

@@ -209,14 +209,16 @@ const server=createServer((request,response)=>{
         return;
       }
       if(request.url==='/http-error'){response.writeHead(429,{'Content-Type':'application/json','X-Request-Id':'0123456789abcdef0123456789abcdef'});response.end('{}');return;}
+      if(request.url==='/silent-headers')return;
       const stall=request.url==='/header-stall'||request.url==='/partial-body-stall';
       const correlated=request.url==='/chat'||stall;
       response.writeHead(200,{'Content-Type':'text/event-stream',...(correlated?{'X-Request-Id':'0123456789abcdef0123456789abcdef'}:{})});
-      if(request.url==='/slow-output'||request.url==='/comments-only'){
+      if(request.url==='/slow-output'||request.url==='/comments-only'||request.url==='/cancel-heartbeat'){
         const frame=(content,finish_reason=null)=>'data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason}]})+'\n\n';
         response.write(request.url==='/slow-output'?frame('A'):': waiting\n\n');
+        const heartbeat=setInterval(()=>response.write(': waiting\n\n'),50);
         const timer=setTimeout(()=>response.end(frame('B','stop')+'data: [DONE]\n\n'),600);
-        response.on('close',()=>clearTimeout(timer));
+        response.on('close',()=>{clearTimeout(timer);clearInterval(heartbeat);});
         return;
       }
       if(stall) {
@@ -244,6 +246,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/plan-ok','/plan-ok','/plan-prose','/plan-prose','/repair-selection','/repair-selection','/repair-draft','/compiled-suite','/once-argument','/once-argument','/once-argument','/command-correction','/command-correction','/command-correction','/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date',...(process.platform==='win32'?[]:['/comments-only','/slow-output']),'/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
+  assert.deepEqual(routes,['/plan-ok','/plan-ok','/plan-prose','/plan-prose','/repair-selection','/repair-selection','/repair-draft','/compiled-suite','/once-argument','/once-argument','/once-argument','/command-correction','/command-correction','/command-correction','/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/cancel-heartbeat','/silent-headers','/comments-only','/slow-output','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

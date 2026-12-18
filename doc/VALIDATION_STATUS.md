@@ -1,5 +1,12 @@
 # xMind validation status
 
+## First-output deadline and cancellation — 2026-12-17
+
+[Transport and live Edge checks](evidence/20261217-first-output-transport.md)
+passed on macOS. A queued CantorServe follow-up completed once after Stop
+and reload, with 214 s to first output. The Windows transport now honors
+the supplied first-output clock. Native Windows and Linux runs remain open.
+
 ## Source evidence after a command — 2026-12-17
 
 [Repeated Edge test](evidence/20261217-command-source.md) passed on macOS

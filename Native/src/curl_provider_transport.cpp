@@ -208,6 +208,11 @@ struct Response {
     void body(std::string_view bytes) {
         activity = Clock::now();
         if (success()) {
+            // A single curl_multi_perform can deliver multiple body chunks
+            // before control returns to the outer deadline check.
+            if (request.first_output_expired && request.first_output_expired())
+                throw TransportTimeout("Provider first output timed out",
+                    {TransportTimeoutSource::deadline,TransportTimeoutPhase::response_body});
             if (bytes.size() > limit - received) throw TransportError("Provider response exceeds configured limit");
             received += bytes.size();
             if (!bytes.empty() && request.observe_body_activity) request.observe_body_activity();
@@ -319,11 +324,15 @@ void transfer(const HttpStreamRequest& request, const SecretBytes* credential,
     do {
         if (cancel.stop_requested()) throw TransportCancelled("Provider request cancelled");
         if (request.first_output_expired && request.first_output_expired()) {
+            if (cancel.stop_requested()) throw TransportCancelled("Provider request cancelled");
             if (response.headers_complete && !response.success()) throw response.http_failure();
             throw TransportTimeout("Provider first output timed out", {TransportTimeoutSource::deadline,
                 response.headers_complete ? TransportTimeoutPhase::response_body : TransportTimeoutPhase::response_headers});
         }
         if (curl_multi_perform(multi.get(), &running) != CURLM_OK) throw TransportError("Native provider transfer failed");
+        // Stop may arrive during a body callback, including its first-output
+        // check. Preserve the explicit cancellation when both become ready.
+        if (cancel.stop_requested()) throw TransportCancelled("Provider request cancelled");
         if (response.failure) std::rethrow_exception(response.failure);
         if (!running) break;
         const auto phase = response.headers_complete ? TransportTimeoutPhase::response_body : TransportTimeoutPhase::response_headers;
