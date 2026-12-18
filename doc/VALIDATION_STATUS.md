@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Live C++ denial and recovery — 2026-12-17
+
+The [Edge revision trial](evidence/20261217-edge-edit-recovery.md)
+verified queue persistence, denial without writes and a revised edit.
+After two unrelated build proposals were denied, the next build turn
+recovered from a compiler error and ran the self-tests. Both binaries
+passed 87 independent checks plus exact success output. All 17 request
+rows reconciled. Combined edit-to-test completion remains open.
+
 ## Process output loss and MCP discovery — 2026-12-17
 
 The [Mac fault and CLI checks](evidence/20261217-output-loss-and-mcp-cli.md)
