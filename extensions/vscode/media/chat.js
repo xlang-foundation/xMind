@@ -1198,7 +1198,7 @@ function requestMetadata(r,i,sidebar){
   return node('div',text+split+emptyResponseDetails(r)+requestLimits(r.limits)+requestFailureDetails(r),'request-meta usage-caption');
 }
 const turnStopLabels=new Map([
-  ['repeated_read','The model read the same unchanged page four times.'],
+  ['repeated_read','The model read the same unchanged page or sequence of pages four times.'],
   ['repeated_edit_conflict','The same edit failed to match three times.'],
   ['repeated_command','The model kept requesting the same command.'],
   ['requested_source_unavailable','The requested source file could not be read.'],
@@ -1233,6 +1233,7 @@ const turnStopLabels=new Map([
   ['browser_origin_changed','The page changed site. xMind released the tab without sharing the new page content.'],
   ['browser_dispatch_blocked','xMind could not confirm browser access and did not send the last action to the browser.'],
   ['browser_evidence_missing','The agent did not verify the requested browser result.'],
+  ['read_evidence_missing','The recorded file reads did not match the requested sequence.'],
   ['command_evidence_missing','The model reported a command or output that the recorded results could not verify.'],
   ['desktop_status_unavailable','The agent could not verify desktop access.'],
   // A saved turn describes its own environment. The current server,
@@ -2041,6 +2042,8 @@ function runFailure(data,runId){
     ?browserDispatchMessage()
     :data?.reason==='browser_evidence_missing'
     ?'The model did not verify the result in this turn. Check earlier actions in Activity before requesting a fresh browser snapshot.'
+    :data?.reason==='read_evidence_missing'
+    ?turnStopLabels.get(data.reason)+' Check the paths and offsets in Activity before continuing.'
     :data?.reason==='command_evidence_missing'
     ?turnStopLabels.get(data.reason)+' Review earlier actions in Activity before retrying the command.'
     :data?.reason==='desktop_status_unavailable'
@@ -2109,7 +2112,7 @@ function runFailure(data,runId){
     :data?.reason==='repeated_edit_conflict'
     ?'The same edit failed to match three times. None of those attempts changed the file. xMind stopped and skipped the remaining actions. Review earlier changes in Activity and specify the surrounding lines before retrying.'
     :data?.reason==='repeated_read'
-    ?'The model read the same unchanged file page four times in a row. xMind stopped and skipped the remaining actions. Check the file and line range in Activity before continuing.'
+    ?'The model read the same unchanged page or sequence of pages four times in a row. xMind stopped and skipped the remaining actions. Check the files and line ranges in Activity before continuing.'
     :data?.reason==='repeated_command'
     ?'The model kept requesting the same command. xMind skipped the repeats and stopped. Review the previous output in Activity. To run it again, send a new request.'
     :data?.reason==='attachment_required'

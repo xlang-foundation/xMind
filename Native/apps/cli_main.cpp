@@ -1484,6 +1484,8 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                         detail="The browser check failed. Review the page and the recorded browser result before retrying.";
                     else if(reason=="browser_evidence_missing")
                         detail="No verified browser result was recorded in this turn. Check Activity before retrying.";
+                    else if(reason=="read_evidence_missing")
+                        detail="The recorded file reads did not match the requested sequence. Check the paths and offsets in Activity before continuing.";
                     else if(reason=="command_evidence_missing")
                         detail="The model reported a command or output that the recorded results could not verify. Check Activity before retrying.";
                     else if(reason=="provider_incomplete_action"){

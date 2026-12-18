@@ -1040,6 +1040,81 @@ void work_plan_progress_contract(){
 void read_progress_contract(){
     using Json=nlohmann::json;
     {
+        using agentflow::OrderedReadEvidence;
+        auto request=OrderedReadEvidence::parse("Check paging. Use read_file on `lib/名字 filter.mjs` with a limit of 3 lines. "
+            "Alternate offsets 1 and 4 in this exact order: 1, 4, 1, 4. Report results.");
+        auto first=Json{{"path","lib/名字 filter.mjs"},{"offset",1},{"lines_read",3},{"content","one\ntwo\nthree\n"},{"has_more",true}};
+        require(request.missing(),"ordered reads were not recognized");
+        {
+            auto check=request;
+            Json args={{"path",first["path"]},{"offset",1},{"limit",1}};
+            require(!check.reject_page("search_files",args.dump()) &&
+                    check.reject_page("read_file",args.dump()) && check.guidance().find("0 of 4")!=std::string::npos,
+                    "incorrect limit should be recoverable before execution");
+            args["limit"]=3;
+            require(!check.reject_page("read_file",args.dump()),"corrected proposal refused");
+            check.observe("read_file",first);
+            require(check.reject_page("read_file",args.dump()) && !check.exhausted(),"wrong offset accepted");
+            args["offset"]=4;
+            args.erase("limit");
+            require(check.reject_page("read_file",args.dump()) && check.exhausted(),"unbounded read corrections");
+            auto plain=OrderedReadEvidence::parse("Read \"x\" at offsets 1, 4. Report with a limit of 2 lines.");
+            require(plain.missing() && !plain.reject_page("read_file",R"({"path":"x"})"),"answer limit applied to tool");
+        }
+        request.observe("read_file",first);
+        require(request.missing() && request.guidance().find("1 of 4")!=std::string::npos &&
+                request.guidance().find("filter.mjs")==std::string::npos,"one read cannot prove four");
+        auto last=first;
+        last["offset"]=4;last["has_more"]=false;last["lines_read"]=1;last["content"]="last";
+        for(auto key:{"path","offset","content","lines_read"}){
+            auto wrong=request;
+            auto invalid=last;
+            if(std::string_view(key)=="lines_read")invalid[key]=4;
+            else invalid.erase(key);
+            wrong.observe("read_file",invalid);
+            for(const auto& page:{last,first,last})wrong.observe("read_file",page);
+            require(wrong.missing(),"invalid observation counted towards completion");
+        }
+        request.observe("list_files",last);
+        request.observe("read_file",Json{{"error","failed"}});
+        for(const auto& page:{last,first,last})request.observe("read_file",page);
+        require(!request.missing(),"verified ordered reads not recognized");
+        request.observe("read_file",last);
+        require(request.missing(),"unexpected extra read ignored");
+        require(OrderedReadEvidence::parse("Read \"a.ts\" at offsets 1, 10, 20.").missing(),"plain ordered reads missing");
+        {
+            using namespace agentflow;
+            ModelRequest history;
+            history.messages={{MessageRole::system,"keep"},{MessageRole::user,"earlier"},
+                {MessageRole::assistant,"",{{"read","read_file",R"({"path":"lib/名字 filter.mjs"})"}}},
+                {MessageRole::tool,first.dump(),{},"read"},
+                {MessageRole::user,"new request"},
+                {MessageRole::assistant,"",{{"fresh","read_file",R"({"path":"lib/名字 filter.mjs"})"}}},
+                {MessageRole::tool,last.dump(),{},"fresh"}};
+            auto wire=history;
+            request.omit_prior_pages(wire);
+            auto prior=Json::parse(wire.messages[3].content);
+            require(!prior.contains("content") && prior.at("historical_read")==true && prior.at("offset")==1 &&
+                    wire.messages[0].content=="keep" && wire.messages[6].content==last.dump() &&
+                    history.messages[3].content==first.dump(),"prior page projection lost current evidence or changed history");
+            for(int i=0;i<4;++i){
+                auto other=history;
+                if(i==0)other.messages[2].tool_calls[0].name="other";
+                if(i==1)other.messages[3].tool_call_id="wrong";
+                if(i==2)other.messages[2].tool_calls[0].arguments_json=R"({"path":"other"})";
+                if(i==3)other.messages[2].tool_calls[0].arguments_json=R"({"path":"lib/名字 filter.mjs","folder_id":"other"})";
+                request.omit_prior_pages(other);
+                require(other.messages[3].content==first.dump(),"unrelated evidence lost");
+            }
+        }
+        for(auto prompt:{"Read `a.ts` at offsets 0, 2.","Read `x` at offsets 1, 3.5.",
+                         "Do not use read_file on `x` at offsets 1, 2.","Read `x` at offsets 1, 2 or 3.",
+                         "Read `x` at offsets 1, 99999999999.","Read `x` at offsets 2.",
+                         "Use read_file on `a` at offsets 1, 4. No tools.",
+                         "Explain how to use read_file on `a` at offsets 1, 4."})
+            require(OrderedReadEvidence::parse(prompt).guidance().empty(),"ambiguous read list accepted");
+    }
+    {
         agentflow::RejectedEditProgress conflicts;
         const Json rejected={{"error",{{"code","content_conflict"},{"reason","too_many_matches"}}}};
         const auto edit=R"({"path":"a","old_text":"x","new_text":"y"})";
@@ -1077,6 +1152,56 @@ void read_progress_contract(){
     require(read("b",2,"y",false)&&progress.stopped(),"loop not stopped");
     progress.observe("run_command",error);
     require(progress.stopped()&&!agentflow::ReadProgress{}.stopped(),"stop lost or shared across runs");
+    auto page=[](int offset){
+        return Json{{"path","src/sample.ts"},{"offset",offset},{"content","source"},
+                    {"has_more",true},{"workspace_id","root"},{"folder_id","root"},{"workspace_revision",1}};
+    };
+    for(int width:{2,3,4}){
+        agentflow::ReadProgress cycle;
+        for(int i=0;i<4*width;++i){
+            auto result=page(i%width+1);
+            result["declaration_hint"]=std::to_string(i);
+            cycle.observe("read_file",result);
+            if(i==2*width-1)require(result.contains("read_guidance"),"missing alternating page warning");
+            require(cycle.stopped()==(i==4*width-1),"unchanged read cycle stopped at the wrong time");
+        }
+    }
+    for(std::string_view field:{"path","folder_id","workspace_id","workspace_revision","offset","content","has_more"}){
+        agentflow::ReadProgress changing;
+        for(int i=0;i<32;++i){
+            auto result=page(1);
+            if(field=="has_more")result["has_more"]=i%2==0;
+            else if(field=="content")result["content"]=i%2?"changed":"source";
+            else if(field=="workspace_revision" || field=="offset")result[std::string(field)]=i+1;
+            else result[std::string(field)]=std::string(field)+std::to_string(i);
+            changing.observe("read_file",result);
+            require(!changing.stopped()&&!result.contains("read_guidance"),"different page treated as repeated");
+        }
+    }
+    {
+        agentflow::ReadProgress rolling;
+        for(int i=1;i<=24;++i){
+            auto result=page(i);
+            rolling.observe("read_file",result);
+        }
+        for(int i=0;i<16;++i){
+            auto result=page(i%4+1);
+            rolling.observe("read_file",result);
+            require(rolling.stopped()==(i==15),"read cycle after eviction stopped at wrong boundary");
+        }
+    }
+    for(auto interruption:{"read_file","edit_file","run_command"}){
+        agentflow::ReadProgress interrupted;
+        for(int i=0;i<12;++i){
+            if(i==6){
+                auto receipt=std::string_view(interruption)=="read_file"?error:Json::object();
+                interrupted.observe(interruption,receipt);
+            }
+            auto result=page(i%2+1);
+            interrupted.observe("read_file",result);
+            require(!interrupted.stopped(),"read cycle crossed another action or failed read");
+        }
+    }
 }
 
 void command_replay_contract(){
@@ -2201,7 +2326,7 @@ int main(int argc,char** argv){
         }
         const auto hit=watch_protocol::project("model.usage",Json{{"prompt_cache_hit_tokens",7},{"private",42}},true);
         require(hit.at("payload")==Json{{"cached_tokens",7}},"cache projection lost or leaked metadata");
-        for(auto code:{"file_version_conflict","repeated_command","repeated_read","repeated_edit_conflict",
+        for(auto code:{"file_version_conflict","repeated_command","repeated_read","read_evidence_missing","repeated_edit_conflict",
                        "execution_budget_exhausted","model_turn_limit","context_capacity_exceeded","context_unavailable"}){
             const Json failure={{"reason",code},{"private","text"}};
             const auto reason=watch_protocol::project("run.failed",failure,true);

@@ -623,6 +623,7 @@ class PosixAgent final : public RunExecutor {
             }
             CommandReplay command_replay;
             ReadProgress reads;
+            OrderedReadEvidence ordered_reads;
             RejectedEditProgress conflicts;
             WorkPlan work_plan(inspection_only);
             const auto publish_plan=[&](const Json& revision){
@@ -731,11 +732,13 @@ class PosixAgent final : public RunExecutor {
                 auto& latest=request.messages.back();
                 const bool initial_request=!external&&!policy.requires_browser() && !answer_only && turn==0 && latest.role==MessageRole::user;
                 if(initial_request)command_replay.observe_request(latest.content);
+                if(initial_request && !policy.attachment_review && !policy.plan_first)
+                    ordered_reads=OrderedReadEvidence::parse(latest.content);
                 if(initial_request && policy.plan_first){
                     pending_pages=planned_read_ranges(latest.content);
                     publish_plan(work_plan.begin_inspection(policy.plan_first,!pending_pages.empty()));
                 }
-                if((initial_request && !policy.plan_first) || (!pending_pages.empty()&&!work_plan.pending(true))){
+                if((initial_request && !policy.plan_first && !ordered_reads.missing()) || (!pending_pages.empty()&&!work_plan.pending(true))){
                     const auto named=policy.plan_first?std::nullopt:turn_definition(request);
                     std::vector<RequestedRange> pages;
                     if(policy.plan_first)pages.swap(pending_pages);
@@ -1034,8 +1037,10 @@ class PosixAgent final : public RunExecutor {
                 SmallChatHistoryScope scope{workspace_.workspace_id,1,workspace_.workspace_id};
                 scope.recovering_provider_input_limit = recovered_input_limit;
                 const bool small_context = input_limit && *input_limit <= 4096;
+                ordered_reads.omit_prior_pages(request);
                 bound_historical_file_reads(request, nullptr, nullptr, small_context, small_context ? &scope : nullptr);
                 command_replay.annotate_latest_exit(request,correcting_report);
+                request.messages.front().content+=ordered_reads.guidance();
                 if(!image_ticket.empty()&&image_binding==binding){
                     request.browser_jpeg=take_browser_image(binding,image_ticket);
                     image_ticket.clear();
@@ -1115,7 +1120,7 @@ class PosixAgent final : public RunExecutor {
                         // The provider can stream old page content before the
                         // binding and fresh evidence checks. Publish only progress
                         // until conversation.assistant commits the checked answer.
-                        if((policy.requires_browser() || command_replay.hold_execution_claims()) && event.kind=="model.text"){
+                        if((policy.requires_browser() || command_replay.hold_execution_claims() || ordered_reads.missing()) && event.kind=="model.text"){
                             (void)store_.append_event(id,event.kind,R"({"text":"","pending":true})").get();
                             return;
                         }
@@ -1210,6 +1215,11 @@ class PosixAgent final : public RunExecutor {
                     (void)store_.transition(id,state,RunState::failed,R"({"reason":"browser_binding_changed"})").get();
                     return;
                 }
+                if(ordered_reads.missing() && completion.tool_calls.empty() && completion.refusal.empty()){
+                    discard_reply();
+                    (void)store_.transition(id,state,RunState::failed,R"({"reason":"read_evidence_missing"})").get();
+                    return;
+                }
                 if(policy.requires_browser() && completion.tool_calls.empty() && completion.refusal.empty() && !tab_evidence.observed){
                     discard_reply();
                     if(!tab_evidence.retried && !tab_evidence.failed && turn+1<max_calls){
@@ -1295,6 +1305,13 @@ class PosixAgent final : public RunExecutor {
                         results.push_back(Json{{"tool_call_id",call.id},{"content",result.dump()}}.dump());
                         continue;
                     }
+                    if(!reads.stopped() && !denied && !edit_saved && !stale_edit && !command_failed &&
+                       (ordered_reads.exhausted() || ordered_reads.reject_page(call.name,call.arguments_json))){
+                        const Json rejected={{"executed",false},{"error",{{"code","read_page_mismatch"},
+                            {"message","Skipped before execution."+ordered_reads.guidance()}}}};
+                        results.push_back(Json{{"tool_call_id",call.id},{"content",rejected.dump()}}.dump());
+                        continue;
+                    }
                     std::string successor;
                     auto observation = reads.stopped() ? Json{{"error",{{"code","skipped_after_read_limit"}}}} :
                         denied ? Json{{"error",{{"code","cancelled_after_denial"}}}} :
@@ -1322,6 +1339,7 @@ class PosixAgent final : public RunExecutor {
                             (void)store_.append_event(id,"agent.invalid_proposal",Json{{"shape",reason}}.dump()).get();
                     }
                     reads.observe(call.name,observation);
+                    ordered_reads.observe(call.name,observation);
                     conflicts.observe(call.name,call.arguments_json,observation);
                     if(work_plan.active())observed.add(call,observation);
                     if(saved_receipt(save_limit,call.name,observation))edit_saved=true;
@@ -1351,6 +1369,10 @@ class PosixAgent final : public RunExecutor {
                 store_.record_tool_turn(id, response, std::move(results)).get();
                 if(completion.tool_calls.front().name=="update_plan")publish_plan(plan_revision);
                 else publish_plan(work_plan.advance(observed));
+                if(ordered_reads.exhausted()){
+                    (void)store_.transition(id,state,RunState::failed,R"({"reason":"read_evidence_missing"})").get();
+                    return;
+                }
                 if(stale_edit){
                     (void)store_.transition(id,state,RunState::failed,R"({"reason":"file_version_conflict"})").get();
                     return;

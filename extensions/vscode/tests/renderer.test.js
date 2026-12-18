@@ -3980,7 +3980,7 @@ test('repeated reads explain the stop without disclosing file content',()=>{
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'repeated_read',message:'PRIVATE'}}});
   const card=r.dom.window.document.getElementById('run-failure');
   assert.equal(card.hidden,false);
-  assert.match(card.textContent,/unchanged file page four times.*skipped the remaining actions.*Activity/);
+  assert.match(card.textContent,/unchanged page or sequence of pages four times.*skipped the remaining actions.*Activity/);
   assert.doesNotMatch(card.textContent,/PRIVATE/);
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'repeated_edit_conflict',message:'PRIVATE'}}});
   assert.match(card.textContent,/same edit failed to match three times.*None of those attempts.*Activity/);
@@ -4360,6 +4360,7 @@ test('missing device access shows a scoped failure and does not repeat a request
    ['browser_binding_changed',/Browser access changed.*earlier actions.*new request/],
    ['browser_origin_changed',/page changed site.*released the tab.*Settings.*new request/],
    ['browser_evidence_missing',/did not verify.*Activity.*fresh browser snapshot/],
+   ['read_evidence_missing',/recorded file reads.*requested sequence.*offsets in Activity/],
    ['command_evidence_missing',/reported a command or output.*could not verify.*Activity.*retrying the command/],
    ['desktop_status_unavailable',/Desktop status is unavailable.*Access was not checked/]
   ]){

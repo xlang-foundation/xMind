@@ -209,6 +209,7 @@
                 "browser_origin_changed",
                 "browser_dispatch_blocked",
                 "browser_evidence_missing",
+                "read_evidence_missing",
                 "command_evidence_missing",
                 "desktop_status_unavailable",
                 "server_command_restricted",

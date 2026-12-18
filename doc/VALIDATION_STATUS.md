@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Ordered file reads on macOS — 2026-12-18
+
+[Edge read retries and native cycle tests](evidence/20261218-read-cycles.md)
+show that incomplete reads now fail verification. After three failed
+turns the unchanged two-page request passed with fresh source text.
+Edge and CLI totals matched for 15 requests. Recovery from a rejected
+proposal within one turn still needs live verification.
+
 ## Vue consumer and approval reload on macOS — 2026-12-18
 
 [Edge consumer and controlled retry](evidence/20261218-vue-consumer.md)

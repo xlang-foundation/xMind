@@ -1214,7 +1214,7 @@ Expect one [version 1 JSON record](session-usage-v1.schema.json) on success. Mat
 
 Failed turns can include `failure_reason`, a public watch diagnostic code.
 For example, `repeated_read` means the agent stopped after reading the
-same unchanged page four times. The last model request can still have
+same unchanged page or sequence of pages four times. The last model request can still have
 succeeded. Check `requests[].failure` separately for provider failures.
 Older backends and unknown reasons leave the turn field absent.
 
@@ -1753,14 +1753,32 @@ a recognized execution claim but no command or validation attempt.
 Ignore provisional text for that failed turn. Inspect earlier actions before
 submitting another request. This check never starts a command from prose.
 
+`read_evidence_missing` means the model ended an explicitly ordered file
+inspection without matching the requested sequence. The POSIX direct agent
+checks successful reads of a single quoted path, for example
+`Read "src/app.ts" at offsets 1, 121, 241.` It checks lists of two to
+32 positive offsets, including duplicates, in order. It also recognizes
+an explicit `Use read_file on` instruction with a quoted path, offsets
+and a comma-separated list after "in this exact order". This check
+does not schedule reads. For the requested path, a wrong offset or a
+missing or incorrect explicit page limit (for example, `with a limit of
+3 lines.` after the path) returns `read_page_mismatch` before execution.
+The model may correct its proposal. Three rejections in one turn end it
+with `read_evidence_missing`. Failed tool calls cannot satisfy it. Check
+Activity for the recorded ranges before continuing. Update strict
+watch and session usage validators before consuming this new reason.
+
 `desktop_status_unavailable` means xMind could not check desktop access.
 These reasons require `watch --diagnostics` and an updated watch v1 validator.
 
 Update strict watch v1 validators before enabling diagnostics. On a POSIX
 direct-agent turn, `run.failed` can carry either of these loop limits.
 
-- `repeated_read` means four consecutive reads returned the same unchanged
-  page. Check the requested path and range before continuing.
+- `repeated_read` means four consecutive passes returned the same unchanged
+  page or sequence of up to four pages. The agent checks the workspace,
+  folder, revision, path, offset, page contents and whether more data follows.
+  It reads fresh data on each pass. Check the requested paths and ranges
+  before continuing.
 - `repeated_edit_conflict` means the same replacement failed three times.
   Intervening file inspections do not reset this count. Those proposals
   made no changes. Check earlier operation outcomes separately and choose
