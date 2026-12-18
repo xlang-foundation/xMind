@@ -3,6 +3,29 @@
 #include "nlohmann/json.hpp"
 
 namespace agentflow {
+// Given the object of "fix only", recognize a code identifier before
+// "in <path>". Return the untouched path clause for the caller to validate.
+// Bare prose such as "whitespace in ..." is not a symbol declaration.
+inline std::string_view scoped_symbol_file(std::string_view object){
+    const auto split=object.find(" in ");
+    if(!split || split>256)return {};
+    auto name=object.substr(0,split);
+    bool explicit_name=false;
+    for(std::string_view kind:{"function ","method ","class ","struct "}){
+        if(name.starts_with(kind)){name.remove_prefix(kind.size());explicit_name=true;break;}
+    }
+    if(name.size()>1 && name.front()=='`' && name.back()=='`'){
+        name.remove_prefix(1);
+        name.remove_suffix(1);
+        explicit_name=true;
+    }
+    if(name.ends_with("()")){name.remove_suffix(2);explicit_name=true;}
+    if(name.empty() || (name.front()>='0'&&name.front()<='9') ||
+       name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")!=name.npos ||
+       (!explicit_name && name.find('_')==name.npos))return {};
+    return object.substr(split+4);
+}
+
 // Classify literal invocations only. A test-like name does not establish coverage.
 inline bool shell_test_script(const nlohmann::json& args){
     if(!args.contains("executable") || !args.contains("arguments"))return false;

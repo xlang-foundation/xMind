@@ -125,6 +125,8 @@ int main() {
             assert(text.find("if(argc>1){}")!=std::string::npos);
             assert(text.find(request.messages[1].content)!=std::string::npos);
             for(const auto prompt:{"Fix only args.cpp. Validate the input.",
+                                   "Fix only parse_args in args.cpp. Validate the input.",
+                                   "Only fix parse() in `args.cpp`. Validate the input.",
                                    "Only fix `args.cpp` to reject invalid input.",
                                    "Please fix only args.cpp, validate inputs."}){
                 auto scoped=request;
@@ -1059,6 +1061,34 @@ int main() {
             assert(!tools_offered(request,proposal,scoped.edit_target));
         }
         assert(!scoped_file_opening("Fix only the failing assertion.",false));
+        for(const auto prompt:{"Fix only check_invalid in test_peakgap.sh. A blank line on stdout must fail. Run the suite.",
+                               "Only fix `check_invalid` in `test_peakgap.sh`. Preserve all tests.",
+                               "Please update only function check_invalid in test_peakgap.sh to verify stdout.",
+                               "Edit only check_invalid() in test_peakgap.sh."}){
+            const auto scoped=turn_limits(prompt);
+            assert(scoped.edit_target=="test_peakgap.sh" && !scoped.inspect && !scoped.no_commands);
+            ModelRequest source;
+            source.messages={{MessageRole::user,"Fix other.sh."},{MessageRole::assistant,"Done."},{MessageRole::user,prompt}};
+            assert(requested_turn_source(source)==scoped.edit_target);
+            auto request=single;
+            scoped.restrict_edits(request);
+            ModelCompletion proposal;
+            proposal.tool_calls={{"1","edit_file",R"({"path":"other.sh"})"}};
+            assert(!tools_offered(request,proposal,scoped.edit_target));
+            proposal.tool_calls.front().arguments_json=R"({"path":"test_peakgap.sh"})";
+            assert(tools_offered(request,proposal,scoped.edit_target));
+        }
+        assert(!scoped_file_opening("Fix only whitespace in test_peakgap.sh. Keep everything else.",false));
+        for(const auto prompt:{"Fix only check_invalid in ../test_peakgap.sh. Check errors.",
+                               "Fix only check_invalid in test_peakgap.sh. Do not read files.",
+                               "Fix only check_invalid in test_peakgap.sh or other.sh.",
+                               "Fix only check_invalid in test_peakgap.sh. Also change other.sh."}){
+            const auto scoped=turn_limits(prompt);
+            assert(!scoped.edit_target && scoped.inspect);
+            ModelRequest source;
+            source.messages={{MessageRole::user,prompt}};
+            assert(!requested_turn_source(source));
+        }
         for(auto prompt:{"Fix only ../calc.cpp. Check errors.",
                          "Only fix calc.cpp. Also edit other.cpp.",
                          "Update only calc.cpp. Do not read files.",

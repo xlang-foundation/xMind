@@ -843,13 +843,17 @@ inline std::optional<std::string_view> scoped_file_opening(std::string_view prom
     if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
     for(auto lead:{"Edit only "sv,"edit only "sv,"Modify only "sv,"modify only "sv,
                    "Change only "sv,"change only "sv,"Only edit "sv,"only edit "sv}){
-        if(prompt.starts_with(lead))return prompt.substr(lead.size());
+        if(!prompt.starts_with(lead))continue;
+        const auto target=prompt.substr(lead.size());
+        const auto file=scoped_symbol_file(target);
+        return file.empty()?target:file;
     }
     // "Fix only the failing assertion" scopes behavior, not a filename.
     for(auto lead:{"Fix only "sv,"fix only "sv,"Only fix "sv,"only fix "sv,
                    "Update only "sv,"update only "sv,"Only update "sv,"only update "sv}){
         if(!prompt.starts_with(lead))continue;
         const auto target=prompt.substr(lead.size());
+        if(auto file=scoped_symbol_file(target);!file.empty())return file;
         const auto token=target.substr(0,target.find_first_of(" ,\r\n"));
         if(token.find_first_of("./\\`'\"")!=token.npos)return target;
     }
@@ -865,16 +869,19 @@ inline std::optional<std::string> scoped_file_target(std::string_view prompt,boo
     const auto text=*opening;
     const auto quote=text.front();
     const bool quoted=quote=='`'||quote=='"'||quote=='\'';
-    const auto end=quoted?text.find(quote,1):text.find_first_of(" ,\r\n");
+    auto end=quoted?text.find(quote,1):text.find_first_of(" ,\r\n");
+    if(!quoted && end==text.npos)end=text.size();
     if(end==0||end==text.npos||end>4097)return {};
     auto length=end+(quoted?1:0);
-    if(!quoted && text[length-1]=='.' && text[end]==' ')--length;
+    if(!quoted && text[length-1]=='.' && (end==text.size()||text[end]==' '))--length;
     auto rest=text.substr(length);
-    if(rest.starts_with(", ")||rest.starts_with(". "))rest.remove_prefix(2);
+    const bool standalone=rest.empty()||rest==".";
+    if(standalone)rest={};
+    else if(rest.starts_with(", ")||rest.starts_with(". "))rest.remove_prefix(2);
     else if(rest.starts_with(" "))rest.remove_prefix(1);
     else return {};
     // Do not guess between multiple targets or interpret a URL as a file.
-    if(rest.empty()||rest.starts_with("and ")||rest.starts_with("or ")||
+    if((!standalone&&rest.empty())||rest.starts_with("and ")||rest.starts_with("or ")||
        rest.find_first_of("/\\")!=rest.npos)return {};
     for(auto dot=rest.find('.');dot!=rest.npos;dot=rest.find('.',dot+1))
         if(dot+1<rest.size()&&std::isalnum(static_cast<unsigned char>(rest[dot+1])))return {};

@@ -2219,6 +2219,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         task.remove_prefix(space+1);
         const bool scoped=leading_only || task.starts_with("only ");
         if(scoped && !leading_only)task.remove_prefix(5);
+        if(scoped){
+            if(auto file=scoped_symbol_file(task);!file.empty())task=file;
+        }
         const auto page=Json::parse(wire.messages.back().content,nullptr,false);
         if(!page.contains("path")||!page["path"].is_string())return {};
         const auto& path=page["path"].get_ref<const std::string&>();
@@ -2232,7 +2235,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             if(!task.starts_with(path))return {};
             task.remove_prefix(path.size());
         }
-        if(!task.starts_with(" ") && !(scoped && (task.starts_with(". ")||task.starts_with(", "))))return {};
+        if(!task.starts_with(" ") && !(scoped && (task.empty()||task=="."||task.starts_with(". ")||task.starts_with(", "))))return {};
         // Keep makefile and other specialized edit projections intact.
         const bool script=path.ends_with(".ts") || path.ends_with(".tsx") ||
             path.ends_with(".js") || path.ends_with(".jsx") ||

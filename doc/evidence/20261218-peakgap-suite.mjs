@@ -6,7 +6,7 @@ import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 
 const [workspace, scriptHash, binaryHash, mode] = process.argv.slice(2);
-assert(mode===undefined||mode==='--byte-streams','Unknown suite mode');
+assert([undefined,'--byte-streams','--both-streams'].includes(mode),'Unknown suite mode');
 assert(workspace && scriptHash && binaryHash, 'Expected workspace, reviewed script SHA-256 and binary SHA-256');
 const cwd=resolve(workspace);
 function checkFiles(){
@@ -49,6 +49,8 @@ function ./peakgap {
   case "$PROBE_FAULT" in
     output) echo 999 ;;
     valid_exit) command ./peakgap "$@"; return 1 ;;
+    blank_stderr) printf "\n" >&2; command ./peakgap "$@" ;;
+    stray_stderr) echo stray >&2; command ./peakgap "$@" ;;
     silent) return 2 ;;
     stdout) echo stray; command ./peakgap "$@" ;;
     blank_stdout) printf "\n"; command ./peakgap "$@" ;;
@@ -67,7 +69,7 @@ function run(group='',fault=''){
   assert.equal(result.signal,null);
   const created=result.output[4].split('\0').filter(Boolean);
   for(const file of created)assert(!existsSync(resolve(cwd,file)),`Temporary file left behind in ${group||'control'} ${fault}`);
-  if(mode==='--byte-streams')assert(created.length>=2,'Expected to observe the two temporary streams');
+  if(mode)assert(created.length>=2,'Expected to observe the two temporary streams');
   return result;
 }
 const control=run();
@@ -76,7 +78,8 @@ let failures=0;
 for(const group of ['none','one','original','ascending','descending','single','mixed']){
   const invalid=group==='single'||group==='mixed';
   const faults=invalid?['wrong_exit','success','silent','stdout']:['output','valid_exit'];
-  if(invalid && mode==='--byte-streams')faults.push('blank_stdout');
+  if(invalid && mode)faults.push('blank_stdout');
+  if(!invalid && mode==='--both-streams')faults.push('blank_stderr','stray_stderr');
   for(const fault of faults){
     const result=run(group,fault);
     const verdict=!result.output[3].includes('hit')?'unreached':result.status===0?'missed':'detected';
