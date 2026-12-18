@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Multi-turn CTest selection — 2026-12-17
+
+[Two fresh CantorServe turns in Edge](evidence/20261217-ctest-recovery.md#multiple-named-ctest-checks)
+ran the requested pair, then only one case. The recorded counts and
+usage survived reload. Both unanchored selectors matched the intended
+tests in this checkout. The earlier empty replies remain unexplained.
+
 ## Historical failure explanations — 2026-12-17
 
 [Edge and installed VS Code 0.1.134](evidence/20261217-ctest-recovery.md#failed-turn-disclosures)

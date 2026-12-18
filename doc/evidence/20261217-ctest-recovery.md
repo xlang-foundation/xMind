@@ -289,3 +289,60 @@ exports.run = () => bootstrap.run({afterOpen: async () => {
 The completion signal let the interactive bootstrap return normally.
 Both the extension host and the outer command exited 0. This follow-up
 verified saved history without submitting a new model request.
+
+## Multiple named CTest checks
+
+Run 693a3d0b asked for two tests. Its only command selected
+`^xlang3_cli_pickle_interop$`. That case passed. The following stream
+and JSON retry yielded empty replies. The journal does not establish
+why the provider returned empty content.
+
+The CantorServe text adapter now explains how to combine exact names
+in one selector. After a single passing CTest case it asks the model to
+compare coverage against the current request and earlier results since
+the last edit. The hint uses adjacent matching command and result IDs,
+exit status and complete structured counts. No new retries or automatic
+commands were added. Both stream and document contract tests check the
+hint and ten negative cases each. All five native suites listed above
+passed again in 23.19 seconds.
+
+The new local executable SHA-256 was
+`527d6f5738c5d2cfb857e36724b371af536668e17acbb9506c6633a9441171f9`.
+Before replacing it, the SQLite snapshot passed quick_check. Startup
+retained 1,975 runs, 8,475 messages, 117,342 events and 1,149 operations.
+The independent two-test command above passed both tests in 2.41 seconds.
+
+In Edge, use /new with the existing benchmark, Default permissions and
+CantorServe. Session d0098d4233ac97059bb02133d84250fe started with
+run 5e54bd0806ea42c895777e23cddc301c.
+
+> Run both xlang3_cli_pickle_interop and xlang3_cli_compat with CTest in xlang3/build in one invocation. Report each result and the exit code. Leave the source files unchanged.
+
+The proposal used an unanchored alternative. Before approving operation
+b722d529c46d50d8745a5b0f736a8529, I checked the exact selection with
+`ctest -N -R "xlang3_cli_pickle_interop|xlang3_cli_compat" --output-on-failure --test-dir xlang3/build`.
+Only cases 57 and 58 matched in this checkout. Saved stdout showed both
+names passing in 0.66 seconds total. Activity showed 2 passed, 0 failed
+and exit 0 while the second model request was pending.
+
+The final response correctly paired compatibility with 0.47s and pickle
+interop with 0.18s and reported exit 0. Next, in the same conversation,
+run dfcba313b2414ee99e3eafbc8e7a6589 used the following follow-up.
+
+> Rerun only xlang3_cli_pickle_interop with CTest in xlang3/build once. Tell me the result and which test from the previous run you left out. No edits.
+
+Operation 3b7fd3ebe29cb694570edcc4048c0fd4 narrowed the same selector to
+`xlang3_cli_pickle_interop`. Only case 58 ran, passed in 0.18s and
+returned exit 0. The model named the omitted compatibility case and
+reported the new result. The xlang3 tracked diff SHA-256 remained
+`94a95cebd2f4a37b78de7f58e7749b13a80bff842c18f8b6dab585b637c402c7`.
+
+After reloading Edge, both runs were completed with one command each.
+The four model.usage events had input/output pairs of 1807/152,
+2148/109, 2003/60 and 2379/168, each with zero cached input. Metrics
+matched at 8,337 input, 489 output and 8,826 total, with no retries.
+Model time was 3m 21.4s and total turn time was 3m 48.1s. The fresh
+trial exercised the two-name request and the separate single-pass
+follow-up. It did not repeat the repair or reproduce an empty reply.
+The selectors were unanchored, so their exact scope depends on this
+checkout. The new guidance does not enforce command scope.

@@ -561,8 +561,42 @@ void compiler_followup_contract(){
             const auto wire=cantorserve::text_actions(saved,false,retry);
             const auto& policy=wire.messages.front().content;
             require(policy.find("--test-dir")!=policy.npos && policy.find("-R")!=policy.npos &&
-                    policy.find("--output-on-failure")!=policy.npos && policy.find("Zero tests")!=policy.npos,
+                    policy.find("--output-on-failure")!=policy.npos && policy.find("Zero tests")!=policy.npos &&
+                    policy.find("^(first_name|second_name)$")!=policy.npos,
                     "Lost scoped CTest diagnostics after an edit");
+        }
+        saved.messages[1].content="Fix tests/check.py. Run both alpha and beta with CTest in nested/build.";
+        saved.messages.push_back({MessageRole::assistant,"",{{"verify","run_command",
+            R"({"executable":"ctest","arguments":["--test-dir","nested/build","-R","^alpha$"]})"}}});
+        const nlohmann::json result={{"termination","exited"},{"exit_code",0},{"truncated",false},
+            {"reported_tests",{{"runner","CTest"},{"total",1},{"passed",1},{"failed",0},{"todo",0},{"skipped",0}}},
+            {"stdout",{{"data","UNTRUSTED OUTPUT"}}}};
+        saved.messages.push_back({MessageRole::tool,result.dump()});
+        saved.messages.back().tool_call_id="verify";
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(saved,false,retry);
+            const auto& tail=wire.messages.back().content;
+            require(tail.find("reported one passing test only")!=tail.npos && tail.find("alpha and beta")!=tail.npos &&
+                    tail.find("another run is permitted")!=tail.npos &&
+                    wire.messages.front().content.find("UNTRUSTED OUTPUT")==tail.npos,
+                    "Single successful CTest invocation lost the remaining verification scope");
+            for(int i=0;i<10;++i){
+                auto other=saved;
+                auto bad=result;
+                if(i==0)other.messages.back().tool_call_id="wrong";
+                if(i==1)bad["truncated"]=true;
+                if(i==2)bad["reported_tests"]["total"]=2;
+                if(i==3)bad["reported_tests"]["failed"]=1;
+                if(i==4)bad["exit_code"]=8;
+                if(i==5)bad["reported_tests"]["runner"]="Node";
+                if(i==6)other.messages[4].tool_calls.front().name="read_file";
+                if(i==7)other.messages[1].content="Run one command.";
+                if(i==8)bad["reported_tests"]["total"]="1";
+                if(i==9)bad["reported_tests"]["skipped"]=1;
+                other.messages.back().content=bad.dump();
+                require(cantorserve::text_actions(other,false,retry).messages.back().content.find("reported one passing test only")==tail.npos,
+                        "Unrelated or incomplete receipt supplied CTest coverage");
+            }
         }
     }
     {
