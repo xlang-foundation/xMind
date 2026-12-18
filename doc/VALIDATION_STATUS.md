@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Missing token counts on macOS — 2026-12-18
+
+[Session metrics in Edge](evidence/20261218-interval-recovery.md#locating-incomplete-token-counts)
+linked all seven requests with missing token counts to the same turns
+and request numbers as the CLI. The session usage and outcome checks
+passed, along with all 897 browser and editor tests.
+
 ## Repeated edit review on macOS — 2026-12-18
 
 [Edge recovery turns 43–46](evidence/20261218-interval-recovery.md)

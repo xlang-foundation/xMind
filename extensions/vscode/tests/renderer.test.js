@@ -4752,3 +4752,30 @@ test('MCP server controls respect launcher locks and wait for a backend receipt'
    assert.equal(buttons().at(-1).textContent,'Enable');
  }finally{r.dom.window.close();}
 });
+
+test('token coverage links only missing or partial counters to their exact request',()=>{
+ const r=renderer(),doc=r.dom.window.document,panel=doc.getElementById('inspector-metrics');
+ try{
+  const complete={input:0,output:0,cache:0,status:'completed'};
+  const show=requests=>r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Check'}}],
+    turnMetrics:[{first:7,last:7,state:'failed',requests}]});
+  const requests=[complete,{...complete,input_partial:true},{...complete,cache:1},
+    {status:'failed',failure:'provider_timeout'},{status:'PRIVATE',failure:'PRIVATE',total:8}];
+  show(requests);
+  const gaps=()=>panel.querySelector('.usage-gaps');
+  assert.equal(gaps().open,false);
+  assert.match(gaps().textContent,/Incomplete token counts · 4 requests/);
+  assert.doesNotMatch(gaps().textContent,/PRIVATE|#1/);
+  assert.deepEqual([...gaps().querySelectorAll('button')].map(b=>b.textContent),[
+    'Missing complete input · Completed · Turn 1 / #2','Missing cache · Completed · Turn 1 / #3',
+    'No token counts · Provider timeout · Turn 1 / #4','Missing input, output, cache · Turn 1 / #5']);
+  gaps().open=true;
+  show(requests);
+  assert.equal(gaps().open,true);
+  const before=r.posted.length;
+  gaps().querySelectorAll('button')[2].click();
+  assert.equal(doc.activeElement,panel.querySelectorAll('.request-meta')[3]);
+  assert.equal(r.posted.length,before);
+  show([complete]);assert.equal(gaps(),null);
+ }finally{r.dom.window.close();}
+});

@@ -167,3 +167,46 @@ receipts. These summed to 366,845 input, 11,464 output and zero cached.
 The UI marked 378,309 total tokens as a lower bound. The remaining
 seven requests have unknown usage. This assisted run leaves unassisted
 and cross-platform qualification open.
+
+## Locating incomplete token counts
+
+After turn 46, reload the same session in Edge, open Metrics and
+expand Incomplete token counts. The seven links below matched the CLI
+in reverse chronological order. Each request lacked all three counters.
+
+| Turn | Request | Request or turn outcome |
+| --- | --- | --- |
+| 42 | 1 | Cancelled turn, unconfirmed request |
+| 29 | 5 | Provider HTTP error, status 400 |
+| 18 | 1 | Cancelled turn, unconfirmed request |
+| 12 | 2 | Provider timeout waiting for headers |
+| 8 | 1 | Cancelled turn, unconfirmed request |
+| 6 | 1 | Interrupted, run failed on server restart |
+| 1 | 1 | Cancelled turn, unconfirmed request |
+
+Clicking the links for turns 29 and 12 opened the matching turn and
+focused the correct request, showing HTTP 400 and the timeout phase
+respectively. These are recorded outcomes. Missing counts alone do
+not establish provider billing, cache misses or the cause of failure.
+
+The embedded database driver lacked a backup method. I used VACUUM
+INTO to make a temporary private snapshot, served it on an ephemeral
+loopback port and removed it after verification. With the same local
+history and authenticated CLI, reproduce from the repository root.
+
+```sh
+session=3d0573ef8d9175829290c10f45999d73
+"$XMIND" --port "$PORT" --workspace "$w" usage "$session" --limits --timing --json
+node Tools/check-session-usage.mjs "$XMIND" "$PORT" "$w" "$session" --outcomes
+```
+
+Both commands exited 0. The usage document passed the version 1
+schema. Check requests with missing input, output or cache or partial
+input. Each summary counter reported 79 observations and partial true.
+Total elapsed time was 7,706,017 ms and recorded model time was
+7,337,617 ms. The browser assets for this repeat had these SHA-256 hashes.
+
+| Asset | SHA-256 |
+| --- | --- |
+| chat.js | a587221cfad1d2eef86f1b5dc37abfdc61d408bb42490d87ba540686d5a132e4 |
+| chat.css | 13690f22629a4c6f613f1a7e23bd22e1bbdcdf68701eea29c3fa61ea783a2bb0 |

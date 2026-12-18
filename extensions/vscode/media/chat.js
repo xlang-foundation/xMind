@@ -1356,24 +1356,47 @@ function renderRequestTiming(panel,turns,total){
     (total===1?' request.':' requests.'),'usage-caption'));
   if(longest){
     const {turn,index,ttft}=longest;
-    const jump=node('button','Longest recorded wait · '+duration(ttft)+' · Turn '+turn.number+' / #'+(index+1),'timing-jump');
-    jump.type='button';
-    jump.addEventListener('click',()=>{
-      const details=[...panel.querySelectorAll('details.turn-usage')].find(item=>item.dataset.turn===String(turn.first));
-      const target=details?.querySelectorAll('.request-meta')[index];
-      if(!target)return;
-      details.open=true;
-      target.tabIndex=-1;
-      target.focus({preventScroll:true});
-      target.scrollIntoView?.({block:'nearest'});
-    });
-    group.append(jump);
+    group.append(requestJump(panel,turn,index,'Longest recorded wait · '+duration(ttft)));
   }
   panel.append(group);
 }
+function requestJump(panel,turn,index,label){
+  const jump=node('button',label+' · Turn '+turn.number+' / #'+(index+1),'timing-jump');
+  jump.type='button';
+  jump.addEventListener('click',()=>{
+    const details=[...panel.querySelectorAll('details.turn-usage')].find(item=>item.dataset.turn===String(turn.first));
+    const target=details?.querySelectorAll('.request-meta')[index];
+    if(!target)return;
+    details.open=true;
+    target.tabIndex=-1;
+    target.focus({preventScroll:true});
+    target.scrollIntoView?.({block:'nearest'});
+  });
+  return jump;
+}
+function renderUsageGaps(panel,turns,open){
+  const gaps=[];
+  for(const turn of [...turns].reverse())turn.requests.forEach((request,index)=>{
+    const missing=['input','output','cache'].filter(key=>!validCount(request[key]));
+    if(!missing.length&&!request.input_partial)return;
+    const fields=missing.map(key=>key==='input'&&request.input_partial?'complete input':key);
+    if(request.input_partial&&validCount(request.input))fields.unshift('complete input');
+    const label=missing.length===3&&!validCount(request.total)?'No token counts':'Missing '+fields.join(', ');
+    const failure=request.status==='failed'&&requestFailures.get(request.failure);
+    const state=failure||(turn.state==='cancelled'&&request.status==='unconfirmed'?'Cancelled turn':requestStates.get(request.status));
+    gaps.push(requestJump(panel,turn,index,label+(state?' · '+state:'')));
+  });
+  if(!gaps.length)return;
+  const details=node('details',undefined,'usage-gaps');
+  details.open=open;
+  details.append(node('summary','Incomplete token counts · '+count(gaps.length)+(gaps.length===1?' request':' requests')));
+  for(const jump of gaps)details.append(jump);
+  panel.append(details);
+}
 function renderSessionMetrics(turns){
   const panel=byId('inspector-metrics');if(!panel)return;
-  const expanded=new Set([...panel.querySelectorAll('details[open]')].map(d=>d.dataset.turn));
+  const gapsOpen=panel.querySelector('.usage-gaps')?.open===true;
+  const expanded=new Set([...panel.querySelectorAll('details.turn-usage[open]')].map(d=>d.dataset.turn));
   panel.replaceChildren(node('h3','Session metrics'));
   updateForkMetrics();
   if(!turns.length){panel.append(node('p','No recorded turns yet.','usage-caption'));return;}
@@ -1405,6 +1428,7 @@ function renderSessionMetrics(turns){
     ' · JSON '+count(documents)+(unknown?' · Unknown '+count(unknown):''),'usage-caption'));
   if(wall.partial||Object.values(stats).some(s=>s.partial))panel.append(node('p','— unavailable · ≥ partial total','usage-caption'));
   renderRequestTiming(panel,turns,requests.length);
+  renderUsageGaps(panel,turns,gapsOpen);
   panel.append(node('h4','Turns · newest first'));
   for(const turn of [...turns].reverse()){
     const detail=requestBreakdown(turn,true);detail.open=expanded.has(detail.dataset.turn);panel.append(detail);
