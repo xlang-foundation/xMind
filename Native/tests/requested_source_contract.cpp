@@ -2738,6 +2738,37 @@ int main() {
             other=request;other.messages.back().content=modified.dump();excluded(other);
         }
     }
+    {
+        auto work=history;
+        work.messages.back().content="Revise the test. Run the shared tests and type-check the project.";
+        work.messages.push_back({MessageRole::assistant,"",{{"edit","edit_file",R"({"path":"a.ts","old_text":"x","new_text":"y"})"}}});
+        work.messages.push_back({MessageRole::tool,cantorserve::Json{{"path","a.ts"},{"operation_id","saved"},
+            {"content_sha256",std::string(64,'a')}}.dump(),{},"edit"});
+        work.messages.push_back({MessageRole::assistant,"",{{"cmd","run_command",R"({"executable":"npm","arguments":["test","--","shared"]})"}}});
+        work.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":0,"stdout":"npm run type-check"})",{},"cmd"});
+        const auto hint=[](const ModelRequest& req,bool retry=false){
+            const auto wire=cantorserve::text_actions(req,false,retry);
+            const auto& last=wire.messages.back().content;
+            const bool found=last.find("Never guess script names")!=last.npos;
+            if(found){
+                assert(last.find("package.json")!=last.npos);
+                assert(last.find("What remains to verify?")==last.npos);
+            }
+            return found;
+        };
+        assert(hint(work) && hint(work,true));
+        for(auto manager:{"pnpm","yarn"}){
+            auto copy=work;
+            copy.messages[5].tool_calls.front().arguments_json=cantorserve::Json{{"executable",manager},{"arguments",{"run","test"}}}.dump();
+            assert(hint(copy));
+        }
+        auto copy=work;copy.messages.back().tool_call_id="another";assert(!hint(copy));
+        copy=work;copy.tools.erase(copy.tools.begin());assert(!hint(copy));
+        copy=work;restrict_to_answer(copy);assert(!hint(copy));
+        copy=work;copy.messages[2].content="Run tests.";assert(!hint(copy));
+        copy=work;copy.messages.back().content=R"({"termination":"exited","exit_code":1})";assert(!hint(copy));
+        copy=work;copy.messages[5].tool_calls.front().arguments_json=R"({"executable":"node","arguments":["test"]})";assert(!hint(copy));
+    }
     for(auto name:{"edit_file","create_file","run_command","run_validation","read_command_output"}){
         auto work=history;
         work.messages.back().content="Fix app.cpp and test it.";
