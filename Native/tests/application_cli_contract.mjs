@@ -910,7 +910,10 @@ if(process.platform!=='win32'){
    if(req.url.startsWith('/v1/runs/'+run_id+'/events?after=')){
     const after=Number(req.url.split('=').at(-1));
     const tool=(seq,kind,name,exit_code)=>({seq,run_id,kind,data:{name,arguments:{private:token},data:{exit_code,elapsed_ms:11,stdout:token}}});
-    return send([tool(1,'tool.failed','run_command',1),tool(2,'tool.completed','run_validation',0),
+    const killed=tool(1,'tool.failed','run_command',134),ordinary=tool(2,'tool.completed','run_validation',0);
+    killed.data.data.termination_signal=6;
+    ordinary.data.data.termination_signal=9;
+    return send([killed,ordinary,
      tool(3,'tool.completed','read_file',77),tool(4,'tool.failed','run_command',token),
      tool(5,'tool.completed','run_command',4294967296),
      {seq:6,run_id,kind:'budget.model_call.started',data:{attempt_id:'a'.repeat(32),at_ms:1000}},
@@ -1226,7 +1229,8 @@ if(process.platform!=='win32'){
    assert.match(err,/First output limit 200000 ms · Call limit 300000 ms · Network idle limit 60000 ms/);
    assert.deepEqual(err.match(/Provider (?:data|stream comment) received .*$/gm),['Provider stream comment received · 10s into request']);
    assert.match(err,/Incomplete reply skipped/);
-   assert.match(err,/Command · exit 1 · tool time 11 ms/);
+   assert.match(err,/Command · signal 6 · status 134 · tool time 11 ms/);
+   assert.doesNotMatch(err,/signal 9/);
    assert.match(err,/Validation · exit 0 · tool time 11 ms/);
    assert.match(err,/Observed command exits · 1 zero · 1 nonzero · 2 unavailable/);
    assert.doesNotMatch(out+err,/exit 77|4294967296|run_attached|turn_finished/);

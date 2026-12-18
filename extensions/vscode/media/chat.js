@@ -845,9 +845,15 @@ function reportedTestLabel(value){
   return runner+' reported '+total+(total===1?' test':' tests')+' · '+passed+' passed · '+failed+' failed'+
     (skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'');
 }
+function terminationSignal(result){
+  const signal=result.termination_signal;
+  return result.termination==='exited'&&Number.isInteger(signal)&&signal>0&&signal<128&&
+    result.exit_code===128+signal?signal:0;
+}
 function renderProcessOutcome(section,result,reportedTests){
   const view=node('div',undefined,'process-result'),labels={exited:'Exited',cancelled:'Cancelled',timed_out:'Timed out'};
-  view.append(node('strong',labels[result.termination]+' · exit '+result.exit_code,result.termination==='exited'&&result.exit_code===0?'':'process-interrupted'));
+  const signal=terminationSignal(result);
+  view.append(node('strong',signal?'Signal '+signal+' · status '+result.exit_code:labels[result.termination]+' · exit '+result.exit_code,result.termination==='exited'&&result.exit_code===0?'':'process-interrupted'));
   const badges=node('div',undefined,'metrics');badges.append(node('span','Profile '+result.profile_id),node('span','PID '+result.pid),node('span',(result.elapsed_ms/1000).toFixed(2)+'s'));view.append(badges);
   const tests=result.termination==='exited'&&!result.truncated&&reportedTestLabel(reportedTests);
   if(tests)view.append(node('p',tests,'reported-tests'));
@@ -1520,7 +1526,8 @@ function recordedAction(item,outcome,verifiedFile,check){
   if(command&&(item.state==='succeeded'||item.state==='failed')&&outcome){
     if(outcome.termination==='timed_out')return 'Command · timed out';
     if(outcome.termination==='cancelled')return 'Command · cancelled';
-    return 'Command · exit '+outcome.exit_code+(item.state==='failed'?' · operation failed':'');
+    const signal=terminationSignal(outcome);
+    return 'Command · '+(signal?'signal '+signal+' · status ':'exit ')+outcome.exit_code+(item.state==='failed'?' · operation failed':'');
   }
   if(item.state==='failed')return label+' · failed';
   if(item.state==='cancelled')return label+' · cancelled';
@@ -2116,7 +2123,8 @@ function operations(items){
       if(item.state==='failed'&&outcome?.termination==='timed_out')displayState='timed out';
       if(item.state==='succeeded'){
         displayState=!outcome?'outcome unavailable':outcome.termination==='cancelled'?'cancelled':
-          outcome.termination==='timed_out'?'timed out':outcome.exit_code!==0?
+          outcome.termination==='timed_out'?'timed out':terminationSignal(outcome)?
+          'signal '+terminationSignal(outcome)+' · status '+outcome.exit_code:outcome.exit_code!==0?
             (!outcome.truncated&&reportedTestLabel(item.reported_tests)&&item.reported_tests.failed>0?
               'tests failed · exit ':'exit ')+outcome.exit_code:'succeeded';
       }

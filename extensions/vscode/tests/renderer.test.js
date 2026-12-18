@@ -661,6 +661,16 @@ const processOutcomeFixture=()=>{
     stdout:{encoding:'utf-8',data:output,byte_count:90,retained_bytes:Buffer.byteLength(output)},
     stderr:{encoding:'hex',data:'ff00fe0a',byte_count:4,retained_bytes:4},truncated:true,process_tree_retired:true,independently_verified:false};
 };
+test('signal termination requires an explicit matching POSIX receipt',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  for(const [signal,expected] of [[6,'Signal 6 · status 134'],[undefined,'Exited · exit 134'],[9,'Exited · exit 134'],['6','Exited · exit 134']]){
+   const result={...processOutcomeFixture(),exit_code:134,termination_signal:signal};
+   r.send({type:'operations',operations:[{...processProposalFixture(),state:'succeeded',result_json:JSON.stringify(result)}]});
+   assert.equal(doc.querySelector('.process-result strong').textContent,expected);
+  }
+ }finally{r.dom.window.close();}
+});
 test('completed command cards page through full SQLite output and visibly escape control bytes',()=>{
  const r=renderer(),doc=r.dom.window.document,base=processOutcomeFixture(),result={...base,stdout:{...base.stdout,byte_count:100},output_artifact:{operation_id:'fixture-command',stdout_bytes:100,stderr_bytes:4,state:'complete'}},operation={...processProposalFixture(),state:'succeeded',result_json:JSON.stringify(result)};
  try{r.send({type:'operations',operations:[operation]});const buttons=[...doc.querySelectorAll('.process-artifact button')];assert.deepEqual(buttons.map(button=>button.textContent),['Previous page','Load full stdout','Next page']);assert.equal(buttons[2].hidden,true);buttons[1].click();assert.deepEqual(JSON.parse(JSON.stringify(r.posted.at(-1))),{type:'process-output',id:operation.id,channel:'stdout',after:0});

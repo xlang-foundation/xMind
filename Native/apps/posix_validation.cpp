@@ -303,7 +303,10 @@ public:
     }
 };
 
-ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMetadata& workspace,
+struct PosixResult : ProcessResult {
+    int termination_signal=0;
+};
+PosixResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMetadata& workspace,
     std::chrono::milliseconds budget,PersistenceService& store,const std::string& run,
     const std::string& operation,std::stop_token cancel,bool service,std::string_view& stage){
     const auto start=Clock::now();
@@ -354,7 +357,7 @@ ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMe
     output.write.close();
     errors.write.close();
     try{
-        ProcessResult result{static_cast<std::uint32_t>(pid),0,ProcessTermination::exited,{},{},0,0,false,0};
+        PosixResult result{{static_cast<std::uint32_t>(pid),0,ProcessTermination::exited,{},{},0,0,false,0}};
         LiveOutput live;
         auto limit=start+budget;
         bool terminated=false;
@@ -394,7 +397,11 @@ ProcessResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMe
             pollfd sources[]{{output.eof?-1:output.read.get(),POLLIN,0},{errors.eof?-1:errors.read.get(),POLLIN,0}};
             ::poll(sources,2,15);
         }
-        result.exit_code=WIFEXITED(status)?WEXITSTATUS(status):128+WTERMSIG(status);
+        if(WIFSIGNALED(status)){
+            result.termination_signal=WTERMSIG(status);
+            result.exit_code=128+result.termination_signal;
+        }else if(WIFEXITED(status))result.exit_code=WEXITSTATUS(status);
+        else throw ProcessEffectUncertain("Validation did not return a terminal wait status");
         result.elapsed_ms=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count();
         return result;
     }catch(const ProcessEffectUncertain&){
@@ -733,7 +740,7 @@ std::string PosixValidation::Impl::dispatch(PersistenceService& store,std::strin
     };
     try{(void)store.begin_process_output(operation,run).get();}
     catch(...){finish(OperationState::failed,R"({"reason":"output_unavailable_before_process_dispatch"})");throw;}
-    ProcessResult result{};
+    PosixResult result{};
     // Only persist fixed stage names. Never store exception text or the
     // contents of an output chunk in an uncertain operation diagnostic.
     std::string_view stage="dispatch";
@@ -752,12 +759,16 @@ std::string PosixValidation::Impl::dispatch(PersistenceService& store,std::strin
     try{
         const auto artifact=finish_output(true);
         const bool exited=result.termination==ProcessTermination::exited;
-        const auto outcome=Json{{"operation_id",operation},{"profile_id",profile},{"pid",result.pid},
+        auto receipt=Json{{"operation_id",operation},{"profile_id",profile},{"pid",result.pid},
             {"exit_code",result.exit_code},{"termination",exited?"exited":result.termination==ProcessTermination::cancelled?"cancelled":"timed_out"},
             {"elapsed_ms",result.elapsed_ms},{"stdout",channel(result.stdout_bytes,result.stdout_count)},
             {"stderr",channel(result.stderr_bytes,result.stderr_count)},{"truncated",result.truncated},{"process_tree_retired",true},
             {"independently_verified",false},{"output_artifact",{{"operation_id",operation},{"stdout_bytes",artifact.stdout_bytes},
-                {"stderr_bytes",artifact.stderr_bytes},{"state",artifact.state}}}}.dump();
+                {"stderr_bytes",artifact.stderr_bytes},{"state",artifact.state}}}};
+        // Preserve the portable status and distinguish actual signal death
+        // from a program that deliberately returned the same numeric value.
+        if(exited && result.termination_signal)receipt["termination_signal"]=result.termination_signal;
+        const auto outcome=receipt.dump();
         const bool retired=exited || service;
         finish(retired?OperationState::succeeded:OperationState::uncertain,outcome);
         if(!retired && result.termination==ProcessTermination::timed_out)

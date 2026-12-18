@@ -423,6 +423,8 @@ class PosixAgent final : public RunExecutor {
         }
         if (command && result.contains("exit_code") && result["exit_code"].is_number_integer())
             receipt["exit_code"]=result["exit_code"];
+        if(command && result.contains("termination_signal") && result["termination_signal"].is_number_integer())
+            receipt["termination_signal"]=result["termination_signal"];
         if (call.name=="read_file" && !failed) {
             for(const auto* key:{"offset","lines_read","has_more","content_sha256"})
                 receipt[key]=result.at(key);

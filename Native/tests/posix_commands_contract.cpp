@@ -1275,6 +1275,11 @@ int main(int argc,char** argv){
         std::cout<<library;
         return 0;
     }
+    if(argc==2 && std::string(argv[1])=="signal-death"){
+        std::raise(SIGKILL);
+        return 98;
+    }
+    if(argc==2 && std::string(argv[1])=="ordinary-high-exit")return 128+SIGKILL;
     if(argc==2 && std::string(argv[1])=="fail"){
         if(!std::getenv("HOME") || std::getenv("XMIND_TEST_PRIVATE_VALUE") || std::getenv("XLANG3_PYTHON_LIB")) return 9;
         std::cerr<<"expected diagnostic";
@@ -1870,6 +1875,11 @@ int main(int argc,char** argv){
                 checked_command(exe,"verbose",true).at("previous_exit_code")==2 &&
                 launches==2,"alternating failures reran or mixed receipts");
         require(verbose.at("truncated")==true && verbose.at("exit_code")==2,"expected truncated failure");
+        const auto killed=checked_command(local,"signal-death",false);
+        const auto ordinary=checked_command(local,"ordinary-high-exit",false);
+        require(killed.value("termination_signal",0)==SIGKILL && killed["exit_code"]==128+SIGKILL &&
+                ordinary["exit_code"]==killed["exit_code"] && !ordinary.contains("termination_signal"),
+                "lost POSIX signal or inferred signal from ordinary exit");
         require(captured("deny")==std::array<std::string,2>{},"denied output");
         require(captured("fail")[1]=="expected diagnostic","missing stderr events");
         auto streamed=captured("verbose");

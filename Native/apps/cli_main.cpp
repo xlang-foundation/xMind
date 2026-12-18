@@ -1186,7 +1186,11 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                         if(values.contains("exit_code")){
                             const auto code=values.at("exit_code").get<std::int64_t>();
                             if(code==0)++zero_exits;else ++nonzero_exits;
-                            std::cerr<<" · exit "<<code;
+                            const auto signal=receipt->find("termination_signal");
+                            if(signal!=receipt->end() && signal->is_number_integer() &&
+                               *signal>0 && *signal<128 && *signal==code-128)
+                                std::cerr<<" · signal "<<code-128<<" · status "<<code;
+                            else std::cerr<<" · exit "<<code;
                         }else{
                             ++unknown_exits;
                             std::cerr<<" · exit unavailable";
