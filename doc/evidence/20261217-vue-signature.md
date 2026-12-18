@@ -135,3 +135,28 @@ The isolated adapter now asks the model to compare assertions and code
 against requirements after a failed command on a test task. Matching
 receipt, wrong call ID and zero exit checks passed on both formats.
 The five focused macOS contracts passed in 23.37s. Live efficacy is open.
+
+## Assisted test correction
+
+> Fix packages/shared/__tests__/general.spec.ts so the whitespace-only case expects true. A string of three spaces has length 3. Keep all other assertions and the implementation unchanged. Rerun npm test -- shared and report the result.
+
+In run `73c116fba1464e688e0086931b7c9eb0`, Edge approval
+`e440de3b49ca92216c1054e50d6dfdf9` changed only the line 5 expectation.
+Reversing that substitution in memory reproduced the failed test file hash
+`5ed2343de997a0ed8b5f408ec14875387036cdea8cac435f425dc7e40c638808`.
+The original suite after the import remained byte-identical. The final
+test file SHA-256 was
+`df0f5f3cd19114a0367ccca2a044ae3e7491caf393bbe94506d1798bca8509f7`.
+
+xMind reran `npm test -- shared` via Edge approval
+`cfaa391d054d493cf03f599a5f504687`. Both the live status and the
+Activity panel reported 89 tests, 89 passed, 0 failed, exit 0.
+The saved process receipt contained 89 passed. Independent Vitest
+execution passed 89 tests across seven files. The project no-emit
+check, CommonJS rebuild, declaration check, negative consumer and
+17 production assertions passed. The source and unrelated tracked
+diff hashes were unchanged. This qualifies only an assisted result.
+
+The run completed. Edge showed two recorded actions and seven test
+files passing. The final turn used three CantorServe requests, 13,032
+input tokens, 186 output tokens, 0 cached tokens and 4m 31.7s elapsed.

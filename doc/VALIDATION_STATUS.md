@@ -2,9 +2,10 @@
 
 ## Vue public helper in Edge — 2026-12-17
 
-[Assisted Vue repair](evidence/20261217-vue-signature.md) fixed an unsafe
-TypeScript predicate. Independent checks passed 17 runtime cases and 88
-existing tests. Empty replies interrupted the agent after the edit.
+[Assisted Vue repair](evidence/20261217-vue-signature.md) passed 89 shared
+tests in Edge and independently. The rebuilt public type and 17 runtime
+cases passed. Empty replies, incorrect edits and extra prompts prevent
+an unassisted pass.
 
 ## CLI request timing — 2026-12-17
 
