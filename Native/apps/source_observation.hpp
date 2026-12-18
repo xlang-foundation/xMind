@@ -229,6 +229,22 @@ inline std::string restriction_punctuation(std::string_view prompt){
     return normalized;
 }
 inline bool no_tools_clause(std::string_view text){
+    // Accept a complete response directive, never a substring of an
+    // example, question or a description of unavailable tooling.
+    const auto modifier=[](std::string_view part){
+        for(std::string_view word:{"briefly ","concisely ","directly "})
+            if(part.starts_with(word))return part.substr(word.size());
+        return part;
+    };
+    auto instruction=modifier(text);
+    for(std::string_view verb:{"answer ","respond ","reply "}){
+        if(!instruction.starts_with(verb))continue;
+        instruction=modifier(instruction.substr(verb.size()));
+        break;
+    }
+    if(instruction=="without tools"||instruction=="without any tools"||
+       instruction=="without using tools"||instruction=="without using any tools")
+        return true;
     if(text.starts_with("请"))text.remove_prefix(std::string_view("请").size());
     return text=="不要使用工具"||text=="不要调用工具"||text=="不使用工具"||
            text=="禁止使用工具"||text=="不要使用任何工具";
@@ -247,8 +263,7 @@ inline bool explicit_no_tools(std::string_view input){
     if(comma!=prompt.npos){
         const auto prefix=restriction_clause(prompt.substr(0,comma));
         if(no_tools_clause(prefix))return true;
-        for(auto phrase:{"without tools","without using tools","without using any tools","without any tools",
-                         "do not use tools","do not use any tools","no tools"})
+        for(auto phrase:{"do not use tools","do not use any tools","no tools"})
             if(prefix==phrase)return true;
     }
     while(!prompt.empty()){
@@ -261,8 +276,7 @@ inline bool explicit_no_tools(std::string_view input){
                 if(no_tools_clause(instruction))return true;
                 for(std::string_view phrase:{"no tools","no tools or changes","no tools or edits",
                     "no tools or file changes","no tools, edits or commands","no tools, edits, or commands",
-                    "do not use tools","do not use any tools","without tools","without using tools",
-                    "without any tools","without using any tools","answer without tools"})
+                    "do not use tools","do not use any tools"})
                     if(instruction==phrase)return true;
                 return false;
             };

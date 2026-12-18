@@ -197,3 +197,42 @@ exit 0 on manual quit. The outer test launcher exited 1 because the
 interactive test waits indefinitely. The queue acknowledgement was intact.
 A fresh editor process recovering an interrupted attached prompt remains
 a separate check.
+
+## No-tools policy regression on macOS
+
+The first two questions ended with “Answer briefly without tools.”
+Both completed without operations, but their saved limits showed
+1,800,000 ms, the coding budget. The parser test for those exact
+questions failed at requested_source_contract.cpp line 606. The policy
+now recognizes bounded answer, reply and respond directives with
+briefly, concisely or directly. Tests distinguish quoted phrases,
+conditional wording and questions. The POSIX agent uses answer_only to
+remove tools and suppress local command routing.
+
+Using the previous isolated Mac build with the updated source_observation.hpp
+and requested_source_contract.cpp, run the following.
+
+```sh
+cmake --build "$build" --target xmind_requested_source_contract xmind -j 4
+ctest --test-dir "$build" -R '^(native_(requested_source|posix_commands|chat_provider|application_cli|web_request_queue|web_stream|permission_grants)|model_request)_contract$' --output-on-failure
+```
+
+All eight passed in 54.33s. The build retained compiler and duplicate
+library warnings. Deployed executable SHA-256
+`6200e24286c249a8b0eee0c82b4b1d9d8b0b67ead701358b2e24a6e470446229`.
+After restart, send in the same Edge session under Default permissions.
+
+> How many set bits are in the decimal number 42? Answer briefly without tools.
+
+Run `61d8a59d5f914a73a40f952408b14b01` answered 3 (binary 101010).
+One request, 540 input, 26 output, zero cached, first token 12,143 ms,
+model 12,369 ms, turn 12.39s. Edge and the journal showed a 600,000 ms
+run budget and no tool operations. The contract verifies the policy flag.
+The shorter budget alone does not establish policy enforcement on other OSes.
+
+The first cinema restart `24ca2f2e648f4b19945358f222b390d1` failed
+with port 5173 occupied. The old Node listener returned an empty reply
+and exited. After confirming the port was free, a new reviewed operation
+`c032897aaa4a73a711583cac66967769` returned HTTP 200. The served
+index matched cinema/index.html byte for byte. Cleanup on backend
+restart needs further investigation.

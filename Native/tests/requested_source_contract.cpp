@@ -598,6 +598,14 @@ int main() {
     }
     const SourceObservation page{{"file1","read_file",R"({"path":"src/main.ts"})"},
                                  R"({"content":"new project from scratch","has_more":false})"};
+    for(auto prompt:{"For a C++ vector with 27 elements, what is the last valid zero-based index? Answer briefly without tools.",
+                     "If I append five more elements to that vector, what is the new last index? Answer briefly without tools.",
+                     "Please reply concisely without using any tools.",
+                     "Respond without tools, then wait.", "Briefly answer without using tools!",
+                     "Explain it, please answer without any tools.", "Reply without tools for now."}){
+        assert(explicit_no_tools(prompt));
+        assert(turn_limits(prompt).answer_only);
+    }
     for(auto prompt:{"Without using tools, describe the risks of checking output with grep.",
                      "  WITHOUT TOOLS, what is 6 * 7?", "Without using tools. Explain it.",
                      "No tools. Explain this.", "Please don’t use any tools yet. Explain this.",
@@ -610,7 +618,9 @@ int main() {
     for(auto prompt:{"Explain the phrase 'Without using tools, answer this.'", "Without using tools?",
                      "Without tools installed, can I run it?", "Explain the phrase no tools.", "No tools?", "No tools needed to build the app?",
                      "Explain 'read a.js, no tools'.", "Read it, no tools installed.", "Compare, no tools?",
-                     "Read no.tools", "No edits or commands.", "Read 'no tools'."})
+                     "Read no.tools", "No edits or commands.", "Can you answer briefly without tools?",
+                     "Explain the phrase answer briefly without tools.", "Respond without tools installed?",
+                     "Write a test for 'Answer briefly without tools.'", "Answer briefly without tools if possible.", "Read 'no tools'."})
         assert(!explicit_no_tools(prompt));
     {
         auto answer=history;
