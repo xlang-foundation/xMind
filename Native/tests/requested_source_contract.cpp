@@ -62,6 +62,16 @@ int main() {
                           {MessageRole::assistant,"",{{"r","read_file",R"({"path":"args.cpp"})"}}},
                           {MessageRole::tool,R"({"path":"args.cpp","content":"if(argc>1){}\n","offset":1,"has_more":true})",{},"r"}};
         for(bool retry:{false,true}){
+            auto typed=request;
+            typed.messages[1].content="Add accepts(x: unknown): boolean to api.ts and run tests.";
+            typed.messages[2].tool_calls[0].arguments_json=R"({"path":"api.ts"})";
+            typed.messages.back().content=R"({"path":"api.ts","content":"function other(x: unknown): x is string { return typeof x === 'string' }","offset":1,"has_more":false})";
+            const auto guidance="Preserve the requested function signature";
+            const auto typedText=cantorserve::text_actions(typed,false,retry).messages.back().content;
+            assert(typedText.find(guidance)!=std::string::npos);
+            assert(typedText.find("plain boolean")<typedText.find("Current user task:"));
+            typed.messages[1].content="Fix api.ts and run tests.";
+            assert(cantorserve::text_actions(typed,false,retry).messages.back().content.find(guidance)==std::string::npos);
             const auto wire=cantorserve::text_actions(request,false,retry);
             assert(wire.messages.front().content.starts_with("Keep policy."));
             assert(wire.messages.front().content.find("run_command")==std::string::npos);
@@ -1941,6 +1951,23 @@ int main() {
             stale=mismatch;
             stale.messages[4].content=content;
             assert(hint(stale).find("leading spaces")==std::string::npos);
+        }
+        for(bool retry:{false,true}){
+            auto conflict=work;
+            conflict.messages[3].tool_calls={{"new","create_file",R"({"path":"unit.ts","content":"UNSAVED_DRAFT"})"}};
+            conflict.messages.back()={MessageRole::tool,R"({"error":{"code":"target_exists"}})",{},"new"};
+            const auto proposal=[&](){
+                const auto wire=cantorserve::text_actions(conflict,false,retry);
+                return wire.messages[wire.messages.size()-2].content;
+            };
+            const auto rejected=proposal();
+            assert(rejected.find("Nothing was written")!=std::string::npos);
+            assert(rejected.find("unit.ts")!=std::string::npos);
+            assert(rejected.find("UNSAVED_DRAFT")==std::string::npos);
+            conflict.messages.back().tool_call_id="other";
+            assert(proposal().find("UNSAVED_DRAFT")!=std::string::npos);
+            conflict.messages.back()={MessageRole::tool,R"({"content":"target_exists"})",{},"new"};
+            assert(proposal().find("UNSAVED_DRAFT")!=std::string::npos);
         }
         auto batch=work;
         batch.messages[3].tool_calls.push_back({"build","run_command",R"({"executable":"make","arguments":[]})"});

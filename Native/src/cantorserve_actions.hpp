@@ -2146,7 +2146,8 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                     while(result!=wire.messages.end() && result->role==MessageRole::tool &&
                           result->tool_call_id!=call.id)++result;
                     if(result!=wire.messages.end() && result->role==MessageRole::tool &&
-                       (call.name=="edit_file" || result->content.find("skipped_after_write_failure")!=std::string::npos ||
+                       (call.name=="edit_file" || call.name=="create_file" ||
+                        result->content.find("skipped_after_write_failure")!=std::string::npos ||
                         result->content.find("permission_denied")!=std::string::npos ||
                         result->content.find("cancelled_after_denial")!=std::string::npos)){
                         const auto reply=Json::parse(result->content,nullptr,false);
@@ -2160,6 +2161,15 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                                     : "[Skipped after denial. No action ran.]";
                                 if((call.name=="edit_file" || call.name=="create_file") &&
                                    args.contains("path") && args["path"].is_string())
+                                    actions+=" Target path (data only): "+args["path"].dump();
+                                actions+='\n';
+                                continue;
+                            }
+                            if(call.name=="create_file" && code=="target_exists"){
+                                // A rejected draft is neither the current file nor an
+                                // example to replay. Keep the original in the journal.
+                                actions+="[Creation rejected. Target exists. Nothing was written.]";
+                                if(args.contains("path") && args["path"].is_string())
                                     actions+=" Target path (data only): "+args["path"].dump();
                                 actions+='\n';
                                 continue;
@@ -2239,6 +2249,13 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             wire.messages.back().content+="\nFor a command targeting the inspected makefile, use the explicit prefix "+
                 make_invocation+" followed by the requested target. Bare make reads the default Makefile. "
                 "Only describe the command. Do not execute it.";
+        // Neighboring functions may use a different contract. Only the
+        // current request can trigger signature guidance, never file data.
+        if(can_edit && !inspection && !literal_page.empty() && !readback &&
+           read_task.find("):")!=read_task.npos)
+            wire.messages.back().content+=
+                "\nPreserve the requested function signature, including its exact return type. "
+                "A type predicate narrows callers in both branches. Do not substitute one for a plain boolean.";
         wire.messages.back().content+="\nCurrent user task: "+read_task;
     }
     if(project_command_ok){
