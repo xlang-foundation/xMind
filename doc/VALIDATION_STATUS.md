@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Vue package scripts in Edge — 2026-12-17
+
+[Script discovery and verification](evidence/20261217-package-check.md)
+passed on a fresh macOS conversation. xMind read the manifest after
+90 shared tests and selected the existing no-emit type check. Independent
+verification found no duplicate tests. Earlier failure and cancellation
+are recorded separately.
+
 ## Vue follow-up in Edge — 2026-12-17
 
 [Same-session revision](evidence/20261217-vue-follow-up.md) removed one
