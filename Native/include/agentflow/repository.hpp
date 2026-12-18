@@ -30,6 +30,10 @@ struct CredentialMetadata {
 };
 struct ResolvedCredential {CredentialMetadata metadata;SecretBytes secret;};
 struct McpOAuthRefreshClaim {McpOAuthRefreshRecord record;std::optional<ResolvedCredential> grant;};
+struct RejectedModelTiming {
+    std::int64_t elapsed_ms;
+    std::optional<std::int64_t> first_token_ms;
+};
 // Target repository: C++ contracts, all database operations through xlang3.
 // Construct/use/destroy on the persistence thread. No direct SQLite linkage.
 class Repository {
@@ -98,7 +102,8 @@ public:
     RootBudgetRecord root_budget(const std::string& id);
     ModelCallReservation reserve_model_call(const std::string& root,const std::string& owner,const std::string& attempt,ModelCallRole role,const AgentWorkerLeaseSpec* worker=nullptr);
     ModelCallReservation start_model_call(const std::string& root,const std::string& owner,const std::string& attempt,const AgentWorkerLeaseSpec* worker=nullptr);
-    ModelCallReservation finish_model_call(const std::string& root,const std::string& owner,const std::string& attempt,std::optional<std::string> actual_assistant_json={},const AgentWorkerLeaseSpec* worker=nullptr);
+    ModelCallReservation finish_model_call(const std::string& root,const std::string& owner,const std::string& attempt,std::optional<std::string> actual_assistant_json={},const AgentWorkerLeaseSpec* worker=nullptr,
+        std::optional<RejectedModelTiming> rejected={});
     ContextSnapshot context_snapshot(const ContextScope& scope,const ContextBinding& binding,ContextReadBound bound={});
     ContextStatusObservation context_status_observation(const ContextScope& scope,const ContextBinding& binding);
     std::vector<ContextGroupPayload> context_group_payloads(const ContextSnapshot& snapshot,const std::vector<std::int64_t>& ordinals,ContextReadBound bound={});

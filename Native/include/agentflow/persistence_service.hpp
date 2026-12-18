@@ -150,6 +150,7 @@ public:
     std::future<RootBudgetRecord> root_budget(std::string id);
     std::future<ModelCallReservation> reserve_model_call(std::string root,std::string owner,std::string attempt,ModelCallRole role);
     std::future<ModelCallReservation> start_model_call(std::string root,std::string owner,std::string attempt);
+    std::future<ModelCallReservation> finish_rejected_model_call(std::string run,std::string attempt,RejectedModelTiming timing);
     std::future<ModelCallReservation> finish_model_call(std::string root,std::string owner,std::string attempt,std::optional<std::string> actual_assistant_json={});
     std::future<ContextSnapshot> context_snapshot(ContextScope scope,ContextBinding binding,ContextReadBound bound={});
     std::future<ContextStatusObservation> context_status_observation(ContextScope scope,ContextBinding binding);

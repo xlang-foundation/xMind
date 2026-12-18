@@ -1121,15 +1121,21 @@ class PosixAgent final : public RunExecutor {
                     (void)store_.finish_model_call(id, id, attempt).get();
                     throw;
                 }
+                // Keep the measured response time for evidence retries without
+                // turning an unsupported answer into an assistant receipt.
+                const auto discard_reply=[&]{
+                    const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count();
+                    (void)store_.finish_rejected_model_call(id,attempt,{elapsed,first_token}).get();
+                };
                 // Access may have been revoked while waiting for the provider.
                 // Keep the metered attempt, but never publish or propose a stale reply.
                 if(policy.requires_browser() && current_browser()!=authorized_browser){
-                    (void)store_.finish_model_call(id,id,attempt).get();
+                    discard_reply();
                     (void)store_.transition(id,state,RunState::failed,R"({"reason":"browser_binding_changed"})").get();
                     return;
                 }
                 if(policy.requires_browser() && completion.tool_calls.empty() && completion.refusal.empty() && !tab_evidence.observed){
-                    (void)store_.finish_model_call(id,id,attempt).get();
+                    discard_reply();
                     if(!tab_evidence.retried && !tab_evidence.failed && turn+1<max_calls){
                         tab_evidence.retried=true;
                         (void)store_.append_event(id,"agent.browser_evidence_required","{}").get();
@@ -1140,20 +1146,20 @@ class PosixAgent final : public RunExecutor {
                 }
                 if(browser && browser->requested && completion.tool_calls.empty() && completion.refusal.empty()){
                     if(!browser->checked && !evidence_retry){
-                        (void)store_.finish_model_call(id,id,attempt).get();
+                        discard_reply();
                         (void)store_.append_event(id,"agent.browser_evidence_required","{}").get();
                         evidence_retry=true;
                         continue;
                     }
                     if(!browser->passed){
-                        (void)store_.finish_model_call(id,id,attempt).get();
+                        discard_reply();
                         (void)store_.complete_run(id,Json{{"content",browser->report()}}.dump()).get();
                         return;
                     }
                 }
                 if(completion.tool_calls.empty() && completion.refusal.empty() &&
                    command_replay.unsupported_execution(completion.content)){
-                    (void)store_.finish_model_call(id,id,attempt).get();
+                    discard_reply();
                     // One correction before any command attempt. Rebuild from
                     // committed history with only the already permitted tool.
                     if(initial_request && !policy.plan_first && !(browser && browser->requested) && turn+2<max_calls &&
@@ -1169,7 +1175,7 @@ class PosixAgent final : public RunExecutor {
                 if (completion.tool_calls.empty() && completion.refusal.empty() &&
                     command_replay.unverified_skip(completion.content)) {
                     if (!correcting_report && turn+2<max_calls && command_replay.can_correct()) {
-                        (void)store_.finish_model_call(id,id,attempt).get();
+                        discard_reply();
                         (void)store_.append_event(id,"agent.command_evidence_required","{}").get();
                         correcting_report = true;
                         continue;

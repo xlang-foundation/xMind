@@ -247,10 +247,20 @@ int main(int argc,char** argv) {
                 calls()[0]["limits"]["first_output_ms"]==15000,"Lost live request limits");
             require(calls()[0].value("status","")=="running","Expected an active request");
             store.append_event("metrics-run","model.usage",R"({"prompt_tokens":11,"completion_tokens":2})");
-            store.finish_model_call("metrics-run","metrics-run",std::string(32,'1'));
+            const auto attempt_id=std::string(32,'1');
+            for(auto invalid:{RejectedModelTiming{-1,{}},RejectedModelTiming{10,-1},RejectedModelTiming{10,11}})
+                rejects<Conflict>([&]{store.finish_model_call("metrics-run","metrics-run",attempt_id,{},nullptr,invalid);});
+            rejects<Conflict>([&]{store.finish_model_call("metrics-run","metrics-run",attempt_id,"{}",nullptr,
+                RejectedModelTiming{53,0});});
+            const auto rejected_call=store.finish_model_call("metrics-run","metrics-run",attempt_id,{},nullptr,
+                RejectedModelTiming{53,0});
+            const auto clock=nlohmann::json::parse(store.events("metrics-run").back().json);
+            require(rejected_call.actual_assistant_json.empty() && clock.at("elapsed_ms")==53 &&
+                clock.at("first_token_ms")==0 && calls()[0]["kind"]=="attempt",
+                "Rejected command response must retain its clock without an assistant receipt");
             store.append_event("metrics-run","agent.command_evidence_required",R"({"text":"PRIVATE"})");
             require(calls()[0]["kind"]=="retry" && calls()[0]["status"]=="retried" &&
-                calls()[0]["input"]==11 && calls()[0]["output"]==2,"command correction lost rejected usage");
+                calls()[0]["ms"]==53 && calls()[0]["ttft"]==0 && calls()[0]["input"]==11 && calls()[0]["output"]==2,"command correction lost rejected usage");
             start(std::string(32,'2'));
             limits(std::string(32,'1'),10000);
             require(!calls()[1].contains("limits"),"Request inherited prior limits");

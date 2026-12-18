@@ -293,6 +293,11 @@ std::future<Run> PersistenceService::complete_agent_worker_run(AgentWorkerLeaseS
 
 std::future<ModelCallReservation> PersistenceService::reserve_model_call(std::string root,std::string owner,std::string attempt,ModelCallRole role){return impl_->submit([root=std::move(root),owner=std::move(owner),attempt=std::move(attempt),role](Repository& repository){return repository.reserve_model_call(root,owner,attempt,role);});}
 std::future<ModelCallReservation> PersistenceService::start_model_call(std::string root,std::string owner,std::string attempt){return impl_->submit([root=std::move(root),owner=std::move(owner),attempt=std::move(attempt)](Repository& repository){return repository.start_model_call(root,owner,attempt);});}
+std::future<ModelCallReservation> PersistenceService::finish_rejected_model_call(std::string run,std::string attempt,RejectedModelTiming timing){
+    return impl_->submit([run=std::move(run),attempt=std::move(attempt),timing](Repository& repository){
+        return repository.finish_model_call(run,run,attempt,{},nullptr,timing);
+    });
+}
 std::future<ModelCallReservation> PersistenceService::finish_model_call(std::string root,std::string owner,std::string attempt,std::optional<std::string> actual_assistant_json){return impl_->submit([root=std::move(root),owner=std::move(owner),attempt=std::move(attempt),actual_assistant_json=std::move(actual_assistant_json)](Repository& repository){return repository.finish_model_call(root,owner,attempt,std::move(actual_assistant_json));});}
 std::future<ContextSnapshot> PersistenceService::context_snapshot(ContextScope scope,ContextBinding binding,ContextReadBound bound){return impl_->submit([scope=std::move(scope),binding=std::move(binding),bound](Repository& r){return r.context_snapshot(scope,binding,bound);});}
 std::future<ContextStatusObservation> PersistenceService::context_status_observation(ContextScope scope,ContextBinding binding){return impl_->observe([scope=std::move(scope),binding=std::move(binding)](Repository& r){return r.context_status_observation(scope,binding);});}

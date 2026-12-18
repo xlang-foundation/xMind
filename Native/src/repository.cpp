@@ -2306,13 +2306,19 @@ ModelCallReservation Repository::start_model_call(const std::string& root,const 
     }
     impl_->event(owner,"budget.model_call.started",Json{{"root_run_id",root},{"at_ms",now_ms()},{"attempt_id",attempt},{"role",call_role(role)}}.dump());transaction.commit();return {root,attempt,owner,role,"started",ModelCallPurpose::inference,std::holds_alternative<std::nullptr_t>(rows[0][3])?std::string{}:text(rows[0][3])};
 }
-ModelCallReservation Repository::finish_model_call(const std::string& root,const std::string& owner,const std::string& attempt,std::optional<std::string> actual_assistant_json,const AgentWorkerLeaseSpec* worker){
+ModelCallReservation Repository::finish_model_call(const std::string& root,const std::string& owner,const std::string& attempt,std::optional<std::string> actual_assistant_json,const AgentWorkerLeaseSpec* worker,
+        std::optional<RejectedModelTiming> rejected){
+    if(rejected && (worker || actual_assistant_json || root!=owner || rejected->elapsed_ms<0 ||
+       rejected->elapsed_ms>watch_protocol::max_cursor || (rejected->first_token_ms &&
+       (*rejected->first_token_ms<0 || *rejected->first_token_ms>rejected->elapsed_ms))))
+        throw Conflict("Invalid rejected response timing");
     if(actual_assistant_json)(void)object_json(*actual_assistant_json,8*1024*1024);
     auto& db=impl_->database;Transaction transaction(db);const auto rows=db.execute("SELECT role,state,purpose,COALESCE(inference_step_id,'') FROM agent_model_call_reservations WHERE root_run_id=? AND attempt_id=? AND owner_run_id=?",{root,attempt,owner}).rows;
     if(worker){if(root!=worker->root_run_id||owner!=worker->owner_run_id||actual_assistant_json)throw Conflict("Worker cannot supply a completed assistant response");actual_assistant_json=worker_assistant_receipt(*this,db,*worker,attempt,false);}
     if(rows.empty())throw NotFound("Owned model attempt not found");const auto role=text(rows[0][0])=="parent"?ModelCallRole::parent:ModelCallRole::leaf;const auto state=text(rows[0][1]);
     if(text(rows[0][2])!="inference")throw Conflict("Maintenance requires its dedicated receipt ledger");
     if(state=="finished"){const auto previous=db.execute("SELECT COALESCE(actual_assistant_json,'') FROM agent_model_call_reservations WHERE root_run_id=? AND attempt_id=?",{root,attempt}).rows;if(actual_assistant_json&&text(previous[0][0])!=*actual_assistant_json)throw Conflict("Actual completed model response differs");transaction.commit();return {root,attempt,owner,role,state,ModelCallPurpose::inference,text(rows[0][3]),text(previous[0][0])};}
+    if(rejected && state!="started")throw Conflict("Undispatched reservation cannot acquire response timing");
     if(state!="reserved"&&state!="started")throw Conflict("Interrupted attempt cannot be adopted");
     if(actual_assistant_json){if(state!="started")throw Conflict("Undispatched reservation cannot acquire a response");changed_one(db.execute("UPDATE agent_model_call_reservations SET state='finished',actual_assistant_json=? WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? AND state='started'",{*actual_assistant_json,root,attempt,owner}));}
     else changed_one(db.execute("UPDATE agent_model_call_reservations SET state='finished' WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? AND state=?",{root,attempt,owner,state}));
@@ -2327,6 +2333,10 @@ ModelCallReservation Repository::finish_model_call(const std::string& root,const
             if(first!=receipt.end()&&first->is_number_integer()&&*first>=0&&*first<=*elapsed)
                 finished["first_token_ms"]=*first;
         }
+    }
+    if(rejected){
+        finished["elapsed_ms"]=rejected->elapsed_ms;
+        if(rejected->first_token_ms)finished["first_token_ms"]=*rejected->first_token_ms;
     }
     impl_->event(owner,"budget.model_call.finished",finished.dump());transaction.commit();return {root,attempt,owner,role,"finished",ModelCallPurpose::inference,text(rows[0][3]),actual_assistant_json.value_or("")};
 }
@@ -3214,7 +3224,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                     WHEN e.kind='budget.model_call.finished' AND json_extract(e.payload,'$.was_started')=1
                          THEN json_extract(e.payload,'$.attempt_id') END,
                CASE WHEN e.kind IN ('run.failed','agent.model_call_limits','agent.incomplete_action_retry',
-                   'agent.provider_context_retry','agent.file_continuation') THEN e.payload END,
+                   'agent.provider_context_retry','agent.file_continuation','budget.model_call.finished') THEN e.payload END,
                CASE WHEN e.kind IN ('run.failed','agent.command_evidence_required','agent.incomplete_action_retry',
                    'agent.provider_context_retry','agent.browser_evidence_required','agent.file_continuation') THEN
                    (SELECT max(prev.seq) FROM events prev WHERE prev.run_id=e.run_id AND prev.seq<e.seq)
@@ -3294,7 +3304,19 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         }
         if(kind=="budget.model_call.finished" && active){
             const auto attempt=std::get_if<std::string>(&row[13]);
-            if(attempt && !direct_attempt.empty() && *attempt==direct_attempt)finished_seq=integer(row[15]);
+            if(attempt && !direct_attempt.empty() && *attempt==direct_attempt){
+                finished_seq=integer(row[15]);
+                // Evidence corrections discard the reply but keep its clock.
+                if(!call.contains("ms") && call["kind"]=="attempt"){
+                    const auto raw=Json::parse(text(row[14]),nullptr,false);
+                    const auto elapsed=raw.find("elapsed_ms"),first_token=raw.find("first_token_ms");
+                    if(elapsed!=raw.end() && elapsed->is_number_integer() && *elapsed>=0 && *elapsed<=watch_protocol::max_cursor){
+                        call["ms"]=*elapsed;
+                        if(first_token!=raw.end() && first_token->is_number_integer() && *first_token>=0 && *first_token<=*elapsed)
+                            call["ttft"]=*first_token;
+                    }
+                }
+            }
             if(!call.contains("ms") && started && stamp && *stamp>=started)call["ms"]=*stamp-started;
             active=false;
         }
