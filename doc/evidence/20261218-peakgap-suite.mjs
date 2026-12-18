@@ -1,7 +1,7 @@
 // Run only after reviewing the generated script and binary. No benchmark files are edited.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 
@@ -18,6 +18,12 @@ checkFiles();
 // Bash permits a function named ./peakgap. Delegate to the real binary except
 // for the selected fault. FD 3 proves the intended case was actually reached.
 const probe=String.raw`
+function mktemp {
+  local created
+  created=$(command mktemp "$@") || return 1
+  printf '%s\0' "$created" >&4
+  printf '%s\n' "$created"
+}
 function ./peakgap {
   local group rc=0
   command ./peakgap "$@" >/dev/null 2>&1 || rc=$?
@@ -54,11 +60,14 @@ source ./test_peakgap.sh
 `;
 function run(group='',fault=''){
   const result=spawnSync('/bin/bash',['--noprofile','--norc','-c',probe,'test_peakgap.sh'],{
-    cwd,encoding:'utf8',timeout:8000,maxBuffer:65536,stdio:['ignore','pipe','pipe','pipe'],
+    cwd,encoding:'utf8',timeout:8000,maxBuffer:65536,stdio:['ignore','pipe','pipe','pipe','pipe'],
     env:{PATH:'/usr/bin:/bin',LC_ALL:'C',PROBE_GROUP:group,PROBE_FAULT:fault}
   });
   if(result.error)throw result.error;
   assert.equal(result.signal,null);
+  const created=result.output[4].split('\0').filter(Boolean);
+  for(const file of created)assert(!existsSync(resolve(cwd,file)),`Temporary file left behind in ${group||'control'} ${fault}`);
+  if(mode==='--byte-streams')assert(created.length>=2,'Expected to observe the two temporary streams');
   return result;
 }
 const control=run();

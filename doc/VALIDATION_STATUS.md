@@ -1,5 +1,17 @@
 # xMind validation status
 
+## Assisted C++ test repair on macOS — 2026-12-18
+
+[Peakgap turn seventeen](evidence/20261218-peakgap.md#turn-seventeen-assisted-cleanup-and-byte-checks)
+completed in Edge with CantorServe and Default permissions. xMind
+generated and ran the repaired suite. It detected all 20 injected
+faults and removed the observed temporary files. The C++ executable
+passed 198 independent checks. The 68 usage receipts matched the
+session totals. Seven failed turns, four cancellations, 20 empty
+replies and repeated human diagnosis leave unattended reliability
+open. The new Activity loading state, failed edit count, GNU stat
+warning and test caveat were verified in Edge on this Mac.
+
 ## Generated test reliability — 2026-12-18
 
 The turn ten Bash script missed nine of eighteen injected faults.
