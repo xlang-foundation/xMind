@@ -7,8 +7,12 @@ xMind caught an attempt to run an outdated executable, rebuilt it and
 reran its self-tests without another prompt. The rebuilt program passed
 185 independent cases. All 13 usage rows reconciled. A renamed binary
 still reported self-test success after failing to launch its child.
-The new relocation check reproduces that defect. The generated test
-quality gate remains open.
+The relocation check reproduced that defect. Turn seven failed to build.
+In [turn eight](evidence/20261217-streak.md#turn-eight-verification),
+xMind repaired the source, rebuilt it and ran the tests after a follow-up.
+The renamed executable passed all 185 cases and the relocation check on
+macOS. All four usage rows matched. The generated test uses POSIX calls,
+so Windows portability and unassisted generation remain open.
 
 ## Fresh C++ generation and stale build recovery — 2026-12-17
 
