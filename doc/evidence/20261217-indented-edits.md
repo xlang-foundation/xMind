@@ -79,3 +79,30 @@ The next user turn supplied the actual line from the log. This explicitly
 assists recovery. In a separate build we added guidance to request
 --output-on-failure when choosing flags. All five contracts passed in
 23.50s. This separate build did not serve the assisted turn.
+
+## Assisted correction and negative control
+
+Run `89a84b3be3dd47658b1a901ab1adc9fd` proposed edit
+`9db1038ae23bac974c9f21e80a0310fa` to check exactly
+`{"implementation":"XLang3","version":"3.14.7"}` with the existing
+assert_output helper. Removing the added line 38 in memory reproduced
+the previous script byte for byte. Final script SHA-256 was
+`0d3e0aa9a6b4294b90fa00a5090c84e16c15d6c2c68a3d8b7b59303b64286857`.
+The engine source and tested binary remained unchanged.
+
+For a negative control, pass the configured interpreter the harness,
+an executable shim path and the existing build/cli_compat directory.
+The shim delegates every call unchanged to build/xlang3 except a sole
+--version-json argument, for which it prints the same JSON with version
+0.0.0 and exits zero. The prior script exited zero against that shim.
+The new one exited 1 at the added assertion with the incorrect version.
+Independent focused CTest against the real binary passed 1/1 in 1.69s.
+xMind operation `9f4037350367ccedb2b5ad1400084504` ran the same selector
+as the earlier follow-up. Edge showed test 57 passing in 0.51s, exit 0.
+
+The final reply matched the recorded command and one passing test.
+Edge retained 3 requests, 12,830 input, 271 output, zero cached and
+241.6s elapsed after installing the diagnostics build
+`207d498b1bf81a2a9d30c7b3be46fb181b32fb5a3535209c8a403810ed4a9161`.
+All 1,955 existing runs and 116,681 events survived. The new diagnostic
+guidance still needs a fresh live failure recovery check.

@@ -3,7 +3,8 @@
 ## Indented edits — 2026-12-17
 
 [Failed xlang3 run and decoder replay](evidence/20261217-indented-edits.md)
-verified the two proposed changes in memory and five native contracts.
+verified the parser and five native contracts. In Edge the assisted
+version JSON regression passed CTest and caught a wrong version.
 
 ## Command history in Edge — 2026-12-17
 
