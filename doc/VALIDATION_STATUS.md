@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Installed Mac attachment recovery — 2026-12-18
+
+[VS Code and Edge](evidence/20261218-installed-attachments.md) agreed on
+usage after a missing file and corrected send. Edge retained an older
+failure selection when the new failure finished between refreshes.
+
 ## Attachment-only answers — 2026-12-18
 
 [Mac Edge recovery and isolation](evidence/20261218-attachment-scope.md)
