@@ -2092,6 +2092,27 @@ int main(int argc,char** argv){
             const auto changed=files.plan_replacement(filename,"new","new\nextra",1,{},&versions);
             require(versions.prior_edit(changed.before,"new","new\nextra").empty(),"fresh user content suppressed");
         }
+        {
+            const auto project=[](const Json& data,bool diagnostics=true,bool failures=true){
+                return watch_protocol::project("run.failed",data,diagnostics,false,true,true,true,true,true,true,failures).at("payload");
+            };
+            Json failure={{"reason","provider_incomplete_action"},{"action_error","empty"},{"private","omit"}};
+            for(auto state:{"missing","null","empty","whitespace"}){
+                failure["content_state"]=state;
+                const auto row=project(failure);
+                require(row==Json{{"state","failed"},{"reason","provider_incomplete_action"},{"action_error","empty"},{"content_state",state}} &&
+                        project(row)==row,"empty action failure must survive both projections");
+            }
+            require(project(failure,false)==Json{{"state","failed"}} &&
+                    project(failure,true,false)==Json{{"state","failed"},{"reason","provider_incomplete_action"}},"action failure opt-in");
+            failure["content_state"]="private";
+            require(!project(failure).contains("content_state"),"unknown content state");
+            failure["content_state"]="empty";
+            failure["action_error"]="output_limit";
+            require(project(failure).at("action_error")=="output_limit" && !project(failure).contains("content_state"),"irrelevant content state");
+            failure["reason"]="provider_timeout";
+            require(!project(failure).contains("action_error"),"unrelated failure details");
+        }
         for(const std::string kind:{"agent.incomplete_action_retry","run.failed"}){
             Json raw={{"action_error","invalid_action"},{"reason","provider_incomplete_action"},
                       {"rejected_attempt",std::string(32,'a')},{"first_token_ms",100689},{"private","omit"}};

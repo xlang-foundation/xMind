@@ -1092,6 +1092,18 @@ Already committed offline events retain their original fields. Use
 `readSessionUsage` for a current report when an older offline copy lacks
 these measurements.
 
+With `--diagnostics` and `features.watch_action_failures`, a terminal
+`run.failed` with reason `provider_incomplete_action` can include
+`action_error`. The values match those on the retry marker. When the
+error is `empty`, an optional `content_state` distinguishes `missing`,
+`null`, `empty` and `whitespace`. These are labels, including the string
+`"null"`. Missing fields mean the detail is unknown. Preserve the earlier
+retry and final failure separately. Neither proves what previous tools did.
+Update strict validators to the current watch schema before upgrading
+the CLI. The CLI requests these fields using
+`X-XMind-Watch-Action-Failures: 1` only with diagnostics. Older executables
+omit this header and retain the previous terminal record format.
+
 With diagnostics and `features.watch_rejected_times`, an incomplete-action
 retry or failure can report `first_token_ms` and `rejected_attempt`. The
 host associates that latency only with the immediately preceding finished

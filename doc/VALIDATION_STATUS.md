@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Application failure details — 2026-12-18
+
+[Application replay and offline checks](evidence/20261218-application-action-failures.md)
+retained separate error codes for the retry and terminal failure on
+macOS. Edge and the app agreed on both requests. Older executables
+kept the previous event format.
+
 ## Human CLI failure diagnostics — 2026-12-18
 
 [Authenticated CLI and Edge replay](evidence/20261218-cli-provider-diagnostics.md)

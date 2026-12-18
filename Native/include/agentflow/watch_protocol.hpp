@@ -78,7 +78,7 @@ inline Json public_call_limits(const Json& data){
         return Json::object();
     return limits;
 }
-inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false,bool edit_skips=true,bool traffic=true,bool plans=false,bool response_times=false,bool rejected_times=false,bool legacy_receipts=false){
+inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false,bool edit_skips=true,bool traffic=true,bool plans=false,bool response_times=false,bool rejected_times=false,bool legacy_receipts=false,bool action_failures=false){
     Json payload=Json::object();
     // Reuse the existing completion cursor. A skipped activity has no new
     // operation. Return only its identity and the original write reference.
@@ -257,6 +257,12 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
                "chat_quota_exhausted","chat_concurrency_limit","chat_authentication",
                "chat_model_unavailable","chat_context_limit"}))
             payload["protocol_error_code"]=data.at("protocol_error_code");
+        if(action_failures && payload.at("reason")=="provider_incomplete_action" &&
+           matches("action_error",action_errors)){
+            payload["action_error"]=data.at("action_error");
+            if(data.at("action_error")=="empty" && matches("content_state",{"empty","missing","null","whitespace"}))
+                payload["content_state"]=data.at("content_state");
+        }
         if(rejected_times && payload.at("reason")=="provider_incomplete_action" &&
            count("first_token_ms") && data.contains("rejected_attempt") && data.at("rejected_attempt").is_string()){
             const auto& rejected=data.at("rejected_attempt").get_ref<const std::string&>();

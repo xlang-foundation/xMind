@@ -832,6 +832,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
         page_headers.emplace("X-XMind-Watch-Work-Plans","1");
         page_headers.emplace("X-XMind-Watch-Response-Times","1");
         page_headers.emplace("X-XMind-Watch-Rejected-Times","1");
+        page_headers.emplace("X-XMind-Watch-Action-Failures","1");
         page_headers.emplace("X-XMind-Watch-Legacy-Receipts","1");
     }
     if(tool_receipts)page_headers.emplace("X-XMind-Watch-Tool-Receipts","1");
@@ -876,7 +877,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
                 const bool terminal=kind.starts_with("run.")&&protocol::terminal(kind.substr(4));
                 if(terminal&&!finished){raced=true;break;}
                 if(terminal&&kind!="run."+state)return fail(5,"inconsistent_terminal_state");
-                auto record=protocol::project(kind,event.at("payload"),diagnostics,tool_receipts,true,true,diagnostics,diagnostics,diagnostics,diagnostics);
+                auto record=protocol::project(kind,event.at("payload"),diagnostics,tool_receipts,true,true,diagnostics,diagnostics,diagnostics,diagnostics,diagnostics);
                 record["schema_version"]=1;
                 record["request_id"]=request_id;
                 record["session_id"]=session;
@@ -2925,6 +2926,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                     if(health.value("watch_attempt_times",false))features["watch_attempt_times"]=true;
                     if(health.value("watch_legacy_receipts",false))features["watch_legacy_receipts"]=true;
                     if(health.value("watch_rejected_times",false))features["watch_rejected_times"]=true;
+                    if(health.value("watch_action_failures",false))features["watch_action_failures"]=true;
                     if(health.value("watch_response_times",false))features["watch_response_times"]=true;
                 }
                 streams.push_back("watch");

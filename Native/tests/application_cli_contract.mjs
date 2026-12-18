@@ -92,6 +92,7 @@ try{
   assert.equal(caps.features.watch_attempt_times,true);
   assert.equal(caps.features.watch_response_times,true);
   assert.equal(caps.features.watch_rejected_times,true);
+  assert.equal(caps.features.watch_action_failures,true);
   assert.equal(caps.features.watch_legacy_receipts,true);
   assert.equal(caps.features.watch_tool_receipts,true);
   assert.equal(caps.workspace,undefined);
@@ -1129,6 +1130,7 @@ if(process.platform!=='win32'){
 
   if(scenario.startsWith('retryDisk')){
    assert.equal(req.headers['x-xmind-watch-diagnostics'],'1');
+   assert.equal(req.headers['x-xmind-watch-action-failures'],'1');
    assert.equal(req.method,'GET');
    const after=req.url.endsWith('after=0')?0:4;
    assert.equal(req.url,'/v1/runs/'+run_id+'/event-page?after='+after);
@@ -1147,7 +1149,9 @@ if(process.platform!=='win32'){
     action_error:edit?'invalid_edit':scenario.startsWith('retryDiskPlan')?'missing_plan':'empty',retry_format:edit||scenario.startsWith('retryDiskStream')?'stream':'json'}]);
    else if(timeout)events.push(['run.failed',{reason:'provider_timeout',timeout_kind:'idle',phase:'response_body',
     response_format:'json',idle_ms:1000,deadline_ms:30000,elapsed_ms:1490,received_output:true,first_token_ms:420,private:token}]);
-   else if(fail)events.push(['run.failed',{reason:'provider_incomplete_action',action_error:'output_limit'}]);
+   else if(fail)events.push(['run.failed',{reason:'provider_incomplete_action',
+    action_error:scenario==='retryDiskFailEmpty'?'empty':scenario==='retryDiskFailMalformed'?token:'output_limit',
+    content_state:'empty',private:token}]);
    else events.push(['conversation.assistant',{content:'Recovered',usage}],['run.completed',{}]);
    return send({schema_version:1,request_id,run_id,session_id,after,after_terminal:false,
     state:!after?'running':fail?'failed':'completed',
@@ -1552,7 +1556,7 @@ if(process.platform!=='win32'){
        assert.equal(writes,0);
        assert.throws(()=>open().state(request_id),/Unknown request/);
       }
-      for(const name of ['retryDiskSuccess','retryDiskFail','retryDiskTimeout','retryDiskEdit','retryDiskPlan','retryDiskStream']){
+      for(const name of ['retryDiskSuccess','retryDiskFail','retryDiskFailEmpty','retryDiskFailMalformed','retryDiskTimeout','retryDiskEdit','retryDiskPlan','retryDiskStream']){
        const file=resolve('cli-retry-'+randomBytes(12).toString('hex')+'.sqlite');
        let disk;
        const reopenHost=()=>{
@@ -1561,7 +1565,7 @@ if(process.platform!=='win32'){
         return applicationStore(disk,{backend:'fixture',caller:'parent',workspace:root,validate:connection.validate});
        };
        try{
-        const timeout=name==='retryDiskTimeout',fail=timeout||name==='retryDiskFail',edit=name==='retryDiskEdit';
+        const timeout=name==='retryDiskTimeout',fail=timeout||name.startsWith('retryDiskFail'),edit=name==='retryDiskEdit';
         scenario=name+'Drop';calls=[];writes=0;
         const lost=await reopenHost().start({...connection,diagnostics:true},input);
         assert.equal(lost.code,5);
@@ -1593,7 +1597,13 @@ if(process.platform!=='win32'){
          assert.equal(row.idle_ms,1000);
          assert.equal(row.deadline_ms,30000);
          assert.ok(!JSON.stringify(saved).includes(token));
-        }else if(fail)assert.equal(saved.requests[1].failure,'provider_incomplete_action');
+        }else if(fail){
+         const row=saved.requests[1];
+         assert.equal(row.failure,'provider_incomplete_action');
+         assert.equal(row.action_error,name==='retryDiskFailEmpty'?'empty':name==='retryDiskFail'?'output_limit':undefined);
+         assert.equal(row.content_state,name==='retryDiskFailEmpty'?'empty':undefined);
+         assert.ok(!JSON.stringify(host.events(request_id)).includes(token));
+        }
         assert.equal(saved.model_ms,fail?5000:4983);
         assert.equal(saved.requests[1].first_token_ms,timeout?420:fail?undefined:1200);
         assert.equal(saved.recorded_retries,1);

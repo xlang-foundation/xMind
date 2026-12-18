@@ -6,6 +6,7 @@ import {followTurn, readQueuedTurn, readTurnOutcomes} from './application-client
 
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const terminalCodes = new Map([['run.completed', 0], ['run.failed', 1], ['run.cancelled', 130]]);
+const actionErrors = new Set(['empty','output_limit','invalid_action','invalid_sequence','missing_field','missing_plan','invalid_block','invalid_edit']);
 
 // db implements the synchronous DatabaseSync interface. Use autocommit so
 // reserve cannot return before the intent is durable. The last event itself
@@ -236,7 +237,7 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
           previous.status = 'retried';
           previous.retry_reason = kind === 'agent.command_evidence_required' ? 'command_evidence' : 'incomplete_action';
           if (previous.retry_reason === 'incomplete_action' &&
-              ['empty','output_limit','invalid_action','invalid_sequence','missing_field','missing_plan','invalid_block','invalid_edit'].includes(payload.action_error)) {
+              actionErrors.has(payload.action_error)) {
             previous.action_error = payload.action_error;
             if (payload.retry_format === 'stream' || (['empty','missing_plan'].includes(payload.action_error) && payload.retry_format === 'json'))
               previous.retry_format = payload.retry_format;
@@ -245,6 +246,12 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
                    ['provider_timeout','provider_http_error','provider_protocol_error','provider_incomplete_action'].includes(payload.reason)) {
           previous.status = 'failed';
           previous.failure = payload.reason;
+          if (payload.reason === 'provider_incomplete_action' && actionErrors.has(payload.action_error) &&
+              (!Object.hasOwn(payload, 'rejected_attempt') || payload.rejected_attempt === previous.attempt_id)) {
+            previous.action_error = payload.action_error;
+            if (payload.action_error === 'empty' && ['empty','missing','null','whitespace'].includes(payload.content_state))
+              previous.content_state = payload.content_state;
+          }
           if (payload.reason === 'provider_timeout') {
             // Keep the final request's observed phase separate from its
             // configured limits. Only the finish event sets model duration.

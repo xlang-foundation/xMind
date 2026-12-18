@@ -223,6 +223,12 @@
             "retry_at_ms": {
               "$ref": "#/definitions/retryTime"
             },
+            "action_error": {
+              "enum": ["empty", "output_limit", "invalid_action", "invalid_sequence", "missing_field", "missing_plan", "invalid_block", "invalid_edit"]
+            },
+            "content_state": {
+              "enum": ["empty", "missing", "null", "whitespace"]
+            },
             "protocol_error_code": {
               "enum": [
                 "chat_provider_error_event",
@@ -269,6 +275,16 @@
             "rejected_attempt": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
             "received_output": {
               "type": "boolean"
+            }
+          },
+          "dependencies": {
+            "action_error": {
+              "required": ["reason"],
+              "properties": {"reason": {"const": "provider_incomplete_action"}}
+            },
+            "content_state": {
+              "required": ["action_error"],
+              "properties": {"action_error": {"const": "empty"}}
             }
           },
           "required": [

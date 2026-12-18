@@ -645,6 +645,7 @@ struct HttpServer::Impl {
             health["watch_attempt_times"]=true;
             health["watch_response_times"]=true;
             health["watch_rejected_times"]=true;
+            health["watch_action_failures"]=true;
             health["watch_legacy_receipts"]=true;
             health["exec_jsonl"]=health.at("agent_execution");
             health["mcp_server_catalog"]=true;
@@ -1769,6 +1770,8 @@ struct HttpServer::Impl {
                 request.get_header_value("X-XMind-Watch-Legacy-Receipts")=="1";
             const bool rejected_times=request.get_header_value_count("X-XMind-Watch-Rejected-Times")==1&&
                 request.get_header_value("X-XMind-Watch-Rejected-Times")=="1";
+            const bool action_failures=diagnostics && request.get_header_value_count("X-XMind-Watch-Action-Failures")==1&&
+                request.get_header_value("X-XMind-Watch-Action-Failures")=="1";
             const bool response_times=request.get_header_value_count("X-XMind-Watch-Response-Times")==1&&
                 request.get_header_value("X-XMind-Watch-Response-Times")=="1";
             const bool plans=request.get_header_value_count("X-XMind-Watch-Work-Plans")==1&&
@@ -1786,7 +1789,7 @@ struct HttpServer::Impl {
             auto events=Json::array();
             for(const auto& row:rows){
                 if(row.sequence==after)continue;
-                auto event=watch_protocol::project(row.kind,Json::parse(row.json),diagnostics,tool_receipts,edit_skips,traffic,plans,response_times,rejected_times,legacy_receipts);
+                auto event=watch_protocol::project(row.kind,Json::parse(row.json),diagnostics,tool_receipts,edit_skips,traffic,plans,response_times,rejected_times,legacy_receipts,action_failures);
                 event["seq"]=row.sequence;
                 event["run_id"]=row.run_id;
                 events.push_back(std::move(event));
