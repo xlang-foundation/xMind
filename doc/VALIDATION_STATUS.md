@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Cinema counts and queued tests — 2026-12-17
+
+[Six turns in Edge](evidence/20261217-cinema-counts.md) completed on this Mac.
+Two queued requests each ran once. xMind edited the count display, ran
+14 passing tests and verified the initial counts in isolated Edge. Ten
+external Edge states matched the expected totals. Five model requests
+reconciled with session metrics. Packaged qualification remains open.
+
 ## Preview cleanup after backend loss — 2026-12-17
 
 [Native crash tests and an Edge restart](evidence/20261217-preview-owner-loss.md)
