@@ -1538,6 +1538,46 @@ void command_replay_contract(){
         auto current=history;
         current.messages.pop_back();
         require(!stale_after_save(current),"Current turn mistaken for prior history");
+        // The edit was saved and the turn stopped before rebuilding. A new
+        // user message must not turn the old executable into a valid test.
+        auto interrupted=history;
+        interrupted.messages.push_back({MessageRole::assistant,"",{save}});
+        interrupted.messages.push_back({MessageRole::tool,written.dump(),{},"save"});
+        interrupted.messages.push_back({MessageRole::assistant,"",{program}});
+        interrupted.messages.push_back({MessageRole::tool,outcome("other",0).dump(),{},"program"});
+        interrupted.messages.push_back({MessageRole::user,"Run the tests."});
+        auto blocked_on_resume=[&](const ModelRequest& request){
+            guard=CommandReplay{};
+            launched=0;
+            guard.restore_build_inputs(request);
+            require(guard.guidance().find("Rebuild")==std::string::npos,"Prior edit prompted unrelated work");
+            const auto reply=step(run,outcome("resumed",0));
+            return launched==0 && reply.contains("error") && reply["error"]["code"]=="rebuild_required";
+        };
+        require(blocked_on_resume(interrupted),"Interrupted save lost stale output on resume");
+        auto resumed=interrupted;
+        resumed.messages.insert(resumed.messages.end()-1,{
+            {MessageRole::assistant,"",{fixed}},
+            {MessageRole::tool,outcome("repaired",1).dump(),{},"compile"}});
+        require(blocked_on_resume(resumed),"Failed historical rebuild cleared stale output");
+        resumed.messages[resumed.messages.size()-2].content=outcome("repaired",0).dump();
+        require(!blocked_on_resume(resumed),"Historical rebuild did not refresh output");
+        auto unpaired=interrupted;
+        unpaired.messages[5].tool_call_id="another";
+        require(!blocked_on_resume(unpaired),"Unpaired edit invalidated historical build");
+        auto foreign=interrupted;
+        foreign.messages[4].tool_calls[0].arguments_json=R"({"folder_id":"other","path":"main.cpp"})";
+        require(!blocked_on_resume(foreign),"Another folder's edit invalidated historical build");
+        auto skipped=written;skipped["skipped"]="duplicate_edit";
+        auto wrong_path=written;wrong_path["path"]="helper.cpp";
+        auto invalid_hash=written;invalid_hash["content_sha256"]="not-a-digest";
+        auto denied=written;denied["error"]="denied";
+        auto not_executed=written;not_executed["executed"]=false;
+        for(const auto& invalid:{denied,skipped,wrong_path,invalid_hash,not_executed}){
+            auto rejected=interrupted;
+            rejected.messages[5].content=invalid.dump();
+            require(!blocked_on_resume(rejected),"Unconfirmed edit invalidated historical build");
+        }
     }
     CommandReplay cycle;
     auto execute=[&](const ModelToolCall& step,Json reply){

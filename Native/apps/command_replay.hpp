@@ -119,6 +119,7 @@ class CommandReplay {
         std::set<std::string> inputs;
         bool stale=false;
         bool failed=false;
+        bool historical_change=false;
     };
     std::map<std::string,Build> builds_;
     static std::string relative(std::string_view path){
@@ -378,9 +379,30 @@ class CommandReplay {
         if (!code.is_number_integer() || code<0 || code>255) return {};
         return code.get<int>();
     }
+    static bool write_receipt(const Json& result){
+        return !result.contains("error") && !result.contains("skipped") &&
+            (!result.contains("executed") || result["executed"]==true) &&
+            text(result,"operation_id") && text(result,"file_id") && text(result,"content_sha256");
+    }
+    static bool valid_revision(const Json& result){
+        const auto& hash=result.at("content_sha256").get_ref<const std::string&>();
+        return hash.size()==64 && hash.find_first_not_of("0123456789abcdef")==std::string::npos;
+    }
+    void invalidate_inputs(const ModelToolCall& call,const Json& result,bool historical){
+        if(builds_.empty() || !text(result,"path"))return;
+        const auto args=Json::parse(call.arguments_json,nullptr,false);
+        if(!text(args,"path") || args.at("path")!=result.at("path") ||
+           (historical && args.contains("folder_id")))return;
+        const auto path=relative(args.at("path").get_ref<const std::string&>());
+        for(auto& [output,build]:builds_){
+            if(!build.inputs.contains(path))continue;
+            build.stale=true;
+            build.historical_change=historical;
+        }
+    }
 public:
-    // Recover dependencies only, never approvals, command results or test
-    // evidence. A confirmed write in this run must still invalidate the output.
+    // Recover dependencies and later invalidations in journal order, never
+    // approvals or test evidence. A newer successful build replaces its target.
     void restore_build_inputs(const ModelRequest& request) {
         const auto& messages=request.messages;
         auto current=messages.size();
@@ -394,8 +416,14 @@ public:
             if(proposal.role!=MessageRole::assistant || proposal.tool_calls.size()!=1 ||
                receipt.role!=MessageRole::tool)continue;
             const auto& call=proposal.tool_calls.front();
-            if(call.name!="run_command" || call.id.empty() || call.id!=receipt.tool_call_id ||
-               key(call).empty())continue;
+            if(call.id.empty() || call.id!=receipt.tool_call_id)continue;
+            if(call.name=="edit_file" || call.name=="create_file"){
+                if(builds_.empty())continue;
+                const auto saved=Json::parse(receipt.content,nullptr,false);
+                if(write_receipt(saved) && valid_revision(saved))invalidate_inputs(call,saved,true);
+                continue;
+            }
+            if(call.name!="run_command" || key(call).empty())continue;
             const auto result=Json::parse(receipt.content,nullptr,false);
             if(exit_code(result)!=0)continue;
             const auto args=Json::parse(call.arguments_json);
@@ -645,7 +673,8 @@ public:
         if(!launch_warnings_.empty())info+=" A successful parent command printed a possible child launch error. "
             "Check the recorded stderr and distinguish the parent exit from verification of the child. "
             "Do not claim all tests passed from the parent status alone.";
-        if(std::ranges::any_of(builds_,[](const auto& pair){return pair.second.stale&&!pair.second.failed;}))
+        // Do not prompt unrelated new tasks to rebuild an earlier target.
+        if(std::ranges::any_of(builds_,[](const auto& pair){return pair.second.stale&&!pair.second.failed&&!pair.second.historical_change;}))
             info+=" A source used by a successful compiler command changed. Rebuild the affected program "
                   "using the earlier compiler arguments before running it again. Wait for a successful "
                   "compiler exit before proposing the test. Respect user limits and approvals.";
@@ -807,27 +836,16 @@ public:
             latest_tests_.clear();
         }
         if (id.empty()) {
-            if ((call.name=="edit_file" || call.name=="create_file") &&
-                !result.contains("error") && text(result,"operation_id") &&
-                text(result,"file_id") && text(result,"content_sha256")){
+            if ((call.name=="edit_file" || call.name=="create_file") && write_receipt(result)){
                 failed_.clear();
-                const auto& hash=result.at("content_sha256").get_ref<const std::string&>();
-                if(hash.size()==64 && hash.find_first_not_of("0123456789abcdef")==std::string::npos){
-                    if(text(result,"path")){
-                        const auto args=Json::parse(call.arguments_json,nullptr,false);
-                        if(text(args,"path") && args.at("path")==result.at("path")){
-                            const auto path=relative(args.at("path").get_ref<const std::string&>());
-                            for(auto& [output,build]:builds_)
-                                if(build.inputs.contains(path))build.stale=true;
-                        }
-                    }
-                    latest_tests_.clear();
-                    shell_test_=false;
-                    build_driver_=false;
-                    examples_.clear();
-                    ++file_changes_;
-                    exit_after_write_.reset();
-                }
+                if(!valid_revision(result))return result;
+                invalidate_inputs(call,result,false);
+                latest_tests_.clear();
+                shell_test_=false;
+                build_driver_=false;
+                examples_.clear();
+                ++file_changes_;
+                exit_after_write_.reset();
             }
             return result;
         }

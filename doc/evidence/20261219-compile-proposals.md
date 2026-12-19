@@ -376,3 +376,39 @@ node --test --test-reporter=tap --test-concurrency=2 extensions/vscode/tests/*.t
 ```
 
 All 1,180 tests passed with zero skips in 27.05 seconds.
+
+## Recovery after a saved edit across another turn boundary
+
+The previous guard restored the compiler association but lost the
+invalidation if the next user message followed an edit without a
+rebuild. The added case in native_posix_commands_contract first failed
+with “Interrupted save lost stale output on resume”. Replay successful
+direct builds and confirmed unscoped saves in order within the same
+256-message window. Require the matching tool ID and path, operation
+and file IDs and a valid SHA-256. Ignore denied, skipped, unexecuted,
+malformed and other-folder edits. A failed rebuild cannot clear an
+invalidation. Keep historical changes out of unrelated task prompts.
+The guard remains limited to direct builds and relative ./ invocations.
+It cannot detect manual builds or edits outside the recorded history.
+
+An intermediate regression in the failed-command retry test showed
+that a write receipt can reset retry suppression before the digest can
+establish a build dependency. Keep those checks separate. The focused
+suite passed in 20.74 seconds after that correction.
+
+Repeat the mock replay above, this time constructing a new CommandReplay
+and calling restore_build_inputs again just after user message 9487.
+Offer the exact command proposal from 9485 before the new build.
+The guard returned rebuild_required and executed false, leaving the
+dispatch counter at two. The actual recorded rebuild and test pairs
+at 9489 and 9491 advanced it to three and four. No benchmark operations
+were executed by the replay.
+
+Isolated Mac binary
+47432a3800a7bcb009be8050bef054e4038744e8b3f13f9bc86c69155645a1c7
+passed all 58 native tests in 91.73 seconds. Restart the idle service
+and reopen the same session in Edge with Default permissions. Initial
+test source and executable hashes match the 11-case run above.
+First turn db86d5592dce43a6851aa14bf915967e used the following request.
+
+> In runpack_cli_test.cpp add a regression test that rejects ABC!DEF with the same error checks as the other invalid inputs. Keep all existing cases. Just edit the test file for now, no commands.
