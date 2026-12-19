@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Stopped after edit, resumed after reload — 2026-12-19
+
+In [the live Edge recovery](evidence/20261219-compile-proposals.md#recovery-after-a-saved-edit-across-another-turn-boundary),
+xMind stopped after one test edit. The next turn rejected the stale
+binary before approval and recovered without a compiler hint. The
+rebuild and 12-case test suite exited 0. The independent Clang build
+and 190 program checks passed. Edge retained both turns and the
+usage totals. The isolated Mac build passed 58/58 native tests.
+
 ## Browser Activity process signals — 2026-12-19
 
 [Edge review of the failed and successful test runs](evidence/20261219-compile-proposals.md#process-signals-in-browser-activity)

@@ -412,3 +412,38 @@ test source and executable hashes match the 11-case run above.
 First turn db86d5592dce43a6851aa14bf915967e used the following request.
 
 > In runpack_cli_test.cpp add a regression test that rejects ABC!DEF with the same error checks as the other invalid inputs. Keep all existing cases. Just edit the test file for now, no commands.
+
+Review and allow the single added invalid case at 134790. Event
+134794 confirmed the save. The test source SHA-256 became
+8c88c441a65c24f5349eead9eca705cd5c3d1b4d807828b85237fbd9cfffc3c2
+and the previous 11-case executable was unchanged. Press Stop during
+the second model request. Event 134802 recorded cancellation. Reload
+Edge and check the cancelled turn still lists the edit and two
+requests. The lower bounds were 4,308 input and 526 output tokens
+(0 cached reported on the first request). This run had no command.
+
+Reopen Edge and select the same session. Send the next message once
+(run 863474d2472d44ac803b59a995f6ec68).
+
+> Run the updated CLI test suite now and tell me the result.
+
+Event 134824 recorded rebuild_required. The old test proposal created
+no operation. Edge showed “xMind skipped the executable because its
+source changed. Rebuild before testing.” No corrective prompt was
+provided. The next model request proposed
+`g++ -std=c++17 runpack_cli_test.cpp -o runpack_cli_test`.
+Approve after review. Event 134851 confirmed exit 0. Verify the new
+binary contains ABC!DEF and has SHA-256
+f5eb212e4cecb030eebfe77be05aa0a881a5a03e3f56cad2b846062150fbfdbd.
+Review and approve ./runpack_cli_test with that exact executable
+identity. Event 134878 confirmed exit 0, stdout “All CLI tests passed.”
+and empty stderr. These were the only two operations. The independent
+Clang build also passed all 12 cases. The 190 independent program
+checks passed again and the tracked Vue diff hash was unchanged.
+
+Event 134927 completed the follow-up. Reload Edge and confirm both
+turns persist. The new turn shows the earlier skipped attempt, two
+successful commands and four requests over 5m 58.5s. Journal totals
+of 17,844 input, 166 output and 0 cached matched the displayed
+18,010 total. This is one successful recovery with ordinary Default
+approvals on macOS. It does not qualify other build systems or OSes.
