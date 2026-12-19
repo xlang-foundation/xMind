@@ -113,6 +113,30 @@ int main() {
         assert(archived.messages[1].content.find("user instruction")!=std::string::npos);
         assert(archived.messages[2].content.find("Unsupported command object")!=std::string::npos);
         assert(archived.messages[2].content.find("PRIVATE")==std::string::npos);
+        // A rejected proposal can separate otherwise identical recovery turns.
+        auto repeated=fresh;
+        repeated.messages.insert(repeated.messages.end()-7,{
+            {MessageRole::assistant,R"({"cmd":["sh","PRIVATE"]})"},
+            {MessageRole::user,draft},
+            {MessageRole::assistant,R"({"path":"sample_test.cpp","content":"PRIVATE"})"}});
+        const auto repeated_source=repeated;
+        cantorserve::compact_recovery_history(repeated);
+        assert(repeated.messages.size()==compact.messages.size());
+        assert(repeated.messages[8].content==saved("sample_test.cpp"));
+        assert(repeated.messages[9].content==compact.messages[9].content && repeated.messages[9].content.ends_with(draft));
+        for(const auto& msg:repeated.messages)assert(msg.content.find("PRIVATE")==std::string::npos);
+        for(int variant=0;variant<5;++variant){
+            auto separate=repeated_source;
+            auto& answer=separate.messages[12];
+            if(variant==0)answer.content="No changes were authorized.";
+            if(variant==1)answer.refusal="No";
+            if(variant==2)answer.provider_items_json="[{}]";
+            if(variant==3)separate.messages[11].content+=" Do not edit.";
+            if(variant==4)answer.tool_calls.push_back({"read","read_file","{}"});
+            cantorserve::compact_recovery_history(separate);
+            assert(separate.messages.size()>compact.messages.size());
+            if(variant==3)assert(separate.messages[11].content.ends_with(" Do not edit."));
+        }
         auto build=fresh;
         for(auto& msg:build.messages){
             if(msg.role==MessageRole::tool && (msg.tool_call_id=="sample.cpp"||msg.tool_call_id=="sample_test.cpp")){
@@ -131,6 +155,31 @@ int main() {
                 assert(projected.messages.back().content.find(item)!=std::string::npos);
             for(const auto& msg:projected.messages)assert(!msg.content.starts_with("ACTION "));
             assert((projected.messages.front().content.find("The previous reply was empty.")!=std::string::npos)==retry);
+        }
+        for(const std::string raw:{R"(["g++","sample.cpp","&&","./a.out"])",R"(["g++","sample.cpp"])",
+                                  R"({"executable":"g++","args":["sample.cpp"]})"}){
+            ModelCompletion response{raw,"","stop"};
+            bool rejected=false;
+            try{cantorserve::decode_action(response,build,"compiler");}
+            catch(const cantorserve::InvalidProposal& error){
+                auto repair=build;
+                cantorserve::ActionRetry retry;
+                assert(retry.begin(error,{}));
+                retry.guide_format(repair);
+                rejected=error.shape==cantorserve::InvalidProposal::Shape::command_envelope &&
+                    repair.retry_invalid_command && !retry.begin(error,{});
+            }
+            assert(rejected && response.tool_calls.empty());
+            auto data=build;
+            data.messages[data.messages.size()-7].content+=" Return the commands as JSON.";
+            ModelCompletion answer{raw,"","stop"};
+            cantorserve::decode_action(answer,data,"compiler");
+            assert(answer.content==raw && answer.tool_calls.empty());
+            auto next=build;
+            next.messages.insert(next.messages.end()-7,{{MessageRole::user,std::string(cantorserve::recovery_prompt(task))},
+                                                        {MessageRole::assistant,raw}});
+            assert(cantorserve::compact_recovery_history(next));
+            assert(next.messages.size()==build.messages.size());
         }
         task+=" Do not compile yet.";
         assert(cantorserve::text_actions(build).messages.back().content.find("propose just the compiler invocation")==std::string::npos);

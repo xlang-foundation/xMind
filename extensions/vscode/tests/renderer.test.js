@@ -3989,7 +3989,7 @@ test('malformed action recovery explains the rejected format without exposing th
   r.send({type:'event',event:{kind:'agent.invalid_proposal',seq:12,run_id:run,data:{shape:'rebuild_required',text:'PRIVATE'}}});
   assert.match(notice.textContent,/skipped.*executable.*source changed.*Rebuild/i);
   assert.doesNotMatch(notice.textContent,/PRIVATE/);
-  for(const [seq,shape,pattern] of [[13,'edit_anchors',/verify all changes/],[14,'edit_block_limit',/the edit block limit/],[15,'build_failed',/build failed.*Rebuild/],[16,'edit_anchor_missing',/did not match/],[17,'edit_anchor_ambiguous',/matched more than once/],[18,'edit_anchor_partial',/inside a line/],[19,'edit_anchor_order',/out of order/],[20,'command_envelope',/unsupported cmd object.*No command/],[21,'edit_file_object',/raw file JSON.*did not apply/]]){
+  for(const [seq,shape,pattern] of [[13,'edit_anchors',/verify all changes/],[14,'edit_block_limit',/the edit block limit/],[15,'build_failed',/build failed.*Rebuild/],[16,'edit_anchor_missing',/did not match/],[17,'edit_anchor_ambiguous',/matched more than once/],[18,'edit_anchor_partial',/inside a line/],[19,'edit_anchor_order',/out of order/],[20,'command_envelope',/unsupported JSON command format.*No command/],[21,'edit_file_object',/raw file JSON.*did not apply/]]){
     r.send({type:'event',event:{seq,run_id:run,kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     assert.match(notice.textContent,pattern);assert.doesNotMatch(notice.textContent,/PRIVATE/);
   }

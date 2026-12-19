@@ -2,9 +2,9 @@
 
 ## Unsupported proposals during recovery — 2026-12-19
 
-Two [Edge runs](evidence/20261219-recovery-order.md#a-proposed-file-is-not-a-completed-build)
+Three [Edge runs](evidence/20261219-recovery-order.md#recovery-with-repeated-attempts-and-a-bare-command-list)
 showed completion without executing the proposed work. Decoder replay
-now rejects both recorded responses without dispatch. A live runpack
+now rejects all three recorded responses without dispatch. A live runpack
 build, invalid-input checks and demo by xMind remain outstanding.
 
 ## Recovery after a saved edit — 2026-12-19

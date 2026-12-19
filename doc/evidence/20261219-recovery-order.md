@@ -187,3 +187,41 @@ The isolated Mac build with SHA-256
 passed 58/58 native tests in 92.75 s. Browser and VS Code suites
 passed 1,180/1,180 with zero skips. After the idle restart the local
 UI returned HTTP 200. These checks do not qualify the whole working tree.
+
+## Recovery with repeated attempts and a bare command list
+
+On build `22b1d7cb`, use the same unmodified recovery prompt from
+message 9443 in session `025d0493695bb948605fcc70c40fc2b5`. Send once
+from Edge in Default mode. Run `4be98a8492a64fb5a6421649ee25bb7f`
+recorded a listing and two reads before the first model call. At 118 s
+Activity still displayed the first-token countdown and provider signal.
+At 142 s event 133729 returned a bare JSON list joining three commands
+with &&. The provider reported 3,476 input, 438 output and zero cached
+tokens. The UI showed completed after reload. Count operations by run
+ID in the journal to reproduce the zero count. Both runpack source
+hashes and the tracked workspace diff were unchanged. This is another
+false completion.
+
+Two native_requested_source_contract regressions failed before their
+respective changes. First, identical recovery prompts on either side
+of unexecuted proposals survived in the request. Second, an unsupported
+JSON command list was accepted as a final answer. Rerun that contract
+to check the generated recovery prefix, changed user instructions,
+refusal and tool boundaries, a normal JSON request and the correction
+budget. Both web and editor renderers now describe an unsupported JSON
+command format without exposing the payload.
+
+For decoder replay, feed the content strings from events 133567,
+133647 and 133729 to decode_action separately with edit_file and
+run_command offered and the interrupted build-and-test request. All
+three yielded zero calls and one correction. For history replay, take
+the role and content of messages 9448 through 9459 in sequence, append
+a fresh copy of 9458 with the background prefix, and append fixture
+observations for the partial listing and two complete source reads.
+compact_recovery_history retained one request plus the observations.
+This was an isolated projection test. It did not alter the journal.
+
+Build `c422a327253793b3eee070bd6c1ce272033f9d52a30615c1a2a3f256f1217460`
+passed 58/58 isolated native tests in 92.76 seconds and all 1,180
+browser and VS Code tests with zero skips. Restarted the idle Mac
+service and confirmed the local UI returned 200.

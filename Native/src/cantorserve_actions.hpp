@@ -2722,6 +2722,20 @@ inline std::string_view recovery_prompt(std::string_view prompt){
     return prompt.starts_with("Continue the unfinished work from the interrupted turn. Check the current workspace first. ") ? prompt : std::string_view{};
 }
 
+// Restrict command-only guidance and reply validation to the original
+// task. The generated recovery instructions themselves mention commands.
+inline bool recovery_compile_task(std::string_view prompt){
+    auto task=std::string(recovery_prompt(prompt));
+    constexpr std::string_view separator="\n\nOriginal request\n";
+    const auto split=task.rfind(separator);
+    if(split==task.npos)return false;
+    task.erase(0,split+separator.size());
+    for(auto& ch:task)if(ch>='A' && ch<='Z')ch+=('a'-'A');
+    for(auto veto:{"do not ","don't ","don’t ","never ","without ","ask first","plan first","unless ","?","json"})
+        if(task.find(veto)!=task.npos)return false;
+    return task.find("build ")!=task.npos || task.find("compile ")!=task.npos;
+}
+
 // An interrupted recovery may leave several identical user messages and
 // obsolete proposals. Compact only the wire copy before the history budget.
 // Keep every receipt, user constraint, and intervening turn in order.
@@ -2756,20 +2770,34 @@ inline bool compact_recovery_history(ModelRequest& wire){
         }
     }
     if(observed.size()!=2)return false;
+    const auto plain=[](const ModelMessage& m){
+        return m.tool_calls.empty() && m.tool_call_id.empty() && m.refusal.empty() && m.provider_items_json=="[]";
+    };
+    const auto duplicate=[&](const ModelMessage& m){
+        return m.role==MessageRole::user && plain(m) && m.content==prompt;
+    };
+    const bool compile=recovery_compile_task(prompt);
+    const auto unsupported=[&](const ModelMessage& m,bool same_task=false)->const char*{
+        if(m.role!=MessageRole::assistant || !plain(m))return nullptr;
+        const auto pos=m.content.find_first_not_of(" \t\r\n");
+        if(pos==m.content.npos || (m.content[pos]!='{' && m.content[pos]!='['))return nullptr;
+        const auto raw=Json::parse(m.content,nullptr,false);
+        if(foreign_file(raw))return "[File object omitted. This message is not a write receipt.]";
+        if(foreign_command(raw) || (same_task && compile && (raw.is_array() || raw.is_object())))
+            return "[Unsupported command object omitted. This message is not an execution receipt.]";
+        return nullptr;
+    };
+    // A bare proposal can split a series of identical recovery prompts.
+    // Cross only a complete duplicate request/proposal pair, never a tool or receipt.
     auto first=start-1;
-    while(first!=history.begin() && first[-1].role==MessageRole::user && first[-1].content==prompt &&
-          first[-1].refusal.empty() && first[-1].provider_items_json=="[]")--first;
+    while(first!=history.begin()){
+        if(duplicate(first[-1]))--first;
+        else if(first-history.begin()>=2 && duplicate(first[-2]) && unsupported(first[-1],true))first-=2;
+        else break;
+    }
     for(auto it=history.begin();it<first;++it){
-        const auto start_text=it->content.find_first_not_of(" \t\r\n");
-        if(it->role==MessageRole::assistant && it->tool_calls.empty() && it->refusal.empty() &&
-           start_text!=it->content.npos && it->content[start_text]=='{'){
-            const auto raw=Json::parse(it->content,nullptr,false);
-            if(foreign_file(raw)){
-                it->content="[File object omitted. This message is not a write receipt.]";
-                continue;
-            }
-            if(!foreign_command(raw))continue;
-            it->content="[Unsupported command object omitted. This message is not an execution receipt.]";
+        if(const auto note=unsupported(*it)){
+            it->content=note;
             continue;
         }
         if(it->role!=MessageRole::assistant || it->tool_calls.size()!=1 || it+1>=first || (it+1)->role!=MessageRole::tool)continue;
@@ -3308,13 +3336,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     const bool recovery_build=[&]{
         if(!recovered_sources || !can_run || !can_read || source.answer_only || project_mode ||
            source.retry_invalid_command || source.retry_invalid_edit || !source.unfinished_file.empty())return false;
-        constexpr std::string_view separator="\n\noriginal request\n";
-        const auto split=intent.rfind(separator);
-        if(split==intent.npos)return false;
-        const auto task=std::string_view(intent).substr(split+separator.size());
-        for(auto veto:{"do not ","don't ","don’t ","never ","without ","ask first","plan first","unless ","?"})
-            if(task.find(veto)!=task.npos)return false;
-        return tests_requested && (task.find("build ")!=task.npos || task.find("compile ")!=task.npos);
+        return tests_requested && latest!=wire.messages.rend() && recovery_compile_task(latest->content);
     }();
     const bool read_compile_retry=recovery_build || [&]{
         if(!retry_after_tool||!can_run||!can_read||project_mode||source.answer_only||
@@ -3842,6 +3864,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "conditional entry points and required flags. Use one line RUN [\"program\",\"argument\"] with "
             "one string per argument. No shell or markdown. Wait for the build result. "
             "If more information is needed, ask instead. Never claim success without an observed result.";
+        if(recovery_build)wire.messages.back().content+=
+            "\nStart the compiler proposal with the literal word RUN followed by a space. "
+            "One executable only. Do not chain commands with && or include the test run in the compiler arguments.";
     }else if(command_retry){
         wire.messages.back().content+=
             "\n\nReturn the proposal in your final answer as a single line starting with RUN followed by a JSON "
@@ -4221,6 +4246,16 @@ inline void decode_single_action(ModelCompletion& result, const ModelRequest& so
             [](const auto& m){return m.role==MessageRole::user;});
         if(user!=source.messages.rend() && !recovery_prompt(user->content).empty())
             throw RejectedEdit(EditIssue::file_object);
+    }
+    // A bare JSON payload cannot certify a build. Never convert guessed
+    // argument lists (including shell chains) into executable calls.
+    if(!tagged && !source.answer_only && !source.recovery_read &&
+       (action.is_array() || (action.is_object() && !action.contains("tool") && !action.contains("arguments"))) &&
+       std::ranges::any_of(source.tools,[](const auto& t){return t.name=="run_command";})){
+        const auto user=std::find_if(source.messages.rbegin(),source.messages.rend(),
+            [](const auto& m){return m.role==MessageRole::user;});
+        if(user!=source.messages.rend() && recovery_compile_task(user->content))
+            throw InvalidProposal(Shape::command_envelope,false);
     }
     if (!action.is_object() || (!action.contains("tool") && !action.contains("arguments"))) return;
     // Only this mode guarantees a repair cannot dispatch a tool. Discard

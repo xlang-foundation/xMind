@@ -330,7 +330,7 @@
   const rejectedProposalLabels=new Map([
     ['rebuild_required','xMind skipped the executable because its source changed. Rebuild before testing.'],
     ['build_failed','xMind skipped the executable because its build failed. Rebuild before testing.'],
-    ['command_envelope','The model returned an unsupported cmd object. No command in this proposal ran.'],
+    ['command_envelope','The model returned an unsupported JSON command format. No command in this proposal ran.'],
     ['command_arguments','The command lacked a valid list of program and argument strings. No command in this proposal ran.'],
     ['command_sequence','The command sequence was too long or included extra text. No command in this proposal ran.'],
     ['create_end','A new file lacked a complete block ending with END_CREATE. xMind skipped the entire proposal.'],
