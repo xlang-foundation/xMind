@@ -7,6 +7,7 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <utility>
 
 namespace agentflow {
 // One run only. Match literal argv or profile, ignoring model call IDs.
@@ -19,6 +20,8 @@ class CommandReplay {
     std::string test_package_;
     std::string no_argument_program_;
     bool direct_invocation_=false;
+    std::string exit_request_, compile_operation_;
+
     static std::string package_scope(std::string_view task){
         for(auto broad:{"all tests","all the tests","entire suite","full suite","whole suite","all packages"})
             if(task.find(broad)!=task.npos)return {};
@@ -459,12 +462,79 @@ public:
     void recovering_reply() { recovering_success_=success_.has_value(); }
 
     // A new run starts without evidence, regardless of the conversation history.
+    // Match the entire request against observed literal argv. This only
+    // formats durable results. It never proposes or authorizes a command.
+    std::string exit_report(const ModelToolCall& call,const Json& result){
+        if(exit_request_.empty())return {};
+        auto request=std::exchange(exit_request_,{});
+        const auto code=exit_code(result);
+        if(!code || call.name!="run_command" || key(call).empty() ||
+           result.contains("skipped") || (result.contains("executed") && result["executed"]!=true))
+            return {};
+        const auto args=Json::parse(call.arguments_json);
+        const auto& exe=args.at("executable").get_ref<const std::string&>();
+        const auto& argv=args.at("arguments");
+        auto literal=[](const std::string& word){
+            return !word.empty() && word.find_first_not_of(
+                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./+-=")==word.npos;
+        };
+        if(!literal(exe))return {};
+        auto command=exe;
+        std::string source,output;
+        for(std::size_t i=0;i<argv.size();++i){
+            const auto& word=argv[i].get_ref<const std::string&>();
+            if(!literal(word))return {};
+            command+=" "+word;
+            if(i && argv[i-1]=="-o")output=word;
+            else if(word.ends_with(".cpp")||word.ends_with(".cc")||word.ends_with(".c")||
+                    word.ends_with(".cxx")||word.ends_with(".rs"))source=word;
+        }
+        std::string normalized=request;
+        for(auto& ch:normalized)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+        std::string_view remaining=normalized;
+        auto take=[&](std::string_view word,bool exact=false){
+            const auto offset=normalized.size()-remaining.size();
+            if(!(exact ? std::string_view(request).substr(offset) : remaining).starts_with(word))return false;
+            remaining.remove_prefix(word.size());
+            return true;
+        };
+        if(compile_operation_.empty()){
+            const bool single=take("run ") || take("execute ");
+            if(single){
+                if(!take(command,true))return {};
+            }else{
+                if(*code || source.empty() || output.empty() || no_argument_program_!=output ||
+                   (exe!="g++" && exe!="gcc" && exe!="clang++" && exe!="clang" &&
+                    exe!="cc" && exe!="c++" && exe!="rustc") ||
+                   !take("compile ") || !take(source,true) || !take(" with ") ||
+                   !take(command,true) || !take(" and run ./") || !take(output,true))return {};
+            }
+            if(!(take(". ") || take(" and ")) || !(take("report ") || take("tell me ")))return {};
+            if(single){
+                if(!(take("its ") || take("the ")) || !take("exit code"))return {};
+            }else if(!take("both exit codes"))return {};
+            take(".");
+            if(!remaining.empty() && remaining!=" leave the source unchanged." &&
+               remaining!=" do not edit files.")return {};
+            if(single)return "Command exit code **"+std::to_string(*code)+"**.";
+            compile_operation_=result.at("operation_id").get<std::string>();
+            exit_request_=std::move(request);
+            return {};
+        }
+        if(exe!="./"+no_argument_program_ || !argv.empty() || result.at("operation_id")==compile_operation_)
+            return {};
+        return "Compiler exit code **0**. Program exit code **"+std::to_string(*code)+"**.";
+    }
     // Report receipt state independently of what the model says about execution.
     void observe_request(std::string_view prompt) {
         const auto first=prompt.find_first_not_of(" \t\r\n");
         if(first==prompt.npos)return;
         std::string instruction(prompt.substr(first));
         for(auto& ch:instruction)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+        if(instruction.size()<=4096 && instruction.find("exit code")!=instruction.npos){
+            exit_request_=command_instruction(prompt.substr(first));
+            exit_request_.erase(exit_request_.find_last_not_of(" \t\r\n")+1);
+        }
         edit_first_=ordered_edit(instruction);
         no_retry_=no_retry_||prohibits_retry(instruction);
         const auto task=command_instruction(instruction);

@@ -1461,6 +1461,7 @@ class PosixAgent final : public RunExecutor {
                 Json plan_revision;
                 WorkPlan::Batch observed;
                 bool denied = false, command_failed = false, stale_edit = false;
+                std::string exit_report;
                 bool repeat_limit=false, edit_saved=false;
                 for (const auto& call : completion.tool_calls) {
                     if (cancel.stop_requested()) throw TransportCancelled("Run cancelled");
@@ -1508,6 +1509,7 @@ class PosixAgent final : public RunExecutor {
                         if(reason=="rebuild_required"||reason=="build_failed"||reason=="unexpected_arguments")
                             (void)store_.append_event(id,"agent.invalid_proposal",Json{{"shape",reason}}.dump()).get();
                     }
+                    exit_report=command_replay.exit_report(call,observation);
                     reads.observe(call.name,observation);
                     ordered_reads.observe(call.name,observation);
                     recovery_inspection.observe(call.name,observation);
@@ -1562,6 +1564,13 @@ class PosixAgent final : public RunExecutor {
                 }
                 if (denied) {
                     (void)store_.transition(id,state,RunState::cancelled,R"({"reason":"permission_denied"})").get();
+                    return;
+                }
+                if(!exit_report.empty() && !policy.plan_first && !policy.attachment_review &&
+                   !work_plan.active() && !ordered_reads.missing() && !recovery_inspection.pending()){
+                    if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                    if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
+                    (void)store_.complete_run(id,Json{{"content",exit_report}}.dump()).get();
                     return;
                 }
                 if(edit_saved){

@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Exit reports from process records — 2026-12-19
+
+[Two approved commands in Edge](evidence/20261219-exit-reports.md)
+completed in two CantorServe calls. The previous turn required a third
+call to summarize the exits. Both recorded exits, the independent run
+and the saved answer agreed. The expanded turn reconciled to 7,288
+tokens after reload. The isolated macOS native suite passed 58/58.
+
 ## Failed rebuild recovery — 2026-12-19
 
 [Edge and native tests](evidence/20261219-stale-executable.md) reproduced

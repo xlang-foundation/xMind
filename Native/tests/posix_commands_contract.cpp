@@ -1470,6 +1470,38 @@ void command_replay_contract(){
         return Json{{"operation_id",op},{"process_tree_retired",true},{"termination","exited"},{"exit_code",code}};
     };
     {
+        const ModelToolCall compile{"c","run_command",R"({"executable":"g++","arguments":["-o","Test","main.cpp"]})"};
+        const ModelToolCall run{"r","run_command",R"({"executable":"./Test","arguments":[]})"};
+        const std::string prompt="Compile main.cpp with g++ -o Test main.cpp and run ./Test. Report both exit codes.";
+        const auto report=[&](std::string task,Json first,Json second){
+            CommandReplay replay;
+            replay.observe_request(task);
+            require(replay.exit_report(compile,first).empty(),"Stopped at compile");
+            return replay.exit_report(run,second);
+        };
+        auto ok=outcome("compiled",0),end=outcome("ran",7);
+        require(report(prompt,ok,end)=="Compiler exit code **0**. Program exit code **7**.","Missing observed exits");
+        require(report(prompt,ok,ok).empty() && report(prompt,end,ok).empty(),"Reused operation or failed compile");
+        require(report(prompt+" Explain why.",ok,end).empty() &&
+                report("Compile main.cpp with g++ -O2 -o Test main.cpp and run ./Test. Report both exit codes.",ok,end).empty(),
+                "Dropped extra work or mismatched flags");
+        for(auto change:{Json{{"error","permission_denied"}},Json{{"executed",false}},Json{{"skipped",true}},
+                         Json{{"termination","timeout"}},Json{{"process_tree_retired",false}}}){
+            auto receipt=end;receipt.update(change);
+            require(report(prompt,ok,receipt).empty(),"Reported incomplete operation");
+        }
+        CommandReplay single;
+        single.observe_request("Please run make check and report its exit code.");
+        require(single.exit_report(check,end)=="Command exit code **7**.","Missing single command exit");
+        CommandReplay different;
+        different.observe_request("Run ./test. Report its exit code.");
+        require(different.exit_report(run,end).empty(),"Changed case in executable");
+        CommandReplay extra;
+        extra.observe_request(prompt);
+        require(extra.exit_report(edit,ok).empty() && extra.exit_report(compile,ok).empty() &&
+                extra.exit_report(run,end).empty(),"Extra actions must retain provider summary");
+    }
+    {
         const auto check=[&](std::string prompt,Json arguments,bool blocked){
             CommandReplay guard;
             guard.observe_request(prompt);
