@@ -79,3 +79,44 @@ the added import name restores the original import. Other tracked changes
 outside the two benchmark files matched the saved starting diff. The
 combined edit and test workflow required intervention, so it cannot count
 as an unassisted Vue qualification pass.
+
+## Package scope, fresh session
+
+A separate POSIX regression reproduced the broad command at the dispatch
+boundary. Before the change native_posix_commands_contract failed with
+“Broader package tests reached dispatch”. A matching packages/name path
+and test directive in the current user request now constrain common
+direct npm, pnpm, Yarn, Vitest and Jest invocations. The model gets the
+selector as guidance and a conditional npm example. The guard does not
+rewrite arguments. An unfiltered or mismatched supported command returns
+test_scope_mismatch before approval and process creation.
+
+This is a limited scope check. It recognizes specific English phrases
+and simple package names. Unknown wrappers, indirect commands, other
+repository layouts and the behavior of scripts themselves still require
+review. This evidence covers the Mac POSIX implementation only.
+
+Synchronize Native/apps/command_replay.hpp, Native/apps/posix_agent.cpp
+and Native/tests/posix_commands_contract.cpp in the same isolated build.
+Build xmind_posix_commands_contract and xmind. Run CTest with
+-R '^native_posix_commands_contract$' then repeat without the filter.
+The regression passed in 20.59 s and all 58 tests passed in 91.12 s.
+Native SHA-256
+`1b3a212156f6ff535b85218498d2198d7f25a2addc28942712d91a0273f87c18`.
+
+Open a new Edge conversation in the same Vue workspace with unchanged
+access and provider. Send once.
+
+> Run the shared tests for packages/shared and report the file and test counts. No changes.
+
+Session `13949d6757e85a61d2be1a70c42fb262`, run
+`333132c3dbc54c6d87b39925a39a6d73`. The first proposal matched
+npm test -- packages/shared. After one Allow command in Edge,
+operation `dc18e321f9573707a0fa9e3514102a2f` exited 0. It was the
+only operation. Vitest reported seven files and 95 passes. The final
+answer matched both counts at 129168 and the run completed at 129169.
+After reload the two requests totaled 3,027 input, 143 output,
+zero cached and 3,170 total tokens in Edge and SQLite. Edge showed
+101.2 seconds. The test and implementation digests above remained
+unchanged. This verifies the isolated rerun, not a full edit-and-test
+qualification pass.

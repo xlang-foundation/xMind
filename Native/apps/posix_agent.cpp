@@ -701,7 +701,6 @@ class PosixAgent final : public RunExecutor {
                 if (correcting_report) command_replay.limit_correction(request);
                 if(answer_only)restrict_to_answer(request);
                 request.messages.front().content+=attached;
-                request.messages.front().content+=command_replay.guidance();
                 if(command_replay.repeated())request.messages.front().content+=
                     " The last command proposal duplicated an earlier command and was skipped. "
                     "Use the earlier command receipt. If it failed, fix the cause before retrying. Report any work still incomplete.";
@@ -738,6 +737,7 @@ class PosixAgent final : public RunExecutor {
                 auto& latest=request.messages.back();
                 const bool initial_request=!external&&worker_key.empty()&&!policy.requires_browser() && !answer_only && turn==0 && latest.role==MessageRole::user;
                 if(initial_request)command_replay.observe_request(latest.content);
+                request.messages.front().content+=command_replay.guidance();
                 if(initial_request && !policy.attachment_review && !policy.plan_first)
                     ordered_reads=OrderedReadEvidence::parse(latest.content);
                 if(initial_request && policy.plan_first){

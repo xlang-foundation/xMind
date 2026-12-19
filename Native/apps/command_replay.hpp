@@ -14,6 +14,64 @@ namespace agentflow {
 // Model recovery can reuse the last success across read-only observations.
 class CommandReplay {
     using Json = nlohmann::json;
+    // Infer a restriction only from a matching package path and test request
+    // in this user turn. Never infer permission or a command from file data.
+    std::string test_package_;
+    static std::string package_scope(std::string_view task){
+        for(auto broad:{"all tests","all the tests","entire suite","full suite","whole suite","all packages"})
+            if(task.find(broad)!=task.npos)return {};
+        constexpr std::string_view boundary=" \t\r\n`'\"(,";
+        constexpr std::string_view prefix="packages/";
+        std::string selected;
+        for(auto pos=task.find(prefix);pos!=task.npos;pos=task.find(prefix,pos+prefix.size())){
+            if(pos&&boundary.find(task[pos-1])==boundary.npos)continue;
+            const auto tail=task.substr(pos+prefix.size());
+            auto name=tail.substr(0,tail.find_first_of("/ \t\r\n`'\"),;:"));
+            if(name.ends_with('.'))name.remove_suffix(1);
+            if(name.empty()||name.size()>100||name.front()=='-'||
+               name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=name.npos)continue;
+            const auto package=std::string(prefix)+std::string(name);
+            if(!selected.empty()&&selected!=package)return {};
+            selected=package;
+        }
+        if(selected.empty())return {};
+        const auto name=selected.substr(prefix.size());
+        for(const auto& phrase:{"run the "+name+" tests","run "+name+" tests","run tests for "+selected}){
+            const auto pos=task.find(phrase);
+            if(pos==task.npos||(pos&&boundary.find(task[pos-1])==boundary.npos))continue;
+            const auto end=pos+phrase.size();
+            if(end==task.size()||std::string_view(".,;!? \t\r\n").find(task[end])!=task.npos)return selected;
+        }
+        return {};
+    }
+
+    // Check common direct test forms before the approval or process boundary.
+    // Unknown wrappers and scripts still require ordinary command review.
+    bool outside_package(const Json& command)const{
+        auto program=std::string_view(command.at("executable").get_ref<const std::string&>());
+        program.remove_prefix(program.find_last_of("/\\")+1);
+        const auto& args=command.at("arguments");
+        std::size_t i=0;
+        auto take=[&](std::string_view token){
+            if(i>=args.size()||args[i]!=token)return false;
+            ++i;
+            return true;
+        };
+        if(program=="npm"||program=="npm-cli.js"||program=="pnpm"||program=="yarn"){
+            take("run");
+            if(!take("test")&&!take("t"))return false;
+            if(!take("--")&&(program=="npm"||program=="npm-cli.js"))return true;
+        }else if(program=="vitest"||program=="jest"){
+            if(program=="vitest")take("run");
+        }else return false;
+        bool matched=false;
+        for(;i<args.size();++i){
+            if(args[i]==test_package_||args[i]=="./"+test_package_)matched=true;
+            else if(args[i]!="--silent"&&args[i]!="--run"&&args[i]!="--verbose")return true;
+        }
+        return !matched;
+    }
+
     struct Receipt {
         std::string operation;
         int code;
@@ -338,6 +396,8 @@ public:
         command_requested_=edit_first_ || task.starts_with("run ") || task.starts_with("execute ") ||
             task.starts_with("build and run ") || task.starts_with("compile and run ");
         const auto question=task.substr(0,task.find("\n\nattached workspace files:"));
+        test_package_=package_scope(question);
+        if(command_instruction(prompt).substr(0,question.size()).find(test_package_)==prompt.npos)test_package_.clear();
         real_example_=question.find("real example")!=question.npos ||
             question.find("run an example")!=question.npos || question.find("run a sample")!=question.npos;
         explain_output_=command_requested_ && question.find("explain why")!=question.npos;
@@ -522,6 +582,11 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(!test_package_.empty())
+            info+=" The requested test scope is "+test_package_+
+                ". Do not run an unfiltered repository suite. Keep the package path as a literal test filter. "
+                "For a root npm test script using Vitest, the argument vector is "+
+                Json::array({"test","--",test_package_}).dump()+". This restriction does not authorize running a command.";
         if(shell_test_ && latest_exit_ && *latest_exit_!=0)
             info+=" Diagnose the failed shell test before changing any expectation. Check how the harness "
                   "captures each invocation. Whitespace splitting loses empty fields and command substitution "
@@ -649,6 +714,9 @@ public:
     template<class Dispatch,class Notice>
     Json invoke(const ModelToolCall& call, bool single, Dispatch dispatch, Notice notice) {
         const auto id = key(call);
+        if(!id.empty()&&!test_package_.empty()&&call.name=="run_command"&&outside_package(Json::parse(call.arguments_json)))
+            return {{"executed",false},{"error",{{"code","test_scope_mismatch"},
+                {"message","No process started. Use only the requested test selector "+test_package_+" or clarify the command."}}}};
         if(!id.empty() && call.name=="run_command" && !builds_.empty()){
             const auto exe=Json::parse(call.arguments_json).at("executable").get<std::string>();
             const auto found=builds_.find(relative(exe));

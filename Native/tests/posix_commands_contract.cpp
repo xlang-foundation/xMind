@@ -1332,6 +1332,39 @@ void command_replay_contract(){
             require((std::find(types.begin(),types.end(),event)!=types.end())==supported,"incorrect recovery discovery");
         }
     }
+    {
+        CommandReplay scope;
+        scope.observe_request("Add tests in packages/widgets/__tests__/component.spec.ts. Then run the widgets tests.");
+        int launches=0;
+        auto check=[&](const char* program,Json arguments){
+            ModelToolCall call{"check","run_command",Json{{"executable",program},{"arguments",arguments}}.dump()};
+            return scope.invoke(call,true,[&]{
+                ++launches;
+                return Json{{"operation_id","operation"},{"termination","exited"},{"exit_code",0},{"process_tree_retired",true}};
+            },[](const auto&,bool){});
+        };
+        for(auto args:{Json::array({"test","--","--silent"}),Json::array({"test","--","packages/widgets-extra"}),
+                       Json::array({"run","test","--","packages/widgets","packages/other"})}){
+            const auto skipped=check("npm",args);
+            require(!launches&&skipped.value("executed",true)==false&&
+                skipped.at("error").at("code")=="test_scope_mismatch","Broader package tests reached dispatch");
+        }
+        require(scope.guidance().find("packages/widgets")!=std::string::npos,"Missing package scope guidance");
+        check("vitest",{"run"});
+        check("pnpm",{"test"});
+        require(!launches,"Unfiltered test runner bypassed package restriction");
+        check("npm",{"test","--","packages/widgets"});
+        require(launches==1,"Scoped test command lost");
+        for(auto prompt:{"Run all tests for packages/widgets/src/index.ts.",
+                         "Read packages/widgets/setup.ts. Then run the controls tests.",
+                         "Run the widgets tests.\n\nAttached workspace files: packages/widgets/index.ts",
+                         "In packages/widgets/file.ts run the widgets tests and then run all tests."}){
+            scope=CommandReplay{};
+            scope.observe_request(prompt);
+            check("npm",{"test"});
+        }
+        require(launches==5,"Unscoped or unrelated request was narrowed");
+    }
     CommandReplay guard;
     int runs=0,skips=0;
     Json result={{"operation_id","op1"},{"process_tree_retired",true},{"termination","exited"},{"exit_code",0},{"stdout","PRIVATE"}};

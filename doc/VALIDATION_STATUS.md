@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Vue package test scope — 2026-12-19
+
+[Fresh Edge session](evidence/20261219-vue-named-tests.md#package-scope-fresh-session)
+ran only the requested shared suite on the first proposal. All 95 tests
+passed across seven files. Edge retained the correct counts and usage
+after reload. A separate dispatch regression rejected broader commands.
+All 58 Mac native tests passed. The full unassisted track remains open.
+
 ## Vue test generation and execution — 2026-12-19
 
 [Edge follow-up and independent grading](evidence/20261219-vue-named-tests.md)
