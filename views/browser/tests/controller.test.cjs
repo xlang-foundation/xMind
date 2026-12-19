@@ -1513,10 +1513,12 @@ test('literal slash queue recovery checks the exact original path without a seco
 
 test('browser recovery binds the reviewed tool and run and verifies the audit without replay',async()=>{
  const note='Reviewed the failed action and workspace.';
- for(const mcp of [true,false]){
-   const tool=mcp?'mcp_tool':'run_process',method=mcp?'reconcileMcpError':'reconcileProcess';
+ for(const tool of ['xlang3_tool','mcp_tool','run_process']){
+   const mcp=tool==='mcp_tool',worker=tool==='xlang3_tool';
+   const method=worker?'reconcileWorker':mcp?'reconcileMcpError':'reconcileProcess';
    const audit={actor:'local-owner',note,acknowledges_possible_side_effects:true,reconciled_unix_ms:42};
-   const receipt=mcp?{reason:'mcp_peer_reported_tool_error'}:{process_tree_retired:true,output_artifact:{operation_id:'op',state:'complete'}};
+   if(worker)audit.kind='retired_xlang_worker';
+   const receipt=worker?{reason:'trusted_callable_effect_uncertain',operation_id:'op',worker_group_retired:true}:mcp?{reason:'mcp_peer_reported_tool_error'}:{process_tree_retired:true,output_artifact:{operation_id:'op',state:'complete'}};
    if(mcp)audit.kind='acknowledged_mcp_error';
    const valid={tool,id:'op',state:'failed',run_id:'run',result_json:JSON.stringify({...receipt,reconciliation:audit})};
    let reply=valid,count=0;

@@ -172,6 +172,8 @@
             "context_unavailable",
             "deadline",
             "agent_timeout",
+            "xlang_source_changed",
+            "trusted_callable_effect_uncertain",
             "process_effect_uncertain",
             "process_timeout_uncertain",
             "workspace_effect_uncertain",

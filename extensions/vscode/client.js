@@ -1215,6 +1215,7 @@ class BackendClient {
     if(run.session_id!==sessionId||run.parent_id||run.node_id||!bound)throw new Error('Native restore run was not bound to this conversation.');
     return run;
   }
+  reconcileWorker(id,note,runId) { return this.#reconcile(id,note,runId,'xlang3_tool'); }
   reconcileProcess(id,note,runId) { return this.#reconcile(id,note,runId,'run_process'); }
   reconcileMcpError(id,note,runId) { return this.#reconcile(id,note,runId,'mcp_tool'); }
   #reconcile(id,note,runId,tool) {
@@ -1231,7 +1232,8 @@ class BackendClient {
       if(result?.id!==id||result.run_id!==runId||result.tool!==tool||result.state!=='failed'||
          audit?.actor!=='local-owner'||audit.note!==note||audit.acknowledges_possible_side_effects!==true||
          !Number.isSafeInteger(audit.reconciled_unix_ms)||audit.reconciled_unix_ms<1||
-         (mcp?(audit.kind!=='acknowledged_mcp_error'||receipt.reason!=='mcp_peer_reported_tool_error'):
+         (tool==='xlang3_tool'?(audit.kind!=='retired_xlang_worker'||receipt.reason!=='trusted_callable_effect_uncertain'||
+           receipt.worker_group_retired!==true||receipt.operation_id!==id):mcp?(audit.kind!=='acknowledged_mcp_error'||receipt.reason!=='mcp_peer_reported_tool_error'):
            (receipt.process_tree_retired!==true||receipt.output_artifact?.operation_id!==id||
             receipt.output_artifact.state!=='complete')))
         throw new Error('Recovery could not be confirmed. Refresh the operation before continuing.');

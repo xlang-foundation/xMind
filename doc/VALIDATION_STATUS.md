@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Interrupted worker review and Edge usage — 2026-12-18
+
+The [Mac review evidence](evidence/20261218-worker-review.md) covers two
+live CantorServe cancellations, one write per approval, and review through
+the VS Code client and CLI. All 58 native tests passed in 92.93 seconds
+on rerun. The renderer and controller passed 461 tests. In external Edge
+the Vue comment edit completed with two requests and 8,929 tokens verified
+against the event log. The live web build predates the repeated-prompt fix.
+Installed editor, Linux and Windows qualification remain open.
+
 ## Trusted worker through the Mac web server — 2026-12-18
 
 The [CantorServe integration test](evidence/20261218-xlang-web-owner.md)

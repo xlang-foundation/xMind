@@ -548,6 +548,9 @@ std::future<void> PersistenceService::record_removal_rollback(std::string id,std
 std::future<Operation> PersistenceService::reconcile_interrupted_process(std::string id,std::string actor,std::string note) {
     return impl_->submit([id=std::move(id),actor=std::move(actor),note=std::move(note)](Repository& repository){return repository.reconcile_interrupted_process(id,actor,note);});
 }
+std::future<Operation> PersistenceService::reconcile_retired_xlang_worker(std::string id,std::string actor,std::string note) {
+    return impl_->submit([id=std::move(id),actor=std::move(actor),note=std::move(note)](Repository& repository){return repository.reconcile_retired_xlang_worker(id,actor,note);});
+}
 std::future<Operation> PersistenceService::reconcile_acknowledged_mcp_error(std::string id,std::string actor,std::string note) {
     return impl_->submit([id=std::move(id),actor=std::move(actor),note=std::move(note)](Repository& repository){return repository.reconcile_acknowledged_mcp_error(id,actor,note);});
 }

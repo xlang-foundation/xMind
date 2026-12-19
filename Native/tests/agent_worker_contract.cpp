@@ -1,4 +1,5 @@
 #include "agentflow/xlang_python.hpp"
+#include "agentflow/agent_worker.hpp"
 #include "nlohmann/json.hpp"
 #include <filesystem>
 #include <iostream>
@@ -8,12 +9,41 @@
 #include <future>
 #ifndef _WIN32
 #include <unistd.h>
+#include <fstream>
 #include <cstdlib>
 #include <cerrno>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 extern char** environ;
+
+// A module can perform an effect before the SDK resolves the function.
+// Failing to bind it must never implicitly authorize a second import.
+static void verify_import_once(char** argv){
+    std::string filename="worker_import_XXXXXX.py";
+    const int fd=mkstemps(filename.data(),3);
+    if(fd<0)throw std::runtime_error("Cannot create worker import fixture");
+    close(fd);
+    const auto marker=std::filesystem::absolute(filename+".log");
+    struct Cleanup {
+        std::filesystem::path module,marker;
+        ~Cleanup(){unlink(module.c_str());unlink(marker.c_str());}
+    } cleanup{filename,marker};
+    std::ofstream(filename)<<"f = open("<<nlohmann::json(marker.string()).dump()
+        <<", 'a')\nf.write('X')\nf.close()\n";
+    agentflow::XlangPythonCallable broken(argv[2],argv[3],std::filesystem::current_path().string(),
+        std::filesystem::path(filename).stem().string(),"missing_function",argv[1]);
+    bool failed=false;
+    agentflow::WorkerEffect effect;
+    try{(void)broken.invoke_json_worker("{}",{},&effect);}
+    catch(const std::runtime_error&){failed=true;}
+    if(!effect.dispatched||!effect.group_retired)throw std::runtime_error("Failed initialization lacks a retired worker receipt");
+    std::ifstream log(marker);
+    std::string effects;
+    std::getline(log,effects);
+    if(!failed||effects!="X")throw std::runtime_error(
+        "Expected exactly one failed module initialization, observed "+std::to_string(effects.size()));
+}
 
 static void verify_owner_loss(char** argv){
     int report[2];
@@ -57,6 +87,7 @@ int main(int argc,char** argv){
 #endif
         if(argc!=5)return 2;
 #ifndef _WIN32
+        verify_import_once(argv);
         verify_owner_loss(argv);
         if(setenv("XMIND_WORKER_TEST_SENTINEL","parent",1))throw std::runtime_error("Cannot set isolation sentinel");
         agentflow::XlangPythonCallable isolated(argv[2],argv[3],argv[4],"agent_worker_fixture","isolation",argv[1]);
@@ -98,9 +129,10 @@ int main(int argc,char** argv){
         std::stop_source queued;
         std::jthread stop_queued([&]{std::this_thread::sleep_for(std::chrono::milliseconds(100));queued.request_stop();});
         bool withdrawn=false;
-        try{(void)reused.invoke_json_worker("{}",queued.get_token());}
+        agentflow::WorkerEffect queued_effect;
+        try{(void)reused.invoke_json_worker("{}",queued.get_token(),&queued_effect);}
         catch(const agentflow::XlangPythonCancelled&){withdrawn=true;}
-        if(!withdrawn||running.wait_for(std::chrono::milliseconds(0))!=std::future_status::timeout)
+        if(!withdrawn||queued_effect.dispatched||running.wait_for(std::chrono::milliseconds(0))!=std::future_status::timeout)
             throw std::runtime_error("Queued cancellation waited for or interrupted the active call");
         if(running.get()["calls"]!=5||nlohmann::json::parse(reused.invoke_json_worker("{}"))["calls"]!=6)
             throw std::runtime_error("Cancelled queued call ran or replaced its active worker");

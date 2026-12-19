@@ -1919,6 +1919,21 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     wire.tools.clear();
     if (wire.messages.empty() || wire.messages.front().role != MessageRole::system)
         wire.messages.insert(wire.messages.begin(), ModelMessage{MessageRole::system,""});
+    // A cancelled call can leave the exact same prompt immediately before
+    // the new one. Keep one explicit request on the model wire. Never drop
+    // an intervening assistant reply or tool receipt from the conversation.
+    if(source.tools.size()==1 && source.tools.front().name.starts_with("xlang_") &&
+       wire.messages.back().role==MessageRole::user && wire.messages.back().content.starts_with("@xlang:")){
+        auto last=wire.messages.end()-1;
+        auto first=last;
+        while(first!=wire.messages.begin() && (first-1)->role==MessageRole::user &&
+              (first-1)->content==last->content)--first;
+        if(first!=last){
+            wire.messages.erase(first,last);
+            wire.messages.front().content+=" An earlier identical turn ended without a reply. Its effects are unknown. "
+                "Only the new user request is pending. Propose one action for fresh approval.";
+        }
+    }
     bound_action_history(wire);
     compact_server_replies(wire);
     // This text-only route rejects native tool receipts. Quote the data in

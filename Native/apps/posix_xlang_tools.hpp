@@ -1,6 +1,7 @@
 #pragma once
 #include "../src/posix_workspace_files.hpp"
 #include "agentflow/agent_callable_tool_host.hpp"
+#include "agentflow/agent_worker.hpp"
 #include "agentflow/json_schema.hpp"
 #include "agentflow/mcp_wire.hpp"
 #include "agentflow/permission_waiter.hpp"
@@ -107,7 +108,7 @@ public:
             {"code_root",root_->root_path()},{"arguments",Json::parse(text)}};
         if(!guidance.metadata_json.empty())proposal["repository_guidance"]=Json::parse(guidance.metadata_json);
         PermissionWaiter(store).acquire(operation,{run,workspace,"xlang3_tool",proposal.dump(),{}},expiry,cancel);
-        bool dispatched=false;
+        WorkerEffect effect;
         Json result;
         const auto finish=[&](OperationState state,const Json& outcome){
             try{store.finish_operation(operation,state,outcome.dump()).get();}
@@ -127,15 +128,15 @@ public:
                 if(!done.stop_requested())stop.request_stop();
             });
             if(stop.stop_requested()||Clock::now()>=deadline)throw PermissionCancelled("Worker stopped before dispatch");
-            dispatched=true;
-            const auto output=entry.callable.invoke_json_worker(text,stop.get_token());
+            const auto output=entry.callable.invoke_json_worker(text,stop.get_token(),&effect);
             result={{"operation_id",operation},{"independently_verified",false}};
             if(output.size()<=16384)result["untrusted_result"]=Json::parse(output);
             else result["result_omitted"]="exceeds_model_limit";
         }catch(...){
-            finish(dispatched?OperationState::uncertain:OperationState::failed,
-                {{"reason",dispatched?"trusted_callable_effect_uncertain":"trusted_callable_not_dispatched"}});
-            if(dispatched)throw AgentCallableEffectUncertain("Worker may have produced an effect");
+            finish(effect.dispatched?OperationState::uncertain:OperationState::failed,
+                {{"reason",effect.dispatched?"trusted_callable_effect_uncertain":"trusted_callable_not_dispatched"},
+                 {"operation_id",operation},{"worker_group_retired",effect.group_retired}});
+            if(effect.dispatched)throw AgentCallableEffectUncertain("Worker may have produced an effect");
             throw;
         }
         finish(OperationState::succeeded,result);

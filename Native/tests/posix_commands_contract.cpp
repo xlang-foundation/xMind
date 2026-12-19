@@ -1278,6 +1278,28 @@ void command_replay_contract(){
     const ModelMessage prompt{MessageRole::user,"Run /bin/test 1 = 2 and report the result."};
     const ModelMessage command{MessageRole::assistant,"",{{"call","run_command",R"({"executable":"/bin/test","arguments":["1","=","2"]})"}}};
     const ModelMessage observation{MessageRole::tool,"result",{},"call"};
+    {
+        ModelRequest request;
+        request.tools={{"xlang_transform","","{}"}};
+        const ModelMessage again{MessageRole::user,"@xlang:transform sample"};
+        request.messages={again,again};
+        const auto wire=cantorserve::text_actions(request);
+        require(request.messages.size()==2 && wire.messages.size()==2 &&
+                wire.messages.front().content.find("effects are unknown")!=std::string::npos &&
+                wire.messages.back().content.find(again.content)!=std::string::npos,
+                "identical unanswered worker prompts need a single fresh proposal");
+        request.messages={again,command,observation,again};
+        const auto with_result=cantorserve::text_actions(request);
+        require(with_result.messages.size()==5 &&
+                with_result.messages.front().content.find("effects are unknown")==std::string::npos,
+                "worker projection lost an intervening receipt");
+        request.messages={again,{MessageRole::user,"@xlang:transform other"}};
+        const auto distinct=cantorserve::text_actions(request);
+        require(distinct.messages.size()==4 && distinct.messages[1].content==again.content &&
+                distinct.messages[2].role==MessageRole::assistant &&
+                distinct.messages.back().content.find("@xlang:transform other")!=std::string::npos,
+                "worker projection removed a different request");
+    }
     ModelRequest repeated;
     repeated.messages={{MessageRole::system,"system"},{MessageRole::user,"earlier"},
         {MessageRole::assistant,"keep"},prompt,command,observation,{MessageRole::assistant,"obsolete"},

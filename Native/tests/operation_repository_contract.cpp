@@ -176,6 +176,40 @@ int main(int argc,char** argv) {
          require(upgraded.credentials("local").size()==1,"v2 migration must preserve encrypted credential metadata");
 #endif
          XlangSqlite inspect(legacy,roots);require(std::get<std::int64_t>(inspect.execute("PRAGMA user_version").rows[0][0])==36,"Operation schema migration must advance to current version");}
+        const auto worker_database=(folder.path/"worker-recovery.sqlite").string();
+        {
+            Repository store(worker_database,roots);using Json=nlohmann::json;
+            for(const std::string name:{"retired","live","active","mismatch","unconfirmed","embedded","not-worker"}){
+                start(store,name);
+                OperationSpec effect{name,"workspace-"+name,name=="not-worker"?"run_process":"xlang3_tool",
+                    Json{{"execution",name=="embedded"?"in_process":"worker"}}.dump(),{}};
+                store.request_operation(name,effect,expiry());
+                store.decide_operation(name,OperationDecision::allow,"controller");
+                store.claim_operation(name,effect);
+                Json receipt={{"reason","trusted_callable_effect_uncertain"},{"operation_id",name=="mismatch"?"other":name}};
+                if(name!="unconfirmed")receipt["worker_group_retired"]=name!="live";
+                store.finish_operation(name,OperationState::uncertain,receipt.dump());
+                if(name!="active")store.transition(name,RunState::running,RunState::failed);
+            }
+            const std::string note="Checked the worker log and workspace diff.";
+            for(const std::string id:{"live","active","mismatch","unconfirmed","embedded","not-worker"}){
+                rejects<Conflict>([&]{store.reconcile_retired_xlang_worker(id,"controller",note);});
+                require(store.operation(id).state==OperationState::uncertain,"Rejected review lost quarantine");
+            }
+            rejects<std::invalid_argument>([&]{store.reconcile_retired_xlang_worker("retired","controller","short");});
+            rejects<Conflict>([&]{store.reconcile_interrupted_process("retired","controller",note);});
+            const auto reviewed=store.reconcile_retired_xlang_worker("retired","controller",note);
+            const auto receipt=Json::parse(reviewed.result_json);
+            require(reviewed.state==OperationState::failed&&receipt["reason"]=="trusted_callable_effect_uncertain"&&
+                receipt["reconciliation"]["note"]==note&&receipt["worker_group_retired"]==true,
+                "Review must preserve the worker failure and append the audit note");
+            rejects<Conflict>([&]{store.reconcile_retired_xlang_worker("retired","controller",note);});
+        }
+        {
+            Repository reopened(worker_database,roots);
+            require(reopened.operation("retired").state==OperationState::failed&&
+                reopened.operation("live").state==OperationState::uncertain,"Worker review did not survive restart");
+        }
         const auto mcp_recovery_database=(folder.path/"mcp-recovery.sqlite").string();
         {
             Repository store(mcp_recovery_database,roots);using Json=nlohmann::json;

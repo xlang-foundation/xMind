@@ -16,6 +16,7 @@ struct WorkerSession {
     ~WorkerSession(){retire();}
     std::uint64_t listener_id=0;
     pid_t identity=-1;
+    bool reaped=false;
     pid_t pid() const{return identity;}
     bool alive(){
         std::lock_guard lock(process_mutex);
@@ -43,6 +44,7 @@ struct WorkerSession {
         pid_t result;
         do{result=waitpid(process,&status,WNOHANG);}while(result<0&&errno==EINTR);
         if(result==0)return true;
+        reaped=result==process;
         process=-1;
         return false;
     }
@@ -57,13 +59,19 @@ struct WorkerSession {
             if(process<=0)return;
             kill(-process,SIGKILL);
             kill(process,SIGKILL);
-            while(waitpid(process,nullptr,0)<0&&errno==EINTR){}
+            pid_t result;
+            do{result=waitpid(process,nullptr,0);}while(result<0&&errno==EINTR);
+            reaped=result==process;
             process=-1;
         }
     }
-    void retire(){
+    void retire(WorkerEffect* effect=nullptr){
         stop_process();
         lifetime.reset();
+        if(effect&&effect->dispatched&&reaped&&identity>0)
+            effect->group_retired=kill(-identity,0)<0&&errno==ESRCH;
+        identity=-1;
+        reaped=false;
         listener_id=0;
         port=0;
         clear_secret(secret);
@@ -140,7 +148,13 @@ void spawn_worker(WorkerSession& session,const std::filesystem::path& binary,
     session.identity=session.process=child;
 }
 
-void receive_worker_secret(std::array<unsigned char,32>& secret,std::uint32_t port){
+// If initialization throws before listening, the monitor thread is lost
+// with the worker. Unlink its reservation during stack unwinding as well.
+struct WorkerReservation {
+    std::string name;
+    ~WorkerReservation(){if(!name.empty())shm_unlink(name.c_str());}
+};
+void receive_worker_secret(std::array<unsigned char,32>& secret,std::uint32_t port,WorkerReservation& reserved){
     struct stat status{};
     if(fstat(STDIN_FILENO,&status)||!S_ISFIFO(status.st_mode))
         throw std::invalid_argument("Private worker requires an inherited pipe");
@@ -162,6 +176,7 @@ void receive_worker_secret(std::array<unsigned char,32>& secret,std::uint32_t po
     WorkerFd reservation;
     reservation.fd=shm_open(name.c_str(),O_CREAT|O_EXCL|O_RDWR,0600);
     if(reservation.fd<0)throw std::runtime_error("Worker endpoint is unavailable");
+    reserved.name=name;
     std::thread([owner,name]{
         char byte;
         while(read(owner,&byte,1)<0&&errno==EINTR){}

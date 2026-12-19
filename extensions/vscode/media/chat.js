@@ -1242,6 +1242,8 @@ const turnStopLabels=new Map([
   ['execution_budget_exhausted','The turn reached its execution budget.'],
   ['model_turn_limit','The agent reached its model turn limit.'],
   ['agent_timeout','The agent reached its time limit.'],
+  ['xlang_source_changed','The xlang3 source changed or became unavailable. The tool did not run. Review the source and restart the server to load changes.'],
+  ['trusted_callable_effect_uncertain','The xlang3 tool may have run. Check the workspace and external effects before reviewing the operation.'],
   ['process_effect_uncertain','The command outcome is unknown. Check for changes and running processes before retrying.'],
   ['process_timeout_uncertain','The command timed out. Its process group stopped, but changes may remain.'],
   ['workspace_effect_uncertain','An earlier operation has an unknown outcome. Check the workspace before continuing.'],
@@ -1837,7 +1839,7 @@ function browserCheckOutcome(item){
 function recordedAction(item,outcome,verifiedFile,check){
   const file=['create_file','replace_file','patch_file'].includes(item.tool);
   const command=item.tool==='run_process';
-  const label=file?'File change':command?'Command':item.tool==='mcp_tool'?'MCP tool':'Operation';
+  const label=file?'File change':command?'Command':item.tool==='xlang3_tool'?'xlang3 tool':item.tool==='mcp_tool'?'MCP tool':'Operation';
   if(item.state==='expired')return label+' · expired before execution';
   if(item.state==='ready')return label+' · ready';
   if(item.state==='uncertain')return label+' · outcome uncertain';
@@ -2667,6 +2669,36 @@ function operations(items){
         const update=()=>{const value=note.value.trim(),bytes=new TextEncoder().encode(value).length;reconcile.disabled=!acknowledge.checked||bytes<16||bytes>1024||/[\r\n\0]/.test(value);};acknowledge.onchange=update;note.oninput=update;
         reconcile.onclick=()=>{reconcile.disabled=true;api.postMessage({type:'reconcile-process',id:item.id,note:note.value.trim()});};section.append(reconcile);
       }
+    }
+    if(item.tool==='xlang3_tool'&&item.state==='uncertain'&&reviewable){
+      let receipt,plan;
+      try{receipt=JSON.parse(item.result_json);plan=JSON.parse(item.arguments_json);}catch{}
+      if(plan?.execution==='worker'&&receipt?.operation_id===item.id&&
+         receipt?.reason==='trusted_callable_effect_uncertain'&&receipt.worker_group_retired===true){
+        section.append(node('p','The worker group stopped. Check files and external services before releasing the workspace. Review keeps the operation failed and never repeats it.','inspection-note'));
+        const note=node('textarea');
+        note.rows=2;
+        note.maxLength=1024;
+        note.placeholder='What did you inspect? Enter 16 to 1,024 bytes on one line.';
+        note.setAttribute('aria-label','Worker review note');
+        const check=node('input');
+        check.type='checkbox';
+        const label=node('label','I reviewed the worker and accept possible side effects.');
+        label.prepend(check);
+        const review=node('button','Record worker review');
+        review.disabled=true;
+        const update=()=>{
+          const value=note.value.trim(),bytes=new TextEncoder().encode(value).length;
+          review.disabled=!check.checked||bytes<16||bytes>1024||/[\r\n\0]/.test(value);
+        };
+        note.oninput=check.onchange=update;
+        review.onclick=()=>{
+          if(!section.isConnected||operationRows.get(item.id)?.section!==section||review.disabled)return;
+          review.disabled=true;
+          api.postMessage({type:'reconcile-worker',id:item.id,note:note.value.trim()});
+        };
+        section.append(note,label,review);
+      }else section.append(node('p','Worker shutdown is unconfirmed. This workspace remains blocked.'));
     }
     if(item.tool==='mcp_tool'&&item.state==='uncertain'){
       let receipt,reply;try{receipt=JSON.parse(item.result_json);reply=JSON.parse(receipt.response_json);}catch{}

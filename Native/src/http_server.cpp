@@ -2018,6 +2018,10 @@ struct HttpServer::Impl {
                 throw Conflict("Operation does not match the requested recovery tool");
             if(value.contains("expected_run_id")&&string_field(value,"expected_run_id",128)!=observed.spec.run_id)
                 throw Conflict("Operation does not belong to the reviewed run");
+            if(expected=="xlang3_tool"){
+                reply(response,encode(persistence.reconcile_retired_xlang_worker(id,"local-owner",note).get()));
+                return;
+            }
             reply(response,encode(observed.spec.tool=="mcp_tool"?persistence.reconcile_acknowledged_mcp_error(id,"local-owner",note).get():persistence.reconcile_interrupted_process(id,"local-owner",note).get()));
         }));
         server.Post(R"(/v1/operations/([A-Za-z0-9_-]+)/decision)",guarded([this](const Request& request,Response& response) {

@@ -6,6 +6,7 @@
 #include <string>
 
 namespace agentflow {
+struct WorkerEffect;
 
 class XlangPythonCancelled final:public std::runtime_error {
 public: XlangPythonCancelled():std::runtime_error("xlang3 tool call cancelled"){}
@@ -22,7 +23,7 @@ public:
         std::string code_root,std::string module,std::string function,
         std::string worker_executable={});
     std::string invoke_json(const std::string& arguments_json,std::stop_token cancel={}) const;
-    std::string invoke_json_worker(const std::string& arguments_json,std::stop_token cancel={}) const;
+    std::string invoke_json_worker(const std::string& arguments_json,std::stop_token cancel={},WorkerEffect* effect=nullptr) const;
 private:
     std::string modules_root_,stdlib_root_,code_root_,module_,function_,worker_executable_;
 };

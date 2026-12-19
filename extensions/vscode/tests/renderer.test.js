@@ -5053,3 +5053,30 @@ test('xlang3 worker review shows exact code and arguments and withholds malforme
     assert.equal(r.posted.at(-1).decision,'deny');
   }finally{r.dom.window.close();}
 });
+
+test('worker review requires matching retirement evidence, a note and acknowledgement',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+   const proposal={alias:'xlang_transform',module:'fixture',function:'transform',execution:'worker',
+     source_sha256:'a'.repeat(64),code_root:'/opt/tools',arguments:{}};
+   const show=receipt=>r.send({type:'operations',operations:[{id:'op',run_id:'run',tool:'xlang3_tool',state:'uncertain',expires_unix_ms:Date.now()+60000,
+     arguments_json:JSON.stringify(proposal),result_json:JSON.stringify(receipt)}]});
+   const result={reason:'trusted_callable_effect_uncertain',operation_id:'op',worker_group_retired:true};
+   const button=()=>[...doc.querySelectorAll('#operations button')].find(b=>b.textContent==='Record worker review');
+   for(const invalid of [{worker_group_retired:false},{operation_id:'other'},{reason:'owner_lost'}]){
+     show({...result,...invalid});
+     assert.equal(button(),undefined);
+   }
+   show(result);
+   const review=button(),note=doc.querySelector('[aria-label="Worker review note"]');
+   assert.equal(review.disabled,true);
+   note.value='Checked the output and workspace diff.';
+   note.oninput();
+   assert.equal(review.disabled,true);
+   doc.querySelector('#operations input[type=checkbox]').click();
+   assert.equal(review.disabled,false);
+   review.click();
+   assert.deepEqual(JSON.parse(JSON.stringify(r.posted.at(-1))),{type:'reconcile-worker',id:'op',note:note.value});
+   assert.equal(review.disabled,true);
+ }finally{r.dom.window.close();}
+});

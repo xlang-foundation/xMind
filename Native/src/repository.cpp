@@ -4969,6 +4969,42 @@ Operation Repository::reconcile_interrupted_process(const std::string& id,const 
     impl_->event(result.spec.run_id,"operation.reconciled",Json{{"operation_id",id},{"tool",result.spec.tool},{"actor",actor},{"reconciled_unix_ms",timestamp},{"acknowledges_possible_side_effects",true}}.dump());
     transaction.commit();return result;
 }
+Operation Repository::reconcile_retired_xlang_worker(const std::string& id,const std::string& actor,const std::string& note){
+    identifier(actor);
+    if(actor.size()>4096||note.size()<16||note.size()>1024||note.find_first_of("\r\n")!=std::string::npos||
+       note.find('\0')!=std::string::npos||note.find_first_not_of(" \t")==std::string::npos)
+        throw std::invalid_argument("Worker recovery requires a one-line review note of 16 to 1024 bytes");
+    try{(void)Json(actor).dump();(void)Json(note).dump();}
+    catch(const Json::exception&){throw std::invalid_argument("Invalid review text");}
+    auto& db=impl_->database;
+    Transaction transaction(db);
+    auto result=operation(id);
+    if(result.state!=OperationState::uncertain||result.spec.tool!="xlang3_tool")
+        throw Conflict("Select an uncertain xlang3 worker operation");
+    const auto owner=run(result.spec.run_id);
+    if(!owner.parent_id.empty()||(owner.state!=RunState::failed&&owner.state!=RunState::cancelled))
+        throw Conflict("Only a stopped root worker run may be reviewed");
+    const auto proposal=Json::parse(result.spec.arguments_json,nullptr,false);
+    auto receipt=Json::parse(result.result_json,nullptr,false);
+    if(!proposal.is_object()||!proposal.contains("execution")||proposal.at("execution")!="worker"||
+       !receipt.is_object()||receipt["reason"]!="trusted_callable_effect_uncertain"||
+       receipt["operation_id"]!=id||receipt["worker_group_retired"]!=true||receipt.contains("reconciliation"))
+        throw Conflict("The recorded worker group is not confirmed retired");
+    const auto timestamp=now_ms();
+    receipt["reconciliation"]={{"actor",actor},{"note",note},{"reconciled_unix_ms",timestamp},
+        {"acknowledges_possible_side_effects",true},{"kind","retired_xlang_worker"}};
+    const auto encoded=receipt.dump();
+    if(encoded.size()>1024*1024)throw DatabaseError("Reviewed worker receipt exceeds its limit");
+    changed_one(db.execute("UPDATE operations SET state='failed',result=? WHERE id=? AND state='uncertain'",{encoded,id}));
+    result.state=OperationState::failed;
+    result.result_json=encoded;
+    impl_->operation_state_event(result);
+    impl_->event(result.spec.run_id,"operation.reconciled",Json{{"operation_id",id},{"tool",result.spec.tool},
+        {"actor",actor},{"reconciled_unix_ms",timestamp},{"acknowledges_possible_side_effects",true},
+        {"kind","retired_xlang_worker"}}.dump());
+    transaction.commit();
+    return result;
+}
 Operation Repository::reconcile_acknowledged_mcp_error(const std::string& id,const std::string& actor,const std::string& note) {
     identifier(actor);if(actor.size()>4096)throw std::invalid_argument("Controller identity exceeds its limit");
     if(note.size()<16||note.size()>1024||note.find_first_of("\r\n")!=std::string::npos||note.find('\0')!=std::string::npos)throw std::invalid_argument("Reconciliation note must be 16 to 1,024 characters on one line");

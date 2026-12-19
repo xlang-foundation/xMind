@@ -103,7 +103,7 @@ struct WorkerSession {
     ~WorkerSession(){retire();}
     bool alive() const { return process&&WaitForSingleObject(process,0)==WAIT_TIMEOUT; }
     void stop_process() const { if(process)TerminateProcess(process,1); }
-    void retire() {
+    void retire(WorkerEffect* =nullptr) {
         if(!process)return;
         if(WaitForSingleObject(process,0)==WAIT_TIMEOUT)TerminateProcess(process,1);
         WaitForSingleObject(process,5000);CloseHandle(process);process=nullptr;port=0;
@@ -266,49 +266,50 @@ std::shared_ptr<WorkerSession> worker_session(const std::string& key) {
 }
 void start_worker(WorkerSession& session,const std::filesystem::path& binary,
     const std::string& modules_root,const std::string& stdlib_root,const std::string& code_root,
-    const std::string& module,const std::string& function,std::stop_token cancel) {
-    for(int attempt=0;attempt<8;++attempt){
-        if(cancel.stop_requested())throw XlangPythonCancelled();
+    const std::string& module,const std::string& function,std::stop_token cancel,WorkerEffect* effect) {
+    // Never respawn after launch. Module import can have effects before
+    // the first successful probe, including on failed initialization.
+    if(cancel.stop_requested())throw XlangPythonCancelled();
 #ifdef _WIN32
-        const auto port=random_port();std::wstring command=quote(binary.wstring())+L" worker";
-        for(const auto& [key,value]:std::vector<std::pair<std::string,std::string>>{{"--agent-port",std::to_string(port)},{"--modules",modules_root},{"--stdlib",stdlib_root},{"--code-root",code_root},{"--module",module},{"--function",function}})command+=L" "+quote(wide(key))+L" "+quote(wide(value));
-        command.push_back(L'\0');
-        SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES),nullptr,TRUE};HANDLE read_pipe=nullptr,write_pipe=nullptr;
-        if(!CreatePipe(&read_pipe,&write_pipe,&security,0))throw std::runtime_error("Cannot create private xMind worker channel");
-        WorkerHandle child_input(read_pipe),parent_output(write_pipe);
-        if(!SetHandleInformation(parent_output.value,HANDLE_FLAG_INHERIT,0))throw std::runtime_error("Cannot protect xMind worker channel");
-        WorkerHandle child_stdout(CreateFileW(L"NUL",GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&security,OPEN_EXISTING,0,nullptr));
-        WorkerHandle child_stderr(CreateFileW(L"NUL",GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&security,OPEN_EXISTING,0,nullptr));
-        if(child_stdout.value==INVALID_HANDLE_VALUE||child_stderr.value==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot create private worker output handles");
-        HANDLE inherited[]{child_input.value,child_stdout.value,child_stderr.value};WorkerAttributes attributes(inherited);
-        STARTUPINFOEXW startup{};startup.StartupInfo.cb=sizeof(startup);startup.StartupInfo.dwFlags=STARTF_USESTDHANDLES;startup.StartupInfo.hStdInput=inherited[0];startup.StartupInfo.hStdOutput=inherited[1];startup.StartupInfo.hStdError=inherited[2];startup.lpAttributeList=attributes.value;
-        PROCESS_INFORMATION created{};auto environment=worker_environment();auto secret=random_worker_secret();
-        if(!CreateProcessW(binary.c_str(),command.data(),nullptr,nullptr,TRUE,EXTENDED_STARTUPINFO_PRESENT|CREATE_NO_WINDOW|CREATE_UNICODE_ENVIRONMENT,environment.data(),binary.parent_path().c_str(),&startup.StartupInfo,&created))throw std::runtime_error("Cannot start xMind agent worker");
-        CloseHandle(created.hThread);session.process=created.hProcess;session.port=port;session.secret=secret;child_input.reset();child_stdout.reset();child_stderr.reset();
-        try{write_worker_secret(parent_output.value,secret);parent_output.reset();}
-        catch(...){parent_output.reset();clear_secret(secret);session.retire();throw;}
-        clear_secret(secret);
+    const auto port=random_port();std::wstring command=quote(binary.wstring())+L" worker";
+    for(const auto& [key,value]:std::vector<std::pair<std::string,std::string>>{{"--agent-port",std::to_string(port)},{"--modules",modules_root},{"--stdlib",stdlib_root},{"--code-root",code_root},{"--module",module},{"--function",function}})command+=L" "+quote(wide(key))+L" "+quote(wide(value));
+    command.push_back(L'\0');
+    SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES),nullptr,TRUE};HANDLE read_pipe=nullptr,write_pipe=nullptr;
+    if(!CreatePipe(&read_pipe,&write_pipe,&security,0))throw std::runtime_error("Cannot create private xMind worker channel");
+    WorkerHandle child_input(read_pipe),parent_output(write_pipe);
+    if(!SetHandleInformation(parent_output.value,HANDLE_FLAG_INHERIT,0))throw std::runtime_error("Cannot protect xMind worker channel");
+    WorkerHandle child_stdout(CreateFileW(L"NUL",GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&security,OPEN_EXISTING,0,nullptr));
+    WorkerHandle child_stderr(CreateFileW(L"NUL",GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&security,OPEN_EXISTING,0,nullptr));
+    if(child_stdout.value==INVALID_HANDLE_VALUE||child_stderr.value==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot create private worker output handles");
+    HANDLE inherited[]{child_input.value,child_stdout.value,child_stderr.value};WorkerAttributes attributes(inherited);
+    STARTUPINFOEXW startup{};startup.StartupInfo.cb=sizeof(startup);startup.StartupInfo.dwFlags=STARTF_USESTDHANDLES;startup.StartupInfo.hStdInput=inherited[0];startup.StartupInfo.hStdOutput=inherited[1];startup.StartupInfo.hStdError=inherited[2];startup.lpAttributeList=attributes.value;
+    PROCESS_INFORMATION created{};auto environment=worker_environment();auto secret=random_worker_secret();
+    if(!CreateProcessW(binary.c_str(),command.data(),nullptr,nullptr,TRUE,EXTENDED_STARTUPINFO_PRESENT|CREATE_NO_WINDOW|CREATE_UNICODE_ENVIRONMENT,environment.data(),binary.parent_path().c_str(),&startup.StartupInfo,&created))throw std::runtime_error("Cannot start xMind agent worker");
+    if(effect)effect->dispatched=true;
+    CloseHandle(created.hThread);session.process=created.hProcess;session.port=port;session.secret=secret;child_input.reset();child_stdout.reset();child_stderr.reset();
+    try{write_worker_secret(parent_output.value,secret);parent_output.reset();}
+    catch(...){parent_output.reset();clear_secret(secret);session.retire();throw;}
+    clear_secret(secret);
 #else
-        spawn_worker(session,binary,modules_root,stdlib_root,code_root,module,function);
-        const auto port=session.port;
+    spawn_worker(session,binary,modules_root,stdlib_root,code_root,module,function);
+    if(effect)effect->dispatched=true;
+    const auto port=session.port;
 #endif
-        X::Runtime probe;const std::string endpoint="lrpc:"+std::to_string(port);const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);
-        while(std::chrono::steady_clock::now()<deadline){
-            if(cancel.stop_requested())throw XlangPythonCancelled();
-            if(!session.alive()){session.retire();break;}
-            X3LrpcEndpointInfo info{};info.size=sizeof(info);
-            if(x3_runtime_probe_remote(probe.get(),endpoint.c_str(),100,&info)==X3_STATUS_OK&&info.pid==session.pid()){
+    X::Runtime probe;const std::string endpoint="lrpc:"+std::to_string(port);const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);
+    while(std::chrono::steady_clock::now()<deadline){
+        if(cancel.stop_requested())throw XlangPythonCancelled();
+        if(!session.alive())break;
+        X3LrpcEndpointInfo info{};info.size=sizeof(info);
+        if(x3_runtime_probe_remote(probe.get(),endpoint.c_str(),100,&info)==X3_STATUS_OK&&info.pid==session.pid()){
 #ifndef _WIN32
-                session.listener_id=info.session_id;
+            session.listener_id=info.session_id;
 #endif
-                const auto services=worker_services(probe,endpoint);X::Value refused;
-                if(services["Open"].Call(std::vector<X::Value>{X::Value(probe,"")},refused))throw std::runtime_error("xMind worker accepted an unauthenticated capability");
-                (void)open_callable(probe,session,module,function);
-                return;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            const auto services=worker_services(probe,endpoint);X::Value refused;
+            if(services["Open"].Call(std::vector<X::Value>{X::Value(probe,"")},refused))throw std::runtime_error("xMind worker accepted an unauthenticated capability");
+            (void)open_callable(probe,session,module,function);
+            return;
         }
-        session.retire();
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
     }
     throw std::runtime_error("xMind agent worker did not become ready");
 }
@@ -343,7 +344,8 @@ int run_agent_worker(int argc,char** argv) {
         offset+=count;
     }
 #else
-    receive_worker_secret(secret,port);
+    WorkerReservation reserved;
+    receive_worker_secret(secret,port,reserved);
 #endif
     auto& runtime=xmind_ipc_runtime();
     runtime.AddImportRoot(modules);runtime.AddImportRoot(stdlib);runtime.AddImportRoot(code_root);
@@ -363,13 +365,14 @@ int run_agent_worker(int argc,char** argv) {
     return 0;
 }
 
-std::string XlangPythonCallable::invoke_json_worker(const std::string& arguments_json,std::stop_token cancel) const {
-    return invoke_xlang_python_worker(modules_root_,stdlib_root_,code_root_,module_,function_,arguments_json,cancel,worker_executable_);
+std::string XlangPythonCallable::invoke_json_worker(const std::string& arguments_json,std::stop_token cancel,WorkerEffect* effect) const {
+    return invoke_xlang_python_worker(modules_root_,stdlib_root_,code_root_,module_,function_,arguments_json,cancel,worker_executable_,effect);
 }
 
 std::string invoke_xlang_python_worker(const std::string& modules_root,const std::string& stdlib_root,
     const std::string& code_root,const std::string& module,const std::string& function,
-    const std::string& arguments_json,std::stop_token cancel,const std::string& worker_executable) {
+    const std::string& arguments_json,std::stop_token cancel,const std::string& worker_executable,WorkerEffect* effect) {
+    if(effect)*effect={};
     if(arguments_json.size()>256*1024)throw std::invalid_argument("xlang3 tool arguments exceed limits");
     const auto arguments=Json::parse(arguments_json,[](int depth,Json::parse_event_t,Json&){
         if(depth>24)throw std::invalid_argument("Trusted callable arguments exceed nesting limit");
@@ -384,8 +387,8 @@ std::string invoke_xlang_python_worker(const std::string& modules_root,const std
     if(cancel.stop_requested())throw XlangPythonCancelled();
     if(!session->alive()){
         session->retire();
-        try{start_worker(*session,binary,modules_root,stdlib_root,code_root,module,function,cancel);}
-        catch(...){session->retire();throw;}
+        try{start_worker(*session,binary,modules_root,stdlib_root,code_root,module,function,cancel,effect);}
+        catch(...){session->retire(effect);throw;}
     }
     std::string serialized;std::exception_ptr failure;
     {
@@ -402,13 +405,15 @@ std::string invoke_xlang_python_worker(const std::string& modules_root,const std
             X::Runtime probe;probe.AddImportRoot(modules_root);probe.AddImportRoot(stdlib_root);
             auto worker=open_callable(probe,*session,module,function);
             const auto input=sdk_values::to_value(probe.host(),arguments);
+            if(cancel.stop_requested())throw XlangPythonCancelled();
+            if(effect)effect->dispatched=true;
             const auto value=call_sdk(worker["Invoke"],{input});
             serialized=sdk_values::from_value(value).dump();
             validate_json_result(serialized);
         }catch(...){failure=std::current_exception();}
     }
-    if(cancel.stop_requested()){session->retire();throw XlangPythonCancelled();}
-    if(failure){session->retire();std::rethrow_exception(failure);}
+    if(cancel.stop_requested()){session->retire(effect);throw XlangPythonCancelled();}
+    if(failure){session->retire(effect);std::rethrow_exception(failure);}
     return serialized;
 }
 }

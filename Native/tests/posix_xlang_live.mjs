@@ -1,6 +1,7 @@
 // Explicit live integration test. Uses the active CantorServe profile in a
 // private SQLite snapshot and sends synthetic prompts to that real provider.
 // Run in an existing private build directory outside the benchmark workspace.
+import editor from '../../extensions/vscode/client.js';
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
 import {randomBytes,createHash} from 'node:crypto';
@@ -19,7 +20,17 @@ const token=randomBytes(32).toString('hex');
 const env={...process.env,XMIND_AUTH_TOKEN:token};
 delete env.XMIND_API_KEY;
 delete env.XMIND_MCP_CONFIG;
-const fixture=await readFile(new URL('./fixtures/agent_worker_fixture.py',import.meta.url));
+const recovery=process.argv.includes('--review');
+const marker=resolve(module+'.log');
+const fixture=recovery?Buffer.from(
+  'def transform(arguments):\n'+
+  '    import time\n'+
+  '    output = open('+JSON.stringify(marker)+', "a")\n'+
+  '    output.write("X")\n'+
+  '    output.close()\n'+
+  '    time.sleep(20)\n'+
+  '    return {"count": arguments["count"] + 1}\n'
+):await readFile(new URL('./fixtures/agent_worker_fixture.py',import.meta.url));
 const digest=createHash('sha256').update(fixture).digest('hex');
 const catalog={code_root:process.cwd(),tools:[{name:'transform',module,function:'transform',execution:'worker',
   description:'Prefix text with worker: and increment the integer count.',
@@ -30,6 +41,7 @@ try{
   execFileSync('sqlite3',['-readonly',original,'.backup '+module+'.sqlite']);
   await writeFile(config,JSON.stringify(catalog),{flag:'wx'});
   await writeFile(source,fixture,{flag:'wx'});
+  if(recovery)await writeFile(marker,'',{flag:'wx'});
   const server=spawn(exe,['serve','--web-port','0','--web-assets',assets,'--web-module-dir',browser,
     '--web-packages',runtime+'/lib/worldsense-site-packages','--web-commands','approved',
     '--workspace-edits','approved','--modules',runtime+'/modules','--stdlib',runtime+'/lib/python3.14',
@@ -64,11 +76,13 @@ try{
       expected_provider_revision:profiles.revision,model_id:profile.model});
     await api('runs',submit('@xlang:missing test'),400);
     assert.deepEqual(await api('sessions/'+session.id+'/runs'),[]);
-    for(const mode of ['allow','deny','changed']){
+    let writes='';
+    const client=new editor.BackendClient('http://127.0.0.1:'+port,()=>token);
+    for(const mode of recovery?['client','cli']:['allow','deny','changed']){
       const run=await api('runs',submit('@xlang:transform Use xlang_transform exactly once with text "Orchid" and count 41. Report the result you receive.'),202);
       assert.match(run.id,/^[a-f0-9]{32}$/);
       console.log(mode,run.id);
-      let decided=false;
+      let decided=false,stopAt;
       for(;;){
         const state=await api('runs/'+run.id);
         const ops=await api('runs/'+run.id+'/operations');
@@ -85,13 +99,61 @@ try{
           if(mode==='changed')await appendFile(source,'\n# changed while waiting for permission\n');
           await api('operations/'+op.id+'/decision',{decision:mode==='deny'?'deny':'allow'});
           decided=true;
+          if(recovery){
+            writes+='X';
+            const until=performance.now()+10000;
+            while((await readFile(marker,'utf8'))!==writes){
+              assert.ok(performance.now()<until,'Worker did not record its effect');
+              await delay(30);
+            }
+            stopAt=performance.now();
+            const ack=await api('runs/'+run.id+'/cancel',{},202);
+            const elapsed=performance.now()-stopAt;
+            console.log('Stop acknowledged in',Math.ceil(elapsed),'ms');
+            assert.ok(ack.cancellation_requested&&elapsed<1000);
+          }
         }
         if(!['running','queued','paused'].includes(state.state)){
           const event=kind=>sql("select payload from events where run_id='"+run.id+"' and kind='"+kind+"' order by seq desc limit 1");
           console.log('run',state.state,'operation',ops[0]?.state,'reason',JSON.parse(event('run.failed')||'{}').reason);
-          assert.ok(decided);
+          const calls=sql("select kind,json_extract(payload,'$.elapsed_ms'),json_extract(payload,'$.first_token_ms'),"+
+            "json_extract(payload,'$.action_error'),json_extract(payload,'$.prompt_tokens'),json_extract(payload,'$.completion_tokens'),"+
+            "json_extract(payload,'$.prompt_tokens_details.cached_tokens') from events where run_id='"+run.id+"' "+
+            "and kind in ('model.usage','budget.model_call.finished','agent.incomplete_action_retry','run.failed') order by seq");
+          console.log(calls);
+          assert.ok(decided,'Expected an approval proposal before the turn stopped');
           assert.equal(ops.length,1);
-          if(mode==='allow'){
+          if(recovery){
+            const elapsed=performance.now()-stopAt;
+            console.log('Settled in',Math.ceil(elapsed),'ms');
+            assert.ok(elapsed<5000);
+            const op=ops[0],receipt=JSON.parse(op.result_json);
+            assert.equal(state.state,'cancelled');
+            assert.equal(op.state,'uncertain');
+            assert.equal(receipt.operation_id,op.id);
+            assert.equal(receipt.reason,'trusted_callable_effect_uncertain');
+            assert.equal(receipt.worker_group_retired,true);
+            assert.equal(await readFile(marker,'utf8'),writes);
+            const note='Verified the single expected marker write for this call and the stopped group.';
+            const conflict=promise=>assert.rejects(promise,error=>error.status===409);
+            await conflict(client.reconcileProcess(op.id,note,run.id));
+            await conflict(client.reconcileWorker(op.id,note,'wrong-run'));
+            assert.deepEqual(await api('operations/'+op.id),op);
+            const review=mode==='client'?await client.reconcileWorker(op.id,note,run.id):
+              JSON.parse(execFileSync(exe,['--port',port,'reconcile-worker',op.id,
+                '--acknowledge-possible-side-effects',note],{env,encoding:'utf8',timeout:8000}));
+            assert.equal(review.state,'failed');
+            if(mode==='cli')assert.deepEqual(Object.keys(review).sort(),['id','kind','reconciled_unix_ms','state','tool']);
+            await conflict(client.reconcileWorker(op.id,note,run.id));
+            const saved=JSON.parse((await api('operations/'+op.id)).result_json);
+            assert.equal(saved.reconciliation.note,note);
+            assert.equal(saved.reconciliation.kind,'retired_xlang_worker');
+            delete saved.reconciliation;
+            assert.deepEqual(saved,receipt);
+            assert.equal((await api('runs/'+run.id)).state,'cancelled');
+            assert.equal(await readFile(marker,'utf8'),writes);
+            console.log('Review recorded, marker count',writes.length);
+          }else if(mode==='allow'){
             assert.equal(ops[0].state,'succeeded');
             assert.deepEqual(JSON.parse(ops[0].result_json).untrusted_result,{result:'worker:Orchid',count:42});
             assert.equal(state.state,'completed');
@@ -117,5 +179,5 @@ try{
     await done;
   }
 }finally{
-  for(const file of [source,config,db,db+'-wal',db+'-shm',db+'.backend-lock'])await rm(file,{force:true});
+  for(const file of [source,config,marker,db,db+'-wal',db+'-shm',db+'.backend-lock'])await rm(file,{force:true});
 }

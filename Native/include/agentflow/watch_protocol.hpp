@@ -239,6 +239,7 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
         "server_restart","provider_http_error","provider_timeout","provider_failure","provider_transport_error","provider_protocol_error",
         "provider_incomplete_action","model_protocol_error","execution_budget","deadline","agent_timeout",
         "execution_budget_exhausted","model_turn_limit","context_capacity_exceeded","context_unavailable",
+        "xlang_source_changed","trusted_callable_effect_uncertain",
         "process_effect_uncertain","process_timeout_uncertain","workspace_effect_uncertain","file_effect_uncertain","permission_expired",
         "model_call_limit","mcp_effect_uncertain","mcp_transport_error","mcp_protocol_error","requested_source_unavailable","attachment_required",
         "repeated_command","repeated_read","repeated_edit_conflict","file_version_conflict",

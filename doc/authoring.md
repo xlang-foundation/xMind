@@ -237,6 +237,21 @@ This check covers the entry file only. Keep its dependencies under trusted
 control too. An interrupted call may already have affected other files or
 services. Check those effects before trying again.
 
+### Review an interrupted worker
+
+After a failed or cancelled run, inspect the affected files and external
+services. If xMind confirms the worker process group has stopped, record
+what you checked in the review UI or through the CLI.
+
+```sh
+xmind --port PORT reconcile-worker OPERATION_ID --acknowledge-possible-side-effects "Checked the output file and found one write"
+```
+
+Use `/reconcile-worker` with the same arguments in interactive chat.
+Review changes an uncertain operation to failed and preserves its original
+error. It neither repeats nor undoes the work. If retirement is unconfirmed,
+the operation remains uncertain. Keep secrets out of the recorded note.
+
 ## Trusted xlang3 programming mode
 
 For definitions that are easier to express as code, xMind can execute a trusted
