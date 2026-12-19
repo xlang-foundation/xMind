@@ -47,21 +47,27 @@ static ModelCompletion chat_request(const ChatProviderConfig& config,const Model
 ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,const ModelRequest& request,
     const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel,Exchange mode){
     const bool text_mode=mode!=Exchange::native_stream;
-    std::optional<RepairPages> pages;
     std::optional<ModelRequest> inspection;
+    std::optional<RepairPages> pages;
+    std::optional<NavigationChoices> navigation;
+    if((mode==Exchange::text_stream||mode==Exchange::text_document)&&!request.messages.empty()&&
+       request.messages.back().role==MessageRole::user){
+        inspection=request;
+        navigation=focus_navigation(*inspection);
+        if(!navigation)inspection.reset();
+    }
     if(mode==Exchange::text_stream&&!request.messages.empty()&&request.messages.back().role==MessageRole::tool){
         inspection=request;
         pages=focus_repair_pages(*inspection,RepairIntent::test_first);
         if(!pages)inspection.reset();
     }
-    if(mode==Exchange::text_document){
+    if(mode==Exchange::text_document&&!navigation){
         inspection=request;
         pages=focus_repair_pages(*inspection);
         if(!pages&&!focus_repair_discovery(*inspection))inspection.reset();
     }
     std::vector<std::string> listed;
     bool compiler_read=false;
-    std::optional<NavigationChoices> navigation;
     if(text_mode&&!inspection&&request.messages.size()>=3&&request.messages.back().role==MessageRole::tool){
         inspection=request;
         listed=focus_listed_sources(*inspection,mode==Exchange::text_document);

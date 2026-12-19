@@ -139,6 +139,41 @@ int main(int argc,char** argv) {
                 require(cantorserve::focus_repair_discovery(direct),"Direct feature discovery unavailable");
                 require(!cantorserve::focus_repair_discovery(feature,false)&&feature.tools.size()==5,
                     "Feature listing must allow normal directory navigation");
+                {
+                    auto follow=feature;
+                    follow.messages.back().content="Add a formatBytes helper and tests.";
+                    const std::string path="lib/units.ts";
+                    Json change={{"path",path},{"old_text","// existing"},{"new_text","export function formatBytes() {} // PRIVATE"}};
+                    Json receipt={{"path",path},{"content_sha256",std::string(64,'a')},{"operation_id","op"}};
+                    follow.messages.push_back({MessageRole::assistant,"",{{"save","edit_file",change.dump()}}});
+                    follow.messages.push_back({MessageRole::tool,receipt.dump(),{},"save"});
+                    follow.messages.push_back({MessageRole::assistant,std::string(13000,'x')});
+                    follow.messages.push_back({MessageRole::user,"Extend formatBytes with precision. Include tests."});
+                    auto projected=follow;
+                    const auto prior=cantorserve::focus_navigation(projected);
+                    require(prior&&prior->files==std::set<std::string>{path}&&projected.tools.size()==1&&
+                        projected.tools.front().name=="read_file","Saved symbol lost across turn boundary");
+                    require(projected.messages.size()==2&&projected.messages.back().content.find("PRIVATE")==std::string::npos&&
+                        projected.messages.back().content.find(path)!=std::string::npos,"Earlier source leaked or path missing");
+                    ModelCompletion pick{"FILE lib/units.ts","","stop"};
+                    prior->select(pick,"fresh");
+                    require(pick.tool_calls.size()==1&&pick.tool_calls.front().name=="read_file","Stale edit reused");
+                    for(auto bad:{"Extend formatByte with precision. Add tests.","Extend formatBytes without reading. Add tests.",
+                                  "Extend formatBytes in other/file.ts. Add tests."}){
+                        auto other=follow;
+                        other.messages.back().content=bad;
+                        require(!cantorserve::focus_navigation(other),"Unrelated follow-up narrowed");
+                    }
+                    projected=follow;
+                    projected.messages[3].tool_call_id="wrong";
+                    require(!cantorserve::focus_navigation(projected),"Crossed save and receipt");
+                    projected=follow;
+                    projected.messages[3].content=R"({"error":{"code":"permission_denied"}})";
+                    require(!cantorserve::focus_navigation(projected),"Denied edit treated as saved");
+                    projected=follow;
+                    projected.tools.clear();
+                    require(!cantorserve::focus_navigation(projected),"Unavailable tool restored from history");
+                }
                 auto root=feature;
                 root.messages.push_back({MessageRole::assistant,"",{{"one","list_files",R"({"path":"."})"}}});
                 root.messages.push_back({MessageRole::tool,R"({"path":".","truncated":true,"entries":[{"kind":"directory","name":"lib"},{"kind":"file","name":"../skip"}]})",{},"one"});
@@ -180,6 +215,24 @@ int main(int argc,char** argv) {
                 current=test_request;
                 current.tools.clear();
                 require(!cantorserve::focus_named_test_edit(current),"Test edit policy bypassed");
+                {
+                    auto saved=feature;
+                    Json edit={{"path","codec.ts"},{"new_text","export const encode = (\n input: unknown,\n size?: number\n): string => { /* PRIVATE */ }"}};
+                    Json receipt={{"path","codec.ts"},{"operation_id","op"},{"content_sha256",std::string(64,'c')}};
+                    saved.messages.push_back({MessageRole::assistant,"",{{"edit","edit_file",edit.dump()}}});
+                    saved.messages.push_back({MessageRole::tool,receipt.dump(),{},"edit"});
+                    const auto hint=[&]{return cantorserve::prior_test_signature(saved,"test/codec.spec.ts","../codec","encode");};
+                    require(hint().find("size?: number")!=std::string::npos&&hint().find("PRIVATE")==std::string::npos,
+                        "Missing bounded test signature");
+                    require(cantorserve::prior_test_signature(saved,"test/codec.spec.ts","../other","encode").empty(),
+                        "Signature crossed a module boundary");
+                    saved.messages.back().tool_call_id="stale";
+                    require(hint().empty(),"Unmatched edit supplied a signature");
+                    saved.messages.back().tool_call_id="edit";
+                    saved.messages.push_back({MessageRole::assistant,"",{{"later","edit_file",R"({"path":"codec.ts","new_text":"removed"})"}}});
+                    saved.messages.push_back({MessageRole::tool,receipt.dump(),{},"later"});
+                    require(hint().empty(),"Earlier signature revived after a later change");
+                }
                 auto suite=test_request;
                 const std::string heading="import { decode, parse } from '../codec'";
                 Json suite_page={{"path","test/codec.spec.ts"},{"offset",1},{"lines_read",3},{"has_more",true},
@@ -198,13 +251,27 @@ int main(int argc,char** argv) {
                         edit["new_text"]=="import { decode, parse, encode } from '../codec'\n\n"+code,
                         "Did not preserve test import or inserted unrelated data");
                     for(auto bad:{"BEGIN_TEST\ntest('a', () => encode(1))","BEGIN_TEST\ntest('wrong', decode)\nEND_TEST",
-                                 "BEGIN_TEST\nimport { encode } from 'other'\nEND_TEST"}){
+                                 "BEGIN_TEST\nimport { encode } from 'other'\nEND_TEST",
+                                 "BEGIN_TEST\ntest('a', () => {\n// @ts-expect-error\nexpect(encode(0.5)).toBe('0')\n})\nEND_TEST",
+                                 "BEGIN_TEST\nit('a', () => {\n// @ts-ignore\nexpect(encode(1)).toBe('1')\n})\nEND_TEST"}){
                         ModelCompletion reply{bad,"","stop"};
                         try{cantorserve::repair_page_proposal(reply,*insertion,"bad");throw std::runtime_error("Malformed named test accepted");}
                         catch(const ModelProtocolError&){}
                     }
                 }
-                for(auto line:{"import { decode as other } from '../codec'","import { encode } from '../codec'",
+                {
+                    current=suite;
+                    const std::string same="import { encode, parse } from '../codec'";
+                    suite_page["content"]=same+"\n\ntest('old', check)\n";
+                    current.messages.back().content=suite_page.dump();
+                    const auto existing=cantorserve::focus_repair_pages(current,cantorserve::RepairIntent::test_first);
+                    require(existing&&existing->test_import==same&&existing->anchor==same,"Existing named import was lost or duplicated");
+                    const std::string code="test('precision', () => { expect(encode(1, 2)).toBe('01') })";
+                    ModelCompletion addition{"BEGIN_TEST\n"+code+"\nEND_TEST","","stop"};
+                    cantorserve::repair_page_proposal(addition,*existing,"save");
+                    require(Json::parse(addition.content)["arguments"]["new_text"]==same+"\n\n"+code,"Repeated import in regression test");
+                }
+                for(auto line:{"import { decode as other } from '../codec'","import { encode, encode } from '../codec'",
                                "import { check } from 'vitest'","import { parse } from '../codec'\nimport { check } from './lib'"}){
                     current=suite;
                     suite_page["content"]=std::string(line)+"\n\ntest('old', check)\n";
@@ -222,6 +289,21 @@ int main(int argc,char** argv) {
                     current.messages.back().content.find("const x = 0")!=std::string::npos&&
                     current.messages.back().content.find("first page only")!=std::string::npos,
                     "Navigation retry did not isolate the observed page");
+                auto fenced=[&](const std::string& before,const std::string& after){
+                    ModelCompletion reply{"EDIT lib/source.ts\nOLD\n"+before+"\nNEW\n"+after+"\nEND_EDIT","","stop"};
+                    cantorserve::repair_page_proposal(reply,*pages,"save");
+                    cantorserve::decode_action(reply,current,"save");
+                    return Json::parse(reply.tool_calls.at(0).arguments_json);
+                };
+                const std::string a="```ts\nconst x = 0\n```",b="```ts\nconst x = 1\n```";
+                const auto clean=fenced(a,b);
+                require(clean.at("old_text")=="const x = 0"&&clean.at("new_text")=="const x = 1",
+                    "Code fences passed through to the file edit");
+                for(const auto& invalid:{std::pair{a,std::string("const x = 1")},std::pair{a,std::string("```js\nconst x = 1\n```")},
+                    std::pair{std::string("```ts\nconst x = 9\n```"),b},std::pair{a,b+"\nmore"}}){
+                    try{fenced(invalid.first,invalid.second);throw std::runtime_error("Ambiguous fences accepted");}
+                    catch(const ModelProtocolError&){}
+                }
                 ModelCompletion wrong{"EDIT lib/other.ts\nOLD\na\nNEW\nb\nEND_EDIT","","stop"};
                 try{cantorserve::repair_page_proposal(wrong,*pages,"save");throw std::runtime_error("Unobserved edit accepted");}
                 catch(const ModelProtocolError&){}

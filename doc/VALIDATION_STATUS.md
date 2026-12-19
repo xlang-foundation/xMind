@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Vue width follow-up — 2026-12-19
+
+[Edge follow-up and regression checks](evidence/20261219-vue-width.md)
+show xMind reopening an earlier helper by name and adding a width
+parameter and regression coverage. The isolated Mac build passed 58
+native tests. Independent checks passed 96 Vue shared tests and TypeScript.
+Rejected drafts and intermediate fixes make this an assisted run.
+
 ## Vue package test scope — 2026-12-19
 
 [Fresh Edge session](evidence/20261219-vue-named-tests.md#package-scope-fresh-session)
