@@ -17,7 +17,10 @@ const lateActivity=longActivity&&process.argv.includes('--late-activity');
 // during the same delayed event. The first 40-message page misses rows 5–45.
 const historyGap=lateActivity&&process.argv.includes('--history-gap');
 const historyRace=lateActivity&&process.argv.includes('--history-race');
-const progress=longActivity||process.argv.includes('--retry-progress');
+// Open two independent Edge windows. The second must retain the elapsed
+// execution time and silence, even without the first window's sessionStorage.
+const commandClock=process.argv.includes('--command-clock')&&!longActivity;
+const progress=commandClock||longActivity||process.argv.includes('--retry-progress');
 const busy={id:'busy',session_id:session.id,state:'running',parent_id:'',node_id:'',graph_root:false};
 
 // Replay the order observed in the live empty-stream recovery, holding
@@ -36,6 +39,18 @@ function retryEvents(){
 }
 function serve(queued){
   const events=progress?retryEvents():[];
+  if(commandClock){
+    events.length=0;
+    const now=Date.now(),operation_id='build-clock',tool='run_process';
+    const bytes=Buffer.from('[1/33] Building target\n');
+    const add=(kind,data)=>events.push({seq:events.length+1,run_id:busy.id,kind,data});
+    add('run.running',{started_ms:now-140000});
+    add('tool.started',{activity_id:operation_id,operation_id,name:'run_command',arguments:{executable:'cmake'}});
+    add('operation.awaiting_approval',{operation_id,tool});
+    add('operation.executing',{operation_id,tool,at_ms:now-60000});
+    add('process.output',{operation_id,profile_id:'workspace-command',at_ms:now-45000,
+      channel:'stdout',offset:0,encoding:'hex',retained_bytes:bytes.length,data:bytes.toString('hex')});
+  }
   if(longActivity){
     events.length=0;
     for(let i=0;i<128;i++){
@@ -48,7 +63,7 @@ function serve(queued){
   }
   let id,reads=0,writes=0,heldHistory;
   const replay=!queued&&process.argv.includes('--socket-close');
-  const mode=longActivity?'Long activity':progress?'Retry progress':queued?'Queue':'Send';
+  const mode=commandClock?'Command clock':longActivity?'Long activity':progress?'Retry progress':queued?'Queue':'Send';
   const admission=queued?'/v1/sessions/existing/inbox':'/v1/runs';
   const server=createServer(async(req,res)=>{
     const base='http://127.0.0.1:'+server.address().port;

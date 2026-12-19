@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Optimized xlang3 and command clocks — 2026-12-19
+
+[The optimized rebuild](evidence/20261219-xlang3-optimized.md#completed-release-build)
+exited 0 after 927,837 ms. The focused CTest run failed in the SDK
+driver. [Command timing](evidence/20261219-command-clock.md) now uses
+the recorded execution start in a new window. All 60 native and 672
+browser and renderer tests passed on the Mac.
+
 ## Build approval and execution deadlines — 2026-12-19
 
 [Edge deadline checks](evidence/20261219-xlang3-optimized.md#compilation-deadline)

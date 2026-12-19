@@ -1030,6 +1030,44 @@ test('focused live command follows its result without taking focus from another 
  }finally{win.close();}
 });
 
+test('a fresh window restores the executing command clock without counting approval or freshening quiet output',()=>{
+ for(const early of [false,true]){
+  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+  try{
+   let now=100000,tick,seq=0;
+   win.Date.now=()=>now;win.setInterval=fn=>{tick=fn;return 1;};
+   win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+   const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+   send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+   const event=(kind,data={})=>send({type:'event',executionObservedMs:now,lastObservedMs:now,
+    event:{run_id:'root',seq:++seq,kind,data:{operation_id:'op',activity_id:'op',...data}}});
+   event('run.running',{started_ms:10000});
+   const start=()=>event('tool.started',{name:'run_command',arguments:{executable:'cmake'}});
+   if(!early)start();
+   event('operation.executing',{tool:'run_process',at_ms:40000});
+   if(early)start();
+   const row=doc.querySelector('#activity-running summary');
+   tick();assert.match(row.textContent,/Executing 60s.*No update for 60s/);
+   const stream=doc.createElement('section');stream.dataset.operationId='op';
+   doc.getElementById('process-streams').append(stream);
+   event('process.output',{at_ms:70000});tick();
+   assert.match(row.textContent,/Executing 60s.*No update for 30s/);
+   stream.dataset.outputBytes='82000';
+   event('process.progress',{output_bytes:82000,at_ms:80000});tick();
+   assert.match(row.textContent,/Executing 60s.*No update for 20s/);
+   assert.match(doc.querySelector('.activity-time').textContent,/Last update 20s ago/);
+   now+=1000;
+   for(const at_ms of [now+90000,2000,79000,null,'82000']){
+    event('process.output',{at_ms});tick();
+    assert.match(row.textContent,/Executing 61s.*No update for 21s/);
+   }
+   event('process.output',{at_ms:now});tick();
+   assert.doesNotMatch(row.textContent,/No update/);
+   event('run.completed');
+   assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/Executing 61s/);
+  }finally{win.close();}
+ }
+});
 test('command clock excludes approval and keeps its observed start across reload and output',()=>{
  const {activityReceipts}=require('../browser.js');
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;

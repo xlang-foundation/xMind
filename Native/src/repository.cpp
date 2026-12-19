@@ -547,6 +547,9 @@ struct Repository::Impl {
         database.execute("UPDATE operation_resources SET state=? WHERE operation_id=?",{to_string(operation.state),operation.id});
         Json record={{"operation_id",operation.id},{"tool",operation.spec.tool}};
         if(!operation.decision_actor.empty()) record["decision_actor"]=operation.decision_actor;
+        // Persist the start of execution, excluding time spent in review.
+        if(operation.state==OperationState::executing && operation.spec.tool=="run_process")
+            record["at_ms"]=now_ms();
         event(operation.spec.run_id,"operation."+to_string(operation.state),record.dump());
     }
     void cancel_waiting(const std::string& run_id) {

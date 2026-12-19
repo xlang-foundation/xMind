@@ -272,6 +272,10 @@ class LiveOutput {
     std::size_t offsets_[2]{};
     unsigned partials_=0, samples_=0;
     std::uint64_t sampled_=0;
+    static std::int64_t event_ms(){
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+    }
     Clock::time_point last_sample_{};
     Clock::time_point last_{};
 public:
@@ -289,7 +293,7 @@ public:
                     last_=now;
                 }
                 const auto payload=Json{{"operation_id",operation},{"profile_id",profile},
-                    {"channel",i?"stderr":"stdout"},{"encoding","hex"},{"offset",offset},
+                    {"at_ms",event_ms()},{"channel",i?"stderr":"stdout"},{"encoding","hex"},{"offset",offset},
                     {"retained_bytes",size},{"data",hex_output(bytes.substr(offset,size))}};
                 (void)store.append_event(run,"process.output",payload.dump()).get();
                 offset+=size;
@@ -301,7 +305,7 @@ public:
         if((!result.truncated && partials_<64) || total<=sampled_ ||
            total<=offsets_[0]+offsets_[1] ||
            (!done && (samples_>=512 || (samples_ && now-last_sample_<1s))))return;
-        const auto counts=Json{{"operation_id",operation},{"profile_id",profile},{"output_bytes",total}};
+        const auto counts=Json{{"operation_id",operation},{"profile_id",profile},{"output_bytes",total},{"at_ms",event_ms()}};
         (void)store.append_event(run,"process.progress",counts.dump()).get();
         sampled_=total;
         last_sample_=now;

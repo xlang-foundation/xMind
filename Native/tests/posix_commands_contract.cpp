@@ -2842,11 +2842,18 @@ int main(int argc,char** argv){
         };
         auto captured=[&](const std::string& op){
             std::array<std::string,2> channels;
+            std::int64_t executing=0;
             std::size_t count=0;
             for(const auto& event:store.events("first").get()){
-                if(event.kind!="process.output")continue;
+                if(event.kind!="process.output" && event.kind!="operation.executing")continue;
                 const auto data=Json::parse(event.json);
                 if(data.at("operation_id")!=op)continue;
+                if(event.kind=="operation.executing"){
+                    executing=data.at("at_ms").get<std::int64_t>();
+                    continue;
+                }
+                require(executing>0 && data.at("at_ms").get<std::int64_t>()>=executing,
+                        "output missing its original execution timeline");
                 const bool error=data.at("channel")=="stderr";
                 require((error||data.at("channel")=="stdout") && data.at("encoding")=="hex" &&
                         data.at("profile_id")=="workspace-command","wrong stream binding");
@@ -2883,7 +2890,7 @@ int main(int argc,char** argv){
         for(const auto& event:store.events("first").get()){
             if(event.kind!="process.progress")continue;
             const auto data=Json::parse(event.json);
-            require(data.size()==3 && data.at("operation_id")=="verbose" &&
+            require(data.size()==4 && data.at("at_ms").get<std::int64_t>()>0 && data.at("operation_id")=="verbose" &&
                     data.at("profile_id")=="workspace-command" && data.at("output_bytes")>sampled,
                     "unrelated, leaking or stale progress event");
             sampled=data.at("output_bytes").get<std::uint64_t>();

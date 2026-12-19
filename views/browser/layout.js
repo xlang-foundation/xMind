@@ -383,15 +383,16 @@
   const seconds=ms=>Math.max(0,Math.floor(ms/1000))+'s';
   const executingCommand=row=>row.kind==='command'&&row.state==='running'&&row.operationPhase==='executing'&&row.card.dataset.phase==='working';
   function tickActivity(){
-    const time=Date.now(),quiet=time-lastUpdate;
+    const time=Date.now(),active=[...activityRows.values()].filter(row=>row.state==='running');
+    const commandActive=active.some(executingCommand);
+    const solo=commandActive&&active.length===1?active[0]:undefined;
+    const quiet=time-(solo?.commandUpdate??solo?.executingSince??lastUpdate);
     // Replaying headers in a newly opened tab is not fresh model output.
     const waiting=awaitingSince!==undefined&&activityPhase==='running'&&!streamNotice&&
-      !stoppingRun&&!activityApprovals&&!pendingMcpOperations.size&&
-      ![...activityRows.values()].some(row=>row.state==='running');
+      !stoppingRun&&!activityApprovals&&!pendingMcpOperations.size&&!active.length;
     const stalled=(waiting?time-awaitingSince:quiet)>=15000 && now.dataset.state==='running';
     now.dataset.stalled=String(stalled);
     const parts=[backendStart?'Elapsed '+seconds(time-backendStart):'Observed '+seconds(time-startedAt)];
-    const commandActive=[...activityRows.values()].some(executingCommand);
     if(!commandActive&&requestNumber)parts.push('Request '+requestNumber);
     if(!commandActive&&fragments)parts.push(fragments+(fragments===1?' chunk':' chunks'));
     // The shared call clock validates run, attempt and timestamp before marking traffic.
@@ -399,12 +400,13 @@
     if(waiting)parts.push((documentCall?'Awaiting complete reply for ':'Awaiting first output for ')+seconds(time-awaitingSince));
     else parts.push(stalled&&!commandActive?silence+seconds(quiet):'Last update '+seconds(quiet)+' ago');
     clockLine.textContent=parts.join(' · ');
-    for(const row of activityRows.values())if(row.state==='running'){
-      const silent=time-row.updated;
+    for(const row of active){
+      const silent=time-(executingCommand(row)?row.commandUpdate??row.executingSince??row.updated:row.updated);
       row.card.dataset.stalled=String(silent>=15000);
-      if(executingCommand(row)&&(row.executionObserved||row.commandLimit||row.progressLabel)){
-        // This is observation time, never a promised deadline or execution receipt.
-        const timing=row.executionObserved?'Observed '+seconds(time-row.executionObserved):'';
+      if(executingCommand(row)&&(row.executingSince||row.executionObserved||row.commandLimit||row.progressLabel)){
+        // Older events have only the local observation clock. Never include review time.
+        const timing=row.executingSince?'Executing '+seconds(time-row.executingSince):
+          row.executionObserved?'Observed '+seconds(time-row.executionObserved):'';
         const quietLabel=silent>=15000?'No update for '+seconds(silent):'';
         row.duration.textContent=[timing,row.commandLimit,row.progressLabel,quietLabel].filter(Boolean).join(' · ');
         continue;
@@ -507,6 +509,7 @@
         const early=earlyOperations.get(key);
         advanceOperation(row,early.state,early.observed);
         if(early.executionObserved)row.executionObserved=early.executionObserved;
+        if(early.executingSince)row.executingSince=early.executingSince;
         earlyOperations.delete(key);
       }
       // A first snapshot may already be present when the saved start is replayed.
@@ -917,6 +920,15 @@
     return done?(ctest?'CTest':'Ninja')+' output · '+done+'/'+total:'';
   };
   const flushOutput=()=>{outputFrame=undefined;for(const row of activityRows.values())if(row.outputDirty){row.outputDirty=false;const follow=row.output.scrollHeight-row.output.scrollTop-row.output.clientHeight<24;row.output.hidden=false;row.output.textContent=row.tail;if(follow)row.output.scrollTop=row.output.scrollHeight;}};
+  function recordCommandUpdate(row,data,now){
+    if(!row.executingSince||row.boundId!==data.operation_id)return;
+    const at=data.at_ms;
+    // Old backends omitted output timestamps. A malformed or reordered
+    // timestamp must not make a quiet command look newly active.
+    const stamp=at===undefined?row.updated:at;
+    if(Number.isSafeInteger(stamp)&&stamp>=(row.commandUpdate??row.executingSince)&&stamp<=now)
+      row.commandUpdate=stamp;
+  }
   const handleActivityEvent=(event,child,lastObservedMs,toolStartedMs,executionObservedMs)=>{
     if(!event||typeof event.kind!=='string')return;
     const kind=event.kind,data=event.data||{},scope=child||event.run_id||activityRun||'root';
@@ -958,6 +970,7 @@
       const bytes=data.output_bytes.toLocaleString('en-US')+' bytes observed · Preview limited';
       row.progressLabel=row.previewStep?'Last Ninja step in preview · '+row.previewStep+' · '+bytes:bytes;
       lastUpdate=row.updated=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=now?lastObservedMs:now;
+      recordCommandUpdate(row,data,now);
       syncActivity();
       return;
     }
@@ -988,13 +1001,16 @@
       const phase=kind.slice('operation.'.length);
       const executionObserved=phase==='executing'&&Number.isSafeInteger(executionObservedMs)&&
         executionObservedMs>0&&executionObservedMs<=received?executionObservedMs:undefined;
+      const executingSince=phase==='executing'&&data.tool==='run_process'&&Number.isSafeInteger(data.at_ms)&&
+        data.at_ms>0&&data.at_ms<=received&&(child||!backendStart||data.at_ms>=backendStart)?data.at_ms:undefined;
       if(row){
+        if(executingSince&&!row.executingSince)row.executingSince=executingSince;
         if(executionObserved&&!row.executionObserved)row.executionObserved=executionObserved;
         advanceOperation(row,phase,lastUpdate);syncActivity();
       }else if((!late||replay||archivedOperations.has(operationKey(scope,data.operation_id)))&&Object.hasOwn(operationRank,phase)){
         const key=operationKey(scope,data.operation_id);
         if(operationRank[phase]>(operationRank[earlyOperations.get(key)?.state]||0))
-          remember(earlyOperations,key,{state:phase,observed:lastUpdate,executionObserved});
+          remember(earlyOperations,key,{state:phase,observed:lastUpdate,executionObserved,executingSince});
         if(archivedOperations.has(key)){reconcileEarlier(key);syncActivity();}
       }
       return;
@@ -1054,6 +1070,7 @@
       // Reuse the shared renderer's validated, offset-aware UTF-8 output.
       if(stream&&candidates.length===1){
         const row=candidates[0];row.updated=lastUpdate;row.operationId=data.operation_id;
+        recordCommandUpdate(row,data,received);
         if(row.name==='run_command'&&row.boundId===data.operation_id&&!row.observedBytes&&typeof row.args?.executable==='string'){
           const label=commandProgress(stream,row.args.executable);
           row.previewStep=label.startsWith('Ninja output · ')?label.slice('Ninja output · '.length):'';

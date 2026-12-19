@@ -189,3 +189,70 @@ and exact argument vector. The reviewed execution limit was 1,200,000 ms
 with 599,064 ms remaining for approval. Clicked Allow command in Edge
 once at 18:41:21 UTC. Event 3278 recorded execution and Activity showed
 1/33 on the resumed build. Approval and dispatch do not establish success.
+
+## Completed Release build
+
+Run `495af45e5dd64ba0a3ebccb9dcdc5fe3` finished with one process
+operation, exit 0 in 927,837 ms, 2,563 stdout bytes and zero stderr
+bytes. The final response after Edge reload correctly reported exit 0
+and no errors. Requests reported 4,943/49/0 and 4,710/57/0 input,
+output and cached tokens. TTFT was 74,374 and 76,811 ms respectively,
+with durations of 82,882 and 80,281 ms.
+
+Ninja logged 906,650 ms and 922,934 ms for the shared and static
+xlang_vm_loop.cpp objects. Edge sampled 1/33 then 2, 3, 29 and 31.
+The last printed line was 32/33. A displayed counter is not the
+command verdict. The command exited normally and produced these files.
+
+| File | SHA-256 |
+| --- | --- |
+| build/xlang3 | `852643da7c586d5e627ca9b6396707c278274d0b1948c0e2db884aa4ef3cf9bd` |
+| build/libxlang3_runtime.dylib | `f9bb80a34acd8310923bae658bf7e67a9e15420ae5303c9bfb4ce74bdb689e07` |
+| build/CMakeCache.txt | `942c207879d09a6a0aefbb96994db17c1ee068b520fcea4df6d3957e51e0c4a2` |
+| CTest JSON inventory | `d05aabf4007d5670492d801b75a3ea9f7a56bd7d0405744e1a63fbfe0e8d825e` |
+
+Confirmed Release -O3 -DNDEBUG, the link to libxlang3_runtime.dylib,
+unchanged tracked source hashes and 62 registered tests with 21 SDK
+drivers using Tools/check-xlang3-ctest.mjs. The arm64 disassembly
+of Interpreter::run_function in the new library reserves 0x17a50
+bytes after register saves, down from 0x120630. This is one stack
+frame, not the total stack use.
+
+## Focused server test under the SDK driver
+
+> Run only xlang3_cli_net_module_server_client with CTest in build, once with failure output. No edits or retries. Report the result and exit code.
+
+Run `12941f10817c4827a568298bf1c8fdfe`, operation
+`ab2547ec298c4d43b708f355b5f5d262`. The observer expected another
+argument order and an unanchored selector. Reopened the pending
+operation and approved the stricter selection once in Edge.
+
+```sh
+ctest -R '^xlang3_cli_net_module_server_client$' --output-on-failure --test-dir build
+```
+
+CTest returned 8 in 2,010 ms. The independent checker selected 53,53
+and found one failure and zero passes. Saved LastTest.log SHA-256
+`c2e922d89271214ed400d62f89b621ec7020042f5f7a7cc5f4839b411cc0e56c`.
+The tracked-file inventory remained unchanged. Edge restored the
+completed conversation turn, with a command warning and correct exit
+code and failed test name. Requests used 4,455/88/0 and 4,380/66/0
+tokens (input/output/cached), 76,186 and 64,214 ms to first token and
+84,725 and 76,711 ms total.
+
+CTest reported an aborted subprocess and two unclosed buffered file
+warnings. Those warnings alone do not establish the cause. The macOS
+report xlang3-2026-12-19-110020.ips identifies CTest as parent and
+SIGABRT from an invalid free in InstanceFreeList destruction at exit.
+Compared both UUIDs from the report with dwarfdump --uuid.
+
+| Binary | Executable | Runtime |
+| --- | --- | --- |
+| SDK, both match the report | 4C4C44D1-5555-3144-A1C2-C5574C2F49EB | 4C4C44B2-5555-3144-A14F-926EA33D01D4 |
+| Newly built | 17D95DB8-6EA4-3A16-8FF8-842AD43F3009 | 7711B4F4-1B77-3D5E-82D5-9C4F27C4A67F |
+
+The crashing process was the older SDK driver. The failure leaves the
+new server's behavior unresolved. The operator used system Python for
+some editing and diagnostic helpers contrary to the tooling instruction
+and repeated the report inspection under SDK xlang3. CTest itself ran
+the registered xlang3 driver.
