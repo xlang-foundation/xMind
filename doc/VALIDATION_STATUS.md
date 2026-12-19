@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Automatic retry after a file review — 2026-12-19
+
+[Three isolated Edge runs on macOS](evidence/20261218-read-answer-timeout.md#automatic-recovery-after-an-explicit-review-in-edge-on-2026-12-19)
+each read CMakeLists.txt once, encountered an injected silent timeout and
+retried once through real CantorServe with tools disabled. The last two
+runs checked CLI and Edge metrics against the journal after reload.
+Eight controlled recovery and refusal cases passed. A natural timeout
+on the current build remains open.
+
 ## Identify the timeout and restore the prompt — 2026-12-19
 
 [Edge recovery from the saved CantorServe failure](evidence/20261218-read-answer-timeout.md#reopening-a-real-timeout-in-edge-on-2026-12-19)

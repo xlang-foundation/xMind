@@ -10,17 +10,22 @@ function ledger(file,session){
     db.exec('BEGIN');
     const runs=db.prepare('SELECT id,state FROM runs WHERE session_id=? ORDER BY rowid').all(session);
     assert.ok(runs.length);
-    const events=db.prepare(`SELECT kind,json_extract(payload,'$.attempt_id') attempt,
+    const events=db.prepare(`SELECT seq,kind,json_extract(payload,'$.attempt_id') attempt,
+      json_extract(payload,'$.rejected_attempt') rejected,json_extract(payload,'$.received_output') received,
       json_extract(payload,'$.at_ms') at_ms,json_extract(payload,'$.elapsed_ms') elapsed,
       json_extract(payload,'$.first_token_ms') first_ms,json_extract(payload,'$.prompt_tokens') input,
       json_extract(payload,'$.completion_tokens') output,
       json_extract(payload,'$.prompt_tokens_details.cached_tokens') cache
       FROM events WHERE run_id=? AND kind IN
-      ('budget.model_call.started','model.usage','budget.model_call.finished') ORDER BY seq`);
+      ('budget.model_call.started','model.usage','budget.model_call.finished','agent.read_answer_retry') ORDER BY seq`);
     const clock=db.prepare(`SELECT c.updated_ms-json_extract(e.payload,'$.started_ms') elapsed,
-      (SELECT count(*) FROM events WHERE run_id=c.run_id AND kind='agent.incomplete_action_retry') retries
+      (SELECT count(*) FROM events WHERE run_id=c.run_id AND kind IN
+       ('agent.incomplete_action_retry','agent.read_answer_retry','agent.command_evidence_required',
+        'agent.browser_evidence_required','agent.provider_context_retry')) retries
       FROM run_status_clock c JOIN events e ON e.run_id=c.run_id
       WHERE c.run_id=? AND e.kind='run.running'`);
+    // Journal sequence numbers are shared across sessions.
+    const previous=db.prepare('SELECT max(seq) seq FROM events WHERE run_id=? AND seq<?');
     const timeout=db.prepare(`SELECT 1 FROM events WHERE run_id=? AND kind='run.failed'
       AND json_extract(payload,'$.reason')='provider_timeout'`);
     return runs.map(({id,state})=>{
@@ -34,7 +39,14 @@ function ledger(file,session){
         const end=rows[i++];
         assert.equal(end?.kind,'budget.model_call.finished');
         assert.ok(start.attempt && start.attempt===end.attempt);
-        if(!usage)assert.ok(i===rows.length&&(state==='cancelled'||(state==='failed'&&timeout.get(id))),
+        if(rows[i]?.kind==='agent.read_answer_retry'){
+          const retry=rows[i++];
+          assert.equal(previous.get(id,retry.seq).seq,end.seq,'Retry must follow the rejected attempt');
+          assert.equal(retry.rejected,start.attempt);
+          assert.equal(retry.received,0);
+          assert.equal(end.first_ms,null);
+          assert.equal(rows[i]?.kind,'budget.model_call.started');
+        }else if(!usage)assert.ok(i===rows.length&&(state==='cancelled'||(state==='failed'&&timeout.get(id))),
           'Unexpected missing provider receipt');
         const {input,output,cache}=usage??{input:null,output:null,cache:null};
         if(end.elapsed===null)assert.ok([start.at_ms,end.at_ms].every(Number.isSafeInteger));
