@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Changed browser inputs — 2026-12-19
+
+The [native Edge regression](evidence/20261219-browser-observations.md#draft-changes-and-replacement-selections)
+reproduced an overwrite after a suffix change and a separate loss of
+selection. Both checks now pass alongside stale key and focus cases.
+The Mac build passed 58/58 and retained the recorded runs on restart.
+The browser fixture used local pages without a model call.
+
 ## Browser snapshots and editable content — 2026-12-19
 
 [Native Edge checks](evidence/20261219-browser-observations.md)

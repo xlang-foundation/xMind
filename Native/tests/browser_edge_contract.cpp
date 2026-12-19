@@ -129,10 +129,21 @@ int main(int argc,char** argv) {
       <article><h1>Visible heading</h1><pre hidden>PRIVATE-code</pre><pre>visible.code()</pre>
         <div id="draft" contenteditable="true" aria-label="Draft editor">PRIVATE-page-editor</div>
         <button onclick="document.getElementById('draft').innerText='PRIVATE-changed'">Revise draft</button>
+        <input id="shortDraft" aria-label="Subject" value="PRIVATE-old">
+        <textarea id="longDraft" aria-label="Notes">PRIVATE-start</textarea>
+        <input aria-label="On focus" onfocus="this.value='PRIVATE-focus'">
+        <input aria-label="Selection" value="PRIVATE-subject" onfocus="queueMicrotask(()=>this.setSelectionRange(1,1))">
+        <textarea aria-label="Oversize" id="oversize"></textarea>
+        <div id="editor" aria-label="Long editor" contenteditable="true"></div>
+        <button onclick="shortDraft.value='PRIVATE-new';longDraft.value+='!';editor.innerText+='!'">Change values</button>
+        <p id="feedback">No input yet</p>
         <textarea>PRIVATE-page-draft</textarea></article>
       <iframe srcdoc="<p>Visible frame</p><div contenteditable='true'>PRIVATE-frame</div>"></iframe>
       <div id="widget"></div><div id="invisible" hidden></div>
       <script>
+        editor.innerText='PRIVATE-'+ 'x'.repeat(200);
+        oversize.value='x'.repeat(65537);
+        document.addEventListener('input',()=>feedback.textContent='Input received');
         widget.attachShadow({mode:'open'}).innerHTML=
           '<style>/* PRIVATE-style */</style><span hidden>PRIVATE-hidden</span>'+
           '<span style="visibility:hidden">PRIVATE-css</span><textarea>PRIVATE-draft</textarea>'+
@@ -290,8 +301,32 @@ int main(int argc,char** argv) {
         {"index",visible_index("Draft editor")},{"text","overwrite"}});
     check(stale_editor.contains("error")&&stale_editor.dump().find("Stale control")!=std::string::npos,
           "changed draft still accepted input");
+    action("click",{{"index",visible_index("Change values")}});
+    for(const auto* name:{"Long editor","Subject","Notes","On focus"}){
+      const auto result=browser_action(browser_binding("one"),{{"action","type"},
+          {"index",visible_index(name)},{"text","overwrite"}});
+      check(result.contains("error")&&result.dump().find("Stale control")!=std::string::npos,
+            "changed text accepted input");
+    }
+    check(browser_action(browser_binding("one"),{{"action","key"},{"index",visible_index("Notes")},
+        {"text","Backspace"}}).contains("error"),"changed textarea accepted key");
+    check(browser_action(browser_binding("one"),{{"action","enter"},{"index",visible_index("Subject")}})
+        .contains("error"),"changed field accepted Enter");
+    const auto selection=browser_action(browser_binding("one"),{{"action","type"},
+        {"index",visible_index("Selection")},{"text","overwrite"}});
+    check(selection.contains("error")&&selection.dump().find("Selection changed")!=std::string::npos,
+          "changed selection accepted input");
+    const auto too_large=browser_action(browser_binding("one"),{{"action","type"},
+        {"index",visible_index("Oversize")},{"text","overwrite"}});
+    check(too_large.contains("error")&&too_large.dump().find("too large")!=std::string::npos,
+          "unverified draft accepted input");
+    wait("No input yet");
     check(action("snapshot").dump().find("PRIVATE-")==std::string::npos,
           "changed draft reached observation");
+    for(const auto* name:{"Subject","Notes","Long editor"})
+      check(action("type",{{"index",visible_index(name)},{"text","new text"}}).at("matches")==true,
+            "freshly inspected draft did not accept typing");
+    wait("Input received");
     action("navigate", {{"url", base + "/labels"}});
     wait("Labels ready");
     const auto labels = action("accessibility");

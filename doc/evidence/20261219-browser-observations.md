@@ -63,3 +63,42 @@ and 346 ms on the latest success. There were no page errors or
 requests to create runs, change operations or submit queued prompts.
 This is a UI continuity check. The browser observation regression
 itself ran via native CDP and did not involve CantorServe.
+
+## Draft changes and replacement selections
+
+On the same Mac and Edge fixture, extend /visibility with a text field,
+textarea and editable element. Set the editor to a synthetic draft
+over 200 characters long. Take a snapshot, then click Change values
+to alter all three drafts, changing only the suffix of the editor.
+The initial failure was “changed text accepted input”. The controller
+had compared only the first 140 characters of the editor and had no
+snapshot value for ordinary text fields. A separate focus handler
+collapsed the selection without changing the input value. That case
+failed with “changed selection accepted input” after the value fix.
+
+Run the native browser executable as above. Verify the stale fields,
+an input modified on focus, a collapsed selection and an oversized
+draft all reject typing. Verify stale Backspace and Enter are rejected.
+The fixture still shows “No input yet”. Take a fresh snapshot, check
+that no synthetic PRIVATE- draft is present, and verify successful
+replacement in the text field, textarea and long editor. Existing tests
+exercise repeat typing, Enter and inputs in same-origin and shadow trees.
+
+The updated implementation supersedes the 140-character comparison
+above. It compares the full rendered text or value up to 65,536 UTF-16
+code units in the isolated world, declining larger drafts. A confirmed
+replacement updates the comparison value for the next action. The last
+check and CDP dispatch are separate operations. This does not establish
+atomicity, protection for non-text changes, or selection checks on input
+types that expose no selection range.
+
+The native Edge fixture passed twice with executable SHA-256
+91ba0382a9dd510f2be4910649479f23a974fe92bceaf3c0dbdd350e40531999.
+
+The isolated Mac build passed 58/58 native tests in 92.57 seconds.
+Idle restart installed SHA-256
+87b39c2adfeb77fa3ce1f7d3d0691b7913b25e7b6c9ef12707803cc2ae227fc0.
+Reopening the local UI in Edge and switching between the same two
+recorded runs again showed signal 6 and exit 0 respectively, with
+no page errors or run, operation or inbox writes. Journal counts
+remained 2,315 runs, 9,513 messages and 134,927 events.

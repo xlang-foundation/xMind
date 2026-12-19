@@ -42,14 +42,19 @@ inline constexpr char browser_dom[]=R"JS(
      Array.prototype.slice.call(e.labels||[],0,8).map(caption).filter(Boolean).join(' ')).slice(0,140);
  };
  const label=e=>field(e)?fieldLabel(e):String(e.getAttribute('aria-label')||excerpt(e,140)||e.title||e.name||e.id||'').trim().slice(0,140);
- // Keep the old editable-text check local to the isolated world. Never
- // use a draft as its own public label or silently overwrite a changed draft.
- const draft=e=>e.isContentEditable?e.innerText.slice(0,140):undefined;
+ const textField=e=>e.isContentEditable||['text','textarea','search','url','email','tel','number'].includes(e.type);
  const shown=e=>e.isConnected&&e.getClientRects().length&&getComputedStyle(e).visibility==='visible'&&!e.matches(':disabled');
  const identity=e=>JSON.stringify([e.id,e.name,e.type,e.getAttribute('role'),e.target,
    e.formAction,e.formTarget,e.form?.action,e.form?.target,e.isContentEditable,e.placeholder,e.title]);
  const sensitive=e=>/password|hidden/.test(e.type)||/password|one-time-code|cc-|token|secret|api.key/i.test(
-   [label(e),draft(e),e.name,e.autocomplete,e.placeholder,e.id,e.title,e.getAttribute('aria-label')].join(' '));
+   [label(e),e.isContentEditable?e.innerText.slice(0,140):'',e.name,e.autocomplete,e.placeholder,e.id,e.title,e.getAttribute('aria-label')].join(' '));
+ // Values stay in this document's isolated world. Never use a prefix as
+ // evidence that a longer draft is unchanged, or serialize it in a receipt.
+ const draft=e=>{
+   if(!textField(e)||sensitive(e))return undefined;
+   const value=e.isContentEditable?e.innerText:e.value;
+   return value.length<=65536?value:null;
+ };
  const choices=e=>Array.from(e.options).filter(o=>!o.matches(':disabled')&&!o.closest('[hidden]')&&
    getComputedStyle(o).display!=='none'&&getComputedStyle(o).visibility==='visible');
  const bing=/(^|\.)bing\.com$/.test(location.hostname)&&location.pathname==='/search';
@@ -124,9 +129,13 @@ inline constexpr char browser_dom[]=R"JS(
      code:Array.from(main?.querySelectorAll('pre')||[]).filter(visibleRoot).slice(0,3).map(p=>excerpt(p,500)).filter(Boolean)};
  }
  const saved=state.nodes.get(a.index),e=saved?.e;
- if(!e||!shown(e)||e.href!==saved.href||label(e)!==saved.label||identity(e)!==saved.identity||
-    (!a.check&&draft(e)!==saved.draft))return {error:'Stale control. Read a new snapshot.'};
+ if(!e||!shown(e)||e.href!==saved.href||label(e)!==saved.label||identity(e)!==saved.identity)
+   return {error:'Stale control. Read a new snapshot.'};
  if(sensitive(e)||e.type==='file'&&a.action!=='upload')return {error:'Sensitive controls require manual input.'};
+ if(!a.check&&textField(e)){
+   if(saved.draft===null)return {error:'Draft too large to verify. Use manual input.'};
+   if(draft(e)!==saved.draft)return {error:'Stale control. Read a new snapshot.'};
+ }
  if(e.href&&!/^https?:\/\//i.test(e.href)&&a.action!=='download')return {error:'Unsupported link.'};
  if(a.action==='upload'){
    if(e.type!=='file')return {error:'Select a file input.'};
@@ -136,12 +145,29 @@ inline constexpr char browser_dom[]=R"JS(
    for(const name of ['input','change'])e.dispatchEvent(new Event(name,{bubbles:true}));
    return {attached:e.files.length===1};
  }
- if(a.action==='type'&&(!['text','textarea','search','url','email','tel','number'].includes(e.type)&&!e.isContentEditable||e.readOnly))
+ if(a.action==='type'&&(!textField(e)||e.readOnly))
    return {error:'Choose an editable text field.'};
- if(a.check)return {matches:(e.isContentEditable?e.innerText:e.value)===a.text};
+ if(a.check){
+   const matches=draft(e)===a.text;
+   if(matches)saved.draft=a.text;
+   return {matches};
+ }
  if(!a.verify&&a.action!=='drag')e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
  if(['key','type','enter'].includes(a.action)){
    if(a.verify){
+     // A focus handler can collapse the replacement selection without
+     // changing either the selected element or its current value.
+     if(a.action==='type'){
+       if(e.isContentEditable){
+         const selection=e.ownerDocument.getSelection();
+         const range=selection?.rangeCount===1&&selection.getRangeAt(0);
+         if(!range||range.startContainer!==e||range.endContainer!==e||
+            range.startOffset!==0||range.endOffset!==e.childNodes.length)
+           return {error:'Selection changed. Read a new snapshot.'};
+       }else if(e.selectionStart!=null&&(e.selectionStart!==0||e.selectionEnd!==e.value.length)){
+         return {error:'Selection changed. Read a new snapshot.'};
+       }
+     }
      // Do not reclaim focus. Follow the active chain out of shadow trees
      // and same-origin frames, whose local activeElement may be stale.
      for(let node=e;node;){
@@ -155,7 +181,7 @@ inline constexpr char browser_dom[]=R"JS(
    e.focus();
    if(e.getRootNode().activeElement!==e)return {error:'Control cannot receive keyboard input.'};
    if(a.action==='type'){
-     if(e.isContentEditable){const range=document.createRange();range.selectNodeContents(e);const selection=e.ownerDocument.getSelection();selection.removeAllRanges();selection.addRange(range)}
+     if(e.isContentEditable){const range=e.ownerDocument.createRange();range.selectNodeContents(e);const selection=e.ownerDocument.getSelection();selection.removeAllRanges();selection.addRange(range)}
      else e.select();
    }
    return {focused:true};
