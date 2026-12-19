@@ -40,6 +40,16 @@ const dom=readFileSync(require.resolve('../src/browser_dom.hpp'),'utf8').split('
       const point=await observe({action:'click',index:link.index});
       assert.equal(point.citationCandidate,i===0?source:'');
     }
+    // A result can change from a redirect to a direct link while waiting
+    // for approval. Neither the click nor the old index may survive.
+    const original=results.searchResults[0].index;
+    await page.locator('#b_results a').first().evaluate(e=>e.href+='-updated');
+    const changed=await observe({action:'click',index:original});
+    assert.equal(changed.stale,true);
+    const refreshed=(await observe(snapshot)).searchResults;
+    assert.notEqual(refreshed[0].index,original);
+    assert.equal(refreshed[1].index,results.searchResults[1].index);
+    assert.ok((await observe({action:'click',index:original})).error);
     await page.goto(source);
     assert.equal((await observe(snapshot)).citation,undefined);
     const cite={...snapshot,citationCandidate:source};

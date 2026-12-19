@@ -1904,6 +1904,28 @@ int main() {
         search.guide(choose);
         assert(choose.messages.front().content.find("browser_use click")!=std::string::npos);
         assert(choose.messages.front().content.find("snapshot now")==std::string::npos);
+        {
+            const J click={{"action","click"},{"index",7}};
+            const J stale={{"error",{{"code","control_unavailable"},{"stale",true}}}};
+            auto changed=search;
+            changed.record(stale,click);
+            assert(changed.failed && changed.needs_snapshot && changed.indices.empty());
+            assert(!changed.permits_result_step({pick}));
+            changed.record({{"searchResults",J::array({J{{"index",17},{"label","Updated link"}}})}},snapshot);
+            assert(!changed.failed && !changed.permits_result_step({pick}));
+            assert(changed.permits_result_step({proposal({{"action","click"},{"index",17}})}));
+            changed.record(stale,{{"action","click"},{"index",17}});
+            assert(changed.failed && !changed.needs_snapshot && changed.indices.empty());
+            auto uncertain=search;
+            uncertain.record({{"dispatched","click"},{"next","snapshot"}},click);
+            assert(uncertain.failed && !uncertain.needs_snapshot && !uncertain.permits_result_step({pick}));
+            for(auto reason:{"control_unavailable","browser_action_unavailable","permission_denied"}){
+                auto rejected=search;
+                rejected.record({{"error",{{"code",reason}}}},click);
+                assert(!rejected.needs_snapshot && rejected.indices.empty() &&
+                       !rejected.permits_result_step({pick}));
+            }
+        }
         search.record(clicked,{{"action","click"},{"index",8}});
         search.record(page,snapshot);
         assert(!search.observed);
@@ -1949,6 +1971,27 @@ int main() {
                    "Use the browser only. Search for dogs, open the first result. Only use Bing.",
                    "Use the browser only. Search for dogs, open the first result. Before searching show your plan."})
         assert(turn_limits(task).search_query.empty());
+    for(auto task:{"Use only the attached tab. Read the current page and tell me its heading and the build status.",
+                   "Use the browser only. Read the current page again. Does map call the callback for empty slots in a sparse array?",
+                   "Use only the selected tab. Read this page and summarize it.",
+                   "Use the browser only. Read the current tab."}){
+        auto plan=turn_limits(task);
+        assert(plan.current_page && plan.requires_browser() && plan.page_read_url.empty() &&
+               !plan.page_new_tab && plan.search_query.empty());
+    }
+    for(auto task:{"Read the current page.",
+                   "Wait for me, use only the attached tab. Read this page.",
+                   "Use only the attached tab. Do not read this page.",
+                   "Use only the attached tab. Read the current page after I confirm.",
+                   "Use the browser only. Read this page and click the help link.",
+                   "Use the browser only. Read this page and tell me the title, then reload.",
+                   "Use the browser only. Read the current page if it is public.",
+                   "Use only the selected tab. Read the current page. Ask me first.",
+                   "Use the browser only. Read this page and summarize it without using tools.",
+                   "Use the browser only. Read the current page. What changed since the previous turn?",
+                   "Use only the attached tab. Read this page and report https://example.org/",
+                   "Use the browser only. Read the current page?","Use the browser only. Read this page in a new tab."})
+        assert(!turn_limits(task).current_page);
     assert(!turn_limits("Use the browser only?").browser_only);
     assert(!turn_limits("Only use the attached tab?").browser_only);
     assert(!turn_limits("Explain using only the attached browser tab in the manual.").browser_only);

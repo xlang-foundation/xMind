@@ -102,10 +102,13 @@ struct Cdp {
     auto result = evaluate(std::string(browser_dom) + "(" +
                                scoped.dump(-1, ' ', true) + ")",
                            context);
-    if (result.contains("error"))
-      return {
-          {"error",
-           {{"code", "control_unavailable"}, {"message", result.at("error")}}}};
+    if (result.contains("error")) {
+      Json error={{"code","control_unavailable"},{"message",result.at("error")}};
+      // Only a pre-input identity check can request another observation.
+      if (input.at("action")=="click" && result.value("stale",false))
+        error["stale"]=true;
+      return {{"error",std::move(error)}};
+    }
     return result;
   }
   void enable() {

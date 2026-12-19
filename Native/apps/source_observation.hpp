@@ -699,6 +699,39 @@ inline bool explicit_browser_only(std::string_view prompt){
     return browser&&no_other;
 }
 
+// An explicit current-page read needs exactly one observation. Keep mixed
+// tasks, conditional directions and references to earlier turns in the
+// normal planning path. Never derive a target or a query from page data.
+inline bool explicit_current_page(std::string_view prompt){
+    if(prompt.size()>1024 || prompt.find_first_of("\r\n\t:;/")!=prompt.npos)return false;
+    auto stop=prompt.find('.');
+    if(stop==prompt.npos || prompt.substr(0,stop).find_first_of(",!?")!=prompt.npos ||
+       !explicit_browser_only(prompt.substr(0,stop)))return false;
+    auto task=restriction_clause(prompt.substr(stop+1));
+    std::string_view tail=task;
+    for(std::string_view lead:{"read the current page","read this page","read the current tab"}){
+        if(!tail.starts_with(lead))continue;
+        tail.remove_prefix(lead.size());
+        if(tail.starts_with(" again"))tail.remove_prefix(6);
+        if(tail.empty() || tail==".")return true;
+        if(tail.starts_with(". ")){
+            tail.remove_prefix(2);
+            if(!tail.ends_with("?") || tail.find_first_of(".?!")!=tail.size()-1)return false;
+        }else if(!tail.starts_with(" and tell me ") && !tail.starts_with(" and summarize ") &&
+                 !tail.starts_with(" and report "))return false;
+        std::string words=" "+std::string(tail)+" ";
+        for(auto& c:words)if(c=='.'||c==','||c=='?'||c=='!')c=' ';
+        for(auto term:{" if "," after "," until "," before "," unless "," without "," then "," first ask ",
+                       " ask "," wait "," confirm "," not "," never "," only "," previous "," earlier ",
+                       " compare "," last turn "," click "," reload "," refresh "," open "," navigate ",
+                       " type "," select "," submit "," search "," save "," scroll "," screenshot ",
+                       " download "," upload "," new tab "," accessibility "})
+            if(words.find(term)!=words.npos)return false;
+        return true;
+    }
+    return false;
+}
+
 // Only shortcut a direct read with one literal destination. Do not infer
 // destinations from conversation history, tool output or quoted instructions.
 inline std::string explicit_page_read(std::string_view prompt, bool& new_tab){
@@ -816,6 +849,7 @@ struct BrowserReadReceipt {
 // Only observations from this turn can support a browser-only answer.
 struct AttachedBrowserEvidence {
     bool observed=false, needs_snapshot=false, retried=false, failed=false;
+    bool refreshed_listing=false;
     enum class SearchStep { none, search, results, choose, read, verified };
     SearchStep step=SearchStep::none;
     std::vector<int> indices;
@@ -851,6 +885,15 @@ struct AttachedBrowserEvidence {
         if(!result.is_object() || result.empty() || result.contains("error")){
             failed=true;
             observed=false;
+            if(step==SearchStep::choose && args.contains("action") && args["action"]=="click"){
+                const bool stale=result.contains("error") && result["error"].is_object() &&
+                    result["error"].contains("code") && result["error"]["code"]=="control_unavailable" &&
+                    result["error"].contains("stale") && result["error"]["stale"]==true;
+                indices.clear();
+                needs_snapshot=stale && !refreshed_listing;
+                step=needs_snapshot?SearchStep::results:SearchStep::search;
+                refreshed_listing|=needs_snapshot;
+            }
             return;
         }
         failed=false;
@@ -891,6 +934,12 @@ struct AttachedBrowserEvidence {
                 step=SearchStep::search;
                 indices.clear();
                 destination.clear();
+            }
+            if(action=="click" && step==SearchStep::choose){
+                // No confirmed destination. The click may already have run.
+                indices.clear();
+                step=SearchStep::search;
+                failed=true;
             }
             needs_snapshot=step==SearchStep::results || step==SearchStep::read;
             observed=step==SearchStep::verified;
@@ -938,7 +987,7 @@ struct TurnToolLimits {
     bool attachment_review=false;
     bool browser_only=false;
     std::string page_read_url,search_query;
-    bool cite_search=false;
+    bool cite_search=false,current_page=false;
     std::string comparison_source;
     bool requires_browser() const { return browser_only || !comparison_source.empty(); }
     bool page_accessibility=false, page_new_tab=false;
@@ -1103,6 +1152,7 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     }
     limits.browser_only=explicit_browser_only(prompt);
     if(limits.browser_only){
+        limits.current_page=explicit_current_page(prompt);
         limits.search_query=explicit_browser_search(prompt);
         if(!limits.search_query.empty()){
             auto follow=std::string(prompt.substr(prompt.find(", ")+2));

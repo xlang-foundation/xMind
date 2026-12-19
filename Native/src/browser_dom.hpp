@@ -132,8 +132,14 @@ inline constexpr char browser_dom[]=R"JS(
      code:Array.from(main?.querySelectorAll('pre')||[]).filter(visibleRoot).slice(0,3).map(p=>excerpt(p,500)).filter(Boolean)};
  }
  const saved=state.nodes.get(a.index),e=saved?.e;
- if(!e||!shown(e)||e.href!==saved.href||label(e)!==saved.label||identity(e)!==saved.identity)
-   return {error:'Stale control. Read a new snapshot.'};
+ if(!e||!shown(e)||e.href!==saved.href||label(e)!==saved.label||identity(e)!==saved.identity){
+   // Retire the approved identity even if the same anchor is reused.
+   if(e&&a.action==='click'){
+     state.ids.delete(e);
+     state.nodes.delete(a.index);
+   }
+   return {error:'Stale control. Read a new snapshot.',stale:true};
+ }
  if(sensitive(e)||e.type==='file'&&a.action!=='upload')return {error:'Sensitive controls require manual input.'};
  if(!a.check&&textField(e)){
    if(saved.draft===null)return {error:'Draft too large to verify. Use manual input.'};

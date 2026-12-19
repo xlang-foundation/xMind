@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Attached Edge tab — 2026-12-19
+
+The [existing-tab exercise](evidence/20261219-existing-edge.md) verified
+selection, isolation, revocation and a real Bing-to-MDN search on macOS.
+When Bing changed a result before the click, xMind refreshed the page
+snapshot once and obtained a new approval. The failed click remains in
+history. R9 is still open.
+
 ## Browser search and verification — 2026-12-19
 
 The [live Edge test](evidence/20261219-browser-search.md#successful-live-search-through-the-web-ui)
@@ -11,7 +19,7 @@ the UI passed 1,181 tests and the separate Edge checks passed.
 The [earlier attempts](evidence/20261219-browser-search.md#explicit-searches-and-navigation-redirects)
 include a Google verification challenge, hidden Bing results, a timeout
 and empty provider responses. R9 remains open for the full browser matrix,
-including configured search service and attached-tab qualification.
+including configured search service and remaining cross-platform tab tests.
 
 ## Changed browser inputs — 2026-12-19
 
