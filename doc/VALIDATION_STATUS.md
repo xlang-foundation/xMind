@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Assisted xlang3 readlink repair in Edge — 2026-12-19
+
+[Diagnosis, denied proposal and focused retest](evidence/20261219-xlang3-readlink.md)
+record an incorrect initial diagnosis and an empty retry. After guidance,
+xMind fixed the working directory and symlink setup while preserving every
+assertion. CTest 34 changed from exit 8 to exit 0. The original full suite
+was not rerun. The xlang3 runtime still creates absolute symlink targets.
+The isolated native suite passed 60/60.
+
 ## Saved CTest failure names in Edge — 2026-12-19
 
 [The original failure and follow-up](evidence/20261219-xlang3-ctest.md#follow-up-for-individual-failing-tests)

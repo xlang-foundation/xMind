@@ -2248,6 +2248,22 @@ int main() {
         assert(review.messages.back().content==sample);
     }
     {
+        auto diagnosis=history;
+        diagnosis.messages.back().content="Read client.py and diagnose the type error in upload. Do not edit files or run commands.";
+        const auto snippet=cantorserve::Json{{"path","client.py"},{"offset",1},{"lines_read",2},
+            {"content","dest = Path(folder)\nupload(source, dest=dest)\n"},{"has_more",false}}.dump();
+        SourceObservation{{"read","read_file",R"({"path":"client.py"})"},snippet}.project(diagnosis);
+        restrict_source_inspection(diagnosis);
+        for(bool fallback:{false,true}){
+            const auto wire=cantorserve::text_actions(diagnosis,false,fallback);
+            const auto& page=wire.messages.back().content;
+            const auto guard=page.find("trace every positional and named argument");
+            assert(guard!=std::string::npos&&guard>page.find("End of result.")&&guard<page.find("Current user task:"));
+            assert(page.find("upload(source, dest=dest)")<guard);
+        }
+        assert(diagnosis.messages.back().content==snippet);
+    }
+    {
         auto citation=history;
         citation.messages.back().content="Read src/main.ts and cite the line. Read-only.";
         const auto contents=cantorserve::Json{{"path","src/main.ts"},{"offset",391},{"lines_read",4},

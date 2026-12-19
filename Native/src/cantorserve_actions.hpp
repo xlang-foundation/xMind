@@ -3970,6 +3970,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                 "cannot identify the items counted or prove why the count changed. Describe the failure "
                 "the assertion detects without inventing a cause. "
                 "Do not assume an earlier answer is correct.";
+        if(inspection && !literal_page.empty() &&
+           (intent.find("diagnos")!=intent.npos || intent.find("error")!=intent.npos ||
+            intent.find("why")!=intent.npos || intent.find("exception")!=intent.npos))
+            wire.messages.back().content+=
+                "\nFor a failing call, trace every positional and named argument back to its assignment. "
+                "Cite the expression that establishes each suspect value's type. Do not invent types for "
+                "external inputs. Prefer a cause supported by the source over a guess. If uncertain, "
+                "give a minimal check that changes one input at a time. Respect restrictions on running code.";
         if(inspection && !literal_page.empty() && !coverage_review)
             wire.messages.back().content+=
                 "\nFor control flow questions, locate the operation in question and trace the conditions "
