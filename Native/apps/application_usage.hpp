@@ -84,7 +84,7 @@ inline bool one_of(const Json& value,std::initializer_list<std::string_view> opt
     return std::find(options.begin(),options.end(),text)!=options.end();
 }
 // Never forward arbitrary server fields, text, provider payloads or tool output.
-inline Json request_row(const Json& raw,bool include_limits=false,bool diagnostics=false){
+inline Json request_row(const Json& raw,bool include_limits,bool diagnostics,bool terminal_http_failure){
     require(one_of(raw.at("kind"),{"tool","reply","retry","attempt"}));
     require(one_of(raw.at("status"),{"retried","completed","running","continued","unconfirmed","interrupted","failed"}));
     Json row={{"kind",raw.at("kind")},{"status",raw.at("status")}};
@@ -105,8 +105,11 @@ inline Json request_row(const Json& raw,bool include_limits=false,bool diagnosti
     label("failure",{"provider_timeout","provider_protocol_error","provider_http_error","provider_incomplete_action"});
     if(row.value("action_error","")=="empty" &&
        ((row.at("status")=="retried" && row.at("kind")=="retry" && row.value("retry_reason","")=="incomplete_action") ||
-        (row.at("status")=="failed" && row.value("failure","")=="provider_incomplete_action")))
+        (row.at("status")=="failed" && row.value("failure","")=="provider_incomplete_action"))){
         label("response_format",{"json","stream"});
+        if(diagnostics && row.contains("response_format"))
+            label("content_state",{"empty","missing","null","whitespace"});
+    }
     if(row.value("failure","")=="provider_timeout" && one_of(row.at("status"),{"continued","failed","retried"})){
         label("timeout_kind",{"deadline","idle","unknown"});
         label("phase",{"request_send","response_headers","response_body"});
@@ -115,7 +118,7 @@ inline Json request_row(const Json& raw,bool include_limits=false,bool diagnosti
         if(raw.contains("received_output")&&raw.at("received_output").is_boolean())
             row["received_output"]=raw.at("received_output");
     }
-    if(diagnostics && row.at("status")=="failed" && row.value("failure","")=="provider_http_error" &&
+    if(terminal_http_failure && row.at("status")=="failed" && row.value("failure","")=="provider_http_error" &&
        raw.contains("http_status")){
         // Share the watch allowlist and status/code pairing even for a remote backend.
         Json event={{"reason","provider_http_error"},{"status",raw.at("http_status")}};
@@ -159,7 +162,7 @@ inline Json project(const Json& source,const std::string& session,const std::str
         const bool http_failure=diagnostics && t.at("state")=="failed" &&
             t.contains("failure_reason") && t.at("failure_reason")=="provider_http_error";
         for(const auto& call:calls){
-            auto row=request_row(call,include_limits,http_failure && rows.size()+1==calls.size());
+            auto row=request_row(call,include_limits,diagnostics,http_failure && rows.size()+1==calls.size());
             turn.add(row);
             all.add(row);
             if(timing){

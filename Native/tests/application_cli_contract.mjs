@@ -1005,6 +1005,16 @@ if(process.platform!=='win32'){
     if(scenario==='sessionUsageHttpPrivate')Object.assign(request,{provider_error_code:token,retry_at_ms:253402300800000});
     if(scenario==='sessionUsageHttpStale')rows[1].failure_reason='server_restart';
    }
+   if(scenario==='sessionUsageEmpty'){
+    const retry=rows[0].requests[0];
+    retry.content_state='empty';
+    rows[0].requests[1].content_state='null';
+    rows[1].failure_reason='provider_incomplete_action';
+    const failure={kind:'attempt',status:'failed',failure:'provider_incomplete_action',action_error:'empty',response_format:'json'};
+    rows[1].requests=['missing','null','whitespace',token,null].map(content_state=>({...failure,content_state}));
+    rows[1].requests.push({...failure,action_error:'invalid_edit',content_state:'empty'},
+      {...failure,response_format:token,content_state:'empty'});
+   }
    if(scenario==='sessionUsageMismatch')rows[1].session_id='other';
    if(scenario==='sessionUsageDuplicate')rows.push(rows[0]);
    if(scenario==='sessionUsageNegative')rows[0].requests[0].input=-1;
@@ -1323,6 +1333,16 @@ if(process.platform!=='win32'){
    }
   }
   console.log('Scoped usage HTTP diagnostics passed');
+  scenario='sessionUsageEmpty';calls=[];
+  const emptyUsage=await readSessionUsage(diagnosticClient,session_id);
+  assert.deepEqual(emptyUsage.turns[0].requests.map(r=>r.content_state),['empty',undefined]);
+  assert.deepEqual(emptyUsage.turns[1].requests.map(r=>r.content_state),
+    ['missing','null','whitespace',undefined,undefined,undefined,undefined]);
+  assert.ok(!JSON.stringify(emptyUsage).includes(token));
+  const plainUsage=await readSessionUsage({...budgetClient,limits:false},session_id);
+  assert.ok(plainUsage.turns.every(t=>t.requests.every(r=>!Object.hasOwn(r,'content_state'))));
+  assert.ok(calls.every(c=>c.startsWith('GET ')));
+  console.log('Scoped empty reply diagnostics passed');
   scenario='sessionUsageValid';calls=[];
   await assert.rejects(readSessionUsage(budgetClient,session_id),/Scoped usage limits unavailable/);
   assert.ok(!calls.some(call=>call.endsWith('/usage')));

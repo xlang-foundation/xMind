@@ -1,5 +1,12 @@
 # xMind validation status
 
+## CLI and editor usage — 2026-12-18
+
+[Mac client comparison](evidence/20261218-cli-editor-usage.md) found
+359 missing CLI diagnostic labels. After the fix, 179 sessions matched
+the installed editor library. The VS Code host and headless Edge also
+verified the three-turn C++ benchmark. All 58 native tests passed.
+
 ## CMake source range before model dispatch — 2026-12-18
 
 [Mac xlang3 comparison](evidence/20261218-cmake-read-range.md) verified

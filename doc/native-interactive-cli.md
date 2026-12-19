@@ -1233,6 +1233,12 @@ For a failed or retried request with `action_error` equal to `empty`,
 `response_format` identifies the original empty response (`stream` or
 `json`). The optional `retry_format` describes the next attempt. These
 can differ. Missing fields mean the corresponding format is unknown.
+With `--diagnostics`, the optional `content_state` distinguishes an empty
+string (`empty`), omitted field (`missing`), JSON null (`null`) and
+whitespace-only string (`whitespace`). The label is omitted when the
+original response format or content state is unknown. No response text
+is included. Hosts validating diagnostic output should use the updated
+[session usage schema](session-usage-v1.schema.json).
 An empty reply can still include reported output tokens. Use the reported
 usage once per request and keep the rejected attempt in the total.
 
