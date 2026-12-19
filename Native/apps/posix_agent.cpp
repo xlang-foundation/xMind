@@ -634,6 +634,7 @@ class PosixAgent final : public RunExecutor {
             }
             CommandReplay command_replay(workspace_.root);
             std::string previous_diagnostic,artifact_observation;
+            cantorserve::DiagnosticLookup diagnostic_lookup;
             ReadProgress reads;
             OrderedReadEvidence ordered_reads;
             RecoveryInspection recovery_inspection;
@@ -1211,6 +1212,16 @@ class PosixAgent final : public RunExecutor {
                         "main, build separate executables. Keep the CLI entry point out of the test link. "
                         "Do not infer test success from compilation.";
                 recovery_inspection.restrict_offer(request);
+                if(inspection_only&&!previous_diagnostic.empty()){
+                    if(initial_request&&source_pages.empty()&&!requested_page&&!policy.plan_first)
+                        diagnostic_lookup.inspect(request,[&](const std::string& name,const Json& args){
+                            if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                            if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
+                            ModelToolCall call{operation_id(),name,args.dump()};
+                            return std::pair{call.id,tool(versions,call,id,deadline,cancel,guidance)};
+                        });
+                    diagnostic_lookup.project(request);
+                }
                 enum class Dispatch { accepted,rebuild,answer };
                 ChatProviderConfig provider;
                 std::string attempt;

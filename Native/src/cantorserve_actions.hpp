@@ -1411,7 +1411,7 @@ struct NavigationChoices {
 
 // For diagnostic discovery, ask for a literal from the current question.
 // Offer no path, pattern, or previous-turn content as a candidate.
-inline std::optional<NavigationChoices> focus_diagnostic_search(ModelRequest& request){
+inline std::optional<NavigationChoices> focus_diagnostic_search(ModelRequest& request,bool require_inspect=false){
     if(request.answer_only||request.recovery_read||!request.unfinished_file.empty()||
        request.messages.empty()||request.messages.back().role!=MessageRole::user)return {};
     bool search=false;
@@ -1433,7 +1433,7 @@ inline std::optional<NavigationChoices> focus_diagnostic_search(ModelRequest& re
     while(scope.starts_with(' '))scope.remove_prefix(1);
     if(scope.starts_with("please "))scope.remove_prefix(7);
     if(scope.starts_with("inspect "))scope.remove_prefix(8);
-    else if(scope.starts_with("search "))scope.remove_prefix(7);
+    else if(!require_inspect&&scope.starts_with("search "))scope.remove_prefix(7);
     else return {};
     if(scope.starts_with("the "))scope.remove_prefix(4);
     else if(scope.starts_with("this "))scope.remove_prefix(5);
@@ -1540,6 +1540,58 @@ inline std::optional<NavigationChoices> focus_diagnostic_hits(ModelRequest& requ
         "Use one plain text line with no explanation or punctuation.";
     return choices;
 }
+
+// For an explicit project inspection, the sole user-named failing test
+// needs no model classification. Keep these local observations scoped to
+// this turn and insert them before any later model-selected tool receipts.
+class DiagnosticLookup {
+    std::string question;
+    std::vector<ModelMessage> observations;
+public:
+    template<class Invoke>
+    void inspect(const ModelRequest& request,Invoke invoke){
+        if(!observations.empty()||request.prior_test_diagnostic.empty()||
+           !std::ranges::any_of(request.tools,[](const auto& t){return t.name=="read_file";}))return;
+        auto opening=request;
+        const auto menu=focus_diagnostic_search(opening,true);
+        if(!menu||menu->queries.size()!=1)return;
+        const auto& term=*menu->queries.begin();
+        const auto diagnostic=Json::parse(request.prior_test_diagnostic,nullptr,false);
+        if(!diagnostic.is_object()||!diagnostic.contains("test")||
+           !diagnostic["test"].contains("name")||diagnostic["test"]["name"]!=term)return;
+        auto text=request.messages.back().content;
+        for(auto& c:text)if(c>='A'&&c<='Z')c+='a'-'A';
+        constexpr std::string_view restriction="no edits or commands.";
+        if(text.ends_with(restriction))text.resize(text.size()-restriction.size());
+        for(auto veto:{"no ","not ","exclude ","limit ","refrain ","ignore "})
+            if(text.find(veto)!=text.npos)return;
+        question=request.messages.back().content;
+        const auto observe=[&](const std::string& name,const Json& args){
+            auto [id,result]=invoke(name,args);
+            observations.push_back({MessageRole::assistant,"",{{id,name,args.dump()}}});
+            observations.push_back({MessageRole::tool,result.dump(),{},id});
+        };
+        observe("search_files",{{"query",term},{"path","."},{"limit",12}});
+        auto lookup=request;
+        project(lookup);
+        const auto hits=focus_diagnostic_hits(lookup);
+        // One visible match is worth inspecting even when coverage was
+        // partial. Never describe it as the only match in the project.
+        if(!hits||hits->hits.size()!=1)return;
+        const auto& [path,line]=hits->hits.front();
+        observe("read_file",{{"path",path},{"offset",std::max(1,line-16)},{"limit",48}});
+    }
+    void project(ModelRequest& request)const{
+        if(observations.empty()||request.answer_only||request.recovery_read)return;
+        auto current=std::find_if(request.messages.rbegin(),request.messages.rend(),[](const auto& m){
+            return m.role==MessageRole::user;
+        });
+        if(current==request.messages.rend()||current->content!=question)return;
+        for(auto it=current.base();it!=request.messages.end();++it)
+            if(it->role==MessageRole::tool&&it->tool_call_id==observations[1].tool_call_id)return;
+        request.messages.insert(current.base(),observations.begin(),observations.end());
+    }
+};
 
 // A literal quoted CMake output name can identify the convention a loader
 // needs to support. Reject expansions, comments, paths and ambiguous suffixes.

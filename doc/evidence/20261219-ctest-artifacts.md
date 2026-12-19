@@ -90,3 +90,47 @@ fallback. Repeating checkEdgeUsage in Edge matched 45 turns, 127 requests,
 18 retries, 17 failures and 3 cancellations. The session has at least
 414,767 input and 13,649 output tokens. The check did not substitute
 zero for the unreported final request.
+
+## Local lookup before model dispatch
+
+On macOS arm64 the incremental validation build passed 60 of 60 tests
+in 35.65 seconds with `ctest -j3 --output-on-failure`. Executable SHA-256
+`69dd025b35a6196c2761a575de459173671c22594122c90d8641d88ee84686cd`.
+The requested-source contract checks the exact search and read arguments,
+multiple matches, restricted instructions, mismatched permissions, missing
+diagnostics, repeat projection and isolation from a different question.
+
+Run `ecf182ed86df4f7e8737567f83227c9f` repeated the prompt above through
+external headless Edge on this Mac with the same session, provider and
+access mode. The POSIX runtime restored the recorded failure at event 8934.
+Four directory listings, a search for the named test and a read of
+CMakeLists.txt completed at events 8936–8946. The first model call started
+at 8948. This removes two model decisions from the previous run. It does
+not guarantee an equivalent reduction in total latency.
+
+A second Edge page showed the four listings, a partial search with one
+visible match (2,693 files, 14 skipped) and CMakeLists.txt lines 687–734.
+The model then searched for the module and selected the importing test.
+The Activity timer advanced from 16 to 32 seconds across 185 samples
+with a maximum refresh interval of 1,397 ms.
+
+Edge observed completion at 21:38:31 UTC, about 231 seconds after Send.
+The three provider receipts report 10,127 input, 535 output and zero
+cached input tokens. The session audit matched 46 turns, 130 requests,
+18 retries, 17 failed turns and three cancellations. No operation was
+created. The tracked file inventory still matched the pre-trial hashes.
+
+**Accuracy failed.** The response recommended removing the package suffix
+without inspecting the loader in this turn. On Apple platforms
+src/import/native_package_loader.cpp lines 128–129 and 146–147 already
+accept the observed name. Choosing the importing script left the other
+search matches unexamined. The suffix check currently depends on selecting
+a CMake definition first.
+
+Independent review found the library in build/Release/modules and absent
+from build/modules. CMakeLists.txt lines 600–619 guard the copy with
+`if(NOT PROJECT_IS_TOP_LEVEL)`. The generated build/build.ninja lines
+3746–3758 show a no-op POST_BUILD. Compare src/runtime/runtime.cpp
+lines 332–338 and 821–833 for the default roots relative to the runtime
+library. The layout mismatch remains a hypothesis pending a controlled
+fix and rerun. The read-only request did not authorize either.

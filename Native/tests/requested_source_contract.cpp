@@ -2760,6 +2760,47 @@ int main() {
             if(i==8)bad.answer_only=true;
             assert(!cantorserve::focus_missing_import(bad));
         }
+        {
+            auto initial=missing;
+            const auto start=missing.messages.size()-4;
+            initial.messages.resize(start);
+            int issued=0;
+            auto invoke=[&](const std::string& name,const nlohmann::json& args){
+                const auto index=start+2*issued++;
+                const auto& call=missing.messages.at(index).tool_calls.at(0);
+                assert(call.name==name&&nlohmann::json::parse(call.arguments_json)==args);
+                return std::pair{call.id,nlohmann::json::parse(missing.messages.at(index+1).content)};
+            };
+            for(int i=0;i<4;++i){
+                auto bad=initial;
+                if(i==0)bad.messages.back().content.replace(question.find("Inspect"),7,"Search");
+                if(i==1)bad.messages.back().content+=" Exclude tests.";
+                if(i==2)bad.tools.push_back({"edit_file","edit","{}"});
+                if(i==3)bad.prior_test_diagnostic="{}";
+                cantorserve::DiagnosticLookup{}.inspect(bad,invoke);
+                assert(!issued);
+            }
+            cantorserve::DiagnosticLookup fast;
+            fast.inspect(initial,invoke);
+            fast.inspect(initial,invoke);
+            auto projected=initial;
+            fast.project(projected);
+            fast.project(projected);
+            assert(issued==2&&projected.messages.size()==start+4);
+            assert(cantorserve::focus_missing_import(projected));
+            auto stale=initial;
+            stale.messages.back().content="Different task";
+            fast.project(stale);
+            assert(stale.messages.size()==start);
+            issued=0;
+            cantorserve::DiagnosticLookup multiple;
+            multiple.inspect(initial,[&](const auto& name,const auto& args){
+                auto result=invoke(name,args);
+                result.second["matches"].push_back({{"path","second.cc"},{"line",7},{"text","parse_config_missing"}});
+                return result;
+            });
+            assert(issued==1);
+        }
         auto build_page=missing;
         const auto imports=cantorserve::focus_missing_import(missing);
         assert(imports&&missing.tools.size()==1&&missing.tools.front().name=="search_files");

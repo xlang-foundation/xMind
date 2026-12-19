@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Local test lookup — 2026-12-19
+
+All 60 native tests passed on macOS. [The Edge follow-up](evidence/20261219-ctest-artifacts.md#local-lookup-before-model-dispatch)
+finished in about 231 seconds with three CantorServe requests. The
+diagnosis failed independent review. The agent recommended a rename
+without checking the loader. The tracked xlang3 files stayed unchanged.
+
 ## Build artifact inspection and timeout accounting — 2026-12-19
 
 [Edge and cross-compilation checks](evidence/20261219-ctest-artifacts.md)
