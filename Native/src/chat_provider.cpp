@@ -80,6 +80,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             compiler_read=!listed.empty();
         }
         if(listed.empty())navigation=focus_diagnostic_hits(*inspection);
+        if(listed.empty()&&!navigation)navigation=focus_missing_import(*inspection);
         if(listed.empty()&&!navigation)navigation=focus_navigation(*inspection);
         if(listed.empty()&&!navigation)inspection.reset();
     }

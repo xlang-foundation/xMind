@@ -45,6 +45,20 @@ struct WorkspacePatchPlan {std::string workspace_id;std::vector<WorkspacePatchFi
 struct WorkspaceFingerprint {std::string path,workspace_id,file_id,content_sha256;std::size_t size;};
 struct WorkspacePathFingerprint {std::string path,workspace_id;std::optional<WorkspaceFingerprint> file;};
 struct WorkspaceEntry {std::string name,kind;};
+// Search can hit a time, byte or match bound before visiting every sibling.
+// Keep local files and conventional code trees ahead of secondary material.
+inline bool workspace_search_order(const WorkspaceEntry& a,const WorkspaceEntry& b){
+    const auto rank=[](const WorkspaceEntry& entry){
+        if(entry.kind=="file")return 0;
+        const auto& n=entry.name;
+        if(n=="src"||n=="source"||n=="include"||n=="lib"||n=="app"||n=="pkg"||
+           n=="test"||n=="tests"||n=="spec")return 1;
+        if(n=="doc"||n=="docs"||n=="benchmarks"||n=="vendor"||n=="third_party"||n=="node_modules")return 3;
+        return 2;
+    };
+    const auto left=rank(a),right=rank(b);
+    return left==right?a.name<b.name:left<right;
+}
 struct WorkspaceListing {std::vector<WorkspaceEntry> entries;bool truncated=false;};
 struct WorkspaceMatch {std::string path,text;std::int64_t line;bool text_truncated=false;};
 struct WorkspaceSearch {
@@ -190,7 +204,7 @@ public:
 private:
     WorkspaceGlob discover_files(const std::string& pattern,const std::string& path,bool hidden,
         std::size_t limit,std::stop_token cancel,bool respect_ignore,
-        const std::function<bool(const std::string&,bool)>& visitor={}) const;
+        const std::function<bool(const std::string&,bool)>& visitor={},bool content_search=false) const;
     WorkspaceSnapshot read_snapshot(const std::string& path,bool capture_version,std::stop_token cancel,bool require_text=true,std::size_t max_bytes=1024*1024,std::size_t* bytes_read=nullptr) const;
     struct Impl;
     std::unique_ptr<Impl> impl_;

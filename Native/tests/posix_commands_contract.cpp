@@ -1872,6 +1872,22 @@ void search_contract(const std::string& root) {
     require(files.search_files("FOO.BAR").matches.empty(),"case-sensitive search");
     const auto page=files.search_files("foo.bar",".",2);
     require(page.matches.size()==2&&page.truncated&&page.limits.at(0)=="matches","explicit truncation");
+    for(const auto* name:{"docs","tests","src","aaa"})fs::create_directory(dir/name);
+    write("docs/old.txt","bounded-hit\nbounded-hit\n");
+    write("tests/case.cc","bounded-hit");write("src/impl.cc","bounded-hit");
+    write("aaa/other.txt","bounded-hit");write("z.txt","bounded-hit");
+    write("src/.ignore","excluded.cc\n");write("src/excluded.cc","bounded-hit");
+    const auto ranked=files.search_files("bounded-hit",".",3);
+    require(ranked.truncated&&ranked.matches.size()==3&&ranked.matches[0].path=="z.txt"&&
+            ranked.matches[1].path=="src/impl.cc"&&ranked.matches[2].path=="tests/case.cc",
+            "bounded search must reach source and tests before secondary trees");
+    const auto all=files.search_files("bounded-hit");
+    require(!all.truncated&&all.matches.size()==6&&all.matches[3].path=="aaa/other.txt"&&
+            all.matches[4].path=="docs/old.txt"&&all.matches[5].line==2,
+            "ranking must preserve documentation and ignore rules");
+    const auto docs=files.search_files("bounded-hit","docs",1);
+    require(docs.truncated&&docs.matches.size()==1&&docs.matches[0].path=="docs/old.txt",
+            "explicit documentation scope must win");
     for(const auto* invalid:{"",".\n."}){
         try{files.search_files(invalid);throw std::runtime_error("invalid query accepted");}catch(const std::invalid_argument&){}
     }

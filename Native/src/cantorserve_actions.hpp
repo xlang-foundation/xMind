@@ -1538,6 +1538,59 @@ inline std::optional<NavigationChoices> focus_diagnostic_hits(ModelRequest& requ
     return choices;
 }
 
+// After the first paired test lookup and read, a missing import may still
+// be absent from the source page. Offer only that literal for discovery.
+// Neither the error nor text in the workspace can dispatch a tool.
+inline std::optional<NavigationChoices> focus_missing_import(ModelRequest& request){
+    const auto n=request.messages.size();
+    if(n<5||request.prior_test_diagnostic.empty()||request.prior_test_diagnostic.size()>1024||
+       request.messages[n-5].role!=MessageRole::user)return {};
+    const auto info=Json::parse(request.prior_test_diagnostic,nullptr,false);
+    if(!info.is_object()||info.size()!=3||info.dump()!=request.prior_test_diagnostic||
+       !info.contains("error")||info["error"]!="ModuleNotFoundError"||
+       !info.contains("missing_module")||!info["missing_module"].is_string()||
+       !info.contains("test")||!info["test"].is_object())return {};
+    const auto& test=info["test"];
+    if(test.size()!=2||!test.contains("id")||!test["id"].is_number_unsigned()||test["id"]==0||
+       !test.contains("name")||!test["name"].is_string())return {};
+    const auto module=info["missing_module"].get<std::string>();
+    if(module.empty()||module.size()>128||module.front()=='.'||module.back()=='.'||module.find("..")!=module.npos||
+       module.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.")!=module.npos)return {};
+    auto opening=request;
+    opening.messages.resize(n-4);
+    const auto menu=focus_diagnostic_search(opening);
+    if(!menu||menu->queries.size()!=1||test["name"]!=*menu->queries.begin()||menu->queries.contains(module))return {};
+    auto lookup=request;
+    lookup.messages.resize(n-2);
+    const auto hits=focus_diagnostic_hits(lookup);
+    const auto& action=request.messages[n-2];
+    const auto& result=request.messages.back();
+    if(!hits||action.role!=MessageRole::assistant||action.tool_calls.size()!=1||
+       result.role!=MessageRole::tool||result.tool_call_id.empty())return {};
+    const auto& call=action.tool_calls.front();
+    if(call.name!="read_file"||call.id!=result.tool_call_id)return {};
+    const auto args=Json::parse(call.arguments_json,nullptr,false);
+    if(!std::ranges::any_of(hits->hits,[&](const auto& hit){
+        return args==Json{{"path",hit.first},{"offset",std::max(1,hit.second-16)},{"limit",48}};
+    }))return {};
+    const auto page=Json::parse(result.content,nullptr,false);
+    const auto excerpt=source_excerpt(page,args,true,true);
+    if(excerpt.empty()||page["offset"]!=args["offset"]||page["lines_read"]>48)return {};
+    const auto& text=page["content"].get_ref<const std::string&>();
+    if(text.find(*menu->queries.begin())==text.npos||text.find(module)!=text.npos)return {};
+    const auto question=request.messages[n-5].content;
+    request.messages.back().content=excerpt;
+    project_inspection_history(request);
+    request.messages.push_back({MessageRole::user,question+
+        "\nThe test page does not mention the missing module. If project search is authorized, "
+        "reply with SEARCH followed by a space and the exact missing_module identifier from the diagnostic. "
+        "Otherwise reply STOP. One line only. Do not infer a cause from an earlier answer."});
+    std::erase_if(request.tools,[](const auto& t){return t.name!="search_files";});
+    NavigationChoices choices;
+    choices.queries.emplace(module);
+    return choices;
+}
+
 // A follow-up can name a symbol without repeating its path. Consult matched
 // write receipts before trimming history, but offer only a fresh read.
 inline std::optional<NavigationChoices> previous_symbol_files(ModelRequest& request){

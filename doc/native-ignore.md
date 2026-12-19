@@ -70,3 +70,13 @@ Installed ripgrep 15.2.0 returns two additional paths for those dialect cases;
 that difference remains recorded rather than presented as full parity. The native
 implementation retains the documented Git interpretation. See
 [exact source/gate/live/reference evidence](evidence/native-ignore-local.json).
+
+### Bounded content search order
+
+Within a directory, content search visits local files first, followed by
+common source and test trees, other directories, then documentation,
+benchmark and dependency trees. Names within each group sort lexically.
+These priorities only affect the order of traversal. An explicit directory
+scope still starts there, and repository ignore rules still apply. Search
+can stop at its existing resource bounds. Check `truncated` and `limits`
+before interpreting a missing match. Listing and glob order are unchanged.

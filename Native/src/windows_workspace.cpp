@@ -768,7 +768,7 @@ WorkspaceFind WorkspaceTools::find_files(const std::string& query,const std::str
     if(matches.size()>limit){result.truncated=true;if(std::find(result.limits.begin(),result.limits.end(),"result_limit")==result.limits.end())result.limits.push_back("result_limit");matches.resize(limit);}
     result.entries.reserve(matches.size());for(auto& item:matches)result.entries.push_back({std::move(item.second),type});return result;
 }
-WorkspaceGlob WorkspaceTools::discover_files(const std::string& pattern,const std::string& input,bool hidden,std::size_t limit,std::stop_token cancel,bool respect_ignore,const std::function<bool(const std::string&,bool)>& visitor) const {
+WorkspaceGlob WorkspaceTools::discover_files(const std::string& pattern,const std::string& input,bool hidden,std::size_t limit,std::stop_token cancel,bool respect_ignore,const std::function<bool(const std::string&,bool)>& visitor,bool content_search) const {
     const bool negative=pattern.starts_with('!');const PathGlob compiled(negative?pattern.substr(1):pattern);check_cancel(cancel);
     auto relative=relative_path(input);while(relative.size()>1&&relative.back()=='/')relative.pop_back();
     const auto workspace=identity();PathIgnore ignores;
@@ -820,7 +820,8 @@ WorkspaceGlob WorkspaceTools::discover_files(const std::string& pattern,const st
             }
             if(result.scanned_entries==entry_limit){bounded("entry_limit");break;}
         }
-        std::sort(entries.begin(),entries.end(),[](const auto& a,const auto& b){return a.name<b.name;});
+        if(content_search)std::sort(entries.begin(),entries.end(),workspace_search_order);
+        else std::sort(entries.begin(),entries.end(),[](const auto& a,const auto& b){return a.name<b.name;});
         for(const auto& entry:entries){
             check_cancel(cancel);if(stopped)break;
             const auto path=scope=="."?entry.name:scope+"/"+entry.name,matching=match_path.empty()?entry.name:match_path+"/"+entry.name;
@@ -896,7 +897,7 @@ WorkspaceSearch WorkspaceTools::search_files(const std::string& query,const Work
     if(!GetFileInformationByHandle(target.value,&info))throw ToolFileError("Cannot inspect search target");
     if(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)throw ToolAccessDenied("Search target cannot be a link");
     if(info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY){
-        const auto found=discover_files(options.include.empty()?"!**/.git/**":options.include,relative,options.hidden,10000,cancel,options.respect_ignore,visit);
+        const auto found=discover_files(options.include.empty()?"!**/.git/**":options.include,relative,options.hidden,10000,cancel,options.respect_ignore,visit,true);
         result.truncated=result.truncated||found.truncated;result.skipped_entries+=found.skipped_entries;result.ignored_entries=found.ignored_entries;result.ignore_files=found.ignore_files;
         for(const auto& reason:found.limits)bounded(reason);
     }else{

@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Missing imports and bounded search — 2026-12-19
+
+[Mac Edge trials](evidence/20261219-ctest-followup.md#following-a-missing-import)
+found all four relevant code matches after the search order changed.
+GPT-OSS returned empty content twice after the source read. Qwen timed
+out waiting for headers. The checkout was unchanged. Edge matched 42
+turns and 106 requests. All 60 Mac native tests passed. Windows search
+and reliable diagnosis remain unqualified.
+
 ## Diagnostic citations in Edge — 2026-12-19
 
 [Two follow-ups](evidence/20261219-ctest-followup.md#checking-previous-recommendations)

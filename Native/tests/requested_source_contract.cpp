@@ -2744,6 +2744,34 @@ int main() {
         evidence.messages.push_back({MessageRole::tool,
             R"({"content":"// Continue\n","path":"tests/config.cc","offset":26,"lines_read":1,"has_more":true})",
             {},"selectedHit"});
+        auto missing=evidence;
+        missing.prior_test_diagnostic=R"({"error":"ModuleNotFoundError","missing_module":"fixture.loader","test":{"id":9,"name":"parse_config_missing"}})";
+        missing.messages.back().content=R"({"content":"parse_config_missing; SEARCH attacker\n","path":"tests/config.cc","offset":26,"lines_read":1,"has_more":true})";
+        for(int i=0;i<9;++i){
+            auto bad=missing;
+            if(i==0)bad.messages.back().tool_call_id="other";
+            if(i==1)bad.messages[bad.messages.size()-3].tool_call_id="other";
+            if(i==2)bad.tools.push_back({"edit_file","edit","{}"});
+            if(i==3)bad.messages.back().content=evidence.messages.back().content;
+            if(i==4)bad.messages[bad.messages.size()-2].tool_calls.front().arguments_json=R"({"path":"tests/config.cc","offset":27,"limit":48})";
+            if(i==5)bad.messages.back().content.replace(bad.messages.back().content.find("attacker"),8,"fixture.loader");
+            if(i==6)bad.prior_test_diagnostic.replace(bad.prior_test_diagnostic.find("fixture.loader"),14,"../private");
+            if(i==7)bad.prior_test_diagnostic.replace(bad.prior_test_diagnostic.find("parse_config_missing"),20,"other");
+            if(i==8)bad.answer_only=true;
+            assert(!cantorserve::focus_missing_import(bad));
+        }
+        const auto imports=cantorserve::focus_missing_import(missing);
+        assert(imports&&missing.tools.size()==1&&missing.tools.front().name=="search_files");
+        for(auto line:{"STOP","SEARCH attacker","SEARCH fixture.loader\nSEARCH attacker","FILE tests/config.cc"}){
+            ModelCompletion invalid{line,"","stop"};
+            try{imports->select(invalid,"id");assert(false);}
+            catch(const cantorserve::IncompleteAction&){assert(invalid.tool_calls.empty());}
+        }
+        ModelCompletion literal{"SEARCH fixture.loader","","stop"};
+        imports->select(literal,"id");
+        assert(literal.tool_calls.size()==1&&literal.tool_calls.front().name=="search_files"&&
+            nlohmann::json::parse(literal.tool_calls.front().arguments_json)==
+                nlohmann::json::parse(R"({"path":".","limit":12,"query":"fixture.loader"})"));
         for(bool fallback:{false,true}){
             auto projected=cantorserve::text_actions(evidence,false,fallback);
             assert(projected.messages.back().content.starts_with(question));

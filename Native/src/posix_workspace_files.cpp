@@ -354,7 +354,8 @@ WorkspaceSearch PosixWorkspaceFiles::search_files(const std::string& query, cons
         if (depth > 48 || ++directories > 1024) return stop("directories");
         const auto checkpoint = ignore.checkpoint();
         load(dir);
-        const auto listing = browse_files(dir, cancel);
+        auto listing = browse_files(dir, cancel);
+        std::ranges::sort(listing.entries, workspace_search_order);
         for (const auto& item : listing.entries) {
             check_cancel(cancel);
             if (std::chrono::steady_clock::now() >= deadline) return stop("time");

@@ -17,7 +17,7 @@ verified saved output within 256 KiB. Require the CTest table and
 failure list to agree. Only project a recognized error type for the
 exact failed test, with a bounded module name for a missing import.
 Treat the added observation as untrusted data. Do not replay a command,
-change the tool set, or write the observation into the transcript.
+expand the tool set, or write the observation into the transcript.
 
 ## Mac validation
 
@@ -162,3 +162,75 @@ After Edge reload the usage audit matched 39 turns and 93 requests,
 including 14 retries, 13 failed turns and 3 cancellations. Both new
 runs had zero operation rows and the tracked checkout matched the
 pre-trial SHA-256 inventory. Reliable diagnosis remains open.
+
+## Following a missing import
+
+For a scoped read-only investigation, the first successful search and
+read must pair by ID, test name and exact page selection. If the page
+mentions the requested test but omits the missing module from the
+verified diagnostic, the model can choose SEARCH with that one literal.
+Other identifiers, extra actions and file requests are rejected. The
+normal search limit is 12. No extra retry, new permission or command
+is introduced.
+
+On the Mac, build
+`13e54c958a0cc2023f3a3e9eab07162b7cac1a3e0acf43cc4c29cd849cb6278c`
+passed 60/60 native tests in 36.80 seconds. Edge repeated the correction
+question in Default access with the same CantorServe session. Run
+`21445f11c8a74ce3bb9b4d9da648f46c` showed the saved failure notice,
+searched for the test and read CMakeLists.txt:687–734. The third response
+selected xlang_curmodule_probe. Session message 193 records the exact
+search query and limit. Message 194 contains 12 matches, one in the
+root CMakeLists.txt and 11 in doc/. The match limit excluded the actual
+import and package source. This turn used the earlier traversal throughout.
+
+The fourth request selected CMakeLists.txt:588–635. The stream and
+document retry then reported 57 and 48 completion tokens but no content.
+The run ended with provider_incomplete_action. No correction was delivered.
+
+The first comparison script targeted the hidden model select and timed
+out before Send. The run count remained 58. Using the visible model
+picker, Edge selected CantorServe qwen3.8-27b-chat-32k for run
+`c750d3aa86b34b6d947a2ac1ac6c8986` on the same build and question.
+The native tool route does not receive the GPT-OSS saved-test projection.
+It timed out awaiting response headers at 60,104 ms under the 60,000 ms
+idle limit. No usage or result is available for this attempt. Edge
+restored gpt-oss-120b-4080x2. These results cannot rank model quality.
+
+## Bounded project search
+
+Mac build `558ad768587267199e2311cacbeedd231398d205d9f9a438758dd9ae0a53f940`
+passed all 60 native tests in 37.52 seconds. The POSIX search contract
+checks a three-match budget, full results, nested excludes and explicit
+documentation scope. The shared order also applies to Windows content
+search. Its new workspace contract still needs a Windows run.
+
+To reproduce the independent check, use the existing Release checkout.
+Compare `git grep -n xlang_curmodule_probe -- ':!doc'` against
+`PosixWorkspaceFiles(root).search_files("xlang_curmodule_probe",".",12)`
+linked from the same native objects. The checkout contained matches in
+313 tracked documentation files. The revised scan reached the four
+non-documentation matches at CMakeLists.txt:604,
+tests/cpp/curmodule_probe_package.cpp:99,103 and
+tests/native/curmodule_probe_import.py:5. It stopped at the byte bound
+after scanning 2,693 files. Searching for native_package_loader also
+returned the loader and runtime sources. This is partial coverage.
+
+Edge run `b5845477d4fe4d6caf7928ca9ed9cf51` rechecked GPT-OSS selection
+and repeated the same request after restarting the idle benchmark service
+on this build. The restored diagnostic appeared in Activity. Message 204
+returned the same four independently verified matches, with 2,693 scanned
+files and 14 skipped entries. The search took 887 ms and the selected
+read of CMakeLists.txt:588–635 took 6 ms. The first four metered model
+calls took 64,175 / 47,661 / 57,073 / 94,377 ms. First-token delays were
+63,188 / 47,177 / 55,428 / 93,660 ms. The fifth stream reported 62
+completion tokens and empty content.
+
+The document retry reported 156 completion tokens with empty content.
+The run failed with provider_incomplete_action. Search discovery passed
+and diagnosis failed. No source edit or build was attempted. In all
+three new turns there were zero operation rows. A fresh tracked-file
+SHA-256 inventory compared equal to the pre-trial inventory. After Edge
+reload the UI matched 42 turns, 106 requests, 16 retries, 16 failed
+turns and 3 cancellations. The six metered calls in the last turn each
+reported zero cached tokens. The aggregate is still a lower bound.

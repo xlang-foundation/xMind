@@ -272,6 +272,14 @@ int main(int argc,char** argv) {
         const auto ignored=tools.glob_files("!*.never","ignore-corpus");
         require(ignored.paths==std::vector<std::string>{"ignore-corpus/build/built.cpp","ignore-corpus/children/keep.cpp","ignore-corpus/items/a.cpp","ignore-corpus/keep.tmp","ignore-corpus/main.cpp","ignore-corpus/nested/item1.cpp","ignore-corpus/root-only.cpp"},"Native ignore hierarchy must honor source priority, scoped rules, escapes, POSIX classes and directory pruning");
         require(!ignored.truncated&&ignored.ignored_entries>0&&ignored.ignore_files==5,"Intentional ignore exclusions are complete coverage, with actual source counters");
+        WorkspaceSearchOptions limited_search;
+        limited_search.path="ignore-corpus";
+        limited_search.limit=2;
+        const auto local_hits=tools.search_files("OwnedIgnoreNeedle",limited_search);
+        require(local_hits.truncated&&local_hits.matches.size()==2&&
+            local_hits.matches[0].path=="ignore-corpus/keep.tmp"&&
+            local_hits.matches[1].path=="ignore-corpus/main.cpp",
+            "Bounded content search must visit local files first without changing glob order");
         const auto positive=tools.glob_files("*.cpp","ignore-corpus");require(std::find(positive.paths.begin(),positive.paths.end(),"ignore-corpus/info-drop.cpp")!=positive.paths.end()&&std::find(positive.paths.begin(),positive.paths.end(),"ignore-corpus/blocked/inside.cpp")==positive.paths.end(),"Positive file globs override file exclusions but do not bypass a nonmatching ignored parent");
         const auto bypass=tools.glob_files("*.cpp","ignore-corpus",false,100,{},false);require(std::find(bypass.paths.begin(),bypass.paths.end(),"ignore-corpus/blocked/inside.cpp")!=bypass.paths.end()&&bypass.ignore_files==0,"Explicit bypass changes only ignore rules");
         require(tools.glob_files("\\!literal.cpp","ignore-corpus").paths==std::vector<std::string>{"ignore-corpus/!literal.cpp"},"Escaped leading exclamation is a literal positive glob");
