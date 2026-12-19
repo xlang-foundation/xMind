@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Queue recovery and cancellation — 2026-12-18
+
+[Headless Edge and SQLite](evidence/20261218-edge-queue-cancellation.md)
+confirmed one claim after a delayed acknowledgement, workspace changes
+and reload. The queued model turn failed with two empty replies. In a
+separate run, cancellation preserved the draft and released Check queue
+without resubmitting. All 750 targeted tests passed.
+
 ## Workspace changes during Send — 2026-12-18
 
 [Mac Edge and live CantorServe](evidence/20261218-pending-workspace-switch.md)

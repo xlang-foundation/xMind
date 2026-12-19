@@ -3249,6 +3249,7 @@ function receiptNotice(receipt){
     :'Send unconfirmed. Use Check run to find the original request without sending another.')+
     (n?' Checking '+n+' original file reference'+(n===1?'':'s')+'.':'');
 }
+const queueCancellationNotice='Queued prompt cancelled. Your draft is kept. Sending again starts a new request.';
 function finishSend(message){
   if(!pendingSend||message.ticket!==pendingSend.ticket)return;
   const submitted=pendingSend,prompt=byId('prompt');
@@ -3287,7 +3288,7 @@ function finishSend(message){
       if(draft.text!==submitted.prompt){refreshSendControl();return;}
       draft.rejectedDraft=!draft.checkReceipt&&['queue_full','busy','rejected'].includes(message.rejection);
       if(active)rejectedDraft=draft.rejectedDraft;
-      draft.notice=message.queueCancelled?'Queued prompt cancelled. Your draft is kept. Sending again starts a new request.'
+      draft.notice=message.queueCancelled?queueCancellationNotice
         :draft.checkReceipt?receiptNotice(draft.checkReceipt)
         :message.rejection==='queue_full'?'Queue full. Your prompt was not queued. Wait for space or cancel a queued prompt, then try again.'
         :message.rejection==='busy'?'Workspace busy. Your prompt was not sent. Wait for a run to finish, then try again.'
@@ -4269,6 +4270,21 @@ window.addEventListener('message',event=>{
     if(!m.ticket||pendingInboxCancels.get(m.id)!==m.ticket||!m.session||m.session!==renderedSession)return;
     pendingInboxCancels.delete(m.id);
     byId('status').textContent='Queued prompt cancelled.';
+    // Cancellation has consumed the stored ID. A late status check must
+    // not re-arm a lookup for an entry that can no longer be checked.
+    if(checkReceipt?.checkQueue===m.id){
+      if(pendingSend?.checkQueue===m.id){
+        finishSend({ticket:pendingSend.ticket,accepted:false,queueCancelled:true});
+      }else{
+        const original=receiptToCheck();
+        checkReceipt=undefined;
+        if(original){
+          submissionNotice.textContent=queueCancellationNotice;
+          submissionNotice.hidden=false;
+        }
+        refreshSendControl();
+      }
+    }
     if(typeof m.heldText==='string'&&m.heldText.trim()&&m.heldText.length<=1048576)offerHeldDraft(m.heldText);
   }
   else if(m.type==='queued-started'){byId('status').textContent='Queued prompt started';}

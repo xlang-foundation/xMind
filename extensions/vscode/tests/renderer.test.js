@@ -4315,6 +4315,43 @@ test('confirmed external cancellation keeps the draft with a distinct resubmissi
  }finally{r.dom.window.close();}
 });
 
+for(const mode of ['original','edited','checking'])test('confirmed inbox cancellation releases only its own uncertain queue receipt · '+mode,()=>{
+ const edited=mode==='edited';
+ const r=renderer(),w=r.dom.window,doc=w.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
+ try{
+  r.send({type:'sessions',sessions:[{id:'s',title:'Session'}],selected:'s'});
+  r.send({type:'capabilities',execution:true,models:[{id:'fixture'}],model:'fixture'});
+  r.send({type:'runs',selected:'a',runs:[{id:'a',state:'running'}],busy:true});
+  const id='inbox_saved',text='Review the last test';
+  prompt.value=text;button.click();
+  r.send({type:'submission-result',ticket:r.posted.at(-1).ticket,accepted:false,checkQueue:id});
+  const items=[id,'inbox_other'].map(id=>({id,session_id:'s',state:'queued',content:text}));
+  r.send({type:'inbox',items});
+  const cancel=id=>{
+   doc.querySelector('button[data-inbox-id="'+id+'"]').click();
+   return {type:'queued-input-cancelled',id,session:'s',ticket:r.posted.at(-1).ticket};
+  };
+  r.send(cancel('inbox_other'));
+  assert.equal(button.textContent,'Check queue');
+  const confirmation=cancel(id);
+  r.send({...confirmation,ticket:'stale'});
+  assert.equal(button.textContent,'Check queue');
+  if(edited){prompt.value='Keep my edits';prompt.dispatchEvent(new w.Event('input'));}
+  let lookup;
+  if(mode==='checking'){
+   button.click();lookup=r.posted.at(-1);
+   assert.equal(lookup.checkQueue,id);
+  }
+  r.send(confirmation);
+  if(lookup)r.send({type:'submission-result',ticket:lookup.ticket,accepted:false,checkQueue:id});
+  assert.equal(prompt.value,edited?'Keep my edits':text);
+  assert.equal(button.textContent,'Queue ↑');
+  assert.equal(doc.getElementById('check-previous').hidden,true);
+  assert.equal(r.posted.filter(m=>m.type==='send'&&!m.checkQueue).length,1);
+  if(!edited)assert.match(doc.getElementById('submission-notice').textContent,/cancelled.*new request/i);
+ }finally{w.close();}
+});
+
 test('Check queue keeps its identity across sessions and idle, then releases the cancelled draft',()=>{
  const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
  try{
