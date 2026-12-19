@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Diagnostic citations in Edge — 2026-12-19
+
+[Two follow-ups](evidence/20261219-ctest-followup.md#checking-previous-recommendations)
+exposed an invented file citation and a pair of empty provider replies.
+The latest build labels prior hypotheses and lists verified read ranges.
+All 60 native tests passed. Edge matched 39 turns and 93 requests.
+The live diagnosis still needs a correct, independently verified answer.
+
 ## Restoring a saved CTest failure — 2026-12-19
 
 [CTest follow-up](evidence/20261219-ctest-followup.md) recovered the

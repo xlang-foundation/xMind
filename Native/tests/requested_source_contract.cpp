@@ -2747,9 +2747,22 @@ int main() {
         for(bool fallback:{false,true}){
             auto projected=cantorserve::text_actions(evidence,false,fallback);
             assert(projected.messages.back().content.starts_with(question));
+            for(auto form:{R"(ACTION {"tool":"read_file","arguments":{"path":"<path>"}})",
+                           R"(ACTION {"tool":"search_files","arguments":{"query":"<symbol>"}})"})
+                assert(projected.messages.back().content.find(form)!=std::string::npos);
             assert(projected.messages.back().content.find("malicious")==std::string::npos);
             const auto& source=(projected.messages.end()-2)->content;
             assert(source.find("26 | // Continue")!=source.npos&&source.find("\"has_more\":true")!=source.npos);
+            assert(source.find(R"({"first":26,"last":26,"path":"tests/config.cc"})")!=source.npos);
+            auto correction=evidence;
+            correction.messages.insert(correction.messages.end()-5,
+                ModelMessage{MessageRole::assistant,"See stale.cc:45."});
+            auto revised=cantorserve::text_actions(correction,false,fallback);
+            assert(std::ranges::any_of(revised.messages,[](const auto& m){
+                return m.content.starts_with("Earlier model hypothesis")&&m.content.ends_with("See stale.cc:45.");
+            }));
+            assert((revised.messages.end()-2)->content.find("stale.cc")==std::string::npos);
+            assert((correction.messages.end()-6)->content=="See stale.cc:45.");
             assert(evidence.messages.back().role==MessageRole::tool);
         }
         ModelCompletion prose{"Need another page.\n**ACTION**  \n```json\n"
@@ -2757,6 +2770,19 @@ int main() {
             "\n```","","stop"};
         try{cantorserve::decode_action(prose,evidence,"mixed");assert(false);}
         catch(const cantorserve::IncompleteAction&){assert(prose.tool_calls.empty());}
+        for(auto [line,reason]:std::initializer_list<std::pair<const char*,const char*>>{
+            {R"(ACTION {"tool":"read_file","arguments":{"path":"one","path":"two"}})","Unknown or ambiguous action field"},
+            {R"(ACTION {"tool":123,"arguments":{}})","Unexpected action fields"},
+            {R"({"arguments":{}})","Unexpected action fields"},
+            {R"(ACTION {"tool":"private_tool","arguments":{}})","Invalid or unavailable text action"},
+            {R"({"tool":"read_file"})","Unexpected argument vector"},
+            {R"(ACTION {"tool":"read_file","arguments":["secret"]})","Unexpected argument vector"}}){
+            ModelCompletion rejected{line,"","stop"};
+            try{cantorserve::decode_action(rejected,evidence,"bad");assert(false);}
+            catch(const ModelProtocolError& error){
+                assert(rejected.tool_calls.empty()&&std::string(error.what())==reason);
+            }
+        }
         ModelCompletion next{R"(ACTION {"tool":"read_file","arguments":{"path":"tests/config.cc"}})","","stop"};
         cantorserve::decode_action(next,evidence,"valid");
         assert(next.tool_calls.size()==1&&next.tool_calls.front().name=="read_file");

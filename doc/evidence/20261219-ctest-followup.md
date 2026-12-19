@@ -124,3 +124,41 @@ journal for 37 turns, 86 requests, 13 retries, 12 failed turns and
 3 cancellations. Reported lower bounds were 288,648 input and 9,875
 output tokens. Cached input ≥0 is inconclusive. Recovery of the saved
 error and accounting passed. Reliable diagnosis remains open.
+
+## Checking previous recommendations
+
+The action decoder now separates ambiguous keys, malformed tool fields,
+invalid arguments and unavailable tools using existing protocol codes.
+The contract checks six rejected envelopes and confirms no tool is emitted.
+Both stream and retry prompts show the read and search envelopes.
+
+Mac build `9bc101c7ab32ed3a6c578dc0d6d63f4dc8af1351902390462d270c283ed95217`
+passed 60/60 native tests in 35.82 seconds. In the same Edge session
+run `fa78f03690fb48ec93fe706603241aff` repeated the correction question
+above. Three requests completed. After a partial search and a single
+read of CMakeLists.txt:687–734, the answer cited tests/cpp/CMakeLists.txt
+at line 604. That file does not exist. The actual definition is in the
+root file outside the observed page. The rename recommendation still
+contradicts the build. The run completed but the diagnosis failed.
+There were no command or edit operations.
+
+The next build labels previous model answers as hypotheses and projects
+paired reads as numbered excerpts with a current-turn range inventory.
+The contract verifies both prompt variants and preserves the original
+messages. Mac build
+`709b7d2738898230c68627b598eeaf216edd86b4d09d4911e81556216fa692ce`
+passed 60/60 in 36.56 seconds using the incremental native validation
+tree. These results exclude unrelated local worktree changes.
+
+Edge run `49f97534f05d47bea8a12d36e8a49b7d` used the same question,
+session and access mode. Search and read succeeded. The stream had
+an empty content field and no auxiliary output, then the document
+retry had empty content as well (journal 7514 and 7523). Usage reported
+48 and 52 completion tokens respectively. The run failed safely with
+provider_incomplete_action. This does not establish why the service
+returned empty content or whether citation accuracy improved.
+
+After Edge reload the usage audit matched 39 turns and 93 requests,
+including 14 retries, 13 failed turns and 3 cancellations. Both new
+runs had zero operation rows and the tracked checkout matched the
+pre-trial SHA-256 inventory. Reliable diagnosis remains open.
