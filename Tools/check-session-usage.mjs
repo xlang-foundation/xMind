@@ -15,7 +15,10 @@ function lookup(...args){
   const result=spawnSync(program,['--port',port,'--workspace',workspace,...args,'--json'],{
     input:'',encoding:'utf8',timeout:30000,maxBuffer:64*1024*1024
   });
-  assert.equal(result.status,0,'CLI lookup failed');
+  if(args[0]==='outcomes'&&result.status===3&&result.stderr.trim()==='workspace_denied'&&!result.stdout){
+    return null;
+  }
+  assert.equal(result.status,0,'CLI lookup failed for '+args.join(' '));
   const lines=result.stdout.trimEnd().split('\n');
   assert.equal(lines.length,1);
   return JSON.parse(lines[0]);
@@ -27,7 +30,7 @@ assert.ok(validate(report),'Usage snapshot failed schema validation');
 assert.equal(report.session_id,session);
 assert.equal(report.workspace_id,caps.workspace.workspace_id);
 const {turns,summary}=report;
-const fields=['http_status','provider_error_code','retry_at_ms'];
+const fields=['http_status','provider_error_code','retry_at_ms','content_state'];
 assert.ok(turns.every(t=>t.requests.every(r=>fields.every(key=>!Object.hasOwn(r,key)))));
 if(caps.features?.usage_diagnostics===true){
   const extended=lookup('usage',session,'--diagnostics');
@@ -35,8 +38,20 @@ if(caps.features?.usage_diagnostics===true){
   const hosted=await readSessionUsage({program,port:Number(port),workspace,token:process.env.XMIND_AUTH_TOKEN,
     validateUsage:validate,diagnostics:true},session);
   assert.deepEqual(hosted,extended,'Host and CLI diagnostics differ');
-  let count=0;
+  let count=0,empty=0;
   for(const turn of extended.turns)for(const row of turn.requests){
+    if(Object.hasOwn(row,'content_state')){
+      assert.equal(row.action_error,'empty');
+      assert.ok(['stream','json'].includes(row.response_format));
+      assert.ok(['empty','missing','null','whitespace'].includes(row.content_state));
+      assert.ok((row.status==='retried'&&row.retry_reason==='incomplete_action')||
+                (row.status==='failed'&&row.failure==='provider_incomplete_action'));
+      assert.ok(!Object.hasOwn(row,'http_status'));
+      // Only the shape is diagnostic. Compare original and retry formats,
+      // timings and all reported usage against the standard snapshot below.
+      delete row.content_state;
+      empty++;
+    }
     if(!Object.hasOwn(row,'http_status'))continue;
     assert.equal(turn.state,'failed');
     assert.equal(turn.failure_reason,'provider_http_error');
@@ -45,7 +60,7 @@ if(caps.features?.usage_diagnostics===true){
     for(const key of fields)delete row[key];
   }
   assert.deepEqual(extended,report,'Diagnostics changed the original idle snapshot');
-  console.log('Verified HTTP diagnostics on',count,'requests.');
+  console.log('Verified HTTP diagnostics on',count,'requests and content states on',empty,'requests.');
 }
 if(caps.features?.usage_timing===true){
   const timed=lookup('usage',session,'--timing');
@@ -116,10 +131,11 @@ if(mode==='--outcomes'){
   const hosted=await readSessionUsage({...connection,validateUsage:validate},session);
   assert.ok(isDeepStrictEqual(hosted,report),'Host and CLI usage differ');
   const seen=new Set();
-  const commands=[];
+  const commands=[],denied=[];
   for(const {run_id,state} of turns){
     assert.ok(['completed','failed','cancelled'].includes(state),'Expected an idle session');
     const result=lookup('outcomes',run_id);
+    if(result===null){denied.push(run_id);continue;}
     const host=await readTurnOutcomes({...connection,checkpoint:{session_id:session,run_id},terminal:'run.'+state});
     assert.ok(isDeepStrictEqual(host,result),'Host and CLI outcomes differ');
     for(const row of result.operations){
@@ -131,6 +147,7 @@ if(mode==='--outcomes'){
     }
   }
   assert.ok(isDeepStrictEqual(lookup('usage',session),report),'Session changed during verification');
-  console.log(JSON.stringify({operations:seen.size,commands,failedTurns:summary.failed,retries:summary.retries,
+  console.log(JSON.stringify({verifiedTurns:turns.length-denied.length,denied,operations:seen.size,commands,failedTurns:summary.failed,retries:summary.retries,
     modelMs:summary.model_ms.value,turnMs:summary.elapsed_ms.value,input:summary.input.value,output:summary.output.value,cache:summary.cache.value,total:summary.total.value}));
+  assert.equal(denied.length,0,'Incomplete outcome coverage due to workspace identity mismatch');
 }

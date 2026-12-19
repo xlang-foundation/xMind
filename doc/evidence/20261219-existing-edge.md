@@ -90,3 +90,28 @@ reported the same totals after restart. The isolated Mac build
 `20b4676c07e2e594a406cb66b6017a115ec98f6dec756c3516153d9c471f08b1`
 passed 58/58 native tests, the separate Edge contract and the search DOM
 test. The build excludes unrelated local changes.
+
+## Session reconciliation
+
+After an idle restart, the CLI usage JSON with limits, timing and
+diagnostics was byte-identical for session
+`025d0493695bb948605fcc70c40fc2b5`. With local authentication inherited
+from the launcher, run the following from the repository root.
+
+```sh
+node Tools/check-session-usage.mjs "$exe" "$port" "$project" 025d0493695bb948605fcc70c40fc2b5 --outcomes
+XMIND_BACKEND_PORT="$port" node Tools/check-usage-parity.mjs "$exe" "$project" "$PWD/extensions/vscode"
+```
+
+Usage matched across 40 turns and 83 requests, including 35 content
+diagnostics and 81 reported totals. The VS Code backend client comparison
+passed for 188 sessions, 2,308 turns and 2,208 requests. This comparison
+exercises the extension client library only.
+
+The first command still exits nonzero. The host and CLI agreed on 46
+operations across 38 turns. Runs `4658e2a697734decb912335dd6689070` and
+`af355b00f2e948aaa136e7559532b998` returned `workspace_denied` with
+empty stdout. The stored POSIX device number differs from the current
+one despite identical inode numbers. The verifier now reports the
+remaining turns before failing. No stored identities were rewritten.
+Historical receipt access across device changes remains unresolved.

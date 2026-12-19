@@ -8,6 +8,10 @@ When Bing changed a result before the click, xMind refreshed the page
 snapshot once and obtained a new approval. The failed click remains in
 history. R9 is still open.
 
+[Usage reconciliation](evidence/20261219-existing-edge.md#session-reconciliation)
+passed across 40 turns. Two older turns have different workspace device
+IDs, leaving the outcome check incomplete at 38/40.
+
 ## Browser search and verification — 2026-12-19
 
 The [live Edge test](evidence/20261219-browser-search.md#successful-live-search-through-the-web-ui)
