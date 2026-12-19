@@ -25,19 +25,44 @@ class PosixMcpServers {
         std::int64_t revision=1;
         Flag revoked=std::make_shared<std::atomic<bool>>(false);
     };
+    // Pin the launcher-selected directory, but allow the owner to rotate
+    // the file atomically. Each connection keeps one credential generation.
+    struct BearerFile {
+        int directory;
+        std::string name;
+        explicit BearerFile(const std::string& path):directory(-1){
+            if(!path.starts_with('/')||path.find('\0')!=path.npos)throw std::invalid_argument("path");
+            const auto split=path.rfind('/')+1;
+            name=path.substr(split);
+            directory=::open(path.substr(0,split).c_str(),O_DIRECTORY|O_RDONLY|O_CLOEXEC);
+            if(directory<0)throw std::invalid_argument("credential directory");
+        }
+        BearerFile(const BearerFile&)=delete;
+        BearerFile& operator=(const BearerFile&)=delete;
+        ~BearerFile(){::close(directory);}
+        bool current(const struct stat& saved) const noexcept {
+            struct stat now{};
+            if(fstatat(directory,name.c_str(),&now,AT_SYMLINK_NOFOLLOW)||
+               now.st_dev!=saved.st_dev||now.st_ino!=saved.st_ino||now.st_size!=saved.st_size||
+               now.st_mode!=saved.st_mode||now.st_uid!=saved.st_uid||now.st_nlink!=1)return false;
+#ifdef __APPLE__
+            const auto before=saved.st_ctimespec,after=now.st_ctimespec;
+#else
+            const auto before=saved.st_ctim,after=now.st_ctim;
+#endif
+            return before.tv_sec==after.tv_sec&&before.tv_nsec==after.tv_nsec;
+        }
+    };
     struct Server {
         McpStdioConfiguration command;
         std::int64_t revision;
         bool enabled;
         std::string endpoint;
-        std::vector<SecretBytes> credentials;
+        std::shared_ptr<const BearerFile> credential;
         std::shared_ptr<Access> access=std::make_shared<Access>();
     };
-    // Launcher-supplied path only. Pin the bearer at startup, outside
-    // model requests and the public configuration/approval surfaces.
-    static SecretBytes load_bearer(const std::string& path){
-        if(!path.starts_with('/')||path.find('\0')!=path.npos)throw std::invalid_argument("path");
-        const int fd=::open(path.c_str(),O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
+    static SecretBytes load_bearer(const BearerFile& source,struct stat& info){
+        const int fd=::openat(source.directory,source.name.c_str(),O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
         if(fd<0)throw std::invalid_argument("credential");
         struct Buffer {
             int fd;
@@ -48,7 +73,6 @@ class PosixMcpServers {
                 for(std::size_t i=0;i<bytes.size();++i)p[i]=0;
             }
         } buffer{fd,{}};
-        struct stat info{};
         if(fstat(fd,&info)||!S_ISREG(info.st_mode)||info.st_uid!=geteuid()||
            (info.st_mode&0077)||info.st_nlink!=1||info.st_size<1||info.st_size>32769)
             throw std::invalid_argument("credential");
@@ -59,7 +83,7 @@ class PosixMcpServers {
             if(n==0)break;
             size+=n;
         }
-        if(size!=static_cast<std::size_t>(info.st_size))throw std::invalid_argument("credential");
+        if(size!=static_cast<std::size_t>(info.st_size)||!source.current(info))throw std::invalid_argument("credential");
         if(buffer.bytes[size-1]=='\n')--size;
         if(size==0||size>32768)throw std::invalid_argument("credential");
         for(std::size_t i=0;i<size;++i)
@@ -90,8 +114,11 @@ public:
                     server.endpoint=item.at("url").get<std::string>();
                     if(server.endpoint.find('?')!=std::string::npos)throw std::invalid_argument("query");
                     validate_mcp_http_endpoint(server.endpoint);
-                    if(item.contains("bearer_file"))
-                        server.credentials.push_back(load_bearer(item.at("bearer_file").get<std::string>()));
+                    if(item.contains("bearer_file")){
+                        server.credential=std::make_shared<BearerFile>(item.at("bearer_file").get<std::string>());
+                        struct stat info{};
+                        (void)load_bearer(*server.credential,info);
+                    }
                     if(!servers_.emplace(id,std::move(server)).second)throw std::invalid_argument("duplicate");
                     continue;
                 }
@@ -175,27 +202,37 @@ public:
     }
     struct Connection {
         Flag revoked;
+        std::shared_ptr<const BearerFile> credential;
+        struct stat generation{};
+        bool current() const noexcept {
+            return !revoked->load()&&(!credential||credential->current(generation));
+        }
+        Connection(const Connection&)=delete;
+        Connection& operator=(const Connection&)=delete;
         std::vector<SecretBytes> secrets;
         std::unique_ptr<McpToolClient> client;
         std::unique_ptr<McpToolRegistry> registry;
         std::vector<ModelToolDefinition> tools;
         Connection(const Server& server,const std::string& id,PersistenceService& store,McpWorkspace& files,
-                   McpToolClient::Deadline deadline,std::stop_token cancel,Flag flag):revoked(std::move(flag)){
+                   McpToolClient::Deadline deadline,std::stop_token cancel,Flag flag):revoked(std::move(flag)),credential(server.credential){
             if(server.endpoint.empty()){
                 auto local=std::make_unique<McpStdioClient>(server.command);
                 local->connect(deadline,cancel);
                 client=std::move(local);
             }else{
                 std::optional<SecretBytes> bearer;
-                if(!server.credentials.empty()){
-                    secrets.emplace_back(server.credentials.front().view());
+                if(credential){
+                    try{secrets.push_back(load_bearer(*credential,generation));}
+                    catch(const std::invalid_argument&){throw PermissionRevoked("MCP credential unavailable");}
                     bearer.emplace(secrets.front().view());
                 }
-                auto web=std::make_unique<McpHttpClient>(server.endpoint,std::move(bearer));
+                auto web=std::make_unique<McpHttpClient>(server.endpoint,std::move(bearer),std::nullopt,
+                    [this]{return current();});
                 web->connect(deadline,cancel);
                 client=std::move(web);
             }
             registry=std::make_unique<McpToolRegistry>(*client,store,files,"external-"+id,server.revision,deadline,cancel,&secrets,revoked);
+            if(!current())throw PermissionRevoked("MCP access changed during discovery");
             tools=registry->definitions();
             std::size_t bytes=0;
             for(const auto& tool:tools)bytes+=tool.name.size()+tool.description.size()+tool.input_schema_json.size();
@@ -204,7 +241,7 @@ public:
         std::string invoke(const std::string& operation,const std::string& run,const ModelToolCall& call,
                            std::int64_t expiry,McpToolClient::Deadline deadline,std::stop_token cancel,
                            InstructionPrecondition guard={}){
-            const auto bound=[this]{return !revoked->load();};
+            const auto bound=[this]{return current();};
             guard.before_effect=[bound,verify=guard.before_effect](const std::string& op,std::stop_token token){
                 if(verify)verify(op,token);
                 if(!bound())throw PermissionRevoked("MCP server disabled");
@@ -220,7 +257,7 @@ public:
         Json report={{"server_id",id},{"revision",revision}};
         try{
             const auto connection=open(id,store,files,deadline,{});
-            if(connection->revoked->load())throw Conflict("MCP access changed");
+            if(!connection->current())throw Conflict("MCP access changed");
             const auto& peer=connection->client->server();
             const auto capabilities=Json::parse(peer.capabilities_json);
             auto supported=Json::array();

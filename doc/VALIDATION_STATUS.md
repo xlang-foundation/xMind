@@ -1,5 +1,13 @@
 # xMind validation status
 
+## MCP bearer rotation on macOS — 2026-12-19
+
+[The CLI and Edge checks](evidence/20261219-mcp-bearer-rotation.md)
+verified credential replacement during discovery and pending approval.
+The first proposal was cancelled without a call. The next turn used the
+replacement without restarting and produced exactly one approved write.
+All 60 isolated native tests passed. OAuth renewal remains open.
+
 ## Authenticated MCP HTTP on macOS — 2026-12-19
 
 [Live Edge approval and HTTP checks](evidence/20261219-posix-mcp-http.md)

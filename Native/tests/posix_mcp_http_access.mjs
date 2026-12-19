@@ -5,13 +5,14 @@ import {promisify} from 'node:util';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {randomBytes} from 'node:crypto';
-import {writeFileSync,rmSync} from 'node:fs';
+import {writeFileSync,rmSync,renameSync,chmodSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const [exe,sdk,assets,workspace,scratch,mode]=process.argv.slice(2);
 const nonce=()=>randomBytes(32).toString('hex');
-const token=nonce(),bearer=nonce(),db=join(scratch,'http-mcp-'+nonce()+'.sqlite'),file=db+'.bearer';
+let bearer=nonce(),rotateDuring;
+const token=nonce(),db=join(scratch,'http-mcp-'+nonce()+'.sqlite'),file=db+'.bearer';
 const seen=[];
 let invalid=false;
 const peer=createServer(async(req,res)=>{
@@ -26,6 +27,10 @@ const peer=createServer(async(req,res)=>{
     if(req.url==='/expired'){res.writeHead(401,{'WWW-Authenticate':'Bearer error="invalid_token"'});return res.end();}
     if(req.url==='/redirect'){res.writeHead(307,{Location:'/forbidden'});return res.end();}
     assert.ok(['/active','/reflection'].includes(req.url));
+    if(rotateDuring===method){
+      rotateDuring=undefined;
+      rotate();
+    }
     const tool={name:'lookup',description:req.url==='/reflection'?bearer:'Find record',
       inputSchema:{type:'object',properties:{name:{type:'string'}},required:['name'],additionalProperties:false}};
     const result=method==='server/discover'?{supportedVersions:['2026-07-28'],capabilities:{tools:{}}}:
@@ -49,6 +54,12 @@ const host=spawn(exe,['serve','--db',db,'--modules',join(sdk,'modules'),'--stdli
 const closed=once(host,'close');
 let output='',error='';
 const privateValues=[token,bearer,file,base];
+function rotate(){
+  bearer=nonce();
+  privateValues.push(bearer);
+  writeFileSync(file+'.next',bearer+'\n',{mode:0o600,flag:'wx'});
+  renameSync(file+'.next',file);
+}
 function redaction(text){assert.ok(privateValues.every(value=>!text.includes(value)),'private value exposed');}
 host.stderr.on('data',chunk=>error+=chunk);
 try{
@@ -77,6 +88,25 @@ try{
   assert.deepEqual(seen,['/active server/discover','/active tools/list','/expired server/discover',
     '/redirect server/discover','/reflection server/discover','/reflection tools/list']);
   console.log('Bearer, failed authentication, redirect refusal and credential reflection passed.');
+  const discover=(code=0)=>cli(['mcp-check','active','1'],code);
+  for(const phase of ['server/discover','tools/list']){
+    const before=seen.length;
+    rotateDuring=phase;
+    assert.equal((await discover(5)).state,'unavailable');
+    assert.equal(rotateDuring,undefined);
+    assert.equal(seen.length-before,phase==='server/discover'?1:2);
+    assert.deepEqual((await discover()).entries,check.entries);
+  }
+  const before=seen.length;
+  chmodSync(file,0o644);
+  assert.equal((await discover(5)).state,'unavailable');
+  rmSync(file);
+  assert.equal((await discover(5)).state,'unavailable');
+  assert.equal(seen.length,before);
+  rotate();
+  assert.deepEqual((await discover()).entries,check.entries);
+  console.log('Rotation during handshake and listing, revoked file access and fresh discovery passed.');
+  const edgeStart=seen.length;
   if(mode==='--edge'){
     const {chromium}=createRequire(join(scratch,'package.json'))('playwright-core');
     const browser=await chromium.launch({channel:'msedge',headless:true,args:['--use-mock-keychain']});
@@ -91,7 +121,7 @@ try{
       await row.getByRole('button',{name:'Check connection'}).click();
       await row.getByText(/tool · lookup/).waitFor();
       redaction(await p.locator('#mcp-settings').innerText());
-      assert.deepEqual(seen.slice(6),['/active server/discover','/active tools/list']);
+      assert.deepEqual(seen.slice(edgeStart),['/active server/discover','/active tools/list']);
       console.log('Installed Edge',browser.version(),'displayed the authenticated HTTP catalogue.');
     }finally{await browser.close();}
   }
@@ -100,6 +130,6 @@ try{
   if(host.exitCode===null&&host.signalCode===null)host.kill();
   await closed;
   await new Promise(resolve=>peer.close(resolve));
-  for(const suffix of ['','-wal','-shm','.key','.bearer','.backend-lock'])rmSync(db+suffix,{force:true});
+  for(const suffix of ['','-wal','-shm','.key','.bearer','.bearer.next','.backend-lock'])rmSync(db+suffix,{force:true});
   redaction(output+error);
 }

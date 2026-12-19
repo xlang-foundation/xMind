@@ -10,7 +10,8 @@ struct McpBearerValidity {std::int64_t acquired_unix_ms;std::optional<std::int64
 // An interrupted owner is retired, never reconnected or used to replay effects.
 class McpHttpClient final : public McpToolClient {
 public:
-    explicit McpHttpClient(std::string endpoint,std::optional<SecretBytes> bearer={},std::optional<McpBearerValidity> validity={});
+    explicit McpHttpClient(std::string endpoint,std::optional<SecretBytes> bearer={},std::optional<McpBearerValidity> validity={},
+                           std::function<bool()> still_authorized={});
     ~McpHttpClient() override;
     McpHttpClient(const McpHttpClient&)=delete;
     McpHttpClient& operator=(const McpHttpClient&)=delete;

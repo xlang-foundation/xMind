@@ -30,6 +30,10 @@ struct McpHttpClient::Impl {
     std::string endpoint,legacy_protocol="2025-11-25";
     std::optional<SecretBytes> bearer;
     std::optional<McpBearerValidity> validity;
+    std::function<bool()> still_authorized;
+    void authorize_send() const {
+        if(still_authorized&&!still_authorized())throw McpOAuthAuthorizationRequired({});
+    }
     std::optional<std::string> legacy_session;
     McpRequestTracker requests;
     McpHandshake handshake;
@@ -94,7 +98,7 @@ struct McpHttpClient::Impl {
                         bool acknowledged=false;
                         post_mcp_http(reply,bearer?&*bearer:nullptr,[&](const auto& peer_head){
                             if(peer_head.status!=202)throw McpProtocolError("MCP HTTP peer response did not receive an empty acknowledgement");acknowledged=true;
-                        },[](std::string_view){throw McpProtocolError("MCP HTTP peer response returned a body");},[]{},cancel);
+                        },[](std::string_view){throw McpProtocolError("MCP HTTP peer response returned a body");},[&]{authorize_send();},cancel);
                         if(!acknowledged)throw McpProtocolError("MCP HTTP peer response was not acknowledged");
                         return;
                     }
@@ -102,7 +106,7 @@ struct McpHttpClient::Impl {
                     if(!reply || reply->request.id!=expected || result)throw McpProtocolError("MCP HTTP response identity changed");
                     result=*reply;
                 });
-            },[&](std::string_view bytes){if(!decoder){if(fallback_status)return;throw McpProtocolError("MCP notification returned response bytes");}if(decode_failure)return;try{decoder->feed(bytes);}catch(...){decode_failure=std::current_exception();}},[&]{attempted=true;},cancel);
+            },[&](std::string_view bytes){if(!decoder){if(fallback_status)return;throw McpProtocolError("MCP notification returned response bytes");}if(decode_failure)return;try{decoder->feed(bytes);}catch(...){decode_failure=std::current_exception();}},[&]{authorize_send();attempted=true;},cancel);
             if(fallback_status){
                 if(decode_failure){if(legacy_fallback)*legacy_fallback=true;return std::nullopt;}
                 if(!decoder){if(legacy_fallback)*legacy_fallback=true;return std::nullopt;}
@@ -128,7 +132,11 @@ struct McpHttpClient::Impl {
         catch(const TransportError&){throw McpTransportError("Native MCP HTTP transport failed");}
     }
 };
-McpHttpClient::McpHttpClient(std::string endpoint,std::optional<SecretBytes> bearer,std::optional<McpBearerValidity> validity):impl_(std::make_unique<Impl>(std::move(endpoint),std::move(bearer),validity)) {}
+McpHttpClient::McpHttpClient(std::string endpoint,std::optional<SecretBytes> bearer,std::optional<McpBearerValidity> validity,
+                             std::function<bool()> still_authorized)
+    :impl_(std::make_unique<Impl>(std::move(endpoint),std::move(bearer),validity)) {
+    impl_->still_authorized=std::move(still_authorized);
+}
 McpHttpClient::~McpHttpClient(){shutdown();}
 void McpHttpClient::connect(Deadline deadline,std::stop_token cancel) {
     auto& state=*impl_;if(state.started || state.closed)throw McpProtocolError("MCP HTTP owner cannot reconnect or replay negotiation");state.started=true;

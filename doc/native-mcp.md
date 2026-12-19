@@ -82,9 +82,20 @@ workspace in a private directory. The final path must not be a symlink
 or hard-linked file. Supply a single printable ASCII token up to
 32 KiB, without the Bearer prefix. A final LF is optional.
 
-The runtime reads credentials at startup. To rotate the token, replace
-the file, increment the server revision and restart when idle. This
-configuration does not automatically renew expired credentials.
+The runtime validates the file at startup and reads it again for each
+new connection. To rotate a token for the same account, write the new
+token to a private file in the same directory, then rename it atomically
+over the configured filename. A new request can use it without a restart.
+The directory stays pinned until restart. Use a new configuration revision
+and restart if the server, account, directory or filename changes.
+
+Replacing, deleting or changing permissions on the token file invalidates
+existing connections for future sends. A pending approval is cancelled.
+An already transmitted action can still finish. Review Activity before
+asking again. xMind never retries a write to test the new token. Token
+issuance and OAuth refresh remain the responsibility of the credential
+provider.
+
 The browser and editor show the server ID, transport, configuration
 revision and access state. The token, file path and endpoint stay
 private to the backend.
