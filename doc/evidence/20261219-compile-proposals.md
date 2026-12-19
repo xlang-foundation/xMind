@@ -191,3 +191,30 @@ Restart only after the session is idle. Reopen the same session in
 Edge on this build. Assisted follow-up 012301e6a1c74e1797d9235126a38c87 used this prompt.
 
 > Fix runpack_cli_test.cpp. It drops the empty argument. Test an explicitly empty string and a missing argument separately. Preserve all assertions and leave runpack.cpp unchanged. Rebuild and run the tests, then show a working example of ./runpack.
+
+The first stream produced edit_multiple at 134320 after 4,566 input
+and 1,142 output tokens (0 cached). It triggered no operation. Edge
+displayed the reason and retry. The second request used 4,551 input
+and 827 output tokens (0 cached). It proposed changing only
+runpack_cli_test.cpp. Review and allow in Edge. Events 134389–134392
+confirm a single successful replacement. The helper now quotes even an
+empty argument. A separate no-argument check expects status 1, empty
+stdout and nonempty stderr. All previous assertions remain.
+
+The test source SHA-256 is
+584ec8f8e221e426dda6f041ae4843b4959df2706bc75e4c7233f332f2939dfa.
+The program source and tracked benchmark diff hashes were unchanged.
+Independent verification used the existing benchmark parent, after
+checking that output names and out.txt and err.txt were vacant.
+
+```sh
+clang++ -std=c++17 -Wall -Wextra vue-benchmark/runpack.cpp -o runpack
+clang++ -std=c++17 -Wall -Wextra vue-benchmark/runpack_cli_test.cpp -o check-cli475
+./check-cli475
+```
+
+Exit 0 with “All CLI tests passed.” for 10 cases. Separate invocations
+confirmed the expected statuses and streams for no argument, an empty
+argument, AAABBCA (3A2B1C1A), a and two arguments. The original xMind
+program also passed the 190-case check again. This is an independent
+build of the assisted repair. It does not count as an agent rerun.

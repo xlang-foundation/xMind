@@ -5,7 +5,11 @@
 In [the Mac Edge session](evidence/20261219-compile-proposals.md),
 xMind compiled both C++ targets under Default access. The program
 passed 190 independent cases. The generated test suite exited 134
-after dropping an empty argument. Repair and rerun remain open.
+after dropping an empty argument. The first proposed fix would have
+broken missing-argument handling and was denied. In an assisted
+follow-up, xMind repaired the test alone. All 10 CLI cases passed an
+independent Clang rebuild. The new signal guidance passed the Mac
+native suite (58/58). An agent rerun remains open.
 
 ## Command validation and follow-up history — 2026-12-19
 
