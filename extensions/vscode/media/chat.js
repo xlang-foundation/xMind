@@ -1253,11 +1253,33 @@ function turnLimited(limits){
 function turnDeadline(turn){
   const last=turn.requests.at(-1),limits=last?.limits;
   if(turn.state!=='failed'||turn.failure_reason!=='provider_timeout'||last?.status!=='failed'||
-     last.failure!=='provider_timeout'||last.timeout_kind!=='deadline'||!turnLimited(limits)||
-     last.deadline_ms!==limits.remaining_ms)return;
+     last.failure!=='provider_timeout'||!validRequestLimits(limits))return;
+  if(last.timeout_kind==='idle'&&last.idle_ms===limits.idle_ms)
+    return {kind:'idle',ms:last.idle_ms,text:'The request reached the network idle limit of '+last.idle_ms/1000+'s.'};
+  if(last.timeout_kind!=='deadline')return;
+  const ms=last.deadline_ms;
+  if(last.received_output===false&&validCount(last.ttft))return;
+  // The transport initially uses the shorter deadline for a silent stream.
+  // A matching clock alone cannot prove which limit was reached.
+  if(limits.first_output_ms&&limits.first_output_ms<limits.deadline_ms){
+    if(last.received_output===false&&last.response_format==='stream'&&ms===limits.first_output_ms)
+      return {kind:'first',ms,text:'The first output limit of '+ms/1000+'s expired before the '+limits.deadline_ms/1000+'s call limit.'};
+    if(last.received_output!==true)return;
+  }
+  if(ms!==limits.deadline_ms)return;
+  if(!turnLimited(limits))return {kind:'call',ms,output:last.received_output,
+    text:'The request reached the model call limit of '+ms/1000+'s.'};
   const budget=limits.run_ms%60000===0?limits.run_ms/60000+' min':limits.run_ms/1000+'s';
   const text='The turn reached its '+budget+' limit. The last request started with '+limits.remaining_ms/1000+'s remaining.';
-  return {ms:limits.remaining_ms,text};
+  return {kind:'turn',ms:limits.remaining_ms,text};
+}
+function matchesTimeout(event,deadline){
+  if(String(deadline.ms)!==event.limit)return false;
+  if(deadline.kind==='idle')return event.timeout==='idle';
+  if(event.timeout!=='deadline')return false;
+  if(deadline.kind==='first')return event.silentStream==='true';
+  if(deadline.kind==='call')return String(deadline.output)===event.output;
+  return deadline.kind==='turn';
 }
 function requestLimits(limits){
   if(!validRequestLimits(limits))return '';
@@ -1838,7 +1860,7 @@ function syncFailedPrompt(){
   const note=byId('turn-deadline-note');
   if(note){
     const deadline=source?.key===draftKey&&byId('runs').value===failedRun?source?.deadline:undefined;
-    note.textContent=deadline&&String(deadline.ms)===note.dataset.limit?deadline.text:'';
+    note.textContent=deadline&&matchesTimeout(note.dataset,deadline)?deadline.text:'';
     note.hidden=!note.textContent;
   }
   if(!source||source.key!==draftKey||byId('runs').value!==failedRun){
@@ -2286,9 +2308,13 @@ function runFailure(data,runId){
   const card=byId('run-failure');card.replaceChildren();card.hidden=false;byId('empty').hidden=true;
   byId('failure-notice').hidden=false;
   card.append(node('h4','Selected run failed'));
-  if(data?.reason==='provider_timeout'&&data.timeout_kind==='deadline'&&validCount(data.deadline_ms)){
+  if(data?.reason==='provider_timeout'&&['idle','deadline'].includes(data.timeout_kind)){
     const note=node('p');note.id='turn-deadline-note';note.hidden=true;
-    note.dataset.limit=String(data.deadline_ms);card.append(note);
+    note.dataset.limit=String(data.timeout_kind==='idle'?data.idle_ms:data.deadline_ms);
+    note.dataset.timeout=data.timeout_kind;
+    note.dataset.output=typeof data.received_output==='boolean'?String(data.received_output):'unknown';
+    note.dataset.silentStream=String(data.received_output===false&&data.response_format==='stream'&&!validCount(data.first_token_ms));
+    card.append(note);
   }
   showInterruptedReply(card,runId,data);
   const observed=modelRequestFacts.get(runId);

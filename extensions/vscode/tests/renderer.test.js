@@ -5360,3 +5360,32 @@ test('cache rates preserve small hits, misses and incomplete reporting in both v
   }
  }finally{r.dom.window.close();}
 });
+
+for(const order of ['event-first','metrics-first'])test('a matched silent stream identifies its first output deadline '+order,()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='a'.repeat(32),session_id='review';
+ const limits={first_output_ms:300000,deadline_ms:480000,idle_ms:60000,remaining_ms:569400,run_ms:600000};
+ const failure={reason:'provider_timeout',timeout_kind:'deadline',deadline_ms:300000,received_output:false,response_format:'stream',phase:'response_body'};
+ const last={...failure,limits,status:'failed',failure:'provider_timeout',ms:300074};
+ const transcript=(changes={})=>r.send({type:'transcript',history:[
+  {id:'msg_1',seq:1,role:'user',data:{content:'Read CMakeLists.txt'}},{id:'msg_3',seq:3,role:'tool',data:{content:'{}',tool_call_id:'x'}}],
+  turnMetrics:[{session_id,run_id,first:1,last:3,state:'failed',failure_reason:'provider_timeout',requests:[{status:'completed'},{...last,...changes}]}]});
+ const event=(changes={})=>r.send({type:'event',event:{run_id,seq:12,kind:'run.failed',data:{...failure,...changes}}});
+ const card=()=>doc.getElementById('run-failure').textContent;
+ const match=/first output limit of 300s/;
+ try{
+  r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:'Review'}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  if(order==='event-first'){event();transcript();}else{transcript();event();}
+  const history=()=>doc.getElementById('history').textContent;
+  for(const text of [card(),history(),doc.getElementById('inspector-metrics').textContent])assert.match(text,match);
+  for(const change of [{received_output:true},{timeout_kind:'idle'},{deadline_ms:301000},{response_format:'json'},
+    {limits:null},{limits:{...limits,first_output_ms:480000}},{ttft:10},{status:'completed'}]){
+   transcript(change);assert.doesNotMatch(card(),match);assert.doesNotMatch(history(),match);
+  }
+  transcript();event({received_output:true});assert.doesNotMatch(card(),match);
+  event({response_format:'json'});assert.doesNotMatch(card(),match);
+  transcript({timeout_kind:'idle',idle_ms:60000});assert.match(history(),/network idle limit of 60s/);
+  transcript({received_output:true,deadline_ms:480000});assert.match(history(),/model call limit of 480s/);
+  transcript({received_output:false,deadline_ms:480000});assert.doesNotMatch(history(),/model call limit of 480s/);
+ }finally{r.dom.window.close();}
+});

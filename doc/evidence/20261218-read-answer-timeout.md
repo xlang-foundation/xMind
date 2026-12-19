@@ -76,3 +76,46 @@ Local logs include build382.log, build383.log, suite384.log and
 render382.log. The normal build was started on port 56384. A naturally
 occurring timeout on the new build in Edge, Linux and Windows recovery
 and installed editor verification remain open.
+
+## Reopening a real timeout in Edge on 2026-12-19
+
+Reused the original failed run above in xlang3 session
+`9b20ddee45df5582a0a3d7451eaec340`. The [Mac owner and benchmark](20261219-edge-queue-review.md#stop-before-first-output-and-switch-workspaces)
+were unchanged. This is a historical recovery test, with no new model call.
+
+Before the change, the selected run reported a 300 s timeout while reading
+the body. Metrics listed three limits without identifying the one reached.
+The first call completed in 30,614 ms with 1,130 input, 75 output and zero
+cached. After the successful CMakeLists.txt read, the second attempt
+started at event 106. Its limit event 107 recorded 300 s for first output,
+60 s for network idle and 480 s for the call. Event 134 reported a
+300,000 ms deadline, a streaming response and no model output. The second
+request has no token receipt. The observed deadline is specific to first
+output even though the HTTP response had already begun.
+
+The new tests failed in both event orders before the change. After the fix,
+669 shared renderer and browser tests passed with the [embedded fixture
+settings](20261219-edge-queue-review.md#cache-counts-after-cancellation).
+Tests cover mismatched or missing limits, contradictory output evidence,
+idle, full call and remaining turn budgets. The served chat.js matched
+SHA-256 `142593ff2e208959402e72f6699053ecd2cf5df4a6c1f7cb35f6afb4acea3166`
+after an idle restart. Installed VS Code and other operating systems were
+not exercised in this check.
+
+1. In external headless Edge select xlang3, open the session beginning
+   “Read the root CMakeLists.txt”, reload and open Activity → Run details.
+2. Select the original failed ID. Confirm the first output limit expired
+   at 300 s before the 480 s call limit. Confirm no output was reported.
+3. With the composer empty click Edit prompt. Compare its 150 characters
+   to user message 7 and reload without sending. The draft and selected
+   run ID survived. The xlang3 database retained 30 runs, 8 operations,
+   2,392 events and 5 inbox rows with no changes to the Vue run count.
+4. Expand turn 3 in Metrics. The same limit explanation was present.
+   The [Edge checker](../../Tools/check-edge-usage.mjs) matched 11 turns,
+   17 requests, two failures, two retries, ≥39,287 input, ≥1,044 output,
+   ≥40,331 total and ≥0 cached tokens. The second request's token counts
+   and first-token latency were unavailable. Total model time was
+   1,352,130 ms and turn time 1,352,452 ms.
+
+This verifies safe draft restoration. It does not demonstrate a new
+automatic retry under a naturally occurring timeout.

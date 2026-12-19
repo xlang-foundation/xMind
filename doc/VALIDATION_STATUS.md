@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Identify the timeout and restore the prompt — 2026-12-19
+
+[Edge recovery from the saved CantorServe failure](evidence/20261218-read-answer-timeout.md#reopening-a-real-timeout-in-edge-on-2026-12-19)
+identified the 300 s first output limit. Edit prompt restored all 150
+characters through reload without submitting or running tools. Metrics
+matched 17 requests. All 669 renderer and browser tests passed on macOS.
+
 ## Stop, switch workspaces and verify partial cache metrics — 2026-12-19
 
 [External Edge and shared renderer checks](evidence/20261219-edge-queue-review.md#stop-before-first-output-and-switch-workspaces)
