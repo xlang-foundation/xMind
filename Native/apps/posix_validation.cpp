@@ -528,6 +528,7 @@ ValidationCommand resolve_command(std::string executable,std::vector<std::string
             const auto candidate=fs::path(dir)/executable;
             if(::access(candidate.c_str(),X_OK)==0){executable=candidate.string();break;}
         }
+        if(executable.find('/')==std::string::npos)throw ExecutableUnavailable{};
     }
     std::error_code error;
     if(!fs::path(executable).is_absolute())throw ProcessBeforeDispatchError("Executable not found");

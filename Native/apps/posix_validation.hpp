@@ -135,6 +135,12 @@ inline std::string server_failure(std::string_view action,const nlohmann::json& 
     if(state=="stopped")return "server_exited";
     return state=="ready"?"":"server_not_ready";
 }
+// Only for bare names absent from the trusted executable search. This
+// condition precedes approval, dispatch and every process side effect.
+struct ExecutableUnavailable final : ProcessBeforeDispatchError {
+    ExecutableUnavailable():ProcessBeforeDispatchError("Executable not found"){}
+};
+
 class PosixValidation {
 public:
     PosixValidation(std::string configuration, const ExecutionWorkspaceMetadata& workspace, std::string library = {});

@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Missing build tool recovery — 2026-12-19
+
+[Edge build and declaration checks](evidence/20261219-missing-build-tool.md)
+show xMind proposing npm after pnpm failed before launch. Both approved
+builds exited 0. The original turn failed after the JS build and the
+combined follow-up received empty replies. A command-only turn rebuilt
+declarations and reported success correctly. All 58 isolated Mac native
+tests, 96 Vue shared tests and independent consumer checks passed.
+Unassisted completion remains open.
+
 ## Package verification and edit scope — 2026-12-19
 
 [Live Edge consumer attempts](evidence/20261219-package-build-discovery.md)

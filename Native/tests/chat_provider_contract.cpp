@@ -173,6 +173,22 @@ int main(int argc,char** argv) {
                 ModelCompletion command{R"(RUN ["npm","run","build"])","","stop"};
                 cantorserve::decode_action(command,follow,"cmd");
                 require(command.tool_calls.size()==1&&command.tool_calls.front().name=="run_command","Build proposal lost");
+                auto missing=observed;
+                missing.messages.push_back({MessageRole::assistant,"",command.tool_calls});
+                missing.messages.push_back({MessageRole::tool,R"({"error":{"code":"executable_unavailable","message":"PRIVATE"}})",{},"cmd"});
+                auto retry=missing;
+                require(cantorserve::focus_manifest_check(retry)&&retry.messages.size()==2&&retry.tools.size()==2&&
+                    retry.messages.back().content.find("npm")!=std::string::npos&&
+                    retry.messages.back().content.find("node build.js")!=std::string::npos&&
+                    retry.messages.back().content.find("did not start")!=std::string::npos&&
+                    retry.messages.back().content.find("PRIVATE")==std::string::npos,"Missing executable lost manifest recovery");
+                for(auto code:{"permission_denied","validation_unavailable","uncertain","cancelled"}){
+                    auto other=missing;
+                    other.messages.back().content=Json{{"error",{{"code",code}}}}.dump();
+                    require(!cantorserve::focus_manifest_check(other),"Unrelated failure encouraged alternate execution");
+                }
+                missing.messages.back().tool_call_id="other";
+                require(!cantorserve::focus_manifest_check(missing),"Stale launch failure accepted");
                 auto stale=observed;
                 stale.messages.back().tool_call_id="other";
                 require(!cantorserve::focus_manifest_check(stale),"Unpaired manifest used");

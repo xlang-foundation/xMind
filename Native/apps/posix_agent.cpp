@@ -350,6 +350,8 @@ class PosixAgent final : public RunExecutor {
             return saved;
         } catch (const PermissionDenied&) {
             return {{"error",{{"code","permission_denied"},{"message","The user denied this operation. It was not executed."}}}};
+        } catch (const ExecutableUnavailable&) {
+            return {{"error",{{"code","executable_unavailable"},{"message","The executable was not found in the runtime search path. The process did not start. Check the project scripts for an available alternative."}}}};
         } catch (const ProcessBeforeDispatchError&) {
             return {{"error",{{"code","validation_unavailable"},{"message","The process did not start. Check the executable name, working directory and port."}}}};
         } catch (const ToolGuidanceChanged&) {

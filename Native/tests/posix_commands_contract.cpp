@@ -2474,6 +2474,15 @@ int main(int argc,char** argv){
             }
             return Json::parse(work.get());
         };
+        try{runner.command(store,"first","missing-program","xmind-contract-unavailable-4d7622",{},expiry,{});
+            throw std::runtime_error("unavailable command accepted");}
+        catch(const ExecutableUnavailable&){}
+        try{store.operation("missing-program").get();throw std::runtime_error("missing program recorded an approval");}
+        catch(const NotFound&){}
+        try{runner.command(store,"first","relative-command","subdir/program",{},expiry,{});
+            throw std::runtime_error("relative command accepted");}
+        catch(const ExecutableUnavailable&){throw std::runtime_error("invalid path offered a launch fallback");}
+        catch(const ProcessBeforeDispatchError&){}
         try{review("stale-command",[&]{return runner.command(store,"first","stale-command",exe,{"fail"},expiry,{},stale);});
             throw std::runtime_error("stale guide allowed command");}
         catch(const ToolGuidanceChanged&){}
