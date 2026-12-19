@@ -21,6 +21,31 @@
 #include <thread>
 
 namespace agentflow {
+// listChanged describes notification support. Even a silent server can
+// replace a schema during review. Verify the complete paginated response
+// on the same connection before sending any approved arguments.
+bool McpToolClient::tool_current(const McpToolDescription& approved,Deadline deadline,std::stop_token cancel) {
+    if(tools_changed())return false;
+    std::optional<std::string> cursor;
+    std::set<std::string> cursors,names;
+    std::size_t bytes=0;
+    for(unsigned i=0;i<32;++i){
+        const auto page=list_tools(cursor,deadline,cancel);
+        if(tools_changed())return false;
+        for(const auto& tool:page.tools){
+            bytes+=tool.name.size()+tool.description.size()+tool.input_schema_json.size()+
+                tool.annotations_json.size()+(tool.output_schema_json?tool.output_schema_json->size():0);
+            if(bytes>4*1024*1024||names.size()>=256||!names.insert(tool.name).second)return false;
+            if(tool.name==approved.name&&(tool.description!=approved.description||
+                tool.input_schema_json!=approved.input_schema_json||tool.annotations_json!=approved.annotations_json||
+                tool.output_schema_json!=approved.output_schema_json))return false;
+        }
+        if(!page.next_cursor)return names.contains(approved.name);
+        if(!cursors.insert(*page.next_cursor).second)return false;
+        cursor=page.next_cursor;
+    }
+    return false;
+}
 namespace {
 using Json=nlohmann::json;
 enum class EntryKind {tool,resource,prompt};

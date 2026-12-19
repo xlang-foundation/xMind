@@ -1,12 +1,20 @@
 # xMind validation status
 
+## MCP schema verification — 2026-12-19
+
+[The installed editor and native tests](evidence/20261219-mcp-schema-recheck.md)
+isolated the listing warning to VS Code and reproduced a separate stale
+approval bug. The registry now verifies tool definitions even when a peer
+omits change notifications. Silent schema drift prevented dispatch and
+the stable peer performed one approved write. All 58 Mac tests passed.
+
 ## Command follow-up across clients — 2026-12-19
 
 [Two Edge turns and restart checks](evidence/20261219-command-followup.md)
 confirmed exit 1 and reproduced the exact compiler error without
 rerunning the command. CLI and host agreed on 13 turns and 14 operations.
 Edge and the installed Mac sidebar displayed identical session metrics.
-The editor logged an MCP listing warning, which remains unverified.
+The editor logged an MCP listing warning, investigated above.
 
 ## Exit reports from process records — 2026-12-19
 

@@ -178,7 +178,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         }
         return job.get();
     };
-    if(mode=="changed"||mode=="notify"||mode=="drift"||mode=="duplicate"){
+    if(mode=="changed"||mode=="notify"||mode=="drift"||mode=="silent-schema"||mode=="duplicate"){
         try{invoke(mode,OperationDecision::allow,registry);throw std::runtime_error("changed catalogue accepted");}
         catch(const McpCatalogueChanged&){}
         require(marker.lines().size()==(mode=="notify"?3:1)&&store.operation(mode).get().state==OperationState::failed&&
@@ -255,7 +255,7 @@ int main(int argc,char** argv){
     const bool recovery=argc==7&&std::string_view(argv[6])=="--cli-recovery";
     if(argc!=6&&!recovery)return 2;
     try{
-        std::vector<std::string> modes={"configured","complete","regex","reference","bad-type","peer-error","changed","invalid-output","notify","drift","duplicate","refresh-loss","stable","disconnect","malformed","timeout","cancel"};
+        std::vector<std::string> modes={"configured","complete","regex","reference","bad-type","peer-error","changed","invalid-output","notify","drift","silent-schema","duplicate","refresh-loss","stable","disconnect","malformed","timeout","cancel"};
         if(recovery)modes={"peer-error","disconnect","process"};
         for(const auto& mode:modes){
             Temporary journal(argv[1]);

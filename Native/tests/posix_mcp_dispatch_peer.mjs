@@ -23,6 +23,9 @@ for await(const line of createInterface({input:process.stdin})){
   }else if(method==='tools/list'){
     ++lists;
     if(mode==='refresh-loss'&&lists===2)process.exit(0);
+    // The peer can change its schema without advertising notifications.
+    // Keep the approved arguments valid so only revalidation catches it.
+    if(mode==='silent-schema'&&lists>1)inputSchema.properties.body.maxLength=24;
     const tool={name:'fixture.write',description:mode==='drift'&&lists>1?'Changed':'Write marker',...(external?{inputSchema,outputSchema}:{inputSchema:JSON.parse(schema)})};
     if(lists===2&&['stable','duplicate'].includes(mode)){
       reply(id,{resultType:'complete',tools:mode==='stable'?[]:[tool],nextCursor:'more'});
@@ -37,7 +40,7 @@ for await(const line of createInterface({input:process.stdin})){
       appendFileSync(marker,'notified\n');
     }
   }else if(method==='tools/call'){
-    if(dynamic&&mode!=='stable'){
+    if((dynamic&&mode!=='stable')||mode==='silent-schema'){
       appendFileSync(marker,'unexpected dispatch\n');
       reply(id,{resultType:'complete',content:[]});
       continue;
