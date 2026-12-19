@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Rejoining an in-flight request — 2026-12-19
+
+[Two Edge contexts and the browser suite](evidence/20261219-edge-replayed-wait.md)
+confirmed that replayed headers no longer restart first-output motion.
+All 346 browser tests passed. Both Vue consumer requests failed after
+empty replies, with no operations recorded. Independent consumer checks
+passed against the existing production build.
+
 ## Vue width follow-up — 2026-12-19
 
 [Edge follow-up and regression checks](evidence/20261219-vue-width.md)

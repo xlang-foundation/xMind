@@ -370,12 +370,16 @@
   const modelClock=byId('model-call-clock');
   if(modelClock)clockLine.after(modelClock);
   let nextDocument=false,documentCall=false,formatAttempt,liveAttempt,finishedAttempt,modelSequence=0;
-  let startedAt,lastUpdate,ticker,requestNumber=0,fragments=0,backendStart;
+  let startedAt,lastUpdate,ticker,requestNumber=0,fragments=0,backendStart,awaitingSince;
   const seconds=ms=>Math.max(0,Math.floor(ms/1000))+'s';
   const executingCommand=row=>row.kind==='command'&&row.state==='running'&&row.operationPhase==='executing'&&row.card.dataset.phase==='working';
   function tickActivity(){
     const time=Date.now(),quiet=time-lastUpdate;
-    const stalled=quiet>=15000 && now.dataset.state==='running';
+    // Replaying headers in a newly opened tab is not fresh model output.
+    const waiting=awaitingSince!==undefined&&activityPhase==='running'&&!streamNotice&&
+      !stoppingRun&&!activityApprovals&&!pendingMcpOperations.size&&
+      ![...activityRows.values()].some(row=>row.state==='running');
+    const stalled=(waiting?time-awaitingSince:quiet)>=15000 && now.dataset.state==='running';
     now.dataset.stalled=String(stalled);
     const parts=[backendStart?'Elapsed '+seconds(time-backendStart):'Observed '+seconds(time-startedAt)];
     const commandActive=[...activityRows.values()].some(executingCommand);
@@ -383,7 +387,8 @@
     if(!commandActive&&fragments)parts.push(fragments+(fragments===1?' chunk':' chunks'));
     // The shared call clock validates run, attempt and timestamp before marking traffic.
     const silence=modelClock?.hasAttribute('data-provider-traffic')?'No reply update for ':'No update for ';
-    parts.push(stalled&&!commandActive?silence+seconds(quiet):'Last update '+seconds(quiet)+' ago');
+    if(waiting)parts.push((documentCall?'Awaiting complete reply for ':'Awaiting first output for ')+seconds(time-awaitingSince));
+    else parts.push(stalled&&!commandActive?silence+seconds(quiet):'Last update '+seconds(quiet)+' ago');
     clockLine.textContent=parts.join(' · ');
     for(const row of activityRows.values())if(row.state==='running'){
       const silent=time-row.updated;
@@ -666,7 +671,7 @@
     }
     monitorActivity(busy);
   };
-  const clearActivity=()=>{clearRecovery();monitorActivity(false);formatAttempt=liveAttempt=finishedAttempt=undefined;modelSequence=0;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();clearEarlier();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();terminalSnapshot=streamNotice=undefined;pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';};
+  const clearActivity=()=>{clearRecovery();monitorActivity(false);awaitingSince=formatAttempt=liveAttempt=finishedAttempt=undefined;modelSequence=0;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();clearEarlier();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();terminalSnapshot=streamNotice=undefined;pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
   const toolLabel=name=>({'read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
   const cleanTarget=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').split(/[?#]/)[0].slice(0,4096):'';
@@ -915,6 +920,8 @@
     if(!late)lastUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=received?lastObservedMs:received;
     if(!child&&kind==='run.running'&&!backendStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=received)
       backendStart=data.started_ms;
+    if(!child&&['model.text','model.reasoning','model.tool_delta','model.refusal','model.usage','model.finish'].includes(kind))
+      awaitingSince=undefined;
     if(!child&&(kind==='model.http_first_body'||(kind==='model.http_response'&&data.status>=200&&data.status<300))){
       activityStage=documentCall?'Receiving complete reply…':'Waiting for first token…';syncActivity();return;
     }
@@ -928,7 +935,7 @@
     }
     if(!child&&(kind==='budget.model_call.finished'||kind==='budget.model_call.interrupted')){
       finishedAttempt=kind==='budget.model_call.finished'?liveAttempt:undefined;
-      liveAttempt=formatAttempt=undefined;
+      awaitingSince=liveAttempt=formatAttempt=undefined;
       activityStage='';syncActivity();return;
     }
     if(kind.startsWith('operation.')&&data.operation_id){
@@ -950,6 +957,8 @@
     if(!child && kind==='budget.model_call.started'){
       formatAttempt=typeof data.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(data.attempt_id)?data.attempt_id:undefined;
       liveAttempt=formatAttempt;finishedAttempt=undefined;
+      awaitingSince=liveAttempt&&event.run_id===activityRun&&Number.isSafeInteger(data.at_ms)&&
+        data.at_ms>0&&data.at_ms<=received&&(!backendStart||data.at_ms>=backendStart)?data.at_ms:undefined;
       documentCall=nextDocument;nextDocument=false;
       requestNumber++;fragments=0;activityStage=documentCall?'Waiting for complete reply…':'Waiting for model…';syncActivity();return;
     }

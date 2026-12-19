@@ -563,6 +563,26 @@ test('Activity separates connection from first token and restores the backend st
     assert.equal(phase(),label);
     assert.doesNotMatch(doc.querySelector('.live-activity').textContent,/SECRET/);
   }
+  // A replayed retry retains its own clock, including across fresh headers.
+  emit(sequence++,'budget.model_call.started',{attempt_id,at_ms:now-26000});
+  emit(sequence++,'agent.model_call_limits',{attempt_id,response_format:'json'});
+  emit(sequence++,'model.http_first_body');
+  tick();assert.match(clock(),/Awaiting complete reply for 26s/);
+  assert.equal(doc.getElementById('activity-now').dataset.stalled,'true');
+  emit(sequence++,'budget.model_call.interrupted',{attempt_id});tick();
+  assert.doesNotMatch(clock(),/Awaiting/);
+  for(const at_ms of [now+1,10999,'1',0]){
+    emit(sequence++,'budget.model_call.started',{attempt_id,at_ms});tick();
+    assert.doesNotMatch(clock(),/Awaiting/);
+    emit(sequence++,'budget.model_call.finished',{attempt_id});
+  }
+  emit(sequence++,'budget.model_call.started',{attempt_id,at_ms:now});tick();
+  assert.match(clock(),/Awaiting first output for 0s/);
+  assert.equal(doc.getElementById('activity-now').dataset.stalled,'false');
+  now+=15000;tick();assert.equal(doc.getElementById('activity-now').dataset.stalled,'true');
+  emit(sequence++,'model.tool_delta');tick();
+  assert.equal(doc.getElementById('activity-now').dataset.stalled,'false');
+  assert.doesNotMatch(clock(),/Awaiting/);
   emit(sequence,'run.completed');assert.equal(tick,undefined);
  }finally{win.close();}
 });

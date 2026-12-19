@@ -58,9 +58,15 @@ test('full webpage streams a response, persists a queued follow-up and dispatche
   await until(()=>callClock&&!callClock.hidden&&callClock.textContent.includes('Call limit 300s'));
   assert.match(callClock.textContent,/Model call 4[2-5]s · First output limit 180s · Call limit 300s · Network idle limit 60s/);
   assert.equal(callClock.closest('[role=status]'),null);
+  const activity=document.querySelector('#activity-now'),elapsed=document.querySelector('.activity-time');
+  await until(()=>elapsed.textContent.includes('Awaiting first output'));
+  assert.match(elapsed.textContent,/Awaiting first output for 4[2-5]s/);
+  assert.equal(activity.dataset.stalled,'true');
   send('committed',{seq:3,run_id:'root',kind:'model.text',data:{text:'Synthetic full-page streamed reply 雪'}},3);send('committed',{seq:4,run_id:'root',kind:'model.usage',data:{prompt_tokens:5,completion_tokens:3}},4);
   await until(()=>document.getElementById('live').textContent.includes('Synthetic full-page streamed reply 雪')&&document.querySelector('#live .metrics')?.textContent.includes('Out 3'));await new Promise(resolve=>setTimeout(resolve,150));const settled=requests.length;await new Promise(resolve=>setTimeout(resolve,550));assert.equal(requests.length,settled,'Idle page must not issue periodic run polling');assert.equal(requests.filter(route=>route.includes('/stream')).length,1);
   assert.doesNotMatch(callClock.textContent,/First output limit/);
+  await until(()=>activity.dataset.stalled==='false');
+  assert.doesNotMatch(elapsed.textContent,/Awaiting first output/);
   send('committed',{seq:5,run_id:'root',kind:'budget.model_call.finished',data:{attempt_id}},5);
   await until(()=>callClock.hidden);
   run.state='completed';history=[{id:'msg_1',seq:1,role:'assistant',data:{content:'Synthetic full-page streamed reply 雪',usage:{prompt_tokens:5,completion_tokens:3}}}];send('committed',{seq:6,run_id:'root',kind:'conversation.assistant',data:history[0].data},6);send('committed',{seq:7,run_id:'root',kind:'run.completed',data:{}},7);send('end',{reason:'terminal',after:7});const activeStream=body;activeStream.close();
