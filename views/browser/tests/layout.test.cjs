@@ -924,6 +924,24 @@ test('command activity joins exact process receipts in either order and exposes 
   tool('invalid','tool.started');tool('invalid','tool.completed',{exit_code:0});
   assert.doesNotMatch(rows()[13].textContent,/No tests ran|CTest/);
   assert.match(doc.querySelector('#activity-finished > summary').textContent,/1 command with no tests run/);
+  const signalled=(id,signal,termination='exited',operation=id)=>{
+    const item=receipt(id,134,termination,operation);
+    item.result_json=JSON.stringify({...JSON.parse(item.result_json),termination_signal:signal,elapsed_ms:305});
+    return item;
+  };
+  tool('abort','tool.started');tool('abort','tool.failed',{exit_code:134,elapsed_ms:68393});
+  assert.doesNotMatch(rows()[14].textContent,/Signal/);
+  operations(signalled('abort',6));
+  assert.match(rows()[14].textContent,/Signal 6 · status 134 · 305 ms process.*Failed/);
+  assert.match(rows()[14].getAttribute('aria-label'),/Signal 6 · status 134 · 305 ms process · 68393 ms total/);
+  assert.equal(JSON.parse(rows()[14].parentElement.querySelector('pre:not(.activity-output)').textContent).termination_signal,6);
+  operations(signalled('early',6));tool('early','tool.started');tool('early','tool.failed',{exit_code:134});
+  assert.match(rows()[15].textContent,/Signal 6 · status 134/);
+  for(const item of [receipt('ordinary',134),signalled('wrong',9),signalled('string','6'),
+                     signalled('timeout',6,'timed_out'),signalled('foreign',6,'exited','different'),signalled('conflict',6)]){
+    operations(item);tool(item.id,'tool.started');tool(item.id,'tool.failed',{exit_code:item.id==='conflict'?1:134});
+    assert.doesNotMatch(Array.from(rows()).at(-1).getAttribute('aria-label'),/Signal/);
+  }
   assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/PRIVATE/);
  }finally{win.close();}
 });

@@ -463,7 +463,11 @@
       review?.acknowledges_possible_side_effects===true&&Number.isSafeInteger(review.reconciled_unix_ms)&&review.reconciled_unix_ms>0&&
       result.output_artifact?.operation_id===item.id&&result.output_artifact.state==='complete'&&
       typeof result.profile_id==='string'&&!!result.profile_id&&result.profile_id===expectedProfile;
-    return {termination:result.termination,reconciled,tests,testFailure:!!tests&&item.reported_tests.failed>0,
+    // A normal exit can have the same numeric status as a process signal.
+    const signal=result.termination_signal;
+    const signalled=result.termination==='exited'&&Number.isInteger(signal)&&signal>0&&signal<128&&
+      result.exit_code===128+signal;
+    return {termination:result.termination,signal:signalled?signal:undefined,reconciled,tests,testFailure:!!tests&&item.reported_tests.failed>0,
       emptyTests:!!tests&&item.reported_tests.total===0,
       cancelledTests:!!tests&&item.reported_tests.cancelled>0,exit:validExit(result.exit_code)?result.exit_code:undefined,
       elapsed:Number.isSafeInteger(result.elapsed_ms)&&result.elapsed_ms>=0?result.elapsed_ms:undefined};
@@ -514,6 +518,7 @@
     const command=finished&&row.kind==='command';
     const code=command?(row.evidence?.exit_code??receipt?.exit):undefined;
     const conflict=command&&receipt?.exit!==undefined&&code!==receipt.exit;
+    const signal=command&&!conflict&&receipt?.signal;
     const outcome=['denied','cancelled','uncertain'].includes(operation)?operation:
       finished&&receipt?.termination==='cancelled'?'cancelled':
       command&&receipt?.termination==='timed_out'?'timed_out':
@@ -533,6 +538,8 @@
     row.reviewId=pending.length===1?pending[0].id:undefined;
     if(code!==undefined)row.evidence.exit_code=code;
     if(conflict)row.evidence.process_exit_code=receipt.exit;
+    if(signal)row.evidence.termination_signal=signal;
+    else delete row.evidence.termination_signal;
     if(outcome&&row.evidence&&row.evidence.state!==outcome){
       row.card.dataset.state=outcome==='cancelled'?'interrupted':'failed';
       row.evidence.state=outcome;
@@ -565,7 +572,7 @@
       const detail=JSON.stringify(row.evidence,null,2);
       if(row.detail.textContent!==detail)row.detail.textContent=detail;
     }
-    const exit=conflict?'Conflicting exits':code===undefined?'':'Exit '+code;
+    const exit=conflict?'Conflicting exits':signal?'Signal '+signal+' · status '+code:code===undefined?'':'Exit '+code;
     const toolTime=command&&row.elapsed?row.elapsed+' total':'';
     const processTime=processMs===undefined?'':processMs+' ms process';
     const tests=command&&!conflict?receipt?.tests:'';
@@ -595,7 +602,7 @@
     if(zeroWithFailures)row.stateLabel.textContent='Tests failed';
     // Keep the backend failure in the activity evidence. A verified
     // nonzero exit alone cannot establish whether a negative test failed.
-    const nonzero=phase==='failed'&&operation==='succeeded'&&receipt?.termination==='exited'&&
+    const nonzero=phase==='failed'&&!signal&&operation==='succeeded'&&receipt?.termination==='exited'&&
       receipt.exit===code&&code>0&&!assertionFailure&&!conflict&&row.name==='run_command'&&!row.isMcp;
     if(nonzero)row.stateLabel.textContent='Nonzero exit';
     const phaseLabel=nonzero?'Nonzero exit':zeroWithFailures?'Tests failed':executingCommand(row)?['Running',row.commandLimit,row.progressLabel].filter(Boolean).join(' · '):

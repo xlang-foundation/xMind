@@ -338,3 +338,41 @@ both successful commands and 5m 32.9s duration. Events 134626, 134652,
 393 out and 16,523 total. No extra prompt or corrective denial was
 needed. This live follow-up chose the right build immediately. The
 negative stale path was exercised separately by the replay above.
+
+## Process signals in browser Activity
+
+Use the Mac build and Edge session above. The original browser layout
+(f0c6278e452608a5bdf35cfe1aa0957c72c2a8a05e29a21bf74346a1896b21c8)
+showed “Exit 134 · 305 ms process” and “Nonzero exit” on the aborted
+suite. The same mismatch reproduced in the command activity contract.
+The new layout SHA-256 is
+5f885049f787119f785483267375d3e907c9c398844833a69fa36efc55c647b6.
+
+In headless Edge 159.0.4402.72 on this Mac open the local browser UI,
+select session 025d0493695bb948605fcc70c40fc2b5, Activity, Run details
+and the recorded run cfcd76880a9043d78cfa3ed614c8592b. Expand Finished
+and wait for the matching process receipt. The ./runpack_cli_test row
+now shows “Signal 6 · status 134 · 305 ms process” and “Failed”.
+Its accessible name includes 68393 ms total, which includes review.
+Select b60e1fea46944476b462f80a1ba5cda2 again. The same executable
+shows exit 0, 385 ms process and no signal. No page errors or writes
+to run, operation or inbox routes occurred. A fixed-delay assertion
+initially sampled an empty row during selection. Wait for the receipt
+instead. This check used saved results and executed no benchmark code.
+
+The layout test checks receipt arrival in both orders, ordinary 134,
+invalid and conflicting signals, a foreign operation and timeout.
+The first suite invocation lacked fixture paths (109 setup failures).
+From the repo root use the existing installed assets, isolated build
+and SDK bin directories as above.
+
+```sh
+export XMIND_BROWSER_TEST_ASSETS="$d/ui"
+export XMIND_BROWSER_TEST_HOST="$build/Native/xmind_browser_asgi_fixture"
+export XMIND_BROWSER_TEST_MODULES="$sdk/modules"
+export XMIND_BROWSER_TEST_STDLIB="$sdk/lib/python3.14"
+export XMIND_BROWSER_TEST_PACKAGES="$sdk/lib/worldsense-site-packages"
+node --test --test-reporter=tap --test-concurrency=2 extensions/vscode/tests/*.test.js views/browser/tests/*.test.cjs
+```
+
+All 1,180 tests passed with zero skips in 27.05 seconds.

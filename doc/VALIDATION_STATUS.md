@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Browser Activity process signals — 2026-12-19
+
+[Edge review of the failed and successful test runs](evidence/20261219-compile-proposals.md#process-signals-in-browser-activity)
+distinguished signal 6 from an ordinary exit. The updated browser
+layout showed 305 ms process time and 68393 ms total for the failure.
+The browser and VS Code suites passed 1,180/1,180 on the Mac.
+
 ## Cross-turn CLI test rebuild — 2026-12-19
 
 The [POSIX replay and Edge follow-up](evidence/20261219-compile-proposals.md#cross-turn-protection-against-stale-test-executables)
