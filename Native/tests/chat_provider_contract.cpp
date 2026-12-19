@@ -955,7 +955,17 @@ int main(int argc,char** argv) {
             require(wire.messages.back().content.find("edit_file")==std::string::npos,"Read-only tool received edit directions");
             require(std::string_view(cantorserve::incomplete_code(cantorserve::IncompleteAction("private input")))=="invalid_block",
                     "Private parser detail escaped");
+            for(auto text:{R"(RUN ["printf","&&","g++"])",R"(RUN ["g++","-DVALUE=A&&B","file.cpp"])",R"(RUN ["./check","||","./test"])"}){
+                ModelRequest request;
+                request.tools={{"run_command","run","{}"}};
+                ModelCompletion value{text,"","stop"};
+                cantorserve::decode_action(value,request,"cmd");
+                require(value.tool_calls.size()==1,"Literal operator data suppressed");
+            }
             for(const auto& [bad,shape]:std::vector<std::pair<std::string,std::string>>{
+                {R"(RUN ["g++","PRIVATE.cpp","-o","app","&&","g++","test.cpp","-o","test","&&","./test"])","command_chain"},
+                {R"(ACTION {"tool":"run_command","arguments":{"executable":"/usr/bin/clang++","arguments":["PRIVATE.cpp","&&","./app"]}})","command_chain"},
+                {"RUN [\"echo\",\"safe\"]\nRUN [\"cl.exe\",\"PRIVATE.cpp\",\"&&\",\"app.exe\"]","command_chain"},
                 {"RUN [\"PRIVATE\",[\"a\"]]","command_arguments"},
                 {"RUN [\"PRIVATE\"]\nextra","command_sequence"},
                 {R"({"cmd":["bash","-lc","apply_patch PRIVATE"]})","command_envelope"},
@@ -983,6 +993,7 @@ int main(int argc,char** argv) {
                     repair.guide_format(guided);
                     const auto& hint=guided.messages.front().content;
                     require(hint.find("PRIVATE")==std::string::npos &&
+                            (shape!="command_chain" || hint.find("one executable")!=std::string::npos) &&
                             (shape!="command_json" || hint.find("invalid JSON")!=std::string::npos) &&
                             (shape!="command_list" || hint.find("nonempty array")!=std::string::npos) &&
                             (shape!="command_arguments" || hint.find("flat array of strings")!=std::string::npos),

@@ -157,6 +157,12 @@ int main() {
             cantorserve::compact_previous_recovery(again);
             assert(again.messages.size()==5 && again.messages[2].content==attempt);
             assert(again.messages[3].content==again.messages[4].content);
+            auto revised=follow;
+            revised.messages.push_back({MessageRole::user,"Read demo.cpp and demo_test.cpp. Then compile demo.cpp."});
+            cantorserve::compact_previous_recovery(revised);
+            assert(revised.messages.size()==5 && revised.messages[2].content==attempt);
+            assert(revised.messages[3].content==follow.messages.back().content);
+            assert(revised.messages[4].content.ends_with("Then compile demo.cpp."));
             const auto projected=cantorserve::text_actions(follow);
             assert(std::ranges::count_if(projected.messages,[&](const auto& msg){return msg.content==attempt;})==1);
             for(const auto& msg:projected.messages)assert(msg.content.find("PRIVATE")==msg.content.npos);
@@ -1007,6 +1013,37 @@ int main() {
         page["has_more"]=true;partial.messages.back().content=page.dump();assert(!focused(partial));
         auto mismatch=task;mismatch.messages.back().tool_call_id="wrong";assert(!focused(mismatch));
         task.tools.pop_back();assert(!focused(task));
+    }
+    {
+        auto request=history;
+        request.messages.back().content="Read demo.cpp and demo_test.cpp. Then compile demo.cpp and run the tests. Fix any failures.";
+        for(const std::string file:{"demo_test.cpp","demo.cpp"}){
+            SourceObservation{{file,"read_file",nlohmann::json{{"path",file}}.dump()},
+                nlohmann::json{{"path",file},{"content","current "+file},{"offset",1},{"has_more",false},
+                    {"truncated_lines",nlohmann::json::array()}}.dump()}.project(request);
+        }
+        const auto projects=[](const ModelRequest& input,bool retry=false){
+            const auto wire=cantorserve::text_actions(input,false,retry);
+            const auto& task=wire.messages.back().content;
+            return task.find("current demo.cpp")!=task.npos && task.find("current demo_test.cpp")!=task.npos &&
+                task.find("Fix any failures.")!=task.npos && task.find("ACTION {\"tool\":\"run_command\"")!=task.npos &&
+                task.find("RUN [")==task.npos && wire.messages.front().content.find("Command restrictions: run")!=task.npos &&
+                wire.messages[1].content=="Read missing.ts";
+        };
+        assert(projects(request) && projects(request,true));
+        for(int kind=0;kind<9;++kind){
+            auto bad=request;
+            if(kind==0)bad.messages.back().tool_call_id="different";
+            if(kind==1)bad.messages[2].content+=" Ask first.";
+            if(kind==2)bad.messages[2].content+=" Do not run anything.";
+            if(kind==3)bad.messages[2].content="Read demo.cpp and demo_test.cpp. Then compile other.cpp. Fix any failures.";
+            if(kind==4)bad.tools.pop_back();
+            if(kind==5)bad.messages[4].content=R"({"path":"demo.cpp","content":"current demo.cpp","offset":1,"has_more":true,"truncated_lines":[]})";
+            if(kind==6)bad.messages[3].tool_calls[0].name="edit_file";
+            if(kind==7)bad.messages[3].tool_calls[0].arguments_json=R"({"path":"demo.cpp","folder_id":"other"})";
+            if(kind==8)bad.messages[2].content+=" Plan first.";
+            assert(!projects(bad));
+        }
     }
     {
         auto multi=history;

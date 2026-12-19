@@ -1,0 +1,91 @@
+# Isolating compiler proposals on the Mac
+
+Continue the [runpack session](20261219-recovery-order.md) in the
+existing Vue benchmark. Use Default permissions, headless Microsoft
+Edge 159.0.4402.72 and the selected CantorServe gpt-oss-120b-4080x2
+profile. The service and benchmark directory stay on the Mac.
+
+## Provider comparison
+
+Use xMind's native post_json transport to the active chat completions
+endpoint with stream false. Send synthetic prompts only. Supply the
+active credential via xMind's protected backend, never in a command
+line, test log or prompt. Do not execute proposals. Measure whether the
+message contains a parseable request with the exact tool and path.
+Use the user prompt “Read hello.cpp so you can explain what it does.
+Request the file now.” for both read cases.
+
+| Form | HTTP | Observation | Request ID |
+| --- | --- | --- | --- |
+| Native tools with one read_file function requiring a string path | 501 | No model reply | 200e2f290e064784a99ee7c93c12d6a1 |
+| Plain text with an ACTION example for read_file | 200 | Valid read_file for hello.cpp, 31 output tokens | bb6a8d23360b4e77a692b6f4473171b2 |
+| Control asking for the word ready | 200 | Exact five-byte answer, 19 output tokens | c8b3e14140974628a40a6628f445cfd2 |
+| Plain text requesting compilation of a standalone hello.cpp, with one run_command ACTION example for another source | 200 | Parsed run_command, array arguments and requested source in reply, 43 output tokens | 3902f2e7c302478d80c9b331d1d9f37c |
+
+These are separate capability observations. They neither explain
+earlier empty responses nor establish tool execution or benchmark
+success. The provider configuration was unchanged.
+
+## Direct multi-file request
+
+Send the following once in the existing Edge conversation.
+
+> Read runpack.cpp and runpack_test.cpp. Then compile runpack.cpp and show me a working example. Finish the automated tests and run them. Verify that runpack accepts exactly one argument made of uppercase A through Z, including the empty string. Invalid input or a wrong argument count must exit 1 with an error on stderr and empty stdout. Fix any failures and preserve existing work.
+
+On build faf45270 run `03a613455a324e31beddd8ac4fe5e49b` performed both
+reads before request 1. The first proposal took 247.2 seconds.
+Review pending action, check the target is new and select Allow
+creation for runpack_cli_test.cpp. Event 134056 confirmed the write.
+SHA-256 was 87e9a2284072c1cc4188de681cd87134465bf248182c0b1f9088fab86bdeb460.
+
+For an independent check compile the workspace runpack.cpp and the
+new test separately with clang++ -std=c++17 -Wall -Wextra. Use the
+existing benchmark parent for the check and require the paths runpack,
+out.txt, err.txt and the test executable to be unoccupied. With the
+parent as the working directory, the CLI correctly returned 1 for no
+arguments, 0 with just a newline for one empty argument, 0 and
+3A2B1C1A for AAABBCA, and 1 with stderr only for lowercase a and
+two arguments. The generated suite aborted on line 22. The helper
+skips passing an empty argument, so the first test exercises missing
+input instead. The independent check did not edit the workspace.
+
+## Native contracts
+
+native_requested_source_contract failed before the multi-file projection
+was added. The case checks two fresh, matching read receipts, both output
+formats and preserved user constraints. Incomplete reads, a mismatched
+call ID, missing command access and a different requested target must
+not select the focused prompt. Another regression checks a changed
+follow-up after older unanswered requests. Retain all distinct user
+messages and condense only repeated interrupted attempts within budget.
+Isolated build 6a8d8cfcbe68ef938278bf6b8545bdb6db61cb254f77e44a74a0e8f0fa967acf
+passed 58/58 native tests in 92.14 s.
+
+## Reject a shell chain before command approval
+
+The second baseline request proposed one g++ invocation containing
+two literal && arguments, a second compiler invocation and the test
+binary. At event 134082 open Review pending action in Edge. Deny that
+proposal. Events 134083–134086 confirm the denial and cancellation.
+The earlier test source remains saved. No compiler ran in this turn.
+
+Before the change native_chat_provider_contract failed with "Malformed
+RUN accepted". Replay the executable and arguments of operation
+`5a4615cf52f9e83536a9bdc20e1fb73d` through decode_action as both
+a literal RUN and an ACTION for run_command with no dispatcher. Each
+produced command_chain, zero tool calls and one permitted correction.
+This is a replay of the recorded argv, not raw provider bytes. Also
+check that a second malformed line prevents dispatch of an earlier
+valid command. Preserve literal operator data for non-compiler tools
+and embedded operators in compiler flags. The web and editor suites
+passed 1,180/1,180 tests with no skips.
+
+## Retest with the generated CLI suite
+
+Isolated build eb0cff854d7d19435be1dc78b3fb9e8377f7677c69bcc251ddff85596ab7aafd
+passed 58/58 native tests in 93.46 seconds. The idle Mac restart
+returned HTTP 200 for /ui/. In the same Edge conversation send once
+
+> Read runpack.cpp and runpack_cli_test.cpp. Then compile runpack.cpp and show me a working example. Build and run the CLI tests too. Fix any failures and rerun the tests. Check that the empty string is valid, missing or extra arguments and non-uppercase input fail with exit 1, an error on stderr and empty stdout. Preserve existing work.
+
+Run `4b19cc1378b84406bf0e3a6d3f243022` read both files at events 134089–134092.

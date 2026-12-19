@@ -334,6 +334,7 @@
     ['command_json','The command contained invalid JSON. No command in this proposal ran.'],
     ['command_list','The command needs a list with one program and at most 64 arguments. No command in this proposal ran.'],
     ['command_arguments','The command lacked a valid list of program and argument strings. No command in this proposal ran.'],
+    ['command_chain','The proposal chained commands inside compiler arguments. No command ran. Submit the build and tests separately.'],
     ['command_sequence','The command sequence was too long or included extra text. No command in this proposal ran.'],
     ['create_end','A new file lacked a complete block ending with END_CREATE. xMind skipped the entire proposal.'],
     ['create_sequence','The new file list contained an invalid path, a duplicate, extra text or too many files. xMind skipped the entire proposal.'],

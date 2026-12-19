@@ -125,6 +125,7 @@ const rejectedProposalLabels=new Map([
   ['command_json','The command contained invalid JSON. No command in this proposal ran.'],
   ['command_list','The command needs a list with one program and at most 64 arguments. No command in this proposal ran.'],
   ['command_arguments','The command lacked a valid list of program and argument strings. No command in this proposal ran.'],
+  ['command_chain','The proposal chained commands inside compiler arguments. No command ran. Submit the build and tests separately.'],
   ['command_sequence','The command sequence was too long or included extra text. No command in this proposal ran.'],
   ['trailing_content','The model added extra content after an action. xMind skipped the proposal.'],
   ['syntax','The model returned malformed JSON. xMind skipped the proposal.'],
