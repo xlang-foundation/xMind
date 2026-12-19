@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Vue feature discovery — 2026-12-18
+
+[Three live Edge attempts](evidence/20261218-vue-discovery.md) preserved the
+original Vue changes. The retry successfully listed the workspace root.
+Two later empty replies stopped the run before editing. All 58 native
+tests passed. The feature benchmark remains open.
+
 ## Standalone console — 2026-12-18
 
 [Console platform checks](evidence/20261218-console-platforms.md) passed twice

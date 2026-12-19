@@ -126,6 +126,27 @@ int main(int argc,char** argv) {
                 other.messages.back().content=text;
                 require(!cantorserve::focus_repair_discovery(other)&&other.tools.size()==5,"Wrong task narrowed");
             }
+            {
+                auto feature=repair;
+                feature.messages.back().content="In the parser package, add a public helper and include unit tests.";
+                auto first=feature;
+                require(cantorserve::focus_repair_discovery(first)&&first.tools.size()==1&&
+                    first.tools.front().name=="list_files","Empty feature reply needs read-only discovery");
+                require(first.messages.back().content.find("Never infer paths")!=std::string::npos,
+                    "Package labels incorrectly treated as directory names");
+                auto direct=feature;
+                direct.messages.back().content="Implement decimal support with tests.";
+                require(cantorserve::focus_repair_discovery(direct),"Direct feature discovery unavailable");
+                require(!cantorserve::focus_repair_discovery(feature,false)&&feature.tools.size()==5,
+                    "Feature listing must allow normal directory navigation");
+                for(auto text:{"Explain how to add tests.","Add tests to a new project from scratch.",
+                               "Do not add tests.","In src, add support for tests without listing files.",
+                               "In src, add support for latest versions."}){
+                    auto other=feature;
+                    other.messages.back().content=text;
+                    require(!cantorserve::focus_repair_discovery(other),"Unrelated request narrowed to feature discovery");
+                }
+            }
             const auto listing=[&]{
                 auto req=repair;
                 req.messages.push_back({MessageRole::assistant,"",{{"ls","list_files",R"({"path":"src"})"}}});
