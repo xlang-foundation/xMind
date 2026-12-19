@@ -1394,7 +1394,7 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                     else if(data.at("shape")=="edit_anchors")
                         std::cerr<<"\nCould not verify all changes against the same file read. Skipped the entire edit.\n";
                     else if(data.at("shape")=="edit_block_limit")
-                        std::cerr<<"\nProposal exceeded four edit blocks. Skipped the entire edit.\n";
+                        std::cerr<<"\nProposal exceeded the edit block limit. Skipped the entire edit.\n";
                 }else if(kind=="agent.work_plan"&&owner==run){
                     const auto line=agentflow::WorkPlan::summary(data,work_revision);
                     if(!line.empty())std::cerr<<'\n'<<line<<'\n';

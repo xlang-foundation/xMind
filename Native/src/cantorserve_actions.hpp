@@ -424,7 +424,7 @@ inline bool project_creation(std::string_view intent){
     for(auto prefix:{"can you ","could you ","would you ","please "})
         if(intent.starts_with(prefix))intent.remove_prefix(std::string_view(prefix).size());
     for(auto restriction:{"do not create","don't create","no file changes","read-only","without writing",
-                          "do not write","don't write","plan only","no changes"})
+                          "do not write","don't write","plan only","no changes","no tools","without using tools"})
         if(intent.find(restriction)!=intent.npos)return false;
     if(!intent.starts_with("build ")&&!intent.starts_with("create ")&&!intent.starts_with("make ")&&
        !intent.starts_with("write ")&&!intent.starts_with("generate ")&&!intent.starts_with("scaffold ")&&
@@ -432,7 +432,8 @@ inline bool project_creation(std::string_view intent){
     if(intent.find("from scratch")!=intent.npos||intent.find("new project")!=intent.npos)return true;
     intent.remove_prefix(intent.find(' ')+1);
     if(!intent.starts_with("a ")&&!intent.starts_with("an "))return false;
-    for(std::string_view noun:{"project ","cli ","command-line tool ","command line tool "}){
+    for(std::string_view noun:{"project ","cli ","command-line tool ","command line tool ",
+                              "command-line program ","command line program "}){
         const auto pos=intent.find(noun);
         if(pos==intent.npos||pos>96||!pos||intent[pos-1]!=' ')continue;
         const auto description=intent.substr(0,pos);
@@ -440,14 +441,21 @@ inline bool project_creation(std::string_view intent){
         for(auto other:{" for "," of "," the "," existing "," in "," from "," using "," and "})
             if(description.find(other)!=intent.npos)return false;
         auto tail=intent.substr(pos+noun.size());
-        if(!tail.starts_with("called ")&&!tail.starts_with("named "))continue;
-        if(noun=="project ")return true;
-        // A named tool with its own tests is a project. A named source
-        // file or a request to build existing code still needs inspection.
-        tail.remove_prefix(tail.find(' ')+1);
-        auto name=tail.substr(0,tail.find_first_of(" \t\n"));
-        if(name.ends_with('.')||name.ends_with(','))name.remove_suffix(1);
-        if(name.empty()||name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=intent.npos)return false;
+        if(tail.starts_with("called ")||tail.starts_with("named ")){
+            if(noun=="project ")return true;
+            tail.remove_prefix(tail.find(' ')+1);
+            auto name=tail.substr(0,tail.find_first_of(" \t\n"));
+            if(name.ends_with('.')||name.ends_with(','))name.remove_suffix(1);
+            if(name.empty()||name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=intent.npos)return false;
+        }else{
+            // A CLI can be specified by behavior before the user names its
+            // files. Keep ordinary builds and references to prior work on
+            // the inspection path. Both forms still require requested tests.
+            if(noun=="project "||!tail.starts_with("that "))continue;
+            for(auto prior:{"that i ","that we ","that you ","already ","current ","previous ",
+                            "from my ","in this repo","in this project","in the repo","in the project"})
+                if(tail.find(prior)!=tail.npos)return false;
+        }
         if(intent.find("from source")!=intent.npos)return false;
         // Preserve the user's original text. Only distinguish file protection
         // from references to existing inputs when selecting the builder format.
@@ -685,6 +693,10 @@ inline std::string_view omission_line(std::string_view part){
     return {};
 }
 
+// Repeated envelopes and paired omissions share one verification budget.
+// Both must resolve to one exact replacement on the same observed page.
+inline constexpr unsigned max_edit_sections=8;
+
 // An isolated ... in both sections means keep the intervening complete lines.
 // Convert to one exact replacement before policy, version and approval checks.
 // Never search other pages, infer whitespace, or treat a real ... line as a gap.
@@ -725,7 +737,7 @@ inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest&
     for(unsigned i=0;;++i){
         const auto a=old.find(gap),b=next.find(gap);
         const auto anchor=old.substr(0,a),change=next.substr(0,b);
-        if(i>=8||(a==old.npos)!=(b==next.npos)||!omission_line(anchor).empty()||!omission_line(change).empty()||
+        if(i>=max_edit_sections||(a==old.npos)!=(b==next.npos)||!omission_line(anchor).empty()||!omission_line(change).empty()||
            anchor.find_first_not_of(" \n\t")==anchor.npos||
            change.find_first_not_of(" \n\t")==change.npos)throw invalid;
         const auto pos=text.find(anchor);
@@ -759,7 +771,7 @@ inline std::string decode_literal_arguments(std::string_view text,const ModelReq
     std::string before,after;
     for(unsigned count=0;;++count){
         const auto stop=text.find(end);
-        if(count>=4)throw RejectedEdit(EditIssue::block_limit);
+        if(count>=max_edit_sections)throw RejectedEdit(EditIssue::block_limit);
         if(stop==text.npos)throw invalid;
         const auto part=literal_edit(text.substr(0,stop+end.size()),issue);
         if(!part||!originals.insert(part->before).second)throw invalid;

@@ -1089,18 +1089,26 @@ int main(int argc,char** argv) {
                 require(reject(stale,pair)&&reject(edit,pair),"Combined edits reused unrelated read");
                 auto series=multi;
                 auto seriesPage=page;
-                seriesPage["lines_read"]=9;
-                seriesPage["content"]="a\nkeep\nb\nkeep\nc\nkeep\nd\nkeep\ne\n";
-                series.messages[2].tool_calls.front().arguments_json=R"({"path":"widget.ts","offset":9,"limit":9})";
+                seriesPage["lines_read"]=17;
+                seriesPage["content"]="a\n---\nb\n---\nc\n---\nd\n---\ne\n---\nf\n---\ng\n---\nh\n---\ni\n";
+                series.messages[2].tool_calls.front().arguments_json=R"({"path":"widget.ts","offset":9,"limit":17})";
                 series.messages.back().content=seriesPage.dump();
-                std::string blocks;
-                for(char ch='a';ch<='e';++ch){
+                std::string blocks,expected,original;
+                for(char ch='a';ch<='i';++ch){
                     blocks+=std::string("EDIT widget.ts\nOLD\n")+ch+"\nNEW\n_"+ch+"\nEND_EDIT\n";
-                    if(ch=='d'){
-                        ModelCompletion four{blocks,"","stop"};
-                        cantorserve::decode_action(four,series,"four");
-                        require(four.tool_calls.size()==1&&nlohmann::json::parse(four.tool_calls[0].arguments_json).at("new_text")==
-                            "_a\nkeep\n_b\nkeep\n_c\nkeep\n_d","Four edits lost intervening bytes");
+                    if(ch!='a'){expected+="\n---\n";original+="\n---\n";}
+                    expected+='_';expected+=ch;original+=ch;
+                    if(ch>='b'&&ch<='h'){
+                        ModelCompletion group{blocks,"","stop"};
+                        cantorserve::decode_action(group,series,"group");
+                        require(group.tool_calls.size()==1&&nlohmann::json::parse(group.tool_calls[0].arguments_json)==
+                            nlohmann::json{{"path","widget.ts"},{"old_text",original},{"new_text",expected}},
+                            "Grouped edits lost intervening bytes");
+                    }
+                    if(ch=='g'){
+                        for(const auto* bad:{"a","missing","---"})
+                            require(reject(series,blocks+"EDIT widget.ts\nOLD\n"+bad+"\nNEW\nx\nEND_EDIT"),
+                                    "Invalid last block applied a partial edit");
                     }
                 }
                 require(reject(series,blocks),"Exceeded complete block limit");

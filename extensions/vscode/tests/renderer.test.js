@@ -3947,7 +3947,7 @@ test('malformed action recovery explains the rejected format without exposing th
   r.send({type:'event',event:{kind:'agent.invalid_proposal',seq:12,run_id:run,data:{shape:'rebuild_required',text:'PRIVATE'}}});
   assert.match(notice.textContent,/skipped.*executable.*source changed.*Rebuild/i);
   assert.doesNotMatch(notice.textContent,/PRIVATE/);
-  for(const [seq,shape,pattern] of [[13,'edit_anchors',/verify all changes/],[14,'edit_block_limit',/four edit blocks/],[15,'build_failed',/build failed.*Rebuild/]]){
+  for(const [seq,shape,pattern] of [[13,'edit_anchors',/verify all changes/],[14,'edit_block_limit',/the edit block limit/],[15,'build_failed',/build failed.*Rebuild/]]){
     r.send({type:'event',event:{seq,run_id:run,kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     assert.match(notice.textContent,pattern);assert.doesNotMatch(notice.textContent,/PRIVATE/);
   }

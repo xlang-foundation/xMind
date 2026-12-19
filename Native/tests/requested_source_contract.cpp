@@ -782,6 +782,15 @@ int main() {
         assert(guidance.find("END_CREATE")!=std::string::npos);
         native.messages.back().content="Build a small Rust project called shift. Include automated tests and run the tests.";
         assert(cantorserve::text_actions(native,false,retry).messages.back().content.find("assert((expression))")==std::string::npos);
+        assert(project("Build a C++17 command-line program that counts vowels. Include automated tests and compile it."));
+        assert(project("Write a Rust CLI that converts timestamps. Include unit tests."));
+        assert(project("Create a command line tool that prints words with tests. Leave existing files alone."));
+        assert(!project("Build a C++ command-line program that uses existing sources. Include tests."));
+        assert(!project("Build a CLI that I wrote yesterday. Include tests."));
+        assert(!project("Build a command-line program that prints words from source. Include tests."));
+        assert(!project("Build a command-line program that prints words. Include tests. Read-only."));
+        assert(!project("Build a command-line program that prints words. Include tests. No tools."));
+        assert(!project("Build a command-line program that prints words."));
         assert(project("Please create a Rust project named demo."));
         assert(!project("Build the existing project called shift."));
         assert(!project("Build a release for the project called shift."));
