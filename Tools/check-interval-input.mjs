@@ -6,7 +6,7 @@ import {isAbsolute} from 'node:path';
 import assert from 'node:assert/strict';
 
 const [path, expected, mode] = process.argv.slice(2);
-assert.ok(mode===undefined || mode==='--binary-prefix','Unknown interval check mode');
+assert.ok(mode===undefined || mode==='--binary-prefix' || mode==='--radix-prefix','Unknown interval check mode');
 assert.ok(path && isAbsolute(path) && /^[a-f0-9]{64}$/.test(expected),
   'Pass the absolute demo executable path and its reviewed SHA-256');
 const program = realpathSync(path);
@@ -24,10 +24,17 @@ const invalid = [
   '0 2147483648', '-2147483649 10', '1 5\n2147483648', '1 2 3 4.0',
   '1e2 4','1 0xff','1 2\0x', '1,2', '1 2\n#comment', '2 '+'9'.repeat(100)
 ];
-if(mode==='--binary-prefix'){
+if(mode){
   // Pair each malformed endpoint with a valid endpoint. An odd input
   // count alone would already cause an unrelated rejection.
-  for(const token of ['0b10','0B10','+0b10','-0b10']){
+  const tokens=['0b10','0B10','+0b10','-0b10'];
+  if(mode==='--radix-prefix'){
+    for(const prefix of ['0o','0O','0x','0X']){
+      for(const sign of ['','+','-'])tokens.push(sign+prefix+'10');
+    }
+    valid.push(['008 010\n',2]);
+  }
+  for(const token of tokens){
     invalid.push(token+' 4\n','1 '+token+'\n');
   }
   valid.push(['0010 0012\n',2],['-0010 +0010\n',20]);
@@ -39,7 +46,8 @@ for (const [index,[input,total]] of [...valid,...invalid.map(s=>[s,null])].entri
   });
   assert.ifError(error);
   assert.equal(signal,null);
-  const ok = total===null ? status===2 && stdout==='' && stderr.trim().length>0 :
+  const diagnostic=mode==='--radix-prefix' ? stderr.replace(/\r\n/g,'\n')==='invalid input\n' : stderr.trim().length>0;
+  const ok = total===null ? status===2 && stdout==='' && diagnostic :
     status===0 && stderr==='' && stdout.replace(/\r\n/g,'\n')===String(total)+'\n';
   if (!ok) {
     failures++;

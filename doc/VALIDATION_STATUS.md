@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Denial and corrected C++ build — 2026-12-18
+
+[Edge recovery in the Vue benchmark](evidence/20261218-interval-approval-recovery.md)
+preserved all six baseline hashes on two denied edits. The third proposal
+passed seven independent recipe checks. xMind applied one approved edit
+and ran make once with exit 0. The rebuilt executable passed 68 independent
+cases. All five expanded request totals matched the journal.
+
 ## Queue recovery and cancellation — 2026-12-18
 
 [Headless Edge and SQLite](evidence/20261218-edge-queue-cancellation.md)
