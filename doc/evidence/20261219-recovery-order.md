@@ -252,3 +252,17 @@ suppress this extra correction.
 Mac build `28ed48d8c10b2c69c8e4a87e4331187e8e3e6492f7ece7f5a2878fc29122a5ff`
 passed the focused wire test and 58/58 isolated native tests in 92.21 s.
 Restarted the idle service and checked HTTP 200 on /ui/.
+
+### Live retest on 28ed48d8
+
+Using the same prompt in Edge, run `facb00f7ad664adf95e0a86a42353bf9`
+hit the opposite order. The stream rejected invalid command arguments
+at 133779. The correction stream was empty at 133791 and the document
+fallback was empty at 133800. The UI showed request 3 and retained
+Failed after reload at 133802. Journal usage was 2,305/41, 3,395/49
+and 3,361/49 input/output tokens with zero cached input. The run recorded
+no operations. Source, test and tracked diff hashes matched the baseline.
+The live run therefore tests the existing reverse order. Only the
+synthetic peer demonstrated the new empty-first correction. The C++
+benchmark remains open. Further investigation should distinguish invalid
+JSON from wrong argument types without retaining rejected command text.

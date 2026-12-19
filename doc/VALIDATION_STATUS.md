@@ -6,6 +6,9 @@ Three [Edge runs](evidence/20261219-recovery-order.md#recovery-with-repeated-att
 showed completion without executing the proposed work. Decoder replay
 now rejects all three recorded responses without dispatch. A live runpack
 build, invalid-input checks and demo by xMind remain outstanding.
+The [latest Edge run](evidence/20261219-recovery-order.md#live-retest-on-28ed48d8)
+correctly failed after malformed command arguments and two empty responses.
+The new empty-first correction passed against a synthetic HTTP peer.
 
 ## Recovery after a saved edit — 2026-12-19
 
