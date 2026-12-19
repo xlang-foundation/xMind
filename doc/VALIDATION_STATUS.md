@@ -1,5 +1,13 @@
 # xMind validation status
 
+## xlang3 CTest progress in Edge — 2026-12-19
+
+[Live progress and failed reporting turn](evidence/20261219-xlang3-ctest.md)
+verified a running counter after reconnect and one command execution.
+The independent log check found 42 passes and 20 failures, exit 8.
+Both post-command provider replies were empty. Reporting recovery remains
+open. Browser and extension tests passed 1,194/1,194.
+
 ## MCP bearer rotation on macOS — 2026-12-19
 
 [The CLI and Edge checks](evidence/20261219-mcp-bearer-rotation.md)

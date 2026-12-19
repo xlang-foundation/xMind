@@ -1316,3 +1316,39 @@ test('large catalogues filter locally without selecting a different session or e
   assert.deepEqual(rows(),['catalogue-179']);
  }finally{dom.window.close();}
 });
+
+test('active CTest progress uses complete stdout counters only and retires with the command',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'r',runs:[{id:'r',state:'running'}]});
+  let seq=0;
+  const event=(kind,operation_id='op',extra={})=>send({type:'event',event:{seq:++seq,run_id:'r',kind,
+    data:{operation_id,activity_id:operation_id,name:'run_command',arguments:{executable:'ctest'},...extra}}});
+  event('tool.started');event('operation.executing');
+  const row=doc.querySelector('#activity-running summary');
+  const stream=doc.createElement('section');stream.dataset.operationId='op';
+  stream.innerHTML='<details class="process-output"><summary>stdout · 220 retained bytes · UTF-8; controls escaped</summary><pre></pre></details><details class="process-output"><summary>stderr</summary><pre>59/62 Test #59: private ... Passed  1 sec\n</pre></details>';
+  doc.getElementById('process-streams').append(stream);
+  const output=stream.querySelector('pre');
+  output.textContent='  1/62 Test  #1: SECRET_NAME ......   Passed   0.01 sec\n  2/62 Test #2: secret ...';
+  event('process.output','other');
+  assert.doesNotMatch(row.textContent,/1\/62/);
+  event('process.output');
+  assert.match(row.textContent,/CTest output · 1\/62/);
+  assert.doesNotMatch(row.textContent,/SECRET|private|2\/62|59\/62/);
+  output.textContent+='***Failed  0.01 sec\n    Start  3: hidden\n';
+  event('process.output');
+  assert.match(row.getAttribute('aria-label'),/CTest output · 2\/62/);
+  assert.doesNotMatch(row.textContent,/Failed|hidden/);
+  output.textContent+='61/62 Test #61: fake ...... Passed   1 sec\n';
+  event('process.output');
+  assert.doesNotMatch(row.textContent,/61\/62/);
+  stream.dataset.outputBytes='90000';
+  event('process.progress','op',{output_bytes:90000});
+  assert.doesNotMatch(row.textContent,/CTest output/);
+  event('run.failed');
+  assert.doesNotMatch(doc.getElementById('activity-finished').textContent,/CTest output/);
+ }finally{win.close();}
+});

@@ -402,7 +402,7 @@
     for(const row of activityRows.values())if(row.state==='running'){
       const silent=time-row.updated;
       row.card.dataset.stalled=String(silent>=15000);
-      if(executingCommand(row)&&(row.executionObserved||row.commandLimit)){
+      if(executingCommand(row)&&(row.executionObserved||row.commandLimit||row.progressLabel)){
         // This is observation time, never a promised deadline or execution receipt.
         const timing=row.executionObserved?'Observed '+seconds(time-row.executionObserved):'';
         const quietLabel=silent>=15000?'No update for '+seconds(silent):'';
@@ -888,6 +888,21 @@
       card.remove();activityRows.delete(key);updateRange();
     }
   }
+  // A counter from complete stdout lines only. Exit status comes from the operation.
+  const ctestProgress=stream=>{
+    if(stream.dataset.outputBytes)return '';
+    const stdout=[...stream.querySelectorAll('.process-output')].find(part=>{
+      const label=part.querySelector('summary').textContent;
+      return label.startsWith('stdout · ')&&label.includes('UTF-8');
+    });
+    if(!stdout)return '';
+    let done=0,total=0;
+    for(const match of stdout.querySelector('pre').textContent.matchAll(/^ *([1-9]\d{0,6})\/([1-9]\d{0,6}) Test +# *[1-9]\d{0,6}: [^\n]+\n/gm)){
+      if(+match[1]!==done+1||+match[1]>+match[2]||(total&&total!==+match[2]))return '';
+      done++;total=+match[2];
+    }
+    return done?'CTest output · '+done+'/'+total:'';
+  };
   const flushOutput=()=>{outputFrame=undefined;for(const row of activityRows.values())if(row.outputDirty){row.outputDirty=false;const follow=row.output.scrollHeight-row.output.scrollTop-row.output.clientHeight<24;row.output.hidden=false;row.output.textContent=row.tail;if(follow)row.output.scrollTop=row.output.scrollHeight;}};
   const handleActivityEvent=(event,child,lastObservedMs,toolStartedMs,executionObservedMs)=>{
     if(!event||typeof event.kind!=='string')return;
@@ -1023,7 +1038,14 @@
     if(kind==='process.output'){
       const stream=[...byId('process-streams').children].find(card=>card.dataset.operationId===data.operation_id),candidates=[...activityRows.values()].filter(row=>row.scope===scope&&['run_process','run_command','run_validation'].includes(row.name)&&row.state==='running'&&(!row.operationId||row.operationId===data.operation_id));
       // Reuse the shared renderer's validated, offset-aware UTF-8 output.
-      if(stream&&candidates.length===1){const row=candidates[0];row.updated=lastUpdate;row.operationId=data.operation_id;row.tail=[...stream.querySelectorAll('.process-output')].map(part=>part.querySelector('summary').textContent+'\n'+part.querySelector('pre').textContent).join('\n').slice(-4000);row.outputDirty=true;if(outputFrame===undefined)outputFrame=window.requestAnimationFrame?window.requestAnimationFrame(flushOutput):setTimeout(flushOutput,16);}
+      if(stream&&candidates.length===1){
+        const row=candidates[0];row.updated=lastUpdate;row.operationId=data.operation_id;
+        if(row.name==='run_command'&&row.boundId===data.operation_id&&!row.observedBytes&&
+           /(?:^|[\\/])ctest(?:\.exe)?$/i.test(row.args?.executable||'')){
+          const label=ctestProgress(stream);
+          if(label!==row.progressLabel){row.progressLabel=label;syncActivity();}
+        }
+        row.tail=[...stream.querySelectorAll('.process-output')].map(part=>part.querySelector('summary').textContent+'\n'+part.querySelector('pre').textContent).join('\n').slice(-4000);row.outputDirty=true;if(outputFrame===undefined)outputFrame=window.requestAnimationFrame?window.requestAnimationFrame(flushOutput):setTimeout(flushOutput,16);}
       return;
     }
     if(!['tool.started','tool.completed','tool.failed'].includes(kind))return;
