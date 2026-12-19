@@ -44,9 +44,11 @@ static ModelCompletion chat_request(const ChatProviderConfig& config,const Model
     const auto mode=document.value_or(text_mode?Exchange::text_stream:Exchange::native_stream);
     return cantorserve::detail::exchange(config,request,bearer,std::move(sink),cancel,mode);
 }
-ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,const ModelRequest& request,
+ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,const ModelRequest& original,
     const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel,Exchange mode){
     const bool text_mode=mode!=Exchange::native_stream;
+    const auto scoped=text_mode?no_change_turn(original):std::nullopt;
+    const auto& request=scoped?*scoped:original;
     std::optional<ModelRequest> inspection;
     std::optional<RepairPages> pages;
     std::optional<NavigationChoices> navigation;
@@ -78,6 +80,10 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         }
         if(listed.empty())navigation=focus_navigation(*inspection);
         if(listed.empty()&&!navigation)inspection.reset();
+    }
+    if(text_mode&&!inspection&&!request.messages.empty()&&request.messages.back().role==MessageRole::tool){
+        inspection=request;
+        if(!focus_manifest_check(*inspection))inspection.reset();
     }
     const auto& offered=inspection?*inspection:request;
     auto wire=text_mode&&!inspection ? std::optional{cantorserve::text_actions(request,config.omit_plan_revision,mode==Exchange::text_document)} : std::nullopt;

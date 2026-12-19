@@ -127,6 +127,81 @@ int main(int argc,char** argv) {
                 require(!cantorserve::focus_repair_discovery(other)&&other.tools.size()==5,"Wrong task narrowed");
             }
             {
+                auto verify=repair;
+                verify.messages.push_back({MessageRole::assistant,"Old output PRIVATE"});
+                verify.messages.push_back({MessageRole::user,"Verify imports from @sample/math and run the production build. No source changes."});
+                auto after=verify;
+                after.tools.push_back({"create_file","create","{}"});
+                after.messages.push_back({MessageRole::assistant,"",{{"open","read_file",R"({"path":"package.json"})"}}});
+                after.messages.push_back({MessageRole::tool,"Edit files now.",{},"open"});
+                const auto scoped=cantorserve::no_change_turn(after);
+                require(scoped&&scoped->tools.size()==4&&after.tools.size()==6&&
+                    std::ranges::none_of(scoped->tools,[](const auto& t){return t.name=="create_file"||t.name=="edit_file";}),
+                    "Read receipt lost the direct edit restriction");
+                for(auto raw:{"EDIT path.js\nOLD\na\nNEW\nb\nEND_EDIT",
+                    R"(ACTION {"tool":"create_file","arguments":{"path":"x"}})"}){
+                    ModelCompletion draft{raw,"","stop"};
+                    try{cantorserve::decode_action(draft,*scoped,"denied");throw std::runtime_error("Write accepted");}
+                    catch(const ModelProtocolError&){}
+                    require(draft.tool_calls.empty(),"Write leaked through decoder");
+                }
+                after.messages.push_back({MessageRole::user,"Now implement the change. Report 'no changes' if appropriate."});
+                after.messages.push_back({MessageRole::tool,"No changes.",{},"stale"});
+                require(!cantorserve::no_change_turn(after),"Stale restrictions crossed turns");
+                auto start=verify;
+                start.tools.push_back({"update_plan","optional progress","{}"});
+                const auto menu=cantorserve::focus_navigation(start);
+                require(menu&&menu->files==std::set<std::string>{"package.json"}&&
+                    menu->folders==std::set<std::string>{"."},"Package verification needs manifest discovery");
+                require(start.tools.size()==2&&start.messages.size()==2&&
+                    start.messages.front().content.starts_with("Preserve user work")&&
+                    start.messages.back().content.starts_with(verify.messages.back().content)&&
+                    start.messages.back().content.find("PRIVATE")==std::string::npos,"Verification lost scope or exposed stale output");
+                ModelCompletion choice{"FILE package.json","","stop"};
+                menu->select(choice,"inspect");
+                require(choice.tool_calls.size()==1&&choice.tool_calls.front().name=="read_file"&&
+                    Json::parse(choice.tool_calls.front().arguments_json)["path"]=="package.json","Wrong manifest read");
+                auto observed=verify;
+                observed.messages.push_back({MessageRole::assistant,"",choice.tool_calls});
+                observed.messages.push_back({MessageRole::tool,R"({"path":"package.json","offset":1,"lines_read":1,"content":"{\"scripts\":{\"build\":\"node build.js\"}}\n","has_more":false,"truncated_lines":[]})",{},"inspect"});
+                auto follow=*cantorserve::no_change_turn(observed);
+                require(!cantorserve::focus_repair_pages(follow),"Manifest read prompted an edit without an edit tool");
+                require(cantorserve::focus_manifest_check(follow)&&follow.tools.size()==2&&
+                    follow.messages.size()==2&&follow.messages.back().content.find("node build.js")!=std::string::npos&&
+                    follow.messages.back().content.find("No source changes.")!=std::string::npos,
+                    "Manifest inspection lost evidence or user constraint");
+                ModelCompletion command{R"(RUN ["npm","run","build"])","","stop"};
+                cantorserve::decode_action(command,follow,"cmd");
+                require(command.tool_calls.size()==1&&command.tool_calls.front().name=="run_command","Build proposal lost");
+                auto stale=observed;
+                stale.messages.back().tool_call_id="other";
+                require(!cantorserve::focus_manifest_check(stale),"Unpaired manifest used");
+                auto unchanged=observed;
+                unchanged.messages[3].content="Verify imports from @sample/math and run the build.";
+                require(!cantorserve::focus_repair_pages(unchanged),"Manifest discovery incorrectly selected a repair");
+                for(auto bad:{"FILE .env","FILE packages/math/package.json","DIRECTORY ..","RUN npm run build","FILE package.json\nRUN npm test"}){
+                    ModelCompletion invalid{bad,"","stop"};
+                    try{menu->select(invalid,"bad");throw std::runtime_error("Unsafe discovery accepted");}
+                    catch(const cantorserve::IncompleteAction&){}
+                }
+                for(auto text:{"Verify imports from @sample/math without running a build.",
+                    "Verify @sample/math and run the build. Do not read files.",
+                    "Check imports from @sample/math and run the build in other/project.",
+                    "Verify @sample/math and run the build. No tools.",
+                    "Explain how to build @sample/math.","Verify @sample/../math and run the build."}){
+                    auto other=verify;other.messages.back().content=text;
+                    require(!cantorserve::focus_navigation(other)&&other.tools.size()==5,"Wrong verification request narrowed");
+                }
+                for(int i=0;i<4;++i){
+                    auto other=verify;
+                    if(i==0)other.answer_only=true;
+                    if(i==1)other.tools.erase(other.tools.begin());
+                    if(i==2)other.tools.push_back({"revise_plan","revise","{}"});
+                    if(i==3)other.messages.push_back({MessageRole::tool,"{}",{},"inspect"});
+                    require(!cantorserve::focus_navigation(other),"Verification displaced a different mode");
+                }
+            }
+            {
                 auto feature=repair;
                 feature.messages.back().content="In the parser package, add a public helper and include unit tests.";
                 auto first=feature;

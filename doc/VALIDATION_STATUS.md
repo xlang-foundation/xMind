@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Package verification and edit scope — 2026-12-19
+
+[Live Edge consumer attempts](evidence/20261219-package-build-discovery.md)
+exposed an unwanted edit prompt after manifest discovery. With the fix
+xMind read package.json and proposed pnpm run build. The executable was
+unavailable to the host and the provider returned empty replies during
+recovery. No build ran. All 58 isolated Mac native tests passed.
+
 ## Rejoining an in-flight request — 2026-12-19
 
 [Two Edge contexts and the browser suite](evidence/20261219-edge-replayed-wait.md)
