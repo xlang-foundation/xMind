@@ -3170,6 +3170,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     std::string browser_task,read_task,work_task;
     bool after_write=false,after_command=false,invalid_edit=false,repeated_executable=false;
     bool check_expectations=false,inspect_failed_test=false,single_ctest_pass=false,failed_shell_test=false;
+    bool command_signalled=false;
     const bool coverage_review=intent.find("untested")!=intent.npos || intent.find("coverage")!=intent.npos ||
         intent.find("test cover")!=intent.npos || intent.find("test prove")!=intent.npos ||
         intent.find("test check")!=intent.npos;
@@ -3373,6 +3374,12 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                             receipt.contains("termination") && receipt["termination"]=="exited" &&
                             receipt.contains("exit_code") && receipt["exit_code"].is_number_integer();
                         after_command=document_retry && exited;
+                        // POSIX also uses 128 + signal as an ordinary exit code.
+                        // Only the matching structured receipt distinguishes the two.
+                        if(exited && it+1==wire.messages.end()-1 && it->tool_calls.size()==1 &&
+                           receipt.contains("termination_signal") && receipt["termination_signal"].is_number_integer() &&
+                           receipt["termination_signal"]>0 && receipt["termination_signal"]<128)
+                            command_signalled=receipt["exit_code"]==128+receipt["termination_signal"].get<int>();
                         test_receipt=exited && receipt.contains("reported_tests") &&
                             receipt["reported_tests"].is_object() && it==wire.messages.end()-2 &&
                             it->tool_calls.size()==1;
@@ -3952,6 +3959,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "Avoid unnecessary installs. Wait for a separate result before reporting success. "
             "For a root manifest read, print this single line in the final answer without markdown:\n"
             R"(ACTION {"tool":"read_file","arguments":{"path":"package.json"}})";
+    if(command_signalled)
+        wire.messages.back().content+=
+            "\nThe process was terminated by a signal. Do not count this as a normal error exit. "
+            "Check the diagnostic and invocation against the intended behavior. For a failing assertion, "
+            "trace the test setup and exact arguments, including empty or missing values, before proposing a fix.";
     if(check_expectations)
         wire.messages.back().content+=
             "\nIf a test failed, compare its expectation and the implementation with the user's requirements. "

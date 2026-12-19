@@ -165,3 +165,29 @@ The independent failure at line 22 is consistent with the helper
 omitting the argument when it is empty. Reproduce the distinction by
 running `./runpack ""` (exit 0 and one newline) and `./runpack` (exit 1
 and a diagnostic). The 190 independent checks above exercise both.
+
+Request 6 proposed changing runpack.cpp to accept no arguments.
+This contradicts the requested exit 1. Deny in Edge. Events 134213
+and 134216 show the denial and cancellation. The runpack.cpp SHA-256
+remained 651fa9014ac2384f4e5c23a93e1986ccfc183a254b79e0112526825c0eae5542.
+This was a failed repair attempt.
+
+## Distinguishing signal termination from an ordinary exit
+
+The approved program's stored result had termination "exited",
+exit_code 134 and termination_signal 6. The new provider guidance
+distinguishes that combination from a normal nonzero exit. It asks
+the model to trace the test invocation before proposing changes.
+Rebuild xmind_requested_source_contract and run
+`ctest -R '^native_requested_source_contract$' --output-on-failure`.
+The positive case failed before the change. The contract now passes
+for initial and retry requests, including unrelated tool IDs, malformed
+signal numbers and stderr imitating a signal. The isolated Mac build
+b7f90b51633cad7faa167b6f3f506a450b12e82b12f584a99c9cdcfee50d7d1e
+passed 58/58 native tests in 98.09 seconds. This tests guidance,
+not the model's ability to repair a program.
+
+Restart only after the session is idle. Reopen the same session in
+Edge on this build. Assisted follow-up 012301e6a1c74e1797d9235126a38c87 used this prompt.
+
+> Fix runpack_cli_test.cpp. It drops the empty argument. Test an explicitly empty string and a missing argument separately. Preserve all assertions and leave runpack.cpp unchanged. Rebuild and run the tests, then show a working example of ./runpack.

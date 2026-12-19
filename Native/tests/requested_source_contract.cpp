@@ -3435,6 +3435,27 @@ int main() {
     }
     for(bool retry:{false,true}){
         auto task=history;
+        task.messages.back().content="Fix failures and run the tests.";
+        task.messages.push_back({MessageRole::assistant,"",{{"run","run_command",R"({"executable":"./checks"})"}}});
+        task.messages.push_back({MessageRole::tool,"",{},"run"});
+        auto signalled=[&](const nlohmann::json& receipt){
+            task.messages.back().content=receipt.dump();
+            const auto text=cantorserve::text_actions(task,false,retry).messages.back().content;
+            return text.find("terminated by a signal")!=text.npos;
+        };
+        nlohmann::json aborted={{"termination","exited"},{"exit_code",134},{"termination_signal",6}};
+        assert(signalled(aborted));
+        assert(!signalled({{"termination","exited"},{"exit_code",134},{"stderr","termination_signal: 6"}}));
+        for(auto signal:{0,-1,9}){
+            auto invalid=aborted;
+            invalid["termination_signal"]=signal;
+            assert(!signalled(invalid));
+        }
+        task.messages.back().tool_call_id="unrelated";
+        assert(!signalled(aborted));
+    }
+    for(bool retry:{false,true}){
+        auto task=history;
         task.messages.back().content="Extend the tests, rebuild and run them.";
         task.messages.push_back({MessageRole::assistant,"",{{"run","run_command","{}"}}});
         task.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":2})",{},"run"});
