@@ -108,3 +108,49 @@ the full user task and the compiler example in both transports. That
 fixture excludes prior history and does not measure live token usage.
 After the guarded restart the UI returned HTTP 200. Edge sent the
 same prompt in message 9471 for run `cfcd76880a9043d78cfa3ed614c8592b`.
+
+The first request used 4,791 input tokens and returned empty text.
+The retry used 3,541 input tokens and produced one compiler action.
+After checking the executable, argv, working directory and vacant
+output path, select Allow command. Event 134152 recorded exit 0 for
+`g++ -std=c++17 runpack.cpp -o runpack`. The resulting SHA-256 was
+`791f27d183d5cfe2b8bdd1c801c4760f21c2095490f8300e79e58981232cf0fb`.
+
+Run the following independent check in the benchmark root after
+reviewing the source. It checks xMind's own executable. All 165 valid
+and 25 invalid cases passed. This check does not count as agent-run tests.
+
+```sh
+python3 - <<'PY'
+from subprocess import run
+from itertools import groupby,product
+from random import Random
+from string import ascii_uppercase as letters
+import hashlib
+with open("runpack","rb") as f: print(hashlib.sha256(f.read()).hexdigest())
+r=Random(475)
+good=[''.join(x) for n in range(5) for x in product('ABC',repeat=n)]+[letters,letters[::-1],'A'*101+'Z'*42,'AAABBCA']+[''.join(r.choice(letters)*r.randrange(1,24) for _ in range(38)) for i in range(40)]
+bad=[[],['A','B'],['',''],['A','B','C']]+[[s] for s in ['\n','\t','a','!', 'AAa','A B','12','+','-Z','Æ','中','aZ','AA\nZZ','A\tZ','A\'B','@','[','A1','A?','🚀','A'*130+'z']]
+for s in good:
+ p=run(['./runpack',s],capture_output=True,timeout=3)
+ expected=''.join(str(len(list(g)))+c for c,g in groupby(s))+'\n'
+ assert (p.returncode,p.stdout,p.stderr)==(0,expected.encode(),b''),s
+for args in bad:
+ p=run(['./runpack',*args],capture_output=True,timeout=3)
+ assert p.returncode==1 and not p.stdout and p.stderr,args
+print(len(good),'valid',len(bad),'invalid',len(good)+len(bad),'passed')
+PY
+```
+
+The next proposal was a separate
+`g++ -std=c++17 runpack_cli_test.cpp -o runpack_cli_test`.
+Review and allow in Edge. Event 134168 recorded exit 0. The first
+test binary hash was 32c53c2759ad239e517b8beaa7048879cea2d246183d4bc0b798d139acded2a6.
+
+The initial request still had the optional update_plan tool. Adding
+the real WorkPlan::offer invocation to the contract reproduced another
+failure before the fix. Required planning exposes only update_plan,
+whereas optional planning leaves the compiler and reader available.
+The subsequent isolated build 31cae8aa8cccab2cd7b5af1da9aabdbe5c792964471d0d590d2f6be39ce9926a
+passed 58/58 native tests in 92.33 seconds. It was not used for the two
+compiler results above.

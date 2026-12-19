@@ -3485,8 +3485,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
            source.retry_invalid_edit || !source.unfinished_file.empty())return false;
         return tests_requested && latest!=wire.messages.rend() && recovery_compile_task(latest->content);
     }();
+    // Required planning removes both run_command and read_file. A progress
+    // note offered alongside those tools does not require a plan first.
     const bool named_compile=can_read && can_run && !project_mode && !read_task.empty() &&
-        std::ranges::none_of(source.tools,[](const auto& t){return t.name=="update_plan" || t.name=="revise_plan";}) &&
+        std::ranges::none_of(source.tools,[](const auto& t){return t.name=="revise_plan";}) &&
         named_compile_reads(source);
     const bool read_compile_retry=named_compile || recovery_build || [&]{
         if(!retry_after_tool||!can_run||!can_read||project_mode||source.answer_only||

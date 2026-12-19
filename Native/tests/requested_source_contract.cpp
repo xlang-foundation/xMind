@@ -1038,6 +1038,17 @@ int main() {
             request.messages[k].content=page.dump();
         }
         assert(projects(request) && projects(request,true));
+        auto optional=request;
+        WorkPlan{}.offer(optional,false);
+        assert(optional.tools.back().name=="update_plan");
+        assert(projects(optional,false));
+        auto required=request;
+        WorkPlan{}.offer(required,true);
+        assert(required.tools.size()==1 && required.tools.front().name=="update_plan");
+        assert(!projects(required));
+        auto revision=request;
+        revision.tools.push_back({"revise_plan","revise","{}"});
+        assert(!projects(revision));
         for(int kind=0;kind<5;++kind){
             auto mixed=request;
             auto page=nlohmann::json::parse(mixed.messages[6].content);
