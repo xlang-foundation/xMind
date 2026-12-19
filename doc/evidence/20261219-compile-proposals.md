@@ -245,3 +245,29 @@ explicitly named the target. It tests recovery from the stale proposal.
 It does not replay the same-turn warning.
 
 > Compile runpack_cli_test.cpp into runpack_cli_test and run the tests. Then demonstrate ./runpack AAABBCA. Leave the sources unchanged.
+
+Review and approve these three commands separately in Edge with Default
+access. All three operations exited 0 with empty stderr.
+
+| Event | Command | Result |
+| --- | --- | --- |
+| 134472 | `g++ -std=c++17 runpack_cli_test.cpp -o runpack_cli_test` | New SHA-256 dd40262a864df05015786946350c9b1cb6440deb03aa813bdec6dd2e4c24b224 |
+| 134500 | `./runpack_cli_test` | Same new binary hash, All CLI tests passed. |
+| 134525 | `./runpack AAABBCA` | 3A2B1C1A |
+
+Event 134590 completed the turn. Reload Edge. The session showed
+Completed, three finished tools, both outputs and a duration of
+5m 11.4s. The visible 17,034 input, 207 output, 0 cached and 17,241
+total tokens match the four model.usage events.
+
+| Event | Input | Output | Cached input |
+| --- | ---: | ---: | ---: |
+| 134463 | 4,719 | 61 | 0 |
+| 134490 | 4,581 | 40 | 0 |
+| 134515 | 3,794 | 45 | 0 |
+| 134585 | 3,940 | 61 | 0 |
+
+The program passed all 165 valid and 25 invalid independent cases
+again. The tracked Vue diff hash remained unchanged. This closes the
+assisted runpack exercise. Unassisted recovery and release qualification
+remain open.

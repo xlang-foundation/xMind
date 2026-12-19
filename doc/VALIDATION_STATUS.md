@@ -9,7 +9,11 @@ after dropping an empty argument. The first proposed fix would have
 broken missing-argument handling and was denied. In an assisted
 follow-up, xMind repaired the test alone. All 10 CLI cases passed an
 independent Clang rebuild. The new signal guidance passed the Mac
-native suite (58/58). An agent rerun remains open.
+native suite (58/58). A stale test executable was denied. After an
+explicit target reminder, xMind rebuilt the tests, ran them successfully
+and demonstrated AAABBCA → 3A2B1C1A. Edge retained the results after
+reload. The latest Mac build passed 58/58 native tests. Unassisted
+recovery remains open.
 
 ## Command validation and follow-up history — 2026-12-19
 
