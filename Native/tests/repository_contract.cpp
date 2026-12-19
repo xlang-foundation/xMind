@@ -377,6 +377,26 @@ int main(int argc,char** argv) {
                 retries[i]["status"]=="unconfirmed","Incorrect retry attribution");
             require(retries[0]["input"]==12&&retries[0]["cache"]==6&&retries[0]["output"]==4&&
                 retries.dump().find("PRIVATE")==std::string::npos,"Retry altered usage or leaked data");
+            store.create_session("read-retry","Timeout after a read");
+            store.start_prompt_run("read-r","read-retry",R"({"content":"Inspect file"})",budget);
+            store.transition("read-r",RunState::queued,RunState::running);
+            for(char key:{'1','2','3'}){
+                const auto attempt=std::string(32,key);
+                store.reserve_model_call("read-r","read-r",attempt,ModelCallRole::parent);
+                store.start_model_call("read-r","read-r",attempt);
+                store.finish_model_call("read-r","read-r",attempt);
+                store.append_event("read-r","agent.read_answer_retry",nlohmann::json{
+                    {"rejected_attempt",key=='2'?std::string(32,'1'):attempt},{"timeout_kind","deadline"},
+                    {"received_output",key=='3'},{"phase","response_body"},{"deadline_ms",300000},
+                    {"response_format","stream"},{"private","PRIVATE"}}.dump());
+            }
+            store.transition("read-r",RunState::running,RunState::failed);
+            const auto answers=nlohmann::json::parse(store.history_page("read-retry",{},10).turn_metrics_json)[0]["requests"];
+            require(answers.size()==3 && answers[0]["retry_reason"]=="read_answer_timeout" &&
+                answers[0]["status"]=="retried" && answers[0]["timeout_kind"]=="deadline" &&
+                answers[0]["received_output"]==false && !answers[1].contains("retry_reason") &&
+                !answers[2].contains("retry_reason") && answers.dump().find("PRIVATE")==std::string::npos,
+                "Lost or misattributed read timeout");
             store.create_session("cache-metrics","Separate input counters");
             store.start_prompt_run("cache-run","cache-metrics",R"({"content":"Check input"})",budget);
             store.transition("cache-run",RunState::queued,RunState::running);

@@ -1,4 +1,5 @@
 #include "../apps/posix_validation.hpp"
+#include "../apps/source_observation.hpp"
 #include "../apps/provider_timing.hpp"
 #include "../apps/command_replay.hpp"
 #include "../apps/posix_prompt_files.hpp"
@@ -1957,6 +1958,34 @@ int main(int argc,char** argv){
         for(const auto* prompt:{"/server.js","/servers","Explain /server status",""," \n"})
             require(!local_server_prompt(prompt),"ordinary prompt became a local command");
         const auto end=std::chrono::steady_clock::now()+600s;
+        {
+            const TransportTimeoutDetails silence{TransportTimeoutSource::deadline,TransportTimeoutPhase::response_body};
+            require(retry_silent_read(silence,false,false,false,60s) &&
+                retry_silent_read({TransportTimeoutSource::native_operation,TransportTimeoutPhase::response_body},false,false,false,65s),
+                "Eligible silent read could not recover");
+            require(!retry_silent_read(silence,true,false,false,90s) && !retry_silent_read(silence,false,true,false,90s) &&
+                !retry_silent_read(silence,false,false,true,90s) && !retry_silent_read(silence,false,false,false,59999ms) &&
+                !retry_silent_read({TransportTimeoutSource::deadline,TransportTimeoutPhase::request_send},false,false,false,90s),
+                "Unsafe or unbounded answer retry");
+            ModelRequest read;
+            read.tools={{"read_file","","{}"}};
+            read.messages={{MessageRole::system,"Keep instructions"},{MessageRole::user,"Inspect the root build file"},
+                {MessageRole::assistant,"",{{"read","read_file",R"({"path":"CMakeLists.txt"})"}}},
+                {MessageRole::tool,R"json({"content":"project(xlang3)"})json",{},"read"}};
+            auto denied=read;
+            denied.messages.back().tool_call_id="foreign";
+            require(!prepare_read_answer(denied),"Foreign read accepted");
+            denied=read;denied.messages[2].tool_calls[0].name="edit_file";
+            require(!prepare_read_answer(denied),"Edit accepted as a read");
+            denied=read;denied.messages.back().content=R"({"error":"missing"})";
+            require(!prepare_read_answer(denied),"Failed read accepted");
+            require(prepare_read_answer(read)&&read.answer_only&&read.tools.empty()&&read.messages.size()==4 &&
+                read.messages.front().content.starts_with("Keep instructions") && !prepare_read_answer(read),
+                "Read retry changed instructions or offered tools");
+            const auto wire=cantorserve::text_actions(read);
+            require(wire.tools.empty()&&std::ranges::any_of(wire.messages,[](const auto& m){
+                return m.content.find("project(xlang3)")!=std::string::npos;}),"Read evidence missing on wire");
+        }
         require(provider_call_budget(300s,end,end-540s)==300s,"call limit extended");
         require(provider_idle_budget(60s,300s,false)==60s,"stream idle limit changed");
         require(provider_idle_budget(60s,300s,true)==300s,"JSON generation cut short before the call deadline");

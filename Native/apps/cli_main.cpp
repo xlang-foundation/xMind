@@ -1399,7 +1399,7 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                     const auto line=agentflow::WorkPlan::summary(data,work_revision);
                     if(!line.empty())std::cerr<<'\n'<<line<<'\n';
                 }else if(kind=="budget.model_call.started"||kind=="agent.provider_traffic"||
-                   kind=="agent.incomplete_action_retry"||kind=="agent.model_call_limits"){
+                   kind=="agent.incomplete_action_retry"||kind=="agent.read_answer_retry"||kind=="agent.model_call_limits"){
                     const auto safe=agentflow::watch_protocol::project(kind,data,true).at("payload");
                     if(kind=="budget.model_call.started"){
                         attempts.erase(owner);
@@ -1408,6 +1408,9 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                             attempts.emplace(owner,Attempt{safe.at("attempt_id").get<std::string>(),start,start});
                         }
                         std::cerr<<"\nModel request started.\n";
+                    }else if(kind=="agent.read_answer_retry"){
+                        if(safe.contains("rejected_attempt"))
+                            std::cerr<<"\nModel timed out after a file read. Retrying the answer with tools disabled.\n";
                     }else if(kind=="agent.incomplete_action_retry"){
                         if(safe.contains("action_error"))
                             std::cerr<<"\nIncomplete reply skipped. "

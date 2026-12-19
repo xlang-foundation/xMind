@@ -18,6 +18,14 @@ inline std::chrono::milliseconds provider_idle_budget(std::chrono::milliseconds 
         std::chrono::milliseconds call_limit,bool document) {
     return document ? call_limit : configured;
 }
+// Allow one bounded attempt after a silent response body. Keep the root
+// deadline unchanged and leave enough time for a normal provider response.
+inline bool retry_silent_read(const TransportTimeoutDetails& details,bool output,bool retried,
+        bool cancelled,std::chrono::milliseconds remaining){
+    return !output && !retried && !cancelled && remaining>=std::chrono::minutes(1) &&
+        details.phase==TransportTimeoutPhase::response_body &&
+        (details.source==TransportTimeoutSource::deadline || details.source==TransportTimeoutSource::native_operation);
+}
 // Per-attempt sampling runs only on actual body delivery, never on a timer.
 // Suppress redundant notifications while normal model events are arriving.
 struct ProviderActivity {

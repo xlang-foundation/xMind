@@ -31,7 +31,7 @@ inline constexpr std::string_view event_types[]={
 };
 inline constexpr std::string_view diagnostic_types[]={
     "worker.model.provider_error","worker.model.request_timeout","budget.model_call.interrupted",
-    "agent.incomplete_action_retry","agent.command_repeat_skipped","agent.model_call_limits",
+    "agent.incomplete_action_retry","agent.read_answer_retry","agent.command_repeat_skipped","agent.model_call_limits",
     "agent.command_evidence_required","agent.command_report_corrected","agent.edit_repeat_skipped","agent.provider_traffic","agent.work_plan"
 };
 inline Json capabilities(bool diagnostics,bool retries,bool skipped_commands,bool limits=false,bool command_recovery=false,bool edit_skips=false,bool traffic=false,bool plans=false){
@@ -39,7 +39,7 @@ inline Json capabilities(bool diagnostics,bool retries,bool skipped_commands,boo
                  {"event_types",Json::array()},{"diagnostic_event_types",Json::array()}};
     for(auto name:event_types)result["event_types"].push_back(std::string(name));
     if(diagnostics)for(auto name:diagnostic_types)
-        if((retries||name!="agent.incomplete_action_retry")&&
+        if((retries||(name!="agent.incomplete_action_retry"&&name!="agent.read_answer_retry"))&&
            (skipped_commands||name!="agent.command_repeat_skipped")&&
            (edit_skips||name!="agent.edit_repeat_skipped")&&
            (limits||name!="agent.model_call_limits")&&
@@ -195,13 +195,20 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
         if(limits.empty())return {{"kind","progress"},{"payload",Json::object()}};
         payload.update(limits);
     }
-    if(retry||skipped){
+    const bool read_retry=diagnostic&&kind=="agent.read_answer_retry";
+    if(retry||skipped||read_retry){
         const auto key=skipped?"previous_operation_id":"rejected_attempt";
         copy_id(key);
         if(!payload.contains(key))return {{"kind","progress"},{"payload",Json::object()}};
         const auto& id=payload.at(key).get_ref<const std::string&>();
         if(id.size()!=32||id.find_first_not_of("0123456789abcdef")!=std::string::npos)
             return {{"kind","progress"},{"payload",Json::object()}};
+    }
+    if(read_retry){
+        if(!matches("timeout_kind",{"idle","deadline"})||!data.contains("received_output")||
+           data.at("received_output")!=false||!matches("phase",{"response_body"}))
+            return {{"kind","progress"},{"payload",Json::object()}};
+        payload["timeout_kind"]=data.at("timeout_kind");
     }
     if(retry){
         // The first retry format had exactly one field. A malformed newer

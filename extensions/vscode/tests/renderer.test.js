@@ -3615,6 +3615,12 @@ test('only the next confirmed retry identifies its rejected request in live prog
   assert.match(clock(),/Request 3/);
   assert.doesNotMatch(clock()+model(),/Retrying/);
   assert.equal(doc.getElementById('turn-progress-text').textContent,'Waiting for model…');
+  finish(10,third);
+  emit(11,'agent.read_answer_retry',{rejected_attempt:third,timeout_kind:'deadline',text:'PRIVATE'});
+  start(12,'e'.repeat(32));
+  assert.match(clock(),/Request 4 · Retrying from the saved file read · Tools disabled/);
+  assert.match(model(),/Tools disabled/);
+  assert.doesNotMatch(clock()+model(),/PRIVATE/);
  }finally{win.close();}
 });
 

@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Read-only answer recovery — 2026-12-18
+
+[Mac fault tests and live CantorServe](evidence/20261218-read-answer-timeout.md)
+verified one answer-only retry after a silent response timeout, with
+one file read and two real provider calls. The timeout was injected.
+The earlier natural Edge timeout remains recorded as a failure.
+
 ## Two registered workspaces in Edge — 2026-12-18
 
 [Vue and xlang3 verification](evidence/20261218-posix-workspaces.md) covers

@@ -99,7 +99,7 @@ inline Json request_row(const Json& raw,bool include_limits=false,bool diagnosti
     const auto label=[&](const char* key,std::initializer_list<std::string_view> values){
         if(raw.contains(key)&&one_of(raw.at(key),values))row[key]=raw.at(key);
     };
-    label("retry_reason",{"context_limit","browser_evidence","command_evidence","incomplete_action"});
+    label("retry_reason",{"read_answer_timeout","context_limit","browser_evidence","command_evidence","incomplete_action"});
     label("action_error",watch_protocol::action_errors);
     label("retry_format",{"stream","json"});
     label("failure",{"provider_timeout","provider_protocol_error","provider_http_error","provider_incomplete_action"});
@@ -107,7 +107,7 @@ inline Json request_row(const Json& raw,bool include_limits=false,bool diagnosti
        ((row.at("status")=="retried" && row.at("kind")=="retry" && row.value("retry_reason","")=="incomplete_action") ||
         (row.at("status")=="failed" && row.value("failure","")=="provider_incomplete_action")))
         label("response_format",{"json","stream"});
-    if(row.value("failure","")=="provider_timeout" && one_of(row.at("status"),{"continued","failed"})){
+    if(row.value("failure","")=="provider_timeout" && one_of(row.at("status"),{"continued","failed","retried"})){
         label("timeout_kind",{"deadline","idle","unknown"});
         label("phase",{"request_send","response_headers","response_body"});
         label("response_format",{"json","stream"});

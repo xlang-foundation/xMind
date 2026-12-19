@@ -430,6 +430,20 @@
     },
     {
       "properties": {
+        "kind": { "const": "agent.read_answer_retry" },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "rejected_attempt": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+            "timeout_kind": { "enum": ["deadline", "idle"] }
+          },
+          "required": ["rejected_attempt", "timeout_kind"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
         "kind": { "const": "agent.incomplete_action_retry" },
         "payload": {
           "type": "object",

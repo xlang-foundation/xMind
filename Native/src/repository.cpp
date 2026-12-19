@@ -3233,9 +3233,9 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                          THEN json_extract(e.payload,'$.attempt_id') END,
                CASE WHEN e.kind IN ('agent.empty_stream','agent.empty_document') THEN json_extract(e.payload,'$.content_state')
                     WHEN e.kind IN ('run.failed','agent.model_call_limits','agent.incomplete_action_retry',
-                   'agent.provider_context_retry','agent.file_continuation','budget.model_call.finished') THEN e.payload END,
+                   'agent.read_answer_retry','agent.provider_context_retry','agent.file_continuation','budget.model_call.finished') THEN e.payload END,
                CASE WHEN e.kind IN ('run.failed','agent.command_evidence_required','agent.incomplete_action_retry',
-                   'agent.provider_context_retry','agent.browser_evidence_required','agent.file_continuation') THEN
+                   'agent.read_answer_retry','agent.provider_context_retry','agent.browser_evidence_required','agent.file_continuation') THEN
                    (SELECT max(prev.seq) FROM events prev WHERE prev.run_id=e.run_id AND prev.seq<e.seq)
                    ELSE e.seq END,a.attempt_id,t.run_id,e.seq=c.status_seq,e.seq
         FROM turns t JOIN runs r ON r.id=t.run_id AND r.session_id=?
@@ -3243,7 +3243,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         JOIN events e ON e.run_id=t.run_id AND e.kind IN
             ('run.queued','run.running','run.failed','budget.model_call.started','budget.model_call.finished',
              'model.usage','agent.model_call_limits','agent.empty_stream','agent.empty_document',
-             'agent.incomplete_action_retry','agent.provider_context_retry',
+             'agent.incomplete_action_retry','agent.read_answer_retry','agent.provider_context_retry',
              'agent.browser_evidence_required','agent.command_evidence_required','agent.file_continuation')
         LEFT JOIN agent_model_call_reservations a ON e.kind='budget.model_call.started'
              AND a.root_run_id=t.run_id AND a.attempt_id=json_extract(e.payload,'$.attempt_id')
@@ -3404,7 +3404,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         if(finished_seq && call["status"]=="unconfirmed" && std::get_if<std::int64_t>(&row[15]) &&
            integer(row[15])==finished_seq && (kind=="agent.command_evidence_required" ||
            kind=="agent.browser_evidence_required" || kind=="agent.provider_context_retry" ||
-           kind=="agent.incomplete_action_retry")){
+           kind=="agent.read_answer_retry" || kind=="agent.incomplete_action_retry")){
             if(kind=="agent.command_evidence_required")call["retry_reason"]="command_evidence";
             else if(kind=="agent.browser_evidence_required")call["retry_reason"]="browser_evidence";
             else {
@@ -3412,6 +3412,14 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                 if(!raw.is_object())continue;
                 if(raw.contains("rejected_attempt") && raw.at("rejected_attempt")!=direct_attempt)continue;
                 if(kind=="agent.provider_context_retry")call["retry_reason"]="context_limit";
+                else if(kind=="agent.read_answer_retry"){
+                    if(watch_protocol::project(kind,raw,true).at("kind")!=kind)continue;
+                    call["retry_reason"]="read_answer_timeout";
+                    call["failure"]="provider_timeout";
+                    auto timeout=raw;
+                    timeout["reason"]="provider_timeout";
+                    project_timeout(watch_protocol::project("run.failed",timeout,true).at("payload"));
+                }
                 else if(!raw.contains("action_error")&&!raw.contains("retry_format")){
                     // Legacy journals identify only the broad retry category.
                     call["retry_reason"]="incomplete_action";

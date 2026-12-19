@@ -143,6 +143,7 @@ const rejectedProposalLabels=new Map([
 ]);
 const recoveryLabels=new Map([
   ['agent.invalid_proposal','xMind skipped an invalid proposal.'],
+  ['agent.read_answer_retry','Model timed out after reading a file. Retrying the answer with tools disabled.'],
   ['agent.incomplete_action_retry','Incomplete reply skipped. xMind retried without executing that reply.'],
   ['agent.provider_context_retry','The provider rejected the input length. xMind retried with less context.'],
   ['agent.file_continuation','The model reached its output limit. xMind requested the rest of the file.'],
@@ -298,7 +299,7 @@ function observeTurn(event,lastObservedMs){
   // Ignore foreign attempts before advancing the last update or sequence.
   if(currentCall&&['budget.model_call.finished','budget.model_call.interrupted','agent.model_call_limits'].includes(event.kind)&&
      data.attempt_id!==currentCall.id)return;
-  if(event.kind==='agent.incomplete_action_retry'&&data.rejected_attempt!==undefined&&
+  if((event.kind==='agent.incomplete_action_retry'||event.kind==='agent.read_answer_retry')&&data.rejected_attempt!==undefined&&
      (!finishedAttempt||data.rejected_attempt!==finishedAttempt))return;
   const sequenced=Number.isSafeInteger(event.seq);
   if(sequenced&&event.seq<=turnSequence)return;
@@ -324,6 +325,10 @@ function observeTurn(event,lastObservedMs){
         hasStart=true;turnStart=data.started_ms;
       }
       tickTurn();return;
+    case 'agent.read_answer_retry':
+      nextRetry=finishedAttempt&&data.rejected_attempt===finishedAttempt
+        ?'Retrying from the saved file read · Tools disabled':undefined;
+      nextDocument=false;return;
     case 'agent.incomplete_action_retry':
       nextRetry=finishedAttempt&&data.rejected_attempt===finishedAttempt
         ?liveRetryReasons.get(data.action_error)||'Retrying an incomplete reply':undefined;
@@ -1186,6 +1191,7 @@ const retryErrors=new Map([
 ]);
 const retryReasons=new Map([
   ['command_evidence','Command result needed'],['browser_evidence','Browser result needed'],
+  ['read_answer_timeout','No output after file read · Retried with tools disabled'],
   ['context_limit','Context limit reached']
 ]);
 function requestRetryDetails(r){

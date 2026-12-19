@@ -330,6 +330,7 @@
         "requested_model": {"$ref": "#/definitions/model"},
         "retry_reason": {
           "enum": [
+            "read_answer_timeout",
             "context_limit",
             "browser_evidence",
             "command_evidence",
