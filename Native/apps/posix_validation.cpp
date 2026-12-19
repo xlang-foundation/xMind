@@ -622,6 +622,53 @@ static Json compiler_locations(const Json& result,const std::string& id){
     return locations;
 }
 
+// Older turns may contain only a short diagnostic tail. Add counts to
+// the provider copy of the latest prior command, never expand its text,
+// rewrite history or turn an earlier receipt into a current action.
+void PosixValidation::restore_test_counts(PersistenceService& store,const std::string& run,ModelRequest& request) const {
+    auto& messages=request.messages;
+    if(messages.empty()||messages.back().role!=MessageRole::user)return;
+    for(auto i=messages.size()-1;i>1;--i){
+        auto& receipt=messages[i-1];
+        const auto& proposal=messages[i-2];
+        if(receipt.role!=MessageRole::tool||proposal.role!=MessageRole::assistant||
+           proposal.tool_calls.size()!=1)continue;
+        const auto& call=proposal.tool_calls.front();
+        if(call.name!="run_command"&&call.name!="run_validation")continue;
+        if(call.id.empty()||receipt.tool_call_id!=call.id||receipt.content.size()>16384)return;
+        try{
+            auto prior=Json::parse(receipt.content);
+            if(prior.contains("reported_tests")||prior.at("truncated")!=true||
+               prior.at("stdout").at("excerpt")!=true||prior.at("stdout").at("encoding")!="utf-8")return;
+            const auto id=prior.at("operation_id").get<std::string>();
+            const auto op=store.operation(id).get();
+            if(op.state!=OperationState::succeeded||op.spec.workspace!=impl_->workspace.workspace_id||
+               op.spec.tool!="run_process"||op.spec.run_id==run||op.result_json.size()>2097152||
+               store.run(op.spec.run_id).get().session_id!=store.run(run).get().session_id)return;
+            const auto result=Json::parse(op.result_json);
+            for(const auto* key:{"operation_id","output_artifact","termination","exit_code","profile_id","pid",
+                                 "process_tree_retired","elapsed_ms","truncated"})
+                if(prior.at(key)!=result.at(key))return;
+            const auto& out=prior.at("stdout");
+            if(out.at("byte_count")!=result.at("stdout").at("byte_count"))return;
+            std::size_t budget=262144;
+            auto counts=reported_tests::from_saved(result,op.spec.run_id,id,budget,
+                [&](const std::string& key,std::size_t bytes){
+                    auto page=store.read_process_output(key,"stdout",0,bytes).get();
+                    const auto& tail=out.at("tail").get_ref<const std::string&>();
+                    if(tail.empty()||!page.bytes.ends_with(tail)||out.at("offset")!=page.bytes.size()-tail.size())
+                        page.bytes.clear();
+                    return page;
+                });
+            if(!counts.is_null()){
+                prior["reported_tests"]=std::move(counts);
+                receipt.content=prior.dump();
+            }
+        }catch(const std::exception&){ /* Preserve the original observation. */ }
+        return;
+    }
+}
+
 std::string PosixValidation::observation(PersistenceService& store,const std::string& run,const std::string& receipt) const {
     auto result=Json::parse(receipt);
     // A server may have been started by a previous turn. Return its stop

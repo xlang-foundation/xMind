@@ -12,7 +12,9 @@ survived three consecutive Edge reloads. Each showed 42 passes and 20
 failures before opening saved output. CLI fixture checks covered the same
 counts. The isolated native suite passed 60/60 after a process retirement
 failure and the browser and extension suite passed 1,196/1,196.
-A fresh successful provider response remains unverified.
+[The follow-up after upgrade](evidence/20261219-xlang3-ctest.md#asking-about-the-same-run-after-upgrade)
+returned 42 passes, 20 failures and exit 8 in one CantorServe request.
+No new command was executed. The original reporting turn remains failed.
 
 ## MCP bearer rotation on macOS — 2026-12-19
 

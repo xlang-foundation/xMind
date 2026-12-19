@@ -141,3 +141,39 @@ Three consecutive fresh Edge connections reloaded the failed turn,
 opened stdout immediately, checked all 20 names, hid stdout and opened
 stderr. Each finished with unchanged totals of one operation and 12
 workspace runs. The browser and extension suite above passed 1,196/1,196.
+
+## Asking about the same run after upgrade
+
+In the same xlang3 session, external Edge, Default access and CantorServe
+model, sent the following prompt via the web UI twice, once per build.
+
+> Using only the saved result of the last CTest run, how many tests passed and failed, and what was the exit code? Do not run commands or change any files.
+
+Run `18bcb309aebf42209483880b8a20964b` completed on the previous build.
+An empty stream led to a JSON retry. Usage was 1,276/87/0 then
+1,214/197/0 input/output/cached. It correctly reported exit 8 and
+said the pass count was unavailable. It claimed the fragment showed
+at least 20 failures. Its stored stdout tail started midway through
+test 25 and contained only 18 failure lines including that partial line.
+The full log independently establishes 20 failures.
+
+The updated POSIX agent can add counts to the provider copy of the
+latest prior command in history. It checks the call pair, session,
+workspace, completed operation, original receipt, full artifact and
+existing diagnostic suffix. The stored messages stay unchanged.
+The native contract covers an older receipt, a different session, a
+mismatched call, a changed exit and a changed output tail.
+The isolated native suite passed 60/60 in 35.69 s with
+`ctest --test-dir "$build" --output-on-failure -j4`.
+Updated xmind SHA-256 `7b8932a67cd84257c44fea371aa2c5f425c37d0b125c5e94cfc47809f92d1846`.
+
+Run `f7ecd9ae7d9c417d846ce82bf3677ed8` on the updated build returned
+“42 tests passed, 20 tests failed, exit code 8.” Edge showed the same
+answer after reload. Its single request took 36,357 ms and used
+1,515/62/0 tokens with no retry. Both follow-ups used a 600 s turn
+budget with a 480 s stream deadline. The earlier JSON retry had a
+300 s deadline. The workspace operation count remained one. The
+original tool message retained its 1,529-character payload without
+reported_tests, and the tracked-file digest remained unchanged.
+This verifies a follow-up in the existing session. The first failed
+turn is still failed and this does not qualify a clean project run.

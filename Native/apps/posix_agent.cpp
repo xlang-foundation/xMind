@@ -727,6 +727,7 @@ class PosixAgent final : public RunExecutor {
                     }
                     request.messages.push_back(std::move(projected));
                 }
+                if(turn==0 && validation_)validation_->restore_test_counts(store_,id,request);
                 if(turn==0 && commands_)command_replay.restore_build_inputs(request);
                 protect_server_history(request);
                 if(policy.attachment_review)isolate_attachment_review(request);

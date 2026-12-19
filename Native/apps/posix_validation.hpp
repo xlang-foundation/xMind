@@ -149,6 +149,7 @@ public:
         const std::string& request, std::int64_t expiry, std::stop_token, const InstructionPrecondition& guidance = {});
     std::string output(PersistenceService&,const std::string& run,const std::string& request) const;
     std::string observation(PersistenceService&,const std::string& run,const std::string& receipt) const;
+    void restore_test_counts(PersistenceService&,const std::string& run,ModelRequest&) const;
     bool has_profiles() const;
     std::string command(PersistenceService&, const std::string& run, const std::string& operation,
         std::string executable, std::vector<std::string> arguments, std::int64_t expiry, std::stop_token, const InstructionPrecondition& guidance = {});

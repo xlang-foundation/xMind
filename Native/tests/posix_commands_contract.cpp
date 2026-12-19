@@ -2893,6 +2893,16 @@ int main(int argc,char** argv){
         require(started["state"]=="ready" && started["http_status"]==200,"server not ready");
         store.complete_run("first",R"({"content":"ready"})").get();
         begin("second","other");
+        auto legacy=saved;
+        legacy.erase("reported_tests");
+        auto historical=[&](const std::string& current,Json prior,std::string call_id="call"){
+            ModelRequest request;
+            request.messages={{MessageRole::assistant,"",{{"call","run_command","{}"}}},
+                              {MessageRole::tool,prior.dump(),{},call_id},{MessageRole::user,"What failed?"}};
+            runner.restore_test_counts(store,current,request);
+            return Json::parse(request.messages[1].content);
+        };
+        require(historical("second",legacy)==legacy,"saved counts crossed sessions");
         bool private_log=false;
         try{(void)runner.output(store,"second",request.dump());}
         catch(const ToolAccessDenied&){private_log=true;}
@@ -2905,6 +2915,13 @@ int main(int argc,char** argv){
         require(server_failure("stop",Json{{"state","stopped"}}).empty(),"intentional stop marked failed");
         store.complete_run("second",R"({"content":"isolated"})").get();
         begin("third","owner");
+        require(historical("third",legacy)==saved,"prior suite totals lost");
+        require(historical("third",legacy,"another")==legacy,"unbound prior receipt");
+        auto altered=legacy;
+        altered["stdout"]["tail"]="foreign";
+        require(historical("third",altered)==altered,"mismatched prior stdout");
+        altered=legacy;altered["exit_code"]=0;
+        require(historical("third",altered)==altered,"mismatched prior exit");
         require(Json::parse(server("third","status"))["state"]=="ready","lost server across turns");
         const auto path=Json{{"action","status"},{"port",port},{"path","/index.html"}};
         require(Json::parse(runner.server(store,"third","check",path.dump(),expiry,{}))["url"]==
