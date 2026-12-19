@@ -909,6 +909,28 @@ if(process.platform!=='win32'){
   calls.push(req.method+' '+req.url);
   assert.ok(req.headers.authorization==='Bearer '+token);
   const send=(body,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
+  if(scenario.startsWith('chatScope')){
+   const post='POST /v1/operations/op/decision';
+   if(scenario==='chatScopeAllow'&&req.method==='POST'){
+    assert.equal(calls.at(-1),post);
+    let body='';for await(const part of req)body+=part;
+    assert.deepEqual(JSON.parse(body),{decision:'allow'});
+    return send({state:'ready'});
+   }
+   assert.equal(req.method,'GET');
+   if(req.url==='/v1/sessions/'+session_id+'/history')return send([]);
+   if(req.url==='/v1/runs/'+run_id)return send({id:run_id,session_id,state:calls.includes(post)?'completed':'running',graph_root:false,parent_id:''});
+   if(req.url.startsWith('/v1/runs/'+run_id+'/events?after='))return send([]);
+   const row={id:'op',run_id,state:'awaiting_approval',tool:'create_file',workspace_id,arguments_json:'{"path":"review-marker"}'};
+   if(req.url==='/v1/operations/op')return send(scenario==='chatScopeAllow'?row:scenario==='chatScopeResolved'?
+    {...row,state:'denied'}:{...row,arguments_json:'{"path":"changed-marker"}'});
+   if(req.url==='/v1/runs/'+run_id+'/operations'){
+    if(['chatScopeValid','chatScopeAllow','chatScopeResolved','chatScopeEdited'].includes(scenario))return send([row]);
+    if(scenario==='chatScopeDuplicate')return send([row,{...row,tool:'replace_file'}]);
+    if(scenario==='chatScopeInvalid')return send([row,{...row,id:'../invalid'}]);
+    return send([row,{...row,id:'op2',workspace_id:scenario==='chatScopeMissing'?undefined:'foreign'}]);
+   }
+  }
   if(scenario==='literalControls'){
    if(req.url==='/v1/runs/'+run_id)return send({id:run_id,session_id,state:'running',graph_root:false,parent_id:''});
    if(req.url.startsWith('/v1/runs/'+run_id+'/events?after=')||req.url==='/v1/runs/'+run_id+'/operations')return send([]);
@@ -925,7 +947,7 @@ if(process.platform!=='win32'){
      workspace_id,workspace_revision:1},202);
    }
   }
-  if(scenario==='humanWatch'||scenario==='literalControls'){
+  if(scenario==='humanWatch'||scenario==='literalControls'||scenario.startsWith('chatScope')){
    assert.equal(req.method,'GET');
    if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',agent_execution:true,
     provider_profile_admission:true,session_model_selection:true,session_access_modes:true,active_session_map:true,session_usage:true});
@@ -1265,6 +1287,45 @@ if(process.platform!=='win32'){
   }else assert.equal(rows.at(-1).kind,'run.completed');
  }
  try{
+  for(const name of ['chatScopeForeign','chatScopeMissing','chatScopeDuplicate','chatScopeInvalid','chatScopeResolved','chatScopeEdited','chatScopeAllow','chatScopeValid']){
+   scenario=name;calls=[];
+   const human=['chatScopeMissing','chatScopeInvalid','chatScopeResolved'].includes(name);
+   const answer=['chatScopeResolved','chatScopeAllow'].includes(name)?'/allow op':name==='chatScopeEdited'?'/deny op':'/exit';
+   const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'chat'],
+    {env:{...env,XMIND_CLI_OUTPUT:human?'human':'json'},stdio:['pipe','pipe','pipe'],timeout:5000});
+   let out='',err='';
+   child.stdout.on('data',x=>out+=x);
+   child.stderr.on('data',x=>{
+    err+=x;
+    if(err.includes('/exit to detach.')&&!child.stdin.writableEnded)child.stdin.end(answer+'\n');
+   });
+   child.stdin.write('/watch '+run_id+'\n');
+   const [code]=await once(child,'close');
+   if(name==='chatScopeAllow'){
+    assert.equal(code,0,err);
+    assert.match(out,/operation_decision_result/);
+    assert.deepEqual(calls.filter(c=>!c.startsWith('GET ')),['POST /v1/operations/op/decision']);
+    assert.ok(calls.indexOf('GET /v1/operations/op')>=0);
+    assert.ok(calls.indexOf('GET /v1/operations/op')<calls.indexOf('POST /v1/operations/op/decision'));
+    continue;
+   }
+   assert.ok(calls.every(c=>c.startsWith('GET ')));
+   if(name==='chatScopeValid'){
+    assert.equal(code,0,err);
+    assert.match(out,/operation_review/);
+    assert.match(out,/review-marker/);
+   }else if(answer!=='/exit'){
+    assert.ok(code>0);
+    assert.match(err,/Approval changed. No decision sent/);
+    assert.doesNotMatch(out+err,/changed-marker/);
+    assert.equal(calls.filter(c=>c==='GET /v1/operations/op').length,1);
+   }else{
+    assert.doesNotMatch(out+err,/operation_review|review-marker|Enter \/allow/);
+    assert.match(err,['chatScopeDuplicate','chatScopeInvalid'].includes(name)?
+     /Invalid approval identity/:/Approval workspace mismatch/);
+    assert.ok(code>0);
+   }
+  }
   {
    scenario='literalControls';calls=[];
    const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'chat'],

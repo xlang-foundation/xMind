@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
 import {randomBytes,createHash} from 'node:crypto';
 import {once} from 'node:events';
+import {createInterface} from 'node:readline';
+import {isDeepStrictEqual} from 'node:util';
 import {writeFile,appendFile,readFile,rm} from 'node:fs/promises';
 import {resolve,isAbsolute} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -21,6 +23,38 @@ const env={...process.env,XMIND_AUTH_TOKEN:token};
 delete env.XMIND_API_KEY;
 delete env.XMIND_MCP_CONFIG;
 const recovery=process.argv.includes('--review');
+const cliApproval=process.argv.includes('--cli-approval');
+assert.ok(!cliApproval||!recovery,'Use separate runs for approval and interruption tests');
+async function reviewInCli(port,op,decision,expectedExit){
+  const child=spawn(exe,['--port',port,'--workspace',workspace,'chat'],{
+    env:{...env,XMIND_CLI_OUTPUT:'json'},stdio:['pipe','pipe','ignore'],timeout:120000});
+  const done=once(child,'close');
+  let reviewed=false,recorded=false;
+  try{
+    const lines=createInterface({input:child.stdout,crlfDelay:Infinity});
+    child.stdin.write('/watch '+op.run_id+'\n');
+    for await(const line of lines){
+      const item=JSON.parse(line);
+      if(item.type==='operation_review'){
+        assert.ok(!reviewed&&isDeepStrictEqual(item.operation,op),'Unexpected CLI proposal');
+        reviewed=true;
+        child.stdin.write('/'+decision+' '+op.id+'\n');
+      }
+      if(item.type==='operation_decision_result'){
+        assert.ok(reviewed&&!recorded);
+        recorded=true;
+        child.stdin.end();
+      }
+    }
+    const [code,signal]=await done;
+    assert.ok(signal===null&&code!==null&&reviewed&&recorded,'Missing CLI approval receipt');
+    console.log('CLI decision recorded',decision,'exit',code);
+    assert.equal(code,expectedExit);
+  }finally{
+    if(child.exitCode===null&&child.signalCode===null)child.kill();
+    await done;
+  }
+}
 const marker=resolve(module+'.log');
 const fixture=recovery?Buffer.from(
   'def transform(arguments):\n'+
@@ -97,7 +131,9 @@ try{
           assert.equal(plan.source_sha256,digest);
           assert.deepEqual(plan.arguments,{text:'Orchid',count:41});
           if(mode==='changed')await appendFile(source,'\n# changed while waiting for permission\n');
-          await api('operations/'+op.id+'/decision',{decision:mode==='deny'?'deny':'allow'});
+          const decision=mode==='deny'?'deny':'allow';
+          if(cliApproval)await reviewInCli(port,op,decision,{allow:0,deny:2,changed:1}[mode]);
+          else await api('operations/'+op.id+'/decision',{decision});
           decided=true;
           if(recovery){
             writes+='X';

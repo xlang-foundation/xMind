@@ -306,8 +306,16 @@ followed by arguments, because the backend reserves `/server`. To discuss
 that command, start the message with a question such as “What does
 `/server status 5173` do?” Approval and multiline input have separate rules.
 
-At an actual approval prompt, `/allow ID` and `/deny ID` use only the displayed
-owned operation; the backend revalidates its exact plan, arguments and expiry.
+When attached to a selected workspace, chat checks every pending proposal
+across the observed run and its owned children before displaying an approval
+preview. A missing or different workspace ID ends the review without sending
+a decision. A duplicate or malformed pending operation ID also ends review.
+Do not retry an approval against a different workspace.
+
+At an approval prompt, `/allow ID` and `/deny ID` reread the displayed
+operation before submitting a decision. If the operation changed, reattach
+with `/watch RUN` or `/graph-watch RUN` to inspect its current state.
+The backend still revalidates the plan, arguments and expiry.
 At a graph human prompt, `/input NODE_PATH JSON` forwards strict bounded JSON with
 the displayed root checkpoint revision. Root steps retain their node IDs; nested
 steps use paths such as `left/choose`, derived from pinned invocation ownership.

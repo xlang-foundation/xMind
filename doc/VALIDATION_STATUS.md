@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Interactive approval — 2026-12-19
+
+[CLI checks on macOS](evidence/20261219-cli-approval.md) covered mixed
+workspaces, invalid IDs, concurrent decisions and changed arguments.
+Two live CantorServe runs each exercised allow, deny and changed worker
+source. The CLI reported the expected exits 0, 2 and 1. The isolated
+native suite passed 58/58. Older workspace receipt access remains open.
+
 ## Attached Edge tab — 2026-12-19
 
 The [existing-tab exercise](evidence/20261219-existing-edge.md) verified

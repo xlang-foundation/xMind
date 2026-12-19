@@ -1581,13 +1581,28 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                 }
             }
             auto operations=Json::array();const auto owned=owners();
-            for(const auto& owner:owned){const auto batch=read("/v1/runs/"+owner+"/operations");if(!batch.is_array())throw std::runtime_error("Invalid backend operation list");for(const auto& operation:batch){if(!operation.is_object()||operation.value("run_id",std::string{})!=owner)throw std::runtime_error("Invalid operation ownership");operations.push_back(operation);}}
+            std::set<std::string> pending_ids;
+            // Validate all pending proposals before exposing even the first
+            // preview. A saved run may predate the selected workspace.
+            for(const auto& owner:owned){
+                const auto batch=read("/v1/runs/"+owner+"/operations");
+                if(!batch.is_array())throw std::runtime_error("Invalid backend operation list");
+                for(const auto& operation:batch){
+                    if(!operation.is_object()||operation.value("run_id",std::string{})!=owner)
+                        throw std::runtime_error("Invalid operation ownership");
+                    if(operation.value("state",std::string{})!="awaiting_approval")continue;
+                    if(!client.workspace_id().empty()&&
+                       (!operation.contains("workspace_id")||operation.at("workspace_id")!=client.workspace_id()))
+                        throw agentflow::ConsoleScopeDenied("Approval workspace mismatch. No decision sent.");
+                    const auto id=operation.value("id",std::string{});
+                    if(!agentflow::watch_protocol::identity(id)||!pending_ids.insert(id).second)
+                        throw std::runtime_error("Invalid approval identity");
+                    operations.push_back(operation);
+                }
+            }
             bool interacted=false;
             for(const auto& operation:operations){
-                if(!operation.is_object() || !owned.contains(operation.value("run_id",std::string{})))throw std::runtime_error("Invalid operation ownership");
-                if(operation.value("state",std::string{})!="awaiting_approval")continue;
                 const auto operationId=operation.value("id",std::string{});
-                if(operationId.empty() || operationId.size()>128 || operationId.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)throw std::runtime_error("Invalid approval identity");
                 // Structured output retains the exact proposal; human output
                 // renders bounded previews. The backend still revalidates the
                 // recorded operation before applying the decision.
@@ -1602,7 +1617,15 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                 if(decision=="/exit"){std::cerr<<"Detached from run "<<run<<"; backend execution continues.\n";return run_detached;}
                 std::string route;Json body;
                 if(decision=="/cancel"){route=path+"/cancel";body=Json::object();}
-                else if((reviewable&&decision=="/allow "+operationId) || decision=="/deny "+operationId){route="/v1/operations/"+operationId+"/decision";body={{"decision",decision.starts_with("/allow ")?"allow":"deny"}};}
+                else if((reviewable&&decision=="/allow "+operationId) || decision=="/deny "+operationId){
+                    // Another client can resolve a proposal while the prompt is open.
+                    // The server still owns the atomic transition after this read.
+                    const auto target="/v1/operations/"+operationId;
+                    if(read(target)!=operation)
+                        throw std::runtime_error("Approval changed. No decision sent. Reattach to review the current operation.");
+                    route=target+"/decision";
+                    body={{"decision",decision.starts_with("/allow ")?"allow":"deny"}};
+                }
                 else {std::cerr<<"No decision sent. Use an exact displayed operation ID.\n";break;}
                 const auto response=client.Post(route,headers,body.dump(),"application/json");
                 if(!response){
