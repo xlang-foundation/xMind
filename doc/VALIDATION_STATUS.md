@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Edge queue cancellation and review latency — 2026-12-19
+
+[Queue, source selection and Metrics checks](evidence/20261219-edge-queue-review.md)
+verified that a cancelled follow-up stayed out of history and its successor
+ran once. An explicit file review used one model request after the fix.
+The first token took 74.94 s. The expanded Metrics panel matched the
+journal across 10 turns and 20 requests after restart. Native tests passed
+60/60 on macOS.
+
 ## Combined edit and test in Edge — 2026-12-19
 
 [One request with two approvals](evidence/20261219-xlang3-readlink.md#selecting-the-source-for-a-combined-request)

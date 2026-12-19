@@ -759,6 +759,15 @@ int main() {
             request.messages={{agentflow::MessageRole::user,std::move(prompt)}};
             return agentflow::requested_turn_source(request);
         };
+        assert(target("Review tests/cli/test_readlink.py. Which calls have a timeout, and what is the timeout in seconds? Read only, no commands or edits.")=="tests/cli/test_readlink.py");
+        assert(target("Please inspect `Src/My Class.cpp`. Describe the constructor.")=="Src/My Class.cpp");
+        assert(target("review lib/parser.rs")=="lib/parser.rs");
+        for(auto prompt:{"Review a.py or b.py.", "Review a.py and b.py.", "Review a.py if present.",
+                         "Review a.py. No tool calls.", "Review a.py. Never open files.",
+                         "Inspect a.py. From memory only.", "Review ../a.py.", "Review /tmp/a.py.",
+                         "Review `x.py`.bak", "Review the changes in a.py.", "Review test.py?",
+                         "Review foo.cpp diff only.", "Review a.py. Do not use tools."})
+            assert(!target(prompt));
         assert(target("The driver rejects a Path as the subprocess working directory. Pass that working directory as a string instead. Apply the smallest portable fix to tests/cli/test_readlink.py. Keep all assertions intact, then run only xlang3_os_readlink with CTest in build and report the result.")=="tests/cli/test_readlink.py");
         assert(target("Please apply the fix to `src/My File.cpp`, then build.")=="src/My File.cpp");
         assert(target("Both requests can hang. Apply a small change to Client.ts. Run tests.")=="Client.ts");

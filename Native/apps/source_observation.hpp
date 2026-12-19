@@ -1605,6 +1605,31 @@ inline std::optional<std::string> denied_edit_target(const ModelRequest& request
     return target;
 }
 
+// A standalone file review needs the current contents before inference.
+// Leave conditional, ambiguous and diff-only requests to the normal planner.
+inline std::optional<std::string> review_source(std::string_view prompt){
+    if(prompt.size()>8192)return {};
+    auto rest=prompt;
+    if(rest.starts_with("Please ")||rest.starts_with("please "))rest.remove_prefix(7);
+    if(rest.starts_with("Review ")||rest.starts_with("review "))rest.remove_prefix(7);
+    else if(rest.starts_with("Inspect ")||rest.starts_with("inspect "))rest.remove_prefix(8);
+    else return {};
+    if(rest.empty()||explicit_no_tools(prompt))return {};
+    const auto path=requested_source("Read "+std::string(rest));
+    if(!path)return {};
+    const auto delimiter=rest.front();
+    const bool quoted=delimiter=='"'||delimiter=='\''||delimiter=='`';
+    if(quoted)rest.remove_prefix(1);
+    if(!rest.starts_with(*path))return {};
+    rest.remove_prefix(path->size());
+    if(quoted){
+        if(rest.empty()||rest.front()!=delimiter)return {};
+        rest.remove_prefix(1);
+    }
+    if(!rest.empty()&&rest!="."&&!rest.starts_with(". "))return {};
+    return path;
+}
+
 // A problem description may precede a direct repair instruction. Only
 // seed a normal workspace read. Never derive an edit or command grant.
 inline std::optional<std::string> applied_change_source(std::string_view prompt){
@@ -1657,6 +1682,7 @@ inline std::optional<std::string> requested_turn_source(const ModelRequest& requ
         return paths.front();
     }
     if(auto direct=requested_source(prompt))return direct;
+    if(auto review=review_source(prompt))return review;
     if(auto applied=applied_change_source(prompt))return applied;
     if(auto target=scoped_file_target(prompt,workspace_restrictions(prompt).this_file_only))return target;
     if(auto target=denied_edit_target(request))return target;
