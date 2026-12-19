@@ -123,6 +123,23 @@ int main(int argc,char** argv) {
       <input aria-label="Fallback" aria-labelledby="prefix suffix" placeholder="Different">
       <p>Fields ready</p>)HTML","text/html");
   });
+  server.Get("/visibility", [](const auto &, auto &r) {
+    r.set_content(R"HTML(<!doctype html><title>Rendered text</title>
+      <main hidden><h1>PRIVATE-heading</h1><pre>PRIVATE-main</pre></main>
+      <article><h1>Visible heading</h1><pre hidden>PRIVATE-code</pre><pre>visible.code()</pre>
+        <div id="draft" contenteditable="true" aria-label="Draft editor">PRIVATE-page-editor</div>
+        <button onclick="document.getElementById('draft').innerText='PRIVATE-changed'">Revise draft</button>
+        <textarea>PRIVATE-page-draft</textarea></article>
+      <iframe srcdoc="<p>Visible frame</p><div contenteditable='true'>PRIVATE-frame</div>"></iframe>
+      <div id="widget"></div><div id="invisible" hidden></div>
+      <script>
+        widget.attachShadow({mode:'open'}).innerHTML=
+          '<style>/* PRIVATE-style */</style><span hidden>PRIVATE-hidden</span>'+
+          '<span style="visibility:hidden">PRIVATE-css</span><textarea>PRIVATE-draft</textarea>'+
+          '<div contenteditable="true">PRIVATE-editor</div><button>Visible widget</button>';
+        invisible.attachShadow({mode:'open'}).innerHTML='<span>PRIVATE-shadow</span>';
+      </script><p>Visibility ready</p>)HTML","text/html");
+  });
   server.Get("/labels", [](const auto &, auto &r) {
     r.set_content(R"HTML(<!doctype html><title>Labels</title>
       <label>Show: <input placeholder="Search name..."><select><option>All</option></select></label>
@@ -246,6 +263,35 @@ int main(int argc,char** argv) {
     old_browser=browser_binding("one");
     std::this_thread::sleep_for(900ms);
     blocked(browser_action(old_browser,{{"action","accessibility"}}),old_browser);
+    action("navigate", {{"url", base + "/visibility"}});
+    wait("Visibility ready");
+    const auto visible=action("snapshot");
+    check(visible.at("embedded").dump().find("PRIVATE-")==std::string::npos,
+          "hidden or editable shadow content reached snapshot");
+    check(visible.dump().find("PRIVATE-")==std::string::npos,"hidden page text reached snapshot");
+    check(visible.at("heading")=="Visible heading" &&
+          visible.at("text").get<std::string>().find("Visible heading")!=std::string::npos &&
+          visible.at("code")==Json::array({"visible.code()"}) &&
+          visible.at("embedded").dump().find("Visible widget")!=std::string::npos,
+          "visible page or shadow content missing");
+    check(visible.at("embedded").dump().find("Visible frame")!=std::string::npos,
+          "visible frame text missing");
+    const auto readable=action("accessibility").dump();
+    check(readable.find("PRIVATE-")==std::string::npos,"editable content reached accessibility observation");
+    check(readable.find("Visible widget")!=std::string::npos &&
+          readable.find("Visible heading")!=std::string::npos,"visible accessible names missing");
+    auto visible_index=[&](std::string name){
+      for(const auto& control:visible.at("controls"))
+        if(control.at("label")==name)return control.at("index").get<int>();
+      throw std::runtime_error("Missing visible control");
+    };
+    action("click",{{"index",visible_index("Revise draft")}});
+    const auto stale_editor=browser_action(browser_binding("one"),{{"action","type"},
+        {"index",visible_index("Draft editor")},{"text","overwrite"}});
+    check(stale_editor.contains("error")&&stale_editor.dump().find("Stale control")!=std::string::npos,
+          "changed draft still accepted input");
+    check(action("snapshot").dump().find("PRIVATE-")==std::string::npos,
+          "changed draft reached observation");
     action("navigate", {{"url", base + "/labels"}});
     wait("Labels ready");
     const auto labels = action("accessibility");

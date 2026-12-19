@@ -1,10 +1,16 @@
 # Browser automation through MCP
 
-xMind uses its native MCP client to call an external browser controller. The
-current integration uses Microsoft's Playwright MCP package. Browser actions
-use the same native tool admission, approval, session history and Activity
-reporting as other MCP calls. A browser skill can describe a workflow; the MCP
-server supplies the executable tools.
+For the built-in controller on macOS and Linux, open **Settings → Browser
+use** in an execution-enabled coding session. Choose a managed browser or
+explicitly attach to a test tab. The native C++ MCP controller uses CDP
+directly. See [connection, permissions and recovery](browser-view.md#using-a-browser-from-a-coding-session).
+
+## Optional external Playwright MCP server
+
+The following Windows setup connects xMind's native MCP client to
+Microsoft's Playwright MCP package. Browser actions use the same native
+tool admission, approval, session history and Activity reporting as
+other external MCP calls.
 
 The xMind UI continues to run through FastAPI and embedded xlang3 inside
 `xmind.exe`. Node.js runs the independent Playwright MCP peer only.

@@ -9,20 +9,31 @@ inline constexpr char browser_dom[]=R"JS(
  const field=e=>e.matches('input,textarea,select');
  // A wrapping label can also contain the entire option list or textarea.
  // Read only rendered label text, without copying nested field contents.
- const caption=node=>{
+ const renderedText=(node,limit,captionOnly=false)=>{
    const doc=node.ownerDocument,walker=doc.createTreeWalker(node,NodeFilter.SHOW_TEXT);
    const range=doc.createRange();
    let text='';
-   for(let i=0;i<128&&text.length<280;i++){
+   for(let i=0;i<(captionOnly?128:512)&&text.length<limit*2;i++){
      const part=walker.nextNode();
      if(!part)break;
-     const parent=part.parentElement;
-     if(!parent||parent.closest('input,textarea,select,button,script,style,[contenteditable]')||
+     const parent=part.parentElement||part.parentNode?.host;
+     if(!parent||parent.closest('input,textarea,select,script,style,[contenteditable]')||
+        (captionOnly&&parent.closest('button'))||
         getComputedStyle(parent).visibility!=='visible')continue;
      range.selectNodeContents(part);
-     if(range.getClientRects().length)text+=part.data.slice(0,280);
+     if(range.getClientRects().length)text+=part.data.slice(0,limit*2);
    }
-   return text.replace(/\s+/g,' ').trim().slice(0,140);
+   return text.replace(/\s+/g,' ').trim().slice(0,limit);
+ };
+ const caption=node=>renderedText(node,140,true);
+ // innerText falls back to raw textContent for an unrendered root.
+ const visibleRoot=e=>e?.isConnected&&e.getClientRects().length&&
+   getComputedStyle(e).visibility==='visible'&&!e.isContentEditable;
+ const firstVisible=selector=>Array.from(document.querySelectorAll(selector)).find(visibleRoot);
+ const excerpt=(node,limit)=>{
+   if(!visibleRoot(node))return '';
+   if(node.querySelector('[contenteditable],textarea')||!('innerText' in node))return renderedText(node,limit);
+   return node.innerText.slice(0,limit);
  };
  const fieldLabel=e=>{
    const refs=e.getAttribute('aria-labelledby')?.trim().slice(0,512).split(/\s+/).slice(0,8)||[];
@@ -30,17 +41,20 @@ inline constexpr char browser_dom[]=R"JS(
    return (referenced||e.getAttribute('aria-label')?.trim()||
      Array.prototype.slice.call(e.labels||[],0,8).map(caption).filter(Boolean).join(' ')).slice(0,140);
  };
- const label=e=>field(e)?fieldLabel(e):String(e.getAttribute('aria-label')||e.innerText||e.title||e.name||e.id||'').trim().slice(0,140);
+ const label=e=>field(e)?fieldLabel(e):String(e.getAttribute('aria-label')||excerpt(e,140)||e.title||e.name||e.id||'').trim().slice(0,140);
+ // Keep the old editable-text check local to the isolated world. Never
+ // use a draft as its own public label or silently overwrite a changed draft.
+ const draft=e=>e.isContentEditable?e.innerText.slice(0,140):undefined;
  const shown=e=>e.isConnected&&e.getClientRects().length&&getComputedStyle(e).visibility==='visible'&&!e.matches(':disabled');
  const identity=e=>JSON.stringify([e.id,e.name,e.type,e.getAttribute('role'),e.target,
    e.formAction,e.formTarget,e.form?.action,e.form?.target,e.isContentEditable,e.placeholder,e.title]);
  const sensitive=e=>/password|hidden/.test(e.type)||/password|one-time-code|cc-|token|secret|api.key/i.test(
-   [label(e),e.name,e.autocomplete,e.placeholder,e.id,e.title,e.getAttribute('aria-label')].join(' '));
+   [label(e),draft(e),e.name,e.autocomplete,e.placeholder,e.id,e.title,e.getAttribute('aria-label')].join(' '));
  const choices=e=>Array.from(e.options).filter(o=>!o.matches(':disabled')&&!o.closest('[hidden]')&&
    getComputedStyle(o).display!=='none'&&getComputedStyle(o).visibility==='visible');
  const bing=/(^|\.)bing\.com$/.test(location.hostname)&&location.pathname==='/search';
  const google=/^(www\.)?google\.com$/.test(location.hostname)&&location.pathname==='/search';
- const page=()=>({title:document.title.slice(0,200),site:location.hostname,heading:document.querySelector('h1')?.innerText.slice(0,200)||''});
+ const page=()=>({title:document.title.slice(0,200),site:location.hostname,heading:excerpt(firstVisible('h1'),200)});
  if(a.action==='wait')return {found:document.body?.innerText.includes(a.text)||false};
  let state=root.__xmindNodes;
  if(!state||state.scope!==a.controlScope){
@@ -55,13 +69,13 @@ inline constexpr char browser_dom[]=R"JS(
    const register=e=>{
     let index=state.ids.get(e);
     if(index===undefined){index=next++;state.next=next;state.ids.set(e,index)}
-    state.nodes.set(index,{e,href:e.href,label:label(e),identity:identity(e)});
+    state.nodes.set(index,{e,href:e.href,label:label(e),identity:identity(e),draft:draft(e)});
     return index;
    };
    const results=(google?Array.from(document.querySelectorAll('#search a[href]')).filter(e=>e.querySelector('h3')):bing?Array.from(document.querySelectorAll('#b_results .b_algo h2 a[href]')):[])
     .filter(e=>shown(e)&&/^https?:$/i.test(e.protocol)).slice(0,10);
    if(results.length){
-     const searchResults=results.map(e=>({index:register(e),label:label(e),source:(e.closest('.b_algo')?.querySelector('cite')?.innerText||e.hostname).slice(0,120)}));
+     const searchResults=results.map(e=>({index:register(e),label:label(e),source:(excerpt(e.closest('.b_algo')?.querySelector('cite'),120)||e.hostname).slice(0,120)}));
      return {...page(),searchResults,next};
    }
    const controls=[],frames=[],extra=[];
@@ -69,11 +83,23 @@ inline constexpr char browser_dom[]=R"JS(
      if(!scope||depth>6)return;
      for(const e of scope.querySelectorAll('*')){
        if(controls.length>=100)break;
-       if(e.shadowRoot){extra.push(e.shadowRoot.textContent.slice(0,300));scan(e.shadowRoot,depth+1)}
+       if(e.shadowRoot){
+         if(extra.length<5){
+           const text=renderedText(e.shadowRoot,300);
+           if(text)extra.push(text);
+         }
+         scan(e.shadowRoot,depth+1);
+       }
        if(e.tagName==='IFRAME'&&shown(e)){
          const d=e.contentDocument;
          frames.push({title:e.title.slice(0,100),accessible:!!d});
-         if(d){extra.push(d.body?.innerText.slice(0,500));scan(d,depth+1)}
+         if(d){
+           if(extra.length<5){
+             const text=excerpt(d.body,500);
+             if(text)extra.push(text);
+           }
+           scan(d,depth+1);
+         }
        }
        if(e.matches('a[href],button,input,textarea,select,[role=button],[role=link],[contenteditable=true],[draggable=true],[ondrop],[tabindex]')&&shown(e)){
          const index=register(e);
@@ -93,12 +119,13 @@ inline constexpr char browser_dom[]=R"JS(
      }
    }
    scan(document,0);
-   const main=document.querySelector('main,article')||document.body;
-   return {...page(),controls,frames,next,text:main?.innerText.slice(0,3600)||'',embedded:extra.slice(0,5),
-     code:Array.from(main?.querySelectorAll('pre')||[]).slice(0,3).map(p=>p.innerText.slice(0,500)).filter(Boolean)};
+   const main=firstVisible('main,article')||document.body;
+   return {...page(),controls,frames,next,text:excerpt(main,3600),embedded:extra,
+     code:Array.from(main?.querySelectorAll('pre')||[]).filter(visibleRoot).slice(0,3).map(p=>excerpt(p,500)).filter(Boolean)};
  }
  const saved=state.nodes.get(a.index),e=saved?.e;
- if(!e||!shown(e)||e.href!==saved.href||label(e)!==saved.label||identity(e)!==saved.identity)return {error:'Stale control. Read a new snapshot.'};
+ if(!e||!shown(e)||e.href!==saved.href||label(e)!==saved.label||identity(e)!==saved.identity||
+    (!a.check&&draft(e)!==saved.draft))return {error:'Stale control. Read a new snapshot.'};
  if(sensitive(e)||e.type==='file'&&a.action!=='upload')return {error:'Sensitive controls require manual input.'};
  if(e.href&&!/^https?:\/\//i.test(e.href)&&a.action!=='download')return {error:'Unsupported link.'};
  if(a.action==='upload'){

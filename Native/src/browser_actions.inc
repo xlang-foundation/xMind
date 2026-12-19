@@ -129,9 +129,10 @@ static bool ax_control(std::string_view role) {
       return true;
   return false;
 }
-// Chromium can expose typed text as StaticText below an editable control.
+// Chromium can expose typed text as StaticText below an editable control,
+// including contenteditable containers with a generic role.
 static bool ax_field(const Json &node, std::string_view role) {
-  if (role == "combobox" && node.contains("properties"))
+  if (node.contains("properties"))
     for (const auto &property : node.at("properties"))
       if (property.value("name", "") == "editable")
         return true;

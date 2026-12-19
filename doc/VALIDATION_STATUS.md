@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Browser snapshots and editable content — 2026-12-19
+
+[Native Edge checks](evidence/20261219-browser-observations.md)
+reproduced hidden shadow text and editable descendants appearing in
+observations. The revised fixture passed twice, including rejection
+of a changed editor before typing. All 58 Mac native tests passed.
+The local UI retained the run history after restart. The inactive
+desktop session refused inspection. Active desktop use is still open.
+
 ## Stopped after edit, resumed after reload — 2026-12-19
 
 In [the live Edge recovery](evidence/20261219-compile-proposals.md#recovery-after-a-saved-edit-across-another-turn-boundary),
