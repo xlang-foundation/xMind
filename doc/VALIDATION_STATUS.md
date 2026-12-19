@@ -1,5 +1,13 @@
 # xMind validation status
 
+## xlang3 build timeout and cleanup failure — 2026-12-19
+
+[Edge rebuild evidence](evidence/20261219-xlang3-optimized.md) records
+the restored Release flags, live Ninja counters and 670 passing UI tests.
+The rebuild timed out and two compiler jobs survived in separate process
+groups. Manual cleanup was required. R4 and R6 remain open. No optimized
+server test result is available.
+
 ## xlang3 network diagnosis and diagnostic edit — 2026-12-19
 
 [Three Edge turns and an independent crash check](evidence/20261219-net-review.md)

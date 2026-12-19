@@ -1352,3 +1352,43 @@ test('active CTest progress uses complete stdout counters only and retires with 
   assert.doesNotMatch(doc.getElementById('activity-finished').textContent,/CTest output/);
  }finally{win.close();}
 });
+
+test('active Ninja counters stay scoped to validated build stdout and retire on completion',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  let seq=0;
+  for(const [id,executable] of [['cm','/opt/homebrew/bin/cmake'],['nj','C:\\bin\\ninja.exe'],['other','echo']]){
+   send({type:'runs',selected:id,runs:[{id,state:'running'}]});
+   const event=kind=>send({type:'event',event:{seq:++seq,run_id:id,kind,
+    data:{operation_id:id,activity_id:id,name:'run_command',arguments:{executable}}}});
+   event('tool.started');event('operation.executing');
+   const row=doc.querySelector('#activity-running summary');
+   const stream=doc.createElement('section');stream.dataset.operationId=id;
+   stream.innerHTML='<details class="process-output"><summary>stdout · 120 retained bytes · UTF-8</summary><pre></pre></details><details class="process-output"><summary>stderr · 32 retained bytes · UTF-8</summary><pre>[1/7] SECRET\n</pre></details>';
+   doc.getElementById('process-streams').append(stream);
+   const show=text=>{stream.querySelector('pre').textContent=text;event('process.output');};
+   show('[0/2] Re-checking globbed directories...\n[1/354] Building CXX object PRIVATE\n[2/354] Building');
+   if(id==='other'){assert.doesNotMatch(row.textContent,/Ninja output/);event('run.completed');continue;}
+   assert.match(row.textContent,/Ninja output · 1\/354/);
+   assert.doesNotMatch(row.textContent,/SECRET|PRIVATE|2\/354|1\/7/);
+   show('[1/2] Building CXX object path\nwarning\n[2/2] Linking CXX executable target\n');
+   assert.match(row.getAttribute('aria-label'),/Ninja output · 2\/2/);
+   assert.doesNotMatch(row.textContent,/Success|Completed/);
+   for(const invalid of ['[2/2] Linking exe\n','[1/2] test\n[2/3] changed\n','[1/1] test\n[2/1] invalid\n','[1/2] a\n[1/2] b\n']){
+    show(invalid);assert.doesNotMatch(row.textContent,/Ninja output/);
+   }
+   show('[1/2] Building target\n');
+   for(const bytes of [45000,46000]){
+    stream.dataset.outputBytes=String(bytes);
+    send({type:'event',event:{seq:++seq,run_id:id,kind:'process.progress',data:{operation_id:id,output_bytes:bytes}}});
+    assert.ok(row.getAttribute('aria-label').includes('Last Ninja step in preview · 1/2 · '+bytes.toLocaleString('en-US')+' bytes observed'));
+    assert.doesNotMatch(row.textContent,/Ninja output/);
+   }
+   event('run.completed');
+   assert.doesNotMatch(doc.getElementById('activity-finished').textContent,/Last Ninja step/);
+   assert.doesNotMatch(doc.getElementById('activity-finished').textContent,/Ninja output/);
+  }
+ }finally{win.close();}
+});

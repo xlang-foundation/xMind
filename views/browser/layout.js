@@ -897,19 +897,24 @@
     }
   }
   // A counter from complete stdout lines only. Exit status comes from the operation.
-  const ctestProgress=stream=>{
+  const commandProgress=(stream,executable)=>{
+    const program=executable.split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/,'');
+    if(!['ctest','cmake','ninja'].includes(program))return '';
     if(stream.dataset.outputBytes)return '';
     const stdout=[...stream.querySelectorAll('.process-output')].find(part=>{
       const label=part.querySelector('summary').textContent;
       return label.startsWith('stdout · ')&&label.includes('UTF-8');
     });
     if(!stdout)return '';
+    const ctest=program==='ctest';
+    const pattern=ctest?/^ *([1-9]\d{0,6})\/([1-9]\d{0,6}) Test +# *[1-9]\d{0,6}: [^\n]+\n/gm:
+      /^\[([1-9]\d{0,6})\/([1-9]\d{0,6})\] [^\n]+\n/gm;
     let done=0,total=0;
-    for(const match of stdout.querySelector('pre').textContent.matchAll(/^ *([1-9]\d{0,6})\/([1-9]\d{0,6}) Test +# *[1-9]\d{0,6}: [^\n]+\n/gm)){
+    for(const match of stdout.querySelector('pre').textContent.matchAll(pattern)){
       if(+match[1]!==done+1||+match[1]>+match[2]||(total&&total!==+match[2]))return '';
       done++;total=+match[2];
     }
-    return done?'CTest output · '+done+'/'+total:'';
+    return done?(ctest?'CTest':'Ninja')+' output · '+done+'/'+total:'';
   };
   const flushOutput=()=>{outputFrame=undefined;for(const row of activityRows.values())if(row.outputDirty){row.outputDirty=false;const follow=row.output.scrollHeight-row.output.scrollTop-row.output.clientHeight<24;row.output.hidden=false;row.output.textContent=row.tail;if(follow)row.output.scrollTop=row.output.scrollHeight;}};
   const handleActivityEvent=(event,child,lastObservedMs,toolStartedMs,executionObservedMs)=>{
@@ -950,7 +955,8 @@
          stream.dataset.outputBytes!==String(data.output_bytes)||data.output_bytes<=(rows[0].observedBytes||0))return;
       const row=rows[0],now=Date.now();
       row.observedBytes=data.output_bytes;
-      row.progressLabel=data.output_bytes.toLocaleString('en-US')+' bytes observed · Preview limited';
+      const bytes=data.output_bytes.toLocaleString('en-US')+' bytes observed · Preview limited';
+      row.progressLabel=row.previewStep?'Last Ninja step in preview · '+row.previewStep+' · '+bytes:bytes;
       lastUpdate=row.updated=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=now?lastObservedMs:now;
       syncActivity();
       return;
@@ -1048,9 +1054,9 @@
       // Reuse the shared renderer's validated, offset-aware UTF-8 output.
       if(stream&&candidates.length===1){
         const row=candidates[0];row.updated=lastUpdate;row.operationId=data.operation_id;
-        if(row.name==='run_command'&&row.boundId===data.operation_id&&!row.observedBytes&&
-           /(?:^|[\\/])ctest(?:\.exe)?$/i.test(row.args?.executable||'')){
-          const label=ctestProgress(stream);
+        if(row.name==='run_command'&&row.boundId===data.operation_id&&!row.observedBytes&&typeof row.args?.executable==='string'){
+          const label=commandProgress(stream,row.args.executable);
+          row.previewStep=label.startsWith('Ninja output · ')?label.slice('Ninja output · '.length):'';
           if(label!==row.progressLabel){row.progressLabel=label;syncActivity();}
         }
         row.tail=[...stream.querySelectorAll('.process-output')].map(part=>part.querySelector('summary').textContent+'\n'+part.querySelector('pre').textContent).join('\n').slice(-4000);row.outputDirty=true;if(outputFrame===undefined)outputFrame=window.requestAnimationFrame?window.requestAnimationFrame(flushOutput):setTimeout(flushOutput,16);}
