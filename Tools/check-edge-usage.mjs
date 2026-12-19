@@ -128,9 +128,19 @@ function measured(calls,key){
 const cells=calls=>[...['input','output','cache'].map(k=>measured(calls,k)),duration(sum(calls,'ms'))];
 
 export async function checkEdgeUsage(page,file,session){
+  return checkUsage(page,file,session,'#details-metrics');
+}
+
+// The installed editor uses a disclosure instead of the browser tab. Run
+// the same independent checks on the actual webview, including older turns.
+export async function checkEditorUsage(frame,file,session){
+  return checkUsage(frame,file,session,'#editor-metrics:not([open]) > summary');
+}
+
+async function checkUsage(page,file,session,opener){
   const turns=ledger(file,session);
   assert.equal(await page.locator('#sessions').inputValue(),session);
-  await page.locator('#details-metrics').click();
+  if(!await page.locator('#inspector-metrics').isVisible())await page.locator(opener).click();
   const panel=page.locator('#inspector-metrics');
   await panel.locator('.session-stat-grid').first().waitFor();
   const grid=await panel.locator('.session-stat-grid > div').evaluateAll(nodes=>

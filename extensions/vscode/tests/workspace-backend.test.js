@@ -275,3 +275,48 @@ test('external attachment distinguishes a refused connection, timeout and bad to
   assert.equal(h.manager.active,undefined);assert.equal(h.launches.length,0);
  }
 });
+
+for(const platform of ['darwin','linux'])test(platform+' secondary workspace pins reads, streams and mutations to the opened folder',async()=>{
+ const root='/repo/secondary',origin='http://127.0.0.1:19100',token='f'.repeat(64);
+ const id='posix-local-file-v1:17:9007199254740993',prefix='/v1/console-workspaces/'+id;
+ const primary={configured:true,root:'/repo',workspace_id:'posix-local-file-v1:17:123',authority_id:'a'.repeat(32)};
+ const secondary={configured:true,root,workspace_id:id,authority_id:'b'.repeat(32)};
+ const calls=[];
+ let registered=false;
+ const fetch=async(url,options)=>{
+  assert.equal(options.headers.Authorization,'Bearer '+token);
+  assert.equal(options.redirect,'error');
+  const route=url.slice(origin.length);
+  calls.push(route);
+  if(route==='/v1/workspace')return Response.json(primary,{headers:registered?{'X-XMind-Console-Workspaces':'1'}:{}});
+  assert.ok(route.startsWith(prefix+'/v1/'));
+  return Response.json(route===prefix+'/v1/workspace'?secondary:{});
+ };
+ const h=harness({folders:[folder('secondary',root)],fetch,alias:name=>name});
+ Object.assign(h.manager.deps,{platform,arch:'arm64'});
+ let ino=9007199254740993n;
+ h.manager.deps.fs.stat=async()=>({dev:17n,ino,isDirectory:()=>true});
+ h.secrets.set('xmind.auth:'+origin,token);
+ await assert.rejects(h.manager.attach(origin,token),/differs/);
+ assert.deepEqual(calls,['/v1/workspace']);
+ registered=true;
+ const owner=await h.manager.attach(origin,token);
+ assert.equal(owner.consolePrefix,prefix);
+ assert.deepEqual(h.manager.stateFields(),{workspace_id:id});
+ const client=new BackendClient(origin,()=>token,fetch).bindWorkspace(h.manager);
+ calls.length=0;
+ await client.request('/v1/sessions');
+ await client.openEventStream('/v1/runs/demo/events/stream?after=12');
+ await client.request('/v1/sessions',{title:'fixture'});
+ assert.deepEqual(calls,['/v1/sessions','/v1/runs/demo/events/stream?after=12','/v1/workspace','/v1/sessions'].map(path=>prefix+path));
+ secondary.authority_id='c'.repeat(32);
+ await assert.rejects(client.request('/v1/sessions/demo',undefined,5000,'DELETE'),/owner changed/);
+ assert.equal(await h.manager.refreshAuthority(),true);
+ ino++;
+ await assert.rejects(client.request('/v1/sessions',{title:'invalid'}),/identity/);
+ assert.equal(calls.at(-1),prefix+'/v1/workspace');
+ ino--;
+ secondary.workspace_id=primary.workspace_id;
+ await assert.rejects(h.manager.attach(origin,token),/identity/);
+ assert.throws(()=>new BackendClient(origin,()=>token,fetch).bindWorkspace({...h.manager,active:{...owner,consolePrefix:prefix+'/..'},prepare(){},assert(){}}),/route/);
+});

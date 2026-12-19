@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Secondary workspace in installed VS Code — 2026-12-19
+
+The [Mac editor and Edge workflow](evidence/20261219-editor-secondary.md)
+opened the same registered xlang3 session twice. VS Code followed an
+Edge turn, then sent a follow-up that completed after closing the editor.
+After backend restart the CLI replayed both turns and matched Edge on
+69 turns and 178 requests. All 846 extension tests passed. The exercise
+used an isolated Mac installation and read-only prompts.
+
 ## CLI and browser workspace selection — 2026-12-19
 
 The [Mac multi-workspace check](evidence/20261219-console-workspaces.md)

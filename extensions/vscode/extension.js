@@ -86,7 +86,11 @@ async function activate(context) {
   const runStateKey = 'xmind.observedRun';
   const graphStateKey = 'xmind.workflow';
   const connectionState=()=>({url:client.baseUrl,...(workspaceBackend.stateFields?.()||{})});
-  const savedConnection=record=>{const scope=workspaceBackend.stateFields?.();return scope?record?.workspace_id===scope.workspace_id&&record?.profile_directory===scope.profile_directory:record?.url===client.baseUrl;};
+  const savedConnection=record=>{
+    const scope=workspaceBackend.stateFields?.();
+    if(scope?.profile_directory)return record?.workspace_id===scope.workspace_id&&record?.profile_directory===scope.profile_directory;
+    return record?.url===client.baseUrl&&record?.workspace_id===scope?.workspace_id;
+  };
   const gitChanges = new GitChangesTreeProvider(vscode);
   if(vscode.window.registerTreeDataProvider)context.subscriptions.push(vscode.window.registerTreeDataProvider('xmind.gitChanges',gitChanges));
 

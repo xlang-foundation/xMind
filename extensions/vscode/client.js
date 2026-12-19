@@ -206,6 +206,8 @@ class BackendClient {
   }
   #tokenProvider;
   #workspaceGuard;
+  #workspacePrefix='';
+  #workspaceId;
   #connectionAdmissionSupported=false;
   #connectionGraphAdmissionSupported=false;
   #connectionGraphReadSupported=false;
@@ -243,15 +245,23 @@ class BackendClient {
   }
   bindWorkspace(guard) {
     if(!guard||typeof guard.prepare!=='function'||typeof guard.assert!=='function')throw new Error('Invalid workspace admission guard.');
+    const prefix=guard.active?.consolePrefix||'';
+    const id=guard.active?.metadata?.workspace_id;
+    if(prefix&&(!/^posix-local-file-v1:[0-9]+:[0-9]+$/.test(id)||prefix!=='/v1/console-workspaces/'+id))
+      throw new Error('Invalid registered workspace route.');
+    this.#workspacePrefix=prefix;
+    this.#workspaceId=id;
     this.#workspaceGuard=guard;return this;
   }
 
   async request(path, body, timeoutMs=15000, method, beforeDispatch) {
-    const ticket=body!==undefined&&this.#workspaceGuard?await this.#workspaceGuard.prepare():undefined;
+    const ticket=(body!==undefined||method==='DELETE')&&this.#workspaceGuard?await this.#workspaceGuard.prepare():undefined;
     const token = validateToken(await this.#tokenProvider());
     if(ticket){
       if(ticket.origin!==this.baseUrl)throw new Error('The selected workspace backend changed before admission.');
       this.#workspaceGuard.assert(ticket);
+      if(this.#workspaceId&&ticket.fields.expected_workspace_id!==this.#workspaceId)
+        throw new Error('The selected workspace changed before admission.');
       if(/^\/v1\/(?:connection-bindings\/[a-f0-9]{32}\/)?sessions\/[A-Za-z0-9_-]+\/inbox$/.test(path)){
         for(const [key,value] of Object.entries(ticket.fields)){
           if(body[key]!==undefined&&body[key]!==value)throw new Error('Workspace changed before queuing.');
@@ -261,7 +271,7 @@ class BackendClient {
       if(path==='/v1/runs'||/^\/v1\/connection-bindings\/[a-f0-9]{32}\/runs$/.test(path)||path==='/v1/graph-runs'||/^\/v1\/sessions\/[A-Za-z0-9_-]+\/commands$/.test(path))body={...body,...ticket.fields};
     }
     beforeDispatch?.();
-    const response = await this.fetch(this.baseUrl + path, {
+    const response = await this.fetch(this.baseUrl + this.#workspacePrefix + path, {
       method: method || (body === undefined ? 'GET' : 'POST'),
       headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -1129,7 +1139,7 @@ class BackendClient {
   events(id, after) { return this.request(`/v1/runs/${encodeURIComponent(id)}/events?after=${after}`); }
   async openEventStream(path,signal){
     signal?.throwIfAborted();const token=validateToken(await this.#tokenProvider());signal?.throwIfAborted();
-    return this.fetch(this.baseUrl+path,{method:'GET',headers:{Authorization:`Bearer ${token}`,Accept:'text/event-stream'},signal:signal?AbortSignal.any([signal,AbortSignal.timeout(35000)]):AbortSignal.timeout(35000),redirect:'error'});
+    return this.fetch(this.baseUrl+this.#workspacePrefix+path,{method:'GET',headers:{Authorization:`Bearer ${token}`,Accept:'text/event-stream'},signal:signal?AbortSignal.any([signal,AbortSignal.timeout(35000)]):AbortSignal.timeout(35000),redirect:'error'});
   }
   async eventStream(id,{after=0,scope='run',session_id,signal,onEvent,onObservation}={}) {
     executionIdentity(id);executionIdentity(session_id);planInteger(after);

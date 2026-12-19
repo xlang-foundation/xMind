@@ -64,6 +64,12 @@ The extension checks the selected folder against the server's canonical path
 and filesystem identity. If the folder was replaced, reconnect to the server
 for the current folder. Closing the editor leaves that server running.
 
+If your macOS or Linux web host registers several folders with
+`--web-workspaces`, use the same API origin for each. Open the registered
+folder in VS Code to select its sessions. Switching projects in the
+browser leaves the editor attached to its own folder. Older servers that
+only expose their primary folder require that folder to be open in VS Code.
+
 VS Code must trust the opened folder before enabling xMind. In Restricted Mode,
 VS Code disables this extension; trust only a folder whose contents you intend
 to allow the agent to inspect and work with, then run **xMind: Open Workspace**.

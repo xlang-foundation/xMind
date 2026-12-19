@@ -279,12 +279,15 @@ class WorkspaceBackend {
     if(metadata.process_id!==owner.backendPid){this.closeAdapter(owner);this.adapters.delete(owner.scope);this.invalidate();await this.connect();}
     return metadata.url;
   }
-  stateFields(){return this.active?.profileDirectory?{workspace_id:this.active.metadata.workspace_id,profile_directory:this.active.profileDirectory}:undefined;}
-  async readWorkspace(origin,token){
+  stateFields(){
+    if(this.active?.profileDirectory)return {workspace_id:this.active.metadata.workspace_id,profile_directory:this.active.profileDirectory};
+    if(this.active?.consolePrefix)return {workspace_id:this.active.metadata.workspace_id};
+  }
+  async readWorkspace(origin,token,prefix=''){
     const signal=AbortSignal.timeout(2000);
     let response,metadata;
     try{
-      response=await this.deps.fetch(origin+'/v1/workspace',{headers:{Authorization:'Bearer '+token},redirect:'error',signal});
+      response=await this.deps.fetch(origin+prefix+'/v1/workspace',{headers:{Authorization:'Bearer '+token},redirect:'error',signal});
       if(response.ok)metadata=await response.json();
     }catch(error){
       const timeout=signal.aborted||error?.name==='TimeoutError';
@@ -294,7 +297,8 @@ class WorkspaceBackend {
     }
     if(response.status===401)throw Object.assign(new Error('The local xMind server rejected the server token.'),{code:'workspace_auth'});
     if(!response.ok)throw new Error('Cannot verify the local native workspace.');
-    return workspaceMetadata(metadata,this.deps.platform);
+    return {metadata:workspaceMetadata(metadata,this.deps.platform),
+      registered:response.headers?.get?.('X-XMind-Console-Workspaces')==='1'};
   }
   async importProviders(origin,token,providerConfig){
     this.providerImportPending=false;
@@ -320,16 +324,26 @@ class WorkspaceBackend {
     const epoch=this.epoch,selection=await this.selectedFolder(false,true);
     const selectedPath=selection.folder.uri.fsPath;
     const canonical=canonicalPath(await this.deps.fs.realpath(selectedPath),this.deps.platform);
-    const actual=await this.readWorkspace(origin,token);
+    const primary=await this.readWorkspace(origin,token);
+    let actual=primary.metadata,consolePrefix='';
+    if(posixHost(this.deps.platform)&&primary.registered&&actual.configured&&actual.root!==canonical){
+      const info=await this.deps.fs.stat(canonical,{bigint:true});
+      if(!info.isDirectory())throw new Error('The selected workspace is not a directory.');
+      const id='posix-local-file-v1:'+info.dev+':'+info.ino;
+      if(!/^posix-local-file-v1:[0-9]+:[0-9]+$/.test(id))throw new Error('Invalid workspace identity.');
+      consolePrefix='/v1/console-workspaces/'+id;
+      actual=(await this.readWorkspace(origin,token,consolePrefix)).metadata;
+      if(actual.workspace_id!==id)throw new Error('The registered workspace identity changed.');
+    }
     await this.verifyFolder(canonical,actual,selectedPath);
     if(epoch!==this.epoch||selection.signature!==this.signature()||this.disposed||!this.vscode.workspace.isTrusted||!isLocalHostConnection(this.vscode.env?.remoteName))throw new Error('Workspace changed while attaching.');
     const scope=crypto.createHash('sha256').update(posixHost(this.deps.platform)?canonical:keyPath(canonical)).digest('hex');
-    this.active={origin,canonical,selectedPath,scope,metadata:actual,epoch,signature:selection.signature,roots:selection.roots};return this.active;
+    this.active={origin,canonical,selectedPath,scope,metadata:actual,consolePrefix,epoch,signature:selection.signature,roots:selection.roots};return this.active;
   }
   async observe(owner,allowRestart=false){
     const token=await this.context.secrets.get(`xmind.auth:${owner.origin}`);
     if(typeof token!=='string'||!/^[\x21-\x7e]{32,256}$/.test(token))throw new Error('Local workspace authentication is unavailable.');
-    const actual=await this.readWorkspace(owner.origin,token);
+    const {metadata:actual}=await this.readWorkspace(owner.origin,token,owner.consolePrefix);
     if(!actual.configured||actual.workspace_id!==owner.metadata.workspace_id||(!posixHost(this.deps.platform)&&keyPath(actual.root)!==keyPath(owner.canonical)))throw new Error('The local native workspace owner changed.');
     if(posixHost(this.deps.platform))await this.verifyFolder(owner.canonical,actual,owner.selectedPath);
     if(!allowRestart&&actual.authority_id!==owner.metadata.authority_id)
