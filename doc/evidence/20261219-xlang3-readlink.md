@@ -145,3 +145,53 @@ full suite still records 42 passes and 20 failures.
 The final two turns each had a 600 s budget. The retest requests used
 2,976/57/0 in 53,019 ms and 3,530/64/0 in 62,573 ms. After reload
 Edge displayed the correct test name, pass result and exit 0.
+
+## Selecting the source for a combined request
+
+The original combined request in run `63a1612961cf44f396071479960d5318`
+had model calls at event sequences 1287 and 1299 with no file read.
+The native source-selection regression reproduced the missing target
+using the same prompt. The updated helper selects a workspace read for
+a direct “apply a fix to” or “apply a change to” instruction after a
+short description. It reuses the existing file validation and grants
+no edit or execution permissions. Tests cover a quoted file with spaces,
+multiple targets, traversal, examples, questions and read restrictions.
+The isolated native suite passed 60/60 in 35.60 s.
+
+After checking that both workspaces were idle, restarted the local service
+using xmind SHA-256 `fff20790d99043b7165a8698f96b1e23328e3141ec58c2fc512a96d0171d5311`.
+Reopened the same session in external Edge with Default access.
+
+> Both ln subprocesses can hang. Apply a small fix to tests/cli/test_readlink.py. Give both ln calls a 30 second timeout. Keep all assertions intact, then run only xlang3_os_readlink with CTest in build and report the result.
+
+Run `bd060f7f141846c1be01816e252b1d7e` recorded a read of all 38 lines at
+sequence 1719. The content hash matched the fixture edit above.
+The first model call started at sequence 1721. This was a new request,
+not a replay of the original repair. The turn budget was 1,800 s with
+a 480 s stream deadline, 300 s to first output and 60 s idle limit.
+
+In the same turn, approved edit `a255873e245d6ce053ea1c4126f8a421`
+after comparing the full diff. Only the two ln calls gained
+`timeout=30`. The new file SHA-256 was
+`501d06bb8cc09323631713bee15b3e255bb622b9d27c4984eef115596f93c005`.
+The three prior tracked edits matched the saved diff byte for byte.
+
+Approved command `af36fdc9f5fa81339520f68919857a6f` in Edge.
+`ctest -R xlang3_os_readlink --output-on-failure --test-dir build`
+exited 0 in 1,373 ms. The independent checker verified case 34 alone
+passed using the saved LastTest.log, SHA-256
+`95924b4917f0f47d76a23de099ea4e11e0458480902eaef383370d6af0b7f729`.
+
+```sh
+node Tools/check-xlang3-ctest.mjs "$d/ctest64baseline.json" "$d/ctest546built.json" "$w/xlang3/build" "$sdk/xlang3" "$d/suite569.log" 34,34
+```
+
+| Request | Input | Output | Cached | First token ms | Elapsed ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Edit | 4,263 | 202 | 0 | 64,792 | 102,055 |
+| Test | 4,843 | 43 | 0 | 69,507 | 73,703 |
+| Report | 3,892 | 95 | 0 | 60,575 | 74,907 |
+
+After reload, Edge showed the completed turn and correct result including
+exit 0. This verifies a scoped follow-up with approvals. The earlier repair
+needed guidance and the full suite remains unverified after these edits.

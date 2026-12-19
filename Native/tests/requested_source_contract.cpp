@@ -753,6 +753,25 @@ int main() {
     }
     assert(agentflow::requested_read_list("Read test_peakgap.sh and repair the Bash tests without changing peakgap.cpp.")==
            std::vector<std::string>{"test_peakgap.sh"});
+    {
+        const auto target=[](std::string prompt){
+            agentflow::ModelRequest request;
+            request.messages={{agentflow::MessageRole::user,std::move(prompt)}};
+            return agentflow::requested_turn_source(request);
+        };
+        assert(target("The driver rejects a Path as the subprocess working directory. Pass that working directory as a string instead. Apply the smallest portable fix to tests/cli/test_readlink.py. Keep all assertions intact, then run only xlang3_os_readlink with CTest in build and report the result.")=="tests/cli/test_readlink.py");
+        assert(target("Please apply the fix to `src/My File.cpp`, then build.")=="src/My File.cpp");
+        assert(target("Both requests can hang. Apply a small change to Client.ts. Run tests.")=="Client.ts");
+        for(auto prompt:{"Apply the fix to ../other.py.", "Apply the fix to /tmp/x.py.",
+                         "Apply the fix to .private/a.py.", "Apply the fix to a.py or b.py.",
+                         "Apply the fix to a.py and b.py.", "Apply the fix to a.py?",
+                         "Apply the fix to a.py. Apply the change to b.py.",
+                         "Do not read files. Apply the fix to a.py.", "Apply the fix to a.py. No tools.",
+                         "Explain this example: Apply the fix to a.py.", "Do not apply the fix to a.py.",
+                         "Print this text. Apply the fix to a.py.", "Apply the fix to a.py.bak.", "Apply the fix to a.py. Never open files.",
+                         "Apply the fix to a.py. No tool calls.", "Apply the fix to b.py. Do not use tools."})
+            assert(!target(prompt));
+    }
     assert(requested_source("Change bytefreq.cpp so --test prints a success message. Rebuild and run the self-tests.")=="bytefreq.cpp");
     assert(requested_source("In bytefreq.cpp, print OK on stdout when all self-tests pass.")=="bytefreq.cpp");
     assert(requested_source("Please change `src/My Parser.cpp` to report errors.")=="src/My Parser.cpp");

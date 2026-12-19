@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Combined edit and test in Edge — 2026-12-19
+
+[One request with two approvals](evidence/20261219-xlang3-readlink.md#selecting-the-source-for-a-combined-request)
+verified that xMind read the named file before planning, changed both
+timeouts and ran only test 34. The saved CTest log confirmed the pass.
+The answer survived reload. Three CantorServe calls took 250.665 s
+combined. Native tests passed 60/60.
+
 ## Assisted xlang3 readlink repair in Edge — 2026-12-19
 
 [Diagnosis, denied proposal and focused retest](evidence/20261219-xlang3-readlink.md)

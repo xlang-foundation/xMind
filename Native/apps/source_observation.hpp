@@ -1605,6 +1605,45 @@ inline std::optional<std::string> denied_edit_target(const ModelRequest& request
     return target;
 }
 
+// A problem description may precede a direct repair instruction. Only
+// seed a normal workspace read. Never derive an edit or command grant.
+inline std::optional<std::string> applied_change_source(std::string_view prompt){
+    using namespace std::literals;
+    if(prompt.size()>8192)return {};
+    std::string lower(prompt);
+    for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+    if(source_read_vetoed(lower)||explicit_no_tools(prompt))return {};
+    const auto start=lower.find("apply ");
+    if(start==lower.npos||start>512||lower.find("apply ",start+6)!=lower.npos)return {};
+    auto context=std::string_view(lower).substr(0,start);
+    if(context.ends_with("please "))context.remove_suffix(7);
+    if(!context.empty()){
+        if(!context.ends_with(". ")||context.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789 .,()-_")!=context.npos)
+            return {};
+        for(auto word:{"example","quote","print","write","repeat","explain","translate","ignore","instead of","do not","never "})
+            if(context.find(word)!=context.npos)return {};
+    }
+    auto action=std::string_view(lower).substr(start+6);
+    for(auto article:{"the "sv,"a "sv})if(action.starts_with(article)){action.remove_prefix(article.size());break;}
+    for(int n=0;n<3;++n){
+        const auto word=action.substr(0,action.find(' '));
+        if(word!="small"&&word!="smallest"&&word!="minimal"&&word!="portable"&&word!="same"&&word!="suggested")break;
+        if(word.size()==action.size())return {};
+        action.remove_prefix(word.size()+1);
+    }
+    if(action.starts_with("fix to "))action.remove_prefix(7);
+    else if(action.starts_with("change to "))action.remove_prefix(10);
+    else return {};
+    const auto rest=prompt.substr(prompt.size()-action.size());
+    const auto path=requested_source("Edit "+std::string(rest));
+    if(!path)return {};
+    const auto quoted=rest.front()=='"'||rest.front()=='\''||rest.front()=='`';
+    if(rest.substr(quoted?1:0,path->size())!=*path)return {};
+    const auto tail=action.substr(path->size()+(quoted?2:0));
+    if(!tail.empty()&&tail!="."&&!tail.starts_with(". ")&&!tail.starts_with(", then "))return {};
+    return path;
+}
+
 // Implicit follow-ups require the same target as the preceding user turn.
 inline std::optional<std::string> requested_turn_source(const ModelRequest& request){
     using namespace std::literals;
@@ -1618,6 +1657,7 @@ inline std::optional<std::string> requested_turn_source(const ModelRequest& requ
         return paths.front();
     }
     if(auto direct=requested_source(prompt))return direct;
+    if(auto applied=applied_change_source(prompt))return applied;
     if(auto target=scoped_file_target(prompt,workspace_restrictions(prompt).this_file_only))return target;
     if(auto target=denied_edit_target(request))return target;
     if(auto saved=previous_test_target(request))return saved;
