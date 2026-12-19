@@ -26,12 +26,22 @@ function ledger(file,session){
       WHERE c.run_id=? AND e.kind='run.running'`);
     // Journal sequence numbers are shared across sessions.
     const previous=db.prepare('SELECT max(seq) seq FROM events WHERE run_id=? AND seq<?');
+    const rejectedTiming=db.prepare(`SELECT json_extract(payload,'$.first_token_ms') first_ms
+      FROM events WHERE run_id=? AND seq=(SELECT min(seq) FROM events WHERE run_id=? AND seq>?)
+      AND kind IN ('agent.incomplete_action_retry','run.failed')
+      AND json_extract(payload,'$.rejected_attempt')=?`);
     const timeout=db.prepare(`SELECT 1 FROM events WHERE run_id=? AND kind='run.failed'
       AND json_extract(payload,'$.reason')='provider_timeout'`);
     return runs.map(({id,state})=>{
       assert.ok(['completed','failed','cancelled'].includes(state),'Wait until all turns settle');
       const calls=[],rows=events.all(id);
-      assert.ok(rows.length,'Require at least one model call per turn');
+      if(!rows.length){
+        // A local clarification can finish before provider dispatch.
+        const kinds=db.prepare('SELECT kind FROM events WHERE run_id=? ORDER BY seq').all(id);
+        assert.deepEqual(kinds.map(e=>e.kind),
+          ['run.queued','run.running','conversation.assistant','run.completed'],
+          'Unexpected turn without model records');
+      }
       for(let i=0;i<rows.length;){
         const start=rows[i++];
         assert.equal(start.kind,'budget.model_call.started');
@@ -57,7 +67,8 @@ function ledger(file,session){
           assert.ok([input,output].every(n=>Number.isSafeInteger(n)&&n>=0));
           assert.ok(cache===null||(Number.isSafeInteger(cache)&&cache>=0&&cache<=input));
         }
-        calls.push({input,output,cache,ms,first:end.first_ms});
+        const first=end.first_ms??rejectedTiming.get(id,id,end.seq,start.attempt)?.first_ms??null;
+        calls.push({input,output,cache,ms,first});
       }
       const times=clock.all(id);
       assert.equal(times.length,1,'Require a single execution interval');
@@ -113,9 +124,17 @@ export async function checkEdgeUsage(page,file,session){
   for(const [index,turn] of turns.entries()){
     const detail=details.nth(turns.length-index-1);
     if(!await detail.evaluate(d=>d.open))await detail.locator('summary').click();
+    const table=detail.locator('table');
+    if(!turn.calls.length){
+      const summary=await detail.locator('summary').innerText();
+      assert.ok(summary.includes('Turn '+(index+1)+' · 0 model requests'));
+      assert.ok(summary.includes('Time '+duration(turn.elapsed)));
+      assert.ok((await detail.innerText()).includes('No model request was recorded for this turn.'));
+      assert.equal(await table.count(),0);
+      continue;
+    }
     const label='Turn '+(index+1)+' · '+turn.state+' · Elapsed '+duration(turn.elapsed)+' · Model '+duration(sum(turn.calls,'ms'));
     assert.ok((await detail.innerText()).includes(label),label);
-    const table=detail.locator('table');
     assert.equal(await table.getAttribute('aria-label'),'Requests for turn '+(index+1));
     const rows=await table.locator('tbody tr,tfoot tr').evaluateAll(nodes=>
       nodes.map(n=>Array.from(n.cells,c=>c.innerText)));

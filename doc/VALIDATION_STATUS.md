@@ -6,7 +6,9 @@
 reproduced the driver abort with both interpreters. Fixed a missed
 single-file target and revised edit instructions after two rejected
 proposals. Edge approved one cleanup edit. Independent checks found
-only the intended file changed. All 60 native tests passed.
+only the intended file changed. All 60 native tests passed. The repaired
+network test passed twice. The full xlang3 suite had 50 passes and 12
+failures. Edge matched all 27 turns and 46 requests in the session.
 
 ## Optimized xlang3 and command clocks — 2026-12-19
 

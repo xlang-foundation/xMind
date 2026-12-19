@@ -91,3 +91,61 @@ UTC. The written bytes matched the preview with SHA-256
 Across the entire tracked inventory only this file changed. No command
 ran in the edit phase. One successful proposal does not prove general
 reliability or isolate which prompt change caused the difference.
+
+## Retest through the Edge queue
+
+> Now run only xlang3_cli_net_module_server_client once with CTest in build and show failure output. Report the result and exit code briefly. No edits or retries.
+
+Queued during the edit. Run `adc6398dff503605412b85b2e5c9c089`
+executed approved operation `9dc2a0fa0a18e94cfe785c945d29d612` once.
+CTest exited 0 in 1,078 ms. Test 53 passed in 0.78 seconds. The
+tracked file hashes matched the post-edit inventory, port 18173 had
+no listener and no new xlang3 crash report appeared. The log SHA-256
+was `82d301db36a32615c6d0422bfa4ae154e85f5bbf39ca2c8e79f8fd49ddbe35a4`.
+The checker from the [build receipt](20261219-xlang3-optimized.md)
+passed with range `53,53`. This assisted run establishes one successful
+retest with the SDK driver. It cannot establish the cause of the abort.
+
+The observer expected exactly 44 runs until it saw completion. It
+exited with an assertion when the queued follow-up became run 45.
+Journal event 4476 records the correct one-test verdict and exit 0.
+The first run was completed and the follow-up had a distinct ID.
+
+## Complete Release suite
+
+> Run the entire CTest suite once with ctest --test-dir build --output-on-failure. Report totals, exact failed test names and exit code. No retries or edits.
+
+Run `44fe8a6296942a2ffbebba6a13be0d5d`, Edge approval
+`5408f60864154fad07f1216aa6e6c67d`. Command completed in 20,230 ms
+with exit 8. The operation succeeded in launching and collecting the
+command. The suite failed. The checker without a selection verified all
+62 names, commands and verdicts, returning 1 with 50 passed and 12 failed.
+Case 53 passed again. Tracked hashes stayed unchanged. Log SHA-256
+`ba150196fe52a8c1aa8e2d3f3426c26dd6f0b220d1d1d004cb83b25e5e0b4074`.
+
+- `xlang3_static_runtime_shutdown`
+- `xlang3_interpreter_tests`
+- `xlang3_pydantic_core_schema_gather`
+- `xlang3_curmodule_probe_import`
+- `xlang3_cli_ssl_module`
+- `xlang3_cli_hashlib_module`
+- `xlang3_cli_argon2_module`
+- `xlang3_cli_real_native_imports`
+- `xlang3_xlang1_compat_import`
+- `xlang3_cli_fixtures`
+- `xlang3_ipc_lrpc_server_exit`
+- `xlang3_ipc_lrpc_backpressure_server_exit`
+
+The final reply matched exit 8, totals and all twelve names. The
+initial usage audit incorrectly required a call for local clarification
+turn 23 and missed first-token times on turn 24. For those two rejected
+attempts the next journal event held the matching rejected attempt ID
+and timing (77,392 and 78,706 ms). The updated checker validates those
+records and the exact local event sequence.
+
+After reload, `Tools/check-edge-usage.mjs` matched all 27 expanded
+turns and 46 requests in session `7dc7455be8a9659eeed4fce14d94a429`.
+Four retries, four failed turns, three cancelled. Model time 3,835,653 ms,
+wall time 5,364,311 ms. Reported lower bounds were 165,453 input, 6,437
+output, 171,890 total and zero cached. Missing usage prevents a claim
+that every request had zero cache hits.
