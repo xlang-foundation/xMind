@@ -56,6 +56,10 @@ int main() {
             reply["result"] = {{"value", !request.at("params")
                                               .value("expression", "")
                                               .starts_with("!!")}};
+          if (method == "Runtime.evaluate" &&
+              request.at("params").value("expression", "").find("form#captcha-form") != std::string::npos) {
+            reply["result"]["value"] = false;
+          }
           if (method == "Page.getFrameTree")
             reply["frameTree"]["frame"] = {{"id", "root"}, {"url", info.at("url")}};
           if (method == "Page.createIsolatedWorld")

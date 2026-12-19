@@ -105,6 +105,9 @@ int main(int argc,char** argv) {
   destination.wait_until_ready();
   const auto redirected="http://127.0.0.1:"+std::to_string(other_port)+"/private?code=PRIVATE";
   server.Get("/redirect", [&](const auto &,auto &r){r.set_redirect(redirected);});
+  server.Get("/challenge", [](const auto &,auto &r){
+    r.set_content("<form id='captcha-form'>PRIVATE verification</form>","text/html");
+  });
   server.Get("/local", [](const auto &,auto &r){r.set_redirect("/second");});
   server.Get("/delayed", [&](const auto &,auto &r){
     r.set_content("<script>setTimeout(()=>location.replace('"+redirected+"'),500)</script>","text/html");
@@ -546,6 +549,19 @@ int main(int argc,char** argv) {
     auto pdf = action("pdf");
     check(pdf.dump().find("Edge PDF text") != std::string::npos,
           pdf.dump().substr(0, 200));
+    auto permission=browser_binding("one");
+    auto challenge=browser_action(permission,{{"action","navigate"},{"url",base+"/challenge"}});
+    if(!challenge.contains("error")){
+      std::this_thread::sleep_for(300ms);
+      challenge=browser_action(permission,{{"action","snapshot"}});
+    }
+    check(challenge.contains("error") && challenge.at("error").value("code","")=="browser_challenge" &&
+          challenge.dump().find("PRIVATE")==std::string::npos && browser_binding("one").empty(),
+          "verification page disclosed or retained access");
+    refused=false;
+    try { browser_action(permission,{{"action","snapshot"}}); }
+    catch(const BrowserNotDispatched&) { refused=true; }
+    check(refused,"verification page accessible with old permission");
     std::cerr << "PASS\n";
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

@@ -42,7 +42,7 @@ namespace {
 using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
-struct BrowserOriginChanged {};
+struct BrowserReviewRequired { std::string code; };
 // A streamed call may consume eight minutes. Leave room for a correction,
 // review, build and verification within one fixed (never renewed) deadline.
 auto turn_timeout(const std::optional<PosixProviderRun>& run,const TurnToolLimits& policy){
@@ -457,12 +457,13 @@ class PosixAgent final : public RunExecutor {
             receipt["skipped_entries"]=result.at("skipped_entries");
             receipt["truncated"]=result.at("truncated");
         }
-        const bool origin_changed=call.name=="browser_use" && result.contains("error") &&
-            result.at("error").is_object() && result.at("error").value("code","")=="browser_origin_changed";
-        if(origin_changed)receipt["failure_code"]="browser_origin_changed";
+        const auto reason=call.name=="browser_use" && result.contains("error") &&
+            result.at("error").is_object() ? result.at("error").value("code","") : std::string{};
+        const bool review=reason=="browser_origin_changed" || reason=="browser_challenge";
+        if(review)receipt["failure_code"]=reason;
         event["data"]=std::move(receipt);
         (void)store_.append_event(run,failed?"tool.failed":"tool.completed",event.dump()).get();
-        if(origin_changed)throw BrowserOriginChanged{};
+        if(review)throw BrowserReviewRequired{reason};
         return result;
     }
 
@@ -1003,6 +1004,8 @@ class PosixAgent final : public RunExecutor {
                 }
                 policy.add_guidance(request);
                 repair.guide_format(request);
+                if(turn==0 && policy.browser_only && policy.page_read_url.empty() && latest.role==MessageRole::user)
+                    tab_evidence.require_result_read(latest.content);
                 if(policy.requires_browser())tab_evidence.guide(request,!policy.comparison_source.empty());
                 if(!policy.page_read_url.empty()){
                     // Resolve the requested observation once through normal MCP
@@ -1473,7 +1476,7 @@ class PosixAgent final : public RunExecutor {
                     if (observation.contains("error") && observation.at("error").value("code","")=="permission_denied")
                         denied = true;
                     if(call.name=="browser_use"){
-                        if(policy.requires_browser())tab_evidence.record(observation);
+                        if(policy.requires_browser())tab_evidence.record(observation,Json::parse(call.arguments_json,nullptr,false));
                         browser_next.clear();
                         if(observation.contains("image_ticket")){
                             image_ticket=observation.at("image_ticket").get<std::string>();image_binding=binding;
@@ -1553,8 +1556,8 @@ class PosixAgent final : public RunExecutor {
         } catch (const ProcessOutcomeUnrecorded&) {
             fault_ = true;
             return;
-        } catch (const BrowserOriginChanged&) {
-            failure = "browser_origin_changed";
+        } catch (const BrowserReviewRequired& review) {
+            failure = review.code;
         } catch (const BrowserBindingChanged&) {
             failure = "browser_binding_changed";
         } catch (const ProcessTimeoutUncertain&) {

@@ -4595,6 +4595,7 @@ test('missing device access shows a scoped failure and does not repeat a request
   for(const [reason,message] of [
    ['browser_tab_unavailable',/No browser tab is shared.*Settings.*Browser use.*new request/],
    ['browser_binding_changed',/Browser access changed.*earlier actions.*new request/],
+   ['browser_challenge',/Human verification required.*released the tab.*Settings.*new request/],
    ['browser_origin_changed',/page changed site.*released the tab.*Settings.*new request/],
    ['browser_evidence_missing',/did not verify.*Activity.*fresh browser snapshot/],
    ['read_evidence_missing',/recorded file reads.*requested sequence.*offsets in Activity/],

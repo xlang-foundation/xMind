@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Browser search and verification — 2026-12-19
+
+The [Edge regression and live attempt](evidence/20261219-browser-search.md)
+cover destination evidence and verification prompts. The Mac repeat passed
+58/58 and the UI passed 1,180 tests. R9 remains open. Both provider responses
+were empty before the first live search action.
+
 ## Changed browser inputs — 2026-12-19
 
 The [native Edge regression](evidence/20261219-browser-observations.md#draft-changes-and-replacement-selections)

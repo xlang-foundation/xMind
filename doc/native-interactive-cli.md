@@ -1741,6 +1741,9 @@ Inspect earlier outcomes, confirm the tab in Settings → Browser use and
 wait for a new user request. Do not retry on a different tab automatically.
 When navigation or search reaches a different origin, expect
 `browser_origin_changed` in the failed tool receipt and run reason.
+When xMind detects a human verification page it releases the tab and reports
+`browser_challenge`. Review the page in a visible browser, complete verification
+yourself and select the tab again before starting a new turn.
 Delivery of the MCP response can succeed even when the browser action
 fails. Require explicit tab reselection before continuing.
 When the shared browser changes during approval, the POSIX direct agent

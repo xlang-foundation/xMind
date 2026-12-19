@@ -1299,6 +1299,7 @@ const turnStopLabels=new Map([
   ['mcp_protocol_error','The MCP response could not be validated. Check the tool outcome before retrying.'],
   ['browser_tab_unavailable','No shared browser tab was available.'],
   ['browser_binding_changed','Browser access changed during the turn. Review earlier actions before continuing.'],
+  ['browser_challenge','Human verification required. xMind released the tab.'],
   ['browser_origin_changed','The page changed site. xMind released the tab without sharing the new page content.'],
   ['browser_dispatch_blocked','xMind could not confirm browser access and did not send the last action to the browser.'],
   ['browser_evidence_missing','The agent did not verify the requested browser result.'],
@@ -2223,6 +2224,8 @@ function runFailure(data,runId){
     ?'No browser tab is shared with this session. Select a tab in Settings → Browser use and send a new request.'
     :data?.reason==='browser_binding_changed'
     ?'Browser access changed during this turn. Check earlier actions in Activity, confirm the tab in Settings → Browser use and send a new request.'
+    :data?.reason==='browser_challenge'
+    ?turnStopLabels.get(data.reason)+' Review the page in a visible browser. After verification, select the tab in Settings → Browser use and send a new request.'
     :data?.reason==='browser_origin_changed'
     ?turnStopLabels.get(data.reason)+' Check the destination in your browser. If you trust it, select the tab again in Settings → Browser use and send a new request.'
     :data?.reason==='browser_dispatch_blocked'

@@ -771,19 +771,80 @@ struct BrowserReadReceipt {
 // Only observations from this turn can support a browser-only answer.
 struct AttachedBrowserEvidence {
     bool observed=false, needs_snapshot=false, retried=false, failed=false;
-    void record(const nlohmann::json& result){
+    enum class SearchStep { none, search, results, choose, read, verified };
+    SearchStep step=SearchStep::none;
+    std::vector<int> indices;
+    std::string destination;
+    // A search listing can answer a list request, but cannot verify the
+    // contents of a destination. Only the user can require that extra step.
+    void require_result_read(std::string_view task){
+        std::string lower(task);
+        for(char& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+        if(lower.find("search ")==lower.npos)return;
+        for(auto veto:{"do not ","don't ","don’t ","without ","never ","unless ","ask me ","if ","?"})
+            if(lower.find(veto)!=lower.npos)return;
+        for(auto verb:{"open ","click "}){
+            const auto start=lower.find(verb,lower.find("search "));
+            if(start==lower.npos)continue;
+            const auto target=lower.find("result",start);
+            if(target!=lower.npos && target-start<=48)step=SearchStep::search;
+        }
+    }
+    void record(const nlohmann::json& result,const nlohmann::json& args={}){
         if(!result.is_object() || result.empty() || result.contains("error")){
             failed=true;
             observed=false;
             return;
         }
         failed=false;
+        const bool listing=result.contains("searchResults")&&result["searchResults"].is_array()&&
+            !result["searchResults"].empty();
+        if(step!=SearchStep::none){
+            observed=false;
+            const auto action=args.contains("action")&&args["action"].is_string()?args["action"].get<std::string>():"";
+            if(action=="search" && result.contains("navigation") && result["navigation"]=="started"){
+                step=SearchStep::results;
+                indices.clear();
+                destination.clear();
+            }else if(action=="snapshot" && listing && (step==SearchStep::results||step==SearchStep::choose)){
+                indices.clear();
+                for(const auto& item:result["searchResults"])
+                    if(item.contains("index")&&item["index"].is_number_integer()&&item["index"]>=0&&item["index"]<=999999)
+                        indices.push_back(item["index"].get<int>());
+                step=indices.empty()?SearchStep::results:SearchStep::choose;
+            }else if(action=="click" && step==SearchStep::choose && args.contains("index") &&
+                     args["index"].is_number_integer() && args["index"]>=0 && args["index"]<=999999 &&
+                     std::ranges::find(indices,args["index"].get<int>())!=indices.end() &&
+                     result.contains("destination") && result["destination"].is_string()){
+                const auto origin=result["destination"].get<std::string>();
+                if(origin.starts_with("https://")||origin.starts_with("http://")){
+                    destination=origin.substr(origin.find("://")+3);
+                    step=SearchStep::read;
+                }
+            }else if(action=="snapshot" && step==SearchStep::read && !listing &&
+                     result.contains("site") && result["site"].is_string() && result["site"]!="" &&
+                     result.contains("text") && result["text"].is_string() &&
+                     result["text"].get_ref<const std::string&>().find_first_not_of(" \t\r\n")!=std::string::npos){
+                const auto site=result["site"].get<std::string>();
+                if(destination==site || destination.starts_with(site+":"))step=SearchStep::verified;
+            }
+            else if(action=="navigate" || action=="back" || action=="forward" ||
+                    action=="switch_tab" || action=="new_tab" || action=="close_tab" ||
+                    (action=="click" && result.contains("destination"))){
+                step=SearchStep::search;
+                indices.clear();
+                destination.clear();
+            }
+            needs_snapshot=step==SearchStep::results || step==SearchStep::read;
+            observed=step==SearchStep::verified;
+            return;
+        }
         if(result.contains("next") && result["next"]=="snapshot"){
             needs_snapshot=true;
             observed=false;
             return;
         }
-        if(needs_snapshot && !result.contains("text") && !result.contains("nodes") &&
+        if(needs_snapshot && !listing && !result.contains("text") && !result.contains("nodes") &&
            !result.contains("image_ticket") && !result.contains("found"))return;
         needs_snapshot=false;
         observed=true;
@@ -809,7 +870,9 @@ struct AttachedBrowserEvidence {
         if(observed)return;
         auto& system=request.messages.front().content;
         system+=" No current browser evidence yet. Prior turns cannot verify this page.";
-        if(needs_snapshot)system+=" Call browser_use snapshot now. Do not repeat the previous action.";
+        if(step==SearchStep::search)system+=" Use browser_use search with the requested query. Do not invent a result.";
+        else if(step==SearchStep::choose)system+=" For the requested destination use browser_use click with an observed search result index. A listing is not a page read.";
+        else if(needs_snapshot)system+=" Call browser_use snapshot now. Do not repeat the previous action.";
         else if(retried)system+=" Your previous answer lacked evidence. Call browser_use now for this request.";
     }
 };

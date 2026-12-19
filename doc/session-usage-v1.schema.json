@@ -204,6 +204,7 @@
             "browser_tab_unavailable",
             "browser_binding_changed",
             "browser_origin_changed",
+            "browser_challenge",
             "browser_dispatch_blocked",
             "browser_evidence_missing",
             "read_evidence_missing",

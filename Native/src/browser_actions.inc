@@ -199,6 +199,22 @@ static void ensure_browser_link(Connection &c) {
   }
 }
 struct OriginChanged {};
+struct BrowserChallenge {};
+static void check_challenge(Connection &c) {
+  if (!c.live || !c.live->dialog.is_null() || c.target.empty()) return;
+  auto &b=*c.live;
+  const auto frame=b.call("Page.getFrameTree").at("frameTree").at("frame");
+  const auto url=frame.value("url","");
+  if (!web(url)) return;
+  for (auto prefix : {"https://www.google.com/sorry/", "https://google.com/sorry/",
+                      "https://www.bing.com/turing/captcha"})
+    if (url.starts_with(prefix)) throw BrowserChallenge{};
+  const auto world=b.call("Page.createIsolatedWorld",
+      {{"frameId",frame.at("id")},{"worldName","xmind-controls"}})
+      .at("executionContextId").get<int>();
+  if (b.evaluate("Array.from(document.querySelectorAll('form#captcha-form,#b_captcha')).some(e=>e.getClientRects().length>0 && getComputedStyle(e).visibility==='visible')",world)==true)
+    throw BrowserChallenge{};
+}
 static void check_navigation(Connection &c) {
   if (c.navigation_origin.empty())return;
   ensure_browser_link(c);
@@ -236,6 +252,7 @@ static Json operate(Connection &c, const Json &args) {
   }
   if (!b.dialog.is_null())
     return {{"dialog", b.dialog}, {"next", "accept or dismiss"}};
+  check_challenge(c);
   if (b.evaluate("!!document.getElementById('provider-settings')") == true)
     return problem("Choose a page outside xMind.");
   if (op == "console")
@@ -475,6 +492,7 @@ Json browser_action(const std::string &binding, const Json &args,
           check_navigation(c);
           auto result = operate(c, args);
           check_navigation(c);
+          if (args.at("action")=="snapshot") check_challenge(c);
           // Capture the new binding under the same lock as the approved tab
           // operation. A concurrent Settings selection must never qualify.
           if (successor && c.managed && c.id != binding && result.contains("current") &&
@@ -484,6 +502,10 @@ Json browser_action(const std::string &binding, const Json &args,
           // boundaries.
           return Json::parse(
               result.dump(-1, ' ', false, Json::error_handler_t::replace));
+        } catch (const BrowserChallenge &) {
+          revoke_target(c);
+          return {{"error",{{"code","browser_challenge"},
+                   {"message","Human verification required. Review the tab in your browser."}}}};
         } catch (const OriginChanged &) {
           revoke_target(c);
           return {{"error",{{"code","browser_origin_changed"},

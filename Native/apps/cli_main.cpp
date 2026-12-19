@@ -1508,6 +1508,8 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                         detail="No file was attached to this turn. Attach the requested workspace file and send again. No model request was sent.";
                     else if(reason=="browser_check_failed")
                         detail="The browser check failed. Review the page and the recorded browser result before retrying.";
+                    else if(reason=="browser_challenge")
+                        detail="Human verification required. Review the page in a visible browser and reselect the tab before sending a new request.";
                     else if(reason=="browser_evidence_missing")
                         detail="No verified browser result was recorded in this turn. Check Activity before retrying.";
                     else if(reason=="read_evidence_missing")
