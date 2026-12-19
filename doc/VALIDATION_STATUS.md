@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Queued edits and workspace changes — 2026-12-18
+
+[Edge, server restart and native dispatch checks](evidence/20261218-queue-workspace-reopen.md)
+verified queue cancellation and a visible workspace hold in a private
+snapshot. A separate native test isolated Stop from crash recovery and
+passed three times. Interactive cross-workspace switching remains open.
+
 ## Edge session search and live reconnect — 2026-12-18
 
 [External Edge verification](evidence/20261218-session-filter-reconnect.md)

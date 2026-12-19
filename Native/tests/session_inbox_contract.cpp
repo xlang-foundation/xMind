@@ -79,11 +79,14 @@ int main(int argc,char** argv){
             inbox.enqueue("failed",{"fresh","Diagnose the failure"});
             store.create_session("one","Queued session").get();
             store.start_prompt_run("active","one",R"({"content":"Current work"})").get();
+            store.transition("active",RunState::queued,RunState::running).get();
             const auto item=inbox.enqueue("one",{"saved","Edit the project"});
             check(item.workspace_id==original && item.workspace_revision==4,"Plain prompt lacks stable binding");
             conflict([&]{inbox.enqueue("one",{"stale","Wrong folder",{},WorkspaceAdmission{other,owner.authority,4}});});
             conflict([&]{inbox.enqueue("one",{"stale","Wrong revision",{},WorkspaceAdmission{original,owner.authority,3}});});
-            store.transition("active",RunState::queued,RunState::cancelled).get();
+            store.transition("active",RunState::running,RunState::cancelled).get();
+            check(store.session_inbox("one","saved").get().front().hold_reason.empty(),
+                  "A failure hold would mask the workspace check after Stop");
         }
         {
             PersistenceService store(path,paths);
@@ -137,6 +140,46 @@ int main(int argc,char** argv){
             until([&]{return inbox.list("one").front().state=="claimed";});
             inbox.close();
             check(owner.submissions==1 && store.runs("one").get().size()==2,"Original workspace did not resume exactly once");
+            store.transition(store.claimed_input("one","saved").get().run_id,RunState::queued,RunState::cancelled).get();
+            // A second owner can reopen the database with the same session
+            // but a different workspace. Cancelling the stopped owner's
+            // edit must release only the current owner's follow-up.
+            store.create_session("switch","Cancel during a workspace switch").get();
+            store.start_prompt_run("working","switch",R"({"content":"Inspect the project"})").get();
+            store.transition("working",RunState::queued,RunState::running).get();
+            SessionInboxService first(store,&owner);
+            first.enqueue("switch",{"old-edit","Edit the old project"});
+            store.transition("working",RunState::running,RunState::cancelled).get();
+            first.close();
+        }
+        {
+            PersistenceService store(path,paths);
+            Owner switched(store,other,4,'f');
+            SessionInboxService second(store,&switched);
+            second.enqueue("switch",{"new-check","Check the new project"});
+            const auto batch=second.list("switch");
+            check(batch.size()==2 && batch[0].hold_reason=="workspace_changed" &&
+                  batch[1].hold_reason=="earlier_prompt" && batch[1].workspace_id==other,
+                  "New workspace bypassed a held edit");
+            second.start();
+            const auto initial=switched.observations.load();
+            until([&]{return switched.observations.load()>initial;});
+            check(switched.submissions==0,"Stopped turn released an edit under a different owner");
+            second.cancel("switch","old-edit");
+            until([&]{return second.receipt("switch","new-check").state=="claimed";});
+            second.close();
+            const auto claimed=store.claimed_input("switch","new-check").get();
+            check(switched.submissions==1 && claimed.workspace_id==other &&
+                  claimed.content=="Check the new project" && store.history("switch").get().size()==2,
+                  "Cancelling the stale edit released the wrong work");
+            store.transition(claimed.run_id,RunState::queued,RunState::cancelled).get();
+        }
+        {
+            PersistenceService store(path,paths);
+            Owner owner(store,original,4,'c');
+            SessionInboxService restored(store,&owner);
+            check(restored.receipt("switch","old-edit").state=="cancelled" &&
+                  store.runs("switch").get().size()==2,"Returning to the original workspace revived a cancelled edit");
             store.create_session("locked","Recovery after credential failure").get();
             Owner retry(store,original,4,'d');
             retry.locked=true;
