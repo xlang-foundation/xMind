@@ -161,6 +161,16 @@ int main(int argc,char** argv) {
                 menu->select(choice,"inspect");
                 require(choice.tool_calls.size()==1&&choice.tool_calls.front().name=="read_file"&&
                     Json::parse(choice.tool_calls.front().arguments_json)["path"]=="package.json","Wrong manifest read");
+                const std::string fragment=R"({"packageManager":"pnpm@9","scripts":{"build":"compile","prebuild":"prepare","postbuild":"check","build-dts":"declarations","other":"UNRELATED"},"deps":{)";
+                const auto compact=cantorserve::manifest_build_excerpt(Json{{"content",fragment},{"has_more",true}});
+                require(compact.find("UNRELATED")==std::string::npos&&compact.find("pnpm@9")!=std::string::npos&&
+                    compact.find("prepare")!=std::string::npos&&compact.find("postbuild")!=std::string::npos&&
+                    compact.find("declarations")!=std::string::npos,"Lost lifecycle scripts or leaked unrelated fields");
+                for(std::string raw:{R"({"scripts":{"build":"a","build":"b"}})",R"({"scripts":{"build":"cut)",
+                                     R"({"more":{"scripts":{"build":"nested"}}})"}){
+                    require(cantorserve::manifest_build_excerpt(Json{{"content",raw},{"has_more",true}})==raw,
+                        "Ambiguous manifest shortened");
+                }
                 auto observed=verify;
                 observed.messages.push_back({MessageRole::assistant,"",choice.tool_calls});
                 observed.messages.push_back({MessageRole::tool,R"({"path":"package.json","offset":1,"lines_read":1,"content":"{\"scripts\":{\"build\":\"node build.js\"}}\n","has_more":false,"truncated_lines":[]})",{},"inspect"});
@@ -181,7 +191,68 @@ int main(int argc,char** argv) {
                     retry.messages.back().content.find("npm")!=std::string::npos&&
                     retry.messages.back().content.find("node build.js")!=std::string::npos&&
                     retry.messages.back().content.find("did not start")!=std::string::npos&&
+                    retry.messages.back().content.find(R"(RUN ["yarn","run","build"])")!=std::string::npos&&
+                    retry.messages.back().content.find(R"(RUN ["npm","run","build"])")==std::string::npos&&
                     retry.messages.back().content.find("PRIVATE")==std::string::npos,"Missing executable lost manifest recovery");
+                auto built=missing;
+                const Json success={{"operation_id","operation-1"},{"termination","exited"},{"exit_code",0},
+                    {"process_tree_retired",true},{"stdout",{{"data","built math"}}}};
+                built.messages.push_back({MessageRole::assistant,"",{{"build","run_command",R"({"executable":"yarn","arguments":["run","build"]})"}}});
+                built.messages.push_back({MessageRole::tool,success.dump(),{},"build"});
+                auto check=built;
+                require(cantorserve::focus_manifest_check(check)&&check.messages.size()==2&&
+                    check.messages.back().content.find("built math")!=std::string::npos&&
+                    check.messages.back().content.find("No build has run")==std::string::npos&&
+                    check.messages.back().content.find("did not start")!=std::string::npos&&
+                    check.messages.back().content.find("yarn")!=std::string::npos,
+                    "Lost completed command during package verification");
+                auto types=built;
+                types.messages[3].content="Check declarations for @sample/math and run the build.";
+                auto manifest=Json::parse(types.messages[5].content);
+                manifest["content"]=R"({"scripts":{"build":"compile","build:types":"generate"}})";
+                types.messages[5].content=manifest.dump();
+                auto typed=types;
+                require(cantorserve::focus_manifest_check(typed)&&
+                    typed.messages.back().content.find(R"(RUN ["yarn","run","build:types"])")!=std::string::npos,
+                    "Observed types script not paired with successful runner");
+                ModelCompletion quoted{"Next step:\n```\nRUN [\"yarn\",\"run\",\"build:types\"]\n```","","stop"};
+                cantorserve::decode_action(quoted,typed,"untrusted");
+                try{cantorserve::check_manifest_reply(quoted);throw std::runtime_error("Quoted request counted as completion");}
+                catch(const cantorserve::InvalidProposal& error){
+                    require(error.shape==cantorserve::InvalidProposal::Shape::command_sequence&&quoted.tool_calls.empty(),
+                        "Quoted request dispatched or wrong retry type");
+                }
+                cantorserve::check_manifest_reply({"I cannot access that file.","","stop"});
+                cantorserve::check_manifest_reply(command);
+                auto second=success;second["operation_id"]="operation-2";
+                types.messages.push_back({MessageRole::assistant,"",{{"types","run_command",R"({"executable":"yarn","arguments":["run","build:types"]})"}}});
+                types.messages.push_back({MessageRole::tool,second.dump(),{},"types"});
+                require(cantorserve::focus_manifest_check(types)&&
+                    types.messages.back().content.find(R"(RUN ["yarn","run","build:types"])")==std::string::npos,
+                    "Repeated declaration script suggestion");
+                auto document=built;
+                require(cantorserve::focus_manifest_check(document,true)&&
+                    document.messages.back().content.find("last reply was empty")!=std::string::npos&&
+                    document.messages.back().content.find("built math")!=std::string::npos&&
+                    document.messages.back().content.find("use RUN")==std::string::npos,
+                    "Document retry repeated stream instructions or forgot prior build");
+                ModelCompletion next{R"(ACTION {"tool":"read_file","arguments":{"path":"lib/math.d.ts"}})","","stop"};
+                cantorserve::decode_action(next,document,"inspect-types");
+                require(next.tool_calls.size()==1&&next.tool_calls.front().name=="read_file","Document read proposal lost");
+                for(auto bad: {Json{{"termination","timeout"}},Json{{"exit_code",1}},Json{{"error","denied"}},
+                               Json{{"process_tree_retired",false}},Json{{"operation_id",""}}}){
+                    auto invalid=built;
+                    auto result=success;result.update(bad);invalid.messages.back().content=result.dump();
+                    require(!cantorserve::focus_manifest_check(invalid),"Invalid command counted as success");
+                }
+                auto duplicate=built;
+                duplicate.messages[duplicate.messages.size()-2].tool_calls.front().id="cmd";
+                duplicate.messages.back().tool_call_id="cmd";
+                require(!cantorserve::focus_manifest_check(duplicate),"Ambiguous tool pairing");
+                built.messages.push_back({MessageRole::assistant,"",{{"inspect-types","read_file",R"({"path":"lib/math.d.ts"})"}}});
+                built.messages.push_back({MessageRole::tool,R"({"path":"lib/math.d.ts","content":"export declare const sum: unknown"})",{},"inspect-types"});
+                require(cantorserve::focus_manifest_check(built)&&built.messages.back().content.find("export declare const sum")!=std::string::npos,
+                    "Post-build declaration receipt lost");
                 for(auto code:{"permission_denied","validation_unavailable","uncertain","cancelled"}){
                     auto other=missing;
                     other.messages.back().content=Json{{"error",{{"code",code}}}}.dump();

@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Package verification after builds — 2026-12-19
+
+[Recorded Edge attempts and independent checks](evidence/20261219-post-build-verification.md)
+include a false build claim with zero operations and the new regression
+for that wording. The final attempt ran both npm builds in the same
+turn after command approvals. Both exited 0. All 58 native and 96 Vue
+shared tests passed, along with type checking and 110 consumer checks.
+The turn failed on two empty model replies before xMind inspected the
+exports. The full unassisted track remains open.
+
 ## Missing build tool recovery — 2026-12-19
 
 [Edge build and declaration checks](evidence/20261219-missing-build-tool.md)

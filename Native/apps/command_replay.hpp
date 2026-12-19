@@ -217,7 +217,7 @@ class CommandReplay {
         return false;
     }
     bool command_requested_=false, command_attempted_=false, edit_first_=false;
-    bool explain_output_=false;
+    bool explain_output_=false,verify_build_=false;
     static bool prohibits_retry(std::string_view task) {
         task=task.substr(0,task.find("\n\nattached workspace files:"));
         // Match a direct prohibition or two verbs under one negation.
@@ -396,6 +396,10 @@ public:
         command_requested_=edit_first_ || task.starts_with("run ") || task.starts_with("execute ") ||
             task.starts_with("build and run ") || task.starts_with("compile and run ");
         const auto question=task.substr(0,task.find("\n\nattached workspace files:"));
+        verify_build_=(question.starts_with("verify ")||question.starts_with("check "))&&
+            (question.find("run the build")!=question.npos||question.find("run the production build")!=question.npos||
+             question.find("run a production build")!=question.npos);
+        command_requested_=command_requested_||verify_build_;
         test_package_=package_scope(question);
         if(command_instruction(prompt).substr(0,question.size()).find(test_package_)==prompt.npos)test_package_.clear();
         real_example_=question.find("real example")!=question.npos ||
@@ -429,10 +433,11 @@ public:
             "Keep the user's restrictions. Do not claim an outcome or invent a command. "
             "If the request cannot be fulfilled, explain why without claiming execution.";
     }
-    bool hold_execution_claims() const {return real_example_||awaiting_execution();}
+    bool verification_before_launch() const {return verify_build_&&!finished_;}
+    bool hold_execution_claims() const {return real_example_||awaiting_execution()||verification_before_launch();}
     bool unsupported_execution(std::string_view reply) const {
         if(unsupported_example(reply))return true;
-        if(!awaiting_execution())return false;
+        if(!awaiting_execution()&&!verification_before_launch())return false;
         const auto first=reply.find_first_not_of(" \t\r\n*");
         if(first==reply.npos)return false;
         std::string opening(reply.substr(first,96));
@@ -449,6 +454,8 @@ public:
             return next==opening.npos||opening[next]=='\r'||opening[next]=='\n';
         }
         for(std::string_view claim:{"the command has been executed","the command was executed",
+            "the build has been executed","the build was executed","the build ran successfully",
+            "the build succeeded","the build passed","the build completed successfully","i ran the build",
             "the command ran successfully","command executed successfully","i ran the command",
             "i executed the command","all tests passed","the tests passed"}){
             if(!opening.starts_with(claim))continue;

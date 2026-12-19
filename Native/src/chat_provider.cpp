@@ -81,9 +81,11 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         if(listed.empty())navigation=focus_navigation(*inspection);
         if(listed.empty()&&!navigation)inspection.reset();
     }
+    bool manifest=false;
     if(text_mode&&!inspection&&!request.messages.empty()&&request.messages.back().role==MessageRole::tool){
         inspection=request;
-        if(!focus_manifest_check(*inspection))inspection.reset();
+        manifest=focus_manifest_check(*inspection,mode==Exchange::text_document);
+        if(!manifest)inspection.reset();
     }
     const auto& offered=inspection?*inspection:request;
     auto wire=text_mode&&!inspection ? std::optional{cantorserve::text_actions(request,config.omit_plan_revision,mode==Exchange::text_document)} : std::nullopt;
@@ -92,7 +94,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         config.chat_dialect==ChatDialect::mistral?serialize_mistral_request(config,request):serialize_chat_request(config,wire ? *wire : request);
     if(!sink) throw std::invalid_argument("Model event sink is required");
     if(config.chat_dialect==ChatDialect::deepseek&&!bearer)throw std::invalid_argument("DeepSeek requires a backend credential");
-    cantorserve::PublicText display(navigation.has_value()||!listed.empty()||pages.has_value()||!request.unfinished_file.empty());
+    cantorserve::PublicText display(manifest||navigation.has_value()||!listed.empty()||pages.has_value()||!request.unfinished_file.empty());
     ModelCompletion result;
     if(mode==Exchange::text_document||mode==Exchange::text_followup){
         auto document=nlohmann::json::parse(body);
@@ -167,6 +169,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             else if(!listed.empty()&&(mode==Exchange::text_document||(compiler_read&&mode==Exchange::text_followup)))single_listed_read(result,listed,id.str(),compiler_read);
             else if(!listed.empty())listed_read_proposals(result,listed,id.str(),compiler_read);
             else cantorserve::decode_action(result,offered,id.str(),config.omit_plan_revision);
+            if(manifest)check_manifest_reply(result);
             cantorserve::check_execution_limit(request,result);
             cantorserve::check_entry_edits(request,result);
         }catch(const cantorserve::RejectedEdit& error){

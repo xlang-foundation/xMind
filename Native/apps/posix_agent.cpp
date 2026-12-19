@@ -1318,7 +1318,8 @@ class PosixAgent final : public RunExecutor {
                     discard_reply();
                     // One correction before any command attempt. Rebuild from
                     // committed history with only the already permitted tool.
-                    if(initial_request && !policy.plan_first && !(browser && browser->requested) && turn+2<max_calls &&
+                    if(!requesting_command && (initial_request||command_replay.verification_before_launch()) &&
+                       !policy.plan_first && !(browser && browser->requested) && turn+2<max_calls &&
                        !cancel.stop_requested() && Clock::now()<deadline && command_replay.can_request_command(request)){
                         (void)store_.append_event(id,"agent.command_evidence_required","{}").get();
                         requesting_command=true;

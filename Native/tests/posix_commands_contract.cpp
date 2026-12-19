@@ -185,6 +185,23 @@ void reported_tests_contract(){
             require(explanation.guidance().find("inspect the relevant implementation")!=std::string::npos&&
                     explanation.guidance().find("./sample")==std::string::npos,"unsupported output explanation");
         }
+        {
+            CommandReplay build;
+            build.observe_request("Verify the exports, run the production build and summarize any remaining failures.");
+            build.invoke({"manifest","read_file",R"({"path":"package.json"})"},false,
+                []{return Json{{"path","package.json"}};},[](const auto&,bool){});
+            require(build.hold_execution_claims()&&build.unsupported_execution("The build has been executed."),
+                "Manifest read accepted as build execution");
+            for(auto reply:{"The build has not been executed.","The build passed yesterday.","The build succeeded?"})
+                require(!build.unsupported_execution(reply),"Nonclaim treated as a build result");
+            build.invoke({"missing","run_command",R"({"executable":"yarn","arguments":["build"]})"},false,
+                []{return Json{{"error",{{"code","executable_unavailable"}}}};},[](const auto&,bool){});
+            require(build.unsupported_execution("The build was executed."),"Missing tool treated as a build");
+            build.invoke({"done","run_command",R"({"executable":"npm","arguments":["run","build"]})"},false,
+                []{return Json{{"operation_id","op"},{"termination","exited"},{"exit_code",0},{"process_tree_retired",true}};},
+                [](const auto&,bool){});
+            require(!build.unsupported_execution("The build has been executed."),"Successful execution discarded");
+        }
         require(tracked.execution_record().empty(),"ordinary chat was labelled as execution");
         tracked.observe_request("Explain how to run tests");
         require(!tracked.unsupported_execution("The command has been executed."),"discussion rejected");
