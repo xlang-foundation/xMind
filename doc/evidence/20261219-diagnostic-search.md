@@ -129,3 +129,17 @@ evidence on later successful reads in the same turn, including after a
 rejected range. Tests check the initial and retry payloads and exclude
 crossed tool IDs. All 60 native tests passed in 35.75 seconds on binary
 `74c4ece098d76f43731a34180bad1bff524449f0c7224a3b232ef7d164e42bbc`.
+
+Edge run `8d23f46b464c49bf9aba662afc278def` on this binary found the
+registration and read its page. The next stream and document responses
+contained no usable text despite 102 and 43 reported output tokens.
+The run failed with `provider_incomplete_action` before reading the script.
+The later-page change has contract coverage only. The client evidence
+does not establish where the response content was lost.
+
+After a fresh Edge reload the checker matched 34 turns, 71 requests,
+11 retries, 10 failed turns and three cancellations. Lower bounds were
+245,323 input, 7,917 output and zero cached input. No command or edit
+operations appeared across the seven trials. The tracked-file hashes
+still matched the baseline. None of the seven trials established a
+complete autonomous diagnosis. The seventh attempt ended at 20:01 UTC.
