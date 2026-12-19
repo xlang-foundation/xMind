@@ -1205,7 +1205,18 @@ function usageTotals(requests){
   for(const key of ['input','output','total','cache','ms'])totals[key]=measuredSum(requests,key);
   const paired=requests.filter(r=>!r.input_partial&&validCount(r.cache)&&validCount(r.input)&&r.cache<=r.input);
   const denominator=measuredSum(paired,'input').value;
-  totals.rate=denominator?(100*measuredSum(paired,'cache').value/denominator).toFixed(1)+'%':'—';
+  const cached=measuredSum(paired,'cache').value;
+  totals.rate='—';
+  if(denominator&&validCount(cached)){
+    const rate=(100*cached/denominator).toFixed(1);
+    totals.rate=cached>0&&rate==='0.0'?'<0.1%':cached<denominator&&rate==='100.0'?'>99.9%':rate+'%';
+  }
+  if(requests.length>1&&totals.cache.partial){
+    const zero=requests.filter(r=>r.cache===0).length;
+    const positive=requests.filter(r=>validCount(r.cache)&&r.cache>0).length;
+    totals.cacheNote='Cache counts · '+count(positive)+' positive · '+count(zero)+' zero · '+
+      count(requests.length-zero-positive)+' unavailable';
+  }
   totals.coverage=paired.length&&paired.length<requests.length?'Cache rate based on '+paired.length+' of '+requests.length+' requests.':'';
   return totals;
 }
@@ -1454,6 +1465,7 @@ function requestBreakdown(turn,sidebar=false){
     requests.forEach((r,i)=>body.append(requestMetadata(r,i,sidebar)));
   }
   body.append(node('div','Cache hit rate '+totals.rate+' · Cached tokens are included in input.','usage-caption'));
+  if(totals.cacheNote)body.append(node('div',totals.cacheNote,'usage-caption'));
   if(totals.coverage)body.append(node('div',totals.coverage,'usage-caption'));
   if(!validCount(turn.elapsed_ms)||Object.values(totals).some(v=>v.partial))
     body.append(node('div','— unavailable · ≥ partial total','usage-caption'));
@@ -1558,6 +1570,7 @@ function renderSessionMetrics(turns){
   const wall=measuredSum(turns,'elapsed_ms');
   panel.append(grid,node('p','Total turn time '+measuredText(wall,duration),'usage-wall'),
     node('p','Turn time includes tools and approval waits. Cache rate uses requests with complete input and cache counts.','usage-caption'));
+  if(stats.cacheNote)panel.append(node('p',stats.cacheNote,'usage-caption'));
   if(stats.coverage)panel.append(node('p',stats.coverage,'usage-caption'));
   if(empty.length)panel.append(node('p','Empty replies · '+
     count(empty.filter(r=>r.status==='retried').length)+' retried · '+

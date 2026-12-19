@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Stop, switch workspaces and verify partial cache metrics — 2026-12-19
+
+[External Edge and shared renderer checks](evidence/20261219-edge-queue-review.md#stop-before-first-output-and-switch-workspaces)
+confirmed that Stop targeted one run and the queued read stayed in
+xlang3. Its answer arrived after 257 s. Metrics matched 22 requests
+after restart, with 21 reported cache zeros and one unavailable count.
+The browser and renderer suites passed 667 tests on macOS.
+
 ## Edge queue cancellation and review latency — 2026-12-19
 
 [Queue, source selection and Metrics checks](evidence/20261219-edge-queue-review.md)

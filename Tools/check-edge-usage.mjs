@@ -1,4 +1,4 @@
-// For a trusted local benchmark with sequential, fully metered model calls.
+// For a trusted local benchmark with sequential calls, including stops and timeouts.
 // Pass an already connected Playwright Edge page. Read only timing and token
 // fields from the journal. Do not use browser API responses as ground truth.
 import assert from 'node:assert/strict';
@@ -21,21 +21,30 @@ function ledger(file,session){
       (SELECT count(*) FROM events WHERE run_id=c.run_id AND kind='agent.incomplete_action_retry') retries
       FROM run_status_clock c JOIN events e ON e.run_id=c.run_id
       WHERE c.run_id=? AND e.kind='run.running'`);
+    const timeout=db.prepare(`SELECT 1 FROM events WHERE run_id=? AND kind='run.failed'
+      AND json_extract(payload,'$.reason')='provider_timeout'`);
     return runs.map(({id,state})=>{
       assert.ok(['completed','failed','cancelled'].includes(state),'Wait until all turns settle');
       const calls=[],rows=events.all(id);
-      assert.ok(rows.length && rows.length%3===0,'Require complete metered calls');
-      for(let i=0;i<rows.length;i+=3){
-        const [start,usage,end]=rows.slice(i,i+3);
-        assert.deepEqual([start.kind,usage.kind,end.kind],
-          ['budget.model_call.started','model.usage','budget.model_call.finished']);
+      assert.ok(rows.length,'Require at least one model call per turn');
+      for(let i=0;i<rows.length;){
+        const start=rows[i++];
+        assert.equal(start.kind,'budget.model_call.started');
+        const usage=rows[i]?.kind==='model.usage'?rows[i++]:null;
+        const end=rows[i++];
+        assert.equal(end?.kind,'budget.model_call.finished');
         assert.ok(start.attempt && start.attempt===end.attempt);
-        const {input,output,cache}=usage;
+        if(!usage)assert.ok(i===rows.length&&(state==='cancelled'||(state==='failed'&&timeout.get(id))),
+          'Unexpected missing provider receipt');
+        const {input,output,cache}=usage??{input:null,output:null,cache:null};
         if(end.elapsed===null)assert.ok([start.at_ms,end.at_ms].every(Number.isSafeInteger));
         assert.ok(end.first_ms===null||(Number.isSafeInteger(end.first_ms)&&end.first_ms>=0));
         const ms=end.elapsed??(end.at_ms-start.at_ms);
-        assert.ok([input,output,cache,ms].every(n=>Number.isSafeInteger(n)&&n>=0));
-        assert.ok(cache<=input);
+        assert.ok(Number.isSafeInteger(ms)&&ms>=0);
+        if(usage){
+          assert.ok([input,output].every(n=>Number.isSafeInteger(n)&&n>=0));
+          assert.ok(cache===null||(Number.isSafeInteger(cache)&&cache>=0&&cache<=input));
+        }
         calls.push({input,output,cache,ms,first:end.first_ms});
       }
       const times=clock.all(id);
@@ -49,11 +58,13 @@ function ledger(file,session){
 const count=n=>n.toLocaleString('en-US');
 const duration=ms=>ms===null?'—':ms<59995?(Math.round(ms/10)/100).toFixed(2)+'s':
   Math.floor(Math.round(ms/100)/600)+'m '+((Math.round(ms/100)%600)/10).toFixed(1)+'s';
-const totals=calls=>calls.reduce((sum,c)=>{
-  for(const k of Object.keys(sum))sum[k]+=c[k];
-  return sum;
-},{input:0,output:0,cache:0,ms:0});
-const cells=c=>[count(c.input),count(c.output),count(c.cache),duration(c.ms)];
+const sum=(calls,key)=>calls.reduce((total,c)=>total+(c[key]??0),0);
+function measured(calls,key){
+  const reported=calls.filter(c=>c[key]!==null);
+  if(!reported.length)return '—';
+  return (reported.length<calls.length?'≥':'')+count(sum(reported,key));
+}
+const cells=calls=>[...['input','output','cache'].map(k=>measured(calls,k)),duration(sum(calls,'ms'))];
 
 export async function checkEdgeUsage(page,file,session){
   const turns=ledger(file,session);
@@ -63,14 +74,21 @@ export async function checkEdgeUsage(page,file,session){
   await panel.locator('.session-stat-grid').first().waitFor();
   const grid=await panel.locator('.session-stat-grid > div').evaluateAll(nodes=>
     Object.fromEntries(nodes.map(n=>[n.querySelector('dt').innerText,n.querySelector('dd').innerText])));
-  const calls=turns.flatMap(t=>t.calls),all=totals(calls);
+  const calls=turns.flatMap(t=>t.calls).map(c=>({...c,total:c.input===null?null:c.input+c.output}));
   const expected={Turns:turns.length,Requests:calls.length,
     Retries:turns.reduce((sum,t)=>sum+t.retries,0),
     'Failed turns':turns.filter(t=>t.state==='failed').length,
     'Cancelled turns':turns.filter(t=>t.state==='cancelled').length,
-    Input:all.input,Output:all.output,'Total tokens':all.input+all.output,'Cached input':all.cache};
-  for(const [key,n] of Object.entries(expected))assert.equal(grid[key],count(n),key);
-  assert.equal(grid['Model time'],duration(all.ms));
+    Input:measured(calls,'input'),Output:measured(calls,'output'),'Total tokens':measured(calls,'total'),'Cached input':measured(calls,'cache')};
+  for(const [key,n] of Object.entries(expected))assert.equal(grid[key],typeof n==='number'?count(n):n,key);
+  const modelMs=sum(calls,'ms');
+  assert.equal(grid['Model time'],duration(modelMs));
+  const missing=calls.filter(c=>c.cache===null).length;
+  if(missing&&calls.length>1){
+    const zero=calls.filter(c=>c.cache===0).length;
+    const note='Cache counts · '+count(calls.length-missing-zero)+' positive · '+count(zero)+' zero · '+count(missing)+' unavailable';
+    assert.ok((await panel.innerText()).includes(note),note);
+  }
   const wall=turns.reduce((sum,t)=>sum+t.elapsed,0);
   assert.equal(await panel.locator('.usage-wall').innerText(),'Total turn time '+duration(wall));
   const older=panel.locator('button.older-turns'),details=panel.locator('details.turn-usage');
@@ -83,18 +101,18 @@ export async function checkEdgeUsage(page,file,session){
   for(const [index,turn] of turns.entries()){
     const detail=details.nth(turns.length-index-1);
     if(!await detail.evaluate(d=>d.open))await detail.locator('summary').click();
-    const label='Turn '+(index+1)+' · '+turn.state+' · Elapsed '+duration(turn.elapsed)+' · Model '+duration(totals(turn.calls).ms);
+    const label='Turn '+(index+1)+' · '+turn.state+' · Elapsed '+duration(turn.elapsed)+' · Model '+duration(sum(turn.calls,'ms'));
     assert.ok((await detail.innerText()).includes(label),label);
     const table=detail.locator('table');
     assert.equal(await table.getAttribute('aria-label'),'Requests for turn '+(index+1));
     const rows=await table.locator('tbody tr,tfoot tr').evaluateAll(nodes=>
       nodes.map(n=>Array.from(n.cells,c=>c.innerText)));
-    assert.deepEqual(rows,[...turn.calls.map((c,i)=>[String(i+1),...cells(c)]),
-      ['All',...cells(totals(turn.calls))]],'Turn '+(index+1));
+    assert.deepEqual(rows,[...turn.calls.map((c,i)=>[String(i+1),...cells([c])]),
+      ['All',...cells(turn.calls)]],'Turn '+(index+1));
     const metadata=await detail.locator('.request-meta').allInnerTexts();
     assert.equal(metadata.length,turn.calls.length);
     turn.calls.forEach((c,i)=>assert.ok(metadata[i].split(' · ').includes('TTFT '+duration(c.first)),
       'First token timing for turn '+(index+1)+' request '+(i+1)));
   }
-  return {...expected,modelMs:all.ms,wallMs:wall};
+  return {...expected,modelMs,wallMs:wall};
 }

@@ -5338,3 +5338,25 @@ test('failed turn only reports saved test totals bound to its complete stdout',(
   }
  }finally{r.dom.window.close();}
 });
+
+test('cache rates preserve small hits, misses and incomplete reporting in both views',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const show=requests=>r.send({type:'history',history:[{role:'user',seq:7,data:{content:'Review'}}],
+   turnMetrics:[{first:7,last:7,state:'completed',requests}]});
+  for(const [cache,rate] of [[0,'0.0%'],[1,'<0.1%'],[10,'0.1%'],[9999,'>99.9%'],[10000,'100.0%'],[undefined,'—']]){
+   show([{input:10000,cache}]);
+   for(const section of ['history','inspector-metrics']){
+    const root=doc.getElementById(section);
+    assert.ok(root.querySelector('.turn-usage').textContent.includes('Cache hit rate '+rate),rate);
+    if(section==='inspector-metrics')assert.equal([...root.querySelectorAll('dt')].find(n=>n.textContent==='Cache hit rate').nextElementSibling.textContent,rate);
+   }
+  }
+  show([{input:123,cache:0},{input:7,cache:1},{input:18},{status:'unconfirmed'}]);
+  for(const section of ['history','inspector-metrics']){
+   const root=doc.getElementById(section);
+   assert.match(root.textContent,/Cache counts · 1 positive · 1 zero · 2 unavailable/);
+   assert.match(root.textContent,/Cache rate based on 2 of 4 requests/);
+  }
+ }finally{r.dom.window.close();}
+});
