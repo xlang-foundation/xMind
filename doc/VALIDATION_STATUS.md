@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Edge session search and live reconnect — 2026-12-18
+
+[External Edge verification](evidence/20261218-session-filter-reconnect.md)
+found the Vue conversation among 179 sessions and tracked one CantorServe
+request across reload and a round trip to the preview chat. The reply
+matched the source and its token counts matched SQLite. All 298 targeted
+browser tests passed with the deployed assets.
+
 ## Interrupted worker review and Edge usage — 2026-12-18
 
 The [Mac review evidence](evidence/20261218-worker-review.md) covers two

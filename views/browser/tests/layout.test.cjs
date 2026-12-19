@@ -1240,3 +1240,40 @@ test('earlier commands reconcile late receipts in place without replaying or ste
   assert.equal(older.querySelectorAll('.activity-item').length,0);
  }finally{win.close();}
 });
+test('large catalogues filter locally without selecting a different session or exposing archives',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/'}),win=dom.window,doc=win.document;
+ try{
+  win.xMindView={postMessage(){assert.fail('filter sent a backend message')}};
+  doc.getElementById('workspace-picker').append(new win.Option('Workspace','workspace'));
+  const source=doc.getElementById('sessions');
+  for(let i=0;i<180;i++){
+   const title=i>=177?'Vue helper':'Session '+i,id='catalogue-'+i;
+   const option=new win.Option(title,id);
+   Object.assign(option.dataset,{sessionId:id,sessionTitle:title,sessionActive:String(i===178)});
+   source.append(option);
+  }
+  source.dataset.archivedSessionIds='["catalogue-179"]';source.dataset.archiveAvailable='true';
+  source.value='catalogue-0';let changes=0;source.onchange=()=>changes++;
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const search=doc.querySelector('#session-filter'),running=doc.querySelector('#running-sessions');
+  const rows=()=>[...doc.querySelectorAll('.session-row')].map(row=>row.dataset.sessionId);
+  const filter=value=>{search.value=value;search.dispatchEvent(new win.Event('input'));};
+  assert.equal(rows().length,179);
+  search.focus();filter('  VUE helper ');
+  assert.equal(doc.activeElement,search);
+  assert.deepEqual(rows(),['catalogue-177','catalogue-178']);
+  running.click();assert.deepEqual(rows(),['catalogue-178']);
+  assert.match(doc.querySelector('.conversation-link').textContent,/catalogue-178/);
+  filter('catalogue-177');assert.deepEqual(rows(),[]);
+  assert.match(doc.querySelector('.empty-session-list').textContent,/matching/i);
+  running.click();assert.deepEqual(rows(),['catalogue-177']);
+  search.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  assert.equal(rows().length,179);
+  assert.equal(source.value,'catalogue-0');assert.equal(changes,0);
+  filter('catalogue-178');search.dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+  assert.equal(doc.activeElement,doc.querySelector('.conversation-link'));
+  doc.activeElement.click();assert.equal(changes,1);assert.equal(source.value,'catalogue-178');
+  doc.querySelector('.archived-sessions-toggle').click();filter('Vue');
+  assert.deepEqual(rows(),['catalogue-179']);
+ }finally{dom.window.close();}
+});

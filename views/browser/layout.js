@@ -37,6 +37,14 @@
   const navigation=make('aside',undefined,'workspace-navigation');navigation.id='workspace-navigation';navigation.setAttribute('aria-label','Workspaces and conversations');
   const heading=make('header'),title=make('strong','Workspaces'),add=make('button','＋');add.type='button';add.setAttribute('aria-label','Add workspace');add.title='Create workspace from a folder';add.onclick=()=>byId('add-workspace').click();heading.append(title,add);navigation.append(heading);
   const list=make('nav');list.id='workspace-conversations';list.setAttribute('aria-label','Workspace conversations');navigation.append(list);
+  const filters=make('div',undefined,'session-filters');
+  const search=make('input'),running=make('button','Running');
+  search.id='session-filter';search.type='search';search.placeholder='Find session';search.autocomplete='off';
+  search.setAttribute('aria-label','Find sessions by title or ID in expanded workspaces');
+  search.setAttribute('aria-controls',list.id);
+  running.id='running-sessions';running.type='button';running.title='Show only running sessions';
+  running.setAttribute('aria-controls',list.id);running.setAttribute('aria-pressed','false');
+  filters.append(search,running);list.before(filters);
   layout.prepend(navigation);
   const inspector=make('aside',undefined,'context-inspector');inspector.id='context-inspector';inspector.setAttribute('aria-label','Workspace details');
   const controls=make('header',undefined,'inspector-controls'),tabs=make('div');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Workspace detail views');
@@ -109,7 +117,7 @@
   document.addEventListener('pointerdown',()=>navigation.classList.remove('keyboard-navigation'),{capture:true});
   const originalSessions=byId('sessions');originalSessions.classList.add('navigation-source');
   let showArchived=false,archiveWorkspace,pendingAction;
-  const archiveToggle=make('button','Archived sessions','archived-sessions-toggle');archiveToggle.type='button';archiveToggle.hidden=true;archiveToggle.onclick=()=>{showArchived=!showArchived;refresh();};navigation.append(archiveToggle);
+  const archiveToggle=make('button','Archived sessions','archived-sessions-toggle');archiveToggle.type='button';archiveToggle.hidden=true;archiveToggle.onclick=()=>{showArchived=!showArchived;running.setAttribute('aria-pressed','false');refresh();};navigation.append(archiveToggle);
   const sessionNotice=make('p',undefined,'session-action-notice');sessionNotice.hidden=true;sessionNotice.setAttribute('role','status');navigation.append(sessionNotice);
   const actionDialog=make('dialog',undefined,'session-action-dialog'),actionForm=make('form'),actionHeading=make('h2'),actionClose=make('button','×','session-action-close'),actionLabel=make('label','Name'),actionInput=make('input'),actionDescription=make('p'),actionError=make('p',undefined,'session-action-error'),actionButtons=make('div',undefined,'session-action-buttons'),actionCancel=make('button','Cancel'),actionSave=make('button','Save');
   actionDialog.id='session-action-dialog';actionHeading.id='session-action-heading';actionDialog.setAttribute('aria-labelledby',actionHeading.id);actionInput.id='session-action-name';actionInput.maxLength=256;actionInput.autocomplete='off';actionLabel.htmlFor=actionInput.id;actionClose.type='button';actionClose.setAttribute('aria-label','Close session action');actionCancel.type='button';actionSave.type='submit';actionError.setAttribute('role','alert');actionButtons.append(actionCancel,actionSave);actionForm.append(actionHeading,actionClose,actionLabel,actionInput,actionDescription,actionError,actionButtons);actionDialog.append(actionForm);document.body.append(actionDialog);
@@ -149,12 +157,14 @@
     refresh();
   });
   const refresh=()=>{
-    const picker=byId('workspace-picker'),active=picker.value;if(archiveWorkspace!==active){showArchived=false;archiveWorkspace=active;sessionNotice.hidden=true;}
+    const picker=byId('workspace-picker'),active=picker.value;if(archiveWorkspace!==active){showArchived=false;archiveWorkspace=active;search.value='';running.setAttribute('aria-pressed','false');sessionNotice.hidden=true;}
     const switching=byId('workspace-control').dataset.switching==='true';navigation.setAttribute('aria-busy',String(switching));
     if(!defaultExpanded&&active){defaultExpanded=true;if(!Array.isArray(savedExpanded))expandedWorkspaces.add(active);}
     if(sourceWorkspaceId===active&&!switching)sessionCatalogues.set(active,{options:[...originalSessions.options].filter(option=>option.dataset.sessionId).map(option=>({value:option.value,textContent:option.textContent,dataset:{...option.dataset}})),archived:new Set(JSON.parse(originalSessions.dataset.archivedSessionIds||'[]')),archiveAvailable:originalSessions.dataset.archiveAvailable==='true',loading:false});
     for(const id of expandedWorkspaces)if([...picker.options].some(option=>option.value===id)&&!sessionCatalogues.has(id))requestSessions(id);
-    const signature=JSON.stringify([active,switching,showArchived,[...expandedWorkspaces],[...sessionCatalogues].map(([id,value])=>[id,value.options,[...value.archived],value.loading,value.error]),!!pendingAction,byId('add-workspace').disabled,byId('workspace-config-open').disabled,byId('rename').disabled,byId('rename').hidden,originalSessions.value,originalSessions.dataset.archivedSessionIds,originalSessions.dataset.archiveAvailable,[...picker.options].map(option=>[option.value,option.textContent,option.title,option.dataset.workspaceName])]);
+    const query=search.value.trim().toLowerCase(),onlyRunning=running.getAttribute('aria-pressed')==='true';
+    running.hidden=showArchived;
+    const signature=JSON.stringify([active,switching,showArchived,query,onlyRunning,[...expandedWorkspaces],[...sessionCatalogues].map(([id,value])=>[id,value.options,[...value.archived],value.loading,value.error]),!!pendingAction,byId('add-workspace').disabled,byId('workspace-config-open').disabled,byId('rename').disabled,byId('rename').hidden,originalSessions.value,originalSessions.dataset.archivedSessionIds,originalSessions.dataset.archiveAvailable,[...picker.options].map(option=>[option.value,option.textContent,option.title,option.dataset.workspaceName])]);
     if(signature===navigationSignature)return;navigationSignature=signature;
     const focused=document.activeElement,focusedSession=focused.closest('.session-row')?.dataset.sessionId,focusedSessionWorkspace=focused.closest('.session-row')?.dataset.workspaceId,focusedWorkspace=focused.closest('.workspace-row')?.querySelector('.workspace-toggle')?.dataset.workspaceId,focusedAction=focused.dataset.action,workspaceAction=focused.classList.contains('workspace-new-session')?'new':focused.classList.contains('workspace-configure')?'configure':focused.classList.contains('workspace-disclosure')?'expand':'select';
     list.replaceChildren();add.disabled=byId('add-workspace').disabled;
@@ -187,7 +197,10 @@
           titles.set(title,(titles.get(title)||0)+1);
           prefixes.set(prefix,(prefixes.get(prefix)||0)+1);
         }
+        // Preserve duplicate title tags even if the filter leaves one match.
         for(const session of visible){
+          if(onlyRunning&&session.dataset.sessionActive!=='true')continue;
+          if(query&&![session.dataset.sessionTitle||session.textContent,session.value].some(value=>value.toLowerCase().includes(query)))continue;
           const row=make('div',undefined,'session-row'),button=make('button',session.textContent,'conversation-link'),toolbar=make('div',undefined,'session-toolbar hover-toolbar'),current=option.value===active&&session.value===originalSessions.value;row.dataset.sessionId=session.value;row.dataset.workspaceId=option.value;row.classList.toggle('selected',current);button.type='button';button.disabled=switching;button.title=session.dataset.sessionTitle||session.textContent;button.classList.toggle('selected',current);if(current)button.setAttribute('aria-current','page');button.onclick=()=>{if(option.value!==active){window.xMindView.postMessage({type:'workspace-session-select',workspace_id:option.value,id:session.value});return;}originalSessions.value=session.value;originalSessions.dispatchEvent(new Event('change',{bubbles:true}));};
           // Match the identifier shown to a parent application. Keep the
           // original title for rename comparisons and persisted history.
@@ -205,13 +218,23 @@
           }
           row.append(button,toolbar);sessions.append(row);
         }
-        if(!sessions.children.length)sessions.append(make('p',showWorkspaceArchived?'No archived sessions.':'No sessions yet.','empty-session-list'));
+        if(!sessions.children.length)sessions.append(make('p',query||onlyRunning?'No matching sessions.':showWorkspaceArchived?'No archived sessions.':'No sessions yet.','empty-session-list'));
         group.append(sessions);
       }
       list.append(group);
     }
     if(focusedSession){const row=[...list.querySelectorAll('.session-row')].find(item=>item.dataset.sessionId===focusedSession&&item.dataset.workspaceId===focusedSessionWorkspace);row?.querySelector('.conversation-link')?.focus({preventScroll:true});if(focusedAction)row?.querySelector('[data-action="'+focusedAction+'"]')?.focus({preventScroll:true});}
     else if(focusedWorkspace){const row=[...list.querySelectorAll('.workspace-row')].find(item=>item.querySelector('.workspace-toggle').dataset.workspaceId===focusedWorkspace);row?.querySelector(workspaceAction==='new'?'.workspace-new-session':workspaceAction==='configure'?'.workspace-configure':workspaceAction==='expand'?'.workspace-disclosure':'.workspace-toggle')?.focus({preventScroll:true});}
+  };
+  search.oninput=()=>{refresh();list.scrollTop=0;};
+  search.onkeydown=event=>{
+    if(event.isComposing)return;
+    if(event.key==='Escape'&&search.value){event.preventDefault();event.stopPropagation();search.value='';search.oninput();}
+    if(event.key==='ArrowDown'){event.preventDefault();list.querySelector('.conversation-link:not(:disabled)')?.focus();}
+  };
+  running.onclick=()=>{
+    running.setAttribute('aria-pressed',String(running.getAttribute('aria-pressed')!=='true'));
+    refresh();list.scrollTop=0;
   };
   const observer=new MutationObserver(refresh);observer.observe(byId('workspace-control'),{attributes:true,attributeFilter:['data-switching']});for(const id of ['workspace-picker','sessions'])observer.observe(byId(id),{childList:true,subtree:true,attributes:true});
   for(const id of ['workspace-config-open','add-workspace','rename','new'])observer.observe(byId(id),{attributes:true,attributeFilter:['disabled','hidden']});
