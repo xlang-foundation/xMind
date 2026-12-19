@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Vue test generation and execution — 2026-12-19
+
+[Edge follow-up and independent grading](evidence/20261219-vue-named-tests.md)
+verified xMind adding 14 assertions and running 95 passing tests across
+seven files. The initial command was broader than requested. I denied
+it and supplied the exact command in a separate turn. All 58 native tests
+passed. Unassisted qualification remains open.
+
 ## Vue navigation and edit recovery — 2026-12-19
 
 [Mac Edge runs and independent checks](evidence/20261218-vue-navigation.md)

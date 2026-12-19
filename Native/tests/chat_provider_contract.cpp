@@ -180,6 +180,38 @@ int main(int argc,char** argv) {
                 current=test_request;
                 current.tools.clear();
                 require(!cantorserve::focus_named_test_edit(current),"Test edit policy bypassed");
+                auto suite=test_request;
+                const std::string heading="import { decode, parse } from '../codec'";
+                Json suite_page={{"path","test/codec.spec.ts"},{"offset",1},{"lines_read",3},{"has_more",true},
+                    {"content",heading+"\n\ntest('old', check)\n"},{"truncated_lines",Json::array()}};
+                suite.messages.back().content=suite_page.dump();
+                for(auto intent:{cantorserve::RepairIntent::test_first,cantorserve::RepairIntent::recover}){
+                    current=suite;
+                    const auto insertion=cantorserve::focus_repair_pages(current,intent);
+                    require(insertion&&insertion->anchor==heading&&current.messages.back().content.find("BEGIN_TEST")!=std::string::npos,
+                        "Missing named import and test insertion");
+                    const std::string code="test('value', () => { expect(encode(0)).toBe('0') })";
+                    ModelCompletion draft{"BEGIN_TEST\n"+code+"\nEND_TEST","","stop"};
+                    cantorserve::repair_page_proposal(draft,*insertion,"new");
+                    auto edit=Json::parse(draft.content)["arguments"];
+                    require(edit["path"]=="test/codec.spec.ts"&&edit["old_text"]==heading&&
+                        edit["new_text"]=="import { decode, parse, encode } from '../codec'\n\n"+code,
+                        "Did not preserve test import or inserted unrelated data");
+                    for(auto bad:{"BEGIN_TEST\ntest('a', () => encode(1))","BEGIN_TEST\ntest('wrong', decode)\nEND_TEST",
+                                 "BEGIN_TEST\nimport { encode } from 'other'\nEND_TEST"}){
+                        ModelCompletion reply{bad,"","stop"};
+                        try{cantorserve::repair_page_proposal(reply,*insertion,"bad");throw std::runtime_error("Malformed named test accepted");}
+                        catch(const ModelProtocolError&){}
+                    }
+                }
+                for(auto line:{"import { decode as other } from '../codec'","import { encode } from '../codec'",
+                               "import { check } from 'vitest'","import { parse } from '../codec'\nimport { check } from './lib'"}){
+                    current=suite;
+                    suite_page["content"]=std::string(line)+"\n\ntest('old', check)\n";
+                    current.messages.back().content=suite_page.dump();
+                    require(!cantorserve::focus_repair_pages(current,cantorserve::RepairIntent::test_first),
+                        "Ambiguous import projected");
+                }
                 auto observed=child;
                 observed.messages.push_back({MessageRole::assistant,"",read.tool_calls});
                 observed.messages.push_back({MessageRole::tool,R"({"path":"lib/source.ts","offset":1,"lines_read":1,"content":"const x = 0\n","has_more":true,"next_offset":2,"truncated_lines":[]})",{},"next"});
