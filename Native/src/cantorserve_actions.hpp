@@ -2775,6 +2775,57 @@ inline bool guard_build_proposal(const ModelRequest& request){
     return user!=request.messages.rend() && recovery_compile_task(user->content);
 }
 
+inline bool plain_message(const ModelMessage& m){
+    return m.tool_calls.empty() && m.tool_call_id.empty() && m.refusal.empty() && m.provider_items_json=="[]";
+}
+
+inline const char* unsupported_proposal(const ModelMessage& m,bool compile=false){
+    if(m.role!=MessageRole::assistant || !plain_message(m))return nullptr;
+    const auto pos=m.content.find_first_not_of(" \t\r\n");
+    if(pos==m.content.npos || (m.content[pos]!='{' && m.content[pos]!='['))return nullptr;
+    const auto raw=Json::parse(m.content,nullptr,false);
+    if(foreign_file(raw))return "[File object omitted. This message is not a write receipt.]";
+    if(foreign_command(raw) || (compile && (raw.is_array() || raw.contains("executable"))))
+        return "[Unsupported command object omitted. This message is not an execution receipt.]";
+    return nullptr;
+}
+
+inline auto first_recovery_attempt(std::vector<ModelMessage>& history,
+                                   std::vector<ModelMessage>::iterator first,std::string_view prompt){
+    const auto duplicate=[&](const ModelMessage& m){
+        return m.role==MessageRole::user && plain_message(m) && m.content==prompt;
+    };
+    const bool compile=recovery_compile_task(prompt);
+    // Cross only a complete duplicate request/proposal pair, never a tool or receipt.
+    while(first!=history.begin()){
+        if(duplicate(first[-1]))--first;
+        else if(first-history.begin()>=2 && duplicate(first[-2]) && unsupported_proposal(first[-1],compile))first-=2;
+        else break;
+    }
+    return first;
+}
+
+// A normal follow-up can immediately follow repeated interrupted turns.
+// Work inside the existing history budget so older tasks cannot reappear.
+inline void compact_previous_recovery(ModelRequest& wire){
+    auto& history=wire.messages;
+    const auto current=std::find_if(history.rbegin(),history.rend(),[](const auto& m){return m.role==MessageRole::user;});
+    if(wire.answer_only || current==history.rend() || current.base()-history.begin()<3 ||
+       !recovery_prompt(current->content).empty())return;
+    // If the follow-up itself was retried, leave each submission visible.
+    auto last=current.base()-2;
+    while(last!=history.begin() && last->role==MessageRole::user &&
+          plain_message(*last) && last->content==current->content)--last;
+    if(last->role!=MessageRole::user || !plain_message(*last))return;
+    const auto prompt=recovery_prompt(last->content);
+    if(prompt.empty())return;
+    auto first=first_recovery_attempt(history,last,prompt);
+    if(first==last)return;
+    history.erase(first,last);
+    history.front().content+=" Earlier identical recovery requests were condensed. Their effects are unknown. "
+        "Use receipts or fresh observations to verify work. Follow the latest user request.";
+}
+
 // An interrupted recovery may leave several identical user messages and
 // obsolete proposals. Compact only the wire copy before the history budget.
 // Keep every receipt, user constraint, and intervening turn in order.
@@ -2809,33 +2860,9 @@ inline bool compact_recovery_history(ModelRequest& wire){
         }
     }
     if(observed.size()!=2)return false;
-    const auto plain=[](const ModelMessage& m){
-        return m.tool_calls.empty() && m.tool_call_id.empty() && m.refusal.empty() && m.provider_items_json=="[]";
-    };
-    const auto duplicate=[&](const ModelMessage& m){
-        return m.role==MessageRole::user && plain(m) && m.content==prompt;
-    };
-    const bool compile=recovery_compile_task(prompt);
-    const auto unsupported=[&](const ModelMessage& m,bool same_task=false)->const char*{
-        if(m.role!=MessageRole::assistant || !plain(m))return nullptr;
-        const auto pos=m.content.find_first_not_of(" \t\r\n");
-        if(pos==m.content.npos || (m.content[pos]!='{' && m.content[pos]!='['))return nullptr;
-        const auto raw=Json::parse(m.content,nullptr,false);
-        if(foreign_file(raw))return "[File object omitted. This message is not a write receipt.]";
-        if(foreign_command(raw) || (same_task && compile && (raw.is_array() || raw.is_object())))
-            return "[Unsupported command object omitted. This message is not an execution receipt.]";
-        return nullptr;
-    };
-    // A bare proposal can split a series of identical recovery prompts.
-    // Cross only a complete duplicate request/proposal pair, never a tool or receipt.
-    auto first=start-1;
-    while(first!=history.begin()){
-        if(duplicate(first[-1]))--first;
-        else if(first-history.begin()>=2 && duplicate(first[-2]) && unsupported(first[-1],true))first-=2;
-        else break;
-    }
+    const auto first=first_recovery_attempt(history,start-1,prompt);
     for(auto it=history.begin();it<first;++it){
-        if(const auto note=unsupported(*it)){
+        if(const auto note=unsupported_proposal(*it)){
             it->content=note;
             continue;
         }
@@ -2879,6 +2906,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     }
     const bool recovered_sources=compact_recovery_history(wire);
     bound_action_history(wire);
+    compact_previous_recovery(wire);
     compact_server_replies(wire);
     // This text-only route rejects native tool receipts. Quote the data in
     // a separate observation, never as part of a user instruction.

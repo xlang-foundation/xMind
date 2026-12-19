@@ -137,6 +137,43 @@ int main() {
             assert(separate.messages.size()>compact.messages.size());
             if(variant==3)assert(separate.messages[11].content.ends_with(" Do not edit."));
         }
+        {
+            auto follow=initial;
+            const auto attempt=draft+" Build sample and run tests.";
+            follow.messages={{MessageRole::system,"policy"},{MessageRole::user,"Preserve unrelated work."},
+                {MessageRole::user,attempt},{MessageRole::user,attempt},
+                {MessageRole::assistant,R"({"cmd":["PRIVATE"]})"},
+                {MessageRole::user,attempt},{MessageRole::assistant,R"({"path":"sample.cpp","content":"PRIVATE"})"},
+                {MessageRole::user,attempt},{MessageRole::assistant,R"(["PRIVATE"])"},
+                {MessageRole::user,attempt},{MessageRole::user,"Continue with sample.cpp and sample_test.cpp."}};
+            auto wire=follow;
+            cantorserve::compact_previous_recovery(wire);
+            assert(wire.messages.size()==4);
+            assert(wire.messages[1].content=="Preserve unrelated work." && wire.messages[2].content==attempt);
+            assert(wire.messages.back().content.starts_with(follow.messages.back().content));
+            assert(follow.messages.size()==11);
+            auto again=follow;
+            again.messages.push_back(follow.messages.back());
+            cantorserve::compact_previous_recovery(again);
+            assert(again.messages.size()==5 && again.messages[2].content==attempt);
+            assert(again.messages[3].content==again.messages[4].content);
+            const auto projected=cantorserve::text_actions(follow);
+            assert(std::ranges::count_if(projected.messages,[&](const auto& msg){return msg.content==attempt;})==1);
+            for(const auto& msg:projected.messages)assert(msg.content.find("PRIVATE")==msg.content.npos);
+            for(int variant=0;variant<5;++variant){
+                auto different=follow;
+                auto& barrier=different.messages[8];
+                if(variant==0)barrier.content="Stop. No permission.";
+                if(variant==1)barrier.refusal="Refused";
+                if(variant==2)barrier.provider_items_json="[{}]";
+                if(variant==3)barrier.role=MessageRole::developer;
+                if(variant==4)different.messages[9].content+=" Do not edit.";
+                auto other=different;
+                cantorserve::compact_previous_recovery(other);
+                assert(other.messages.size()>wire.messages.size());
+                if(variant==4)assert(other.messages[other.messages.size()-2].content.ends_with(" Do not edit."));
+            }
+        }
         auto build=fresh;
         for(auto& msg:build.messages){
             if(msg.role==MessageRole::tool && (msg.tool_call_id=="sample.cpp"||msg.tool_call_id=="sample_test.cpp")){

@@ -1,12 +1,21 @@
 # xMind validation status
 
+## Command validation and follow-up history — 2026-12-19
+
+The [paired Edge follow-ups](evidence/20261219-recovery-order.md#a-normal-follow-up-after-repeated-recovery)
+reduced first-request input from 4,618 to 1,980 tokens. Both live
+attempts ended with empty replies before a build. Earlier recovery
+identified invalid JSON and an ambiguous action field. A wire test
+confirmed rejected JSON arrays stay out of streamed chat. The latest
+isolated Mac build passed 58 native tests. Runpack remains unfinished.
+
 ## Unsupported proposals during recovery — 2026-12-19
 
 Three [Edge runs](evidence/20261219-recovery-order.md#recovery-with-repeated-attempts-and-a-bare-command-list)
 showed completion without executing the proposed work. Decoder replay
 now rejects all three recorded responses without dispatch. A live runpack
 build, invalid-input checks and demo by xMind remain outstanding.
-The [latest Edge run](evidence/20261219-recovery-order.md#live-retest-on-28ed48d8)
+The [earlier Edge run](evidence/20261219-recovery-order.md#live-retest-on-28ed48d8)
 correctly failed after malformed command arguments and two empty responses.
 The new empty-first correction passed against a synthetic HTTP peer.
 

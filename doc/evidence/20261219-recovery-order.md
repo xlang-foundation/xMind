@@ -310,3 +310,36 @@ Historical records remain intact.
 Build `5a2c44ced971383981d68396b550fc4d167f739c355bc171d727f3947fcf1d99`
 passed 58/58 native tests in 92.04 s. After the idle restart, the
 server returned 200 on /ui/.
+
+## A normal follow-up after repeated recovery
+
+Use the same Edge session, workspace, provider, model and permissions.
+Prefix the original request in 9443 with "Continue with runpack.cpp and
+runpack_test.cpp. Preserve existing work." Remove the interrupted-turn
+wrapper. On build 5a2c44ce, run `2579f97b9ba2493ea7a0159832de4f6d`
+returned empty text on both attempts. Usage was 4,618/42 and 4,377/45
+input/output tokens. After reload Edge still showed a failed run.
+The agent did not perform any operations.
+
+Replay the role and content of messages 9448 through 9463 in sequence
+with a system message containing "policy". After bound_action_history
+the retained content totaled 11,737 bytes including ten identical
+recovery prompts and three bare proposals. compact_previous_recovery
+reduced this to 1,255 bytes with one recovery prompt, no bare proposals
+and an unchanged final user message. These counts refer to the isolated
+message slice, not serialized provider requests. The regression in
+native_requested_source_contract also checks changed constraints,
+refusals, developer messages, provider metadata and retried follow-ups.
+The on-disk journal was not edited.
+
+The isolated Mac build
+`faf45270e1ec3c497bf447565f6f9d4499955f574a11a747022b685b87cae9f8`
+passed 58/58 native tests in 92.59 s. After an idle restart submit
+the same follow-up once in Edge. Messages 9463 and 9464 match.
+Run `165ed82150a04eca9002014a484ca58a` used 1,980/31 and 1,739/34
+input/output tokens with zero cached input. First-request input fell
+57% from 4,618. Events 133950–133962 still show empty responses,
+and Edge retained the failure after reload. There were no operations.
+Source and test hashes and the tracked workspace diff were unchanged.
+This run establishes a context reduction only. It does not identify
+whether generation or serving caused the empty content.
