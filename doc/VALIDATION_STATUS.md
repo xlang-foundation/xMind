@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Vue navigation and edit recovery — 2026-12-19
+
+[Mac Edge runs and independent checks](evidence/20261218-vue-navigation.md)
+show xMind locating and adding a public helper with one approved edit.
+All 58 native tests passed. Independent checks passed for the 94 existing
+shared tests, production builds, declarations, types and 65,586 runtime
+cases. xMind failed to add its own tests or run the suite. The original
+and follow-up attempts remain failed.
+
 ## Vue feature discovery — 2026-12-18
 
 [Three live Edge attempts](evidence/20261218-vue-discovery.md) preserved the

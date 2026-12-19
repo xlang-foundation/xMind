@@ -61,6 +61,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     }
     std::vector<std::string> listed;
     bool compiler_read=false;
+    std::optional<NavigationChoices> navigation;
     if(text_mode&&!inspection&&request.messages.size()>=3&&request.messages.back().role==MessageRole::tool){
         inspection=request;
         listed=focus_listed_sources(*inspection,mode==Exchange::text_document);
@@ -69,7 +70,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             listed=focus_compile_read(*inspection,document);
             compiler_read=!listed.empty();
         }
-        if(listed.empty())inspection.reset();
+        if(listed.empty())navigation=focus_navigation(*inspection);
+        if(listed.empty()&&!navigation)inspection.reset();
     }
     const auto& offered=inspection?*inspection:request;
     auto wire=text_mode&&!inspection ? std::optional{cantorserve::text_actions(request,config.omit_plan_revision,mode==Exchange::text_document)} : std::nullopt;
@@ -78,7 +80,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         config.chat_dialect==ChatDialect::mistral?serialize_mistral_request(config,request):serialize_chat_request(config,wire ? *wire : request);
     if(!sink) throw std::invalid_argument("Model event sink is required");
     if(config.chat_dialect==ChatDialect::deepseek&&!bearer)throw std::invalid_argument("DeepSeek requires a backend credential");
-    cantorserve::PublicText display(!listed.empty()||pages.has_value()||!request.unfinished_file.empty());
+    cantorserve::PublicText display(navigation.has_value()||!listed.empty()||pages.has_value()||!request.unfinished_file.empty());
     ModelCompletion result;
     if(mode==Exchange::text_document||mode==Exchange::text_followup){
         auto document=nlohmann::json::parse(body);
@@ -88,7 +90,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             bearer,8*1024*1024,cancel);
         sink({"model.http_first_body","{}"});
         result=cantorserve::document_reply(reply,sink);
-        if(inspection&&!pages&&listed.empty())discovery_proposal(result,request.messages.back().content);
+        if(inspection&&!navigation&&!pages&&listed.empty())discovery_proposal(result,request.messages.back().content);
         if(!result.refusal.empty())sink({"model.refusal",nlohmann::json{{"text",result.refusal}}.dump()});
     }else{
         std::string empty_shape,usage_json="null";
@@ -149,7 +151,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         for(int i=0;i<4;++i)id<<std::setw(8)<<static_cast<std::uint32_t>(source());
         try{
             if(pages)repair_page_proposal(result,*pages,id.str());
-            if(!listed.empty()&&(mode==Exchange::text_document||(compiler_read&&mode==Exchange::text_followup)))single_listed_read(result,listed,id.str(),compiler_read);
+            if(navigation)navigation->select(result,id.str());
+            else if(!listed.empty()&&(mode==Exchange::text_document||(compiler_read&&mode==Exchange::text_followup)))single_listed_read(result,listed,id.str(),compiler_read);
             else if(!listed.empty())listed_read_proposals(result,listed,id.str(),compiler_read);
             else cantorserve::decode_action(result,offered,id.str(),config.omit_plan_revision);
             cantorserve::check_execution_limit(request,result);

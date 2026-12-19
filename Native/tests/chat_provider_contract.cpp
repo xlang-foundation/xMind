@@ -139,6 +139,75 @@ int main(int argc,char** argv) {
                 require(cantorserve::focus_repair_discovery(direct),"Direct feature discovery unavailable");
                 require(!cantorserve::focus_repair_discovery(feature,false)&&feature.tools.size()==5,
                     "Feature listing must allow normal directory navigation");
+                auto root=feature;
+                root.messages.push_back({MessageRole::assistant,"",{{"one","list_files",R"({"path":"."})"}}});
+                root.messages.push_back({MessageRole::tool,R"({"path":".","truncated":true,"entries":[{"kind":"directory","name":"lib"},{"kind":"file","name":"../skip"}]})",{},"one"});
+                auto current=root;
+                auto choices=cantorserve::focus_navigation(current);
+                require(choices&&choices->folders.contains("lib")&&choices->files.empty()&&current.tools.size()==2,
+                    "Missing safe partial listing");
+                ModelCompletion directory{"DIRECTORY lib\n","","stop"};
+                choices->select(directory,"two");
+                require(directory.tool_calls.size()==1&&directory.tool_calls.front().name=="list_files","Directory selection failed");
+                auto child=root;
+                child.messages.push_back({MessageRole::assistant,"",directory.tool_calls});
+                child.messages.push_back({MessageRole::tool,R"({"path":"lib","truncated":false,"entries":[{"kind":"file","name":"source.ts"}]})",{},"two"});
+                current=child;
+                choices=cantorserve::focus_navigation(current);
+                require(choices&&choices->folders.empty()&&choices->files.contains("lib/source.ts"),"Nested navigation failed");
+                for(auto bad:{"DIRECTORY lib/source.ts","FILE lib/fake.ts","FILE source.ts","RUN [\"ls\"]","lib/source.ts\nlib","../skip"}){
+                    ModelCompletion reply{bad,"","stop"};
+                    try{choices->select(reply,"next");throw std::runtime_error("Unsafe navigation accepted");}
+                    catch(const ModelProtocolError&){}
+                    require(reply.tool_calls.empty(),"Invalid choice created an action");
+                }
+                ModelCompletion read{"FILE lib/source.ts","","stop"};
+                choices->select(read,"next");
+                require(read.tool_calls.front().name=="read_file"&&Json::parse(read.tool_calls.front().arguments_json)["limit"]==120,
+                    "File selection lost bounded read");
+                auto test_request=feature;
+                test_request.messages.back().content="Add unit tests for encode in test/codec.spec.ts. Run them.";
+                test_request.messages.push_back({MessageRole::assistant,"",{{"test","read_file",R"({"path":"test/codec.spec.ts"})"}}});
+                test_request.messages.push_back({MessageRole::tool,R"({"path":"test/codec.spec.ts","offset":1,"lines_read":1,"content":"test('old', check)\n","has_more":true,"next_offset":2,"truncated_lines":[]})",{},"test"});
+                current=test_request;
+                const auto test_pages=cantorserve::focus_repair_pages(current);
+                require(test_pages&&test_pages->observed.contains("test/codec.spec.ts")&&current.tools.size()==1&&
+                    current.tools[0].name=="edit_file"&&current.messages.back().content.find("Run them.")!=std::string::npos,
+                    "Missing named test edit recovery");
+                current=test_request;
+                current.messages[1].content="Add tests for encode in other/test/codec.spec.ts.";
+                require(!cantorserve::focus_named_test_edit(current),"Wrong test path offered");
+                current=test_request;
+                current.tools.clear();
+                require(!cantorserve::focus_named_test_edit(current),"Test edit policy bypassed");
+                auto observed=child;
+                observed.messages.push_back({MessageRole::assistant,"",read.tool_calls});
+                observed.messages.push_back({MessageRole::tool,R"({"path":"lib/source.ts","offset":1,"lines_read":1,"content":"const x = 0\n","has_more":true,"next_offset":2,"truncated_lines":[]})",{},"next"});
+                current=observed;
+                const auto pages=cantorserve::focus_repair_pages(current);
+                require(pages&&pages->observed.contains("lib/source.ts")&&current.tools.size()==1&&
+                    current.tools.front().name=="edit_file"&&current.messages.size()==2&&
+                    current.messages.back().content.find("const x = 0")!=std::string::npos&&
+                    current.messages.back().content.find("first page only")!=std::string::npos,
+                    "Navigation retry did not isolate the observed page");
+                ModelCompletion wrong{"EDIT lib/other.ts\nOLD\na\nNEW\nb\nEND_EDIT","","stop"};
+                try{cantorserve::repair_page_proposal(wrong,*pages,"save");throw std::runtime_error("Unobserved edit accepted");}
+                catch(const ModelProtocolError&){}
+                current=observed;
+                current.messages.back().tool_call_id="other";
+                require(!cantorserve::focus_navigation_edit(current),"Unmatched source receipt accepted");
+                current=observed;
+                current.messages[1].content="Add a helper with tests before changing the code.";
+                require(!cantorserve::focus_navigation_edit(current),"Ordered work bypassed");
+                current=child;
+                current.messages.back().tool_call_id="other";
+                require(!cantorserve::focus_navigation(current),"Cross-call receipt accepted");
+                current=child;
+                current.messages[3].content=R"({"path":".","truncated":false,"entries":[]})";
+                require(!cantorserve::focus_navigation(current),"Unlisted directory accepted");
+                current=root;
+                current.tools.clear();
+                require(!cantorserve::focus_navigation(current),"Missing permission bypassed");
                 for(auto text:{"Explain how to add tests.","Add tests to a new project from scratch.",
                                "Do not add tests.","In src, add support for tests without listing files.",
                                "In src, add support for latest versions."}){
