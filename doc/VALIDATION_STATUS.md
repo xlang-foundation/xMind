@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Standalone console — 2026-12-18
+
+[Console platform checks](evidence/20261218-console-platforms.md) passed twice
+on macOS. Windows x64 and Linux x64 and arm64 linked. Native execution on
+Windows and Linux remains open.
+
 ## CLI and editor usage — 2026-12-18
 
 [Mac client comparison](evidence/20261218-cli-editor-usage.md) found
