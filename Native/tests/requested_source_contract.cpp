@@ -1656,8 +1656,39 @@ int main() {
         const auto pipes=turn_limits("Fix the unclosed subprocess pipes in tests/native/net/run_module.py. Close both server streams after the server has exited, including on client failure. Keep all assertions, diagnostics and timeout handling intact. Only edit this file. Do not run commands yet.");
         assert(pipes.edit_target=="tests/native/net/run_module.py" && !pipes.unresolved_target && !pipes.no_edits);
         assert(pipes.no_commands);
+        const auto apply=turn_limits("Apply your proposed fix for xlang3_curmodule_probe_import in CMakeLists.txt. Keep the change minimal and preserve the existing behavior for nested builds. Only edit that file. Do not run commands yet.");
+        assert(apply.edit_target=="CMakeLists.txt"&&!apply.unresolved_target&&!apply.no_edits&&apply.no_commands);
+        assert(turn_limits("Please apply the patch to `lib/Store Files/cache.cc`. Only edit this file.").edit_target=="lib/Store Files/cache.cc");
+        assert(turn_limits("Apply the proposed change in src/App.vue. Only edit that file.").edit_target=="src/App.vue");
+        {
+            ModelRequest follow;
+            const std::string task="Apply your proposed change in src/cache.cc. Only edit this file.";
+            const std::string suggestion="src/cache.cc\n```cpp\n  begin_cache_operation();\n  perform_common_setup();\n  end_cache_operation();\n```";
+            follow.messages={{MessageRole::assistant,suggestion},{MessageRole::user,task},
+                {MessageRole::assistant,"Which single file should I edit?"},{MessageRole::user,task}};
+            const auto context=proposed_edit_context(follow,"src/cache.cc");
+            assert(context==suggestion&&proposed_edit_context(follow,"other.cc").empty());
+            const auto original=std::string(60,'\n')+"begin_cache_operation();\nperform_common_setup();\nend_cache_operation();\n";
+            assert(proposed_edit_offset(original+"perform_common_setup();\n",context)==49);
+            assert(proposed_edit_offset(original+original,context)==1);
+            const auto extended=suggestion+"\n```cpp\ncreate_worker_thread();\nstart_worker_thread();\n```";
+            assert(proposed_edit_offset("create_worker_thread();\n"+original,extended)==50);
+            assert(proposed_edit_offset(std::string(50,'\n')+"create_worker_thread();\nstart_worker_thread();\n"+original,extended)==1);
+            assert(proposed_edit_offset(original+std::string(80,'\n')+"other_statement();",context)==49);
+            assert(proposed_edit_offset(original,context.substr(0,context.size()-3))==1);
+            assert(proposed_edit_offset("begin_cache_operation();"+std::string(60,'\n')+"end_cache_operation();",context)==1);
+            follow.messages[1].content="Different task";
+            assert(proposed_edit_context(follow,"src/cache.cc").empty());
+        }
         assert(turn_limits("Please fix the leaked handle in `src/Helper Files/Io.cpp`. Only edit this file.").edit_target=="src/Helper Files/Io.cpp");
         for(auto task:{"Finish the work in ../secret.ts. Only edit this file.",
+                       "Apply the fix in a.py or b.py. Only edit that file.",
+                       "Apply your change in ../private.ts. Only edit this file.",
+                       "Apply the patch for a.ts in b.ts. Only edit that file.",
+                       "Apply the change in a.cc. Do not read files. Only edit this file.",
+                       "Apply the fix in a.cc. Also change b.cc. Only edit that file.",
+                       "Apply the fix for one or two in a.cc. Only edit that file.",
+                       "Apply this example in a.ts. Only edit this file.",
                        "Fix the error in ../other.py. Only edit this file.",
                        "Fix the error in a.py or b.py. Only edit this file.",
                        "Fix the error in a.py. Compare with b.py. Only edit this file.",

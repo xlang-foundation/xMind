@@ -192,9 +192,10 @@ class PosixAgent final : public RunExecutor {
         return result;
     }
 
+    struct ReadHint {std::string_view suite,proposal;};
     Json dispatch_tool(PosixEditVersions& versions, const std::string& operation, const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
               std::stop_token cancel, const InstructionPrecondition& guidance, const std::string& binding,
-              std::string_view suite, std::string* successor,PosixMcpServers::Connection* external,
+              ReadHint hint, std::string* successor,PosixMcpServers::Connection* external,
               std::string_view program,const std::vector<std::string>& recovery_names) {
         try {
             // A longer coding turn must not lengthen an individual approval.
@@ -309,7 +310,10 @@ class PosixAgent final : public RunExecutor {
                     return {{"path",path},{"offset",start},{"lines_read",last-start+1},
                             {"has_more",rule.at("has_more")},{"content_sha256",snapshot.content_sha256},{"rule",rule}};
                 }
+                const auto [suite,proposal]=hint;
                 int offset=args.value("offset",test_suite_offset(snapshot.content,suite));
+                if(!proposal.empty()&&!args.contains("offset")&&!args.contains("symbol")&&suite.empty())
+                    offset=proposed_edit_offset(snapshot.content,proposal);
                 if(!suite.empty()&&path.ends_with("/CTestTestfile.cmake")){
                     offset=ctest_registration_line(snapshot.content,suite);
                     if(!offset)return {{"error",{{"code","no_unique_ctest_registration"}}}};
@@ -401,7 +405,7 @@ class PosixAgent final : public RunExecutor {
     // Do not mirror source, prompt text, browser input or command arguments here.
     Json tool(PosixEditVersions& versions, const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
               std::stop_token cancel, const InstructionPrecondition& guidance = {}, const std::string& binding={},
-              std::string_view suite={}, std::string* successor=nullptr,PosixMcpServers::Connection* external=nullptr,
+              ReadHint hint={}, std::string* successor=nullptr,PosixMcpServers::Connection* external=nullptr,
               std::string_view program={},const std::vector<std::string>& recovery_names={}) {
         const auto operation = operation_id();
         Json event{{"activity_id",operation},{"operation_id",operation},{"name",call.name}};
@@ -439,7 +443,7 @@ class PosixAgent final : public RunExecutor {
             if (file) acquire(shared,deadline,cancel);
             else acquire(exclusive,deadline,cancel);
             if(guidance.verify)guidance.verify(cancel);
-            return dispatch_tool(versions,operation,call,run,deadline,cancel,guidance,binding,suite,successor,external,program,recovery_names);
+            return dispatch_tool(versions,operation,call,run,deadline,cancel,guidance,binding,hint,successor,external,program,recovery_names);
         }();
         const bool command = call.name=="run_command" || call.name=="run_validation";
         const bool server_failed = (call.name=="dev_server" || call.name=="browser_check") &&
@@ -829,7 +833,10 @@ class PosixAgent final : public RunExecutor {
                             const ModelToolCall read{operation_id(),"read_file",read_args.dump()};
                             const auto suite=!named && !offset && pages.size()==1 && !policy.plan_first
                                 ?requested_test_suite(latest.content,path):std::string{};
-                            const auto page=tool(versions,read,id,deadline,cancel,guidance, {},suite);
+                            const auto proposal=initial_request&&!policy.plan_first&&!policy.no_edits&&policy.edit_target==path&&
+                                !named&&!offset&&pages.size()==1&&attachment_context.empty()
+                                ?proposed_edit_context(request,path):std::string_view{};
+                            const auto page=tool(versions,read,id,deadline,cancel,guidance,{},{suite,proposal});
                             if(page.contains("error") && !(named &&
                                page.at("error").value("code","")=="no_unique_declaration_hint")){
                                 failure="requested_source_unavailable";
@@ -1241,7 +1248,7 @@ class PosixAgent final : public RunExecutor {
                             if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
                             const ModelToolCall read{operation_id(),"read_file",
                                 Json{{"path",test_layout.registration},{"limit",1}}.dump()};
-                            const auto page=tool(versions,read,id,deadline,cancel,guidance,{},listed_test);
+                            const auto page=tool(versions,read,id,deadline,cancel,guidance,{},{listed_test,{}});
                             test_layout.enrich(artifact_observation,workspace_.root,listed_test,page);
                             auto layout=Json::parse(artifact_observation,nullptr,false);
                             if(const auto output=test_layout.ninja_output(layout);!output.empty()){

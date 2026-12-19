@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cctype>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1059,15 +1060,26 @@ inline std::optional<std::string_view> scoped_file_opening(std::string_view prom
     if(this_file&&(prompt.starts_with("In ")||prompt.starts_with("in ")))return prompt.substr(3);
     // Resolve "Fix the ... in <path>. Only edit this file." only within
     // the opening imperative. Let scoped_file_target reject a second path.
-    if(this_file&&(prompt.starts_with("Fix the ")||prompt.starts_with("fix the "))){
-        const auto object=prompt.substr(8);
-        const auto split=object.find(" in ");
+    const bool apply=prompt.starts_with("Apply ")||prompt.starts_with("apply ");
+    if(this_file&&(apply||prompt.starts_with("Fix the ")||prompt.starts_with("fix the "))){
+        const auto object=prompt.substr(apply?6:8);
+        const auto split=apply?std::min(object.find(" in "),object.find(" to ")):object.find(" in ");
         if(!split||split>128)return {};
         const auto description=object.substr(0,split);
         if(description.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-")!=description.npos)
             return {};
         std::string lower=" "+std::string(description)+" ";
         for(auto& ch:lower)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+        if(apply){
+            auto change=std::string_view(lower).substr(1);
+            if(change.starts_with("your "))change.remove_prefix(5);
+            else if(change.starts_with("the "))change.remove_prefix(4);
+            if(change.starts_with("proposed "))change.remove_prefix(9);
+            const auto noun=change.substr(0,change.find(' '));
+            if(noun!="fix"&&noun!="change"&&noun!="patch")return {};
+            change.remove_prefix(noun.size());
+            if(change!=" "&&(!change.starts_with(" for ")||change.size()<=5))return {};
+        }
         for(auto veto:{" not "," except "," without "," instead "," or "," and "," never "})
             if(lower.find(veto)!=lower.npos)return {};
         return object.substr(split+4);
@@ -1963,6 +1975,66 @@ inline std::string requested_test_suite(std::string_view prompt,std::string_view
         i=end+1;
     }
     return hint;
+}
+
+// The user has already named and restricted the edit to one file. An
+// earlier proposal can help locate a page, never select a file or edit.
+inline std::string_view proposed_edit_context(const ModelRequest& request,const std::string& path){
+    const auto& history=request.messages;
+    if(history.empty()||history.back().role!=MessageRole::user)return {};
+    std::string_view prompt=history.back().content;
+    if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
+    if(!(prompt.starts_with("Apply ")||prompt.starts_with("apply "))||
+       scoped_file_target(prompt,true)!=path)return {};
+    for(auto i=history.size()-1;i>0;){
+        const auto& message=history[--i];
+        if(message.role==MessageRole::user&&message.content==history.back().content)continue;
+        if(message.role!=MessageRole::assistant||!message.tool_calls.empty()||!message.refusal.empty())return {};
+        const auto& body=message.content;
+        if(body.starts_with("Which single file should I edit?")&&i&&history[i-1].role==MessageRole::user&&
+           history[i-1].content==history.back().content)continue;
+        if(body.size()>16384||body.find(path)==body.npos||body.find("```")==body.npos)return {};
+        return body;
+    }
+    return {};
+}
+
+inline int proposed_edit_offset(std::string_view text,std::string_view proposal){
+    if(proposal.empty()||proposal.size()>16384)return 1;
+    const auto line=[](std::string_view& source){
+        const auto end=source.find('\n');
+        auto row=source.substr(0,end);
+        source=end==source.npos?std::string_view{}:source.substr(end+1);
+        const auto first=row.find_first_not_of(" \t\r");
+        if(first==row.npos)return std::string_view{};
+        return row.substr(first,row.find_last_not_of(" \t\r")-first+1);
+    };
+    std::map<std::string_view,int> anchors;
+    bool code=false;
+    while(!proposal.empty()){
+        const auto row=line(proposal);
+        if(row.starts_with("```")){code=!code;continue;}
+        if(code&&row.size()>=16&&row.size()<=512&&!row.starts_with("#")&&!row.starts_with("//"))
+            anchors.emplace(row,0);
+    }
+    if(code||anchors.size()<2||anchors.size()>80)return 1;
+    for(int n=1;!text.empty();++n){
+        const auto found=anchors.find(line(text));
+        if(found==anchors.end())continue;
+        found->second=found->second?-1:n;
+    }
+    // Ignore isolated lines. All nearby pairs must fit on one short
+    // span, even if one of two competing blocks has more matches.
+    std::vector<int> positions;
+    for(const auto& [row,n]:anchors)if(n>0)positions.push_back(n);
+    std::sort(positions.begin(),positions.end());
+    int first=0;
+    for(std::size_t i=1;i<positions.size();++i){
+        if(positions[i]-positions[i-1]>32)continue;
+        if(!first)first=positions[i-1];
+        if(positions[i]-first>32)return 1;
+    }
+    return std::max(1,first-12);
 }
 
 inline int test_suite_offset(std::string_view text,std::string_view hint){

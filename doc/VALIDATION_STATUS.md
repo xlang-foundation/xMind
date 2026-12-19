@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Follow-up edit, build and regression test — 2026-12-19
+
+[The Mac Edge run](evidence/20261219-apply-followup.md) applied a reviewed
+change in the xlang3 benchmark, rebuilt its probe package and passed the
+previously failing import test. Only CMakeLists.txt changed relative to
+the pre-run inventory. The edit response claimed success before validation.
+Keep this reporting issue open. The targeted pass does not cover the full
+xlang3 suite or nested builds. All 60 xMind Mac tests passed.
+
 ## Generated build rules — 2026-12-19
 
 [The read-only Edge rerun](evidence/20261219-ctest-artifacts.md#generated-link-rule-for-the-observed-library)
