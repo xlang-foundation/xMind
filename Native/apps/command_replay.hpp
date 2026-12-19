@@ -624,14 +624,21 @@ public:
         return false;
     }
     std::string execution_record() const {
-        if(!command_requested_&&!command_attempted_)return {};
+        if(!command_requested_&&!command_attempted_){
+            if(!file_changes_)return {};
+            return "**xMind verification** · Saved "+applied_files()+
+                ". No build or test result was recorded after the change.\n\n";
+        }
         std::string detail;
         if(!finished_)detail="No command or validation exit was recorded in this turn.";
         else if(file_changes_&&!exit_after_write_)detail="No command or validation exit was recorded after the latest file change.";
         else if(!latest_exit_)detail="The latest command or validation attempt has no confirmed exit.";
         else if(latest_signal_)detail="The launched process terminated on signal "+std::to_string(*latest_signal_)+
             " (exit code "+std::to_string(*latest_exit_)+"). The cause is unconfirmed.";
-        else if(*latest_exit_!=0)detail="The latest command or validation returned exit code "+std::to_string(*latest_exit_)+".";
+        else if(*latest_exit_!=0){
+            detail="The latest command or validation returned exit code "+std::to_string(*latest_exit_)+".";
+            if(!latest_tests_.empty())detail+=" The test run did not pass. The runner reported "+latest_tests_;
+        }
         else if(!unresolved_.empty())detail=earlier_exits();
         else if(!launch_warnings_.empty())detail="A command returned exit code 0, but its stderr suggests a child program failed to launch. Verify the intended check ran.";
         else if(shell_test_ && latest_tests_.empty())
@@ -808,6 +815,9 @@ public:
                   "If the requested check remains and is permitted, propose the correct invocation for review.";
         if(latest_exit_==0 && !unresolved_.empty())
             info+=" "+earlier_exits()+" Check earlier results against the task before claiming success.";
+        if(latest_exit_&&*latest_exit_!=0&&!latest_tests_.empty())
+            info+=" The test invocation failed. Distinguish delivering a requested report from resolving failures. "
+                "Do not conclude that no further work is needed. Respect limits on retries and edits.";
         if(build_driver_)info+=" Attribute each test count to the child program that printed it when known. "
             "Quote a command echoed immediately before a test summary as output, not proof of execution. "
             "Describe build recipe checks separately. A passing build does not establish a combined total. "
@@ -815,10 +825,14 @@ public:
         if(!latest_tests_.empty())info+=" Latest test runner summary: "+latest_tests_+
             " Distinguish tests from files. Report these counts and the observed exit separately. Limit claims to this invocation. Do not imply the entire project was tested.";
         if(!file_changes_)return info;
-        info+=" This turn applied "+applied_files()+". A later read shows the updated state. "
+        info+=" This turn applied "+applied_files()+". "
               "Acknowledge the applied changes even if no further edits are needed.";
         if(exit_after_write_)info+=" The latest command after the last change returned exit code "+
             std::to_string(*exit_after_write_)+". Use its receipt. Do not repeat completed verification.";
+        else info+=" No command or validation exit was recorded after the latest file change. "
+            "Describe the saved change and its intended effect. Do not say the issue is resolved, the build succeeded, "
+            "tests passed or no further action is needed. Earlier results do not verify this revision. "
+            "If commands are prohibited, respect that limit and leave verification for a later turn.";
         return info;
     }
     // Preserve the model answer and distinguish the run's verified effects

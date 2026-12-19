@@ -1379,6 +1379,27 @@ struct NavigationChoices {
     std::string symbol;
     std::set<std::string> queries;
     std::vector<std::pair<std::string,int>> hits;
+    // Nearby locations in a single file can be inspected in one read.
+    // The byte budget can still shorten the page, so later decisions
+    // must use the actual receipt, never presumed coverage.
+    std::optional<Json> shared_page()const{
+        if(hits.size()<2)return {};
+        const auto& path=hits.front().first;
+        int first=hits.front().second,last=first;
+        for(const auto& [file,line]:hits){
+            if(file!=path)return {};
+            first=std::min(first,line);
+            last=std::max(last,line);
+        }
+        if(last-first>32)return {};
+        return Json{{"path",path},{"offset",std::max(1,first-4)},{"limit",48}};
+    }
+    bool matches_page(const Json& args)const{
+        if(const auto common=shared_page();common&&args==*common)return true;
+        return std::ranges::any_of(hits,[&](const auto& hit){
+            return args==Json{{"path",hit.first},{"offset",std::max(1,hit.second-16)},{"limit",48}};
+        });
+    }
     void select(ModelCompletion& result,const std::string& id)const{
         const auto first=result.content.find_first_not_of(" \r\n\t");
         if(result.finish_reason!="stop"||!result.refusal.empty()||!result.tool_calls.empty())
@@ -1621,14 +1642,50 @@ public:
 
 inline std::optional<NavigationChoices> focus_missing_import(ModelRequest& request);
 
+// Match a literal target passed to a test driver. Do not use this value
+// to open a file, and reject conflicting platform branches.
+inline std::string test_driver_target(std::string_view text,const std::string& test){
+    const auto prefix="add_test(NAME "+test+" COMMAND ";
+    constexpr std::string_view marker=" $<TARGET_FILE:";
+    std::string target;
+    while(!text.empty()){
+        const auto end=text.find('\n');
+        auto row=text.substr(0,end);
+        text=end==text.npos?std::string_view{}:text.substr(end+1);
+        const auto first=row.find_first_not_of(" \t");
+        if(first==row.npos||!row.substr(first).starts_with(prefix))continue;
+        row.remove_prefix(first+prefix.size());
+        const auto pos=row.find(marker);
+        if(pos==row.npos||!pos||!row.ends_with(')')||row.find('#')!=row.npos||
+           row.find(marker,pos+1)!=row.npos)return {};
+        row.remove_prefix(pos+marker.size());
+        const auto close=row.find('>');
+        if(!close||close>128||close+1>=row.size()||(row[close+1]!=')'&&row[close+1]!=' '))return {};
+        const auto name=row.substr(0,close);
+        if(name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=name.npos||
+           (!target.empty()&&name!=target))return {};
+        target=name;
+    }
+    return target;
+}
+
 // For an explicit project inspection, the sole user-named failing test
 // needs no model classification. Keep these local observations scoped to
 // this turn and insert them before any later model-selected tool receipts.
 class DiagnosticLookup {
     std::string question;
     std::vector<ModelMessage> observations;
+    bool located=false;
 public:
-    bool inspected()const{return observations.size()>=4;}
+    bool located_test()const{return located;}
+    std::string driver_target(const std::string& test)const{
+        if(observations.size()<4)return {};
+        const auto args=Json::parse(observations[2].tool_calls.front().arguments_json,nullptr,false);
+        const auto page=Json::parse(observations[3].content,nullptr,false);
+        if(source_excerpt(page,args,true,true).empty()||args["offset"]!=page["offset"]||
+           !cmake_source(args["path"].get_ref<const std::string&>()))return {};
+        return test_driver_target(page["content"].get_ref<const std::string&>(),test);
+    }
     template<class Invoke>
     void inspect(const ModelRequest& request,Invoke invoke){
         if(!observations.empty()||request.prior_test_diagnostic.empty()||
@@ -1656,11 +1713,15 @@ public:
         auto lookup=request;
         project(lookup);
         const auto hits=focus_diagnostic_hits(lookup);
+        located=hits&&!hits->hits.empty();
         // One visible match is worth inspecting even when coverage was
         // partial. Never describe it as the only match in the project.
-        if(!hits||hits->hits.size()!=1)return;
-        const auto& [path,line]=hits->hits.front();
-        observe("read_file",{{"path",path},{"offset",std::max(1,line-16)},{"limit",48}});
+        if(!located)return;
+        if(const auto common=hits->shared_page())observe("read_file",*common);
+        else if(hits->hits.size()==1){
+            const auto& [path,line]=hits->hits.front();
+            observe("read_file",{{"path",path},{"offset",std::max(1,line-16)},{"limit",48}});
+        }else return;
 
         // A verified test failure and an independently listed library must
         // agree. Use neither an error nor arbitrary source text on its own.
@@ -1774,9 +1835,7 @@ inline std::optional<NavigationChoices> focus_missing_import(ModelRequest& reque
     const auto& call=action.tool_calls.front();
     if(call.name!="read_file"||call.id!=result.tool_call_id)return {};
     const auto args=Json::parse(call.arguments_json,nullptr,false);
-    if(!std::ranges::any_of(hits->hits,[&](const auto& hit){
-        return args==Json{{"path",hit.first},{"offset",std::max(1,hit.second-16)},{"limit",48}};
-    }))return {};
+    if(!hits->matches_page(args))return {};
     const auto page=Json::parse(result.content,nullptr,false);
     const auto excerpt=source_excerpt(page,args,true,true);
     if(excerpt.empty()||page["offset"]!=args["offset"]||page["lines_read"]>48)return {};
@@ -3454,9 +3513,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                 const auto args=Json::parse(action.tool_calls.front().arguments_json,nullptr,false);
                 const auto page=Json::parse(receipt.content,nullptr,false);
                 const auto excerpt=source_excerpt(page,args,true,true);
-                const auto match=std::ranges::any_of(choices->hits,[&](const auto& hit){
-                    return first.name=="read_file"&&selected==Json{{"path",hit.first},{"offset",std::max(1,hit.second-16)},{"limit",48}};
-                });
+                const auto match=first.name=="read_file"&&choices->matches_page(selected);
                 if(match&&!excerpt.empty()&&page.contains("offset")&&
                    (args.contains("offset")?page["offset"]==args["offset"]:page["offset"]==1)){
                     const auto question=wire.messages[start-1].content;

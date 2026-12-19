@@ -2830,7 +2830,48 @@ int main() {
                 result.second["matches"].push_back({{"path","second.cc"},{"line",7},{"text","parse_config_missing"}});
                 return result;
             });
-            assert(issued==1);
+            assert(issued==1&&multiple.located_test());
+            cantorserve::DiagnosticLookup no_hits;
+            no_hits.inspect(initial,[](const auto&,const auto&){
+                return std::pair{std::string("no-hits"),nlohmann::json::parse(R"({"path":".","matches":[]})")};
+            });
+            assert(!no_hits.located_test());
+            const std::string driver="  add_test(NAME example COMMAND runner $<TARGET_FILE:app> data)\n";
+            assert(cantorserve::test_driver_target(driver+driver,"example")=="app");
+            assert(cantorserve::test_driver_target(driver,"different").empty());
+            for(auto invalid:{"# "+driver,std::string("add_test(NAME example COMMAND runner $<TARGET_FILE:../app>)"),
+                driver+"add_test(NAME example COMMAND runner $<TARGET_FILE:other>)",
+                std::string("add_test(NAME example COMMAND runner $<TARGET_FILE:app> $<TARGET_FILE:other>)")})
+                assert(cantorserve::test_driver_target(invalid,"example").empty());
+            for(int distance:{-15,21,32,33}){
+                int calls=0;
+                cantorserve::DiagnosticLookup nearby;
+                nearby.inspect(initial,[&](const std::string& name,const nlohmann::json& args){
+                    ++calls;
+                    if(name=="search_files"){
+                        auto result=nlohmann::json::parse(missing.messages[start+1].content);
+                        result["matches"].push_back({{"path","tests/config.cc"},{"line",42+distance},
+                                                    {"text","parse_config_missing"}});
+                        return std::pair{std::string("locations"),result};
+                    }
+                    const int offset=std::min(42,42+distance)-4;
+                    assert(name=="read_file"&&args.at("offset")==offset&&args.at("limit")==48);
+                    auto page=nlohmann::json::parse(missing.messages.back().content);
+                    page["offset"]=offset;
+                    page["content"]="\n\n\n\nparse_config_missing\n";
+                    page["lines_read"]=5;
+                    return std::pair{std::string("page"),page};
+                });
+                assert(calls==(distance>32?1:2));
+                if(calls==2){
+                    auto read=initial;
+                    nearby.project(read);
+                    auto crossed=read;
+                    crossed.messages.back().tool_call_id="wrong";
+                    assert(!cantorserve::focus_missing_import(crossed));
+                    assert(cantorserve::focus_missing_import(read));
+                }
+            }
         }
         auto build_page=missing;
         const auto imports=cantorserve::focus_missing_import(missing);

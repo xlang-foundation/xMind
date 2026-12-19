@@ -112,7 +112,9 @@ struct CTestLayout {
     std::string registration;
     std::set<std::string> files;
     std::string ninja_output(const nlohmann::json& layout)const{
-        if(!layout.is_object()||!layout.contains("test_command")||!layout.contains("ctest_directory")||
+        // A test can be launched by an external driver. The library's
+        // generated rule is independent of the location of that driver.
+        if(!layout.is_object()||!layout.contains("ctest_directory")||
            !layout["ctest_directory"].is_string()||!layout.contains("visible_outputs")||
            !layout["visible_outputs"].is_array())return {};
         const auto base=layout["ctest_directory"].get<std::string>()+"/";
@@ -137,19 +139,35 @@ struct CTestLayout {
             files.insert(path+"/"+name);
     }
     void enrich(std::string& artifacts,const std::string& root,const std::string& test,
-                const nlohmann::json& page)const{
+                const nlohmann::json& page,const std::string& driver_target={})const{
         using Json=nlohmann::json;
         if(registration.empty()||root.empty()||!page.is_object()||page.contains("error")||
            !page.contains("path")||page["path"]!=registration||!page.contains("lines_read")||
            page["lines_read"]!=1||!page.contains("offset")||!page["offset"].is_number_integer()||
            page["offset"]<1||!page.contains("content")||!page["content"].is_string())return;
         const auto& text=page["content"].get_ref<const std::string&>();
-        const auto prefix="add_test(\""+test+"\" \""+root+"/";
+        const auto prefix="add_test(\""+test+"\" \"";
         if(!text.starts_with(prefix)||ctest_registration_line(text,test)!=1)return;
         const auto end=text.find('"',prefix.size());
         if(end==text.npos||end+1>=text.size()||(text[end+1]!=')'&&text[end+1]!=' '))return;
-        const auto executable=text.substr(prefix.size(),end-prefix.size());
-        if(!files.contains(executable))return;
+        const auto command=text.substr(prefix.size(),end-prefix.size());
+        std::string executable;
+        if(command.starts_with(root+"/"))executable=command.substr(root.size()+1);
+        const bool wrapped=!files.contains(executable);
+        if(wrapped){
+            if(driver_target.empty()||text.find_first_of("\\$;")!=text.npos)return;
+            executable.clear();
+            for(const auto& file:files){
+                if(!file.ends_with("/"+driver_target))continue;
+                const auto token=" \""+root+"/"+file+"\"";
+                const auto pos=text.find(token,end+1);
+                if(pos==text.npos)continue;
+                const auto after=pos+token.size();
+                if(!executable.empty()||after>=text.size()||(text[after]!=')'&&text[after]!=' '))return;
+                executable=file;
+            }
+            if(executable.empty())return;
+        }
         auto layout=Json::parse(artifacts,nullptr,false);
         if(!layout.is_object()||!layout.contains("visible_outputs")||!layout["visible_outputs"].is_array())return;
         const auto parent=executable.substr(0,executable.rfind('/'));
@@ -161,6 +179,7 @@ struct CTestLayout {
         }
         layout["test_command"]={{"registration",registration},{"line",page["offset"]},
             {"executable",executable},{"executable_directory",parent},{"listed_children",adjacent}};
+        if(wrapped)layout["test_command"]["role"]="target argument to test driver, execution unverified";
         artifacts=layout.dump();
     }
 };

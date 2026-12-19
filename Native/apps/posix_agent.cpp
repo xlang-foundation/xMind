@@ -1243,13 +1243,14 @@ class PosixAgent final : public RunExecutor {
                             ModelToolCall call{operation_id(),name,args.dump()};
                             return std::pair{call.id,tool(versions,call,id,deadline,cancel,guidance)};
                         });
-                        if(diagnostic_lookup.inspected()&&!test_layout.registration.empty()){
+                        if(diagnostic_lookup.located_test()&&!test_layout.registration.empty()){
                             if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
                             if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
                             const ModelToolCall read{operation_id(),"read_file",
                                 Json{{"path",test_layout.registration},{"limit",1}}.dump()};
                             const auto page=tool(versions,read,id,deadline,cancel,guidance,{},{listed_test,{}});
-                            test_layout.enrich(artifact_observation,workspace_.root,listed_test,page);
+                            test_layout.enrich(artifact_observation,workspace_.root,listed_test,page,
+                                               diagnostic_lookup.driver_target(listed_test));
                             auto layout=Json::parse(artifact_observation,nullptr,false);
                             if(const auto output=test_layout.ninja_output(layout);!output.empty()){
                                 if(cancel.stop_requested())throw TransportCancelled("Run cancelled");

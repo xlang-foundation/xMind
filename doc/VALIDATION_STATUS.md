@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Full regression and test reporting — 2026-12-19
+
+The [Mac Edge regression](evidence/20261219-verification-record.md)
+improved from 50 to 51 passes out of 62 xlang3 tests. Edge displayed
+the verified failure count during a targeted rerun and after reload.
+The edit-only notice still needs live verification. xMind located the
+right test executable but proposed a copy inside an inactive condition.
+No further benchmark edit was applied. All 60 Mac native tests passed.
+Linux and Windows checks covered object compilation only.
+
 ## Follow-up edit, build and regression test — 2026-12-19
 
 [The Mac Edge run](evidence/20261219-apply-followup.md) applied a reviewed

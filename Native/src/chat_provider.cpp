@@ -105,7 +105,9 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             "For a matching executable target, resolve TARGET_FILE_DIR relative to that executable, not the module. "
             "Name the observed source and intended destination separately. Preserve existing working branches of the guard. "
             "Where module_link_rule is available, cite its generated edge and POST_BUILD lines. Ninja and Ninja Multi-Config "
-            "are distinct generators. A no-op does no copying on that edge. Compare the proposed change against what "
+            "are distinct generators. A no-op does no copying on that edge. If POST_BUILD is a no-op, check "
+            "whether the condition that registers the command is active before changing anything inside it. "
+            "Compare the proposed change against what "
             "CTest already invokes and what the generated edge already produces. Reject fixes that change neither. "
             "Do not infer CI configuration or test success.";
         wire->messages.insert(wire->messages.end()-1,ModelMessage{MessageRole::user,
