@@ -1,3 +1,4 @@
+#include "agentflow/saved_test_counts.hpp"
 #include "posix_validation.hpp"
 #include "foreground_guard.hpp"
 #if defined(__APPLE__)
@@ -212,6 +213,10 @@ public:
     void terminate() const { if(::kill(-group_,SIGKILL)!=0&&errno!=ESRCH)throw ProcessEffectUncertain("Could not terminate validation process group"); }
     bool group_empty() const {
         if(::kill(-group_,0)==0)return false;
+        // A denied or interrupted probe cannot establish retirement. Keep
+        // observing within the existing cleanup deadline. Never signal a
+        // group after reaping its leader or accept anything except ESRCH.
+        if(errno==EPERM||errno==EINTR)return false;
         if(errno!=ESRCH)throw ProcessEffectUncertain("Could not verify validation process group retirement");
         return true;
     }
@@ -635,6 +640,11 @@ std::string PosixValidation::observation(PersistenceService& store,const std::st
     // Summarize complete captures before replacing long channels with excerpts.
     if(result.contains("operation_id") && result["operation_id"].is_string()){
         auto counts=reported_tests::from_result(result,result["operation_id"].get_ref<const std::string&>());
+        if(counts.is_null()){
+            std::size_t budget=262144;
+            counts=reported_tests::from_saved(result,run,result["operation_id"].get_ref<const std::string&>(),budget,
+                [&](const std::string& id,std::size_t bytes){return store.read_process_output(id,"stdout",0,bytes).get();});
+        }
         if(!counts.is_null())result["reported_tests"]=std::move(counts);
     }
     for(const auto* name:{"stdout","stderr"}){

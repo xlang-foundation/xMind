@@ -69,6 +69,29 @@ inline Json file_change(const Json& op,const Json& plan,const Json& result) {
     }else if(path!=source)return nullptr;
     return change;
 }
+// A complete artifact can outlive the inline preview. Project only
+// validated counts from the backend, never arbitrary diagnostic fields.
+inline Json saved_counts(const Json& op,const Json& result){
+    try{
+        if(op.at("state")!="succeeded"||result.at("truncated")!=true||result.at("termination")!="exited")return nullptr;
+        const auto& source=op.at("test_output");
+        const auto& artifact=result.at("output_artifact");
+        const auto& bytes=source.at("stdout_bytes");
+        if(source.at("run_id")!=op.at("run_id")||source.at("operation_id")!=op.at("id")||
+           artifact.at("operation_id")!=op.at("id")||artifact.at("state")!="complete"||
+           !bytes.is_number_integer()||bytes<=0||bytes>262144||bytes!=artifact.at("stdout_bytes")||
+           bytes!=result.at("stdout").at("byte_count"))return nullptr;
+        const auto& report=op.at("reported_tests");
+        const auto& runner=report.at("runner").get_ref<const std::string&>();
+        if(runner!="CTest"&&runner!="Node"&&runner!="TAP"&&runner!="Vitest")return nullptr;
+        const auto count=[&](const char* key){
+            const auto& value=report.at(key);
+            return value.is_number_integer()&&value>=0&&value<=99999999?value.get<int>():-1;
+        };
+        return reported_tests::Counts{count("total"),count("passed"),count("failed"),count("skipped"),
+            count("todo"),report.contains("cancelled")?count("cancelled"):0}.summary(runner.c_str());
+    }catch(const Json::exception&){return nullptr;}
+}
 inline Json process(const Json& op,const Json& plan,const Json& result) {
     const auto& code=result.at("exit_code");
     const auto& ms=result.at("elapsed_ms");
@@ -81,6 +104,7 @@ inline Json process(const Json& op,const Json& plan,const Json& result) {
        (end!="exited"&&end!="timed_out"&&end!="cancelled"))return nullptr;
     Json summary={{"termination",end},{"exit_code",code},{"elapsed_ms",ms}};
     auto counts=reported_tests::from_result(result,op.at("id").get_ref<const std::string&>());
+    if(counts.is_null())counts=saved_counts(op,result);
     if(!counts.is_null())summary["reported_tests"]=std::move(counts);
     return summary;
 }

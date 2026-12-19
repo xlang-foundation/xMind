@@ -5318,3 +5318,23 @@ test('failed turn reads a saved ending on demand without rerunning or copying ou
   const n=r.posted.length;button.click();assert.equal(r.posted.length,n);
  }finally{r.dom.window.close();}
 });
+
+test('failed turn only reports saved test totals bound to its complete stdout',()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='run',id='fixture-command';
+ const result={...processOutcomeFixture(),output_artifact:{operation_id:id,stdout_bytes:90,stderr_bytes:4,state:'complete'}};
+ const item={...processProposalFixture(),run_id,state:'succeeded',result_json:JSON.stringify(result),
+   reported_tests:{runner:'CTest',total:62,passed:42,failed:20,skipped:0,todo:0}};
+ const valid={run_id,operation_id:id,stdout_bytes:90};
+ try{
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'provider_incomplete_action'}}});
+  for(const test_output of [undefined,valid,{...valid,run_id:'other'},{...valid,operation_id:'other'},{...valid,stdout_bytes:89}]){
+   r.send({type:'operations',operations:[{...item,test_output}]});
+   for(const area of ['failure-actions','operations']){
+    const text=doc.getElementById(area).textContent;
+    assert.equal(text.includes('42 passed · 20 failed'),test_output===valid,area);
+    assert.match(text,/exit 7/i);
+   }
+  }
+ }finally{r.dom.window.close();}
+});

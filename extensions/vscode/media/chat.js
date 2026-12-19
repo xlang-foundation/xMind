@@ -1038,6 +1038,14 @@ function processArtifactPage(message){
   widget.box.dataset.busy='false';widget.box.dataset.offset=String(page.offset);widget.box.dataset.next=String(page.next_offset);widget.box.dataset.requested=String(page.offset);widget.status.textContent='Bytes '+count(page.offset)+'–'+count(page.next_offset)+' of '+count(page.total_bytes)+' · '+encoding;widget.pre.textContent=visible;widget.next.textContent='Reload first '+message.channel;widget.nextPage.hidden=page.next_offset>=page.total_bytes;widget.previous.disabled=page.offset===0;
 }
 function processArtifactError(message){const widget=processArtifactWidgets.get(message?.id+':'+message?.channel);if(!widget)return;if(widget.ending){widget.ending.finish();return;}widget.box.dataset.busy='false';widget.status.textContent='Could not load saved output: '+(typeof message.text==='string'?message.text:'backend request failed');}
+function completeTestOutput(item,result){
+  if(result.truncated===false)return true;
+  const source=item.test_output,artifact=result.output_artifact;
+  return result.truncated===true&&item.state==='succeeded'&&!!item.run_id&&source?.run_id===item.run_id&&
+    source.operation_id===item.id&&artifact?.operation_id===item.id&&artifact.state==='complete'&&
+    Number.isSafeInteger(source.stdout_bytes)&&source.stdout_bytes>0&&source.stdout_bytes<=262144&&
+    source.stdout_bytes===artifact.stdout_bytes&&source.stdout_bytes===result.stdout?.byte_count;
+}
 function reportedTestLabel(value){
   const {runner,total,passed,failed,skipped,todo,cancelled=0}=value??{};
   if(!['Vitest','TAP','Node','CTest'].includes(runner)||![total,passed,failed,skipped,todo,cancelled].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
@@ -1056,7 +1064,7 @@ function renderProcessOutcome(section,result,reportedTests){
   const signal=terminationSignal(result);
   view.append(node('strong',signal?'Signal '+signal+' · status '+result.exit_code:labels[result.termination]+' · exit '+result.exit_code,result.termination==='exited'&&result.exit_code===0?'':'process-interrupted'));
   const badges=node('div',undefined,'metrics');badges.append(node('span','Profile '+result.profile_id),node('span','PID '+result.pid),node('span',(result.elapsed_ms/1000).toFixed(2)+'s'));view.append(badges);
-  const tests=result.termination==='exited'&&!result.truncated&&reportedTestLabel(reportedTests);
+  const tests=result.termination==='exited'&&reportedTestLabel(reportedTests);
   if(tests)view.append(node('p',tests,'reported-tests'));
   for(const key of ['stdout','stderr']){
     const channel=result[key],detail=node('details',undefined,'process-output');
@@ -2005,7 +2013,7 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
   }
   if(outcome.termination==='exited'){
     facts.exit=outcome.exit_code;
-    const tests=!outcome.truncated&&reportedTestLabel(item.reported_tests);
+    const tests=completeTestOutput(item,outcome)&&reportedTestLabel(item.reported_tests);
     if(tests){
       facts.tests=tests;
       facts.testRatio=item.reported_tests.total
@@ -2654,7 +2662,7 @@ function operations(items){
         displayState=!outcome?'outcome unavailable':outcome.termination==='cancelled'?'cancelled':
           outcome.termination==='timed_out'?'timed out':terminationSignal(outcome)?
           'signal '+terminationSignal(outcome)+' · status '+outcome.exit_code:outcome.exit_code!==0?
-            (!outcome.truncated&&reportedTestLabel(item.reported_tests)&&item.reported_tests.failed>0?
+            (completeTestOutput(item,outcome)&&reportedTestLabel(item.reported_tests)&&item.reported_tests.failed>0?
               'tests failed · exit ':'exit ')+outcome.exit_code:'succeeded';
       }
     }
@@ -2762,7 +2770,7 @@ function operations(items){
         grant.onclick=()=>decide('allow',{grantResource:true});(fileReviewActions||section).append(grant);
       }
     }else{
-      if(outcome)renderProcessOutcome(section,outcome,item.reported_tests);
+      if(outcome)renderProcessOutcome(section,outcome,completeTestOutput(item,outcome)?item.reported_tests:undefined);
       const detail=node('details');detail.append(node('summary','Outcome'),node('pre',item.result_json));section.append(detail);
       if(verifiedFile){const restore=node('button','Restore saved change','operation-restore');restore.title='Start a native restore run using this conversation’s permissions';restore.onclick=()=>{section.querySelector('.restore-error')?.remove();restore.disabled=true;api.postMessage({type:'restore-operation',id:item.id});};section.append(restore);}
     }

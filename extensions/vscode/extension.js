@@ -1209,7 +1209,10 @@ async function activate(context) {
           let result;try{result=JSON.parse(proposal.result_json);}catch{throw new Error('The saved process result is invalid.');}const artifact=result?.output_artifact;
           if(!artifact||artifact.operation_id!==proposal.id||artifact.state!=='complete'||!Number.isSafeInteger(artifact.stdout_bytes)||!Number.isSafeInteger(artifact.stderr_bytes)||artifact.stdout_bytes+artifact.stderr_bytes>64*1024*1024)throw new Error('The saved process output artifact is unavailable.');
           const version=generation,page=await client.processOutput(proposal.id,message.channel,message.after,65536);
-          if(panel!==view||version!==generation||reviewed.get(proposal.id)!==proposal)return;
+          if(panel!==view||version!==generation)return;
+          const latest=reviewed.get(proposal.id);
+          if(!latest||!observedOperation(proposal.run_id)||['id','run_id','workspace_id','tool','arguments_json','result_json','expires_unix_ms','state'].some(key=>latest[key]!==proposal[key]))
+            throw new Error('Operation changed · refresh before reading saved output');
           if(page.run_id!==proposal.run_id||page.total_bytes!==artifact[message.channel+'_bytes'])throw new Error('The process output artifact changed.');
           post({type:'process-output-page',id:proposal.id,channel:message.channel,page});
         } else if (['reconcile-process','reconcile-mcp-error','reconcile-worker'].includes(message.type) && typeof message.id === 'string') {

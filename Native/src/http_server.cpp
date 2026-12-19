@@ -1,3 +1,4 @@
+#include "agentflow/saved_test_counts.hpp"
 #include "browser_session.hpp"
 #include "connection_binding_values.hpp"
 #include "connection_run_input.hpp"
@@ -221,6 +222,24 @@ Json graph_record(const GraphRootRecord& root) {return connection_values::graph_
 Json encode(const Event& value) {return {{"seq",value.sequence},{"run_id",value.run_id},{"kind",value.kind},{"data",Json::parse(value.json)}};}
 Json encode(const Message& value) {return {{"id","msg_"+std::to_string(value.sequence)},{"seq",value.sequence},{"role",value.role},{"data",Json::parse(value.json)}};}
 Json encode(const Operation& value) {return connection_values::operation(value);}
+void include_saved_counts(Json& rows,PersistenceService& store){
+    std::size_t budget=524288;
+    for(auto& row:rows){
+        if(!budget)break;
+        if(row["tool"]!="run_process"||row["state"]!="succeeded"||row.contains("reported_tests"))continue;
+        const auto& raw=row.at("result_json").get_ref<const std::string&>();
+        if(raw.size()>2*1024*1024)continue;
+        const auto result=Json::parse(raw,nullptr,false);
+        if(!result.is_object()||!result.contains("truncated")||result["truncated"]!=true)continue;
+        auto counts=reported_tests::from_saved(result,row.at("run_id"),row.at("id"),budget,
+            [&](const std::string& id,std::size_t bytes){return store.read_process_output(id,"stdout",0,bytes).get();});
+        if(!counts.is_null()){
+            row["reported_tests"]=std::move(counts);
+            row["test_output"]={{"run_id",row.at("run_id")},{"operation_id",row.at("id")},
+                                {"stdout_bytes",result.at("stdout").at("byte_count")}};
+        }
+    }
+}
 Json encode(const AgentPermissionGrantSnapshot& value) {return connection_values::permission_grants(value);}
 Json encode(const EditRecoveryInspection& value) {
     const auto& observed=value.observed;
@@ -891,7 +910,9 @@ struct HttpServer::Impl {
             return connection_handle(request)->operations(identifier(request.matches[2]),identifier(request.matches[3]));
         };
         server.Get(R"(/v1/connection-bindings/([0-9a-f]{32})/sessions/([A-Za-z0-9_-]+)/runs/([A-Za-z0-9_-]+)/operations)",guard_errors([connection_operations](const Request& request,Response& response){
-            reply(response,connection_values::bound(connection_operations(request)->list()));
+            auto page=connection_values::bound(connection_operations(request)->list());
+            include_saved_counts(page.at("operations"),persistence);
+            reply(response,page);
         }));
         server.Get(R"(/v1/connection-bindings/([0-9a-f]{32})/sessions/([A-Za-z0-9_-]+)/runs/([A-Za-z0-9_-]+)/operations/([A-Za-z0-9_-]+))",guard_errors([connection_operations](const Request& request,Response& response){
             reply(response,connection_values::bound(connection_operations(request)->open(identifier(request.matches[4]))));
@@ -1815,7 +1836,9 @@ struct HttpServer::Impl {
             reply(response,encode_all(persistence.tree_events(identifier(request.matches[1]),cursor(request),256).get()));
         }));
         server.Get(R"(/v1/runs/([A-Za-z0-9_-]+)/operations)",guarded([this](const Request& request,Response& response) {
-            reply(response,encode_all(persistence.operations(identifier(request.matches[1])).get()));
+            auto rows=encode_all(persistence.operations(identifier(request.matches[1])).get());
+            include_saved_counts(rows,persistence);
+            reply(response,rows);
         }));
         server.Get(R"(/v1/operations/([A-Za-z0-9_-]+)/output)",guarded([this](const Request& request,Response& response) {
             for(const auto& [name,value]:request.params){(void)value;if(name!="channel"&&name!="after"&&name!="limit")throw std::invalid_argument("Unknown process output query");}

@@ -7,8 +7,12 @@ verified a running counter after reconnect and one command execution.
 The independent log check found 42 passes and 20 failures, exit 8.
 Both post-command provider replies were empty. [Saved output recovery](evidence/20261219-xlang3-ctest.md#reading-the-saved-ending-after-provider-failure)
 now exposes all 20 failure names in this turn without rerunning CTest.
-Automated reporting remains open. Browser and extension tests passed
-1,195/1,195.
+[Automatic test totals](evidence/20261219-xlang3-ctest.md#automatic-totals-from-complete-saved-stdout)
+survived three consecutive Edge reloads. Each showed 42 passes and 20
+failures before opening saved output. CLI fixture checks covered the same
+counts. The isolated native suite passed 60/60 after a process retirement
+failure and the browser and extension suite passed 1,196/1,196.
+A fresh successful provider response remains unverified.
 
 ## MCP bearer rotation on macOS — 2026-12-19
 

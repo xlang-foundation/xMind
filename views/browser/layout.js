@@ -441,6 +441,14 @@
     row.updated=Math.max(row.updated,observed);
   }
   const validExit=code=>Number.isSafeInteger(code)&&code>=-2147483648&&code<=4294967295;
+  function completeTestOutput(item,result){
+    if(result.truncated===false)return true;
+    const source=item.test_output,artifact=result.output_artifact;
+    return result.truncated===true&&item.state==='succeeded'&&!!item.run_id&&source?.run_id===item.run_id&&
+      source.operation_id===item.id&&artifact?.operation_id===item.id&&artifact.state==='complete'&&
+      Number.isSafeInteger(source.stdout_bytes)&&source.stdout_bytes>0&&source.stdout_bytes<=262144&&
+      source.stdout_bytes===artifact.stdout_bytes&&source.stdout_bytes===result.stdout?.byte_count;
+  }
   function reportedTestLabel(value){
     const {runner,total,passed,failed,skipped,todo,cancelled=0}=value??{};
     if(!['Vitest','TAP','Node','CTest'].includes(runner)||![total,passed,failed,skipped,todo,cancelled].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
@@ -457,7 +465,7 @@
     // Never retain stdout, stderr or the command line in the activity cache.
     const expectedProfile=parseArguments(item.arguments_json)?.profile_id;
     if(expectedProfile!==undefined&&expectedProfile!==result.profile_id)return;
-    const tests=result.termination==='exited'&&result.truncated===false?reportedTestLabel(item.reported_tests):'';
+    const tests=result.termination==='exited'&&completeTestOutput(item,result)?reportedTestLabel(item.reported_tests):'';
     const review=result.reconciliation;
     const reconciled=item.state==='failed'&&['cancelled','timed_out'].includes(result.termination)&&
       review?.acknowledges_possible_side_effects===true&&Number.isSafeInteger(review.reconciled_unix_ms)&&review.reconciled_unix_ms>0&&

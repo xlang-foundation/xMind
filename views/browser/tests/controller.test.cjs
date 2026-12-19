@@ -313,6 +313,16 @@ test('browser retrieves bounded saved process output pages only for an observed 
  const id='process-op',run='run-root',artifact={operation_id:id,stdout_bytes:70000,stderr_bytes:3,state:'complete'},operation={id,run_id:run,workspace_id:'workspace',tool:'run_process',state:'succeeded',arguments_json:'{}',expires_unix_ms:0,result_json:JSON.stringify({output_artifact:artifact})},page={operation_id:id,run_id:run,state:'complete',channel:'stdout',encoding:'hex',data:'f09f',offset:0,total_bytes:70000,next_offset:2,complete:true},calls=[],posted=[];
  const client={operation:async()=>operation,processOutput:async(...args)=>{calls.push(args);return page;}};const view=new BrowserController(client,message=>posted.push(message));view.session='session';view.runId=run;view.runs=[{id:run,state:'completed'}];view.operations.set(id,operation);
  try{await view.handle({type:'process-output',id,channel:'stdout',after:0});assert.deepEqual(calls,[[id,'stdout',0,65536]]);assert.equal(posted.at(-1).type,'process-output-page');assert.deepEqual(posted.at(-1).page,page);
+  for(const changed of [false,true]){
+   client.processOutput=async()=>{
+    view.operations.set(id,{...operation,...(changed?{result_json:'{}'}:{})});
+    return page;
+   };
+   const mark=posted.length;
+   await view.handle({type:'process-output',id,channel:'stdout',after:0});
+   assert.equal(posted.length,mark+1);
+   assert.equal(posted.at(-1).type,changed?'process-output-error':'process-output-page');
+  }
   const before=calls.length;await view.handle({type:'process-output',id:'foreign-op',channel:'stdout',after:0});assert.equal(calls.length,before);assert.equal(posted.at(-1).type,'process-output-error');
  }finally{view.dispose();}
 });

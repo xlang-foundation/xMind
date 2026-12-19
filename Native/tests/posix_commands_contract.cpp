@@ -1,3 +1,4 @@
+#include "agentflow/saved_test_counts.hpp"
 #include "../apps/posix_validation.hpp"
 #include "../apps/source_observation.hpp"
 #include "../apps/provider_timing.hpp"
@@ -99,6 +100,33 @@ void reported_tests_contract(){
         require(vitest(bad).is_null(),"malformed counts");
     Json result={{"operation_id","a"},{"termination","exited"},{"truncated",false},{"process_tree_retired",true},
         {"stdout",{{"data",vitest_output},{"encoding","utf-8"},{"byte_count",vitest_output.size()},{"retained_bytes",vitest_output.size()}}}};
+    {
+        auto preview=result;
+        preview["truncated"]=true;
+        preview["stdout"]["data"]=vitest_output.substr(0,5);
+        preview["stdout"]["retained_bytes"]=5;
+        preview["stderr"]={{"byte_count",0}};
+        preview["output_artifact"]={{"operation_id","a"},{"state","complete"},
+                                    {"stdout_bytes",vitest_output.size()},{"stderr_bytes",0}};
+        ProcessOutputPage page{{"a","r","complete",vitest_output.size(),0},"stdout",0,vitest_output.size(),vitest_output};
+        std::size_t budget=vitest_output.size();
+        int reads=0;
+        auto read=[&](const std::string& id,std::size_t bytes){
+            ++reads;require(id=="a"&&bytes==vitest_output.size(),"unbound saved stdout request");return page;
+        };
+        require(from_saved(preview,"r","a",budget,read)==expected&&budget==0,"complete saved test report");
+        require(from_saved(preview,"r","a",budget,read).is_null()&&reads==1,"saved test budget");
+        budget=262144;
+        require(from_saved(preview,"r","b",budget,read).is_null()&&reads==1,"saved report operation");
+        require(from_saved(preview,"other","a",budget,read).is_null(),"saved report run");
+        page.artifact.state="incomplete";
+        require(from_saved(preview,"r","a",budget,read).is_null(),"incomplete artifact");
+        page.artifact.state="complete";
+        page.bytes.front()='!';
+        require(from_saved(preview,"r","a",budget,read).is_null(),"different retained prefix");
+        page.bytes=vitest_output.substr(0,vitest_output.size()-1);
+        require(from_saved(preview,"r","a",budget,read).is_null(),"partial page");
+    }
     require(from_result(result,"a")==expected&&from_result(result,"b").is_null(),"test counts crossed operation");
     {
         const auto capture=[](std::string text){
@@ -2049,7 +2077,8 @@ int main(int argc,char** argv){
                    "src/foo.cpp:8: fatal error: PRIVATE\n"<<std::string(900,'x');
         return 1;
     }
-    if(argc==2 && std::string(argv[1])=="suite-output"){
+    if(argc==2 && (std::string(argv[1])=="suite-output"||std::string(argv[1])=="large-suite-output")){
+        if(std::string(argv[1])=="large-suite-output")std::cout<<std::string(34500,'x')<<"\n";
         std::cout<<"Test project build\n";
         for(int n=1;n<=24;++n)std::cout<<n<<"/24 Test #"<<n<<": failure_case_"<<n<<" ....***Failed 0.01 sec\n";
         std::cout<<"0% tests passed, 24 tests failed out of 24\nTotal Test time (real) = 0.24 sec\nThe following tests FAILED:\n";
@@ -2836,6 +2865,11 @@ int main(int argc,char** argv){
         require(summary.at("reported_tests").at("failed")==24 && tail.size()<=2048 &&
                 tail.find("1 - failure_case_1_with_long_name")!=tail.npos && tail.find("24 - failure_case_24_")!=tail.npos,
                 "CTest failure list cut off despite fitting one page");
+        const auto large_suite=checked_command(exe,"large-suite-output",false);
+        const auto saved=Json::parse(runner.observation(store,"first",large_suite.dump()));
+        require(large_suite.at("truncated")==true && saved.at("truncated")==true &&
+                saved.at("exit_code")==8 && saved.at("reported_tests")==summary.at("reported_tests") &&
+                saved.at("stdout").at("tail")==tail,"saved suite did not reach model observation");
         Json request{{"operation_id","verbose"},{"channel","stdout"},{"offset",0}};
         const auto first=Json::parse(runner.output(store,"first",request.dump()));
         require(first.at("next_offset")==2047 && first.at("encoding")=="utf-8","page split a multibyte character");

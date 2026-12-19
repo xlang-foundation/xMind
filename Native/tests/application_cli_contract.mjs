@@ -1103,6 +1103,10 @@ if(process.platform!=='win32'){
       server_config_id:plan.server_config_id,config_revision:1,response_json:JSON.stringify(response),...overrides});
    };
    const ok={passed:true,matched:true,typed:false,clicked:false,errors:0,status:200,text:token};
+   const saved=(id,source={},counts={})=>({
+    ...command(id,{truncated:true,stdout:{byte_count:33450},output_artifact:{operation_id:id,state:'complete',stdout_bytes:33450}}),
+    test_output:{run_id,operation_id:id,stdout_bytes:33450,...source},
+    reported_tests:{runner:'CTest',total:62,passed:42,failed:20,skipped:0,todo:0,private:token,...counts}});
    return send([edit,entry('move','patch_file',{...plan,...patch,destination_path:to},
     {...file,...patch,path:to,source_path:path,operation_id:'move',state:'succeeded'}),
     entry('mismatch','replace_file',plan,{...file,after_sha256:'0'.repeat(64)}),
@@ -1119,7 +1123,9 @@ if(process.platform!=='win32'){
     entry('ordinary','mcp_tool',{peer_tool:'other'},{}),
     command('aborted',{truncated:false,stdout:{encoding:'utf-8',data:aborted,
       byte_count:Buffer.byteLength(aborted),retained_bytes:Buffer.byteLength(aborted)}}),
-    command('no-match',empty),command('partial',{...empty,truncated:true})]);
+    command('no-match',empty),command('partial',{...empty,truncated:true}),
+    saved('saved'),saved('other-run',{run_id:'other'}),saved('bad-total',{},{total:63}),
+    saved('partial-size',{stdout_bytes:33449}),saved('foreign',{operation_id:'other'})]);
   }
   const inboxPath='/v1/sessions/'+session_id+'/inbox';
   if(req.url===inboxPath){
@@ -1512,7 +1518,9 @@ if(process.platform!=='win32'){
    assert.equal(result.run_id,run_id);assert.equal(result.session_id,session_id);
    assert.equal(result.state,'failed');assert.equal(result.workspace_id,workspace_id);
    const rows=result.operations;
-   assert.equal(rows.length,27);
+   assert.equal(rows.length,32);
+   assert.deepEqual(rows[27].process.reported_tests,{runner:'CTest',total:62,passed:42,failed:20,skipped:0,todo:0});
+   for(const row of rows.slice(28))assert.equal(row.process.reported_tests,undefined);
    assert.deepEqual(rows[25].process,{exit_code:0,elapsed_ms:0,termination:'exited',
     reported_tests:{runner:'CTest',total:0,passed:0,failed:0,skipped:0,todo:0}});
    assert.equal(rows[26].process.reported_tests,undefined);

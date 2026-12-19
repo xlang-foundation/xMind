@@ -92,3 +92,52 @@ The installed VS Code panel was not exercised for this change.
 
 - chat.js SHA-256 `7d40b6bc33daae86a10a5f61161eab2c2fa1c76881e7ece49fd2012c5e767b41`
 - chat.css SHA-256 `503ba5f9a4bcb43fd05b7d0764121ab4bd89afb62c36847eca03a67f9a9fc8de`
+
+## Automatic totals from complete saved stdout
+
+On the same arm64 Mac, restarted the idle local host after checking both
+workspace databases for active runs, queued prompts and unresolved approvals.
+Opened the original xlang3 session in external headless Edge. Before loading
+either output ending, the failed-turn action list, command details and
+Activity showed CTest 62 total, 42 passed, 20 failed. The run remained
+failed and the command retained exit 8. The saved results matched the
+independent check above. No benchmark source or stored receipt was changed.
+
+The operation list reads one complete stdout page per eligible truncated
+receipt (256 KiB maximum, 512 KiB aggregate per list). The parser requires
+matching operation, run, byte counts, complete state and retained UTF-8
+prefix. It does not infer totals from the last few lines alone. The UI
+and application CLI accept the extra counts only for matching saved
+output metadata. These are runner-reported counts. The POSIX observation
+test uses a real subprocess with more than 32 KiB of output and verifies
+all 24 failures and their diagnostic tail reach the model input. This
+does not demonstrate a successful provider retry.
+
+The first parallel native pass was 59/60. The POSIX commands contract
+could not verify process group retirement. It passed in isolation in
+20.49 s. The original error did not record errno. A denied or interrupted
+probe now remains pending within the existing five-second deadline.
+Only ESRCH establishes retirement. A subsequent parallel pass reached
+60/60 in 35.68 s. After syncing the current application CLI fixture and
+adding saved-result checks the isolated build passed 60/60 in 35.92 s
+with `ctest --test-dir "$build" --output-on-failure -j4`. CLI checks
+use a fixture including mismatched IDs, totals, sizes and private fields.
+
+Clicking to load stdout immediately after reload twice left the saved
+ending pending. A controller regression reproduced the missed response
+when a refresh replaced the operation object. The updated controller
+compares receipt fields and rejects changed records. The installed
+VS Code panel and other operating systems remain unverified.
+
+Final local SHA-256 values
+
+- xmind `c806036c66fa4c8dbb95347251a5b0dbcab2bd0980e9afc13bb3513f388ef19a`
+- xmind_cli `bf00755783a71c683a18f116adeb660e76321c594d3278effc840c86683da063`
+- chat.js `939644684ebba71bacbfbea3249ef82e05b71fe6ef0525bd7f77f38cc021ddc0`
+- layout.js `b037594b811d8dc4ae13c4cbe34676bdc04b14d58ab7a515db2978c011460dd6`
+- browser.js `495fcaaf694c8180952548b7b992ea0bb940f6c1e29becfc6f18e42575721bb2`
+
+Three consecutive fresh Edge connections reloaded the failed turn,
+opened stdout immediately, checked all 20 names, hid stdout and opened
+stderr. Each finished with unchanged totals of one operation and 12
+workspace runs. The browser and extension suite above passed 1,196/1,196.
