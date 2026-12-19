@@ -171,3 +171,51 @@ test('only an adjacent provider timeout supplies request details across a saved 
     if(id==='noOutput')assert.equal(row.received_output,false);
   }
 });
+
+test('read-answer timeout retries stay with the adjacent identified attempt across pages', t => {
+  const {host,open,save}=fixture(t);
+  const started=['budget.model_call.started',{attempt_id,at_ms:1000}];
+  const finished=['budget.model_call.finished',{attempt_id,at_ms:301040}];
+  const retry=(id=attempt_id,timeout_kind='deadline')=>['agent.read_answer_retry',{rejected_attempt:id,timeout_kind}];
+  const padding=Array.from({length:98},()=>['progress',{}]);
+  save('recovered',[started,...padding,finished,retry(),...call(12,0,50,'b'.repeat(32)),end('completed')]);
+  const result=open().sessionUsage('session',['recovered']);
+  assert.equal(result.recorded_retries,1);
+  assert.equal(result.model_ms,300090);
+  assert.equal(result.totals.input_partial,true);
+  assert.equal(result.totals.cache,0);
+  const [first,last]=result.turns[0].requests;
+  assert.equal(first.status,'retried');
+  assert.equal(first.retry_reason,'read_answer_timeout');
+  assert.equal(first.failure,'provider_timeout');
+  assert.equal(first.timeout_kind,'deadline');
+  assert.equal(first.received_output,false);
+  assert.equal(first.first_token_ms,undefined);
+  assert.equal(last.status,'finished');
+  assert.equal(last.timeout_kind,undefined);
+  assert.deepEqual(host.usage('recovered').requests,[first,last]);
+  save('idle',[started,finished,retry(attempt_id,'idle'),end('cancelled')]);
+  assert.equal(host.usage('idle').requests[0].timeout_kind,'idle');
+  for(const [id,events] of [
+    ['foreign',[finished,retry('f'.repeat(32))]],
+    ['late',[finished,['progress',{}],retry()]],
+    ['unknown',[['budget.model_call.finished',{}],retry()]]
+  ]){
+    save(id,[started,...events,end('completed')]);
+    assert.equal(host.usage(id).recorded_retries,0);
+    assert.equal(host.usage(id).requests[0].failure,undefined);
+  }
+});
+
+test('cancellation immediately after closing a call leaves the provider outcome unconfirmed', t => {
+  const {host,save}=fixture(t);
+  const closed=[['budget.model_call.started',{attempt_id,at_ms:10}],
+    ['budget.model_call.finished',{attempt_id,at_ms:2979}]];
+  save('stopped',[...closed,end('cancelled')]);
+  const result=host.usage('stopped');
+  assert.equal(result.requests[0].status,'unconfirmed');
+  assert.equal(result.model_ms,2969);
+  assert.equal(result.recorded_retries,0);
+  save('later',[...closed,['progress',{}],end('cancelled')]);
+  assert.equal(host.usage('later').requests[0].status,'finished');
+});

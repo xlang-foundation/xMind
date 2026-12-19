@@ -306,4 +306,18 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
     }
     return {{"kind",std::move(kind)},{"payload",std::move(payload)}};
 }
+
+// The server already checked phase and received_output before stripping
+// them. Only the CLI's event-page reader may accept the compact receipt.
+inline Json project_page(const std::string& kind,const Json& data,bool diagnostics,bool tool_receipts){
+    if(diagnostics && kind=="agent.read_answer_retry" && data.size()==2 &&
+       data.contains("rejected_attempt") && data.at("rejected_attempt").is_string() && data.contains("timeout_kind")){
+        const auto& id=data.at("rejected_attempt").get_ref<const std::string&>();
+        const auto& timer=data.at("timeout_kind");
+        if(id.size()==32 && id.find_first_not_of("0123456789abcdef")==std::string::npos &&
+           (timer=="idle" || timer=="deadline"))
+            return {{"kind",kind},{"payload",data}};
+    }
+    return project(kind,data,diagnostics,tool_receipts,true,true,diagnostics,diagnostics,diagnostics,diagnostics,diagnostics);
+}
 }

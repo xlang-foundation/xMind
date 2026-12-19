@@ -164,7 +164,7 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
   function readUsage(id, {checkpoint, terminal}) {
     if (!savedDiagnostics(id)) throw Error('Usage requires diagnostics');
     const requests = [];
-    let after = 0, current, finished, failure_reason;
+    let after = 0, current, finished, finishedAttempt, failure_reason;
     while (checkpoint && after < checkpoint.seq) {
       const rows = readPage(id, after, 100, checkpoint);
       if (!rows.length) throw Error('Missing saved events');
@@ -176,8 +176,8 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
             typeof payload.reason === 'string') failure_reason = payload.reason;
         // A retry marker immediately follows its rejected attempt, possibly
         // on another page. Never apply a late marker to an unrelated call.
-        const previous = finished;
-        finished = undefined;
+        const previous = finished, previousAttempt = finishedAttempt;
+        finished = finishedAttempt = undefined;
         // Rejected responses have no assistant receipt. Only an adjacent,
         // identified rejection may fill a missing first-token measurement.
         if (previous && previous.first_token_ms == null && previous.attempt_id &&
@@ -220,6 +220,7 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
             current.status = kind === 'budget.model_call.interrupted' ? 'interrupted' : 'finished';
             if (current.status === 'finished') {
               finished = current;
+              finishedAttempt = payload.attempt_id;
               if (current.attempt_id && payload.attempt_id === current.attempt_id) {
                 if (Number.isSafeInteger(payload.elapsed_ms) && payload.elapsed_ms >= 0) {
                   current.elapsed_ms = payload.elapsed_ms;
@@ -231,6 +232,18 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
             }
           }
           current = undefined;
+        } else if (previous && kind === 'run.cancelled') {
+          // Closing the local budget on Stop does not confirm a provider reply.
+          previous.status = 'unconfirmed';
+        } else if (previous && kind === 'agent.read_answer_retry' && previousAttempt &&
+                   previous.attempt_id === previousAttempt && payload.rejected_attempt === previousAttempt) {
+          // The public watch marker requires a response-body timeout without
+          // output. Preserve the measured attempt clock and unknown usage.
+          previous.status = 'retried';
+          previous.retry_reason = 'read_answer_timeout';
+          previous.failure = 'provider_timeout';
+          previous.timeout_kind = payload.timeout_kind;
+          previous.received_output = false;
         } else if (previous && (kind === 'agent.command_evidence_required' ||
                    (kind === 'agent.incomplete_action_retry' && previous.attempt_id &&
                     payload.rejected_attempt === previous.attempt_id))) {

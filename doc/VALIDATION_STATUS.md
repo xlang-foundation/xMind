@@ -1,5 +1,14 @@
 # xMind validation status
 
+## CLI read timeout accounting — 2026-12-19
+
+[The rebuilt CLI, parent application store and external Edge](evidence/20261219-cli-read-retry.md)
+agreed on the two saved Vue turns. The CLI now preserves the compact
+timeout retry. The store counted one retry across three attempts and
+retained partial usage and the cancelled request's unconfirmed outcome.
+The isolated Mac suite passed 58 native tests. All nine session usage
+tests and the application CLI contract passed.
+
 ## Chat reconnect and first-output timeout — 2026-12-19
 
 [The live Edge recovery exercise](evidence/20261219-chat-reconnect.md)

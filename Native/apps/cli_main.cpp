@@ -884,7 +884,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
                 const bool terminal=kind.starts_with("run.")&&protocol::terminal(kind.substr(4));
                 if(terminal&&!finished){raced=true;break;}
                 if(terminal&&kind!="run."+state)return fail(5,"inconsistent_terminal_state");
-                auto record=protocol::project(kind,event.at("payload"),diagnostics,tool_receipts,true,true,diagnostics,diagnostics,diagnostics,diagnostics,diagnostics);
+                auto record=protocol::project_page(kind,event.at("payload"),diagnostics,tool_receipts);
                 record["schema_version"]=1;
                 record["request_id"]=request_id;
                 record["session_id"]=session;

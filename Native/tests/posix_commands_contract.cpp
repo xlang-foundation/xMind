@@ -2446,6 +2446,21 @@ int main(int argc,char** argv){
             require(!project(raw,true).contains("first_token_ms"),"unbound rejected timing");
         }
         {
+            const std::string kind="agent.read_answer_retry";
+            const Json raw={{"rejected_attempt",std::string(32,'b')},{"timeout_kind","deadline"},
+                            {"received_output",false},{"phase","response_body"},{"private","hidden"}};
+            const auto page=watch_protocol::project(kind,raw,true);
+            const auto& safe=page.at("payload");
+            require(page.at("kind")==kind && safe.size()==2 && !safe.contains("private") &&
+                    watch_protocol::project_page(kind,safe,true,false)==page,"read retry lost in CLI projection");
+            require(watch_protocol::project(kind,safe,true).at("kind")=="progress" &&
+                    watch_protocol::project_page(kind,safe,false,false).at("kind")=="progress","compact retry outside diagnostics");
+            for(const auto& field:{"timeout_kind","rejected_attempt","private"}){
+                auto bad=safe;bad[field]="invalid";
+                require(watch_protocol::project_page(kind,bad,true,false).at("kind")=="progress","invalid read retry");
+            }
+        }
+        {
             const Json old_retry={{"rejected_attempt",std::string(32,'a')}};
             const auto replay=[](const Json& data,bool legacy){
                 return watch_protocol::project("agent.incomplete_action_retry",data,true,false,true,true,true,true,true,legacy);

@@ -1154,8 +1154,12 @@ sum when `model_ms_partial` is true. Never time a replay using `observed_ms`.
 
 A request starts as `running`. A matching finish changes it to `finished`,
 which confirms only that the model call ended. An immediate retry marker
-changes it to `retried` with `retry_reason` of `incomplete_action` or
-`command_evidence`. Count these markers with `recorded_retries`. Older
+changes it to `retried` with `retry_reason` of `incomplete_action`,
+`command_evidence` or `read_answer_timeout`. A read retry requires matching
+start, finish and rejected attempt IDs. Its compact diagnostic records
+`failure` as `provider_timeout`, `timeout_kind` as `idle` or `deadline`,
+and `received_output` as false. The retry uses the saved read with tools
+disabled. Count these markers with `recorded_retries`. Older
 backends may omit them. A matched `incomplete_action` receipt can include
 `action_error` and `retry_format` on the rejected request. For example,
 `empty` with `json` means xMind requested a JSON retry after an empty
@@ -1165,7 +1169,9 @@ terminal record to see whether the retry ran and how it ended.
 A directly following provider timeout, HTTP error,
 protocol error or incomplete action failure marks the request `failed`.
 An explicit interruption yields `interrupted`. A terminal run with an open
-request leaves that request `unconfirmed`. Use the run's terminal event
+request leaves that request `unconfirmed`. A cancellation immediately
+following the local call finish also leaves the provider outcome
+`unconfirmed` while preserving the measured duration. Use the run's terminal event
 to determine the overall result.
 
 For a directly following provider timeout, the offline request can include

@@ -609,6 +609,14 @@ const observer=createServer((req,res)=>{
    .map((override,i)=>row(i+1,'agent.model_call_limits',{...limits,...override}));
   page.events.push(row(19,'run.completed'));
  }
+ if(mode==='readRetry'){
+  const retry={rejected_attempt:'1'.repeat(32),timeout_kind:'deadline'};
+  page.events=[row(1,'agent.read_answer_retry',retry),
+   row(2,'agent.read_answer_retry',{...retry,timeout_kind:'idle'}),
+   row(3,'agent.read_answer_retry',{...retry,private:token}),
+   row(4,'agent.read_answer_retry',{...retry,timeout_kind:'unknown'}),
+   row(5,'agent.read_answer_retry',{...retry,rejected_attempt:token}),row(19,'run.completed')];
+ }
  if(mode==='badRetry'){
   const retry={rejected_attempt:'1'.repeat(32),action_error:'invalid_action',retry_format:'stream',raw:token};
   page.events=[{}, {rejected_attempt:token},{action_error:token},{retry_format:token},{retry_format:'json'}]
@@ -730,6 +738,11 @@ try{
  assert.deepEqual(usage.reduce(([i,o,c],r)=>[i+r.prompt_tokens,o+r.completion_tokens,c+r.prompt_tokens_details.cached_tokens],[0,0,0]),[24,8,12]);
  assert.equal(turn.filter(e=>e.kind==='run.completed').length,1);
  assert.equal((await observe('retryBasic',0,0)).records[4].kind,'progress');
+ const readRetry=await observe('readRetry',0,0,['--diagnostics']);
+ assert.deepEqual(readRetry.records.map(e=>e.kind),['agent.read_answer_retry','agent.read_answer_retry','progress','progress','progress','run.completed']);
+ assert.deepEqual(readRetry.records[0].payload,{rejected_attempt:'1'.repeat(32),timeout_kind:'deadline'});
+ assert.equal(readRetry.records[1].payload.timeout_kind,'idle');
+ assert.deepEqual((await observe('readRetry',0,0)).records.map(e=>e.kind),[...Array(5).fill('progress'),'run.completed']);
  const bad=await observe('badRetry',0,0,['--diagnostics']);
  assert.deepEqual(bad.records.map(e=>e.kind),['agent.incomplete_action_retry','progress','progress','progress','progress','agent.incomplete_action_retry','agent.incomplete_action_retry','run.completed']);
  assert.deepEqual(bad.records[6].payload,{rejected_attempt:'1'.repeat(32),action_error:'invalid_edit',retry_format:'stream'});
