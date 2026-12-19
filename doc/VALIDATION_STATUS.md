@@ -1,5 +1,18 @@
 # xMind validation status
 
+## Vue export inspection — 2026-12-19
+
+[Edge export inspection](evidence/20261219-export-inspection.md)
+records a failed attempt and a rerun on macOS with CantorServe.
+After two approved builds, xMind recovered from an invalid selection,
+read the package manifest and located the generated declaration.
+The turn completed and all eight usage receipts matched after reload.
+The answer inferred runtime behavior beyond its own checks.
+Independent verification passed 110 production assertions, strict
+consumer compilation, type checking and 96 Vue shared tests. All
+58 native tests passed in the isolated build. This repeated turn
+does not establish a clean multi-turn pass or cross-platform readiness.
+
 ## Package verification after builds — 2026-12-19
 
 [Recorded Edge attempts and independent checks](evidence/20261219-post-build-verification.md)

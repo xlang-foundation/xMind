@@ -227,6 +227,42 @@ int main(int argc,char** argv) {
                 auto second=success;second["operation_id"]="operation-2";
                 types.messages.push_back({MessageRole::assistant,"",{{"types","run_command",R"({"executable":"yarn","arguments":["run","build:types"]})"}}});
                 types.messages.push_back({MessageRole::tool,second.dump(),{},"types"});
+                auto verify_export=types;
+                verify_export.messages[3].content="Verify importing sum from @sample/math and check declarations. Run the build.";
+                auto emitted=second;
+                emitted["stderr"]={{"tail","created modules/math/dist/index.d.ts in 8ms\n"}};
+                verify_export.messages.back().content=emitted.dump();
+                auto inspect=verify_export;
+                std::optional<cantorserve::NavigationChoices> export_menu;
+                require(cantorserve::focus_manifest_check(inspect,false,&export_menu)&&export_menu&&
+                    inspect.messages.back().content.find("FILE modules/math/package.json")!=std::string::npos,
+                    "Generated package manifest not offered for inspection");
+                ModelCompletion select_manifest{"FILE modules/math/package.json","","stop"};
+                export_menu->select(select_manifest,"manifest");
+                verify_export.messages.push_back({MessageRole::assistant,"",select_manifest.tool_calls});
+                Json metadata={{"name","@sample/math"},{"types","dist/index.d.ts"},{"exports",{{".",{{"types","./dist/index.d.ts"}}}}}};
+                Json content={{"path","modules/math/package.json"},{"offset",1},{"has_more",false},{"content",metadata.dump()}};
+                verify_export.messages.push_back({MessageRole::tool,content.dump(),{},"manifest"});
+                inspect=verify_export;export_menu.reset();
+                require(cantorserve::focus_manifest_check(inspect,false,&export_menu)&&export_menu&&export_menu->symbol=="sum",
+                    "Confirmed export did not offer symbol read");
+                ModelCompletion select_types{"FILE modules/math/dist/index.d.ts","","stop"};
+                export_menu->select(select_types,"declaration");
+                require(Json::parse(select_types.tool_calls[0].arguments_json).at("symbol")=="sum","Declaration symbol lost");
+                for(auto name:{"@other/math","@sample/wrong"}){
+                    auto bad=verify_export;
+                    auto doc=metadata;doc["name"]=name;
+                    auto data=content;data["content"]=doc.dump();
+                    bad.messages.back().content=data.dump();export_menu.reset();
+                    require(cantorserve::focus_manifest_check(bad,false,&export_menu)&&!export_menu,"Wrong package bound");
+                }
+                verify_export.messages.push_back({MessageRole::assistant,"",select_types.tool_calls});
+                Json declaration={{"path","modules/math/dist/index.d.ts"},{"declaration_hint","sum"},{"content","export declare const sum: (n?: number) => number;"}};
+                verify_export.messages.push_back({MessageRole::tool,declaration.dump(),{},"declaration"});
+                export_menu.reset();
+                require(cantorserve::focus_manifest_check(verify_export,false,&export_menu)&&!export_menu&&verify_export.tools.empty()&&
+                    verify_export.messages.front().content.find("Choose one read-only inspection")==std::string::npos&&
+                    verify_export.messages.back().content.find("n?: number")!=std::string::npos,"Final declaration evidence missing");
                 require(cantorserve::focus_manifest_check(types)&&
                     types.messages.back().content.find(R"(RUN ["yarn","run","build:types"])")==std::string::npos,
                     "Repeated declaration script suggestion");

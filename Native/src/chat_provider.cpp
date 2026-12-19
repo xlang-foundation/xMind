@@ -84,7 +84,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     bool manifest=false;
     if(text_mode&&!inspection&&!request.messages.empty()&&request.messages.back().role==MessageRole::tool){
         inspection=request;
-        manifest=focus_manifest_check(*inspection,mode==Exchange::text_document);
+        manifest=focus_manifest_check(*inspection,mode==Exchange::text_document,&navigation);
         if(!manifest)inspection.reset();
     }
     const auto& offered=inspection?*inspection:request;
