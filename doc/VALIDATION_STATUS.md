@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Command follow-up across clients — 2026-12-19
+
+[Two Edge turns and restart checks](evidence/20261219-command-followup.md)
+confirmed exit 1 and reproduced the exact compiler error without
+rerunning the command. CLI and host agreed on 13 turns and 14 operations.
+Edge and the installed Mac sidebar displayed identical session metrics.
+The editor logged an MCP listing warning, which remains unverified.
+
 ## Exit reports from process records — 2026-12-19
 
 [Two approved commands in Edge](evidence/20261219-exit-reports.md)
