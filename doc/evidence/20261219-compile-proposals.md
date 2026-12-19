@@ -218,3 +218,30 @@ confirmed the expected statuses and streams for no argument, an empty
 argument, AAABBCA (3A2B1C1A), a and two arguments. The original xMind
 program also passed the 190-case check again. This is an independent
 build of the assisted repair. It does not count as an agent rerun.
+
+## Stale executable after a different successful build
+
+xMind proposed `g++ -std=c++17 runpack.cpp -o runpack` in the
+assisted follow-up. Allow in Edge. Event 134416 confirmed exit 0.
+The next stream reported 29 output tokens with empty text at 134428.
+The document retry proposed ./runpack_cli_test with the previous
+binary hash 32c53c2759ad239e517b8beaa7048879cea2d246183d4bc0b798d139acded2a6.
+The compiler had only rebuilt the program. Deny in Edge (134442).
+The run was cancelled at 134445. This does not verify an agent rerun.
+
+The requested-source contract failed on this sequence before the
+change. The new guidance checks a paired save immediately before a
+successful direct compiler invocation of another source. It warns
+that the edited file has no verified rebuild. This is a model hint,
+not an execution interlock or dependency analysis. Exercise edit and
+create receipts on both initial and document retries. A mismatched
+receipt, a matching build, echo and make must not produce the warning.
+
+The isolated Mac build
+5539a1294d8d107ad34f22eaa9dc6bcf06927747e05d326974254231d5883fe4
+passed 58/58 native tests in 92.58 seconds. After an idle restart,
+assisted turn a7b714fdf6e44eef85c8b8d0df292496 in the same Edge session
+explicitly named the target. It tests recovery from the stale proposal.
+It does not replay the same-turn warning.
+
+> Compile runpack_cli_test.cpp into runpack_cli_test and run the tests. Then demonstrate ./runpack AAABBCA. Leave the sources unchanged.

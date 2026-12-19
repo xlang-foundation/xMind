@@ -626,6 +626,20 @@ inline bool compiler_source_name(std::string_view path){
            (path.ends_with(".cpp")||path.ends_with(".cc")||path.ends_with(".cxx")||path.ends_with(".c")||path.ends_with(".rs"));
 }
 
+// A successful adjacent build of another translation unit is not proof
+// that a saved standalone test was rebuilt. Do not infer build-system dependencies.
+inline bool compiled_other_source(const ModelToolCall& call){
+    if(call.name!="run_command")return false;
+    const auto args=Json::parse(call.arguments_json,nullptr,false);
+    if(args.contains("folder_id") || !args.contains("arguments") || !args["arguments"].is_array())return false;
+    for(const auto& arg:args["arguments"]){
+        if(!arg.is_string())return false;
+        const auto& path=arg.get_ref<const std::string&>();
+        if(compiler_source_name(path))return built_source(call,path);
+    }
+    return false;
+}
+
 inline std::string failed_compile_input(const ModelToolCall& call,const Json& receipt,std::string_view task){
     if(!compiler_repair_allowed(receipt,task)||!receipt.contains("reported_error_locations"))return {};
     const auto& locations=receipt["reported_error_locations"];
@@ -3222,7 +3236,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         return task==" and run --self-test" || task==" and run --test";
     }();
     bool named_build_complete=false,silent_build=false;
-    std::string main_guard,saved_build_source,pending_test;
+    std::string main_guard,saved_build_source,pending_test,unverified_source;
     if(!source.recovery_read && latest!=wire.messages.rend() &&
        wire.messages.back().role==MessageRole::tool && latest->content.size()<=4096){
         // Earlier reads from this task also need absolute coordinates.
@@ -3424,8 +3438,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                                    confirmed_write(write.arguments_json,saved.content)){
                                     if(tests_requested && it+1==wire.messages.end()-1 && it->tool_calls.size()==1){
                                         const auto file=Json::parse(write.arguments_json,nullptr,false);
-                                        if(file.contains("path") && file["path"].is_string() &&
-                                           built_source(call,file["path"].get_ref<const std::string&>()))compiled_for_tests=true;
+                                        if(file.contains("path") && file["path"].is_string()){
+                                            const auto& path=file["path"].get_ref<const std::string&>();
+                                            if(built_source(call,path))compiled_for_tests=true;
+                                            else if(p+2==it && !project_mode && !source.answer_only &&
+                                                    compiler_source_name(path) && task_names_path(latest->content,path) &&
+                                                    !file.contains("folder_id") && compiled_other_source(call))
+                                                unverified_source=path;
+                                        }
                                     }
                                     if(!document_retry || compiled_for_tests)project_command_ok=true;
                                 }
@@ -3945,6 +3965,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.back().content+="\nCurrent user task: "+work_task+
             "\nCheck the receipt above. Do not repeat a successful action. Continue any remaining work. "
             "An edit alone does not verify a build or test. Report only observed outcomes.";
+    if(!unverified_source.empty())
+        wire.messages.back().content+="\nThe compiler command did not name the saved source "+unverified_source+
+            ". This build does not establish that the changed code is in the executable. "
+            "Before running tests, propose the appropriate rebuild for the changed source if permitted. "
+            "Do not run a stale test binary.";
     if(test_receipt)
         wire.messages.back().content+=
             "\nRunner totals describe the executed suite. They do not establish which tests changed. "

@@ -3173,6 +3173,21 @@ int main() {
             task+=" Do not run the program.";
             assert(!has_hint(true)&&!has_hint(false));
             task=verified.messages[verified.messages.size()-5].content;
+            const auto stale_warning=[&](bool retry){
+                const auto wire=cantorserve::text_actions(test,false,retry);
+                return wire.messages.back().content.find("did not name the saved source app.cpp")!=std::string::npos;
+            };
+            compiler.arguments_json=R"({"executable":"g++","arguments":["other.cpp","-o","other"]})";
+            assert(stale_warning(false)&&stale_warning(true));
+            test.messages[test.messages.size()-3].tool_call_id="different";
+            assert(!stale_warning(false)&&!stale_warning(true));
+            test.messages[test.messages.size()-3].tool_call_id="write";
+            for(auto args:{R"({"executable":"g++","arguments":["app.cpp","-o","app"]})",
+                           R"({"executable":"echo","arguments":["other.cpp"]})",
+                           R"({"executable":"make","arguments":["check"]})"}){
+                compiler.arguments_json=args;
+                assert(!stale_warning(false)&&!stale_warning(true));
+            }
             for(auto invalid:{R"({"executable":"g++","arguments":["other.cpp"]})",
                               R"({"executable":"g++","arguments":["-c","app.cpp"]})",
                               R"({"executable":"./demo","arguments":["app.cpp"]})"}){
