@@ -702,7 +702,8 @@ static std::string failure_diagnostic(std::string_view output,const Json& failed
 }
 
 void PosixValidation::restore_test_counts(PersistenceService& store,const std::string& run,ModelRequest& request,
-                                         std::string_view diagnostic_test) const {
+                                         std::string_view diagnostic_test,std::string* build_directory) const {
+    if(build_directory)build_directory->clear();
     request.prior_test_diagnostic.clear();
     auto& messages=request.messages;
     if(messages.empty()||messages.back().role!=MessageRole::user)return;
@@ -754,6 +755,8 @@ void PosixValidation::restore_test_counts(PersistenceService& store,const std::s
                     Json failed;
                     if(reported_tests::ctest(full,&failed)==counts&&!failed.is_null()){
                         request.prior_test_diagnostic=failure_diagnostic(full,failed,diagnostic_test);
+                        if(build_directory&&!request.prior_test_diagnostic.empty())
+                            *build_directory=ctest_build_directory(Json::parse(op.spec.arguments_json,nullptr,false),impl_->workspace.root);
                         if(names)prior["failed_tests"]=std::move(failed);
                     }
                 }

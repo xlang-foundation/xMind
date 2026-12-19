@@ -38,6 +38,37 @@ using Json=nlohmann::json;
 namespace {
 void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
 void reported_tests_contract(){
+    {
+        const Json op={{"workdir","/project"},{"executable","/tools/ctest"},
+            {"arguments",{"--test-dir","out","--output-on-failure"}}};
+        require(ctest_build_directory(op,"/project")=="out","verified CTest directory");
+        require(ctest_build_directory(op,"/other").empty(),"foreign working directory");
+        for(auto dir:{"..",".private","/tmp","out/../../data","out\\share","out\n","-V",""}){
+            auto bad=op;bad["arguments"][1]=dir;
+            require(ctest_build_directory(bad,"/project").empty(),"unsafe build directory");
+        }
+        auto duplicate=op;
+        duplicate["arguments"]={"--test-dir","out","--test-dir","other"};
+        require(ctest_build_directory(duplicate,"/project").empty(),"ambiguous directory");
+        const std::string error=R"({"missing_module":"widget","error":"ModuleNotFoundError"})";
+        std::vector<std::string> calls;
+        auto list=[&](const std::string& path){
+            calls.push_back(path);
+            Json entries=Json::array();
+            if(path=="out")for(auto name:{"private","modules","Release","../dir"})
+                entries.push_back({{"kind","directory"},{"name",name}});
+            if(path=="out/Release")entries.push_back({{"kind","directory"},{"name","modules"}});
+            if(path=="out/Release/modules")for(auto name:{"widget.plugin.so","other.so","widget.env","widget/a.so","widget extra.so"})
+                entries.push_back({{"kind","file"},{"name",name}});
+            return Json{{"path",path},{"entries",entries},{"truncated",path=="out/modules"}};
+        };
+        require(observe_test_artifacts("out",R"({"missing_module":"../secret"})",list).empty()&&calls.empty(),"unsafe identifier");
+        const auto layout=Json::parse(observe_test_artifacts("out",error,list));
+        require(calls==std::vector<std::string>{"out","out/modules","out/Release","out/Release/modules"}&&
+            layout.at("visible_outputs").at(1).at("truncated")==true&&
+            layout.at("visible_outputs").at(3).at("visible_module_files")==Json::array({"widget.plugin.so"})&&
+            layout.dump().find("private")==std::string::npos,"bounded module list");
+    }
     using namespace reported_tests;
     const std::string project="Test project /tmp/work\r\n";
     const std::string one="1/1 Test #7: example ....   Passed    0.01 sec\r\n";

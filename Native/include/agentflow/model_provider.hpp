@@ -57,6 +57,7 @@ struct ModelRequest {
     // Ephemeral, allowlisted facts from a prior test receipt in this session.
     // May narrow read-only search choices. Never stored or used to grant permissions.
     std::string prior_test_diagnostic;
+    std::string test_artifact_observation;
 };
 // Reject a provider completion that fails a backend-owned read restriction.
 void validate_model_recovery_read(const ModelRequest&,const ModelCompletion&);

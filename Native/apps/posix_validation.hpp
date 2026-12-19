@@ -4,6 +4,7 @@
 #include "agentflow/model_provider.hpp"
 #include "agentflow/process.hpp"
 #include <memory>
+#include <algorithm>
 #include <chrono>
 #include <optional>
 #include <charconv>
@@ -13,6 +14,82 @@
 #include "nlohmann/json.hpp"
 
 namespace agentflow {
+// A directory hint is only taken from the validated process operation.
+// Never follow a path printed by a test or proposed in the conversation.
+inline std::string ctest_build_directory(const nlohmann::json& op,const std::string& root){
+    if(!op.is_object()||!op.contains("workdir")||op["workdir"]!=root||
+       !op.contains("executable")||!op["executable"].is_string()||
+       !op["executable"].get_ref<const std::string&>().ends_with("/ctest")||
+       !op.contains("arguments")||!op["arguments"].is_array())return {};
+    const auto& args=op["arguments"];
+    std::string dir;
+    for(std::size_t i=0;i<args.size();++i){
+        if(!args[i].is_string())return {};
+        const auto& flag=args[i].get_ref<const std::string&>();
+        if(!flag.starts_with("--test-dir"))continue;
+        if(!dir.empty()||flag!="--test-dir"||++i>=args.size()||!args[i].is_string())return {};
+        dir=args[i].get<std::string>();
+        if(dir.empty()||dir.size()>96||dir.front()=='-'||dir.find_first_not_of(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")!=dir.npos)return {};
+    }
+    return dir;
+}
+
+// List existing, conventional CMake output directories only. Each lookup
+// passes through the regular list_files tool, including its Activity event.
+template<class List>
+std::string observe_test_artifacts(const std::string& dir,const std::string& diagnostic,List list){
+    using Json=nlohmann::json;
+    if(dir.empty()||diagnostic.empty())return {};
+    const auto info=Json::parse(diagnostic,nullptr,false);
+    if(!info.is_object()||!info.contains("missing_module")||!info["missing_module"].is_string())return {};
+    const auto module=info["missing_module"].get<std::string>();
+    if(module.empty()||module.size()>128||module.find_first_not_of(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")!=module.npos)return {};
+    auto observed=Json::array();
+    auto visit=[&](const std::string& path){
+        const Json page=list(path);
+        std::vector<std::string> children;
+        if(!page.is_object()||page.contains("error")||!page.contains("path")||page["path"]!=path||
+           !page.contains("entries")||!page["entries"].is_array()||page["entries"].size()>64||
+           !page.contains("truncated")||!page["truncated"].is_boolean())return children;
+        auto found=Json::array();
+        bool partial=page["truncated"].get<bool>();
+        for(const auto& entry:page["entries"]){
+            if(!entry.is_object()||!entry.contains("kind")||!entry.contains("name")||!entry["name"].is_string())continue;
+            const auto& name=entry["name"].get_ref<const std::string&>();
+            if(entry["kind"]=="directory"){children.push_back(name);continue;}
+            if(entry["kind"]!="file"||name.size()>180||
+               (!name.starts_with(module+".")&&!name.starts_with("lib"+module+"."))||
+               name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")!=name.npos||
+               !(name.ends_with(".dylib")||name.ends_with(".so")||name.ends_with(".dll")||name.ends_with(".pyd")))continue;
+            if(found.size()==4){partial=true;continue;}
+            found.push_back(name);
+        }
+        observed.push_back({{"directory",path},{"visible_module_files",found},{"truncated",partial}});
+        return children;
+    };
+    const auto root=visit(dir);
+    const auto inspect=[&](const auto& entries,const std::string& base){
+        for(auto leaf:{"modules","plugins","lib","bin"})
+            if(observed.size()<10&&std::find(entries.begin(),entries.end(),leaf)!=entries.end())visit(base+"/"+leaf);
+    };
+    inspect(root,dir);
+    for(auto config:{"Release","Debug","RelWithDebInfo","MinSizeRel"}){
+        if(observed.size()>=10||std::find(root.begin(),root.end(),config)==root.end())continue;
+        const auto base=dir+"/"+config;
+        inspect(visit(base),base);
+    }
+    if(observed.empty())return {};
+#if defined(__APPLE__)
+    constexpr auto platform="macOS";
+#elif defined(__linux__)
+    constexpr auto platform="Linux";
+#else
+    constexpr auto platform="POSIX";
+#endif
+    return Json{{"host",platform},{"ctest_directory",dir},{"visible_outputs",observed}}.dump();
+}
 // Only emitted after recording the timed-out operation and retired group.
 // The command's effects are still uncertain and must stay quarantined.
 struct ProcessTimeoutUncertain final : ProcessEffectUncertain {
@@ -152,7 +229,7 @@ public:
     std::string output(PersistenceService&,const std::string& run,const std::string& request) const;
     std::string observation(PersistenceService&,const std::string& run,const std::string& receipt) const;
     void restore_test_counts(PersistenceService&,const std::string& run,ModelRequest&,
-                             std::string_view diagnostic_test={}) const;
+                             std::string_view diagnostic_test={},std::string* build_directory=nullptr) const;
     bool has_profiles() const;
     std::string command(PersistenceService&, const std::string& run, const std::string& operation,
         std::string executable, std::vector<std::string> arguments, std::int64_t expiry, std::stop_token, const InstructionPrecondition& guidance = {},

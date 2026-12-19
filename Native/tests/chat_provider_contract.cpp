@@ -1837,6 +1837,7 @@ int main(int argc,char** argv) {
             auto fixture=config;
             fixture.endpoint=base+route;
             auto input=request;
+            input.test_artifact_observation=R"({"host":"Linux","ctest_directory":"out","visible_outputs":[{"directory":"out/Release/modules","visible_module_files":["fixture.plugin.so"],"truncated":false}]})";
             input.tools.push_back({"search_files","Find a literal",R"({"type":"object","properties":{"query":{"type":"string"}}})"});
             input.prior_test_diagnostic=R"({"error":"ModuleNotFoundError","missing_module":"fixture.loader","test":{"id":2,"name":"load_config"}})";
             input.messages={{MessageRole::system,"Keep the workspace read only."},

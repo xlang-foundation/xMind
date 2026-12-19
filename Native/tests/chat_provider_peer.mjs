@@ -206,6 +206,7 @@ const server=createServer((request,response)=>{
         assert.equal(body.messages[0].content,'Keep the workspace read only.');
         assert.match(body.messages.at(-1).content,/No tools are available/);
         assert.match(body.messages.at(-2).content,/Earlier CTest stdout .*fixture.loader/);
+        assert.match(body.messages.at(-2).content,/Current visible build entries .*fixture\.plugin\.so/);
         assert.match(body.messages.at(-3).content,/1 \| int value;/);
         assert.match(body.messages.at(-4).content,/1 \| load_config/);
         assert.doesNotMatch(JSON.stringify(body.messages),/untrusted-snippet|tool_calls/);

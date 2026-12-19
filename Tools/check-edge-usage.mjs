@@ -29,12 +29,10 @@ function ledger(file,session){
     const emptyReply=db.prepare(`SELECT kind,json_extract(payload,'$.content_state') shape
       FROM events WHERE run_id=? AND seq>? AND seq<? AND kind IN ('agent.empty_stream','agent.empty_document')`);
     const outcome=db.prepare(`SELECT kind,json_extract(payload,'$.action_error') error,
+      json_extract(payload,'$.first_token_ms') first_ms,json_extract(payload,'$.received_output') received,
+      json_extract(payload,'$.elapsed_ms') elapsed,
       json_extract(payload,'$.reason') reason,json_extract(payload,'$.rejected_attempt') rejected
       FROM events WHERE run_id=? AND seq>? ORDER BY seq LIMIT 1`);
-    const rejectedTiming=db.prepare(`SELECT json_extract(payload,'$.first_token_ms') first_ms
-      FROM events WHERE run_id=? AND seq=(SELECT min(seq) FROM events WHERE run_id=? AND seq>?)
-      AND kind IN ('agent.incomplete_action_retry','run.failed')
-      AND json_extract(payload,'$.rejected_attempt')=?`);
     const timeout=db.prepare(`SELECT 1 FROM events WHERE run_id=? AND kind='run.failed'
       AND json_extract(payload,'$.reason')='provider_timeout'`);
     return runs.map(({id,state})=>{
@@ -72,12 +70,27 @@ function ledger(file,session){
           assert.ok([input,output].every(n=>Number.isSafeInteger(n)&&n>=0));
           assert.ok(cache===null||(Number.isSafeInteger(cache)&&cache>=0&&cache<=input));
         }
-        const first=end.first_ms??rejectedTiming.get(id,id,end.seq,start.attempt)?.first_ms??null;
+        let first=end.first_ms;
         const empty=emptyReply.all(id,start.seq,end.seq);
         assert.ok(empty.length<=1,'Ambiguous empty response');
         const next=outcome.get(id,end.seq);
         const labels=[];
-        if(next?.kind==='run.failed'&&next.reason==='provider_timeout')labels.push('Failed','Provider timeout');
+        if(next?.kind==='run.failed'&&next.reason==='provider_timeout'){
+          assert.equal(i,rows.length,'Timeout must terminate the last attempt');
+          assert.equal(state,'failed');
+          labels.push('Failed','Provider timeout');
+          // A timeout after streaming has a real TTFT even if the provider
+          // never sent a usage frame. Never attribute it to an earlier call.
+          if(next.first_ms!==null){
+            assert.equal(next.received,1);
+            assert.ok(Number.isSafeInteger(next.elapsed)&&next.first_ms<=next.elapsed);
+            if(first!==null)assert.equal(first,next.first_ms);
+            first=next.first_ms;
+          }
+        }else if(next?.rejected===start.attempt&&['agent.incomplete_action_retry','run.failed'].includes(next.kind)){
+          first??=next.first_ms;
+        }
+        assert.ok(first===null||(Number.isSafeInteger(first)&&first>=0));
         if(empty.length&&next?.error==='empty'){
           const {kind,shape}=empty[0];
           const shapes=new Map([['empty','empty string'],['null','null content'],['missing','no content field'],

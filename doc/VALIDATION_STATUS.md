@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Build artifact inspection and timeout accounting — 2026-12-19
+
+[Edge and cross-compilation checks](evidence/20261219-ctest-artifacts.md)
+verified the four directory listings and live timer. The turn ran out of
+time while streaming an incomplete diagnosis. No edits ran. Edge matched
+45 turns and 127 requests after correcting the audit for timeout timing.
+All 60 Mac native tests passed. Four Windows and ten Linux objects compiled.
+Runtime and package verification on those targets remain open.
+
 ## Checking the loader and the live timer — 2026-12-19
 
 [The Edge run](evidence/20261219-ctest-followup.md#checking-the-consumer-of-a-package-suffix)

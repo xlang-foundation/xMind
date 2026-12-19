@@ -633,7 +633,7 @@ class PosixAgent final : public RunExecutor {
                 return;
             }
             CommandReplay command_replay(workspace_.root);
-            std::string previous_diagnostic;
+            std::string previous_diagnostic,artifact_observation;
             ReadProgress reads;
             OrderedReadEvidence ordered_reads;
             RecoveryInspection recovery_inspection;
@@ -740,12 +740,27 @@ class PosixAgent final : public RunExecutor {
                         if(auto menu=cantorserve::focus_diagnostic_search(opening);menu&&menu->queries.size()==1)
                             test=*menu->queries.begin();
                     }
-                    validation_->restore_test_counts(store_,id,request,test);
+                    std::string build_dir;
+                    validation_->restore_test_counts(store_,id,request,test,&build_dir);
                     previous_diagnostic=request.prior_test_diagnostic;
                     if(!previous_diagnostic.empty())
                         (void)store_.append_event(id,"agent.test_evidence_restored","{}").get();
+                    if(!build_dir.empty()&&!test.empty()&&
+                       std::ranges::any_of(request.tools,[](const auto& t){return t.name=="list_files";})){
+                        auto prompt=request.messages.back().content;
+                        for(auto& c:prompt)if(c>='A'&&c<='Z')c+='a'-'A';
+                        if((prompt.find("actual build")!=prompt.npos||prompt.find("build output")!=prompt.npos)&&
+                           prompt.find("no list")==prompt.npos&&prompt.find("no directory")==prompt.npos&&
+                           prompt.find("no artifact")==prompt.npos&&prompt.find("no build")==prompt.npos)
+                            artifact_observation=observe_test_artifacts(build_dir,previous_diagnostic,[&](const auto& path){
+                                if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                                const ModelToolCall list{operation_id(),"list_files",Json{{"path",path}}.dump()};
+                                return tool(versions,list,id,deadline,cancel,guidance);
+                            });
+                    }
                 }
                 request.prior_test_diagnostic=previous_diagnostic;
+                request.test_artifact_observation=artifact_observation;
                 if(turn==0 && commands_)command_replay.restore_build_inputs(request);
                 protect_server_history(request);
                 if(policy.attachment_review)isolate_attachment_review(request);
