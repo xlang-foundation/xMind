@@ -267,7 +267,7 @@ for(const state of ['running','completed'])test(`browser session refresh discove
  }finally{view.dispose();}
 });
 
-for(const state of ['ready','succeeded','denied'])test(`browser stale session approval cannot rewind an observed ${state} operation`,async()=>{
+for(const state of ['ready','succeeded','denied','expired'])test(`browser stale session approval cannot rewind an observed ${state} operation`,async()=>{
  const proposal={id:'externally-decided',run_id:'root',workspace_id:'workspace',tool:'replace_file',state:'awaiting_approval',expires_unix_ms:Date.now()+60000,arguments_json:'{}',result_json:'{}'},posted=[],changed=[];
  const client={sessionPermissions:async session=>({session_id:session,requests:[proposal]})};
  const view=new BrowserController(client,message=>posted.push(message),{workspaceChanged:items=>changed.push(items)});view.session='session';view.runId='root';
@@ -1558,5 +1558,57 @@ test('confirmed cancellation survives a disconnected browser queue refresh',asyn
   assert.deepEqual(posted.findLast(m=>m.type==='inbox').items,[other]);
   assert.deepEqual(posted.filter(m=>m.type==='queued-input-cancelled').map(m=>m.heldText),[item.content]);
   assert.ok(!posted.some(m=>m.type==='error'));
+ }finally{view.dispose();}
+});
+
+test('browser rejects changed approval resources before saving a grant',async()=>{
+ const proposal={id:'op',run_id:'run',workspace_id:'project',tool:'read_file',state:'awaiting_approval',
+  arguments_json:'{}',result_json:'{}',resources:['src/a'],expires_unix_ms:Date.now()+60000};
+ const posted=[],calls=[];
+ const view=new BrowserController({operation:async()=>({...proposal,resources:['src/b']}),
+  replySessionPermission:async(...args)=>calls.push(args)},item=>posted.push(item),{workspaceId:'project'});
+ try{
+  view.runId='run';view.session='session';view.publishOperations([proposal]);
+  await view.handle({type:'decide',id:'op',decision:'allow',grantResource:true});
+  assert.equal(calls.length,0);
+  assert.ok(posted.some(item=>item.type==='error'&&item.text.includes('changed')));
+ }finally{view.dispose();}
+});
+test('browser hides ambiguous approvals but preserves history from a previous workspace',()=>{
+ const proposal={id:'op',run_id:'run',workspace_id:'project',tool:'read_file',state:'awaiting_approval',
+  arguments_json:'{}',resources:['src/a'],expires_unix_ms:Date.now()+60000};
+ const posted=[],view=new BrowserController({},item=>posted.push(item),{workspaceId:'project'});
+ try{
+  view.runId='run';view.session='session';
+  const saved={...proposal,id:'old',workspace_id:'previous',state:'denied'};
+  for(const invalid of [{workspace_id:'previous'},{workspace_id:undefined},{id:'op'},{id:'../bad'}]){
+   view.publishOperations([saved,proposal,{...proposal,id:'second',...invalid}]);
+   assert.deepEqual([...view.operations.keys()],['old']);
+   assert.ok(posted.some(item=>item.type==='error'));
+  }
+  view.publishOperations([saved,proposal]);
+  assert.deepEqual([...view.operations.keys()],['old','op']);
+ }finally{view.dispose();}
+});
+for(const change of ['resource','grant_id','action','revoked','duplicate','current'])test('browser rechecks a conversation grant before saving · '+change,async()=>{
+ const grant={action:'read_file',resource:'src/a',grant_id:'grant-one',grantable:true};
+ const operation={id:'op',run_id:'older',workspace_id:'project',tool:'read_file',state:'awaiting_approval',
+  arguments_json:'{}',result_json:'{}',resources:['src/a'],expires_unix_ms:Date.now()+60000};
+ const proposal={...operation,agent_permission_request:grant},calls=[],posted=[];
+ let requests=[proposal];
+ const client={operation:async()=>operation,sessionPermissions:async session=>({session_id:session,requests}),
+  replySessionPermission:async(...args)=>{calls.push(args);requests=[];}};
+ const view=new BrowserController(client,item=>posted.push(item),{workspaceId:'project'});
+ try{
+  view.runId='other';view.session='session';await view.refreshSessionPermissions();
+  if(change==='revoked')requests=[];
+  else if(change==='duplicate')requests=[proposal,proposal];
+  else if(change!=='current')requests=[{...proposal,agent_permission_request:{...grant,[change]:'different'}}];
+  await view.handle({type:'decide',id:'op',decision:'allow',grantResource:true});
+  if(change==='current')assert.deepEqual(calls,[['session','op','allow',true]]);
+  else{
+   assert.deepEqual(calls,[]);
+   assert.ok(posted.some(item=>item.type==='error'&&item.text.includes('scope changed')));
+  }
  }finally{view.dispose();}
 });

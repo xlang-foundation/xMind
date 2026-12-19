@@ -169,7 +169,7 @@ async function activate(context) {
   const busySession=()=>sessionRuns.some(run=>['queued','running','paused'].includes(run.state));
   const observedOperation=id=>id===runId || graphChildren.has(id);
   function publishOperations(items){
-    const base=items?new Map(items.map(operation=>[operation.id,operation])):reviewed;
+    const base=items?ApprovalHistory.index(items,workspaceBackend.active?.metadata.workspace_id,text=>post({type:'error',text})):reviewed;
     approvalHistory.reconcile(sessionId,base,sessionPermissionRequests);
     reviewed=new Map([...base].filter(([id,operation])=>!sessionPermissionsLoaded||operation.state!=='awaiting_approval'||sessionPermissionRequests.has(id)||observedOperation(operation.run_id)));
     // Permission lists refresh independently of run snapshots. Once a decision
@@ -177,7 +177,7 @@ async function activate(context) {
     for(const [id,operation] of sessionPermissionRequests)if(!reviewed.has(id)||reviewed.get(id).state==='awaiting_approval')reviewed.set(id,operation);
     post({type:'operations',operations:[...reviewed.values()].map(operation=>({...operation,node_id:graphPaths.get(operation.run_id)?.join('/')??graphChildren.get(operation.run_id)?.node_id}))});
   }
-  async function refreshSessionPermissions(target=client,session=sessionId,version=generation){if(!target||!session)return;const observed=await target.sessionPermissions(session);if(target!==client||session!==sessionId||version!==generation||!panel)return;if(!observed||observed.session_id!==session||!Array.isArray(observed.requests)||observed.requests.length>256||observed.requests.some(operation=>!operation||typeof operation.id!=='string'||typeof operation.run_id!=='string'||operation.state!=='awaiting_approval'||!Number.isSafeInteger(operation.expires_unix_ms)))throw new Error('Invalid session permission request list.');sessionPermissionRequests=new Map(observed.requests.map(operation=>[operation.id,operation]));sessionPermissionsLoaded=true;publishOperations();}
+  async function refreshSessionPermissions(target=client,session=sessionId,version=generation){if(!target||!session)return;const observed=await target.sessionPermissions(session);if(target!==client||session!==sessionId||version!==generation||!panel)return;if(!observed||observed.session_id!==session||!Array.isArray(observed.requests)||observed.requests.length>256||observed.requests.some(operation=>!operation||typeof operation.id!=='string'||typeof operation.run_id!=='string'||operation.state!=='awaiting_approval'||!Number.isSafeInteger(operation.expires_unix_ms)))throw new Error('Invalid session permission request list.');sessionPermissionRequests=ApprovalHistory.index(observed.requests,workspaceBackend.active?.metadata.workspace_id,text=>post({type:'error',text}));sessionPermissionsLoaded=true;publishOperations();}
   function schedulePermissionRefresh(version=generation){clearTimeout(permissionTimer);if(!panel||!client||!sessionId)return;permissionTimer=setTimeout(async()=>{permissionTimer=undefined;if(!panel||version!==generation)return;try{await refreshSessionPermissions(client,sessionId,version);}catch(error){if(panel&&version===generation)post({type:'error',text:error.message});}if(panel&&version===generation)schedulePermissionRefresh(version);},2500);}
   const clearGraph=()=>{pendingTreeEvents=false;planReadConflicts=0;pendingPlanRead=false;planSnapshot=undefined;post({type:'plan-clear'});graphSnapshot=undefined;graphOwners.clear();graphChildren.clear();childHistory.clear();graphPaths.clear();post({type:'graph-clear'});post({type:'owned-clear'});};
   let inboxDispatching=false;
@@ -1307,7 +1307,8 @@ async function activate(context) {
           const version = generation;
           const current = await client.operation(message.id,{session_id:sessionId,run_id:proposal.run_id});
           if (panel !== view || version !== generation) return;
-          if (current.id !== proposal.id || current.state !== 'awaiting_approval' || current.run_id !== proposal.run_id || current.workspace_id !== proposal.workspace_id || current.tool !== proposal.tool || current.arguments_json !== proposal.arguments_json || current.expires_unix_ms !== proposal.expires_unix_ms) {
+          if (!ApprovalHistory.sameProposal(proposal,current,workspaceBackend.active?.metadata.workspace_id) ||
+              !Number.isSafeInteger(current.expires_unix_ms)||Date.now()>=current.expires_unix_ms) {
             await poll();
             throw new Error('The operation changed since review. Inspect its current state before deciding.');
           }
@@ -1315,7 +1316,12 @@ async function activate(context) {
           if(message.decision==='allow'&&current.tool==='patch_file')patchReview(current);
           const sessionScopedApproval=sessionApproval&&!observedOperation(proposal.run_id),grantResource=message.grantResource===true;
           if(message.grantResource!==undefined&&typeof message.grantResource!=='boolean')throw new Error('Invalid saved permission choice.');
-          let decided;if(grantResource)decided=await client.replySessionPermission(sessionId,message.id,message.decision,true);else if(sessionScopedApproval)decided=await client.replySessionPermission(sessionId,message.id,message.decision);else decided=await client.decide(message.id, message.decision,{session_id:sessionId,run_id:current.run_id});
+          let decided;
+          if(grantResource){
+            await ApprovalHistory.verifyGrant(client,sessionId,proposal,message.decision);
+            if(panel!==view||version!==generation)return;
+            decided=await client.replySessionPermission(sessionId,message.id,message.decision,true);
+          }else if(sessionScopedApproval)decided=await client.replySessionPermission(sessionId,message.id,message.decision);else decided=await client.decide(message.id, message.decision,{session_id:sessionId,run_id:current.run_id});
           if (panel !== view || version !== generation) return;
           reviewed.set(decided.id, decided);
           if(sessionApproval){sessionPermissionRequests.delete(decided.id);publishOperations();await refreshSessionPermissions(client,sessionId,version);}else publishOperations();

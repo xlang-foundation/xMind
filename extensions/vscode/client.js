@@ -31,10 +31,57 @@ function actionError(message,text){
 // list must not revive a decided operation after the selected run changes.
 class ApprovalHistory {
   constructor(){this.decided=new Set();}
+  static index(items,workspace,report){
+    // Validate before Map construction can silently replace a pending row.
+    // Keep past outcomes visible even after a workspace identity change.
+    const rows=new Map();
+    let invalid=false;
+    for(const item of items){
+      const previous=rows.get(item.id);
+      if(item.state==='awaiting_approval'){
+        if(previous||typeof item.id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(item.id)||
+           (workspace!==undefined&&item.workspace_id!==workspace)){
+          invalid=true;
+          continue;
+        }
+      }else if(previous?.state==='awaiting_approval')invalid=true;
+      rows.set(item.id,item);
+    }
+    if(invalid){
+      for(const [id,item] of rows)if(item.state==='awaiting_approval')rows.delete(id);
+      report('Approval identity or workspace mismatch. Refresh before deciding.');
+    }
+    return rows;
+  }
+  static sameProposal(observed,current,workspace){
+    if(!current||!observed||observed.state!=='awaiting_approval'||
+       (workspace!==undefined&&current.workspace_id!==workspace))return false;
+    for(const key of ['id','run_id','workspace_id','tool','arguments_json','result_json','expires_unix_ms','state'])
+      if(observed[key]!==current[key])return false;
+    const before=observed.resources,after=current.resources;
+    if(before===undefined&&after===undefined)return true;
+    return Array.isArray(before)&&Array.isArray(after)&&before.length===after.length&&
+      before.every((value,index)=>typeof value==='string'&&value===after[index]);
+  }
+  static async verifyGrant(client,session,proposal,decision){
+    // The operation endpoint omits grant metadata. Only the session
+    // permission list can confirm the precise grant shown in the UI.
+    const grant=proposal.agent_permission_request;
+    const reject=()=>{throw new Error('Permission scope changed. Refresh before saving a grant.');};
+    if(decision!=='allow'||grant?.grantable!==true||grant.action!==proposal.tool||
+       ![grant.action,grant.resource,grant.grant_id].every(value=>typeof value==='string'&&value))reject();
+    const result=await client.sessionPermissions(session);
+    if(result?.session_id!==session||!Array.isArray(result.requests))reject();
+    const rows=result.requests.filter(item=>item?.id===proposal.id);
+    const current=rows[0],scope=current?.agent_permission_request;
+    if(rows.length!==1||!this.sameProposal(proposal,current)||scope?.grantable!==true||
+       scope.action!==grant.action||scope.resource!==grant.resource||scope.grant_id!==grant.grant_id||
+       !Number.isSafeInteger(current.expires_unix_ms)||Date.now()>=current.expires_unix_ms)reject();
+  }
   reconcile(session,operations,pending){
     const key=item=>JSON.stringify([session,item.run_id,item.id]);
     for(const item of operations.values()){
-      if(['ready','executing','succeeded','failed','denied','cancelled','uncertain'].includes(item.state))
+      if(['ready','executing','succeeded','failed','denied','cancelled','uncertain','expired'].includes(item.state))
         this.decided.add(key(item));
     }
     for(const list of [operations,pending]){

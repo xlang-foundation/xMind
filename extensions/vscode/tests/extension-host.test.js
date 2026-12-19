@@ -749,7 +749,7 @@ test('native terminal state refreshes transcript and stops polling with durable 
   assert.equal(h.errors.length,0);view.close();
 });
 
-const pendingEdit={id:'edit',run_id:'finished',workspace_id:'verified-fixture-root',tool:'replace_file',state:'awaiting_approval',expires_unix_ms:Date.now()+600000,decision_actor:'',result_json:'{}',arguments_json:JSON.stringify({path:'file.cpp',target_workspace_id:'verified-fixture-root',before_content:'actual before fixture',after_content:'<script>untrusted file text</script>',before_sha256:'a'.repeat(64),after_sha256:'b'.repeat(64),file_id:'fixture-file'})};
+const pendingEdit={id:'edit',run_id:'finished',workspace_id:'windows-local-file-v1:1:0',tool:'replace_file',state:'awaiting_approval',expires_unix_ms:Date.now()+600000,decision_actor:'',result_json:'{}',arguments_json:JSON.stringify({path:'file.cpp',target_workspace_id:'windows-local-file-v1:1:0',before_content:'actual before fixture',after_content:'<script>untrusted file text</script>',before_sha256:'a'.repeat(64),after_sha256:'b'.repeat(64),file_id:'fixture-file'})};
 test('VS Code refreshes only an acknowledged outbound A2A task from its saved operation',async()=>{
   const operation={id:'a2a-operation',run_id:'finished',workspace_id:'verified-fixture-root',tool:'a2a_delegate',state:'succeeded',expires_unix_ms:0,decision_actor:'local-owner',arguments_json:'{}',result_json:JSON.stringify({acknowledged_by_peer:true,agent_id:'research.peer',task_id:'remote-task'})};
   const inspection={operation_id:operation.id,agent_id:'research.peer',task_id:'remote-task',task:{id:'remote-task',status:{state:'TASK_STATE_COMPLETED'}},inspected_unix_ms:Date.now(),cancel_state:'not_attempted'};
@@ -899,7 +899,7 @@ test('graph child approval retains exact current operation review and uses the s
  view.receive({type:'review',id:'edit'});await until(()=>h.comparisons.length===1);assert.equal(h.decisions.length,0);view.receive({type:'decide',id:'edit',decision:'allow'});await until(()=>h.decisions.length===1);assert.deepEqual(h.decisions,[{decision:'allow'}]);view.close();
 });
 test('session approval from an older run is surfaced and replied to through the selected session API',async()=>{
- const proposal={id:'older-run-request',run_id:'older-run',workspace_id:'fixture-root',tool:'create_file',state:'awaiting_approval',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({path:'src/new.cpp',before_content:'',after_content:'new file'}),result_json:'{}'};
+ const proposal={id:'older-run-request',run_id:'older-run',workspace_id:'windows-local-file-v1:1:0',tool:'create_file',state:'awaiting_approval',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({path:'src/new.cpp',before_content:'',after_content:'new file'}),result_json:'{}'};
  const h=harness({sessionPermissions:[proposal],permissionOperation:proposal,runs:[{id:'finished',session_id:'saved',state:'completed'}]});await h.commands.get('agentflow.open')();const view=h.views[0];view.receive({type:'ready'});
  await until(()=>view.posted.some(message=>message.type==='operations'&&message.operations.some(item=>item.id===proposal.id)));
  view.receive({type:'decide',id:proposal.id,decision:'allow'});await until(()=>h.sessionPermissionReplies.length===1);
@@ -907,13 +907,13 @@ test('session approval from an older run is surfaced and replied to through the 
  view.close();
 });
 test('session read approval can save its exact resource scope through the native reply endpoint',async()=>{
- const proposal={id:'older-read-request',run_id:'older-run',workspace_id:'fixture-root',tool:'read_file',state:'awaiting_approval',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({path:'src/main.cpp'}),result_json:'{}',agent_permission_request:{grantable:true,action:'read_file',resource:'src/main.cpp',grant_id:'grant_fixture'}};
+ const proposal={id:'older-read-request',run_id:'older-run',workspace_id:'windows-local-file-v1:1:0',tool:'read_file',state:'awaiting_approval',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({path:'src/main.cpp'}),result_json:'{}',agent_permission_request:{grantable:true,action:'read_file',resource:'src/main.cpp',grant_id:'grant_fixture'}};
  const h=harness({sessionPermissions:[proposal],permissionOperation:proposal,runs:[{id:'finished',session_id:'saved',state:'completed'}]});await h.commands.get('agentflow.open')();const view=h.views[0];view.receive({type:'ready'});await until(()=>view.posted.some(message=>message.type==='operations'&&message.operations.some(item=>item.id===proposal.id)));
  view.receive({type:'decide',id:proposal.id,decision:'allow',grantResource:true});await until(()=>h.sessionPermissionReplies.length===1);assert.deepEqual(h.sessionPermissionReplies,[{session_id:'saved',request_id:proposal.id,decision:'allow',grant_resource:true}]);assert.equal(h.decisions.length,0);view.close();
 });
 
-for(const observedState of ['ready','succeeded','denied'])test(`a stale session approval cannot rewind an observed ${observedState} operation`,async()=>{
- const proposal={id:'externally-decided-edit',run_id:'finished',workspace_id:'fixture-root',tool:'replace_file',state:'awaiting_approval',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({path:'src/main.cpp',before_content:'before',after_content:'after'}),result_json:'{}'};
+for(const observedState of ['ready','succeeded','denied','expired'])test(`a stale session approval cannot rewind an observed ${observedState} operation`,async()=>{
+ const proposal={id:'externally-decided-edit',run_id:'finished',workspace_id:'windows-local-file-v1:1:0',tool:'replace_file',state:'awaiting_approval',expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({path:'src/main.cpp',before_content:'before',after_content:'after'}),result_json:'{}'};
  const operations=[proposal],options={running:true,operations,sessionPermissions:[proposal]};
  const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
  try{
@@ -1930,5 +1930,37 @@ test('confirmed cancellation survives a disconnected editor queue refresh',async
   assert.ok(options.inboxReadError);
   assert.deepEqual(view.posted.filter(m=>m.type==='queued-input-cancelled').map(m=>m.heldText),[item.content]);
   assert.deepEqual(view.posted.findLast(m=>m.type==='inbox').items.map(i=>i.id),['q2']);
+ }finally{view.close();}
+});
+
+test('editor refuses a saved grant when the proposal resources changed',async()=>{
+ const proposal={id:'resource-change',run_id:'older-run',workspace_id:'windows-local-file-v1:1:0',tool:'read_file',
+  state:'awaiting_approval',expires_unix_ms:Date.now()+60000,arguments_json:'{}',result_json:'{}',resources:['src/a']};
+ const h=harness({sessionPermissions:[proposal],permissionOperation:{...proposal,resources:['src/b']},
+  runs:[{id:'finished',session_id:'saved',state:'completed'}]});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});
+  await until(()=>view.posted.some(m=>m.type==='operations'&&m.operations.some(item=>item.id===proposal.id)));
+  view.receive({type:'decide',id:proposal.id,decision:'allow',grantResource:true});
+  await until(()=>h.sessionPermissionReplies.length||view.posted.some(m=>m.type==='error'&&m.text.includes('changed')));
+  assert.equal(h.sessionPermissionReplies.length,0);assert.equal(h.decisions.length,0);
+ }finally{view.close();}
+});
+test('editor rechecks the session grant ID before saving a resource permission',async()=>{
+ const grant={action:'read_file',resource:'src/a',grant_id:'grant-one',grantable:true};
+ const operation={id:'grant-change',run_id:'older-run',workspace_id:'windows-local-file-v1:1:0',tool:'read_file',
+  state:'awaiting_approval',expires_unix_ms:Date.now()+60000,arguments_json:'{}',result_json:'{}',resources:['src/a']};
+ const requests=[{...operation,agent_permission_request:grant}];
+ const h=harness({sessionPermissions:requests,permissionOperation:operation,
+  runs:[{id:'finished',session_id:'saved',state:'completed'}]});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});
+  await until(()=>view.posted.some(m=>m.type==='operations'&&m.operations.some(item=>item.id===operation.id)));
+  requests[0]={...operation,agent_permission_request:{...grant,grant_id:'grant-two'}};
+  view.receive({type:'decide',id:operation.id,decision:'allow',grantResource:true});
+  await until(()=>h.sessionPermissionReplies.length||view.posted.some(m=>m.type==='error'&&m.text.includes('scope changed')));
+  assert.equal(h.sessionPermissionReplies.length,0);assert.equal(h.decisions.length,0);
  }finally{view.close();}
 });
