@@ -216,6 +216,20 @@ const liveRetryReasons=new Map([
 ]);
 let nextDocument=false,documentCall=false,finishedAttempt,nextRetry;
 let turnTimer,turnOwner,turnStart,turnUpdate,turnRequests=0,turnSequence=0,turnStage='',hasStart=false;
+let lastRead='';
+function readReceiptLabel(receipt){
+  const path=receipt.arguments?.path,info=receipt.data;
+  if(receipt.name!=='read_file'||receipt.activity_id!==receipt.operation_id||
+     typeof receipt.operation_id!=='string'||!/^[a-f0-9]{32}$/.test(receipt.operation_id)||
+     typeof path!=='string'||path.length>4096||/[\\:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(path)||
+     path.split('/').some(part=>!part||part==='.'||part==='..')||
+     typeof info?.content_sha256!=='string'||!/^[a-f0-9]{64}$/.test(info.content_sha256))return '';
+  const {offset,lines_read:count}=info;
+  if(!Number.isSafeInteger(offset)||offset<1||!Number.isSafeInteger(count)||count<1||
+     !Number.isSafeInteger(offset+count))return '';
+  const label=path.length>96?'…'+Array.from(path).slice(-95).join(''):path;
+  return 'Last read · '+label+' · '+(count===1?'line '+offset:'lines '+offset+'–'+(offset+count-1));
+}
 function tickTurn(){
   const now=Date.now(),seconds=stamp=>Math.max(0,Math.floor((now-stamp)/1000))+'s';
   tickCallClock(now);
@@ -236,7 +250,7 @@ function resetTurn(){
   updateTurnConnection('live');
   nextDocument=documentCall=false;finishedAttempt=nextRetry=undefined;
   clearCallClock();
-  window.clearInterval(turnTimer);turnTimer=undefined;turnOwner=undefined;
+  window.clearInterval(turnTimer);turnTimer=undefined;turnOwner=undefined;lastRead='';
   syncTurnResult();
   hasStart=false;turnRequests=0;turnSequence=0;turnStage='';turnClock.hidden=true;turnClock.textContent='';
 }
@@ -281,7 +295,7 @@ function syncTurnResult(){
     if(checks>1)checkAction=[checks+' browser checks',checks-failedChecks-unknownChecks+' passed',
       failedChecks&&failedChecks+' failed',unknownChecks&&unknownChecks+' unverified'].filter(Boolean).join(' · ');
     const timing=testOrderNotice(rows.map(row=>row.facts));
-    text=[fileAction,timing,text,checkAction].filter(Boolean).join(' · ');
+    text=[fileAction,timing,text,checkAction,lastRead].filter(Boolean).join(' · ');
   }
   if(turnResult.textContent!==text)turnResult.textContent=text;
   turnResult.hidden=!text;
@@ -368,7 +382,13 @@ function observeTurn(event,lastObservedMs){
       turnStage=data.pending?((event.kind==='model.text'&&draftProgressLabels.get(data.draft))||'Receiving model output…'):'Writing response…';break;
     case 'tool.started':turnStage='Running tool…';break;
     case 'process.progress':case 'process.output':turnStage='Running command…';break;
-    case 'tool.completed':case 'tool.failed':turnStage='Working…';break;
+    case 'tool.completed':case 'tool.failed':{
+      if(event.kind==='tool.completed'&&sequenced&&turnOwner&&event.run_id===turnOwner){
+        const label=readReceiptLabel(data);
+        if(label){lastRead=label;syncTurnResult();}
+      }
+      turnStage='Working…';break;
+    }
     default:return;
   }
   if(currentCall&&!currentCall.output&&event.run_id===turnOwner&&

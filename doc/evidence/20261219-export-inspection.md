@@ -67,10 +67,9 @@ passed 96 tests in seven files. SHA-256 digests follow.
 Events 131069–131070 read the generated declaration at line 51 with
 a four-line limit. Both read hashes matched the independent checks.
 The type was `(val: unknown, exactWidth?: number) => boolean`.
-While the final request was pending at 09:52:39 UTC, the last assistant
-message visible in Edge still referred to missing declarations. That
-message predated the successful command. A progress indicator should
-distinguish this historical observation from the current state.
+At 09:52:39 UTC a whole-page text filter returned a line about
+missing declarations. [Subsequent inspection](20261219-live-file-read.md)
+traced it to an earlier turn, message 9371. It was not a current status.
 
 The turn completed at 131170. After reload Edge showed Send available,
 eight requests, 5,213 input tokens, 1,298 output, 0 cached, 6,511 total

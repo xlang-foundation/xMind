@@ -5123,3 +5123,34 @@ test('worker review requires matching retirement evidence, a note and acknowledg
    assert.equal(review.disabled,true);
  }finally{r.dom.window.close();}
 });
+
+test('live receipt keeps the last bound read through a model follow-up and clears across runs',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const run=id=>r.send({type:'runs',selected:id,runs:[{id,state:'running'}]});
+  const emit=(seq,kind,data,run_id='a')=>r.send({type:'event',event:{seq,kind,run_id,data}});
+  const result=()=>doc.getElementById('turn-result').textContent;
+  const id='b'.repeat(32);
+  const read={name:'read_file',operation_id:id,activity_id:id,arguments:{path:'src/测试 file.ts'},
+    data:{offset:51,lines_read:4,content_sha256:'a'.repeat(64),content:'PRIVATE'}};
+  run('a');
+  for(const [i,bad] of [{operation_id:'wrong'},{arguments:{path:'../secrets'}},{arguments:{path:'C:\\secret'}},
+    {arguments:{path:'src/\u202esecret'}},{data:{...read.data,lines_read:-1}},{data:{...read.data,content_sha256:null}}].entries())
+    emit(i+1,'tool.completed',{...read,...bad});
+  assert.equal(result(),'');
+  emit(7,'tool.completed',read);
+  const expected='Last read · src/测试 file.ts · lines 51–54';
+  assert.equal(result(),expected);
+  emit(8,'budget.model_call.started',{attempt_id:id,at_ms:Date.now()});
+  emit(9,'model.text',{pending:true});
+  emit(10,'tool.completed',{...read,arguments:{path:'private'}},'other');
+  emit(6,'tool.completed',{...read,arguments:{path:'stale'}});
+  assert.equal(result(),expected);
+  emit(11,'tool.completed',{...read,arguments:{path:'README'},data:{...read.data,offset:1,lines_read:1}});
+  assert.equal(result(),'Last read · README · line 1');
+  run('b');assert.equal(result(),'');
+  run('a');assert.equal(result(),'');
+  emit(12,'tool.completed',read);
+  r.send({type:'status',text:'completed'});assert.equal(result(),'');
+ }finally{r.dom.window.close();}
+});

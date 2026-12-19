@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Live file reads — 2026-12-19
+
+[The shared renderer and real Edge follow-up](evidence/20261219-live-file-read.md)
+showed the last completed file read and line range through a fresh
+connection and reload. Completion cleared the label. One submission
+produced one answer with the exact declaration. All 650 browser and
+renderer tests passed. The live request took 117.5 seconds.
+
 ## Vue export inspection — 2026-12-19
 
 [Edge export inspection](evidence/20261219-export-inspection.md)
