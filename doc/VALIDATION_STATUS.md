@@ -4,8 +4,11 @@
 
 The [Edge regression and live attempt](evidence/20261219-browser-search.md)
 cover destination evidence and verification prompts. The Mac repeat passed
-58/58 and the UI passed 1,180 tests. R9 remains open. Both provider responses
-were empty before the first live search action.
+58/58 and the UI passed 1,180 tests. R9 remains open. After the initial empty provider
+responses, the [explicit search reruns](evidence/20261219-browser-search.md#explicit-searches-and-navigation-redirects)
+reached Google and encountered verification. The revised build passed 58/58
+and showed the correct handoff after a local Edge test and reload. A public
+destination read and exact citation are still outstanding.
 
 ## Changed browser inputs — 2026-12-19
 

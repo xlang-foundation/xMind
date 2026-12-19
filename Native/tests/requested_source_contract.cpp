@@ -1892,6 +1892,13 @@ int main() {
         search.record(navigation,{{"action","search"},{"text","manual"}});
         search.record(links,snapshot);
         assert(!search.observed&&!search.needs_snapshot);
+        auto proposal=[](J args){return ModelToolCall{"call","browser_use",args.dump()};};
+        auto pick=proposal({{"action","click"},{"index",7}});
+        assert(search.permits_result_step({pick}));
+        assert(!search.permits_result_step({pick,pick}));
+        assert(!search.permits_result_step({proposal({{"action","search"},{"text","repeat"}})}));
+        assert(!search.permits_result_step({proposal({{"action","click"},{"index",8}})}));
+        assert(!search.permits_result_step({proposal(snapshot)}));
         ModelRequest choose;
         choose.messages={{MessageRole::system,"base"}};
         search.guide(choose);
@@ -1904,12 +1911,15 @@ int main() {
         search.record(links,snapshot);
         search.record(clicked,{{"action","click"},{"index",7}});
         assert(!search.observed&&search.needs_snapshot);
+        assert(search.permits_result_step({proposal(snapshot)}));
+        assert(!search.permits_result_step({pick}));
         search.record({{"found",true}},{{"action","wait"}});
         search.record({{"site","example.org.invalid"},{"text","Wrong page"}},snapshot);
         search.record({{"site","example.org"},{"text","  "}},snapshot);
         assert(!search.observed);
         search.record(page,snapshot);
         assert(search.observed&&!search.needs_snapshot);
+        assert(!search.permits_result_step({proposal(snapshot)}));
         search.record(navigation,{{"action","navigate"}});
         search.record(page,snapshot);
         assert(!search.observed);
@@ -1921,6 +1931,22 @@ int main() {
             assert(list.observed);
         }
     }
+    assert(turn_limits("Use the browser only. Search for MDN Array map, open the first MDN result and read the page. Give its heading and one fact. Cite only a URL you actually observed.").search_query=="MDN Array map");
+    assert(turn_limits("Use only the browser. Search for C++ vectors, click the top result and read it.").search_query=="C++ vectors");
+    for(auto task:{"Search for an example, open the first result.",
+                   "Use the browser only. Do not search for dogs, open the first result.",
+                   "Use the browser only. Search for dogs, open the first result if I approve.",
+                   "Use the browser only. Search for dogs, open the first result. Ask me first.",
+                   "Use the browser only. Search for dogs, open the first result. Don't use Google.",
+                   "Use the browser only. Search for dogs or cats, open the first result.",
+                   "Use the browser only. Search for dogs, open the first result?",
+                   "Use the browser only. Search for dogs, open the first result.\nWait.",
+                   "Use the browser only. Search for dogs, open the first result without sending a query.",
+                   "Use the browser only. Search for dogs, open the first result. Never search.",
+                   "Use the browser only. Search for dogs, open the first result. Then search for cats.",
+                   "Use the browser only. Search for dogs, open the first result. Only use Bing.",
+                   "Use the browser only. Search for dogs, open the first result. Before searching show your plan."})
+        assert(turn_limits(task).search_query.empty());
     assert(!turn_limits("Use the browser only?").browser_only);
     assert(!turn_limits("Only use the attached tab?").browser_only);
     assert(!turn_limits("Explain using only the attached browser tab in the manual.").browser_only);

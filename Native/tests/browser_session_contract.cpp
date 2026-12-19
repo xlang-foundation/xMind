@@ -15,6 +15,7 @@ int main() {
   const int port = server.bind_to_any_port("127.0.0.1");
   check(port >= 1024);
   std::atomic_int closed = 0, navigated = 0;
+  std::atomic_bool search_test=false;
   std::atomic_bool remote = true;
   std::atomic_bool replaced = false;
   std::atomic_bool delay_next = false, resume = false;
@@ -66,7 +67,14 @@ int main() {
             reply["executionContextId"] = 7;
           if (method == "Runtime.evaluate" &&
               request.at("params").value("expression", "").starts_with("new URL("))
-            reply["result"]["value"] = "https://example.org";
+            reply["result"]["value"] = search_test ? "https://www.google.com" : "https://example.org";
+          if (search_test && method=="Page.navigate") reply["loaderId"]="initial";
+          if (search_test && method=="Page.getFrameTree") {
+            auto& current=reply["frameTree"]["frame"];
+            current["loaderId"]=navigated==1?"old":navigated==2?"replacement":"third";
+            if(navigated>1)current["url"]="https://www.google.com/search?q=example%20query&sei=test";
+            if(navigated==4)current["url"]="https://www.google.com/sorry/index?q=PRIVATE";
+          }
           if (method == "Browser.close")
             ++closed;
           if (method == "Page.navigate" &&
@@ -196,6 +204,17 @@ int main() {
     const auto renewed = browser_settings(select).at("binding").get<std::string>();
     resume = true;
     check(late.get().empty() && live_browser_binding("one") == renewed);
+    // Search providers can replace the initial loader before CDP polls it.
+    search_test=true;
+    const auto search=browser_action(renewed,{{"action","search"},{"text","example query"}});
+    const auto mismatch=browser_action(renewed,{{"action","search"},{"text","other query"}});
+    const auto challenge=browser_action(renewed,{{"action","search"},{"text","example query"}});
+    const bool released=browser_binding("one").empty();
+    select["binding"]=renewed;
+    browser_settings(select);
+    check(search.value("navigation","")=="started" && mismatch.contains("error") && navigated==4);
+    check(released && challenge.contains("error") && challenge.at("error").value("code","")=="browser_challenge" &&
+          challenge.dump().find("PRIVATE")==std::string::npos);
     // An endpoint disappearing without Settings must withdraw authority too.
     server.stop();
     listener.join();
@@ -203,7 +222,7 @@ int main() {
     status = browser_settings({{"action", "status"}, {"session", "one"}});
     check(status.at("connected") == false && status.at("offline") == true);
     release_browser_session("one");
-    check(closed == 0 && navigated == 1);
+    check(closed == 0 && navigated == 4);
   } catch (const std::exception &e) {
     server.stop();
     std::cerr << e.what() << '\n';

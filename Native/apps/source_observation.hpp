@@ -737,6 +737,51 @@ inline std::string explicit_page_read(std::string_view prompt, bool& new_tab){
     return std::string(url);
 }
 
+// Accept a literal query delimited by an explicit result instruction. Never
+// derive search text from previous turns, attachments, model output or a page.
+// Ambiguous requests stay in the ordinary model-driven approval flow.
+inline std::string explicit_browser_search(std::string_view prompt){
+    if(prompt.size()>512 || prompt.find_first_not_of(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,#+-")!=prompt.npos)return {};
+    std::string lower(prompt);
+    for(auto& c:lower)if(c>='A' && c<='Z')c+='a'-'A';
+    std::string_view task=lower;
+    for(std::string_view prefix:{"use the browser only. ","use only the browser. "})
+        if(task.starts_with(prefix)){task.remove_prefix(prefix.size());break;}
+    if(task.size()==lower.size() || !task.starts_with("search for "))return {};
+    task.remove_prefix(11);
+    auto comma=task.find(", ");
+    if(comma==task.npos || comma==0 || comma>160)return {};
+    auto query=task.substr(0,comma);
+    if(query.find_first_of(".,")!=query.npos || query.front()==' ' || query.back()==' ')return {};
+    auto follow=task.substr(comma+2);
+    if(!follow.starts_with("open the ") && !follow.starts_with("click the "))return {};
+    const auto result=follow.find(" result");
+    if(result==follow.npos || result>48 || follow.find(',')!=follow.npos)return {};
+    const auto rest=follow.substr(result+7);
+    if(!rest.empty() && !rest.starts_with(" and read ") && !rest.starts_with("."))return {};
+    // Keep extra instructions (especially permission and provider constraints)
+    // out of this shortcut. Only reading and reporting vocabulary is accepted.
+    constexpr std::string_view reporting=
+        " and read the page it article document content title heading headings first paragraph "
+        "give show report return tell me its a one two three fact facts summary summarize "
+        "include cite link source url only you actually observed visible verified from ";
+    for(auto tail=rest;!tail.empty();){
+        auto end=tail.find_first_of(" .");
+        auto token=tail.substr(0,end);
+        if(!token.empty() && reporting.find(" "+std::string(token)+" ")==reporting.npos)return {};
+        if(end==tail.npos)break;
+        tail.remove_prefix(end+1);
+    }
+    const auto words=" "+std::string(task.substr(0,comma+2+result))+" ";
+    for(auto word:{" if "," not "," no "," never "," before "," after "," ask "," wait ",
+                   " without "," until "," unless "," instead "," or "," permission "," approve ",
+                   " approval "," confirm "," then "," skip "," except "," avoid "," stop "," plan ",
+                   " local "," offline "," private "," using "," via "," only "," on "," with "})
+        if(words.find(word)!=std::string::npos)return {};
+    return std::string(prompt.substr(prompt.size()-task.size(),comma));
+}
+
 struct BrowserBindingChanged {};
 // Keep an approved direct page read distinct from the user's instruction.
 // Store the real call identity across provider retries without replaying it.
@@ -789,6 +834,18 @@ struct AttachedBrowserEvidence {
             const auto target=lower.find("result",start);
             if(target!=lower.npos && target-start<=48)step=SearchStep::search;
         }
+    }
+    // After a literal search has already been approved, the next proposal
+    // can only pick a displayed result, then observe that destination.
+    bool permits_result_step(const std::vector<ModelToolCall>& calls) const {
+        if(calls.size()!=1 || calls.front().name!="browser_use")return false;
+        const auto args=nlohmann::json::parse(calls.front().arguments_json,nullptr,false);
+        if(!args.is_object() || !args.contains("action"))return false;
+        if(step==SearchStep::read)return args.size()==1 && args["action"]=="snapshot";
+        return step==SearchStep::choose && args.size()==2 && args["action"]=="click" &&
+               args.contains("index") && args["index"].is_number_integer() &&
+               args["index"]>=0 && args["index"]<=999999 &&
+               std::ranges::find(indices,args["index"].get<int>())!=indices.end();
     }
     void record(const nlohmann::json& result,const nlohmann::json& args={}){
         if(!result.is_object() || result.empty() || result.contains("error")){
@@ -880,7 +937,7 @@ struct AttachedBrowserEvidence {
 struct TurnToolLimits {
     bool attachment_review=false;
     bool browser_only=false;
-    std::string page_read_url;
+    std::string page_read_url,search_query;
     std::string comparison_source;
     bool requires_browser() const { return browser_only || !comparison_source.empty(); }
     bool page_accessibility=false, page_new_tab=false;
@@ -1045,6 +1102,7 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     }
     limits.browser_only=explicit_browser_only(prompt);
     if(limits.browser_only){
+        limits.search_query=explicit_browser_search(prompt);
         limits.page_read_url=explicit_page_read(prompt,limits.page_new_tab);
         if(!limits.page_read_url.empty()){
             // Examine only the requested observation. A URL path containing

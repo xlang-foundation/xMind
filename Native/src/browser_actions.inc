@@ -200,15 +200,18 @@ static void ensure_browser_link(Connection &c) {
 }
 struct OriginChanged {};
 struct BrowserChallenge {};
+static void check_challenge_url(std::string_view url) {
+  for (auto prefix : {"https://www.google.com/sorry/", "https://google.com/sorry/",
+                      "https://www.bing.com/turing/captcha"})
+    if (url.starts_with(prefix)) throw BrowserChallenge{};
+}
 static void check_challenge(Connection &c) {
   if (!c.live || !c.live->dialog.is_null() || c.target.empty()) return;
   auto &b=*c.live;
   const auto frame=b.call("Page.getFrameTree").at("frameTree").at("frame");
   const auto url=frame.value("url","");
   if (!web(url)) return;
-  for (auto prefix : {"https://www.google.com/sorry/", "https://google.com/sorry/",
-                      "https://www.bing.com/turing/captcha"})
-    if (url.starts_with(prefix)) throw BrowserChallenge{};
+  check_challenge_url(url);
   const auto world=b.call("Page.createIsolatedWorld",
       {{"frameId",frame.at("id")},{"worldName","xmind-controls"}})
       .at("executionContextId").get<int>();
@@ -300,7 +303,8 @@ static Json operate(Connection &c, const Json &args) {
                                  : args.at("url").get<std::string>();
     // Resolve default ports, IDNs and host aliases using the browser's URL
     // parser in a world where page scripts cannot replace the constructor.
-    auto root=b.call("Page.getFrameTree").at("frameTree").at("frame").at("id");
+    const auto initial=b.call("Page.getFrameTree").at("frameTree").at("frame");
+    const auto root=initial.at("id");
     auto world=b.call("Page.createIsolatedWorld",
                       {{"frameId",root},{"worldName","xmind-controls"}})
                     .at("executionContextId").get<int>();
@@ -315,8 +319,27 @@ static Json operate(Connection &c, const Json &args) {
       for (int attempt = 0; attempt < 50; ++attempt) {
         std::this_thread::sleep_for(60ms);
         auto frame = b.call("Page.getFrameTree").at("frameTree").at("frame");
-        if (frame.value("loaderId", "") ==
-            response.at("loaderId").get<std::string>()) {
+        // Verification redirects may supersede the original loader before
+        // we see its commit. Do not return a generic timeout or a page body.
+        check_challenge_url(frame.value("url",""));
+        // A search can replace its own document before the first poll.
+        // Accept only a fresh root loader at the exact search endpoint,
+        // with one matching query. Never reuse a previous results page.
+        const auto loader=frame.value("loaderId","");
+        if (op=="search" && !loader.empty() && frame.at("id")==root &&
+            !initial.value("loaderId","").empty() && loader!=initial.value("loaderId","")) {
+          const auto url=frame.value("url","");
+          const auto prefix=origin+"/search?";
+          if (url.starts_with(prefix) && url.size()<=8192) {
+            httplib::Params params;
+            httplib::detail::parse_query_text(url.substr(prefix.size(),url.find('#')-prefix.size()),params);
+            if (params.count("q")==1 && params.find("q")->second==args.at("text").get<std::string>()) {
+              committed=true;
+              break;
+            }
+          }
+        }
+        if (!loader.empty() && loader==response.at("loaderId").get<std::string>()) {
           committed=true;
           break;
         }
@@ -492,7 +515,8 @@ Json browser_action(const std::string &binding, const Json &args,
           check_navigation(c);
           auto result = operate(c, args);
           check_navigation(c);
-          if (args.at("action")=="snapshot") check_challenge(c);
+          if (args.at("action")=="snapshot" || args.at("action")=="search")
+            check_challenge(c);
           // Capture the new binding under the same lock as the approved tab
           // operation. A concurrent Settings selection must never qualify.
           if (successor && c.managed && c.id != binding && result.contains("current") &&
