@@ -316,3 +316,25 @@ service, reopen the same session in Edge under Default access. Run
 b60e1fea46944476b462f80a1ba5cda2 used a new request without a compiler hint.
 
 > Add a regression case to runpack_cli_test.cpp for a run of twelve identical letters followed by two different letters. Keep the existing tests and run the suite.
+
+Review the edit in Edge. It added one case (twelve As followed by
+BC → 12A1B1C) and kept all ten original checks. Allow the edit
+(134635). The new source SHA-256 was
+ee298dbce3612859f9719d0765303d81119eda594ffe3ed2d32145ae5709cadb.
+An independent Clang rebuild as above passed all 11 cases.
+
+The first command was `g++ -std=c++17 runpack_cli_test.cpp -o runpack_cli_test`.
+Approve separately (134661, exit 0). Verify the new binary contains
+12A1B1C using strings. Its SHA-256 was
+7b6a9e055a16fe23c1651906481af1de74bf050bdfee318c89f0d3465cea9146.
+Approve ./runpack_cli_test with that executable identity (134684,
+exit 0, stdout “All CLI tests passed.” and empty stderr). The tracked
+Vue diff and program hashes were unchanged.
+
+Event 134723 completed the turn. Reload Edge and confirm the edit,
+both successful commands and 5m 32.9s duration. Events 134626, 134652,
+134674 and 134718 reported input/output pairs 4169/278, 4682/55,
+3576/23 and 3703/37 with zero cached tokens. The UI showed 16,130 in,
+393 out and 16,523 total. No extra prompt or corrective denial was
+needed. This live follow-up chose the right build immediately. The
+negative stale path was exercised separately by the replay above.

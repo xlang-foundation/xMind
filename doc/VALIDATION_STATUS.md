@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Cross-turn CLI test rebuild — 2026-12-19
+
+The [POSIX replay and Edge follow-up](evidence/20261219-compile-proposals.md#cross-turn-protection-against-stale-test-executables)
+show a stale command prevented before dispatch in replay. In Edge,
+xMind added one regression case, rebuilt the right executable on its
+first attempt and ran all 11 cases. No compiler hint was supplied.
+An independent Clang rebuild passed. The Mac suite passed 58/58.
+This covers a follow-up edit within an existing session. Fresh project
+generation and unassisted diagnosis remain separate release checks.
+
 ## Runpack compilation and test execution — 2026-12-19
 
 In [the Mac Edge session](evidence/20261219-compile-proposals.md),
