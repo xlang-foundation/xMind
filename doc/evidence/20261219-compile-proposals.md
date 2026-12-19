@@ -271,3 +271,48 @@ The program passed all 165 valid and 25 invalid independent cases
 again. The tracked Vue diff hash remained unchanged. This closes the
 assisted runpack exercise. Unassisted recovery and release qualification
 remain open.
+
+## Cross-turn protection against stale test executables
+
+The earlier warning depended on the model responding to guidance.
+The POSIX command guard also had a pre-dispatch check, but forgot
+the source-to-output association at each turn boundary. Recover the
+association from the most recent 256 previous messages of the same
+run history. Require a single direct compiler call paired by tool ID
+with a successful exited process and a retired process tree. Do not
+carry approvals, successes, failures or test counts into the new turn.
+Only a confirmed source change in the current turn marks the matching
+program stale. This does not track indirect dependencies, changes made
+outside xMind, general build systems or Windows process execution.
+
+Run `ctest -R '^native_posix_commands_contract$' --output-on-failure`.
+Before the change, the mock dispatch counter advanced for an old
+executable even after a source edit. With the change, the focused test
+passed in 20.82 seconds. It also checks mismatched tool IDs, failed
+compilers, folder-specific calls, current-turn isolation and a fresh
+build of the correct target.
+
+Additional local check using session 025d0493695bb948605fcc70c40fc2b5
+from the Edge exercise above. Read messages 9471–9491 in sequence
+from the read-only journal. Project role, content, tool_call_id and
+tool calls into ModelRequest. Restore build inputs at user message
+9480. Pass the following call/receipt pairs through CommandReplay with
+a counting dispatch callback returning the recorded tool result.
+No recorded command or edit runs in this simulation. Keep the guard
+for the final two pairs to exercise repair within the same run.
+
+| Receipt | Step | Cumulative dispatches | Observation |
+| --- | --- | ---: | --- |
+| 9482 | Edit test source | 1 | Accepted |
+| 9484 | Compile program only | 2 | Accepted |
+| 9486 | Attempt old test binary | 2 | rebuild_required, executed false |
+| 9489 | Compile edited tests | 3 | Accepted |
+| 9491 | Run updated tests | 4 | Accepted |
+
+The isolated Mac build
+91aa1911252d9d6a4a9df4902975f8c050217d419c3aacd2603811450132a461
+passed 58/58 native tests in 91.18 seconds. After restarting the idle
+service, reopen the same session in Edge under Default access. Run
+b60e1fea46944476b462f80a1ba5cda2 used a new request without a compiler hint.
+
+> Add a regression case to runpack_cli_test.cpp for a run of twelve identical letters followed by two different letters. Keep the existing tests and run the suite.

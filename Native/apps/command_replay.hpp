@@ -113,7 +113,7 @@ class CommandReplay {
     int exit_ = 0;
     std::size_t finished_ = 0, skipped_ = 0;
     std::size_t file_changes_ = 0;
-    // Track direct builds in this run only. Neither command output nor a
+    // Track direct compiler inputs. Neither command output nor a
     // filename mentioned in a prompt can establish a build dependency.
     struct Build {
         std::set<std::string> inputs;
@@ -379,6 +379,30 @@ class CommandReplay {
         return code.get<int>();
     }
 public:
+    // Recover dependencies only, never approvals, command results or test
+    // evidence. A confirmed write in this run must still invalidate the output.
+    void restore_build_inputs(const ModelRequest& request) {
+        const auto& messages=request.messages;
+        auto current=messages.size();
+        while(current && messages[current-1].role!=MessageRole::user)--current;
+        if(!current)return;
+        --current;
+        const auto begin=current>256?current-256:0;
+        for(auto i=begin;i+1<current;++i){
+            const auto& proposal=messages[i];
+            const auto& receipt=messages[i+1];
+            if(proposal.role!=MessageRole::assistant || proposal.tool_calls.size()!=1 ||
+               receipt.role!=MessageRole::tool)continue;
+            const auto& call=proposal.tool_calls.front();
+            if(call.name!="run_command" || call.id.empty() || call.id!=receipt.tool_call_id ||
+               key(call).empty())continue;
+            const auto result=Json::parse(receipt.content,nullptr,false);
+            if(exit_code(result)!=0)continue;
+            const auto args=Json::parse(call.arguments_json);
+            const auto& exe=args.at("executable").get_ref<const std::string&>();
+            remember_build(std::string_view(exe).substr(exe.rfind('/')+1),args.at("arguments"),false);
+        }
+    }
     // An empty provider reply does not invalidate a confirmed exit. Limit
     // this guard to the last command before the next possible workspace effect.
     void recovering_reply() { recovering_success_=success_.has_value(); }

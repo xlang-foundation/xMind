@@ -1505,6 +1505,39 @@ void command_replay_contract(){
         step(fixed,outcome("repair",0));
         require(step(run,outcome("current",0))==outcome("current",0)&&launched==5,"Successful repair remained blocked");
         require(guard.guidance().find("retain the existing include lines")==std::string::npos,"Stale header repair guidance");
+        // An earlier build, a later test edit and a successful rebuild of
+        // only the program must not dispatch the old test executable.
+        ModelRequest history;
+        history.messages={{MessageRole::user,"Compile the tests."},
+            {MessageRole::assistant,"",{build}},
+            {MessageRole::tool,outcome("compile",0).dump(),{},"compile"},
+            {MessageRole::user,"Repair the tests."}};
+        const ModelToolCall program{"program","run_command",R"({"executable":"g++","arguments":["app.cpp","-o","app"]})"};
+        auto stale_after_save=[&](const ModelRequest& request){
+            guard=CommandReplay{};
+            launched=0;
+            guard.restore_build_inputs(request);
+            require(guard.guidance().find("Rebuild")==std::string::npos,"History alone triggered rebuild");
+            step(save,written);
+            step(program,outcome("program",0));
+            const auto reply=step(run,outcome("test",0));
+            return launched==2 && reply.contains("error") && reply["error"]["code"]=="rebuild_required";
+        };
+        require(stale_after_save(history),"Earlier turn's stale binary reached approval after unrelated build");
+        step(fixed,outcome("new",0));
+        require(step(run,outcome("fresh",0))==outcome("fresh",0)&&launched==4,"Fresh rebuild blocked");
+        auto mismatch=history;
+        mismatch.messages[2].tool_call_id="wrong";
+        require(!stale_after_save(mismatch),"Unpaired receipt established build inputs");
+        auto failed=history;
+        failed.messages[2].content=outcome("compile",1).dump();
+        require(!stale_after_save(failed),"Failed command established successful build inputs");
+        auto scoped=history;
+        scoped.messages[1].tool_calls[0].arguments_json=R"({"executable":"g++","folder_id":"other","arguments":["main.cpp","-o","example"]})";
+        require(!stale_after_save(scoped),"Other folder established build inputs");
+        auto current=history;
+        current.messages.pop_back();
+        require(!stale_after_save(current),"Current turn mistaken for prior history");
     }
     CommandReplay cycle;
     auto execute=[&](const ModelToolCall& step,Json reply){
