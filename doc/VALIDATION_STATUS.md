@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Generated build rules — 2026-12-19
+
+[The read-only Edge rerun](evidence/20261219-ctest-artifacts.md#generated-link-rule-for-the-observed-library)
+identified the generated no-op and proposed preserving the copy for
+both top-level and nested builds. The proposal needs a build and test.
+All 60 Mac tests passed. Ten objects cross-compiled, with target execution
+still open.
+
 ## CTest registration evidence — 2026-12-19
 
 [The Mac Edge check](evidence/20261219-ctest-artifacts.md#registered-test-executable-and-output-directories)

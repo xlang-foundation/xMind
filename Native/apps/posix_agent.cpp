@@ -301,6 +301,14 @@ class PosixAgent final : public RunExecutor {
             }
             if (call.name == "read_file") {
                 const auto snapshot=files_.snapshot_file(path,cancel);
+                if(!program.empty()&&path.ends_with("/build.ninja")){
+                    const auto rule=ninja_link_rule(snapshot.content,std::string(program));
+                    if(!rule.is_object())return {{"error",{{"code","no_unique_ninja_link_rule"}}}};
+                    const int start=rule.at("edge_line"),last=rule.at("last_line");
+                    versions.read(snapshot);
+                    return {{"path",path},{"offset",start},{"lines_read",last-start+1},
+                            {"has_more",rule.at("has_more")},{"content_sha256",snapshot.content_sha256},{"rule",rule}};
+                }
                 int offset=args.value("offset",test_suite_offset(snapshot.content,suite));
                 if(!suite.empty()&&path.ends_with("/CTestTestfile.cmake")){
                     offset=ctest_registration_line(snapshot.content,suite);
@@ -1235,6 +1243,19 @@ class PosixAgent final : public RunExecutor {
                                 Json{{"path",test_layout.registration},{"limit",1}}.dump()};
                             const auto page=tool(versions,read,id,deadline,cancel,guidance,{},listed_test);
                             test_layout.enrich(artifact_observation,workspace_.root,listed_test,page);
+                            auto layout=Json::parse(artifact_observation,nullptr,false);
+                            if(const auto output=test_layout.ninja_output(layout);!output.empty()){
+                                if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                                if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
+                                const auto path=layout.at("ctest_directory").get<std::string>()+"/build.ninja";
+                                const ModelToolCall inspect{operation_id(),"read_file",Json{{"path",path}}.dump()};
+                                const auto link=tool(versions,inspect,id,deadline,cancel,guidance,{},{},nullptr,nullptr,output);
+                                if(link.contains("rule")&&link.at("path")==path){
+                                    layout["module_link_rule"]=link.at("rule");
+                                    layout["module_link_rule"]["path"]=path;
+                                    artifact_observation=layout.dump();
+                                }
+                            }
                             request.test_artifact_observation=artifact_observation;
                             test_layout={};
                         }

@@ -238,3 +238,55 @@ Linux targets above, and posix_agent.cpp and posix_commands_contract.cpp
 on each Linux target. LLVM identified one x86-64 COFF, three x86-64 ELF
 and three AArch64 ELF objects. All seven hashes rechecked. This verifies
 compilation only. The registration lookup currently runs on POSIX.
+
+## Generated link rule for the observed library
+
+For a scoped POSIX build inspection with a registered command, xMind
+can now inspect a visible build.ninja when the listings identify one
+library output. The file uses the ordinary workspace snapshot, size
+limit, cancellation and Activity receipt. The local parser accepts a
+literal single-configuration CMake Ninja header, a unique shared or
+module library link edge and a matching TARGET_FILE. It distinguishes
+a literal POST_BUILD = : from a command whose effects are unknown.
+Do not infer that Ninja actually executed the edge. This lookup does
+not interpret Ninja variables, read includes, execute commands or
+forward flags and command bodies. Other generators and ambiguous output
+layouts do not provide this evidence.
+
+A new HTTP fixture initially failed compilation because of the default
+C++ raw string delimiter. After using a named delimiter the incremental
+Mac arm64 build passed 60 of 60 tests in 35.71 s with
+`ctest -j3 --output-on-failure`. The contract covers conflicting targets,
+duplicate bindings, continuations, missing fields, no-op and non-empty
+commands. The HTTP peer checked the provider message for the generated
+rule and line number. Executable SHA-256
+`c3093307e31853ef8a5557577c0dfdde11504337db83933b5fd66ab67bada2ab`.
+
+Run `0e43a92976e04919acd4c334f1a459d0` repeated the read-only prompt in
+the same external headless Edge workflow, session, model and checkout.
+Activity showed build/CTestTestfile.cmake line 93 and build/build.ninja
+lines 3746–3759, events 10199 and 10201. Both file hashes matched the
+checkout. The first provider selection opened the native loader at 10218.
+The independent Edge timer check recorded 185 samples from 24 to 40
+seconds with a maximum refresh gap of 1,063 ms.
+
+Edge observed completion at 22:08:10 UTC after about 288 seconds. Two
+provider receipts reported 8,053 input, 1,050 output and zero cached
+input tokens. The Edge audit matched 50 turns, 138 requests, 19 retries,
+18 failed turns and three cancellations. No operations ran. The tracked
+file inventory still matched the baseline.
+
+The answer distinguished the registered executable, library output
+directory and intended destination, cited the Apple loader and Ninja
+line 3753 and proposed removing the guard around the copy, keeping the
+existing nested-build behavior. This is consistent with the inspected
+build. The configured OUTPUT_NAME at line 604 excludes the platform
+extension. The response wrote the final filename there. It also inferred
+runtime search behavior without reading the runtime initialization in
+this turn. This is evidence for a proposed correction only, not proof
+that rebuilding or testing succeeded.
+
+Zig cross-compiled chat_provider.cpp and chat_provider_contract.cpp for
+all three targets above, plus posix_agent.cpp and posix_commands_contract.cpp
+for both Linux targets. LLVM identified two x86-64 COFF, four x86-64 ELF and
+four AArch64 ELF objects. All ten hashes rechecked. No target binary ran.

@@ -207,6 +207,8 @@ const server=createServer((request,response)=>{
         assert.match(body.messages.at(-1).content,/No tools are available/);
         assert.match(body.messages.at(-2).content,/Earlier CTest stdout .*fixture.loader/);
         assert.match(body.messages.at(-2).content,/Current visible build entries .*fixture\.plugin\.so/);
+        assert.match(body.messages.at(-2).content,/"module_link_rule".*"post_build_line":24/);
+        assert.match(body.messages.at(-2).content,/Ninja and Ninja Multi-Config/);
         assert.match(body.messages.at(-3).content,/1 \| int value;/);
         assert.match(body.messages.at(-4).content,/1 \| load_config/);
         assert.doesNotMatch(JSON.stringify(body.messages),/untrusted-snippet|tool_calls/);
