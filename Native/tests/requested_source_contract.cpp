@@ -905,6 +905,16 @@ int main() {
             pages[1].path==pages[0].path && pages[1].offset==207 && pages[1].limit==26 &&
             pages[2].path=="src/名字 file.cpp" && pages[2].offset==7 && pages[2].limit==1);
         assert(requested_ranges("Read line 2 of a.js and lines 3 to 9 of b.ts.").size()==2);
+        const auto cache=requested_ranges("Read lines 26 through 43 of build/CMakeCache.txt. Check the build flags. No edits or commands.");
+        assert(cache.size()==1&&cache[0].offset==26&&cache[0].limit==18&&cache[0].path=="build/CMakeCache.txt");
+        assert(!requested_source("Read build/CMakeCache.txt."));
+        assert(!requested_source("Edit build/CMakeCache.txt."));
+        assert(requested_read_list("Read build/CMakeCache.txt.").empty());
+        for(auto invalid:{"Read lines 1-2 of ../build/CMakeCache.txt.", "Read line 1 of /tmp/CMakeCache.txt.",
+                          "Read lines 1-201 of build/CMakeCache.txt.", "Read lines 1-10 of build/CMakeCache.txt.bak.",
+                          "Read line 2 of otherCMakeCache.txt.", "Read line 5 of CMakeCache.txt. No tool calls.",
+                          "Fix error at line 21 of build/CMakeCache.txt."})
+            assert(requested_ranges(invalid).empty());
         assert(requested_source("Read CMakeLists.txt.")=="CMakeLists.txt");
         assert(requested_source("Read `lib/CMakeLists.txt`")=="lib/CMakeLists.txt");
         for(auto invalid:{"Read notes.txt","Read otherCMakeLists.txt","Read ../CMakeLists.txt",
@@ -2290,6 +2300,38 @@ int main() {
             assert(page.find("upload(source, dest=dest)")<guard);
         }
         assert(diagnosis.messages.back().content==snippet);
+    }
+    {
+        auto review=history;
+        review.messages.back().content="Read runner.py. Diagnose the client failure. No edits or commands.";
+        const auto receipt=cantorserve::Json{{"path","runner.py"},{"offset",1},{"lines_read",1},{"has_more",false},
+            {"content","server = subprocess.Popen(args, stdout=subprocess.PIPE)\n"}}.dump();
+        SourceObservation{{"read","read_file",R"({"path":"runner.py"})"},receipt}.project(review);
+        restrict_source_inspection(review);
+        for(bool fallback:{false,true}){
+            const auto wire=cantorserve::text_actions(review,false,fallback);
+            const auto& page=wire.messages.back().content;
+            const auto guard=page.find("Never suggest a blocking read");
+            assert(guard!=std::string::npos&&guard>page.find("End of result.")&&guard<page.find("Current user task:"));
+        }
+        assert(review.messages.back().content==receipt);
+        SourceObservation{{"read2","read_file",R"({"path":"client.py"})"},
+            R"({"path":"client.py","offset":1,"lines_read":1,"has_more":false,"content":"send"})"}.project(review);
+        std::rotate(review.messages.end()-4,review.messages.end()-2,review.messages.end());
+        assert(review.messages.back().tool_call_id=="read2");
+        const auto guarded=[](const ModelRequest& task){
+            return cantorserve::text_actions(task,false,false).messages.back().content.find(
+                "Never suggest a blocking read")!=std::string::npos;
+        };
+        assert(guarded(review));
+        auto edit=review;
+        edit.tools.push_back({"edit_file","","{}"});
+        assert(cantorserve::text_actions(edit,false,false).messages.back().content.find(
+            "sample poll() in the failure branch")!=std::string::npos);
+        review.messages.push_back({MessageRole::user,"Read new.py. Diagnose the error."});
+        SourceObservation{{"read3","read_file",R"({"path":"new.py"})"},
+            R"({"path":"new.py","offset":1,"lines_read":1,"has_more":false,"content":"pass"})"}.project(review);
+        assert(!guarded(review));
     }
     {
         auto citation=history;

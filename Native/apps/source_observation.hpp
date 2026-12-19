@@ -1263,18 +1263,18 @@ inline std::optional<RequestedRange> consume_span(std::string_view& prompt,bool 
     return RequestedRange{{},start,last-start+1};
 }
 
-inline std::optional<std::string> consume_source_path(std::string_view& prompt){
-    const auto path=requested_source("Read "+std::string(prompt.substr(0,4100)));
+inline std::optional<std::string> consume_source_path(std::string_view& prompt,bool explicit_range=false){
+    const auto path=requested_source("Read "+std::string(prompt.substr(0,4100)),explicit_range);
     if(!path||path->size()>=4096)return {};
     const bool quoted=prompt.starts_with('"')||prompt.starts_with('\'')||prompt.starts_with('`');
     prompt.remove_prefix(path->size()+(quoted?2:0));
     return path;
 }
 
-inline std::optional<std::string> consume_range_path(std::string_view& prompt){
+inline std::optional<std::string> consume_range_path(std::string_view& prompt,bool explicit_range=false){
     if(!prompt.starts_with(" of ")&&!prompt.starts_with(" in "))return {};
     prompt.remove_prefix(4);
-    return consume_source_path(prompt);
+    return consume_source_path(prompt,explicit_range);
 }
 
 // An explicit diagnostic in a repair request is a source location, not a
@@ -1335,7 +1335,7 @@ inline std::vector<RequestedRange> requested_ranges(std::string_view prompt){
     if(auto context=diagnostic_context(prompt))return {*context};
     std::string lower(prompt);
     for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
-    if(source_read_vetoed(lower))return {};
+    if(source_read_vetoed(lower)||explicit_no_tools(prompt))return {};
     // An explicit range can follow a short read-only question. Never scan
     // quoted examples, arbitrary prose or earlier messages for directives.
     auto directive=std::string_view(lower);
@@ -1374,7 +1374,7 @@ inline std::vector<RequestedRange> requested_ranges(std::string_view prompt){
             else if(prompt.starts_with(" and "))prompt.remove_prefix(5);
             else break;
         }
-        const auto path=consume_range_path(prompt);
+        const auto path=consume_range_path(prompt,true);
         if(!path)return {};
         for(auto i=first;i<pages.size();++i)pages[i].path=*path;
         if(prompt.empty() || prompt=="." || prompt.starts_with(". ") || prompt.starts_with("\n") ||

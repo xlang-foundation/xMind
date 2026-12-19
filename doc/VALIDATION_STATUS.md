@@ -1,5 +1,14 @@
 # xMind validation status
 
+## xlang3 network diagnosis and diagnostic edit — 2026-12-19
+
+[Three Edge turns and an independent crash check](evidence/20261219-net-review.md)
+identified unsafe advice about live subprocess pipes. After guidance
+changes, xMind placed the server status check in the failure branch.
+Five simulated driver checks and 60 native tests passed. CTest 53 still
+has an unresolved server crash. The earlier xlang3 Release configuration
+used -O0 for C++, so the full-suite result cannot qualify an optimized build.
+
 ## Automatic retry after a file review — 2026-12-19
 
 [Three isolated Edge runs on macOS](evidence/20261218-read-answer-timeout.md#automatic-recovery-after-an-explicit-review-in-edge-on-2026-12-19)

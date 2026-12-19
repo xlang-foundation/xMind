@@ -5,7 +5,10 @@ on port 56384, Default access, CantorServe gpt-oss-120b-4080x2.
 Native SHA-256 `5b1f8256e7bae0493bd8e107e05c991e39e8c4069d5ab2fd94bef199268c4262`.
 The [earlier build](20261217-xlang3-suite.md) used the SDK runtime for
 21 drivers. This incremental Release check does not establish CPython
-interoperability or qualify a fresh clone.
+interoperability or qualify a fresh clone. A [later inspection of the cache
+and generated compile rules](20261219-net-review.md#independent-observations)
+confirmed that this Release configuration used -O0 -DNDEBUG for C++.
+The result does not qualify an optimized build.
 
 Selected the existing vue-benchmark/xlang3 workspace at
 `a69399c860affb65a04b7ae959df39b0316957a0` with prior edits in src/xlang3.cpp,

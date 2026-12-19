@@ -3978,6 +3978,22 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                 "Cite the expression that establishes each suspect value's type. Do not invent types for "
                 "external inputs. Prefer a cause supported by the source over a guess. If uncertain, "
                 "give a minimal check that changes one input at a time. Respect restrictions on running code.";
+        // The runner may be any page in a multi-file review. Keep the
+        // diagnostic guidance scoped to tool evidence in this turn.
+        const auto current=std::find_if(source.messages.rbegin(),source.messages.rend(),
+            [](const auto& message){return message.role==MessageRole::user;});
+        if((inspection || can_edit) && current!=source.messages.rend() &&
+           std::any_of(current.base(),source.messages.end(),[](const auto& message){
+               return message.role==MessageRole::tool && message.content.find("Popen(")!=std::string::npos &&
+                      message.content.find("PIPE")!=std::string::npos;
+           }))
+            wire.messages.back().content+=
+                "\nWhen diagnosing a subprocess, distinguish readiness from continued liveness. "
+                "Never suggest a blocking read from a live child's stdout or stderr. If output is needed, drain "
+                "both streams concurrently with a time limit. A successful TCP connection alone does not prove "
+                "which process accepted it or that it handled a request. To diagnose a failure during a later "
+                "operation, sample poll() in the failure branch after that operation returns and before cleanup. "
+                "A check before the operation misses crashes during it. None means still running at the sample.";
         if(inspection && !literal_page.empty() && !coverage_review)
             wire.messages.back().content+=
                 "\nFor control flow questions, locate the operation in question and trace the conditions "

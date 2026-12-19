@@ -152,7 +152,7 @@ inline std::size_t signature_length(std::string_view phrase){
 
 // Recognize only an initial, explicit source read or edit. Never scan conversation
 // history, tool output, arbitrary mentions, URLs or filesystem candidates.
-inline std::optional<std::string> requested_source(std::string_view prompt) {
+inline std::optional<std::string> requested_source(std::string_view prompt,bool explicit_range=false) {
     using namespace std::literals;
     std::string_view required_module;
     const bool read=prompt.starts_with("Read ") || prompt.starts_with("read ");
@@ -350,7 +350,10 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
             // outside automatic context selection.
             if(suffix==".txt"sv){
                 const auto stem=candidate.substr(0,i);
-                if(stem!="CMakeLists"sv&&!stem.ends_with("/CMakeLists"sv))continue;
+                // Generated caches can contain private settings. Only seed an
+                // explicit line range, never a whole-file read or edit target.
+                const bool cache=read&&explicit_range&&(stem=="CMakeCache"sv||stem.ends_with("/CMakeCache"sv));
+                if(!cache&&stem!="CMakeLists"sv&&!stem.ends_with("/CMakeLists"sv))continue;
             }
             const auto n=i+suffix.size();
             if (n>4096) return {};
