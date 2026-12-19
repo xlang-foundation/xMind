@@ -1331,6 +1331,36 @@ int main(int argc,char** argv) {
             web.messages[2].content="add the todo via the browser";
             web.messages[3].tool_calls[0].name="browser_use";
             web.tools={{"browser_use","browser","{}"}};
+            {
+                ModelRequest select;
+                select.tools=web.tools;
+                select.messages={{MessageRole::system,"Visible links only"},{MessageRole::user,"old task"},
+                    {MessageRole::user,"Choose a result"}};
+                select.browser_result_indices={0,8};
+                for(bool retry:{false,true}){
+                    const auto wire=cantorserve::text_actions(select,false,retry);
+                    const auto& text=wire.messages.back().content;
+                    require(wire.tools.empty() && text.find("Choose a result")!=text.npos &&
+                        text.find("[0,8]")!=text.npos && wire.messages.size()==2 && text.find("old task")==text.npos &&
+                        text.find("snapshot")==text.npos && text.find("navigate")==text.npos,
+                        "Result selection must request a listed click alone");
+                }
+                for(const auto& answer:{"8"," 0\n","NONE","-1","3","08","0 8","8\nCLICK 0","8.0","", "8 explained"}){
+                    ModelCompletion response{answer,"","stop"};
+                    bool rejected=false;
+                    try{cantorserve::decode_action(response,select,"candidate");}
+                    catch(const cantorserve::IncompleteAction&){rejected=true;}
+                    const std::string line=answer;
+                    if(line=="8" || line==" 0\n"){
+                        require(!rejected && response.tool_calls.size()==1 && response.content.empty() &&
+                            response.tool_calls[0].name=="browser_use" &&
+                            nlohmann::json::parse(response.tool_calls[0].arguments_json)==
+                                nlohmann::json{{"action","click"},{"index",line=="8"?8:0}},
+                            "Lost valid displayed result index");
+                    }else require(rejected==(line!="NONE") && response.tool_calls.empty(),
+                        "Invalid selection became a click");
+                }
+            }
             const auto continued=cantorserve::text_actions(web).messages.back().content;
             require(continued.find("add the todo via the browser")!=std::string::npos &&
                     continued.find("older screenshot task")==std::string::npos &&

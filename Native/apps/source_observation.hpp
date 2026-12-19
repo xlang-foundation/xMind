@@ -938,6 +938,7 @@ struct TurnToolLimits {
     bool attachment_review=false;
     bool browser_only=false;
     std::string page_read_url,search_query;
+    bool cite_search=false;
     std::string comparison_source;
     bool requires_browser() const { return browser_only || !comparison_source.empty(); }
     bool page_accessibility=false, page_new_tab=false;
@@ -1103,6 +1104,12 @@ inline TurnToolLimits turn_limits(std::string_view prompt){
     limits.browser_only=explicit_browser_only(prompt);
     if(limits.browser_only){
         limits.search_query=explicit_browser_search(prompt);
+        if(!limits.search_query.empty()){
+            auto follow=std::string(prompt.substr(prompt.find(", ")+2));
+            for(auto& c:follow)if(c>='A' && c<='Z')c+='a'-'A';
+            limits.cite_search=follow.find("cite ")!=follow.npos || follow.find(" url")!=follow.npos ||
+                follow.find(" link")!=follow.npos;
+        }
         limits.page_read_url=explicit_page_read(prompt,limits.page_new_tab);
         if(!limits.page_read_url.empty()){
             // Examine only the requested observation. A URL path containing

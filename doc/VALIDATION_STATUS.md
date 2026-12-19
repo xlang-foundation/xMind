@@ -2,13 +2,16 @@
 
 ## Browser search and verification — 2026-12-19
 
-The [Edge regression and live attempt](evidence/20261219-browser-search.md)
-cover destination evidence and verification prompts. The Mac repeat passed
-58/58 and the UI passed 1,180 tests. R9 remains open. After the initial empty provider
-responses, the [explicit search reruns](evidence/20261219-browser-search.md#explicit-searches-and-navigation-redirects)
-reached Google and encountered verification. The revised build passed 58/58
-and showed the correct handoff after a local Edge test and reload. A public
-destination read and exact citation are still outstanding.
+The [live Edge test](evidence/20261219-browser-search.md#successful-live-search-through-the-web-ui)
+used Bing and CantorServe. xMind selected a visible result, clicked through,
+read MDN and cited the exact URL. The saved answer link opened the correct
+page after a renderer fix. The isolated Mac build passed 58/58 native tests,
+the UI passed 1,181 tests and the separate Edge checks passed.
+
+The [earlier attempts](evidence/20261219-browser-search.md#explicit-searches-and-navigation-redirects)
+include a Google verification challenge, hidden Bing results, a timeout
+and empty provider responses. R9 remains open for the full browser matrix,
+including configured search service and attached-tab qualification.
 
 ## Changed browser inputs — 2026-12-19
 

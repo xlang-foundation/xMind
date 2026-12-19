@@ -52,6 +52,8 @@ struct ModelRequest {
     // Ephemeral formatting hint only. Grants no tool or execution permission.
     bool retry_invalid_command=false;
     bool retry_invalid_edit=false;
+    // Backend-observed indices for a single, approval-bound search selection.
+    std::vector<int> browser_result_indices;
 };
 // Reject a provider completion that fails a backend-owned read restriction.
 void validate_model_recovery_read(const ModelRequest&,const ModelCompletion&);

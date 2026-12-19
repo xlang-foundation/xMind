@@ -11,6 +11,8 @@ bool valid_browser_action(const Json &a) {
     return a.contains(k) && a[k].is_number_integer() && a[k] >= low &&
            a[k] <= high;
   };
+  if (op == "snapshot" && a.contains("cite"))
+    return a.size()==2 && a.at("cite")==true;
   if (op == "navigate")
     return a.size() == 2 && str("url", 2048) &&
            web(a.at("url").get<std::string>());
@@ -229,6 +231,8 @@ static void check_navigation(Connection &c) {
 }
 static Json operate(Connection &c, const Json &args) {
   const auto op = args.at("action").get<std::string>();
+  // Only the very next approved snapshot can cite a clicked search link.
+  const auto candidate=std::exchange(c.citation_candidate,{});
   if (op == "tabs" || op == "new_tab" || op == "switch_tab" ||
       op == "close_tab")
     return tab_action(c, args);
@@ -396,6 +400,8 @@ static Json operate(Connection &c, const Json &args) {
             true) {
           Json input = args;
           input["start"] = c.next;
+          if (args.value("cite",false) && !candidate.empty())
+            input["citationCandidate"]=candidate;
           auto result = b.dom(input);
           if (op == "snapshot") {
             c.next = result.value("next", c.next);
@@ -493,12 +499,14 @@ static Json operate(Connection &c, const Json &args) {
           !std::regex_search(
               current,
               std::regex(
-                  R"(^https?://([a-zA-Z0-9-]+\.)*(bing|google)\.com(:[0-9]+)?/(search|url|ck/|sorry/))")))
+                  R"(^https?://([a-zA-Z0-9-]+\.)*(bing|google)\.com(:[0-9]+)?/(search|url|ck/|sorry/))"))) {
+        if (current==point.value("citationCandidate",""))c.citation_candidate=current;
         return {{"clicked", point.at("label")},
                 {"destination",
                  current.substr(
                      0, current.find_first_of("/?#", current.find("://") + 3))},
                 {"next", "snapshot"}};
+      }
     }
     return problem("The selected tab did not reach a result page.");
   }

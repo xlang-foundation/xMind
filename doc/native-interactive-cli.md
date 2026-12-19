@@ -1744,6 +1744,10 @@ When navigation or search reaches a different origin, expect
 When xMind detects a human verification page it releases the tab and reports
 `browser_challenge`. Review the page in a visible browser, complete verification
 yourself and select the tab again before starting a new turn.
+For a literal search with no readable result links, expect
+`browser_results_unavailable`. Inspect the page in a window. A destination
+snapshot carrying `"cite":true` can share a matching canonical path. Review
+that approval before allowing the snapshot.
 Delivery of the MCP response can succeed even when the browser action
 fails. Require explicit tab reselection before continuing.
 When the shared browser changes during approval, the POSIX direct agent

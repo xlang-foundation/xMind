@@ -1931,6 +1931,8 @@ int main() {
             assert(list.observed);
         }
     }
+    assert(turn_limits("Use the browser only. Search for examples, open the first result and read it. Cite the URL.").cite_search);
+    assert(!turn_limits("Use the browser only. Search for url examples, open the first result and read it.").cite_search);
     assert(turn_limits("Use the browser only. Search for MDN Array map, open the first MDN result and read the page. Give its heading and one fact. Cite only a URL you actually observed.").search_query=="MDN Array map");
     assert(turn_limits("Use only the browser. Search for C++ vectors, click the top result and read it.").search_query=="C++ vectors");
     for(auto task:{"Search for an example, open the first result.",

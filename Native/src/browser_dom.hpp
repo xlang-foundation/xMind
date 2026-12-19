@@ -125,7 +125,10 @@ inline constexpr char browser_dom[]=R"JS(
    }
    scan(document,0);
    const main=firstVisible('main,article')||document.body;
-   return {...page(),controls,frames,next,text:excerpt(main,3600),embedded:extra,
+   const citation=a.citationCandidate && location.href===a.citationCandidate &&
+     document.querySelector('link[rel~="canonical"]')?.href===location.href
+       ? {citation:location.href} : {};
+   return {...page(),...citation,controls,frames,next,text:excerpt(main,3600),embedded:extra,
      code:Array.from(main?.querySelectorAll('pre')||[]).filter(visibleRoot).slice(0,3).map(p=>excerpt(p,500)).filter(Boolean)};
  }
  const saved=state.nodes.get(a.index),e=saved?.e;
@@ -211,7 +214,13 @@ inline constexpr char browser_dom[]=R"JS(
  }
  const search=!!(e.href&&(bing||google));
  if(search&&a.action==='click'&&a.verify)e.target='_self';
- return {x,y,search,label:saved.label};
+ // Keep the candidate internal. Never use redirect, query, fragment,
+ // credential, local or non-standard-port URLs as source citations.
+ const citationCandidate=search&&a.action==='click'&&e.href.length<=512&&
+   /^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}\/[A-Za-z0-9_./~-]*$/.test(e.href)&&
+   !/\.(local|internal|localhost|test|invalid)$/.test(e.hostname)&&
+   !/(?:token|secret|password|session|[a-z0-9_-]{40,})/i.test(e.pathname) ? e.href : '';
+ return {x,y,search,label:saved.label,citationCandidate};
 })
 )JS";
 }

@@ -718,6 +718,16 @@ function markdown(el,text){
     // backslash as an escape or turns a directory name into emphasis.
     const component=/^__[\p{L}\p{N}_.-]{1,255}__(?=[/\\]|\.[\p{L}\p{N}]|$|\s|[),:;])/u;
     class PathTokenizer extends marked.Tokenizer {
+      url(src){
+        // GFM includes the closing citation bracket in bare link targets.
+        // Return a shorter token so the bracket remains visible as prose.
+        const token=super.url(src);
+        if(token&&/^https?:\/\//i.test(token.raw)){
+          const close=token.raw.indexOf('】');
+          if(close>0)return super.url(token.raw.slice(0,close));
+        }
+        return token;
+      }
       escape(src){
         if(src.startsWith('\\__')){
           const part=component.exec(src.slice(1))?.[0];
@@ -921,6 +931,8 @@ function mcpProposal(section,item){
         const target=check?args.url:args.action;
         if(!identifier(target))throw new Error();
         section.append(node('strong',check?'Check page in isolated Edge':'Browser action · '+target));
+        if(pending&&!check&&target==='snapshot'&&args.cite===true)
+          section.append(node('p','This snapshot can share the page URL, including its path, with the model and save it in history. Deny if the path is private.'));
       }
       if(pending){
         if(kind==='resource')section.append(node('strong','Resource URI'),node('pre',plan.resource_uri));
@@ -1299,6 +1311,7 @@ const turnStopLabels=new Map([
   ['mcp_protocol_error','The MCP response could not be validated. Check the tool outcome before retrying.'],
   ['browser_tab_unavailable','No shared browser tab was available.'],
   ['browser_binding_changed','Browser access changed during the turn. Review earlier actions before continuing.'],
+  ['browser_results_unavailable','No visible search results were available to open.'],
   ['browser_challenge','Human verification required. xMind released the tab.'],
   ['browser_origin_changed','The page changed site. xMind released the tab without sharing the new page content.'],
   ['browser_dispatch_blocked','xMind could not confirm browser access and did not send the last action to the browser.'],
@@ -2224,6 +2237,8 @@ function runFailure(data,runId){
     ?'No browser tab is shared with this session. Select a tab in Settings → Browser use and send a new request.'
     :data?.reason==='browser_binding_changed'
     ?'Browser access changed during this turn. Check earlier actions in Activity, confirm the tab in Settings → Browser use and send a new request.'
+    :data?.reason==='browser_results_unavailable'
+    ?turnStopLabels.get(data.reason)+' Review the search page in a visible browser. In Settings → Browser use, turn off “Run without a window” when starting a browser.'
     :data?.reason==='browser_challenge'
     ?turnStopLabels.get(data.reason)+' Review the page in a visible browser. After verification, select the tab in Settings → Browser use and send a new request.'
     :data?.reason==='browser_origin_changed'

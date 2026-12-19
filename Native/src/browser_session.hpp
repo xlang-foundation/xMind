@@ -39,7 +39,7 @@ inline nlohmann::json browser_schema() {
   return nlohmann::json::parse(R"({
 "type":"object","properties":{
 "action":{"type":"string","enum":["navigate","search","snapshot","accessibility","click","hover","type","select","enter","key","drag","scroll","wait","back","forward","reload","tabs","new_tab","switch_tab","close_tab","console","network","mobile","desktop","dialog","accept","dismiss","upload","download","downloads","pdf","screenshot"]},
-"url":{"type":"string","maxLength":2048},"text":{"type":"string","maxLength":512},
+"cite":{"type":"boolean"},"url":{"type":"string","maxLength":2048},"text":{"type":"string","maxLength":512},
 "index":{"type":"integer","minimum":0,"maximum":999999},"to":{"type":"integer","minimum":0,"maximum":999999},
 "tab":{"type":"string","maxLength":80},"delta":{"type":"integer","minimum":-5000,"maximum":5000},
 "width":{"type":"integer","minimum":240,"maximum":2000},"height":{"type":"integer","minimum":240,"maximum":3000}

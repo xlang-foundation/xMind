@@ -875,7 +875,7 @@ try{
  ]);
  for(const [name,fields] of [['Stream',{reason:'provider_protocol_error',protocol_error_code:'chat_tool_truncated'}],
   ...['attachment_required','server_invalid_command','server_command_restricted','server_browser_disabled','server_commands_disabled',
-      'browser_tab_unavailable','browser_binding_changed','browser_origin_changed','browser_challenge','browser_dispatch_blocked','browser_evidence_missing','read_evidence_missing','command_evidence_missing','process_timeout_uncertain','process_effect_uncertain','xlang_source_changed','trusted_callable_effect_uncertain','desktop_status_unavailable',
+      'browser_tab_unavailable','browser_binding_changed','browser_origin_changed','browser_challenge','browser_results_unavailable','browser_dispatch_blocked','browser_evidence_missing','read_evidence_missing','command_evidence_missing','process_timeout_uncertain','process_effect_uncertain','xlang_source_changed','trusted_callable_effect_uncertain','desktop_status_unavailable',
       'repeated_read','repeated_edit_conflict','repeated_command','file_version_conflict',
       'execution_budget_exhausted','model_turn_limit','context_capacity_exceeded','context_unavailable']
     .map(reason=>['Server_'+reason,{reason}]),

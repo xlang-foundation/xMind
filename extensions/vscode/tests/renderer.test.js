@@ -132,6 +132,24 @@ test('selecting a newly admitted run replaces the previous terminal status immed
  }finally{r.dom.window.close();}
 });
 
+test('bracketed source keeps the closing punctuation outside a bare URL',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ const url='https://example.test/reference/Array/map';
+ const content='Source【'+url+'】 and [encoded]('+url+'%E3%80%91) and `【'+url+'】`';
+ try{
+  r.send({type:'history',history:[{id:'citation-fixture',role:'assistant',data:{content}}]});
+  const body=doc.querySelector('.message-body.markdown');
+  assert.equal(body.textContent.trim(),'Source【'+url+'】 and encoded and 【'+url+'】');
+  const anchors=body.querySelectorAll('a');
+  assert.equal(anchors.length,2);
+  assert.equal(anchors[0].getAttribute('href'),url);
+  assert.equal(anchors[1].getAttribute('href'),url+'%E3%80%91');
+  anchors[0].click();
+  assert.equal(r.posted.at(-1).type,'openLink');
+  assert.equal(r.posted.at(-1).url,url);
+ }finally{r.dom.window.close();}
+});
+
 test('response tables preserve code and link content in keyboard-focusable scroll regions after history and stream rendering',()=>{
  const r=renderer(),doc=r.dom.window.document;
  const content='| Request | Actual HTTP | Details |\n| --- | --- | --- |\n| `GET /api/models?sort=not-a-valid-sort` | 422 | [API reference](https://example.test/api) |';
@@ -4555,6 +4573,10 @@ test('browser approvals show literal arguments before Allow and fail closed on u
   assert.ok(panel.textContent.indexOf('<fixture-input>')>=0&&panel.textContent.indexOf('<fixture-input>')<panel.textContent.indexOf('Allow tool'));
   assert.equal(panel.querySelector('fixture-input'),null);
   assert.equal(button('Allow tool').disabled,false);
+  show('citation',JSON.stringify({action:'snapshot',cite:true}));
+  assert.match(panel.textContent,/share the page URL.*path.*model.*history.*Deny/);
+  show('plain',JSON.stringify({action:'snapshot'}));
+  assert.doesNotMatch(panel.textContent,/share the page URL/);
   for(const [i,input] of ['{','null','[]','{}','{"action":""}'].entries()){
    show('invalid-'+i,input);
    assert.equal(button('Allow tool').disabled,true);
@@ -4595,6 +4617,7 @@ test('missing device access shows a scoped failure and does not repeat a request
   for(const [reason,message] of [
    ['browser_tab_unavailable',/No browser tab is shared.*Settings.*Browser use.*new request/],
    ['browser_binding_changed',/Browser access changed.*earlier actions.*new request/],
+   ['browser_results_unavailable',/No visible search results.*visible browser.*Settings.*Run without a window/],
    ['browser_challenge',/Human verification required.*released the tab.*Settings.*new request/],
    ['browser_origin_changed',/page changed site.*released the tab.*Settings.*new request/],
    ['browser_evidence_missing',/did not verify.*Activity.*fresh browser snapshot/],
