@@ -1391,6 +1391,14 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                         std::cerr<<"\nSkipped the executable because its source changed. Rebuild before testing.\n";
                     else if(data.at("shape")=="build_failed")
                         std::cerr<<"\nSkipped the executable because its build failed. Rebuild before testing.\n";
+                    else if(data.at("shape")=="edit_anchor_missing")
+                        std::cerr<<"\nAn OLD section did not match the current source. Skipped the entire edit.\n";
+                    else if(data.at("shape")=="edit_anchor_ambiguous")
+                        std::cerr<<"\nAn OLD section matched more than once. Skipped the entire edit.\n";
+                    else if(data.at("shape")=="edit_anchor_partial")
+                        std::cerr<<"\nAn OLD section started or ended inside a line. Skipped the entire edit.\n";
+                    else if(data.at("shape")=="edit_anchor_order")
+                        std::cerr<<"\nThe proposed sections were adjacent, overlapping or out of order. Skipped the entire edit.\n";
                     else if(data.at("shape")=="edit_anchors")
                         std::cerr<<"\nCould not verify all changes against the same file read. Skipped the entire edit.\n";
                     else if(data.at("shape")=="edit_block_limit")

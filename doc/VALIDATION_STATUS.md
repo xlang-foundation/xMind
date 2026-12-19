@@ -2,14 +2,15 @@
 
 ## Multi-turn C++ CLI in Edge — 2026-12-19
 
-[The digital-root exercise](evidence/20261219-cpp-behavior.md) preserved
-the empty first attempt. After a routing change xMind created, compiled,
-tested and demonstrated a CLI in one turn. Two approved follow-up edits
-passed 18 invalid-input checks in an independent build. The turn failed
-before adding tests or rebuilding. Both large-input repair attempts failed.
-Five valid inputs remain unsupported. The last workspace executable predates
-the validation edits. The multi-turn gate remains open. The revised native
-suite passed 58 cases and browser and extension suites passed 1,179.
+[The digital-root exercise](evidence/20261219-cpp-behavior.md) now passes
+after an assisted follow-up. xMind generated the project, later corrected
+its parser and zero handling, rebuilt it and ran its self-test under
+Default approvals. Both an independent Clang build and xMind’s executable
+passed all 96 checks. The successful turn took about 12m 45s and included
+a rejected proposal. Earlier failures, including empty provider replies,
+are preserved. The unassisted multi-turn gate remains open. The isolated
+native suite passed 58 cases and the browser and extension suites passed
+1,179. Linux and Windows were not evaluated in this exercise.
 
 ## Installed VS Code progress and cross-client Stop — 2026-12-19
 

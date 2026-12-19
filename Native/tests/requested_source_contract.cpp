@@ -2758,6 +2758,30 @@ int main() {
             assert(projected.messages[projected.messages.size()-3].content.find("Pre-edit contents omitted")!=std::string::npos);
             const auto original=cantorserve::text_actions(paired);
             assert(original.messages[original.messages.size()-3].content.find("old source")!=std::string::npos);
+            {
+                auto follow=paired;
+                auto& task=follow.messages[follow.messages.size()-5].content;
+                task="Fix app.cpp for big inputs. Add regression tests, then rebuild app and run --self-test.";
+                auto& change=follow.messages[follow.messages.size()-2].tool_calls.front();
+                change.arguments_json=R"({"path":"app.cpp","old_text":"old source","new_text":"new source"})";
+                const auto retry=cantorserve::text_actions(follow,false,true);
+                assert(retry.messages.back().content.find("build the named source")!=std::string::npos);
+                assert(retry.messages.back().content.find(R"(ACTION {"tool":"run_command")")!=std::string::npos);
+                const auto& prior=retry.messages[retry.messages.size()-2].content;
+                assert(prior.find("old source")==std::string::npos && prior.find("new source")!=std::string::npos);
+                assert(change.arguments_json.find("old source")!=std::string::npos);
+                const auto normal=cantorserve::text_actions(follow);
+                assert(normal.messages[normal.messages.size()-2].content.find("old source")!=std::string::npos);
+                assert(normal.messages.back().content.find("build the named source")!=std::string::npos);
+                const auto initial=task;
+                for(auto veto:{"Do not run any commands. ","Ask first. ","Never rebuild. ","Without approval? "}){
+                    task=veto+initial;
+                    assert(cantorserve::text_actions(follow,false,true).messages.back().content.find("build the named source")==std::string::npos);
+                }
+                task=initial;
+                follow.messages.back().tool_call_id="wrong";
+                assert(cantorserve::text_actions(follow,false,true).messages.back().content.find("build the named source")==std::string::npos);
+            }
             for(int i=0;i<9;++i){
                 auto other=paired;
                 auto& m=other.messages;

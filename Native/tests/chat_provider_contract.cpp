@@ -1118,13 +1118,25 @@ int main(int argc,char** argv) {
                     catch(const cantorserve::RejectedEdit& error){
                         require(bad.tool_calls.empty()&&nlohmann::json::parse(error.diagnostic(false).json)==
                             nlohmann::json{{"shape",shape},{"transport","stream"}},"Wrong or unbounded group diagnostic");
+                        cantorserve::ActionRetry retry;
+                        require(retry.begin(error,{}),"Missing correction for rejected group");
+                        auto next=src;
+                        retry.guide_format(next);
+                        const auto wire=cantorserve::text_actions(next);
+                        const auto hint=cantorserve::RejectedEdit::explanation(error.issue).second;
+                        require(next.retry_invalid_edit && wire.messages.front().content.find(hint)!=std::string::npos &&
+                                wire.messages.front().content.find(text)==std::string::npos,
+                                "Correction lost its reason or copied rejected text");
                         return;
                     }
                     require(false,"Expected group rejection");
                 };
                 check_reason(series,blocks,"edit_block_limit");
                 check_reason(stale,pair,"edit_anchors");
-                check_reason(multi,second+"\n"+first,"edit_anchors");
+                check_reason(multi,second+"\n"+first,"edit_anchor_order");
+                check_reason(multi,first+"\nEDIT widget.ts\nOLD\nmissing\nNEW\nx\nEND_EDIT","edit_anchor_missing");
+                check_reason(multi,first+"\nEDIT widget.ts\nOLD\nexpect(id).toBe(123)\nNEW\nx\nEND_EDIT","edit_anchor_partial");
+                check_reason(series,"EDIT widget.ts\nOLD\na\nNEW\nx\nEND_EDIT\nEDIT widget.ts\nOLD\n---\nNEW\ny\nEND_EDIT","edit_anchor_ambiguous");
                 check_reason(multi,first+"\n"+first,"edit_multiple");
                 auto other=multi;
                 other.messages.back().tool_call_id="wrong";

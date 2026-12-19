@@ -148,3 +148,81 @@ second fresh session. The full multi-turn track failed. Pending work
 includes ensuring the model can propose source-matched edits, adding
 the missing regression tests, handling arbitrary length and obtaining
 a fresh xMind build and successful independent check.
+
+## Distinguishing rejection causes
+
+Rebuild the same native targets including the literal edit header. The
+new diagnostic identifies missing, nonunique, partial-line and incorrectly
+spaced or ordered OLD sections in a group. A stale or mismatched read
+still gets the general failure. Paired omissions still require a gap.
+The parser never accepts a subset of a group. The provider contract
+checks each diagnostic, absence of tool calls, the correction in the
+outgoing system message and absence of the rejected proposal there.
+
+The initial UI cases numbered the new events ahead of subsequent ones,
+so the clients correctly ignored the later out-of-order events. Renumbered
+the fixtures and used the linked browser environment after an unconfigured
+run lacked index.html. All 1,179 browser and extension tests passed
+in 20.65 s. All 58 native tests passed in 91.54 s in the same isolated
+build. These tests do not qualify the unrelated local modifications.
+
+Restarted the idle local host with the updated assets and binary
+`81b48bee379f53ca9680e4658d5c2e9b09746ddc0196974074d35018a37c978a`.
+In headless Microsoft Edge 159.0.4402.72 on the Mac, sent the same
+repair prompt once under Default in the same session. Run
+`47911214e5294c4f94232182975ec36b` read digitroot.cpp at 132733.
+The first proposal passed source verification. This does not establish
+that the new correction hint caused success since no retry was needed.
+Reviewed the four changes and approved operation
+`ea7457ce8921f06177bc24029605cbc5` in Edge at 132849. The saved SHA-256
+was `195d40babed73bbd5541dad30b79b2ea79daa8364617d34f6030ef46019822ee`.
+An independent Clang build passed 72/73 regular, 3/4 long and 18/18
+invalid cases. Both all-zero strings returned 9. The self-test aborted
+because the parser stored zero and the existing test expected 42.
+The next two completions used 49 and 50 output tokens but returned empty
+content (132865 and 132874). No rebuild ran. Edge retained the failure
+after reload at 132876.
+
+## Rebuild after an edit-first request
+
+The request pattern ending in “then rebuild app and run --self-test.”
+failed the named source assertion before the fix. Restrict the new hint
+to a confirmed save of a named compiler input. Keep the canonical history.
+On document retry for a verified read and edit, omit superseded OLD from
+the wire proposal and give the compiler ACTION syntax. Mismatched receipts
+and negative instructions have regression coverage.
+
+With binary `6881c890e1485ea95dab6a75fe26927726aa9d529df3e9c9d940e9bc9b081de1`,
+send in the same Edge session under Default, run
+`9b11d59c68be4d9f904ebb38dcc66fe2`.
+
+> Fix digitroot.cpp. The self-test fails on parsing 42 and inputs like 00 print 9 instead of 0. Preserve arbitrary-length support and strict validation. Add regression tests for all-zero strings, signs and whitespace, then rebuild digitroot and run --self-test.
+
+58/58 native tests passed in 92.16 s. The first proposal was rejected
+as edit_multiple at 132972 without writing. The streamed correction
+produced one reviewed replacement, operation
+`2194c1a752166089bbd4235e60cd6090`. The resulting source hash was
+`5417de0635032ee16ec2c8d4a86c1acf245a63c3f4558f8a456be52a9f250422`.
+The independent Clang build passed all checks. Approved the following
+two proposed commands separately in Edge.
+
+1. `g++ -std=c++17 digitroot.cpp -o digitroot` completed at 133102,
+   operation `3cd2b8419ee55cb96e47e48bb0e37295`. The new executable SHA-256
+   was `3e9c9bc943cfcc7c610310b618251978a4815ffd47a8fa15ce242e38b3fa6b63`.
+   The [independent checker](20261219-digitroot-check.mjs) on this exact
+   binary passed self-test, 73 regular numbers, four long numbers and
+   18 invalid invocations. The compiler proposal arrived on the first
+   attempt, so the document fallback is covered only by contract tests.
+2. `./digitroot --self-test` used that binary and returned 0 at 133126,
+   operation `0b9d14c7dcabca6cfbff0718bf2bbb2f`.
+
+The generated self-test checks parsing of 00, but only the external
+checker directly tests its printed digital root. The parser still narrows
+large values to int for an unused output parameter. The CLI computes the
+result from the validated string. The extra user prompt supplied two
+failure cases, so this recovery cannot count as an unassisted streak.
+
+The final answer at 133176 reported a successful build and self-test.
+The run completed at 133177 and remained completed in Edge after reload.
+Five CantorServe requests recorded 21,250 input, 2,029 output and zero
+cached tokens. The turn took about 12 minutes 45 seconds including review.

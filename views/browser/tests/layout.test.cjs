@@ -478,27 +478,27 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   send({type:'event',event:{seq:27,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape:'rebuild_required',text:'PRIVATE'}}});
   assert.match(note.textContent,/skipped.*executable.*source changed.*Rebuild/i);
   assert.doesNotMatch(note.textContent,/PRIVATE/);
-  for(const [seq,shape,pattern] of [[28,'edit_anchors',/verify all changes/],[29,'edit_block_limit',/the edit block limit/],[30,'build_failed',/build failed.*Rebuild/]]){
+  for(const [seq,shape,pattern] of [[28,'edit_anchors',/verify all changes/],[29,'edit_block_limit',/the edit block limit/],[30,'build_failed',/build failed.*Rebuild/],[31,'edit_anchor_missing',/did not match/],[32,'edit_anchor_ambiguous',/matched more than once/],[33,'edit_anchor_partial',/inside a line/],[34,'edit_anchor_order',/out of order/]]){
     send({type:'event',event:{seq,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     assert.match(note.textContent,pattern);assert.doesNotMatch(note.textContent,/PRIVATE/);
   }
-  for(const [seq,shape,pattern] of [[31,'create_end',/END_CREATE/],[33,'create_sequence',/duplicate/]]){
+  for(const [seq,shape,pattern] of [[35,'create_end',/END_CREATE/],[37,'create_sequence',/duplicate/]]){
     send({type:'event',event:{seq,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     send({type:'event',event:{seq:seq+1,run_id:'app_one',kind:'agent.incomplete_action_retry',data:{action_error:'invalid_block'}}});
     assert.match(note.textContent,pattern);assert.match(note.textContent,/correction was requested/);
     assert.doesNotMatch(note.textContent,/PRIVATE/);
   }
-  emit(36,'operation.awaiting_approval','app_one');
-  emit(35,'agent.file_continuation','app_one');
+  emit(40,'operation.awaiting_approval','app_one');
+  emit(39,'agent.file_continuation','app_one');
   assert.match(note.textContent,/^Earlier attempt · The new file list/);
-  emit(37,'agent.file_continuation','app_one');
+  emit(41,'agent.file_continuation','app_one');
   assert.doesNotMatch(note.textContent,/Earlier attempt/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
   send({type:'runs',selected:'app_two',runs:[{id:'app_two',state:'failed'}]});
-  send({type:'event',event:{seq:19,run_id:'app_two',kind:'agent.file_continuation',data:{timeout_kind:'deadline'}}});
+  send({type:'event',event:{seq:23,run_id:'app_two',kind:'agent.file_continuation',data:{timeout_kind:'deadline'}}});
   assert.equal(note.hidden,false);assert.match(note.textContent,/timed out/);
-  emit(20,'run.failed','app_two');
-  emit(21,'agent.provider_context_retry','app_two');
+  emit(24,'run.failed','app_two');
+  emit(25,'agent.provider_context_retry','app_two');
   assert.match(note.textContent,/timed out/);
  }finally{win.close();}
 });

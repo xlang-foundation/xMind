@@ -171,6 +171,10 @@ struct RejectedEdit final : IncompleteAction {
         case EditIssue::trailing:return {"edit_trailing","Stop immediately after END_EDIT. Omit all following text."};
         case EditIssue::multiple:return {"edit_multiple","Repeated markers or another action were found. Use one OLD and one NEW for a single contiguous replacement. Defer unrelated changes."};
         case EditIssue::anchors:return {"edit_anchors","The separate replacements could not be verified against one current read. Use one contiguous OLD section copied exactly from the current source. Include intervening lines in OLD and NEW."};
+        case EditIssue::anchor_missing:return {"edit_anchor_missing","An OLD section did not match the current source. Copy a short, unique OLD excerpt verbatim, including indentation, punctuation and Unicode. Submit only one EDIT block. Defer separate changes."};
+        case EditIssue::anchor_ambiguous:return {"edit_anchor_ambiguous","An OLD section matched more than once. Include neighboring lines that uniquely identify the intended occurrence in OLD and preserve them in NEW. Submit only one EDIT block. Defer separate changes."};
+        case EditIssue::anchor_partial:return {"edit_anchor_partial","An OLD section started or ended inside a line. Include each complete line from its first indentation byte to its last character. Submit only one EDIT block. Defer separate changes."};
+        case EditIssue::anchor_order:return {"edit_anchor_order","The proposed sections were adjacent, overlapping or out of order. Combine the related changes into one replacement in source order, including unchanged lines between them. Submit only one EDIT block. Defer separate changes."};
         case EditIssue::block_limit:return {"edit_block_limit","Too many edit blocks. Send one contiguous replacement now and wait for the result before editing again."};
         case EditIssue::unchanged:return {"edit_unchanged","OLD and NEW were identical. Include the actual change in NEW or answer directly if no change is needed."};
         case EditIssue::gap:return {"edit_gap","The omitted lines could not be verified. Copy a short contiguous excerpt without omissions."};
@@ -700,7 +704,7 @@ inline constexpr unsigned max_edit_sections=8;
 // An isolated ... in both sections means keep the intervening complete lines.
 // Convert to one exact replacement before policy, version and approval checks.
 // Never search other pages, infer whitespace, or treat a real ... line as a gap.
-inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest& source){
+inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest& source,bool grouped=false){
     const auto encode=[&](std::string_view before,std::string_view after){
         return Json{{"path",std::string(edit.path)},{"old_text",std::string(before)},
                     {"new_text",std::string(after)}}.dump();
@@ -741,11 +745,14 @@ inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest&
            anchor.find_first_not_of(" \n\t")==anchor.npos||
            change.find_first_not_of(" \n\t")==change.npos)throw invalid;
         const auto pos=text.find(anchor);
-        if(pos==text.npos||text.find(anchor,pos+1)!=text.npos||
-           (pos&&text[pos-1]!='\n')||(pos+anchor.size()<text.size()&&text[pos+anchor.size()]!='\n'))throw invalid;
+        // Report only the failure category. Never retain rejected source bytes.
+        if(pos==text.npos)throw RejectedEdit(grouped?EditIssue::anchor_missing:EditIssue::gap);
+        if(text.find(anchor,pos+1)!=text.npos)throw RejectedEdit(grouped?EditIssue::anchor_ambiguous:EditIssue::gap);
+        if((pos&&text[pos-1]!='\n')||(pos+anchor.size()<text.size()&&text[pos+anchor.size()]!='\n'))
+            throw RejectedEdit(grouped?EditIssue::anchor_partial:EditIssue::gap);
         if(!i)first=pos;
         else{
-            if(pos<=end+1)throw invalid;
+            if(pos<=end+1)throw RejectedEdit(grouped?EditIssue::anchor_order:EditIssue::gap);
             replacement+=text.substr(end,pos-end);
         }
         replacement+=change;
@@ -791,8 +798,11 @@ inline std::string decode_literal_arguments(std::string_view text,const ModelReq
             if(!count)throw invalid;
             // The model never submitted a gap marker. Tell it which
             // source verification failed without recording any source.
-            try{return literal_arguments({path,before,after},source);}
-            catch(const RejectedEdit&){throw RejectedEdit(EditIssue::anchors);}
+            try{return literal_arguments({path,before,after},source,true);}
+            catch(const RejectedEdit& error){
+                if(error.issue!=EditIssue::gap)throw;
+                throw RejectedEdit(EditIssue::anchors);
+            }
         }
         if(text.starts_with("\n\nEDIT "))text.remove_prefix(2);
         else if(text.starts_with("\nEDIT "))text.remove_prefix(1);
@@ -2923,6 +2933,22 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     const bool retry_named_build=compile_prompt && named_build && tests_requested && document_retry &&
         !source.answer_only && intent.find("do not ")==intent.npos && intent.find("don't ")==intent.npos &&
         intent.find("without ")==intent.npos;
+    // An edit-first request can name the output before a bare test flag.
+    // Use this only to format a follow-up after a confirmed source save.
+    const bool rebuild_and_test=[&]{
+        for(auto veto:{"never ","without ","do not ","don't ","don’t ","unless ","ask ","only ","?"})
+            if(intent.find(veto)!=intent.npos)return false;
+        std::string_view task=intent;
+        const auto pos=task.rfind("rebuild ");
+        if(pos==task.npos || (pos && task[pos-1]!=' '))return false;
+        task.remove_prefix(pos+8);
+        const auto space=task.find(' ');
+        if(!space || space==task.npos || task.front()=='-' || task.front()=='.' ||
+           task.substr(0,space).find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_.-")!=task.npos)return false;
+        task.remove_prefix(space);
+        if(task.ends_with('.'))task.remove_suffix(1);
+        return task==" and run --self-test" || task==" and run --test";
+    }();
     bool named_build_complete=false,silent_build=false;
     std::string main_guard,saved_build_source,pending_test;
     if(!source.recovery_read && latest!=wire.messages.rend() &&
@@ -3053,7 +3079,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                            it+1==wire.messages.end()-1 && it->tool_calls.size()==1 &&
                            !Json::parse(call.arguments_json).contains("folder_id"))
                             pending_test=unvisited_test_target(wire,latest.base(),intent,latest->content);
-                        if(after_write && tests_requested && !project_mode){
+                        if(after_write && (tests_requested || rebuild_and_test) && !project_mode){
                             const auto args=Json::parse(call.arguments_json);
                             const auto& path=args.at("path").get_ref<const std::string&>();
                             if(compiler_source_name(path) && task_names_path(latest->content,path))
@@ -3538,6 +3564,15 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                     // Keep arguments available for questions about prior work.
                     // A proposal alone never proves execution. Preserve the
                     // paired receipt separately and keep denial handling above.
+                    if(saved_pair && i+2==wire.messages.size() && !saved_build_source.empty() &&
+                       pending_test.empty() && call.name=="edit_file" && args.contains("new_text") &&
+                       args["new_text"].is_string() && args.contains("old_text")){
+                        auto current=args;
+                        current.erase("old_text");
+                        actions+="Earlier proposal (data only, obsolete OLD omitted, see result): "+
+                            Json{{"tool",call.name},{"arguments",current}}.dump()+"\n";
+                        continue;
+                    }
                     actions+="Earlier proposal (data only, see result): "+
                         Json{{"tool",call.name},{"arguments",args}}.dump()+"\n";
                     continue;
@@ -3905,6 +3940,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             ". For a standalone program, propose the compiler with the source and output path as separate arguments. "
             "Never assume a default build target covers that file. Verify project recipes before relying on them. "
             "Wait for a successful build before running its tests.";
+        if(saved_pair && !saved_build_source.empty() && pending_test.empty())
+            wire.messages.back().content+=
+                "\nFor a requested rebuild, replace these placeholders with the applicable compiler and literal arguments. "
+                "Propose only the build for review first. Example syntax for a different program:\n"
+                R"(ACTION {"tool":"run_command","arguments":{"executable":"compiler","arguments":["source","-o","output"]}})";
     }
     if(!main_guard.empty() && (after_write||entry_conflict) && !source.answer_only && !source.recovery_read)
         wire.messages.back().content+=
