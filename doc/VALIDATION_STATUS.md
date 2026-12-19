@@ -1,5 +1,12 @@
 # xMind validation status
 
+## First draft recovery — 2026-12-18
+
+[Headless Edge on Mac](evidence/20261218-empty-workspace-draft.md) restored
+unsent text after a host restart before the first conversation. Clearing the
+text survived another reload. No sessions or runs were created. All 599
+targeted tests passed.
+
 ## Read-only answer recovery — 2026-12-18
 
 [Mac fault tests and live CantorServe](evidence/20261218-read-answer-timeout.md)

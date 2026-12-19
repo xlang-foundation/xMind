@@ -15,7 +15,7 @@ async function fixture(options={}){
   const baseFetch=window.fetch;window.fetch=async(url,init={})=>{const parsed=new URL(url,window.location.origin),path=parsed.pathname;if(path==='/v1/vcs/status'){vcsRequests.push(path+parsed.search);requests.push(path);return {ok:true,status:200,json:async()=>options.vcsStatus||[]};}if(path==='/v1/vcs/info'){vcsRequests.push(path+parsed.search);requests.push(path);return options.vcsInfoUnavailable?{ok:false,status:404,json:async()=>({detail:'Route not found'})}:{ok:true,status:200,json:async()=>options.vcsInfo||{provider:'git',branch:{current:'main'}}};}if(path==='/v1/vcs/base'){vcsRequests.push(path+parsed.search);requests.push(path);return {ok:true,status:200,json:async()=>options.vcsBase===undefined?{name:'main',ref:'a'.repeat(40),source:'default'}:options.vcsBase};}if(path==='/v1/vcs/diff'){vcsRequests.push(path+parsed.search);requests.push(path+parsed.search);return {ok:true,status:200,json:async()=>options.vcsDiff||[]};}return baseFetch(url,init);};
  const dialog=window.document.getElementById('connection'),workspaceDialog=window.document.getElementById('workspace-add-dialog'),workspaceConfigDialog=window.document.getElementById('workspace-config-dialog');for(const item of [dialog,workspaceDialog,workspaceConfigDialog]){item.showModal=()=>{item.open=true;};item.close=()=>{item.open=false;};}const divider=window.document.getElementById('sidebar-divider');divider.setPointerCapture=()=>{};
  window.eval(fs.readFileSync(path.resolve('extensions/vscode/patch-review.js'),'utf8'));window.eval(fs.readFileSync(path.resolve('views/browser/browser.js'),'utf8'));if(options.withChat){window.TextEncoder=TextEncoder;window.TextDecoder=TextDecoder;for(const item of window.document.querySelectorAll('dialog')){item.showModal=()=>{item.open=true;};item.close=()=>{item.open=false;item.dispatchEvent(new window.Event('close'));};}for(const file of ['extensions/vscode/node_modules/marked/lib/marked.umd.js','extensions/vscode/node_modules/dompurify/dist/purify.min.js','extensions/vscode/media/chat.js'])window.eval(fs.readFileSync(path.resolve(file),'utf8'));}else window.xMindView.postMessage({type:'ready'});
- try{await until(()=>options.connectionError?window.document.getElementById('connection-error').textContent:posted.some(m=>m.type==='history'));}catch(error){window.dispatchEvent(new window.Event('pagehide'));window.close();throw new Error(`${error.message}; requests=${requests.join(',')}; messages=${JSON.stringify(posted)}`);}return {dom,window,dialog,divider,posted,requests,finderRequests,vcsRequests,vcsInitBodies,sessionAuthorizations,gitConfirmations,element:id=>window.document.getElementById(id),close:()=>{window.dispatchEvent(new window.Event('pagehide'));window.close();}};
+ try{await until(()=>options.connectionError?window.document.getElementById('connection-error').textContent:posted.some(m=>m.type===(options.emptyCatalogue?'sessions':'history')));}catch(error){window.dispatchEvent(new window.Event('pagehide'));window.close();throw new Error(`${error.message}; requests=${requests.join(',')}; messages=${JSON.stringify(posted)}`);}return {dom,window,dialog,divider,posted,requests,finderRequests,vcsRequests,vcsInitBodies,sessionAuthorizations,gitConfirmations,element:id=>window.document.getElementById(id),close:()=>{window.dispatchEvent(new window.Event('pagehide'));window.close();}};
 }
 async function until(predicate){
  // DOM messages arrive on timers. A fixed count of immediates can expire
@@ -428,6 +428,46 @@ test('browser refresh transfers unsent text once to the same workspace and conve
    assert.equal(next.window.sessionStorage.getItem(key),null);
    assert.ok(!next.requests.includes('/v1/runs'));
    assert.ok(!next.posted.some(m=>m.type==='send'));
+  }finally{next.close();}
+ }
+});
+
+test('empty workspace reload keeps an unassigned draft local without creating a conversation',async()=>{
+ const key='xmind.view.reloadDraft.v1',check='xmind.view.reloadCheck.v1',text='Inspect only the xlang3 CMake configuration.';
+ const open=(value,empty=true,storageKey=key)=>fixture({emptyCatalogue:empty,withChat:true,beforeConnect(w){
+  w.performance.getEntriesByType=()=>[{type:'reload'}];
+  if(value)w.sessionStorage.setItem(storageKey,JSON.stringify(value));
+ },fetchReply(url,init){
+  if(empty&&url.pathname==='/v1/sessions'&&(!init.method||init.method==='GET'))
+   return {ok:true,status:200,json:async()=>[]};
+ }});
+ const first=await open();
+ let saved;
+ try{
+  const w=first.window,prompt=first.element('prompt');
+  prompt.value=text;prompt.dispatchEvent(new w.Event('input'));
+  w.dispatchEvent(new w.Event('pagehide'));
+  saved=JSON.parse(w.sessionStorage.getItem(key));
+  assert.equal(saved?.text,text);
+  assert.equal(JSON.parse(saved.scope)[1],null);
+ }finally{first.close();}
+ for(const [value,empty,storageKey,expected] of [[saved,true,key,text],[saved,false,key,''],
+  [{...saved,scope:JSON.stringify(['different',null])},true,key,''],
+  [{...saved,checkRun:'a'.repeat(32)},true,check,''],[{...saved,checkQueue:'abc'},true,key,'']]){
+  const next=await open(value,empty,storageKey);
+  try{
+   const w=next.window;
+   assert.equal(next.element('prompt').value,expected);
+   assert.equal(w.sessionStorage.getItem(storageKey),null);
+   assert.ok(!next.requests.includes('/v1/runs'));
+   assert.ok(!next.posted.some(m=>m.type==='send'));
+   if(expected){
+    const catalogue=next.posted.find(m=>m.type==='sessions');
+    w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,data:{...catalogue,selected:'other',sessions:[{id:'other',title:'Other'}]}}));
+    assert.equal(next.element('prompt').value,'');
+    w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,data:catalogue}));
+    assert.equal(next.element('prompt').value,text);
+   }
   }finally{next.close();}
  }
 });

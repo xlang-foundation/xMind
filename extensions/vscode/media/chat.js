@@ -3106,6 +3106,7 @@ function refreshActiveTurn(target){
 // Ordinary draft switches stay in memory. A late acknowledgement belongs to
 // its original draft. Browser refresh can hand off one unsent text draft.
 const drafts=new Map();
+let emptyCatalogue=false;
 let draftKey,renderedSession,renderedWorkspace,attachmentRevision;
 // A receipt may need the original references to check the attachment hash.
 // Never restore these as staged files or carry them into a new submission.
@@ -3143,8 +3144,10 @@ function browserReloadDraft(){
     // Browser-initiated reloads can deliver pagehide without a navigate
     // event. Require positive reload evidence on the receiving page.
     if((navigation&&(navigation.type!=='reload'||navigation.signal?.aborted))||
-       event.persisted||!renderedWorkspace||!renderedSession||
-       pendingSelection)return;
+       event.persisted||!renderedWorkspace||pendingSelection)return;
+    // Before the first session save only plain text that has never been submitted.
+    if(!renderedSession&&(!emptyCatalogue||pendingSend||checkReceipt||rejectedDraft||
+       !submissionNotice.hidden))return;
     let receipt=checkReceipt;
     let files=receipt?.files;
     if(pendingSend){
@@ -3177,7 +3180,8 @@ function browserReloadDraft(){
   return scope=>{
     const entry=saved;saved=undefined;
     const prompt=byId('prompt');
-    if(!entry||entry.scope!==scope||!renderedWorkspace||!renderedSession||
+    if(!entry||entry.scope!==scope||!renderedWorkspace||(!renderedSession&&(!emptyCatalogue||recovery))||
+       (!recovery&&(entry.checkRun!==undefined||entry.checkQueue!==undefined))||
        !Number.isSafeInteger(entry.at)||entry.at>Date.now()||Date.now()-entry.at>maxAge||
        typeof entry.text!=='string'||entry.text.length>262144||!entry.text.trim()||
        prompt.value||promptFiles.length||pendingSend||checkReceipt)return;
@@ -3204,7 +3208,9 @@ function syncDraftFiles(){
   showPromptFiles();
   api.postMessage({type:'prompt-files-change',files:promptFiles,revision:attachmentRevision});
 }
-function switchDraft(session,workspace){
+function switchDraft(session,workspace,empty=false){
+  const wasEmpty=emptyCatalogue;
+  emptyCatalogue=empty&&session==null;
   const next=JSON.stringify([workspace??null,session??null]);
   const prompt=byId('prompt');
   if(next===draftKey)return;
@@ -3218,7 +3224,8 @@ function switchDraft(session,workspace){
     prompt.value='';creationDraft=undefined;resizePrompt();
   }
   // First admission creates a session for the current unassigned draft.
-  if(draftKey!==undefined&&(renderedWorkspace!==workspace||renderedSession!=null)){
+  if(draftKey!==undefined&&(renderedWorkspace!==workspace||renderedSession!=null||
+     (wasEmpty&&globalThis.xMindView&&!pendingSend&&!creationDraft))){
     if(prompt.value||promptFiles.length)drafts.set(draftKey,{text:prompt.value,files:promptFiles.slice(),
       revision:draftRevision,attachmentRevision,checkReceipt,rejectedDraft,notice:submissionNotice.hidden?'':submissionNotice.textContent});
     else drafts.delete(draftKey);
@@ -4145,7 +4152,7 @@ window.addEventListener('message',event=>{
     forkIds.clear();
     for(const item of m.sessions)if(item.parent_id&&item.fork?.session_id===item.parent_id)forkIds.add(item.id);
     updateForkContext(m.selected);
-    switchDraft(m.selected,m.workspace_id);const priorSession=byId('sessions').selectedOptions[0]?.dataset.sessionId;byId('sessions').replaceChildren();if(!m.sessions.length)byId('sessions').append(node('option','No sessions yet'));
+    switchDraft(m.selected,m.workspace_id,m.sessions.length===0);const priorSession=byId('sessions').selectedOptions[0]?.dataset.sessionId;byId('sessions').replaceChildren();if(!m.sessions.length)byId('sessions').append(node('option','No sessions yet'));
     const titles=new Map(),prefixes=new Map();
     if(byId('editor-metrics'))for(const session of m.sessions){
       const prefix=session.id.slice(0,8);
