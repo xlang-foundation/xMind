@@ -38,6 +38,31 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         Json setting={{"transport","stdio"},{"id","fixture"},{"enabled",true},{"revision",7},
             {"executable",argv[4]},{"working_directory",argv[1]},{"arguments",{argv[5],"stable",marker.path,"{}"}}};
         const auto config=[](const Json& server){return Json{{"servers",Json::array({server})}}.dump();};
+        Json remote={{"transport","http"},{"id","remote"},{"enabled",true},{"revision",2},
+                     {"url","https://example.invalid/mcp"},{"bearer_file",marker.path}};
+        PosixMcpServers http(config(remote).c_str());
+        require(http.select("@mcp:remote list tools",true)=="remote","HTTP selection failed");
+        const auto reject_http=[&](const Json& changes){
+            auto invalid=remote;
+            invalid.update(changes);
+            try{PosixMcpServers bad(config(invalid).c_str());throw std::runtime_error("unsafe HTTP config accepted");}
+            catch(const std::invalid_argument&){}
+        };
+        reject_http({{"url","http://example.invalid/mcp"}});
+        reject_http({{"url","https://name@example.invalid/mcp"}});
+        reject_http({{"url","https://example.invalid/?secret=x"}});
+        reject_http({{"bearer","inline-secret"}});
+        reject_http({{"executable","/bin/sh"}});
+        reject_http({{"bearer_file","relative"}});
+        Temporary credential(argv[1]);
+        std::ofstream(credential.path)<<"first\nsecond";
+        reject_http({{"bearer_file",credential.path}});
+        std::ofstream(credential.path)<<"fixture";
+        require(chmod(credential.path.c_str(),0644)==0,"credential test permissions");
+        reject_http({{"bearer_file",credential.path}});
+        require(unlink(credential.path.c_str())==0&&symlink(marker.path.c_str(),credential.path.c_str())==0,
+                "credential test symlink");
+        reject_http({{"bearer_file",credential.path}});
         for(const auto& key:{"executable","working_directory","environment","credentials","revision"}){
             auto invalid=setting;
             invalid[key]="relative";

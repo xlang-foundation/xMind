@@ -4085,7 +4085,7 @@ byId('runtime-connection-form').onsubmit=event=>{event.preventDefault();const na
 function renderMcpSettings(message){
   const list=byId('mcp-servers');list.replaceChildren();byId('mcp-refresh').disabled=!!message.busy;
   const peers=message.promptServers||[],status=byId('mcp-status');
-  status.textContent=message.error||(peers.length?'Check connection starts the local server and lists its tools without running them. Use in chat inserts a prefix.':
+  status.textContent=message.error||(peers.length?'Check connection contacts the server and lists its tools without running them. Use in chat inserts a prefix.':
     !message.available?'MCP sign-in is unavailable on this backend.':message.servers.length?'':'No MCP servers configured.');
   for(const peer of peers){
     const row=node('div',undefined,'mcp-server'),heading=node('div',undefined,'mcp-heading');
@@ -4113,7 +4113,7 @@ function renderMcpSettings(message){
       byId('settings-close').click();
     };
     heading.append(use);
-    row.append(heading,node('p',(peer.enabled?'Enabled':'Disabled')+' · Local stdio · Revision '+peer.revision,'hint'),
+    row.append(heading,node('p',(peer.enabled?'Enabled':'Disabled')+' · '+(peer.transport==='http'?'Streamable HTTP':'Local stdio')+' · Revision '+peer.revision,'hint'),
       node('code',prefix.trimEnd()));
     const check=node('button','Check connection');
     check.type='button';check.disabled=!!message.busy||!peer.enabled;

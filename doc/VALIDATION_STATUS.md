@@ -1,5 +1,16 @@
 # xMind validation status
 
+## Authenticated MCP HTTP on macOS — 2026-12-19
+
+[Live Edge approval and HTTP checks](evidence/20261219-posix-mcp-http.md)
+verified a denial without a write and one authorized tool call after
+schema revalidation. File bytes, version and checksum matched after
+restart. The isolated native suite passed 60/60 in 96.04 s, including
+streaming subscriptions, legacy discovery fallback and credential-file
+checks. The browser and extension suite passed 1,193/1,193. The
+[launcher setup](native-mcp.md#selecting-mcp-servers-on-macos-and-linux)
+uses a private bearer file. Automatic renewal remains open.
+
 ## MCP schema verification — 2026-12-19
 
 [The installed editor and native tests](evidence/20261219-mcp-schema-recheck.md)

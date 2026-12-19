@@ -1,5 +1,11 @@
 #pragma once
 #include "agentflow/mcp_client.hpp"
+#include "agentflow/mcp_http_client.hpp"
+#include "agentflow/mcp_http_transport.hpp"
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <array>
 #include "agentflow/mcp_tool_registry.hpp"
 #include "agentflow/mcp_wire.hpp"
 #include "nlohmann/json.hpp"
@@ -23,8 +29,43 @@ class PosixMcpServers {
         McpStdioConfiguration command;
         std::int64_t revision;
         bool enabled;
+        std::string endpoint;
+        std::vector<SecretBytes> credentials;
         std::shared_ptr<Access> access=std::make_shared<Access>();
     };
+    // Launcher-supplied path only. Pin the bearer at startup, outside
+    // model requests and the public configuration/approval surfaces.
+    static SecretBytes load_bearer(const std::string& path){
+        if(!path.starts_with('/')||path.find('\0')!=path.npos)throw std::invalid_argument("path");
+        const int fd=::open(path.c_str(),O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
+        if(fd<0)throw std::invalid_argument("credential");
+        struct Buffer {
+            int fd;
+            std::array<std::uint8_t,32770> bytes;
+            ~Buffer(){
+                ::close(fd);
+                volatile auto* p=bytes.data();
+                for(std::size_t i=0;i<bytes.size();++i)p[i]=0;
+            }
+        } buffer{fd,{}};
+        struct stat info{};
+        if(fstat(fd,&info)||!S_ISREG(info.st_mode)||info.st_uid!=geteuid()||
+           (info.st_mode&0077)||info.st_nlink!=1||info.st_size<1||info.st_size>32769)
+            throw std::invalid_argument("credential");
+        std::size_t size=0;
+        while(size<buffer.bytes.size()){
+            const auto n=::read(fd,buffer.bytes.data()+size,buffer.bytes.size()-size);
+            if(n<0)throw std::invalid_argument("credential");
+            if(n==0)break;
+            size+=n;
+        }
+        if(size!=static_cast<std::size_t>(info.st_size))throw std::invalid_argument("credential");
+        if(buffer.bytes[size-1]=='\n')--size;
+        if(size==0||size>32768)throw std::invalid_argument("credential");
+        for(std::size_t i=0;i<size;++i)
+            if(buffer.bytes[i]<33||buffer.bytes[i]>126)throw std::invalid_argument("credential");
+        return SecretBytes({buffer.bytes.data(),size});
+    }
     std::map<std::string,Server> servers_;
 public:
     explicit PosixMcpServers(const char* source){
@@ -35,17 +76,29 @@ public:
             const auto& servers=root.at("servers");
             if(root.size()!=1||!servers.is_array()||servers.size()>16)throw std::invalid_argument("servers");
             for(const auto& item:servers){
-                static const std::set<std::string> keys={"transport","enabled","id","revision","executable","arguments","working_directory"};
-                for(const auto& [name,value]:item.items())if(!keys.contains(name))throw std::invalid_argument("field");
+                static const std::set<std::string> web={"transport","enabled","id","revision","url","bearer_file"};
+                const bool http=item.at("transport")=="http";
+                static const std::set<std::string> local={"transport","enabled","id","revision","executable","arguments","working_directory"};
+                for(const auto& [name,value]:item.items())if(!(http?web:local).contains(name))throw std::invalid_argument("field");
                 const auto id=item.at("id").get<std::string>();
                 if(id.empty()||id.size()>64||id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")!=std::string::npos||
-                    item.at("transport")!="stdio"||!item.at("revision").is_number_unsigned())
+                    (!http&&item.at("transport")!="stdio")||!item.at("revision").is_number_unsigned())
                     throw std::invalid_argument("identity");
                 Server server{{},item.at("revision").get<std::int64_t>(),item.at("enabled").get<bool>()};
+                if(server.revision<=0||server.revision>9007199254740991LL)throw std::invalid_argument("revision");
+                if(http){
+                    server.endpoint=item.at("url").get<std::string>();
+                    if(server.endpoint.find('?')!=std::string::npos)throw std::invalid_argument("query");
+                    validate_mcp_http_endpoint(server.endpoint);
+                    if(item.contains("bearer_file"))
+                        server.credentials.push_back(load_bearer(item.at("bearer_file").get<std::string>()));
+                    if(!servers_.emplace(id,std::move(server)).second)throw std::invalid_argument("duplicate");
+                    continue;
+                }
                 auto& cmd=server.command;
                 cmd.executable=item.at("executable").get<std::string>();
                 cmd.working_directory=item.at("working_directory").get<std::string>();
-                if(server.revision<=0||server.revision>9007199254740991LL||!cmd.executable.starts_with('/')||!cmd.working_directory.starts_with('/')||
+                if(!cmd.executable.starts_with('/')||!cmd.working_directory.starts_with('/')||
                    cmd.executable.find('\0')!=std::string::npos||cmd.working_directory.find('\0')!=std::string::npos)throw std::invalid_argument("path");
                 if(item.contains("arguments")){
                     const auto& args=item.at("arguments");
@@ -58,7 +111,7 @@ public:
                 }
                 if(!servers_.emplace(id,std::move(server)).second)throw std::invalid_argument("duplicate");
             }
-        }catch(...){throw std::invalid_argument("Invalid XMIND_MCP_CONFIG stdio configuration");}
+        }catch(...){throw std::invalid_argument("Invalid XMIND_MCP_CONFIG configuration");}
     }
     // Called once before publishing the startup snapshot. A disabled ID stays
     // disabled across launcher revisions. Only the launcher can admit a program.
@@ -107,7 +160,7 @@ public:
     }
     template<class Visit>
     void visit_metadata(Visit visit)const{
-        for(const auto& [id,server]:servers_)visit(id,server.revision,server.enabled);
+        for(const auto& [id,server]:servers_)visit(id,server.revision,server.enabled,server.endpoint.empty()?"stdio":"http");
     }
     std::string select(std::string_view prompt,bool allowed)const{
         if(!prompt.starts_with("@mcp:"))return {};
@@ -122,13 +175,27 @@ public:
     }
     struct Connection {
         Flag revoked;
-        McpStdioClient client;
+        std::vector<SecretBytes> secrets;
+        std::unique_ptr<McpToolClient> client;
         std::unique_ptr<McpToolRegistry> registry;
         std::vector<ModelToolDefinition> tools;
         Connection(const Server& server,const std::string& id,PersistenceService& store,McpWorkspace& files,
-                   McpToolClient::Deadline deadline,std::stop_token cancel,Flag flag):revoked(std::move(flag)),client(server.command){
-            client.connect(deadline,cancel);
-            registry=std::make_unique<McpToolRegistry>(client,store,files,"external-"+id,server.revision,deadline,cancel,nullptr,revoked);
+                   McpToolClient::Deadline deadline,std::stop_token cancel,Flag flag):revoked(std::move(flag)){
+            if(server.endpoint.empty()){
+                auto local=std::make_unique<McpStdioClient>(server.command);
+                local->connect(deadline,cancel);
+                client=std::move(local);
+            }else{
+                std::optional<SecretBytes> bearer;
+                if(!server.credentials.empty()){
+                    secrets.emplace_back(server.credentials.front().view());
+                    bearer.emplace(secrets.front().view());
+                }
+                auto web=std::make_unique<McpHttpClient>(server.endpoint,std::move(bearer));
+                web->connect(deadline,cancel);
+                client=std::move(web);
+            }
+            registry=std::make_unique<McpToolRegistry>(*client,store,files,"external-"+id,server.revision,deadline,cancel,&secrets,revoked);
             tools=registry->definitions();
             std::size_t bytes=0;
             for(const auto& tool:tools)bytes+=tool.name.size()+tool.description.size()+tool.input_schema_json.size();
@@ -154,7 +221,7 @@ public:
         try{
             const auto connection=open(id,store,files,deadline,{});
             if(connection->revoked->load())throw Conflict("MCP access changed");
-            const auto& peer=connection->client.server();
+            const auto& peer=connection->client->server();
             const auto capabilities=Json::parse(peer.capabilities_json);
             auto supported=Json::array();
             for(const auto* key:{"tools","resources","prompts"})

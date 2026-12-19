@@ -551,8 +551,8 @@ int run_server(int argc,char** argv) {
             agentflow::PosixMcpServers servers(options.contains("--web-commands")&&options.contains("--workspace-edits")
                 ?std::getenv("XMIND_MCP_CONFIG"):nullptr);
             servers.restore(persistence);
-            servers.visit_metadata([&](const std::string& id,std::int64_t revision,bool enabled){
-                mcp_metadata.push_back({id,revision,enabled,"stdio",true});
+            servers.visit_metadata([&](const std::string& id,std::int64_t revision,bool enabled,const char* transport){
+                mcp_metadata.push_back({id,revision,enabled,transport,true});
             });
             executor=agentflow::open_posix_agent(persistence,*posix_provider_setup,options.at("--workspace"),
                 executor->execution_workspace(),options.contains("--workspace-edits"),std::move(servers),agentflow::PosixXlangTools(options),

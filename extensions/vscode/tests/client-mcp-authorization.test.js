@@ -49,7 +49,9 @@ test('MCP selection uses backend metadata alone and rejects private or ambiguous
     return {ok:true,json:async()=>({runtime_state:'per_run',servers})};
   });
   assert.deepEqual(await client.mcpPromptServers(),[{id:'docs',revision:3,enabled:true}]);
-  for(const fields of [{id:'<script>'},{revision:0},{enabled:1},{arguments:['private']},{transport:'http'},{executable:'/bin/sh'}]){
+  servers=[{...configured,transport:'http'}];
+  assert.deepEqual(await client.mcpPromptServers(),[{id:'docs',revision:3,enabled:true,transport:'http'}]);
+  for(const fields of [{id:'<script>'},{revision:0},{enabled:1},{arguments:['private']},{transport:'socket'},{transport:'http',bearer_file:'private'},{transport:'http',url:'private'},{executable:'/bin/sh'}]){
     servers=[{...configured,...fields}];await assert.rejects(client.mcpPromptServers());
   }
   servers=[configured,configured];await assert.rejects(client.mcpPromptServers());

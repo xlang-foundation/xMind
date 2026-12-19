@@ -55,7 +55,7 @@ or unverified outcome. An unavailable peer returns JSON on stdout with
 in the JSON error on stderr. Refresh the list and review the current choice
 before issuing another change. Never replay a write on a lost response.
 
-## Selecting a local stdio server on macOS and Linux
+## Selecting MCP servers on macOS and Linux
 
 With commands and approved editing enabled, the native coding backend
 reads XMIND_MCP_CONFIG once when it creates the agent. The value is a
@@ -66,17 +66,42 @@ and trusted local server.
 {"servers":[{"id":"docs","revision":1,"enabled":true,"transport":"stdio","executable":"/opt/tools/docs-mcp","working_directory":"/opt/tools","arguments":[]}]}
 ```
 
+For Streamable HTTP use a trusted endpoint. This example uses a
+placeholder host and a file containing the bearer token.
+
+```json
+{"servers":[{"id":"docs","revision":1,"enabled":true,"transport":"http","url":"https://docs.example.invalid/mcp","bearer_file":"/private/path/to/docs.token"}]}
+```
+
+The launcher accepts HTTPS and loopback HTTP. The URL must omit
+credentials, fragments and query strings. Redirects are disabled.
+Omit `bearer_file` for a public endpoint. Otherwise use an absolute
+path to a regular file owned by the runtime user, with no group or
+other permissions (for example mode 0600). Store it outside the
+workspace in a private directory. The final path must not be a symlink
+or hard-linked file. Supply a single printable ASCII token up to
+32 KiB, without the Bearer prefix. A final LF is optional.
+
+The runtime reads credentials at startup. To rotate the token, replace
+the file, increment the server revision and restart when idle. This
+configuration does not automatically renew expired credentials.
+The browser and editor show the server ID, transport, configuration
+revision and access state. The token, file path and endpoint stay
+private to the backend.
+
 In the browser, enter `/mcp` and choose **Open**. Under **MCP servers**,
 choose **Use in chat**. This inserts the server prefix and returns focus
 to the composer. To keep an existing draft, open Settings and expand
 Advanced instead. Send the message when ready. The picker reads only
 configuration metadata. Enabled means the server is permitted to start.
-To test the server first, choose **Check connection**. This starts a temporary process, negotiates
+To test the server first, choose **Check connection**. This opens a temporary connection, negotiates
 MCP, validates the catalogue and closes the connection. The result shows
 the negotiated version, advertised tools, resources or prompts, and the
 names of available entries. Refresh clears the result. A successful check
 describes that connection only. The coding turn connects again when you
-send. Both actions start the configured program with your user permissions.
+send. For stdio both actions start the configured program with your user permissions.
+For HTTP both actions contact the configured endpoint and send the
+bearer token when supplied.
 The check does not call tools, fetch resource contents or submit a model
 request.
 
@@ -98,7 +123,7 @@ change trusted commands or arguments, update the launcher's configuration,
 increase revision and restart the backend. Use distinct IDs for different
 servers.
 
-Selecting a peer starts a native process with the user's OS authority
+Selecting a stdio peer starts a native process with the user's OS authority
 before tool approval. Install trusted programs outside writable projects.
 Use absolute paths, including script arguments. Keep credentials out of
 this configuration. The peer receives an empty environment. Each call
@@ -108,8 +133,8 @@ Check actual effects before retrying after a failure.
 The configuration accepts up to 16 servers, 64 arguments per command
 and 64 KiB total. Discovery has a ten-second deadline, 32 exposed
 definitions and a 32 KiB description and schema budget per turn.
-Results above 16 KiB are omitted from model context. This startup
-setting does not enable HTTP, credential binding or command editing from the UI.
+Results above 16 KiB are omitted from model context. Edit the launcher configuration to
+change commands, endpoint addresses or credential bindings.
 
 ## POSIX registry schema limits
 

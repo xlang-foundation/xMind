@@ -652,10 +652,10 @@ class BackendClient {
       if(editable)planInteger(server.access_revision,1);
       const id=mcpServerIdentity(server.id);
       if(ids.has(id)||!Number.isSafeInteger(server.revision)||server.revision<1||typeof server.enabled!=='boolean'||
-          !['http','stdio'].includes(server.transport)||(selectable&&server.transport!=='stdio'))
+          !['http','stdio'].includes(server.transport))
         throw new Error('Invalid MCP server summary');
       ids.add(id);
-      if(selectable)peers.push({id,revision:server.revision,enabled:server.enabled,...(editable?{access_revision:server.access_revision}:{})});
+      if(selectable)peers.push({id,...(server.transport==='http'?{transport:'http'}:{}),revision:server.revision,enabled:server.enabled,...(editable?{access_revision:server.access_revision}:{})});
     }
     return peers;
   }
@@ -2043,7 +2043,7 @@ class McpAuthorizationController {
       if(!this.active(epoch))return;
       this.promptServers=peers;
       const current=peers.find(value=>value.id===serverId);
-      if(current?.enabled&&current.revision===revision&&current.access_revision===peer.access_revision)
+      if(current?.enabled&&current.transport===peer.transport&&current.revision===revision&&current.access_revision===peer.access_revision)
         this.lastCheck=report;
       else this.error='MCP settings changed during the check. Review the updated server list.';
     }catch{

@@ -1,4 +1,5 @@
 #include "agentflow/http_stream_transport.hpp"
+#include "agentflow/mcp_http_transport.hpp"
 #include "provider_retry_after.hpp"
 #include "nlohmann/json.hpp"
 #include <curl/curl.h>
@@ -137,7 +138,34 @@ std::optional<ProviderInputLimitDetails> parse_input_limit(std::string_view mess
     return limits;
 }
 
-enum class Transfer { stream, get_json, post_json };
+enum class Transfer { stream, get_json, post_json, mcp };
+using HeadCallback = std::function<void(const McpHttpResponseHead&)>;
+
+void add_mcp_headers(Headers& headers, const McpHttpPost& input) {
+    auto fields = mcp_http_request_headers(input.body, input.era, input.legacy_protocol);
+    if (input.input_schema) {
+        const auto method = mcp_object_member(input.body, "method");
+        const auto params = mcp_object_member(input.body, "params");
+        if (!method || Json::parse(*method) != "tools/call" || !params)
+            throw McpProtocolError("MCP header schema requires a tool call");
+        const auto args = mcp_object_member(*params, "arguments").value_or("{}");
+        const auto projected = McpHttpToolHeaders(*input.input_schema).project(args);
+        fields.insert(fields.end(), projected.begin(), projected.end());
+    }
+    if (input.legacy_session) {
+        const auto& id = *input.legacy_session;
+        if (input.era != McpWireEra::legacy || id.empty() || id.size()>4096 ||
+            std::ranges::any_of(id, [](unsigned char c){ return c<33 || c>126; }))
+            throw McpProtocolError("Invalid MCP HTTP session binding");
+        fields.push_back({"Mcp-Session-Id",id});
+    }
+    std::size_t size=128;
+    for (const auto& field : fields) {
+        size+=field.name.size()+field.value.size()+4;
+        if (size>65536) throw McpProtocolError("MCP HTTP headers exceed native limits");
+        headers.add((field.name+": "+field.value).c_str());
+    }
+}
 
 struct Response {
     const HttpStreamRequest& request;
@@ -152,6 +180,9 @@ struct Response {
     std::string media, request_id, diagnostic;
     std::exception_ptr failure;
     Clock::time_point activity = Clock::now();
+
+    const HeadCallback* on_head=nullptr;
+    McpHttpResponseHead head;
 
     ~Response() {
         wipe(request_id.data(), request_id.size());
@@ -168,6 +199,7 @@ struct Response {
             const auto* begin = line.data() + first + 1;
             const auto code = std::from_chars(begin, begin + 3, status);
             if (code.ec != std::errc{} || code.ptr != begin + 3) throw TransportError("Invalid HTTP status");
+            head={};
             media.clear();
             wipe(request_id.data(), request_id.size());
             request_id.clear();
@@ -179,6 +211,14 @@ struct Response {
         if (trim(line).empty()) {
             if (status < 200) return;
             headers_complete = true;
+            if (on_head) {
+                head.status=status;
+                head.media_type=media;
+                (*on_head)(head);
+                if (status==200 && media!="application/json" && media!="text/event-stream")
+                    throw TransportError("Unexpected MCP response content type");
+                return;
+            }
             if (request.observe_provider_request && !duplicate_id && safe_request_id(request_id, credential))
                 request.observe_provider_request(status, request_id);
             if (success()) {
@@ -196,6 +236,16 @@ struct Response {
             if (!media.empty() || field.size() > 255) throw TransportError("Invalid provider response content type");
             media = lower(trim(field.substr(0, field.find(';'))));
         }
+        if (on_head) {
+            if (name=="mcp-session-id" || name=="www-authenticate") {
+                auto& target=name=="mcp-session-id" ? head.legacy_session : head.authenticate;
+                if (target || field.empty() || field.size()>4096 ||
+                    std::ranges::any_of(field, [](unsigned char c){return c<32 || c>126;}))
+                    throw TransportError("Invalid MCP response header");
+                target=field;
+            }
+            return;
+        }
         if (name == "retry-after" && (status == 429 || status == 503)) {
             retry_at_ms = saw_retry ? std::nullopt : provider_retry_at_ms(field);
             saw_retry = true;
@@ -207,6 +257,13 @@ struct Response {
     }
     void body(std::string_view bytes) {
         activity = Clock::now();
+        if (on_head) {
+            if (!headers_complete || status==202 || bytes.size()>limit-received)
+                throw TransportError("Invalid MCP response body");
+            received+=bytes.size();
+            consume(bytes);
+            return;
+        }
         if (success()) {
             // A single curl_multi_perform can deliver multiple body chunks
             // before control returns to the outer deadline check.
@@ -269,7 +326,7 @@ std::size_t receive(char* data, std::size_t size, std::size_t count, void* conte
 
 void transfer(const HttpStreamRequest& request, const SecretBytes* credential,
               const std::function<void(std::string_view)>& consume, std::stop_token cancel,
-              Transfer kind, std::size_t limit) {
+              Transfer kind, std::size_t limit, const McpHttpPost* mcp=nullptr, const HeadCallback* head=nullptr) {
     if (!consume || request.body.size() > 8 * 1024 * 1024 || !limit ||
         request.deadline.count() < 1 || request.deadline.count() > 600000 ||
         request.idle_timeout.count() < 1 || request.idle_timeout.count() > 600000 ||
@@ -281,12 +338,14 @@ void transfer(const HttpStreamRequest& request, const SecretBytes* credential,
     check(initialized);
     check_endpoint(request.url);
     Headers headers;
-    headers.add(kind == Transfer::stream ? "Accept: text/event-stream" : "Accept: application/json");
+    if (mcp) add_mcp_headers(headers,*mcp);
+    headers.add(mcp ? "Accept: application/json, text/event-stream" : kind == Transfer::stream ? "Accept: text/event-stream" : "Accept: application/json");
     if (kind != Transfer::get_json) headers.add("Content-Type: application/json");
     if (request.protocol == ProviderHttpProtocol::anthropic) headers.add("anthropic-version: 2023-06-01");
     add_credential(headers, request.credential_header, credential);
 
     Response response{request, credential, kind, consume, limit};
+    response.on_head=head;
     const std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> easy(curl_easy_init(), curl_easy_cleanup);
     const std::unique_ptr<CURLM, decltype(&curl_multi_cleanup)> multi(curl_multi_init(), curl_multi_cleanup);
     if (!easy || !multi) throw TransportError("Cannot create provider HTTP handles");
@@ -326,7 +385,7 @@ void transfer(const HttpStreamRequest& request, const SecretBytes* credential,
         if (cancel.stop_requested()) throw TransportCancelled("Provider request cancelled");
         if (request.first_output_expired && request.first_output_expired()) {
             if (cancel.stop_requested()) throw TransportCancelled("Provider request cancelled");
-            if (response.headers_complete && !response.success()) throw response.http_failure();
+            if (!mcp && response.headers_complete && !response.success()) throw response.http_failure();
             throw TransportTimeout("Provider first output timed out", {TransportTimeoutSource::deadline,
                 response.headers_complete ? TransportTimeoutPhase::response_body : TransportTimeoutPhase::response_headers});
         }
@@ -339,7 +398,7 @@ void transfer(const HttpStreamRequest& request, const SecretBytes* credential,
         const auto phase = response.headers_complete ? TransportTimeoutPhase::response_body : TransportTimeoutPhase::response_headers;
         const auto now = Clock::now();
         if (now >= deadline || now - response.activity >= request.idle_timeout) {
-            if (response.headers_complete && !response.success()) throw response.http_failure();
+            if (!mcp && response.headers_complete && !response.success()) throw response.http_failure();
             throw TransportTimeout("Provider request timed out", {
                 now >= deadline ? TransportTimeoutSource::deadline : TransportTimeoutSource::native_operation, phase});
         }
@@ -348,7 +407,7 @@ void transfer(const HttpStreamRequest& request, const SecretBytes* credential,
     } while (running);
 
     if (cancel.stop_requested()) throw TransportCancelled("Provider request cancelled");
-    if (response.headers_complete && !response.success()) throw response.http_failure();
+    if (!mcp && response.headers_complete && !response.success()) throw response.http_failure();
     int remaining = 0;
     const auto* result = curl_multi_info_read(multi.get(), &remaining);
     if (!result || result->msg != CURLMSG_DONE) throw TransportError("Missing provider transfer result");
@@ -358,6 +417,20 @@ void transfer(const HttpStreamRequest& request, const SecretBytes* credential,
     check(result->data.result);
     if (!response.headers_complete) throw TransportError("Missing provider response headers");
 }
+}
+
+void validate_mcp_http_endpoint(std::string_view endpoint) {
+    check_endpoint(std::string(endpoint));
+}
+
+void post_mcp_http(const McpHttpPost& input, const SecretBytes* bearer,
+                   const HeadCallback& on_head, const std::function<void(std::string_view)>& consume,
+                   const std::function<void()>& on_sending, std::stop_token cancel) {
+    if (input.body.empty() || !on_head || !on_sending)
+        throw std::invalid_argument("MCP HTTP requires body and ownership callbacks");
+    HttpStreamRequest request{input.url,input.body,input.deadline,input.idle_timeout};
+    request.on_sending=on_sending;
+    transfer(request,bearer,consume,cancel,Transfer::mcp,8*1024*1024,&input,&on_head);
 }
 
 void post_event_stream(const HttpStreamRequest& request, const SecretBytes* credential,

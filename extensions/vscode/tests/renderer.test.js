@@ -5021,11 +5021,12 @@ test('MCP picker preserves draft text, rejects command collisions, and never sen
     const prompt=doc.getElementById('prompt'),settings=doc.getElementById('provider-settings');
     doc.getElementById('settings').click();
     const show=()=>r.send({type:'mcp-authorization',available:false,servers:[],promptServers:[
-      {id:'release',revision:2,enabled:true},{id:'retired',revision:1,enabled:false}]});
+      {id:'release',revision:2,enabled:true},{id:'retired',revision:1,enabled:false,transport:'http'}]});
     show();
     const [use,off]=doc.querySelectorAll('#mcp-servers .mcp-heading button');
     assert.equal(off.disabled,true);
     assert.match(doc.getElementById('mcp-servers').textContent,/Enabled · Local stdio · Revision 2/);
+    assert.match(doc.getElementById('mcp-servers').textContent,/Disabled · Streamable HTTP · Revision 1/);
     for(const value of ['/server status 5173','@mcp:other check']){
       prompt.value=value;use.click();assert.equal(prompt.value,value);assert.equal(settings.open,true);
     }
