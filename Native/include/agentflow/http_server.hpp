@@ -30,6 +30,7 @@ public:
     bool listen();
     void stop();
     std::function<void(httplib::Request&,httplib::Response&)> bound_requests();
+    std::function<void(httplib::Request&,httplib::Response&)> embedded_requests(int host_port);
     std::function<bool()> bound_running();
 private:
     struct Impl;

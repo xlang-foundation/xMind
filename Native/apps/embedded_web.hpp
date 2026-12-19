@@ -72,9 +72,9 @@ public:
         if(!dispatch_||target.size()>65536||body.size()>4*1024*1024||!target.starts_with("/v1/")||(method!="GET"&&method!="POST"&&method!="DELETE"))throw std::invalid_argument("Invalid native view request");
         httplib::Request request;request.method=std::move(method);request.target=std::move(target);request.body=std::move(body);
         const auto query=request.target.find('?');request.path=httplib::decode_uri_component(request.target.substr(0,query));if(query!=std::string::npos)httplib::detail::parse_query_text(request.target.substr(query+1),request.params);
-        const auto headers=sdk_values::from_value(fields);if(!headers.is_object()||headers.size()>4)throw std::invalid_argument("Invalid native request headers");
+        const auto headers=sdk_values::from_value(fields);if(!headers.is_object()||headers.size()>5)throw std::invalid_argument("Invalid native request headers");
         for(const auto& [name,value]:headers.items()){
-            if(name!="Authorization"&&name!="X-XMind-View-Origin"&&name!="Content-Type"&&name!="Last-Event-ID")throw std::invalid_argument("Invalid native request header");
+            if(name!="Authorization"&&name!="X-XMind-View-Origin"&&name!="Content-Type"&&name!="Last-Event-ID"&&name!="X-XMind-Workspace")throw std::invalid_argument("Invalid native request header");
             request.headers.emplace(name,value.get<std::string>());
         }
         request.headers.emplace("Host","127.0.0.1:"+std::to_string(port_));

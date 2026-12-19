@@ -171,13 +171,15 @@ class BrowserApp:
                 raise RequestTooLarge('Request exceeds limits')
         return bytes(result).decode('utf-8')
 
-    async def invoke(self, method, target, body='', credential=None, owner=False, last_event='', authorization=None):
+    async def invoke(self, method, target, body='', credential=None, owner=False, last_event='', authorization=None, workspace=None):
         headers = {'Content-Type': 'application/json'}
         if credential:
             headers['Authorization'] = 'View ' + credential
             headers['X-XMind-View-Origin'] = self.origin
         elif authorization:
             headers['Authorization'] = authorization
+        if workspace:
+            headers['X-XMind-Workspace'] = workspace
         if last_event:
             headers['Last-Event-ID'] = last_event
         # Production returns a native job immediately. The external-peer test
@@ -325,7 +327,11 @@ class BrowserApp:
             target = raw_target.decode('ascii') if raw_target is not None else request.scope.get('raw_path', path.encode()).decode('ascii')
             if raw_target is None and request.url.query:
                 target += '?' + request.url.query
-            result = await self.invoke(request.method, target, body, credential,
+            workspace = request.headers.get('x-xmind-workspace')
+            if workspace is not None and (not re.fullmatch(r'posix-local-file-v1:[0-9:]{1,200}', workspace)
+                                          or len(request.headers.getlist('x-xmind-workspace')) != 1):
+                raise ValueError('Invalid workspace identity')
+            result = await self.invoke(request.method, target, body, credential, workspace=workspace,
                                        last_event=request.headers.get('last-event-id', ''), authorization=authorization)
             if result.Streaming() and result.Status() == 200:
                 async def events():

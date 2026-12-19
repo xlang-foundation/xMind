@@ -12,6 +12,7 @@ struct PosixProviderRun {
 };
 class PosixProviderSetup : public ProviderProfileSetup {
 public:
+    virtual std::unique_ptr<PosixProviderSetup> for_workspace(PersistenceService& sessions) = 0;
     virtual SessionModelState select_session_model(const std::string& session,
         std::optional<std::string> model, std::int64_t revision, ProviderProfileAdmission binding) = 0;
     virtual ProviderProfileMetadata local_run_profile(const std::string& session, const std::string& model,

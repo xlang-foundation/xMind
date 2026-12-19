@@ -158,6 +158,26 @@ before applying the selection. The selected allowlist is snapshotted with the
 conversation and enforced by the native model/tool loop; it grants no tools or
 permissions.
 
+## Registered projects in the POSIX browser
+
+Pass `--web-workspaces FILE` to the web-enabled `xmind serve` command
+alongside the primary `--workspace DIR`. The file is a JSON array of one
+to seven additional absolute directory paths. For example, a catalogue
+can contain `["/home/alex/projects/compiler","/home/alex/projects/docs"]`.
+Keep this trusted file and the primary database in private storage outside
+every project. Restart to change the list. Duplicate filesystem identities
+are rejected.
+
+The sidebar switches between the registered projects. Each additional
+project has a separate database beside the primary one, named using its
+filesystem identity. The provider account is shared. Session model choices,
+queues, permissions and conversation history are scoped to each project.
+Nested projects still share the corresponding files on disk. The primary
+CLI endpoint stays on its original project. Primary MCP registrations,
+trusted Python tool declarations and validation profiles do not propagate
+to secondary projects. A stale tab must reload after another tab switches
+projects.
+
 ## Agent instructions
 
 `xmind admin ... import-instructions FILE` accepts a plain Markdown document,

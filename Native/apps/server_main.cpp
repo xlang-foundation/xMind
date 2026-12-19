@@ -185,11 +185,15 @@ int run_server(int argc,char** argv) {
         std::map<std::string,std::string> options;
         for(int i=1;i<argc;i+=2) {
             const std::string key=argv[i];
-            if(i+1>=argc || (key!="--db" && key!="--modules" && key!="--stdlib" && key!="--port" && key!="--model" && key!="--model-endpoint" && key!="--model-wire" && key!="--model-tools" && key!="--models" && key!="--model-stream-usage" && key!="--workspace" && key!="--workspace-registry" && key!="--inspection-workspace" && key!="--workspace-edits" && key!="--credential-id" && key!="--workers" && key!="--queue-limit" && key!="--mcp-config" && key!="--process-config" && key!="--language-server-config" && key!="--instructions-config" && key!="--graphs-config" && key!="--provider-config" && key!="--python-tools-config" && key!="--runtime-manifest-sha256" && key!="--owner-receipt" && key!="--legacy-owner-ticket" && key!="--profile-state" && key!="--agent-execution" && key!="--web-assets" && key!="--web-packages" && key!="--web-module-dir" && key!="--web-provider-base" && key!="--web-commands" && key!="--web-validation-config" && key!="--web-port") || !options.emplace(key,argv[i+1]).second)
+            if(i+1>=argc || (key!="--db" && key!="--modules" && key!="--stdlib" && key!="--port" && key!="--model" && key!="--model-endpoint" && key!="--model-wire" && key!="--model-tools" && key!="--models" && key!="--model-stream-usage" && key!="--workspace" && key!="--workspace-registry" && key!="--inspection-workspace" && key!="--workspace-edits" && key!="--credential-id" && key!="--workers" && key!="--queue-limit" && key!="--mcp-config" && key!="--process-config" && key!="--language-server-config" && key!="--instructions-config" && key!="--graphs-config" && key!="--provider-config" && key!="--python-tools-config" && key!="--runtime-manifest-sha256" && key!="--owner-receipt" && key!="--legacy-owner-ticket" && key!="--profile-state" && key!="--agent-execution" && key!="--web-assets" && key!="--web-packages" && key!="--web-module-dir" && key!="--web-provider-base" && key!="--web-commands" && key!="--web-validation-config" && key!="--web-workspaces" && key!="--web-port") || !options.emplace(key,argv[i+1]).second)
                 throw std::invalid_argument("Usage: xmind_server --db FILE --modules DIR --stdlib DIR [--port PORT] [--provider-config FILE | --model ID --model-endpoint URL] [--python-tools-config FILE] [--language-server-config FILE] [--model-wire chat-completions|responses] [--model-tools supported|unsupported|unknown] [--model-stream-usage supported|unsupported|unknown] [--models ID1,ID2] [--workspace DIR | --inspection-workspace DIR] [--workspace-edits approved] [--credential-id ID] [--workers 1..16] [--queue-limit 1..4096] [--instructions-config FILE] [--graphs-config FILE] [--agent-execution thread|process-read|process-code]");
         }
 #if defined(XMIND_POSIX_WEB)
         installed_defaults(options);
+        if(options.contains("--web-workspaces")&&!options.contains("--web-assets"))
+            throw std::invalid_argument("Workspace catalogue requires the POSIX web host");
+#else
+        if(options.contains("--web-workspaces"))throw std::invalid_argument("Use the native workspace registry on Windows");
 #endif
         for(const auto* key:{"--db","--modules","--stdlib"}) if(!options.contains(key)) throw std::invalid_argument("Missing server configuration");
         const auto execution_mode=options.contains("--agent-execution")?options.at("--agent-execution"):"thread";
@@ -603,7 +607,7 @@ int run_server(int argc,char** argv) {
         }else
 #endif
 #if defined(XMIND_POSIX_WEB)
-        if(options.contains("--web-assets"))ok=agentflow::run_posix_web(server,persistence,*executor,bound,auth,options);
+        if(options.contains("--web-assets"))ok=agentflow::run_posix_web(server,persistence,*executor,posix_provider_setup.get(),bound,auth,options);
         else
 #endif
         ok=server.listen();

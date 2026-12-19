@@ -2094,5 +2094,12 @@ std::function<void(httplib::Request&,httplib::Response&)> HttpServer::bound_requ
         state->server.dispatch(request,response);
     };
 }
+// Internal workspace instances share the outer adapter's Host validation
+// without opening another listener.
+std::function<void(httplib::Request&,httplib::Response&)> HttpServer::embedded_requests(int host_port){
+    if(host_port<1||host_port>65535||impl_->port!=-1)throw std::invalid_argument("Invalid embedded host");
+    impl_->port=host_port;
+    return bound_requests();
+}
 std::function<bool()> HttpServer::bound_running(){return [state=impl_]{return !state->stopping.load();};}
 }

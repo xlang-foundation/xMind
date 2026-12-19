@@ -39,7 +39,7 @@ void help(){
 #endif
 #if defined(__APPLE__) || defined(__linux__)
         "  xmind [--workspace DIR] [COMMAND ARGS...]  (XMIND_BACKEND_PORT and XMIND_AUTH_TOKEN)\n"
-        "  xmind serve --db FILE --workspace DIR [--port PORT] [--web-port PORT]  (installed package)\n"
+        "  xmind serve --db FILE --workspace DIR [--port PORT] [--web-port PORT] [--web-workspaces FILE]  (installed package)\n"
 #endif
         "  xmind serve --db FILE --modules DIR --stdlib DIR [--agent-execution thread|process-read|process-code] [server options]\n"
 #if defined(_WIN32)

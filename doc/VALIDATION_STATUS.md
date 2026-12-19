@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Two registered workspaces in Edge — 2026-12-18
+
+[Vue and xlang3 verification](evidence/20261218-posix-workspaces.md) covers
+independent conversations, a shared provider, stale-tab rejection and a
+queued follow-up. Two live turns passed. The third timed out after a read.
+Switching during a pending turn still needs direct observation.
+
 ## Queued edits and workspace changes — 2026-12-18
 
 [Edge, server restart and native dispatch checks](evidence/20261218-queue-workspace-reopen.md)

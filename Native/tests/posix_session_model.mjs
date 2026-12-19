@@ -1,25 +1,31 @@
 // Exercise the production POSIX web owner against an isolated database.
 // No provider calls are required. Pass executable, modules, stdlib, UI,
-// workspace, packages and browser module directory, in that order.
+// workspace, packages and browser module directory, in that order. Optionally supply a second existing project root.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
-import {rm,writeFile} from 'node:fs/promises';
+import {rm,stat,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-const [program,modules,stdlib,assets,root,packages,browser]=process.argv.slice(2);
+const [program,modules,stdlib,assets,root,packages,browser,secondary]=process.argv.slice(2);
 const fresh=()=>randomBytes(24).toString('hex');
 const db=resolve('model-'+fresh()+'.sqlite'),key=fresh(),token=fresh();
 const env={...process.env,XMIND_AUTH_TOKEN:token,XMIND_CREDENTIAL_KEY_FILE:db+'.key'};
-let session;
+let session,secondarySession,secondaryDb;
+if(secondary){
+ const info=await stat(secondary,{bigint:true});
+ secondaryDb=db+'.posix-local-file-v1:'+info.dev+':'+info.ino+'.sqlite';
+ await writeFile(db+'.json',JSON.stringify([secondary]),{flag:'wx',mode:0o600});
+}
 await writeFile(db+'.key',randomBytes(64),{flag:'wx',mode:0o600});
 try{
  for(let pass=0;pass<2;pass++){
-  const server=spawn(program,['serve','--db',db,'--modules',modules,'--stdlib',stdlib,'--workspace',root,
+  const server=spawn(program,['serve',...(secondary?['--web-workspaces',db+'.json']:[]),'--db',db,'--modules',modules,'--stdlib',stdlib,'--workspace',root,
    '--web-assets',assets,'--web-packages',packages,'--web-module-dir',browser,'--web-port','0','--port','0',
    '--web-provider-base','https://127.0.0.1:1/v1','--web-commands','approved'],{env,stdio:['ignore','pipe','ignore']});
   const done=once(server,'close');
   try{
+   let origin;
    const port=await new Promise((ok,fail)=>{
     let data='';
     const timer=setTimeout(()=>fail(Error('startup timeout')),12000);
@@ -27,7 +33,8 @@ try{
     server.stdout.on('data',x=>{
      data+=x;
      const match=data.match(/Server listening on http:\/\/127\.0\.0\.1:(\d+)/);
-     if(match&&data.includes('Browser listening')){clearTimeout(timer);ok(match[1]);}
+     origin=data.match(/Browser listening on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+     if(match&&origin){clearTimeout(timer);ok(match[1]);}
     });
    });
    const api=async(path,body,status=path==='sessions'?201:200)=>{
@@ -45,6 +52,46 @@ try{
    if(!pass){
     await api('provider/profiles',{id:'local',route_id:'openai.compatible',model:'original',api_key:key,activate:true,expected_revision:0});
     session=(await api('sessions',{title:'Model selection'})).id;
+   }
+   if(secondary){
+    let cookie='';
+    const web=async(path,body,scope,status=200,credential=cookie)=>{
+     const res=await fetch(origin+path,{method:body?'POST':'GET',signal:AbortSignal.timeout(5000),
+      headers:{Origin:origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json',
+       ...(credential?{Cookie:credential}:{}),...(scope?{'X-XMind-Workspace':scope}:{})},body:JSON.stringify(body)});
+     assert.equal(res.status,status,path+' HTTP '+res.status);
+     const next=res.headers.get('set-cookie');
+     if(next)cookie=next.split(';')[0];
+     const raw=await res.text();
+     assert.ok(!raw.includes(key)&&!raw.includes(token));
+     return JSON.parse(raw);
+    };
+    await web('/ui/session',{});
+    const catalogue=await web('/ui/workspaces');
+    assert.equal(catalogue.require_workspace_header,true);
+    const first=catalogue.selected_workspace_id;
+    const second=catalogue.workspaces.find(w=>w.workspace_id!==first).workspace_id;
+    assert.equal(catalogue.workspaces.length,2);
+    const old=cookie;
+    await web('/ui/workspaces/select',{workspace_id:second});
+    assert.ok(cookie&&cookie!==old);
+    await web('/v1/sessions',undefined,first,401,old);
+    await web('/v1/sessions',{title:'Wrong workspace'},first,409);
+    await web('/v1/sessions',{title:'Missing workspace'},undefined,409);
+    assert.equal((await web('/v1/provider/profiles',undefined,second)).active,'local');
+    const list=async id=>(await web('/ui/workspaces/sessions?workspace_id='+id)).sessions;
+    assert.equal((await list(second)).length,pass);
+    if(!pass){
+     secondarySession=(await web('/v1/sessions',{title:'Second workspace'},second,201)).id;
+     await web('/v1/sessions/'+secondarySession+'/model',change('secondary-model',0),second);
+    }
+    assert.equal((await list(second))[0].id,secondarySession);
+    assert.ok(!(await list(first)).some(row=>row.id===secondarySession));
+    assert.equal((await web('/v1/sessions/'+secondarySession+'/model',undefined,second)).selected.model_id,'secondary-model');
+    await web('/ui/workspaces/select',{workspace_id:first});
+    await web('/v1/sessions',{title:'Stale second tab'},second,409);
+    assert.equal((await web('/v1/workspace',undefined,first)).workspace_id,first);
+    console.log('Workspace isolation and stale cookie/header checks passed',pass);
    }
    assert.deepEqual(await api('browser',{action:'status',session}),{connected:false});
    await api('browser',{action:'status',session:'unknown_browser_session'},404);
@@ -122,5 +169,6 @@ try{
  }
  console.log('POSIX session model persistence, isolation, conflicts, reset and redaction passed');
 }finally{
- for(const suffix of ['','-wal','-shm','.key','-journal','.backend-lock'])await rm(db+suffix,{force:true});
+ for(const file of [db,secondaryDb].filter(Boolean))
+  for(const suffix of ['','-wal','-shm','.key','.json','-journal','.backend-lock'])await rm(file+suffix,{force:true});
 }

@@ -1,4 +1,5 @@
 #include "posix_web.hpp"
+#include "posix_web_catalogue.hpp"
 #include "../src/posix_workspace_files.hpp"
 #include "agentflow/skill_context.hpp"
 #include "embedded_web.hpp"
@@ -68,30 +69,36 @@ class BrowserSessions {
     using Clock = std::chrono::system_clock;
     static constexpr auto lifetime = std::chrono::hours(8);
     std::mutex mutex_;
-    std::map<std::string, Clock::time_point> credentials_;
+    struct Session { Clock::time_point expiry; std::string workspace; };
+    std::map<std::string, Session> credentials_;
 public:
-    void issue(httplib::Response& response) {
+    void issue(httplib::Response& response,const PosixWebEntry& entry,const std::string& previous={}) {
         std::lock_guard lock(mutex_);
         const auto now = Clock::now();
-        std::erase_if(credentials_, [&](const auto& entry) { return entry.second <= now; });
+        std::erase_if(credentials_, [&](const auto& entry) { return entry.second.expiry <= now; });
+        if(!previous.empty()&&!credentials_.erase(previous)){
+            reply(response,401,{{"detail","Valid browser session required"}});
+            return;
+        }
         if (credentials_.size() >= 32) {
             reply(response, 409, {{"detail", "Too many active browser sessions"}});
             return;
         }
         const auto credential = random_token() + "." + random_token();
         const auto expiry = now + lifetime;
-        credentials_.emplace(credential, expiry);
-        reply(response, 200, {{"credential", credential},
+        credentials_.emplace(credential, Session{expiry,entry.metadata.workspace_id});
+        reply(response, 200, {{"credential", credential},{"workspace",entry.describe()},
             {"expires_unix_ms", std::chrono::duration_cast<std::chrono::milliseconds>(expiry.time_since_epoch()).count()},
             {"max_age_seconds", std::chrono::duration_cast<std::chrono::seconds>(lifetime).count()}});
     }
-    bool authorize(const std::string& credential, bool revoke) {
+    std::string authorize(const std::string& credential, bool revoke) {
         std::lock_guard lock(mutex_);
         const auto found = credentials_.find(credential);
-        if (found == credentials_.end()) return false;
-        const bool active = found->second > Clock::now();
+        if (found == credentials_.end()) return {};
+        const bool active = found->second.expiry > Clock::now();
+        const auto selected=active?found->second.workspace:std::string{};
         if (!active || revoke) credentials_.erase(found);
-        return active;
+        return selected;
     }
 };
 }
@@ -101,7 +108,7 @@ std::unique_ptr<RunExecutor> open_web_workspace(const std::string& root) {
 }
 
 bool run_posix_web(HttpServer& server, PersistenceService& persistence, const RunExecutor& workspace,
-                   int backend_port, const std::string& token, const std::map<std::string,std::string>& options) {
+                   PosixProviderSetup* profiles, int backend_port, const std::string& token, const std::map<std::string,std::string>& options) {
     const auto host = [&] {
         const auto port = options.find("--web-port");
         if (port == options.end()) return 0;
@@ -114,12 +121,15 @@ bool run_posix_web(HttpServer& server, PersistenceService& persistence, const Ru
     std::vector<std::string> roots{options.at("--web-module-dir"), options.at("--modules"), options.at("--stdlib")};
     if (options.contains("--web-packages")) roots.insert(roots.begin()+1, options.at("--web-packages"));
     BrowserSessions sessions;
+    PosixWebEntries entries;
+    const auto primary=workspace.execution_workspace();
+    entries.try_emplace(primary.workspace_id,primary,persistence,server);
+    register_posix_workspaces(entries,options,token,backend_port,profiles);
     EmbeddedWeb web(roots, {"xmind", "web"}, host);
     const std::string origin = "http://127.0.0.1:" + std::to_string(web.port());
     const std::string backend_host = "127.0.0.1:" + std::to_string(backend_port);
     const std::string authorization = "Bearer " + token;
-    const auto metadata = workspace.execution_workspace();
-    const auto dispatch = server.bound_requests();
+
     web.bind([&](httplib::Request& request, httplib::Response& response) {
         const auto supplied = request.get_header_value("Authorization");
         if (request.path == "/v1/view-sessions" && request.method == "POST" && supplied == authorization) {
@@ -127,27 +137,44 @@ bool run_posix_web(HttpServer& server, PersistenceService& persistence, const Ru
                 reply(response, 403, {{"detail", "Invalid browser origin"}});
                 return;
             }
-            sessions.issue(response);
+            sessions.issue(response,entries.at(primary.workspace_id));
             return;
         }
         const bool revoke = request.path == "/v1/view-sessions/revoke" && request.method == "POST";
-        if (!supplied.starts_with("View ") || request.get_header_value("X-XMind-View-Origin") != origin ||
-            !sessions.authorize(supplied.substr(5), revoke)) {
+        std::string selected;
+        if(supplied.starts_with("View ")&&request.get_header_value("X-XMind-View-Origin")==origin)
+            selected=sessions.authorize(supplied.substr(5),revoke);
+        if(selected.empty()){
             reply(response, 401, {{"detail", "Valid browser session required"}});
             return;
         }
         if (revoke || request.path == "/v1/view-sessions/current") {
             reply(response, 200, {{"connected", !revoke}});
         } else if (request.path == "/v1/workspaces" && request.method == "GET") {
-            auto name = std::filesystem::path(metadata.root).filename().string();
-            if (name.empty()) name = metadata.root;
-            reply(response, 200, {{"selected_workspace_id", metadata.workspace_id}, {"can_add", false},
-                {"workspaces", Json::array({{{"workspace_id", metadata.workspace_id}, {"name", name}, {"root", metadata.root}}})}});
-        } else if (request.path == "/v1/workspaces/sessions" && request.method == "GET") {
-            if (request.get_param_value("workspace_id") != metadata.workspace_id) {
-                reply(response, 404, {{"detail", "Workspace is not registered"}});
+            auto catalogue=Json::array();
+            for(const auto& [id,entry]:entries)catalogue.push_back(entry.describe());
+            reply(response,200,{{"selected_workspace_id",selected},{"can_add",false},
+                {"require_workspace_header",entries.size()>1},{"workspaces",std::move(catalogue)}});
+        } else if (request.path=="/v1/workspaces/select" && request.method=="POST"){
+            const auto data=Json::parse(request.body,nullptr,false);
+            if(!data.is_object()||data.size()!=1||!data.contains("workspace_id")||!data["workspace_id"].is_string()){
+                reply(response,400,{{"detail","Choose one registered workspace"}});
                 return;
             }
+            const auto target=entries.find(data["workspace_id"].get<std::string>());
+            if(target==entries.end()){
+                reply(response,404,{{"detail","Workspace is not registered"}});
+                return;
+            }
+            sessions.issue(response,target->second,supplied.substr(5));
+        } else if (request.path == "/v1/workspaces/sessions" && request.method == "GET") {
+            const auto target=entries.find(request.get_param_value("workspace_id"));
+            if(target==entries.end()){
+                reply(response,404,{{"detail","Workspace is not registered"}});
+                return;
+            }
+            const auto& metadata=target->second.metadata;
+            auto& persistence=*target->second.store;
             auto rows = Json::array();
             for (const auto& session : persistence.sessions().get()) {
                 const auto runs = persistence.runs(session.id).get();
@@ -158,12 +185,19 @@ bool run_posix_web(HttpServer& server, PersistenceService& persistence, const Ru
             }
             reply(response, 200, {{"workspace_id", metadata.workspace_id}, {"sessions", std::move(rows)}});
         } else {
+            const auto expected=request.get_header_value("X-XMind-Workspace");
+            const bool bootstrap=request.method=="GET"&&(request.path=="/v1/health"||request.path=="/v1/workspace");
+            if(entries.size()>1&&expected!=selected&&!(bootstrap&&expected.empty())){
+                reply(response,409,{{"detail","Workspace changed in another tab. Reload this view before continuing."}});
+                return;
+            }
+            request.headers.erase("X-XMind-Workspace");
             request.headers.erase("Authorization");
             request.headers.erase("X-XMind-View-Origin");
             request.headers.erase("Host");
             request.headers.emplace("Authorization", authorization);
             request.headers.emplace("Host", backend_host);
-            dispatch(request, response);
+            entries.at(selected).dispatch(request,response);
         }
     }, authorization, server.bound_running());
     // Embedded browser requests use dispatch() directly. Independent CLI
