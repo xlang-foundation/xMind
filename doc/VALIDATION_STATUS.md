@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Build approval and execution deadlines — 2026-12-19
+
+[Edge deadline checks](evidence/20261219-xlang3-optimized.md#compilation-deadline)
+verified a ten-minute approval window for a twenty-minute Release build
+on macOS. Two earlier proposals were cancelled before dispatch. The
+third started once and showed 1/33 in Activity. The configured native
+suite passed 60 tests and the browser and renderer suites passed 671.
+
 ## Build interruption and recovery on macOS — 2026-12-19
 
 [Real Ninja Stop and timeout checks](evidence/20261219-xlang3-optimized.md#interrupt-forwarding-on-macos-arm64)

@@ -4,6 +4,8 @@
 #include "agentflow/model_provider.hpp"
 #include "agentflow/process.hpp"
 #include <memory>
+#include <chrono>
+#include <optional>
 #include <charconv>
 #include <iomanip>
 #include <sstream>
@@ -152,7 +154,8 @@ public:
     void restore_test_counts(PersistenceService&,const std::string& run,ModelRequest&) const;
     bool has_profiles() const;
     std::string command(PersistenceService&, const std::string& run, const std::string& operation,
-        std::string executable, std::vector<std::string> arguments, std::int64_t expiry, std::stop_token, const InstructionPrecondition& guidance = {});
+        std::string executable, std::vector<std::string> arguments, std::int64_t expiry, std::stop_token, const InstructionPrecondition& guidance = {},
+        std::optional<std::chrono::steady_clock::time_point> turn_deadline = {});
     ModelToolDefinition definition() const;
     std::string execute(PersistenceService& store, const std::string& run, const std::string& operation,
         const std::string& profile, std::int64_t expiry, std::stop_token cancel, const InstructionPrecondition& guidance = {});

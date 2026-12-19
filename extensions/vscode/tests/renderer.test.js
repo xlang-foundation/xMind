@@ -1478,6 +1478,23 @@ test('command approval flags a repeated program without changing literal argumen
   }
  }finally{r.dom.window.close();}
 });
+test('extended foreground build reviews require a POSIX build command and bounded timeout',()=>{
+ const r=renderer(),doc=r.dom.window.document,op=processProposalFixture();
+ const base={...JSON.parse(op.arguments_json),profile_id:'workspace-command',background:false,persistent:false,
+  executable:'/usr/bin/cmake',executable_id:'posix-local-executable-v1:1:2:fixture',arguments:['--build','build'],timeout_ms:1200000};
+ try{
+  for(const [allowed,changes] of [[true,{}],[true,{executable:'/usr/bin/ninja',arguments:[]}],
+   [false,{timeout_ms:1200001}],[false,{arguments:['-E','env']}],[false,{executable:'/usr/bin/ctest'}],
+   [false,{executable:'/bin/sh'}],[false,{background:true}],[false,{persistent:true}],
+   [false,{executable_id:'other'}],[false,{profile_id:'custom'}]]){
+   op.arguments_json=JSON.stringify({...base,...changes});
+   r.send({type:'operations',operations:[op]});
+   const button=[...doc.querySelectorAll('#operations button')].find(b=>b.textContent==='Allow command');
+   assert.equal(button.disabled,!allowed,JSON.stringify(changes));
+   if(allowed)assert.ok(doc.querySelector('.process-proposal').textContent.includes('Timeout '+(1200).toLocaleString()+'s'));
+  }
+ }finally{r.dom.window.close();}
+});
 test('command review shows the xlang3 library path as text without exposing unrelated environment values',()=>{
  const r=renderer(),doc=r.dom.window.document,op=processProposalFixture(),plan=JSON.parse(op.arguments_json);
  try{

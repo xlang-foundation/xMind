@@ -2741,11 +2741,13 @@ int main(int argc,char** argv){
                     auto proposal=store.operation(op).get();
                     require(proposal.state==OperationState::awaiting_approval,"effect without approval");
                     const auto plan=Json::parse(proposal.spec.arguments_json);
-                    require(plan.at("executable")== (program.empty()?exe:program),"wrong executable");
-                    const auto expected=program.empty()?Json::array():Json::array({Json{{"name","XLANG3_PYTHON_LIB"},
+                    const bool correct_tool=plan.at("executable")== (program.empty()?exe:program);
+                    const auto name=std::filesystem::path(program).filename();
+                    const auto expected=(name!="ctest"&&name!="xlang3")?Json::array():Json::array({Json{{"name","XLANG3_PYTHON_LIB"},
                         {"value",std::filesystem::canonical(argv[3]).string()}}});
                     const bool matches=plan.at("environment")==expected;
-                    if(!matches)store.decide_operation(op,OperationDecision::deny,"local-owner").get();
+                    if(!correct_tool||!matches)store.decide_operation(op,OperationDecision::deny,"local-owner").get();
+                    require(correct_tool,"wrong executable");
                     require(matches,"approval lacks the configured standard library");
                     store.decide_operation(op,decision,"local-owner").get();
                     break;
@@ -2774,6 +2776,24 @@ int main(int argc,char** argv){
         require(denied,"denial not honored");
         setenv("XMIND_TEST_PRIVATE_VALUE","not-for-child-processes",1);
         setenv("XLANG3_PYTHON_LIB","untrusted-parent-library",1);
+        // Inspect denied plans without running a build or waiting for its deadline.
+        {
+            const auto tool=root+"/cmake";
+            std::filesystem::create_hard_link(exe,tool);
+            struct RemoveTool {std::string path; ~RemoveTool(){::unlink(path.c_str());}} cleanup{tool};
+            for(const auto* action:{"--build","--version"}){
+                const auto op=std::string("cap")+action;
+                const auto until=std::chrono::duration_cast<std::chrono::milliseconds>(
+                    (std::chrono::system_clock::now()+10min).time_since_epoch()).count();
+                try{
+                    review(op,[&]{return runner.command(store,"first",op,tool,{action},until,{},{},
+                        std::chrono::steady_clock::now()+30min);},OperationDecision::deny,tool);
+                    throw std::runtime_error("denied build reached dispatch");
+                }catch(const PermissionDenied&){}
+                const auto plan=Json::parse(store.operation(op).get().spec.arguments_json);
+                require(plan.at("timeout_ms")== (op=="cap--build"?1200000:480000),"incorrect build approval deadline");
+            }
+        }
         // Give the probe a runner basename without depending on a system CTest installation.
         const auto probe=root+"/ctest";
         std::filesystem::create_hard_link(exe,probe);

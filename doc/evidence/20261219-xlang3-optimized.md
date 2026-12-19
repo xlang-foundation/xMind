@@ -123,3 +123,69 @@ This covers build drivers that forward interrupts. An uncooperative
 detached group can still escape. The original group retiring does not
 prove every descendant exited. The full optimized build, Linux and
 Windows checks remain open.
+
+## Compilation deadline
+
+For POSIX workspace commands the cap is now 1,200 seconds for
+`cmake --build`, Ninja, Make and GNU Make. CTest and other CMake
+actions retain 480 seconds. Other executables retain 120 seconds.
+Every command remains bounded by the turn deadline, including time
+spent waiting for approval. A 600-second turn cannot grant 1,200 seconds.
+
+The first new approval test expected the fixture executable instead of
+its CMake hard link and waited for approval until CTest stopped the
+test at 60.04 s (59/60 passed). Fixed the fixture to compare the
+reviewed executable and deny mismatches before asserting. Verified the
+1,200,000 ms build and 480,000 ms non-build CMake proposals under a
+30-minute deadline by denying both before launch. All 60 tests then
+passed in 35.32 s with the real Ninja scenarios enabled. Both scenarios
+preserved sibling PID 91927. Runtime SHA-256
+`d1a37c461db15125d4682898524bd5de54a1968c68958d92d5e4ae376127102c`.
+
+> Resume the interrupted Release build. Run only cmake --build build --parallel 6 once and report the exit code and any errors.
+
+Assisted Edge run `e1986241cd1e4b4cad60875571e309d2` in the same
+session after restarting the idle runtime. Event 3209 recorded a
+1,800,000 ms turn deadline. No test or source edit was requested.
+
+The first live proposal `6e809cb32ea7d3fa4e10dfc60c05988a` exposed
+a second cap. The tool received the review expiry as its execution
+deadline and proposed only 599,744 ms. The observer refused to approve
+the mismatch. Stop in Edge cancelled the pending operation and run
+without launching the command.
+
+The follow-up passes the monotonic turn deadline separately for builds.
+Only execution uses that deadline. The permission waiter retains the
+earlier review expiry. The revised test supplies a 10-minute approval
+window and 30-minute turn and checks the same two command caps.
+
+The revised suite passed 60/60 in 40.55 s with both real Ninja cases
+enabled. Stop and timeout removed workers 94890 and 94908 and preserved
+sibling 94867. Runtime SHA-256
+`11b743674a7fbc140e6ebb4892af099be3214c6a2e21d92f53b7be723cc10f80`.
+After an idle restart, Edge showed the cancelled turn. Resubmitted
+the same request once as `65108caba9234a56a97968d5ea0b2398`.
+
+Operation `5128e6772c1550af6003622ada94f4e3` proposed 1,200,000 ms
+with 599,587 ms remaining for approval. The shared renderer still
+rejected any foreground plan over 600,000 ms. Allow command stayed
+disabled. Stop cancelled the pending turn and proposal. Neither attempt
+started a build.
+
+The shared renderer now accepts up to 1,200,000 ms only for foreground
+nonpersistent POSIX workspace commands with a recognized executable
+binding and supported build invocation. Tests reject over-limit builds,
+CMake -E, CTest, sh, background and persistent variants and other
+profiles or bindings. The configured browser and renderer suites passed
+671/671 without skips in 20.17 s. After restart the served chat.js
+matched SHA-256
+`3bf2efb1d25b2ae725abb89ad4c48546d838f375418dbf5b7ed1a176211a3e51`.
+Edge showed the previous cancellation. Repeated the same assisted
+request in run `495af45e5dd64ba0a3ebccb9dcdc5fe3`.
+
+Operation `b49759a354e6de01b3833918a0432f7b` matched the canonical
+CMake 4.4.4 executable, xlang3 workspace, workspace-command profile
+and exact argument vector. The reviewed execution limit was 1,200,000 ms
+with 599,064 ms remaining for approval. Clicked Allow command in Edge
+once at 18:41:21 UTC. Event 3278 recorded execution and Activity showed
+1/33 on the resumed build. Approval and dispatch do not establish success.

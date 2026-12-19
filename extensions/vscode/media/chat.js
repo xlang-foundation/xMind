@@ -838,9 +838,18 @@ function ctestNotice(plan){
       return 'CTest uses a regular expression. This selector may include extra tests. Check the intended names and scope.';
   }
 }
+function processReviewLimit(plan){
+  if(plan.background===true&&plan.persistent===true&&plan.profile_id==='development-server')return 28800000;
+  if(plan.profile_id==='workspace-command'&&plan.background===false&&plan.persistent===false&&
+     plan.executable.startsWith('/')&&plan.executable_id.startsWith('posix-local-executable-v1:')){
+    const program=plan.executable.split('/').pop();
+    if(['make','gmake','ninja'].includes(program)||(program==='cmake'&&plan.arguments[0]==='--build'))return 1200000;
+  }
+  return 600000;
+}
 function processProposal(section,item){
   let plan;try{plan=JSON.parse(item.arguments_json);}catch{}
-  if(!plan||typeof plan.profile_id!=='string'||!Number.isSafeInteger(plan.profile_revision)||plan.profile_revision<1||typeof plan.executable!=='string'||typeof plan.executable_id!=='string'||!plan.executable_id||plan.executable_id.length>512||plan.executable_id.includes('\0')||!Array.isArray(plan.arguments)||plan.arguments.length>64||plan.arguments.some(arg=>typeof arg!=='string')||typeof plan.workdir!=='string'||typeof plan.directory_id!=='string'||!plan.directory_id||!Number.isSafeInteger(plan.timeout_ms)||plan.timeout_ms<1||plan.timeout_ms>(plan.background===true&&plan.persistent===true&&plan.profile_id==="development-server"?28800000:600000)||!Number.isSafeInteger(plan.output_limit)||plan.output_limit<1||plan.output_limit>4194304){
+  if(!plan||typeof plan.profile_id!=='string'||!Number.isSafeInteger(plan.profile_revision)||plan.profile_revision<1||typeof plan.executable!=='string'||typeof plan.executable_id!=='string'||!plan.executable_id||plan.executable_id.length>512||plan.executable_id.includes('\0')||!Array.isArray(plan.arguments)||plan.arguments.length>64||plan.arguments.some(arg=>typeof arg!=='string')||typeof plan.workdir!=='string'||typeof plan.directory_id!=='string'||!plan.directory_id||!Number.isSafeInteger(plan.timeout_ms)||plan.timeout_ms<1||plan.timeout_ms>processReviewLimit(plan)||!Number.isSafeInteger(plan.output_limit)||plan.output_limit<1||plan.output_limit>4194304){
     section.append(node('p','Command details are unavailable. Refresh from the backend before allowing this operation.','inspection-note'));return false;
   }
   if(!plan.profile_id||!plan.workdir||!plan.executable||

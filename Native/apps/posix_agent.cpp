@@ -263,7 +263,7 @@ class PosixAgent final : public RunExecutor {
                 const auto args = Json::parse(call.arguments_json);
                 if (!args.is_object() || args.size()!=2) throw std::invalid_argument("Command requires executable and arguments");
                 return validation_observation(validation_->command(store_, run, operation,
-                    args.at("executable").get<std::string>(), args.at("arguments").get<std::vector<std::string>>(), expiry, cancel,guidance));
+                    args.at("executable").get<std::string>(), args.at("arguments").get<std::vector<std::string>>(), expiry, cancel,guidance,deadline));
             }
             if (call.name == "run_validation" && validation_) {
                 if (call.arguments_json.size() > 4096) throw std::invalid_argument("Validation arguments exceed limits");

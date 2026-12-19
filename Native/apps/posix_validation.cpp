@@ -40,7 +40,8 @@ using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 constexpr std::size_t output_limit = 32768;
 constexpr auto timeout = 120s;
-constexpr auto build_timeout = 480s;
+constexpr auto build_tool_timeout = 480s;
+constexpr auto compilation_timeout = 1200s;
 constexpr auto service_timeout = std::chrono::duration_cast<std::chrono::milliseconds>(8h);
 
 class Fd {
@@ -493,7 +494,8 @@ struct PosixValidation::Impl {
     std::map<std::string,ValidationCommand> commands;
     std::map<std::string,std::unique_ptr<ServerJob>> jobs;
     std::string execute(PersistenceService&,const std::string&,const std::string&,
-        ValidationCommand,std::int64_t,std::stop_token,const InstructionPrecondition&) const;
+        ValidationCommand,std::int64_t,std::stop_token,const InstructionPrecondition&,
+        std::optional<Clock::time_point> = {}) const;
 };
 
 PosixValidation::PosixValidation(std::string configuration,const ExecutionWorkspaceMetadata& workspace,std::string library)
@@ -773,7 +775,8 @@ std::string PosixValidation::observation(PersistenceService& store,const std::st
 }
 
 std::string PosixValidation::command(PersistenceService& store,const std::string& run,const std::string& operation,
-    std::string executable,std::vector<std::string> arguments,std::int64_t expiry,std::stop_token cancel,const InstructionPrecondition& guidance){
+    std::string executable,std::vector<std::string> arguments,std::int64_t expiry,std::stop_token cancel,const InstructionPrecondition& guidance,
+    std::optional<Clock::time_point> turn_deadline){
     if (executable.starts_with("./")) {
         namespace fs=std::filesystem;
         const fs::path relative(executable.substr(2));
@@ -790,9 +793,9 @@ std::string PosixValidation::command(PersistenceService& store,const std::string
         }
         std::error_code error;
         if (fs::canonical(path,error)!=path || error) throw ProcessBeforeDispatchError("Workspace program changed");
-        return impl_->execute(store,run,operation,{"workspace-command",path.string(),bind_executable(path.string()),std::move(arguments)},expiry,cancel,guidance);
+        return impl_->execute(store,run,operation,{"workspace-command",path.string(),bind_executable(path.string()),std::move(arguments)},expiry,cancel,guidance,turn_deadline);
     }
-    return impl_->execute(store,run,operation,resolve_command(std::move(executable),std::move(arguments)),expiry,cancel,guidance);
+    return impl_->execute(store,run,operation,resolve_command(std::move(executable),std::move(arguments)),expiry,cancel,guidance,turn_deadline);
 }
 
 static void acquire_process(PersistenceService& store,const std::string& operation,OperationSpec& spec,
@@ -815,7 +818,8 @@ static void acquire_process(PersistenceService& store,const std::string& operati
 }
 
 std::string PosixValidation::Impl::execute(PersistenceService& store,const std::string& run,const std::string& operation,
-    ValidationCommand command,std::int64_t expiry,std::stop_token cancel,const InstructionPrecondition& guidance) const {
+    ValidationCommand command,std::int64_t expiry,std::stop_token cancel,const InstructionPrecondition& guidance,
+    std::optional<Clock::time_point> turn_deadline) const {
     const auto& profile=command.id;
     const auto ms=[] {return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();};
     const auto program=std::filesystem::path(command.executable).filename();
@@ -828,8 +832,19 @@ std::string PosixValidation::Impl::execute(PersistenceService& store,const std::
     }
     const bool build=profile=="workspace-command" && (program=="cmake" || program=="ctest" ||
         program=="ninja" || program=="make" || program=="gmake");
-    const auto budget=std::min(std::chrono::duration_cast<std::chrono::milliseconds>(build?build_timeout:timeout),
-        std::chrono::milliseconds(expiry-ms()));
+    // Release builds can spend more than eight minutes optimizing a single
+    // source file. The approval and the fixed turn deadline still cap dispatch.
+    const bool compilation=build && (program=="ninja" || program=="make" || program=="gmake" ||
+        (program=="cmake" && !command.arguments.empty() && command.arguments.front()=="--build"));
+    const auto cap=compilation?compilation_timeout:build?build_tool_timeout:timeout;
+    // PermissionWaiter still enforces the shorter review window. After a
+    // timely decision a build may use the remaining monotonic turn budget.
+    const auto remaining=[&]{
+        if(compilation && turn_deadline)
+            return std::chrono::duration_cast<std::chrono::milliseconds>(*turn_deadline-Clock::now());
+        return std::chrono::milliseconds(expiry-ms());
+    };
+    const auto budget=std::min(std::chrono::duration_cast<std::chrono::milliseconds>(cap),remaining());
     if(budget.count()<1)throw PermissionExpired("No remaining validation budget");
     OperationSpec spec{run,workspace.workspace_id,"run_process",Json{
         {"workspace_id",workspace.workspace_id},{"folder_id",workspace.workspace_id},{"workspace_revision",1},
@@ -839,7 +854,7 @@ std::string PosixValidation::Impl::execute(PersistenceService& store,const std::
         {"output_limit",output_limit},{"environment",std::move(environment)},{"background",false},{"persistent",false}}.dump(),
         {"process-profile:"+profile}};
     acquire_process(store,operation,spec,expiry,cancel,guidance);
-    return dispatch(store,run,operation,command,std::min(budget,std::chrono::milliseconds(expiry-ms())),cancel,false);
+    return dispatch(store,run,operation,command,std::min(budget,remaining()),cancel,false);
 }
 
 std::string PosixValidation::Impl::dispatch(PersistenceService& store,std::string run,std::string operation,
