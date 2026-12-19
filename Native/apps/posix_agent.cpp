@@ -1505,7 +1505,7 @@ class PosixAgent final : public RunExecutor {
                     if(call.name=="run_command" && observation.contains("executed") && observation.at("executed")==false &&
                        observation.contains("error") && observation.at("error").is_object()){
                         const auto reason=observation.at("error").value("code","");
-                        if(reason=="rebuild_required"||reason=="build_failed")
+                        if(reason=="rebuild_required"||reason=="build_failed"||reason=="unexpected_arguments")
                             (void)store_.append_event(id,"agent.invalid_proposal",Json{{"shape",reason}}.dump()).get();
                     }
                     reads.observe(call.name,observation);

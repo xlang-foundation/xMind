@@ -133,3 +133,40 @@ to a JSON retry. The proposed executable was correct but the model
 also supplied `./parity_check` as an argument. The operator denied
 operation `d5f3f98cc3fe3238f964ee6f9d90768b` in Edge. The run was
 cancelled, so there is no execution receipt for this attempt.
+
+## Retest of the exact invocation
+
+Before the fix the native POSIX command contract failed with
+`extra argument reached command approval`. For an unambiguous single
+literal `run ./program` at the end of a sentence or instruction, xMind
+now rejects unexpected arguments before approval and asks for an empty
+array. The guard never executes a corrected command on the model's
+behalf. Explicit arguments, distinct case-sensitive names and multiple
+invocations were checked separately. This narrow check does not parse
+arbitrary shell syntax.
+
+The isolated binary SHA-256 was
+`0e40552d8f9f0dfa10d99b8bc3499ac32b78dc3ad66a56360de809a6e34e2e30`,
+with chat.js
+`59f7918cefec1755c0a0498e34ab332ee67fe218af91363f19a53bce06194a6b`.
+The native suite passed 58/58 in 96.23 s and the UI suite passed
+1,193/1,193 in 20.65 s. After an idle restart, Edge selected the
+same session, verified the earlier cancelled run and sent the same
+compile-and-run request. Both operations required separate approvals.
+
+| Operation | Executable | Literal arguments | Exit | Elapsed |
+| --- | --- | --- | --- | --- |
+| `f478edb894c38d83d17f584ae3599766` | `/usr/bin/g++` | `["-std=c++17","-Wall","-Wextra","-o","parity_check","parity_check.cpp"]` | 0 | 114 ms |
+| `b27b113f87aecb7ec7ccef68f0b4a7e9` | workspace `parity_check` | `[]` | 0 | 309 ms |
+
+Both recorded normal termination and retired process trees. The source
+digest was unchanged. The model proposed the correct argument array on
+its JSON retry. The extra-argument rejection was exercised in the native
+contract. The live retest did not trigger that rejection.
+
+Run `e4244f29fc2d47f4ba846b63f42d1021` completed. After reload and in
+a fresh Edge process the answer reported compilation exit 0 and execution
+exit 0, matching SQLite. Input/output per request was 2,896/46,
+3,044/39 (empty), 2,958/53 and 3,181/31, all with zero cached input.
+The compiler did not run twice during recovery. This assisted example
+does not count as an unassisted qualification pass.

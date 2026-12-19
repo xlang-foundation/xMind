@@ -17,6 +17,25 @@ class CommandReplay {
     // Infer a restriction only from a matching package path and test request
     // in this user turn. Never infer permission or a command from file data.
     std::string test_package_;
+    // A single literal "run ./program" ending a sentence specifies empty
+    // argv after the executable. Do not infer this for shell syntax,
+    // multiple invocations or prose describing additional arguments.
+    std::string no_argument_program_;
+    static std::string no_argument_program(std::string_view task,std::string_view original){
+        constexpr std::string_view prefix="run ./";
+        const auto start=task.find(prefix);
+        if(start==task.npos || (start && task[start-1]!=' ') ||
+           task.find(prefix,start+prefix.size())!=task.npos)return {};
+        const auto begin=start+4;
+        auto name=original.substr(begin);
+        name=name.substr(0,name.find_first_of(" \t\r\n"));
+        auto suffix=task.substr(begin+name.size());
+        if(name.ends_with('.'))name.remove_suffix(1);
+        else if(suffix.find_first_not_of(" \t\r\n")!=suffix.npos)return {};
+        if(name.size()<=2||name.size()>1024||name.ends_with('.')||
+           name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-")!=name.npos)return {};
+        return relative(name);
+    }
     static std::string package_scope(std::string_view task){
         for(auto broad:{"all tests","all the tests","entire suite","full suite","whole suite","all packages"})
             if(task.find(broad)!=task.npos)return {};
@@ -452,6 +471,7 @@ public:
             (question.find("run the build")!=question.npos||question.find("run the production build")!=question.npos||
              question.find("run a production build")!=question.npos);
         command_requested_=command_requested_||verify_build_;
+        no_argument_program_=no_argument_program(question,command_instruction(prompt).substr(0,question.size()));
         test_package_=package_scope(question);
         if(command_instruction(prompt).substr(0,question.size()).find(test_package_)==prompt.npos)test_package_.clear();
         real_example_=question.find("real example")!=question.npos ||
@@ -641,6 +661,9 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(!no_argument_program_.empty())
+            info+=" The literal program invocation ./"+no_argument_program_+
+                " has no arguments. For this executable use an empty arguments array. Never repeat the executable in arguments.";
         if(!test_package_.empty())
             info+=" The requested test scope is "+test_package_+
                 ". Do not run an unfiltered repository suite. Keep the package path as a literal test filter. "
@@ -777,8 +800,12 @@ public:
         if(!id.empty()&&!test_package_.empty()&&call.name=="run_command"&&outside_package(Json::parse(call.arguments_json)))
             return {{"executed",false},{"error",{{"code","test_scope_mismatch"},
                 {"message","No process started. Use only the requested test selector "+test_package_+" or clarify the command."}}}};
-        if(!id.empty() && call.name=="run_command" && !builds_.empty()){
-            const auto exe=Json::parse(call.arguments_json).at("executable").get<std::string>();
+        if(!id.empty() && call.name=="run_command" && (!builds_.empty()||!no_argument_program_.empty())){
+            const auto proposal=Json::parse(call.arguments_json);
+            const auto& exe=proposal.at("executable").get_ref<const std::string&>();
+            if(!no_argument_program_.empty()&&relative(exe)==no_argument_program_&&!proposal.at("arguments").empty())
+                return {{"executed",false},{"error",{{"code","unexpected_arguments"},
+                    {"message","No command ran. The requested program takes no arguments for this invocation. Propose it again with an empty arguments array."}}}};
             const auto found=builds_.find(relative(exe));
             if(exe.starts_with("./") && found!=builds_.end() && found->second.failed)
                 return {{"executed",false},{"error",{{"code","build_failed"},

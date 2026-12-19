@@ -6,7 +6,10 @@
 cover stale grants, expired approvals and simultaneous decisions. All
 1,193 UI tests passed. The corrected C++ file passed 165,601 independent
 checks. The live compile succeeded, but the proposed test command
-duplicated the executable and was denied.
+duplicated the executable and was denied. After adding an argument
+check, the [same request in Edge](evidence/20261219-approval-scope.md#retest-of-the-exact-invocation)
+compiled and ran with the correct arguments. The saved answer matched
+both exit codes after reload. Empty model responses still required retries.
 
 ## Interactive approval — 2026-12-19
 

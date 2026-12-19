@@ -1465,6 +1465,31 @@ void command_replay_contract(){
         return Json{{"operation_id",op},{"process_tree_retired",true},{"termination","exited"},{"exit_code",code}};
     };
     {
+        const auto check=[&](std::string prompt,Json arguments,bool blocked){
+            CommandReplay guard;
+            guard.observe_request(prompt);
+            int launches=0;
+            const auto propose=[&](Json argv){
+                const ModelToolCall call{"run","run_command",Json{{"executable","./CaseCheck"},{"arguments",argv}}.dump()};
+                return guard.invoke(call,true,[&]{++launches;return outcome("test",0);},
+                    [](auto,bool){throw std::runtime_error("unexpected command replay");});
+            };
+            const auto result=propose(arguments);
+            if(blocked){
+                require(!launches&&result.at("executed")==false&&result.at("error").at("code")=="unexpected_arguments",
+                    "extra argument reached command approval");
+                require(propose(Json::array())==outcome("test",0)&&launches==1,"corrected proposal did not dispatch");
+            }else require(launches==1&&result==outcome("test",0),"literal command was blocked");
+        };
+        check("Compile main.cpp with g++ -o CaseCheck main.cpp and run ./CaseCheck. Tell me both exit codes.",{"./CaseCheck"},true);
+        check("Run ./CaseCheck",{"--extra"},true);
+        check("Run ./CaseCheck.",Json::array(),false);
+        check("Run ./CaseCheck ./CaseCheck.",{"./CaseCheck"},false);
+        check("Run ./CaseCheck --help",{"--help"},false);
+        check("Run ./casecheck.",{"--extra"},false);
+        check("Run ./CaseCheck. Then run ./CaseCheck --help.",{"--help"},false);
+    }
+    {
         CommandReplay guard;
         const ModelToolCall build{"compile","run_command",R"({"executable":"/usr/bin/g++","arguments":["-std=c++17","-o","example","./main.cpp","helper.cpp"]})"};
         const ModelToolCall run{"test","run_command",R"({"executable":"./example","arguments":["--test"]})"};

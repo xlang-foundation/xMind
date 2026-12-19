@@ -1389,6 +1389,8 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                    data.contains("shape")){
                     if(data.at("shape")=="rebuild_required")
                         std::cerr<<"\nSkipped the executable because its source changed. Rebuild before testing.\n";
+                    else if(data.at("shape")=="unexpected_arguments")
+                        std::cerr<<"\nSkipped the command because it included extra arguments. No command ran.\n";
                     else if(data.at("shape")=="build_failed")
                         std::cerr<<"\nSkipped the executable because its build failed. Rebuild before testing.\n";
                     else if(data.at("shape")=="edit_anchor_missing")
