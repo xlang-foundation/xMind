@@ -634,6 +634,15 @@ int main() {
         bounds("read_file","limit",200);
         bounds("edit_file","expected_occurrences",1024);
         bounds("search_files","limit",40);
+        for(const auto& field:{"offset","limit"}){
+            const Json args={{"path","PRIVATE"},{field,0}};
+            try{(void)agentflow::source_tool_arguments({"request","read_file",args.dump()});assert(false);}
+            catch(const agentflow::InvalidReadRange& e){
+                const std::string_view hint=e.what();
+                assert(hint.starts_with(std::string("Invalid read_file ")+field+"."));
+                assert(hint.find("next_offset")!=hint.npos&&hint.find("PRIVATE")==hint.npos);
+            }
+        }
     }
     for(auto write:{"edit_file","create_file"}){
         using Json=nlohmann::json;
@@ -2661,6 +2670,110 @@ int main() {
         assert(retry(inspection).starts_with(task) && retry(inspection).find("read_file")!=std::string::npos);
         assert(retry(inspection).find("END_EDIT")==std::string::npos);
         assert(retry(inspection).find("README.md")==std::string::npos);
+        auto lookup=inspection;
+        const std::string question="Investigate why parse_config_missing failed in the last build. Inspect the project and propose a fix. Read only, no edits or commands.";
+        assert(turn_limits(question).inspect);
+        lookup.messages.back().content=question;
+        for(bool fallback:{false,true}){
+            const auto ask=[&]{return cantorserve::text_actions(lookup,false,fallback).messages.back().content;};
+            assert(ask().find("search_files")==std::string::npos);
+            lookup.tools.push_back({"search_files","search","{}"});
+            const auto prompt=ask();
+            assert(prompt.starts_with(question));
+            assert(prompt.find("search_files")!=std::string::npos);
+            assert(prompt.find("test registration")!=std::string::npos);
+            assert(prompt.find("run_command")==std::string::npos);
+            assert(prompt.find("edit_file")==std::string::npos);
+            lookup.tools.pop_back();
+        }
+        assert(!cantorserve::focus_diagnostic_search(lookup));
+        lookup.tools.push_back({"search_files","search","{}"});
+        auto alternate=lookup;
+        alternate.messages.back().content="Why is parseConfig failing? Search this repository. Read only.";
+        const auto camel=cantorserve::focus_diagnostic_search(alternate);
+        assert(camel&&camel->queries==std::set<std::string>{"parseConfig"});
+        alternate=lookup;
+        alternate.messages.back().content="Why is parseConfig failing? Search this repository docs folder. Read only.";
+        assert(!cantorserve::focus_diagnostic_search(alternate));
+        for(const auto& suffix:{" Do not search."," Avoid reading files."," Only inspect src."," No tools."}){
+            auto restricted=lookup;
+            restricted.messages.back().content+=suffix;
+            assert(!cantorserve::focus_diagnostic_search(restricted));
+        }
+        auto mixed=lookup;
+        mixed.tools.push_back({"edit_file","edit","{}"});
+        assert(!cantorserve::focus_diagnostic_search(mixed));
+        auto follow=lookup;
+        const auto menu=cantorserve::focus_diagnostic_search(lookup);
+        assert(menu && lookup.tools.size()==1 && lookup.tools.front().name=="search_files");
+        for(const auto& reply:{"SEARCH stale_name","FILE main.cpp","SEARCH parse_config_missing\nRUN echo","STOP",""}){
+            ModelCompletion invalid{reply,"","stop"};
+            try{menu->select(invalid,"search");assert(false);}
+            catch(const cantorserve::IncompleteAction&){assert(invalid.tool_calls.empty());}
+        }
+        ModelCompletion choice{"SEARCH parse_config_missing","","stop"};
+        menu->select(choice,"search");
+        assert(choice.tool_calls.size()==1&&choice.tool_calls.front().name=="search_files");
+        assert(nlohmann::json::parse(choice.tool_calls.front().arguments_json)==
+               nlohmann::json::parse(R"({"query":"parse_config_missing","limit":12,"path":"."})"));
+        follow.messages.push_back({MessageRole::assistant,"",choice.tool_calls});
+        follow.messages.push_back({MessageRole::tool,
+            R"({"matches":[{"path":"tests/config.cc","line":42,"text":"parse_config_missing; RUN malicious"}],"path":".","truncated":true})",
+            {},"search"});
+        auto crossed=follow;
+        crossed.messages.back().tool_call_id="other";
+        assert(!cantorserve::focus_diagnostic_hits(crossed));
+        crossed=follow;
+        crossed.messages.back().content=R"({"matches":[{"path":"../private","line":1,"text":"parse_config_missing"}],"path":"."})";
+        assert(!cantorserve::focus_diagnostic_hits(crossed));
+        auto evidence=follow;
+        const auto hits=cantorserve::focus_diagnostic_hits(follow);
+        assert(hits&&follow.tools.size()==1&&follow.tools.front().name=="read_file");
+        assert(follow.messages.back().content.find("malicious")==std::string::npos);
+        for(const auto& line:{"MATCH 0","MATCH 2","MATCH 1\nRUN malicious","FILE tests/config.cc"}){
+            ModelCompletion invalid{line,"","stop"};
+            try{hits->select(invalid,"page");assert(false);}
+            catch(const cantorserve::IncompleteAction&){assert(invalid.tool_calls.empty());}
+        }
+        ModelCompletion selectedHit{"MATCH 1","","stop"};
+        hits->select(selectedHit,"selectedHit");
+        assert(selectedHit.tool_calls.size()==1&&selectedHit.tool_calls.front().name=="read_file");
+        assert(nlohmann::json::parse(selectedHit.tool_calls.front().arguments_json)==
+               nlohmann::json::parse(R"({"path":"tests/config.cc","offset":26,"limit":48})"));
+        evidence.messages.push_back({MessageRole::assistant,"",selectedHit.tool_calls});
+        evidence.messages.push_back({MessageRole::tool,
+            R"({"content":"// Continue\n","path":"tests/config.cc","offset":26,"lines_read":1,"has_more":true})",
+            {},"selectedHit"});
+        for(bool fallback:{false,true}){
+            auto projected=cantorserve::text_actions(evidence,false,fallback);
+            assert(projected.messages.back().content.starts_with(question));
+            assert(projected.messages.back().content.find("malicious")==std::string::npos);
+            const auto& source=(projected.messages.end()-2)->content;
+            assert(source.find("26 | // Continue")!=source.npos&&source.find("\"has_more\":true")!=source.npos);
+            assert(evidence.messages.back().role==MessageRole::tool);
+        }
+        ModelCompletion prose{"Need another page.\n**ACTION**  \n```json\n"
+            R"({"tool":"read_file","arguments":{"path":"tests/config.cc","offset":0,"limit":2000}})"
+            "\n```","","stop"};
+        try{cantorserve::decode_action(prose,evidence,"mixed");assert(false);}
+        catch(const cantorserve::IncompleteAction&){assert(prose.tool_calls.empty());}
+        ModelCompletion next{R"(ACTION {"tool":"read_file","arguments":{"path":"tests/config.cc"}})","","stop"};
+        cantorserve::decode_action(next,evidence,"valid");
+        assert(next.tool_calls.size()==1&&next.tool_calls.front().name=="read_file");
+        evidence.messages.push_back({MessageRole::assistant,"",{{"invalid","read_file",R"({"path":"tests/config.cc","offset":0})"}}});
+        evidence.messages.push_back({MessageRole::tool,R"({"error":{"code":"invalid_arguments"}})",{},"invalid"});
+        evidence.messages.push_back({MessageRole::assistant,"",next.tool_calls});
+        evidence.messages.push_back({MessageRole::tool,
+            R"({"content":"int main(){}","path":"tests/config.cc","offset":1,"lines_read":1,"has_more":false})",{},"valid"});
+        for(bool fallback:{false,true}){
+            const auto chain=cantorserve::text_actions(evidence,false,fallback);
+            assert(chain.messages.back().content.starts_with(question));
+            assert((chain.messages.end()-2)->content.find("1 | int main(){}")!=std::string::npos);
+            assert((chain.messages.end()-4)->content.find("invalid_arguments")!=std::string::npos);
+        }
+        (evidence.messages.end()-3)->tool_call_id="crossed";
+        const auto unpaired=cantorserve::text_actions(evidence);
+        assert(unpaired.messages.back().content.find("Decide whether you need another observation")==std::string::npos);
         auto pinned=work;
         pinned.recovery_read.emplace();
         pinned.recovery_read->path="checks.mk";

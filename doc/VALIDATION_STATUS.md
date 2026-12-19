@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Read-only diagnosis by test name — 2026-12-19
+
+[Edge diagnostic trials](evidence/20261219-diagnostic-search.md) progressed
+from repeated empty replies to selecting an identifier, reading a test
+registration and following it to a script. The sixth trial recovered
+from a rejected offset but still failed after reading the script.
+Usage matched 33 turns and 67 requests. Diagnosis remains unqualified.
+
 ## Single-file repair in Edge — 2026-12-19
 
 [The xlang3 diagnostic and repair](evidence/20261219-scoped-repair.md)

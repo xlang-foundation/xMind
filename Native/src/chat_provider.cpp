@@ -56,6 +56,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
        request.messages.back().role==MessageRole::user){
         inspection=request;
         navigation=focus_navigation(*inspection);
+        if(!navigation)navigation=focus_diagnostic_search(*inspection);
         if(!navigation)inspection.reset();
     }
     if(mode==Exchange::text_stream&&!request.messages.empty()&&request.messages.back().role==MessageRole::tool){
@@ -78,7 +79,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             listed=focus_compile_read(*inspection,document);
             compiler_read=!listed.empty();
         }
-        if(listed.empty())navigation=focus_navigation(*inspection);
+        if(listed.empty())navigation=focus_diagnostic_hits(*inspection);
+        if(listed.empty()&&!navigation)navigation=focus_navigation(*inspection);
         if(listed.empty()&&!navigation)inspection.reset();
     }
     bool manifest=false;

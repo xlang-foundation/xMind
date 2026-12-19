@@ -2112,6 +2112,14 @@ inline std::optional<int> declaration_line(std::string_view source,std::string_v
     return found;
 }
 
+// Only fixed messages from this type may reach the model. Never echo
+// arbitrary parser exceptions, paths or submitted argument values.
+struct InvalidReadRange final : std::invalid_argument {
+    explicit InvalidReadRange(bool offset):std::invalid_argument(offset?
+        "Invalid read_file offset. Lines start at 1. Omit offset and limit for the first page. Use next_offset to continue.":
+        "Invalid read_file limit. Use an integer from 1 to 200 or omit limit. Use next_offset to continue."){}
+};
+
 inline nlohmann::json source_tool_arguments(const ModelToolCall& call) {
     using Json=nlohmann::json;
     if (call.arguments_json.size() > 64 * 1024) throw std::invalid_argument("Tool arguments exceed limits");
@@ -2136,8 +2144,10 @@ inline nlohmann::json source_tool_arguments(const ModelToolCall& call) {
         if (call.name == "create_file" && key == "content" && value.is_string()) continue;
         if (call.name=="read_file" && key=="symbol" && !args.contains("offset") && value.is_string() &&
             source_identifier(value.get_ref<const std::string&>()))continue;
-        if (call.name == "read_file" && key == "limit" && positive(value,200)) continue;
-        if (call.name == "read_file" && key == "offset" && positive(value,2147483647)) continue;
+        if (call.name=="read_file" && (key=="offset"||key=="limit")){
+            if(!positive(value,key=="offset"?2147483647:200))throw InvalidReadRange(key=="offset");
+            continue;
+        }
         if (call.name == "edit_file" && ((key == "old_text" || key == "new_text") && value.is_string())) continue;
         if (call.name == "edit_file" && key == "expected_occurrences" && positive(value,1024)) continue;
         throw std::invalid_argument("Unexpected tool field");

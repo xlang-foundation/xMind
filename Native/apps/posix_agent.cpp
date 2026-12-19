@@ -377,6 +377,8 @@ class PosixAgent final : public RunExecutor {
             return {{"error",{{"code","file_unavailable"},{"message","Check the path, file type and size."}}}};
         } catch (const Json::exception&) {
             return {{"error",{{"code","invalid_arguments"},{"message","Supply the exact fields in the tool schema."}}}};
+        } catch (const InvalidReadRange& range) {
+            return {{"error",{{"code","invalid_arguments"},{"message",range.what()}}}};
         } catch (const std::invalid_argument&) {
             return {{"error",{{"code","invalid_arguments"},{"message","Supply the exact fields in the tool schema."}}}};
         }
