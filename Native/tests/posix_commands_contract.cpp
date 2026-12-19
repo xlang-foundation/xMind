@@ -131,10 +131,20 @@ void reported_tests_contract(){
         require(rule.at("edge_line")==3&&rule.at("post_build_line")==6&&rule.at("last_line")==7&&
             rule.at("configuration")=="Release"&&rule.at("post_build")=="no-op (:)"&&
             rule.dump().find("private")==std::string::npos,"bounded link evidence");
+        const auto notice=ninja_no_copy_record(rule);
+        require(notice.starts_with("**xMind build evidence** · build.ninja:3 links directly to `"+output+"`")&&
+            notice.ends_with("Line 6 has `POST_BUILD = :`. This rule schedules no post-build copy.\n\n")&&
+            notice.find("private")==std::string::npos,"link output is not a copy");
+        auto malformed=rule;
+        malformed["output_relative_to_build"]="x`\n**untrusted**";
+        require(ninja_no_copy_record(malformed).empty()&&ninja_no_copy_record(nullptr).empty(),"unsafe edge notice");
+        malformed=rule;
+        malformed["post_build_line"]=2;
+        require(ninja_no_copy_record(malformed).empty(),"crossed link lines");
         auto custom=edge;
         custom.replace(custom.find("= :")+2,1,"secret command");
         const auto present=ninja_link_rule(header+custom,output);
-        require(present.at("post_build")=="command present, effects unknown"&&
+        require(ninja_no_copy_record(present).empty()&&present.at("post_build")=="command present, effects unknown"&&
             present.dump().find("secret")==std::string::npos,"command confidentiality");
         for(auto bad:{edge,header+edge+edge,header+edge+"  POST_BUILD = :\n",
                      header+edge.substr(0,edge.find("  TARGET_FILE"))+"  TARGET_FILE = other\n",

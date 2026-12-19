@@ -649,7 +649,7 @@ class PosixAgent final : public RunExecutor {
                 return;
             }
             CommandReplay command_replay(workspace_.root);
-            std::string previous_diagnostic,artifact_observation;
+            std::string previous_diagnostic,artifact_observation,link_record;
             CTestLayout test_layout;
             std::string listed_test;
             cantorserve::DiagnosticLookup diagnostic_lookup;
@@ -1261,6 +1261,8 @@ class PosixAgent final : public RunExecutor {
                                 if(link.contains("rule")&&link.at("path")==path){
                                     layout["module_link_rule"]=link.at("rule");
                                     layout["module_link_rule"]["path"]=path;
+                                    link_record=ninja_no_copy_record(link.at("rule"));
+                                    if(!link_record.empty())layout["generated_build_summary"]=link_record;
                                     artifact_observation=layout.dump();
                                 }
                             }
@@ -1319,7 +1321,7 @@ class PosixAgent final : public RunExecutor {
                         const auto complete=(browser_document || repair.following_tool())?cantorserve::follow_recovered_tool:
                             document?cantorserve::retry_empty_stream:complete_model;
                         empty_content_state.clear();
-                        auto pending_record=command_replay.execution_record();
+                        auto pending_record=link_record+command_replay.execution_record();
                         ProviderActivity activity{started};
                         const auto observe_traffic=[&](bool comment){
                             if(!activity.sample(Clock::now()))return;
@@ -1533,7 +1535,7 @@ class PosixAgent final : public RunExecutor {
                     completion.content = command_replay.correction() + completion.content;
                 }
                 if(completion.tool_calls.empty() && completion.refusal.empty()){
-                    const auto record=command_replay.execution_record()+command_replay.test_record(completion.content)+
+                    const auto record=link_record+command_replay.execution_record()+command_replay.test_record(completion.content)+
                         command_replay.file_record(completion.content);
                     if(!record.empty())completion.content.insert(0,record);
                 }

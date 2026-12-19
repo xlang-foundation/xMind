@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Second import repair and regression — 2026-12-19
+
+The [five-turn Edge workflow](evidence/20261219-verification-record.md#visible-build-evidence)
+diagnosed an inactive CMake command, applied a reviewed edit, rebuilt
+the package, passed the targeted import and improved the full xlang3
+suite to 52/62. The new build evidence and the edit-only notice appeared
+live and after reload. Model prose still overstated an untested change
+and suggested no action was needed after ten failures. The Mac native
+suite passed 60/60. Nested builds and other OS runtimes remain unverified.
+
 ## Full regression and test reporting — 2026-12-19
 
 The [Mac Edge regression](evidence/20261219-verification-record.md)

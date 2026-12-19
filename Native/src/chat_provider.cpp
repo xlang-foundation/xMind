@@ -107,6 +107,9 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             "Where module_link_rule is available, cite its generated edge and POST_BUILD lines. Ninja and Ninja Multi-Config "
             "are distinct generators. A no-op does no copying on that edge. If POST_BUILD is a no-op, check "
             "whether the condition that registers the command is active before changing anything inside it. "
+            "Treat the link output as the source of any later copy. Never attribute that output to a no-op. "
+            "If the existing command already has the needed destination but its branch is inactive, "
+            "address the condition. Adding commands inside an inactive branch has no effect. "
             "Compare the proposed change against what "
             "CTest already invokes and what the generated edge already produces. Reject fixes that change neither. "
             "Do not infer CI configuration or test success.";

@@ -125,3 +125,94 @@ and posix_commands_contract for both Linux targets. llvm-readobj
 confirmed the ten object formats and architectures. Dependency files
 passed the macOS SDK exclusion check. These checks do not establish
 linking, execution, packaging or browser behavior on those platforms.
+
+## Visible build evidence
+
+The next change derives a short notice from an inspected CMake Ninja link
+edge with a literal `POST_BUILD = :`. It names the link output relative to
+the build tree and gives the edge and post-build line numbers. It cannot
+establish actual execution or rule out copying by other edges. A present
+command with unknown effects gets no such notice. The contract tests also
+reject malformed paths and reversed line numbers.
+
+The selected four changed files matched the incremental Mac arm64 source
+mirror before and after validation. The Mac build passed 60/60 native
+tests in 36.20 s. Executable SHA-256
+`c406321dff7bad04faf8939ee342f927841c371b29e0662e4f7959c9752a62b9`.
+The first idle-server identity check stopped before restart due to
+trailing spaces in the process start time. After trimming the spaces,
+the same PID, start time, executable and listener were confirmed.
+
+Zig 0.15.2 also compiled the changed provider unit for Windows x64 GNU
+and Linux GNU 2.35 x64 and arm64. Both Linux targets compiled posix_agent
+and posix_commands_contract. All seven object headers and SHA-256 checks
+passed. No target OS runtime result is implied.
+
+Edge run `1c66da713ef645d494e0e4b342b1a2a2` repeated the same diagnostic
+prompt with Default access and gpt-oss-120b-4080x2. The second tab saw the
+notice during streaming at 23:06:20 UTC and after reload at 23:07:35.
+Both cited build.ninja lines 3704 and 3711, independently checked against
+the file. The model proposed removing the condition at 593 and 598. Its
+comment about the usual CI configuration was unverified. The local
+standalone build was the only configuration under test.
+
+> Apply your proposed fix for xlang3_xlang1_compat_import in CMakeLists.txt. Keep the change minimal and preserve the existing behavior for nested builds. Only edit that file. Do not run commands yet.
+
+Run `45c28ed0900c4c2ba6e99602b1f2d617`, operation
+`c7c37dfe4c1849ab9c10f00d9c4e5ebb`. The preimage matched the previous
+approved change. Review confirmed a single hunk removing the guard and
+dedenting its contents. The resulting file matched the Edge-approved
+preview SHA-256 `e17ed14a278d59e782efde72072f8e1bb9a14a06af056953a44b097d7cfc3bb5`.
+
+The edit-only notice appeared in a second Edge tab at 23:11:13 UTC
+and survived reload at 23:11:24. It correctly distinguished saving one
+change from validating it. Model prose still described the intended
+effect as certain before testing. Keep this wording issue open.
+
+Run `28c7ae3627cf4a9bbe502e274375412f` obtained approval in Edge for
+operation `76d01b6dd15292cec641848aadbb18c3` to execute
+`cmake --build build --target xlang1_compat_sample_package`.
+Exit 0 in 2369 ms. The regenerated line 3711 now has a command.
+Both build/Release/modules and build/modules contained
+xlang1_compat_sample.x3pkg.dylib, SHA-256
+`9ac969d7f85d2bbb1074a59feaf5d708c94c583bf4cbb9a73fab7b57a3d62216`.
+An independent `ctest --test-dir build --show-only=json-v1` and
+Tools/check-xlang3-ctest.mjs matched all 62 registered tests against
+the prior baseline including the 21 SDK drivers.
+
+Edge run `0328c0560a6d45868cecb6eb4b466e27`, approved operation
+`c7ae33c74de36a83a491dec4a4799a96`, ran
+`ctest -R ^xlang3_xlang1_compat_import$ --test-dir build --output-on-failure`.
+Exit 0. The saved reply and independently checked case659x-LastTest.log
+both showed test 52 passed in 0.33 s. The checker used selection 52,52.
+
+Edge run `bab4794b5c334bd1ae009e53f63a25c4` repeated the original
+full-suite request. Operation `a216db6b038b0c88412132f9bff8238b`
+was approved for `ctest --test-dir build --output-on-failure`.
+The operation successfully dispatched. The command failed with exit 8
+after 15,645 ms. The full660x-LastTest.log SHA-256 was
+`94f1c69c8055d6378a8da05345561ea14eb43e78d94128989b76e556dbbd082f`.
+The independent checker matched the full current catalogue, command
+arguments and verdicts. It exited 1 because 10 tests still failed.
+The other 52 passed. Only test 52 changed verdict from the 51/62 run.
+The outstanding failures are listed below.
+
+- xlang3_static_runtime_shutdown
+- xlang3_interpreter_tests
+- xlang3_pydantic_core_schema_gather
+- xlang3_cli_ssl_module
+- xlang3_cli_hashlib_module
+- xlang3_cli_argon2_module
+- xlang3_cli_real_native_imports
+- xlang3_cli_fixtures
+- xlang3_ipc_lrpc_server_exit
+- xlang3_ipc_lrpc_backpressure_server_exit
+
+The Edge command record and persisted model reply both reported exit 8
+and the correct counts. The saved reply named all ten failures but again
+ended with “No further actions required.” Prompt guidance alone did not
+resolve this. The reloaded session showed 66 turns and 174 requests,
+up five turns and ten requests, with retries unchanged at 23. The usage
+lower bounds were 605,226 input, 25,027 output and zero cached input.
+Only CMakeLists.txt differed from the tracked benchmark inventory. No
+nested build or Windows or Linux runtime was exercised in this run.

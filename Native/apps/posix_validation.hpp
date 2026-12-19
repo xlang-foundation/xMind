@@ -108,6 +108,22 @@ inline nlohmann::json ninja_link_rule(std::string_view text,const std::string& o
     return result;
 }
 
+// Derive a human-readable observation from the parsed edge alone. Never
+// reproduce a build command or imply that the rule was actually executed.
+inline std::string ninja_no_copy_record(const nlohmann::json& rule){
+    if(!rule.is_object()||!rule.contains("post_build")||rule["post_build"]!="no-op (:)"||
+       !rule.contains("edge_line")||!rule["edge_line"].is_number_integer()||rule["edge_line"]<1||
+       !rule.contains("post_build_line")||!rule["post_build_line"].is_number_integer()||
+       rule["post_build_line"]<=rule["edge_line"]||
+       !rule.contains("output_relative_to_build")||!rule["output_relative_to_build"].is_string())return {};
+    const auto& output=rule["output_relative_to_build"].get_ref<const std::string&>();
+    if(output.empty()||output.front()=='/'||output.find("..")!=output.npos||
+       output.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-")!=output.npos)return {};
+    return "**xMind build evidence** · build.ninja:"+rule["edge_line"].dump()+
+        " links directly to `"+output+"` relative to the build directory. Line "+
+        rule["post_build_line"].dump()+" has `POST_BUILD = :`. This rule schedules no post-build copy.\n\n";
+}
+
 struct CTestLayout {
     std::string registration;
     std::set<std::string> files;
