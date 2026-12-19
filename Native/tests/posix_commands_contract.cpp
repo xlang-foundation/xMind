@@ -670,6 +670,7 @@ void reported_tests_contract(){
             replay.guidance().find("6 passed")!=std::string::npos,"green run scope");
     response["reported_tests"]=Counts{0}.summary("CTest");
     run();
+    require(replay.verification_footer().find("No tests ran")!=std::string::npos,"empty selection needs verification");
     require(replay.test_record("The check succeeded.").find("0 tests")!=std::string::npos&&
             replay.guidance().find("No test passed")!=std::string::npos,"empty selection looked successful");
     response["reported_tests"]=footer(aborted+detail);
@@ -678,7 +679,25 @@ void reported_tests_contract(){
             replay.guidance().find("1 cancelled")!=std::string::npos,"cancelled tests hidden");
     response.erase("reported_tests");
     run();
-    require(replay.test_record("All tests passed").empty(),"stale test evidence");
+    require(replay.test_record("All tests passed").empty()&&replay.verification_footer().empty(),"stale test evidence");
+    {
+        auto reports=response;
+        reports["reported_tests"]={{"passed",52},{"failed",10},{"total",62},{"skipped",0},{"todo",0}};
+        const auto check=[&]{
+            CommandReplay observed;
+            observed.invoke(test,false,[&]{return reports;},[](const auto&,bool){});
+            return observed.verification_footer();
+        };
+        // A wrapper may return success despite a failed inner suite.
+        require(check().ends_with("10 tests failed in the latest run. No passing rerun was recorded."),
+                "zero wrapper exit overrode reported failures");
+        reports["exit_code"]=8;
+        require(check().find("10 tests failed")!=std::string::npos,"failed CTest result lost");
+        reports["reported_tests"]["failed"]=11;
+        require(check().empty(),"inconsistent counts used in verification");
+        reports["reported_tests"]=footer(green);
+        require(check().ends_with("command failed with exit code 8."),"failed command misreported as test failure");
+    }
     {
         CommandReplay failed;
         auto result=response;
@@ -693,13 +712,17 @@ void reported_tests_contract(){
         bool repeated=false;
         failed.invoke(test,false,[&]{repeated=true;return result;},[](const auto&,bool){});
         require(!repeated&&failed.execution_record()==status,"skipped retry cleared the failed runner");
+        require(failed.verification_footer().ends_with("1 test failed in the latest run. No passing rerun was recorded."),
+                "skipped retry changed final verification");
         failed.invoke({"w","edit_file","{}"},false,[]{return Json{{"operation_id","write"},{"file_id","file"},
             {"content_sha256",std::string(64,'b')}};},[](const auto&,bool){});
+        require(failed.verification_footer().ends_with("Its effect remains unverified."),"stale failure after edit");
         result["exit_code"]=0;
         result["operation_id"]="after-write";
         result["reported_tests"]=footer(green);
         failed.invoke(test,false,[&]{return result;},[](const auto&,bool){});
-        require(failed.execution_record().empty()&&failed.guidance().find("resolving failures")==status.npos,
+        require(failed.execution_record().empty()&&failed.verification_footer().empty()&&
+                failed.guidance().find("resolving failures")==status.npos,
                 "resolved test failure retained");
     }
     {
@@ -2577,8 +2600,19 @@ int main(int argc,char** argv){
                 require(waitpid(owner,&status,0)==owner&&WIFSIGNALED(status)&&WTERMSIG(status)==SIGKILL&&launched,"owner did not reach dispatch");
                 require(ids[0]>1&&ids[1]>1&&ids[2]>1,"invalid process identities");
                 for(const auto id:{ids[0],ids[1],-ids[2]}){
-                    for(int i=0;i<150&&kill(id,0)==0;++i)poll(nullptr,0,20);
-                    require(kill(id,0)<0&&errno==ESRCH,"managed process survived owner loss");
+                    // Only ESRCH confirms retirement. An inconclusive probe must
+                    // not terminate observation early or count as a dead process.
+                    int first_error=0;
+                    for(int i=0;;++i){
+                        const int error=kill(id,0)<0?errno:0;
+                        if(error==ESRCH)break;
+                        if(error&&!first_error)first_error=error;
+                        if(i==150)throw std::runtime_error("owner loss retirement unconfirmed for "+
+                            std::to_string(id)+" after 150 waits, last errno "+std::to_string(error)+
+                            ", first probe error "+std::to_string(first_error));
+                        poll(nullptr,0,20);
+                    }
+                    if(first_error)std::cout<<"Owner loss probe returned errno "<<first_error<<" before ESRCH\n";
                 }
                 PersistenceService recovered(db,{argv[2],argv[3]});
                 require(recovered.operation("owner-loss").get().state==OperationState::uncertain,"crash lost effect uncertainty");

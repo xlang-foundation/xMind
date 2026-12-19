@@ -281,6 +281,7 @@ class CommandReplay {
     bool saw_failure_ = false;
     bool failed_without_arguments_ = false;
     std::string latest_tests_;
+    int latest_failed_tests_=0;
     bool build_driver_=false;
     bool shell_test_=false;
     // Output can echo arbitrary commands. Cite adjacent lines only, never
@@ -648,6 +649,25 @@ public:
             detail+=" The program ran with no arguments. This exit cannot verify a run with a flag.";
         return "**xMind command record** · "+detail+" Check Activity before relying on the model reply.\n\n";
     }
+    // Close the final answer with the observed outcome, independent of the
+    // language or confidence of the model. Never dispatch a follow-up here.
+    std::string verification_footer() const {
+        if(file_changes_&&!exit_after_write_)
+            return "\n\n**xMind verification** · Change saved. Its effect remains unverified.";
+        if(!latest_exit_)return {};
+        if(latest_failed_tests_>0){
+            const auto count=std::to_string(latest_failed_tests_);
+            return "\n\n**xMind verification** · "+count+
+                (latest_failed_tests_==1?" test failed":" tests failed")+
+                " in the latest run. No passing rerun was recorded.";
+        }
+        if(latest_tests_==no_tests)
+            return "\n\n**xMind verification** · No tests ran. Check the test selection.";
+        if(*latest_exit_!=0&&!latest_tests_.empty())
+            return "\n\n**xMind verification** · The test command failed with exit code "+
+                std::to_string(*latest_exit_)+".";
+        return {};
+    }
     // The stream contains pending timing markers before any visible prose.
     // Keep those markers intact and annotate the first visible fragment once.
     static std::optional<std::string> annotate_stream(const ModelEvent& event,std::string& pending){
@@ -976,6 +996,7 @@ public:
             shell_test_=false;
             build_driver_=false;
             latest_tests_.clear();
+            latest_failed_tests_=0;
         }
         if (id.empty()) {
             if ((call.name=="edit_file" || call.name=="create_file") && write_receipt(result)){
@@ -983,6 +1004,7 @@ public:
                 if(!valid_revision(result))return result;
                 invalidate_inputs(call,result,false);
                 latest_tests_.clear();
+                latest_failed_tests_=0;
                 shell_test_=false;
                 build_driver_=false;
                 examples_.clear();
@@ -1019,6 +1041,7 @@ public:
             if(build_driver_)build_excerpt_=*code==0?build_excerpt(result):BuildExcerpt{};
         }
         latest_tests_=test_summary(result);
+        if(!latest_tests_.empty())latest_failed_tests_=result.at("reported_tests").at("failed").get<int>();
         if(file_changes_)exit_after_write_=*code;
         ++finished_;
         Receipt receipt{result.at("operation_id").get<std::string>(),*code};

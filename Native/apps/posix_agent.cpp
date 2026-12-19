@@ -1538,6 +1538,7 @@ class PosixAgent final : public RunExecutor {
                     const auto record=link_record+command_replay.execution_record()+command_replay.test_record(completion.content)+
                         command_replay.file_record(completion.content);
                     if(!record.empty())completion.content.insert(0,record);
+                    if(completion.finish_reason=="stop")completion.content+=command_replay.verification_footer();
                 }
                 const auto response = format_agent_model_assistant(completion, provider.model,
                     std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count(),

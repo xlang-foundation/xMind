@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Final test outcome in Edge — 2026-12-19
+
+The [repeated Mac Edge run](evidence/20261219-final-verification.md)
+showed 52 passes and 10 failures in the current preview. After reload
+the answer ended with a separate verified failure count. The first Mac
+suite failed a server owner loss check. After revising the probe, eight
+focused runs and all 60 native tests passed. The original failure cause
+remains unconfirmed. Linux checks covered compilation only.
+
 ## Second import repair and regression — 2026-12-19
 
 The [five-turn Edge workflow](evidence/20261219-verification-record.md#visible-build-evidence)
